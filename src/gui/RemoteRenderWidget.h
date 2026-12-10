@@ -94,6 +94,10 @@ public:
     /// The last frame the stream showed (null before the first), as decoded:
     /// what Save View As keeps of a view drawn on the server.
     QImage currentFrame() const { return m_currentFrame; }
+    /// Frames the stream has shown since this widget was made: a movie of a run waits
+    /// for a few after a step before it takes the picture (the first ones are the
+    /// output before's).
+    quint64 framesReceived() const { return m_framesReceived; }
 
     /// Open a session channel. The branch — JPEG-WS vs H.264-WebRTC
     /// — is chosen by the current :c:`transport` setting at the time
@@ -209,6 +213,7 @@ private:
     RemoteRenderWebRTCClient *m_webrtc{ nullptr };
 
     QImage m_currentFrame;
+    quint64 m_framesReceived{ 0 };
     QString m_status{ QStringLiteral("Idle") };
     bool m_live{ false };
     visivo::StreamCloseRecorder m_close;

@@ -65,7 +65,11 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 | *Orbit frames (360°)* | Number of frames in an orbit. |
 | *Frame size* | 720p, 1080p (default), 4K, 8K, a square 2048 × 2048, or *Custom* width and height. It does not depend on the window: a 1080p movie comes out of a small window, and the window is not resized. |
 | *Frames per second* | Playback rate. A 300-channel scan at 30 fps lasts 10 s. |
-| *Colour bar* | Orbit only: draws the colour bar of the 3-D view on the frames. Off when the view shows none. |
+| *Colour bar* | Orbit, and a time series of the 3-D view: draws the colour bar of the 3-D view in a strip beside the picture. Off when the view shows none. |
+| *First output*, *Last output*, *Every n-th output* | Time series only: which of the run's outputs the movie goes through (positions 1 to N in the *Time series* section). An output that does not open is left out. |
+| *View to record* | Time series only: the *3-D view*, the *2-D Slice*, or *All panes as laid out* (one, two or four panes, as they stand). |
+| *Each output's own colour range* | Time series only. Off (default): the colour range shown when you start holds for every frame, so the frames compare. On: each output is coloured over its own data. |
+| *Stamp the time and the output* | Time series only: writes the output's number and its simulation time (in the units the window shows) at the top left of each frame. |
 
 The dialog says what you will get (frames, size, length) and whether an MP4 can be
 made. The movie is an MP4 (H.264) when `ffmpeg` is installed, saved where you choose
@@ -87,6 +91,19 @@ A frame of another shape than the window's shows the same scene, wider or taller
 not a stretched one. The size is rendered by reading the window back in tiles, so
 a large size from a small window takes more time per frame than a small one (4K from
 a window a quarter of its size is sixteen redraws a frame).
+
+**Time series.** *Time series (outputs of the run)* appears in the *Mode* list when the
+run has several outputs (see [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)).
+Set the view first (variable, colour map and range, threshold, slice, panes, camera);
+the movie then steps through the outputs by itself, draws each with the view as it was
+when you started, and writes one frame per output. The window changes output as it does
+when you press *Next*, so you see the run go by and can keep working in other windows;
+the progress window shows the frame and *Cancel* stops it. Changes you make to the
+view while it records are not in the movie, and the *Time series* controls are off until
+it ends. When it ends, or is cancelled, the window returns to the output it was on, with
+the view as it was before the movie, and the outputs read for the movie are closed, as in
+any step. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
+server is recorded from the picture it streams, which the movie waits for after each step.
 
 Limits: the view to record (the 2-D Slice for a scan, the 3-D view for an orbit) has to
 be on screen in a pane, and a scan is refused while the slice shows a map instead of

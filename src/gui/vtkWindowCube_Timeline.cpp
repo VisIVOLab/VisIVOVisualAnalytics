@@ -271,11 +271,14 @@ void vtkWindowCube::updateSeriesTimelineUi()
         const auto skipped = static_cast<int>(m_seriesAvailable.count(false));
         if (skipped > 0)
             text += u"\n%1 output(s) that do not open are skipped."_s.arg(skipped);
-        if (m_seriesSwitching)
+        if (this->seriesMovieRunning())
+            text += u"\nA movie is recording the outputs."_s;
+        else if (m_seriesSwitching)
             text += u"\nOpening the next output..."_s;
         m_seriesSummary->setText(text);
     }
-    const bool free = !m_seriesSwitching;
+    // The movie over the outputs (#826) is the one stepping while it records.
+    const bool free = !m_seriesSwitching && !this->seriesMovieRunning();
     if (m_seriesSlider) {
         const QSignalBlocker block(m_seriesSlider);
         m_seriesSlider->setRange(0, count - 1);
@@ -332,6 +335,14 @@ void vtkWindowCube::switchSeriesIndex(int requested)
 {
     if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_closeWhenIdle)
         return;
+    // While a movie records the outputs, only the movie steps.
+    if (this->seriesMovieRunning() && !m_seriesMovieStepAllowed) {
+        this->statusBar()->showMessage(
+                u"A movie is recording the outputs: wait for it, or cancel it, before changing output."_s,
+                5000);
+        this->updateSeriesTimelineUi();
+        return;
+    }
     const int count = static_cast<int>(m_series.paths.size());
     const int target = Steps::sliderTarget(m_seriesAvailable, count, m_series.index, requested);
     if (target < 0) {
@@ -649,7 +660,7 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
         old->rememberVariableLook(i);
     m_variableLooks = old->m_variableLooks;
     m_seriesFocusKind = old->m_seriesFocusKind;
-    m_seriesCarry = old->captureSeriesView();
+    m_seriesCarry = old->seriesCarryForStep();
     this->updateSeriesTimelineUi();
 
     // The panes and docks as the user had them: not a part of the view, so
@@ -697,6 +708,8 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     // a window that keeps no view starts now.
     if (!keepView)
         this->startSeriesAhead();
+    // A movie over the outputs goes on in this window.
+    this->adoptSeriesMovie(old);
 }
 
 void vtkWindowCube::goToSlicePlane(int index)

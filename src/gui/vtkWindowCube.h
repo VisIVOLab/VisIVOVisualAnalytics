@@ -7,6 +7,8 @@
 #include "theme/DockWidgets.h"
 #include "ContourSets.h"
 #include "RemotePickGuard.h"
+#include "ColourBarColumn.h"
+#include "SeriesMoviePlan.h"
 #include "RemoteSessionRecovery.h"
 #include "RenderHintChip.h"
 #include "WcsAxisTicks.h"
@@ -3150,6 +3152,15 @@ protected:
     void showExportMovieDialog();
     /// Stop a movie being exported, if any (the window closes).
     void cancelMovieExport();
+    /// The 3-D view drawn here as a picture of @p frameSize, the colour bars (when given)
+    /// in a strip beside it. @p camera is renderFrame's prepare hook (empty: the view's).
+    QImage renderView3dFrame(const QSize &frameSize,
+                             const std::optional<ColourBarColumn::Snapshot> &bar,
+                             const std::function<void(bool)> &camera, QString *error,
+                             const QImage &streamed = QImage());
+    /// @p scene with the colour bars' strip to its right, in a frame of @p frameSize.
+    static QImage withBarStrip(const QImage &scene, const QSize &frameSize,
+                               const ColourBarColumn::Snapshot &bar, int viewHeight, double scale);
     /// Save the 3-D view as an image: PNG (size, transparent background), PDF or SVG
     /// (vectors for the axes, colour bar and title over the render). vtkWindowCube_Movie.cpp.
     void saveViewAs3d();
@@ -4427,6 +4438,46 @@ protected:
     /// Called where the window reaches the point a part of the carry waits for.
     enum class SeriesStage { Plane, Preview };
     void advanceSeriesCarry(SeriesStage stage, int planeIndex = -1);
+
+    // ── A movie over the run's outputs (issue #826; vtkWindowCube_SeriesMovie.cpp) ──
+    // The third mode of Export Movie. One MovieExporter frame per output; the window
+    // steps through them with the timeline above, which makes a new window of each
+    // output, so the movie's state is not this window's but the run's (shared by the
+    // windows in turn, SeriesMovieRun in vtkWindowCube_SeriesMovie.h): the next window
+    // takes it over (adoptSeriesMovie), and the exporter, its progress window and the
+    // frozen view go with it.
+    struct SeriesMovieRun;
+    std::shared_ptr<SeriesMovieRun> m_seriesMovie;
+    /// This window's step was taken by the movie: its closing is a hand-over, not an end.
+    bool m_seriesMovieHandedOver{ false };
+    /// Set while the movie itself asks for a step (a click on the card is refused meanwhile).
+    bool m_seriesMovieStepAllowed{ false };
+    /// Starts the movie over @p options (the dialog's); false, with a reason, when it
+    /// cannot (the exporter refuses, the view to record is not there).
+    bool startSeriesMovie(const visivo::seriesmovie::Options &options, QString *why);
+    /// The view a step carries to the next window: the movie's own (frozen, with its
+    /// range policy, or the one before it when the movie is going back) while a movie
+    /// runs, else the window's as it is.
+    SeriesCarry seriesCarryForStep() const;
+    /// The window replacing @p old takes the movie over.
+    void adoptSeriesMovie(vtkWindowCube *old);
+    /// Whether this output is loaded and drawn, for the movie's frame.
+    bool seriesMovieReady() const;
+    /// The picture of this output for the movie, null (with @p error) when it cannot be had.
+    QImage seriesMovieFrame(const visivo::seriesmovie::Options &options, QString *error);
+    /// Asks the timeline for output @p target on the movie's behalf; true when the step began.
+    bool seriesMovieStep(int target);
+    /// Why the view the movie would record cannot be recorded now (not on screen, the
+    /// ray-traced light); empty when it can.
+    QString seriesMovieSourceProblem(visivo::seriesmovie::Source source) const;
+    /// Whether the 3-D view is the server's picture (so a frame is the stream's, not drawn here).
+    bool seriesMovieStreamed() const;
+    /// Stops a movie of the run's outputs that this window carries (it is closing).
+    void cancelSeriesMovie();
+    /// Whether a movie of the run's outputs is being recorded, in this or in an earlier window.
+    bool seriesMovieRunning() const;
+    /// The progress window every movie mode shows (vtkWindowCube_Movie.cpp).
+    QProgressDialog *makeMovieProgress(visivo::MovieExporter *exporter);
 
     // ── Several fields of one run in one view (issue #525; vtkWindowCube_Fields.cpp) ──
     // The window's own field keeps its look where it always was (the slice's

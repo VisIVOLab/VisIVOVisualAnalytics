@@ -100,20 +100,96 @@ struct ScanRun
 
 bool vtkWindowCube::movieRunning() const
 {
-    return this->m_movieExporter && this->m_movieExporter->running();
+    return (this->m_movieExporter && this->m_movieExporter->running()) || this->seriesMovieRunning();
 }
 
 void vtkWindowCube::cancelMovieExport()
 {
+    // A movie over the run's outputs goes on in the window that replaces this one: only
+    // a window closed by the user, with no step taken, ends it.
+    this->cancelSeriesMovie();
     if (this->m_movieExporter)
         this->m_movieExporter->cancel();
     if (this->m_movieProgress)
         this->m_movieProgress->close();
 }
 
+// The 3-D view as a picture of @p frameSize, drawn here: the scene read back in tiles
+// (renderFrame), and the colour bars in a strip beside it, as in the view: the scene
+// takes the frame less the strip, so the frame keeps its size. The orbit and the movie
+// of a run's outputs record the view with this. @p streamed is the picture the server
+// drew, for a view rendered there (it is not drawn here).
+QImage vtkWindowCube::renderView3dFrame(const QSize &frameSize,
+                                        const std::optional<ColourBarColumn::Snapshot> &bar,
+                                        const std::function<void(bool)> &camera, QString *error,
+                                        const QImage &streamed)
+{
+    auto *rw = this->ui->vtkCube->renderWindow();
+    auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
+    if (!ren && streamed.isNull()) {
+        if (error)
+            *error = u"The 3-D view is not available."_s;
+        return QImage();
+    }
+    // The bars were laid out beside the view the user sees: the server's when it draws it.
+    const QSize view = (!streamed.isNull() && this->m_remoteRenderWidget)
+            ? this->m_remoteRenderWidget->size() : this->ui->vtkCube->size();
+    const double scale = view.height() > 0 ? double(frameSize.height()) / view.height() : 1.0;
+    int strip = bar ? int(std::lround(bar->width * scale)) : 0;
+    if (strip > frameSize.width() / 3)
+        strip = 0;   // a frame too narrow for its bars has none rather than a sliver of scene
+    const QSize sceneSize(std::max(16, frameSize.width() - strip), frameSize.height());
+    // A view drawn on the server is the picture it streamed, fitted into the scene's room.
+    const QImage image = streamed.isNull()
+            ? visivo::renderexport::renderFrame(rw, ren, sceneSize, camera, error)
+            : visivo::seriesmovie::letterbox(streamed, sceneSize,
+                                             bar ? bar->background : QColor(Qt::black));
+    if (image.isNull() || !bar || strip <= 0)
+        return image;
+    return this->withBarStrip(image, frameSize, *bar, view.height(), scale);
+}
+
+// @p scene with the strip of colour bars to its right, in a frame of @p frameSize.
+QImage vtkWindowCube::withBarStrip(const QImage &scene, const QSize &frameSize,
+                                   const ColourBarColumn::Snapshot &bar, int viewHeight,
+                                   double scale)
+{
+    QImage framed(frameSize, QImage::Format_RGB32);
+    framed.fill(bar.background);
+    QPainter painter(&framed);
+    painter.drawImage(0, 0, scene);
+    painter.translate(scene.width(), 0);
+    painter.scale(scale, scale);
+    ColourBarColumn::paint(painter, QSize(bar.width, viewHeight), bar);
+    painter.end();
+    return framed;
+}
+
+// The progress window of a movie: it does not block, the viewer stays in use, and its
+// Cancel stops the exporter. Shared by every mode.
+QProgressDialog *vtkWindowCube::makeMovieProgress(visivo::MovieExporter *exporter)
+{
+    auto *progress = new QProgressDialog(u"Starting…"_s, u"Cancel"_s, 0, 1000, this);
+    progress->setWindowTitle(u"Export Movie"_s);
+    progress->setWindowModality(Qt::NonModal);
+    progress->setAutoClose(false);
+    progress->setAutoReset(false);
+    progress->setMinimumDuration(0);
+    progress->setMinimumWidth(380);
+    progress->setAttribute(Qt::WA_DeleteOnClose);
+    QObject::connect(progress, &QProgressDialog::canceled, exporter,
+                     &visivo::MovieExporter::cancel);
+    QObject::connect(exporter, &visivo::MovieExporter::progressed, progress,
+                     [progress](double fraction, const QString &text) {
+        progress->setLabelText(text);
+        progress->setValue(int(fraction * 1000.0));
+    });
+    return progress;
+}
+
 void vtkWindowCube::showExportMovieDialog()
 {
-    if (this->m_movieExporter && this->m_movieExporter->running()) {
+    if (this->movieRunning()) {
         QMessageBox::information(this, u"Export Movie"_s,
                                  u"A movie is being exported. Cancel it from its progress window "
                                  u"to start another."_s);
@@ -131,6 +207,11 @@ void vtkWindowCube::showExportMovieDialog()
 
     auto *mode = new QComboBox(&dlg);
     mode->addItems({ u"Channel scan (2D channel maps)"_s, u"Camera orbit (3D view)"_s });
+    // A run's outputs (#826): the timeline's series, when this volume has one.
+    const bool hasSeries = visivo::volseries::hasTimeline(m_series);
+    const int nOut = hasSeries ? static_cast<int>(m_series.paths.size()) : 0;
+    if (hasSeries)
+        mode->addItem(u"Time series (outputs of the run)"_s);
     form->addRow(u"Mode"_s, mode);
 
     auto *chStart = new QSpinBox(&dlg);
@@ -146,6 +227,44 @@ void vtkWindowCube::showExportMovieDialog()
     orbitFrames->setRange(8, 1440);
     orbitFrames->setValue(120);
     form->addRow(u"Orbit frames (360°)"_s, orbitFrames);
+
+    // The time series' own rows: which outputs, what is drawn, what stays fixed.
+    auto *outFirst = new QSpinBox(&dlg);
+    auto *outLast = new QSpinBox(&dlg);
+    auto *outStride = new QSpinBox(&dlg);
+    auto *source = new QComboBox(&dlg);
+    auto *ownRange = new QCheckBox(u"Each output's own colour range"_s, &dlg);
+    auto *stamp = new QCheckBox(u"Stamp the time and the output"_s, &dlg);
+    if (hasSeries) {
+        outFirst->setRange(1, nOut);
+        outFirst->setValue(1);
+        outLast->setRange(1, nOut);
+        outLast->setValue(nOut);
+        outStride->setRange(1, std::max(1, nOut));
+        outStride->setValue(1);
+        outFirst->setToolTip(u"Position in the run's outputs (1 to %1)."_s.arg(nOut));
+        outLast->setToolTip(outFirst->toolTip());
+        outStride->setToolTip(u"Every n-th output: 2 takes every other one."_s);
+        source->addItems({ u"3-D view"_s, u"2-D Slice"_s, u"All panes as laid out"_s });
+        // The pane the user is looking at, when it is one of the first two.
+        const ViewId active = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view.kind
+                                                                      : ViewId::None;
+        source->setCurrentIndex(active == ViewId::Slice2D ? 1 : 0);
+        ownRange->setToolTip(u"Off: the colour range shown now holds for every frame, so the "
+                             u"frames compare. On: each output is coloured over its own data."_s);
+        stamp->setChecked(true);
+        form->addRow(u"First output"_s, outFirst);
+        form->addRow(u"Last output"_s, outLast);
+        form->addRow(u"Every n-th output"_s, outStride);
+        form->addRow(u"View to record"_s, source);
+        form->addRow(QString(), ownRange);
+        form->addRow(QString(), stamp);
+    } else {
+        // Not in the form: they would stand over it.
+        for (QWidget *w : std::initializer_list<QWidget *>{ outFirst, outLast, outStride, source,
+                                                             ownRange, stamp })
+            w->hide();
+    }
 
     // Last choice kept for the next movie of this session.
     static QSize lastSize(1920, 1080);
@@ -172,12 +291,20 @@ void vtkWindowCube::showExportMovieDialog()
 
     auto syncRows = [&]() {
         const bool scan = (mode->currentIndex() == 0);
+        const bool run = (mode->currentIndex() == 2);
         chStart->setEnabled(scan);
         chEnd->setEnabled(scan);
-        orbitFrames->setEnabled(!scan);
-        bar->setVisible(!scan);
+        orbitFrames->setEnabled(!scan && !run);
+        for (QWidget *w : std::initializer_list<QWidget *>{ outFirst, outLast, outStride, source,
+                                                             ownRange, stamp })
+            w->setEnabled(run);
+        // The colour bars stand beside the 3-D view's picture: an orbit's, or a run's 3-D view.
+        bar->setVisible(!scan && (!run || source->currentIndex() == 0));
         const int frames = scan ? std::abs(chEnd->value() - chStart->value()) + 1
-                                : orbitFrames->value();
+                : run ? static_cast<int>(visivo::seriesmovie::outputs(
+                                                 nOut, m_seriesAvailable, outFirst->value() - 1,
+                                                 outLast->value() - 1, outStride->value()).size())
+                      : orbitFrames->value();
         const QSize px = size->size();
         note->setText(u"%1 frames of %2 × %3, %4 s at %5 fps. %6"_s
                               .arg(frames).arg(px.width()).arg(px.height())
@@ -188,6 +315,9 @@ void vtkWindowCube::showExportMovieDialog()
     QObject::connect(chStart, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
     QObject::connect(chEnd, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
     QObject::connect(orbitFrames, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
+    for (QSpinBox *spin : { outFirst, outLast, outStride })
+        QObject::connect(spin, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
+    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [syncRows](int) { syncRows(); });
     QObject::connect(fps, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
     QObject::connect(size, &visivo::MovieSizeChooser::sizeChanged, &dlg,
                      [syncRows](const QSize &) { syncRows(); });
@@ -209,6 +339,57 @@ void vtkWindowCube::showExportMovieDialog()
     lastSize = size->size();
     if (const QString problem = visivo::movie::sizeProblem(frameSize); !problem.isEmpty()) {
         QMessageBox::warning(this, u"Export Movie"_s, problem);
+        return;
+    }
+
+    // Pick the output: MP4 if ffmpeg is available, else a folder for the frames.
+    const auto chooseOutput = [this](const QString &kind) {
+        QString output;
+        if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
+            const QString base = QFileInfo(this->filepath).completeBaseName();
+            // A full path: a bare name opened the picker in the process's working
+            // directory (the source tree, when launched from a build).
+            const QString dir = visivo::MovieEncoder::defaultFolder();
+            output = QFileDialog::getSaveFileName(
+                    this, u"Export movie as"_s,
+                    QDir(dir).filePath(QStringLiteral("%1_%2.mp4").arg(base, kind)),
+                    u"MP4 video (*.mp4)"_s);
+            if (!output.isEmpty() && !visivo::MovieEncoder::isMovieFile(output))
+                output += u".mp4"_s;
+        } else {
+            output = QFileDialog::getExistingDirectory(
+                    this, u"Save PNG frames to folder"_s, visivo::MovieEncoder::defaultFolder());
+        }
+        return output;
+    };
+
+    if (mode->currentIndex() == 2) {
+        // The outputs of the run (#826): the window steps through them itself.
+        visivo::seriesmovie::Options opt;
+        opt.outputs = visivo::seriesmovie::outputs(nOut, m_seriesAvailable, outFirst->value() - 1,
+                                                   outLast->value() - 1, outStride->value());
+        opt.source = static_cast<visivo::seriesmovie::Source>(source->currentIndex());
+        opt.range = ownRange->isChecked() ? visivo::seriesmovie::RangePolicy::PerOutput
+                                          : visivo::seriesmovie::RangePolicy::Fixed;
+        opt.stampTime = opt.stampOutput = stamp->isChecked();
+        opt.barStrip = bar->isChecked() && haveBar;
+        opt.frameSize = frameSize;
+        opt.fps = fpsVal;
+        if (opt.outputs.isEmpty()) {
+            QMessageBox::information(this, u"Export Movie"_s,
+                                     u"None of the chosen outputs can be opened."_s);
+            return;
+        }
+        if (const QString problem = this->seriesMovieSourceProblem(opt.source); !problem.isEmpty()) {
+            QMessageBox::information(this, u"Export Movie"_s, problem);
+            return;
+        }
+        opt.output = chooseOutput(u"outputs"_s);
+        if (opt.output.isEmpty())
+            return;
+        QString why;
+        if (!this->startSeriesMovie(opt, &why))
+            QMessageBox::warning(this, u"Export Movie"_s, why);
         return;
     }
 
@@ -255,23 +436,7 @@ void vtkWindowCube::showExportMovieDialog()
     if (nFrames < 1)
         return;
 
-    // Pick the output: MP4 if ffmpeg is available, else a folder for the frames.
-    QString output;
-    if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
-        const QString base = QFileInfo(this->filepath).completeBaseName();
-        // A full path: a bare name opened the picker in the process's working
-        // directory (the source tree, when launched from a build).
-        const QString dir = visivo::MovieEncoder::defaultFolder();
-        output = QFileDialog::getSaveFileName(
-                this, u"Export movie as"_s,
-                QDir(dir).filePath(QStringLiteral("%1_%2.mp4").arg(base, scan ? u"channels"_s : u"orbit"_s)),
-                u"MP4 video (*.mp4)"_s);
-        if (!output.isEmpty() && !visivo::MovieEncoder::isMovieFile(output))
-            output += u".mp4"_s;
-    } else {
-        output = QFileDialog::getExistingDirectory(
-                this, u"Save PNG frames to folder"_s, visivo::MovieEncoder::defaultFolder());
-    }
+    const QString output = chooseOutput(scan ? u"channels"_s : u"orbit"_s);
     if (output.isEmpty())
         return;
 
@@ -401,17 +566,8 @@ void vtkWindowCube::showExportMovieDialog()
             run->pose->Azimuth(run->step * i);
             const QScopedValueRollback<bool> frame(self->m_movieFrameActive, true);
             QString error;
-            // The colour bars stand in a strip beside the picture, as in the view:
-            // the scene takes the frame less the strip, so the frame keeps its size.
-            const QSize view = self->ui->vtkCube->size();
-            const double scale = view.height() > 0 ? double(frameSize.height()) / view.height()
-                                                   : 1.0;
-            int strip = run->bar ? int(std::lround(run->bar->width * scale)) : 0;
-            if (strip > frameSize.width() / 3)
-                strip = 0;   // a frame too narrow for its bars has none rather than a sliver of scene
-            const QSize sceneSize(std::max(16, frameSize.width() - strip), frameSize.height());
-            QImage image = visivo::renderexport::renderFrame(
-                    rw, ren, sceneSize,
+            const QImage image = self->renderView3dFrame(
+                    frameSize, run->bar,
                     [&](bool on) {
                         vtkCamera *camera = ren->GetActiveCamera();
                         if (on) {
@@ -423,20 +579,8 @@ void vtkWindowCube::showExportMovieDialog()
                         }
                     },
                     &error);
-            if (image.isNull()) {
+            if (image.isNull())
                 *lastError = error;
-            } else if (run->bar && strip > 0) {
-                QImage framed(frameSize, QImage::Format_RGB32);
-                framed.fill(run->bar->background);
-                QPainter painter(&framed);
-                painter.drawImage(0, 0, image);
-                painter.translate(sceneSize.width(), 0);
-                painter.scale(scale, scale);
-                ColourBarColumn::paint(painter,
-                                       QSize(run->bar->width, view.height()), *run->bar);
-                painter.end();
-                image = framed;
-            }
             done(image);
         };
         job.end = [self]() {
@@ -455,23 +599,9 @@ void vtkWindowCube::showExportMovieDialog()
     }
 
     // A progress window that does not block: the viewer stays in use.
-    auto *progress = new QProgressDialog(u"Starting…"_s, u"Cancel"_s, 0, 1000, this);
-    progress->setWindowTitle(u"Export Movie"_s);
-    progress->setWindowModality(Qt::NonModal);
-    progress->setAutoClose(false);
-    progress->setAutoReset(false);
-    progress->setMinimumDuration(0);
-    progress->setMinimumWidth(380);
-    progress->setAttribute(Qt::WA_DeleteOnClose);
+    QProgressDialog *progress = this->makeMovieProgress(exporter);
     this->m_movieProgress = progress;
     const QPointer<QProgressDialog> shown(progress);
-    QObject::connect(progress, &QProgressDialog::canceled, exporter,
-                     &visivo::MovieExporter::cancel);
-    QObject::connect(exporter, &visivo::MovieExporter::progressed, progress,
-                     [progress](double fraction, const QString &text) {
-        progress->setLabelText(text);
-        progress->setValue(int(fraction * 1000.0));
-    });
     QObject::connect(exporter, &visivo::MovieExporter::finished, this,
                      [self, shown, lastError](bool ok, bool cancelled, const QString &message) {
         if (shown)
