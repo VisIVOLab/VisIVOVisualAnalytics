@@ -183,10 +183,12 @@ void mapThroughTable(vtkLookupTable *lut, vtkImageData *img, std::vector<std::ui
 /// ticks, the field's name, and the threshold when there is one.
 void paintFieldBar(VolumeColorbar *bar, const std::function<void(double, double *)> &colourAt,
                    LutScale::Mode mode, double gamma, double lo, double hi, const QString &title,
-                   std::optional<double> thresholdPosition, const QString &thresholdCaption)
+                   std::optional<double> thresholdPosition, const QString &thresholdCaption,
+                   const QString &note = QString())
 {
     bar->setFromScale([=](double u) { return LutScale::valueAt(mode, u, lo, hi, gamma); }, colourAt);
     bar->setTitle(title);
+    bar->setNote(note);   // where an auto end comes from (plane or volume)
     bar->setThreshold(thresholdPosition, thresholdCaption);
 }
 
@@ -209,6 +211,20 @@ std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fa
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
     return { lo, hi };
+}
+
+/// The range the box draws a field's colours over. A typed end is the user's, the same as in
+/// the slice; an auto end comes from the volume's voxels, and in Log an auto Min is the
+/// volume's positive floor, found as the slice finds its plane's (LutScale::sampledPositiveFloor)
+/// instead of a fixed number of decades under the Max.
+std::array<double, 2> fieldVolumeColourRange(const SimField &f)
+{
+    const bool log = f.scale == LutScale::Mode::Log;
+    const double floor = log && !f.lo && f.volumeImage ? LutScale::sampledPositiveFloor(f.volumeImage) : 0.0;
+    auto r = vf::tableRange(f.lo, f.hi, false, {}, f.dataRange, log, floor);
+    if (log)
+        r = LutScale::rangeFor(LutScale::Mode::Log, r[0], r[1]);
+    return r;
 }
 
 /// Bars side by side from the right edge: each one's offset is the widths of
@@ -528,6 +544,9 @@ void vtkWindowCube::fieldsFollowSlice()
     if (m_fields.empty() || !m_fieldViews)
         return;
     this->updateFieldComposite();
+    // The colour map editors read the plane now on screen, one already read as well as one
+    // that has just arrived.
+    this->fieldEditorsFollowPlane();
 }
 
 void vtkWindowCube::requestFieldSlices()
@@ -606,11 +625,8 @@ void vtkWindowCube::applyFieldSliceResult(const QString &name, const RemoteCubeS
         if (this->fieldNamed(name))
             this->updateFieldComposite();
         this->applyVariablePlane(*f);
-        // The Colour map panel edits this field's plane: the one now on screen.
-        if (this->m_lutPanelBound == LutPanelTarget::Field || this->m_lutPanelWant == LutPanelTarget::Field)
-            this->bindLutPanel(/*force=*/false, LutPanelTarget::Field);
-        if (m_fieldLutCustomizerField == name)
-            this->rebindFieldLutDialog();
+        // The Colour map editors edit this field's plane: the one now on screen.
+        this->fieldEditorsFollowPlane();
     }
 }
 
@@ -743,7 +759,7 @@ void vtkWindowCube::updateFieldComposite()
                 s->GetFiniteRange(own.data(), 0);
         const bool logScale = f->scale == LutScale::Mode::Log;
         const double logFloor = logScale && !f->lo ? LutScale::sampledPositiveFloor(img) : 0.0;
-        const auto range = vf::planeTableRange(f->lo, f->hi, lockedKnown, f->sliceRange, own,
+        const auto range = vf::tableRange(f->lo, f->hi, lockedKnown, f->sliceRange, own,
                                                logScale, logFloor);
         const double lo = range[0], hi = range[1];
         f->sliceRange = { lo, hi };
@@ -912,7 +928,8 @@ void vtkWindowCube::refreshFieldBars2d()
             paintFieldBar(
                     f->bar2d, [lut](double value, double *rgb) { lut->GetColor(value, rgb); },
                     f->scale, f->scaleGamma, f->sliceRange[0], f->sliceRange[1],
-                    this->fieldBarTitle(*f), std::nullopt, QString());
+                    this->fieldBarTitle(*f), std::nullopt, QString(),
+                    vf::autoEndsNote(f->lo, f->hi, u"plane"_s));
             f->bar2d->show();
             order << f->bar2d;
         } else if (f->bar2d) {
@@ -1100,16 +1117,15 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     } else if (vtkVolumeProperty *main = this->volume->GetProperty()) {
         f.property->SetScalarOpacityUnitDistance(main->GetScalarOpacityUnitDistance());
     }
-    double lo = f.lo.value_or(f.dataRange[0]);
-    double hi = f.hi.value_or(f.dataRange[1]);
-    if (!(hi > lo))
-        hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+    const auto plain = vf::tableRange(f.lo, f.hi, false, {}, f.dataRange, false, 0.0);
+    double lo = plain[0];
+    double hi = plain[1];
     // The opacity ramp has the slice's range (rampBounds), not the colours': a
     // Log colour stretch floors only the colours.
     const auto rb = rampBounds(f, lo, hi);
     const double rampLo = rb[0], rampHi = rb[1];
     if (f.scale == LutScale::Mode::Log) {
-        const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
+        const auto r = fieldVolumeColourRange(f);
         lo = r[0];
         hi = r[1];
     }
@@ -1255,15 +1271,10 @@ void vtkWindowCube::refreshFieldBars3d()
             f->bar3d->hide();
             f->bar3d->attachTo(this->m_barColumn3d);
         }
-        double lo = f->lo.value_or(f->dataRange[0]);
-        double hi = f->hi.value_or(f->dataRange[1]);
-        if (!(hi > lo))
-            hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
-        if (f->scale == LutScale::Mode::Log) {
-            const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
-            lo = r[0];
-            hi = r[1];
-        }
+        const auto range = f->scale == LutScale::Mode::Log
+                ? fieldVolumeColourRange(*f)
+                : vf::tableRange(f->lo, f->hi, false, {}, f->dataRange, false, 0.0);
+        const double lo = range[0], hi = range[1];
         // By value there is no default threshold: only a typed one is marked.
         const bool marked = !f->byValue.on || f->threshold.has_value();
         const double threshold = std::clamp(f->threshold.value_or(f->defaultThreshold), lo, hi);
@@ -1274,7 +1285,8 @@ void vtkWindowCube::refreshFieldBars3d()
                                        scalePositionOn(f->scale, f->scaleGamma, threshold, lo, hi))
                              : std::nullopt,
                       marked ? u"threshold %1"_s.arg(QString::number(threshold, 'g', 3))
-                             : QString());
+                             : QString(),
+                      vf::autoEndsNote(f->lo, f->hi, u"volume"_s));
         f->bar3d->show();
         order << f->bar3d;
     }

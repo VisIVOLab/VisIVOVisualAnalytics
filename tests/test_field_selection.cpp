@@ -89,18 +89,18 @@ void TestFieldSelection::aOneEndedRangeIsHonouredEndByEnd()
 {
     const std::array<double, 2> plane{ 0.5, 10.0 }, locked{ 1.0, 4.0 };
     // Only Max typed: Min is the plane's.
-    auto r = planeTableRange(std::nullopt, 8.0, false, locked, plane, false, 0.0);
+    auto r = tableRange(std::nullopt, 8.0, false, locked, plane, false, 0.0);
     QCOMPARE(r[0], 0.5);
     QCOMPARE(r[1], 8.0);
     // Only Min typed.
-    r = planeTableRange(2.0, std::nullopt, false, locked, plane, false, 0.0);
+    r = tableRange(2.0, std::nullopt, false, locked, plane, false, 0.0);
     QCOMPARE(r[0], 2.0);
     QCOMPARE(r[1], 10.0);
     // The locked range gives the auto end; a typed end overrides it.
-    r = planeTableRange(std::nullopt, 8.0, true, locked, plane, false, 0.0);
+    r = tableRange(std::nullopt, 8.0, true, locked, plane, false, 0.0);
     QCOMPARE(r[0], 1.0);
     QCOMPARE(r[1], 8.0);
-    r = planeTableRange(2.0, std::nullopt, true, locked, plane, false, 0.0);
+    r = tableRange(2.0, std::nullopt, true, locked, plane, false, 0.0);
     QCOMPARE(r[0], 2.0);
     QCOMPARE(r[1], 4.0);
 }
@@ -108,19 +108,67 @@ void TestFieldSelection::aOneEndedRangeIsHonouredEndByEnd()
 void TestFieldSelection::theLogFloorOnlyReplacesAnAutoMin()
 {
     const std::array<double, 2> plane{ -3.0, 10.0 }, locked{ 0.0, 0.0 };
-    auto r = planeTableRange(std::nullopt, std::nullopt, false, locked, plane, true, 0.01);
+    auto r = tableRange(std::nullopt, std::nullopt, false, locked, plane, true, 0.01);
     QCOMPARE(r[0], 0.01);
     // A typed Min is the user's, floor or not.
-    r = planeTableRange(0.5, std::nullopt, false, locked, plane, true, 0.01);
+    r = tableRange(0.5, std::nullopt, false, locked, plane, true, 0.01);
     QCOMPARE(r[0], 0.5);
     // Not in Log, no floor.
-    r = planeTableRange(std::nullopt, std::nullopt, false, locked, plane, false, 0.01);
+    r = tableRange(std::nullopt, std::nullopt, false, locked, plane, false, 0.01);
     QCOMPARE(r[0], -3.0);
 }
 
 void TestFieldSelection::aFlatRangeIsOpened()
 {
     const std::array<double, 2> plane{ 4.0, 4.0 }, locked{ 0.0, 0.0 };
-    const auto r = planeTableRange(std::nullopt, std::nullopt, false, locked, plane, false, 0.0);
+    const auto r = tableRange(std::nullopt, std::nullopt, false, locked, plane, false, 0.0);
     QVERIFY(r[1] > r[0]);
+}
+
+void TestFieldSelection::aCrossedRangeMovesTheAutoEnd()
+{
+    const std::array<double, 2> plane{ 10.0, 20.0 }, none{ 0.0, 0.0 };
+    // A typed Max below the auto Min: the Max stands, the Min goes below it.
+    auto r = tableRange(std::nullopt, 5.0, false, none, plane, false, 0.0);
+    QCOMPARE(r[1], 5.0);
+    QVERIFY(r[0] < 5.0);
+    // A typed Min above the auto Max: the Min stands, the Max goes above it.
+    r = tableRange(30.0, std::nullopt, false, none, plane, false, 0.0);
+    QCOMPARE(r[0], 30.0);
+    QVERIFY(r[1] > 30.0);
+    // Both typed and crossed (the user's own doing): the Max is opened, as before.
+    r = tableRange(8.0, 3.0, false, none, plane, false, 0.0);
+    QCOMPARE(r[0], 8.0);
+    QVERIFY(r[1] > 8.0);
+    // A locked Min above a typed Max: the Max stands.
+    const std::array<double, 2> locked{ 10.0, 40.0 };
+    r = tableRange(std::nullopt, 5.0, true, locked, plane, false, 0.0);
+    QCOMPARE(r[1], 5.0);
+    QVERIFY(r[0] < 5.0);
+}
+
+void TestFieldSelection::aLogFloorAboveATypedMaxMovesTheFloor()
+{
+    const std::array<double, 2> plane{ -1.0, 100.0 }, none{ 0.0, 0.0 };
+    // The plane's positive floor (0.5) is above the typed Max (0.1): the Max stands and the
+    // Min stays positive, below it.
+    const auto r = tableRange(std::nullopt, 0.1, false, none, plane, true, 0.5);
+    QCOMPARE(r[1], 0.1);
+    QVERIFY(r[0] > 0.0);
+    QVERIFY(r[0] < 0.1);
+    // A tiny Max keeps a positive Min too.
+    const auto tiny = tableRange(std::nullopt, 1e-13, false, none, plane, true, 0.5);
+    QVERIFY(tiny[0] > 0.0);
+    QVERIFY(tiny[0] < tiny[1]);
+}
+
+void TestFieldSelection::theBarSaysWhereItsAutoEndsComeFrom()
+{
+    QCOMPARE(autoEndsNote(std::nullopt, std::nullopt, QStringLiteral("plane")), QStringLiteral("auto: plane"));
+    QCOMPARE(autoEndsNote(1.0, std::nullopt, QStringLiteral("volume")),
+             QStringLiteral("auto max: volume"));
+    QCOMPARE(autoEndsNote(std::nullopt, 2.0, QStringLiteral("volume")),
+             QStringLiteral("auto min: volume"));
+    // Typed ends are the same in both views: nothing to say.
+    QVERIFY(autoEndsNote(1.0, 2.0, QStringLiteral("plane")).isEmpty());
 }

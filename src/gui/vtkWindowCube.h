@@ -1665,6 +1665,9 @@ protected:
     void editFieldColourMap(const QString &fieldName);
     void showFieldLUTCustomizer();
     void rebindFieldLutDialog();
+    /// The slice on screen changed or its plane arrived: the panel and the floating editor of
+    /// a field read that plane.
+    void fieldEditorsFollowPlane();
     QPointer<LUTCustomizerDialog> m_fieldLutCustomizer;
     QString m_fieldLutCustomizerField;   ///< the field the floating editor was opened on
     /// Let the colour map editors (panel and floating) go of @p fieldName's plane and table.

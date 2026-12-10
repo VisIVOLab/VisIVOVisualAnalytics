@@ -16,6 +16,7 @@
 #include <vtkTrivialProducer.h>
 
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolButton>
 
 #include <cmath>
@@ -275,6 +276,13 @@ void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
     this->bindLutPanel(/*force=*/true);
 }
 
+void vtkWindowCube::fieldEditorsFollowPlane()
+{
+    if (m_lutPanelBound == LutPanelTarget::Field || m_lutPanelWant == LutPanelTarget::Field)
+        this->bindLutPanel(/*force=*/false, LutPanelTarget::Field);
+    this->rebindFieldLutDialog();
+}
+
 void vtkWindowCube::rebindFieldLutDialog()
 {
     // The slice moved: the floating editor reads the field's plane now on screen.
@@ -333,18 +341,27 @@ void vtkWindowCube::showFieldLUTCustomizer()
         return;
     }
     if (!this->m_fieldLutCustomizer) {
+        // A tool window of this one, parented to it: showing it brings up this window's
+        // own group only, not the Data Hub or another window of the application.
         this->m_fieldLutCustomizer = new LUTCustomizerDialog(this);
+        this->m_fieldLutCustomizer->setWindowFlags(Qt::Tool | Qt::WindowTitleHint
+                                                   | Qt::WindowCloseButtonHint);
         QObject::connect(this->m_fieldLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
-            if (this->m_fieldLutCustomizer)
-                this->onFieldLutEdited(this->m_fieldLutCustomizer->editor(),
-                                       this->m_fieldLutCustomizerField);
+            if (!this->m_fieldLutCustomizer)
+                return;
+            this->onFieldLutEdited(this->m_fieldLutCustomizer->editor(),
+                                   this->m_fieldLutCustomizerField);
+            // A slice that moved while this range was typed and not yet applied was not
+            // followed: the editor is bound to the plane on screen now that it is applied.
+            QTimer::singleShot(0, this, [this]() { this->rebindFieldLutDialog(); });
         });
     }
     this->m_fieldLutCustomizerField = f->name;
     this->m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
+    const bool wasShown = this->m_fieldLutCustomizer->isVisible();
     this->m_fieldLutCustomizer->show();
-    this->m_fieldLutCustomizer->raise();
-    this->m_fieldLutCustomizer->activateWindow();
+    if (wasShown)
+        this->m_fieldLutCustomizer->raise();
 }
 
 void vtkWindowCube::onFieldLutEdited(LUTCustomizerWidget *editor, const QString &fieldName)

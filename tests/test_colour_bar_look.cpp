@@ -96,6 +96,7 @@ class TestColourBarLook : public QObject
 private slots:
     void barsOfAStripShareTheirGeometry();
     void aNoteAddedLaterRealignsTheStrip();
+    void everyBarOfAHostTakesANewSpan();
     void aBarHiddenOrRemovedRepaintsItsNeighbour();
     void aMidGreyStripGetsTheMoreReadableInk();
     void everyViewDrawsTheSameBar();
@@ -164,6 +165,35 @@ void TestColourBarLook::barsOfAStripShareTheirGeometry()
     QVERIFY(onScreen(barA).first >= 0);
     QCOMPARE(onScreen(barA).first, onScreen(barB).first);
     QCOMPARE(onScreen(barA).second, onScreen(barB).second);
+}
+
+void TestColourBarLook::everyBarOfAHostTakesANewSpan()
+{
+    // Fields stacked beside a 2-D slice: the image was refitted, so the span changed. Each bar
+    // is raised as it is placed, which reorders the host's children: none may be left on the
+    // old span (it was drawn taller than its neighbours until the next redraw).
+    QWidget host;
+    host.resize(400, 360);
+    QList<VolumeColorbar *> bars;
+    for (int i = 0; i < 4; ++i) {
+        auto *bar = new VolumeColorbar(&host);
+        bar->attachTo(&host);
+        bar->setLook(makeLook(u"tr%1"_s.arg(i), QString(), QString(), std::nullopt));
+        bar->show();
+        bars << bar;
+    }
+    ColourBarColumn::setSpanOnAll(&host, QPair<int, int>(20, 300));
+    ColourBarColumn::setSpanOnAll(&host, QPair<int, int>(60, 200));
+    for (const VolumeColorbar *bar : bars) {
+        QCOMPARE(bar->y(), 60);
+        QCOMPARE(bar->height(), 200);
+    }
+    // A bar made after the span was set takes the host's.
+    auto *late = new VolumeColorbar(&host);
+    late->attachTo(&host);
+    late->setLook(makeLook(u"late"_s, QString(), QString(), std::nullopt));
+    QCOMPARE(late->y(), 60);
+    QCOMPARE(late->height(), 200);
 }
 
 void TestColourBarLook::aNoteAddedLaterRealignsTheStrip()

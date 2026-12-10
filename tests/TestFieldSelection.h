@@ -22,4 +22,7 @@ private slots:
     void aOneEndedRangeIsHonouredEndByEnd();
     void theLogFloorOnlyReplacesAnAutoMin();
     void aFlatRangeIsOpened();
+    void aCrossedRangeMovesTheAutoEnd();
+    void aLogFloorAboveATypedMaxMovesTheFloor();
+    void theBarSaysWhereItsAutoEndsComeFrom();
 };

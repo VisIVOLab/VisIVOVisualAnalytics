@@ -94,23 +94,47 @@ inline std::optional<double> endAfterEditor(std::optional<double> current, EndEd
     return current;
 }
 
-/// The range a field's plane is drawn over: each typed end as it is, an auto end from the
-/// range kept while the slice range is locked (when known), else from the plane's own
-/// finite range. In Log an auto Min is the plane's positive floor (@p logFloor, 0: none);
-/// a typed Min is the user's. A flat range is opened a little.
-inline std::array<double, 2> planeTableRange(std::optional<double> typedLo, std::optional<double> typedHi,
-                                             bool lockedRangeKnown, const std::array<double, 2> &locked,
-                                             const std::array<double, 2> &plane, bool logScale,
-                                             double logFloor)
+/// The range a field is drawn over, in its plane or in its volume: each typed end as it is,
+/// an auto end from @p locked (the range kept while the slice range is locked, when
+/// @p lockedRangeKnown) else from @p own (the plane's or the volume's finite range). In Log
+/// an auto Min is the positive floor (@p logFloor, 0: none), found the same way in both
+/// views; a typed Min is the user's. A range that crosses or is flat is repaired by moving
+/// the auto end when only one end is typed (a typed Max stands, the Min goes below it; a
+/// typed Min stands, the Max goes above it), else by opening the Max a little.
+inline std::array<double, 2> tableRange(std::optional<double> typedLo, std::optional<double> typedHi,
+                                        bool lockedRangeKnown, const std::array<double, 2> &locked,
+                                        const std::array<double, 2> &own, bool logScale,
+                                        double logFloor)
 {
-    const auto &autoRange = lockedRangeKnown ? locked : plane;
+    const auto &autoRange = lockedRangeKnown ? locked : own;
     double lo = typedLo.value_or(autoRange[0]);
     double hi = typedHi.value_or(autoRange[1]);
     if (logScale && !typedLo && logFloor > 0.0)
         lo = logFloor;
-    if (!(hi > lo))
-        hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+    if (!(hi > lo)) {
+        const auto gap = [](double v) { return std::max(1e-12, std::abs(v) * 1e-6); };
+        if (typedHi && !typedLo) {
+            lo = hi - gap(hi);
+            if (logScale && !(lo > 0.0) && hi > 0.0)
+                lo = 0.5 * hi;   // a Log range stays positive
+        } else {
+            hi = lo + gap(lo);
+        }
+    }
     return { lo, hi };
+}
+
+/// What a field's colour bar says about its auto ends: where they come from (@p source:
+/// "plane" in the slice, "volume" in the box), so the two views' different auto ranges are
+/// not mistaken for one. Empty when both ends are typed (identical in both views).
+inline QString autoEndsNote(std::optional<double> typedLo, std::optional<double> typedHi,
+                            const QString &source)
+{
+    if (typedLo && typedHi)
+        return {};
+    const QString which = typedLo ? QStringLiteral("max") : typedHi ? QStringLiteral("min") : QString();
+    return which.isEmpty() ? QStringLiteral("auto: ") + source
+                           : QStringLiteral("auto ") + which + QStringLiteral(": ") + source;
 }
 
 }   // namespace visivo::fields
