@@ -159,6 +159,21 @@ void vtkWindowCube::removePaneField(int slot, const QString &name)
         this->bindLutPanel(/*force=*/true);
 }
 
+void vtkWindowCube::reorderPaneFields(int slot, const QStringList &names)
+{
+    if (slot < 0 || slot > 3)
+        return;
+    PaneFieldState &st = m_paneFields[std::size_t(slot)];
+    // @p names lists the pane's own variable too (it is the first card and stays so): orderLike
+    // leaves it out, as it is not one of the added fields.
+    if (!st.reorderTo(pf::orderLike(st.names(), names)))
+        return;
+    // The order is the compositing order: the picture (and the bars beside it) is redone, and
+    // the layout saved with it.
+    this->queuePaneComposite(slot);
+    this->queueVariableReconcile();
+}
+
 void vtkWindowCube::forgetPaneField(const QString &name)
 {
     for (int i = 0; i < 4; ++i) {
@@ -400,18 +415,11 @@ void vtkWindowCube::resolvePendingPaneFields()
         }
         // The order is the layout's (Layered and Split read it): the looks kept and the ones just
         // made are put in it, the kept looks as they are.
-        {
-            const QStringList before = st.names();
-            const QStringList order = pf::orderLike(before, pending);
-            std::stable_sort(st.extras.begin(), st.extras.end(), [&](const auto &a, const auto &b) {
-                return order.indexOf(a->name) < order.indexOf(b->name);
-            });
-            // Only the order changed: the picture already composed and the cards are of the old
-            // order, so both are redone.
-            if (st.names() != before) {
-                this->queuePaneComposite(i);
-                any = true;
-            }
+        // Only the order changed: the picture already composed and the cards are of the old
+        // order, so both are redone.
+        if (st.reorderTo(pf::orderLike(st.names(), pending))) {
+            this->queuePaneComposite(i);
+            any = true;
         }
         // The pane now shows a variable that is also in its list (the user picked it from the
         // dropdown): it is the pane's own card, not a second one.

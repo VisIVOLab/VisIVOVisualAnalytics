@@ -14,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -36,6 +37,16 @@ struct PaneFieldState
             if (e->name == name)
                 return e.get();
         return nullptr;
+    }
+    /// The added fields in the order @p order gives (see panefields::orderLike), each look kept as
+    /// it is. True when the order changed.
+    bool reorderTo(const QStringList &order)
+    {
+        const QStringList before = names();
+        std::stable_sort(extras.begin(), extras.end(), [&](const auto &a, const auto &b) {
+            return order.indexOf(a->name) < order.indexOf(b->name);
+        });
+        return names() != before;
     }
     QStringList names() const
     {

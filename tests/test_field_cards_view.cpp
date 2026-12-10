@@ -33,9 +33,11 @@ QList<FieldCard> cards()
     FieldCard prs;
     prs.name = QStringLiteral("prs");
     prs.colourMap = QStringLiteral("PureCyan");
+    prs.movable = true;
     FieldCard vx;
     vx.name = QStringLiteral("vx1");
     vx.colourMap = QStringLiteral("PureMagenta");
+    vx.movable = true;
     return { main, prs, vx };
 }
 
@@ -81,6 +83,7 @@ private slots:
     void theTickShowsOrHidesTheField();
     void aClickOnTheBodyOnlySelects();
     void theXIsDrawnOnRemovableCardsOnly();
+    void aMovedCardKeepsItsSelectionItsTickAndItsX();
 };
 
 void TestFieldCardsView::theCardsAreAsWideAsTheListAndStackWithoutScrolling()
@@ -169,6 +172,32 @@ void TestFieldCardsView::theXIsDrawnOnRemovableCardsOnly()
     const int without = distinctColours(visivo::layerRemoveRect(f.cardOf(0)));
     QVERIFY2(withX > 1, "a removable card draws its x");
     QCOMPARE(without, 1);
+}
+
+void TestFieldCardsView::aMovedCardKeepsItsSelectionItsTickAndItsX()
+{
+    Fixture f;
+    // The section's drag setup: the image window's layer list does the same.
+    f.view.setDragEnabled(true);
+    f.view.setAcceptDrops(true);
+    f.view.setDragDropMode(QAbstractItemView::InternalMove);
+    f.view.setDefaultDropAction(Qt::MoveAction);
+    f.view.setCurrentIndex(f.model->index(1));   // prs
+    QVERIFY(f.model->moveCard(2, 1));            // vx1 goes above it
+    // The view followed the move: prs is still the selected card, one row down.
+    QCOMPARE(f.model->nameAt(f.view.currentIndex().row()), QStringLiteral("prs"));
+    QCOMPARE(f.view.currentIndex().row(), 2);
+    // The tick of the row now holding prs unticks prs; the x of the row now holding vx1 asks for vx1.
+    QStringList told;
+    f.model->onShownChanged = [&told](const QString &name, bool) { told << name; };
+    QTest::mouseClick(f.view.viewport(), Qt::LeftButton, {},
+                      visivo::layerCheckboxRect(f.cardOf(2)).center());
+    QCOMPARE(told, QStringList{ QStringLiteral("prs") });
+    QSignalSpy removed(f.delegate, &LayerCardDelegate::removeRequested);
+    QTest::mouseClick(f.view.viewport(), Qt::LeftButton, {},
+                      visivo::layerRemoveRect(f.cardOf(1)).center());
+    QCOMPARE(removed.count(), 1);
+    QCOMPARE(f.model->nameAt(removed.first().first().toModelIndex().row()), QStringLiteral("vx1"));
 }
 
 QTEST_MAIN(TestFieldCardsView)

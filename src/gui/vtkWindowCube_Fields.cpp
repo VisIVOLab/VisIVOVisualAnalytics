@@ -30,6 +30,7 @@
 #include "theme/DockRowLayout.h"
 #include "theme/DockWidgets.h"
 #include "FieldSelection.h"
+#include "FieldCardListView.h"
 #include "LayerCardDelegate.h"
 #include "LUTCustomizerDialog.h"
 #include "LayerCardGeometry.h"
@@ -1332,7 +1333,7 @@ void vtkWindowCube::rebuildFieldsPanel()
     };
 
     if (layers) {
-        auto *view = new QListView();
+        auto *view = new FieldCardListView();
         auto *model = new vf::FieldCardModel(view);
         m_fieldCardModel = model;
         model->setCards(this->fieldCards());
@@ -1359,7 +1360,35 @@ void vtkWindowCube::rebuildFieldsPanel()
                     this->requestFieldSlices();
             }
         };
+        // Drag a card to reorder, as in the image window's layer list: the order is the order the
+        // pane composes its fields in. Only the pane's added fields move (the pane's own variable
+        // is the first layer by design); the window's own view has no saved order, so no card of
+        // it is movable.
+        model->onOrderChanged = [this, slot](const QStringList &names, const QString &moved) {
+            if (slot < 0)
+                return;
+            Q_UNUSED(moved);
+            this->reorderPaneFields(slot, names);
+        };
+        // The card dragged is the selected one, as in the layer list (the press made it the
+        // list's current card). Done when the drag is over, dropped or cancelled alike: a press
+        // selects only on release, and a drag has none. Selecting builds the section again, so
+        // it waits for the drag's own call stack to return.
+        view->onDragFinished = [this, model, detailNow, view = QPointer<FieldCardListView>(view)]() {
+            QTimer::singleShot(0, this, [this, model, detailNow, view]() {
+                if (!view)
+                    return;
+                const QString name = model->nameAt(view->currentIndex().row());
+                if (!name.isEmpty() && name != detailNow())
+                    this->selectField(name);
+            });
+        };
         view->setModel(model);
+        view->setDragEnabled(true);
+        view->setAcceptDrops(true);
+        view->setDragDropMode(QAbstractItemView::InternalMove);
+        view->setDefaultDropAction(Qt::MoveAction);
+        view->setDropIndicatorShown(true);
         auto *delegate = new LayerCardDelegate(view);
         view->setItemDelegate(delegate);
         view->setSpacing(0);
@@ -1369,8 +1398,10 @@ void vtkWindowCube::rebuildFieldsPanel()
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->setToolTip(slot >= 0 ? u"Tick shows or hides a field in this pane; x takes it out and "
-                                     u"frees what it holds. The selected card's colour map is "
-                                     u"edited in the Colour map panel."_s
+                                     u"frees what it holds. Drag a card to change the order the "
+                                     u"fields are drawn in (the pane's own variable stays first). "
+                                     u"The selected card's colour map is edited in the Colour map "
+                                     u"panel."_s
                                    : u"Tick shows or hides a field in the slice and in the 3-D box; "
                                      u"x takes it out and frees what it holds. The selected card's "
                                      u"colour map is edited in the Colour map panel."_s);
@@ -1383,15 +1414,24 @@ void vtkWindowCube::rebuildFieldsPanel()
             view->setCurrentIndex(model->index(row));
         connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this,
                 [this, model, detailNow](const QModelIndex &current) {
+                    // A mouse press waits for its release (clicked, below): selecting builds the
+                    // section again and would delete the list under the press, so a card could
+                    // not be dragged unless it was already the selected one.
+                    if (QGuiApplication::mouseButtons() & Qt::LeftButton)
+                        return;
                     const QString name = model->nameAt(current.row());
                     if (!name.isEmpty() && name != detailNow())
                         this->selectField(name);
                 });
-        // A click on the card that is already selected still hands the Colour map panel to it
-        // (the panel may have followed a pane since).
+        // A click selects the card; on the card that is already selected it still hands the
+        // Colour map panel to it (the panel may have followed a pane since).
         connect(view, &QListView::clicked, this, [this, model, detailNow](const QModelIndex &index) {
             const QString name = model->nameAt(index.row());
-            if (!name.isEmpty() && name == detailNow())
+            if (name.isEmpty())
+                return;
+            if (name != detailNow())
+                this->selectField(name);
+            else
                 this->followFieldInLutPanel(name);
         });
         connect(delegate, &LayerCardDelegate::removeRequested, this,
@@ -1631,6 +1671,7 @@ QList<vf::FieldCard> vtkWindowCube::fieldCards() const
             c.colourMap = f->colourMap;
             c.scale = scaleOf(f->scale);
             c.opacity = f->opacity;
+            c.movable = true;   // the order is the pane's, and the layout saves it
             cards << c;
         }
         return cards;

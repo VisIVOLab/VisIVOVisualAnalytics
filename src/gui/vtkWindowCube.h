@@ -4515,6 +4515,9 @@ protected:
     QList<QPair<QString, QString>> paneFieldsToAdd(int slot) const;
     void addPaneField(int slot, const QString &name, const QString &path);
     void removePaneField(int slot, const QString &name);
+    /// The cards of pane @p slot were dragged into @p names' order: its added fields follow, the
+    /// picture and the bars are redone and the layout saved.
+    void reorderPaneFields(int slot, const QStringList &names);
     /// A variable left the window (its Session Data row was removed): it leaves every pane's list.
     void forgetPaneField(const QString &name);
     /// The picture of pane @p slot's fields, or its plane alone when it has none shown (or a

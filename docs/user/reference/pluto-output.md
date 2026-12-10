@@ -138,7 +138,11 @@ after the other, never over the data. The selected card's colour map is edited i
 takes the field out of that pane and frees what it held (its planes here and its dataset on
 the backend) unless another pane or the window's own view still uses it; removing the field's
 *FIELD* row in Session Data takes it out of every pane. At most three fields are in one pane,
-the pane's variable included. A variable that the window's own field names (the slice and the
+the pane's variable included. **Drag a card** to change the order the fields are drawn in
+(the order of *Layered* and *Split*; the colour bars follow it): the card goes where the
+line shows when you drop it, and the layout remembers the order. The pane's own variable stays
+the first card and cannot be dragged or dropped above. The window's own view (the 3-D box and
+its slice) has no order to change. A variable that the window's own field names (the slice and the
 3-D box) is not offered to a pane. The lists are part of the layout saved with the output
 file and go on to the next output of a timeline, by name; the colour maps of the added fields
 start from the defaults there.

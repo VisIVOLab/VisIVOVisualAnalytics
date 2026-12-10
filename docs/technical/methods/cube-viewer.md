@@ -471,7 +471,14 @@ field.
   (`PaneFieldState.h`, a `FieldLook`); the field's dataset and planes are the window's
   record of that variable (`SimField`), read once for however many panes use it and let
   go with the last (`PaneVariables.h` `reconcile`, which counts the lists). The 3-D box
-  is not touched.
+  is not touched. The cards are dragged to reorder like the image window's layer list
+  (`FieldCardModel`: `beginMoveRows`, so the selection stays on the card; `canMoveCard` keeps
+  every card with `movable == false`, the pane's own variable, on its row). A move reaches
+  the window as `onOrderChanged` -> `reorderPaneFields` (`PaneFieldState::reorderTo`, the same
+  sort a restored layout uses), which redoes the composite and saves the layout. Selecting a
+  card waits for the mouse release (a press that rebuilt the section would delete the list
+  under the drag); after a drag, dropped or cancelled, `FieldCardListView::onDragFinished`
+  selects the card that was dragged.
 - **3-D box.** Each field's voxels are read once with the route the cube was
   read with: the preview at the stride in use, or the box of the full-resolution
   cube. The result must have the dimensions of the cube drawn, or the field is

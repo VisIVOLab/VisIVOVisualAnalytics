@@ -18,4 +18,9 @@ private slots:
     void refreshingWithAnotherNumberOfCardsResets();
     void aCardIsFoundByName();
     void theRolesAreTheOnesLayerListModelAnswersToo();
+    void onlyTheCardsMarkedMovableCanBeDragged();
+    void theFirstCardStaysFirst();
+    void movingACardReordersTheRowsAndKeepsItsState();
+    void theSelectedFieldStaysTheSameFieldWhenCardsMove();
+    void aDropMovesTheCardAndRefusesAboveTheFirst();
 };

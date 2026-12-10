@@ -946,6 +946,7 @@ set(PROJECT_SOURCES
         src/gui/LayerBlendLut.h
         src/gui/FieldOverlay.h
         src/gui/FieldCardModel.h
+        src/gui/FieldCardListView.h
         src/gui/SimField.h
         src/gui/FieldComposite.cpp
         src/gui/FieldComposite.h
