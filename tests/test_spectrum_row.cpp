@@ -1,0 +1,206 @@
+// test_spectrum_row.cpp
+// Unit tests for the spectrum row of the cube window (#843): SpectrumRowModel.h.
+
+#include "TestSpectrumRow.h"
+
+#include "SpectrumRowModel.h"
+
+#include <QSet>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+namespace sr = visivo::spectrumrow;
+
+namespace {
+sr::Curve curve(const QString &id, const QString &x = u"Velocity"_s,
+                const QString &y = u"jy/beam"_s, bool live = false)
+{
+    return sr::Curve{ id, x, y, live };
+}
+}
+
+void TestSpectrumRow::height_startsAtAQuarterOfTheGrid()
+{
+    QCOMPARE(sr::rowHeightFor(1000, sr::kDefaultFraction), 250);
+    QCOMPARE(sr::rowHeightFor(800, sr::kDefaultFraction), 200);
+}
+
+void TestSpectrumRow::height_neverBelowTheFloorNorAboveTheCeiling()
+{
+    // A quarter of 400 px is 100, under the floor.
+    QCOMPARE(sr::rowHeightFor(400, 0.25), sr::kMinRowHeight);
+    // 0.9 is clamped to the ceiling share.
+    QCOMPARE(sr::rowHeightFor(1000, 0.9), int(std::lround(1000 * sr::kMaxFraction)));
+}
+
+void TestSpectrumRow::height_aVeryShortGridKeepsItsPanes()
+{
+    // 200 px grid: the floor (150) would leave the panes 50 px, the ceiling wins.
+    QCOMPARE(sr::rowHeightFor(200, 0.25), 120);
+}
+
+void TestSpectrumRow::height_noGridNoHeight()
+{
+    QCOMPARE(sr::rowHeightFor(0, 0.25), 0);
+    QCOMPARE(sr::rowHeightFor(-5, 0.25), 0);
+}
+
+void TestSpectrumRow::height_dragRemembersTheShare()
+{
+    // The user drags the divider to 300 of 1000 px: that share comes back at any grid height.
+    const double f = sr::fractionAfterDrag(300, 1000, sr::kDefaultFraction);
+    QCOMPARE(f, 0.3);
+    QCOMPARE(sr::rowHeightFor(2000, f), 600);
+    // Nothing to measure: the previous share stays.
+    QCOMPARE(sr::fractionAfterDrag(0, 1000, 0.4), 0.4);
+    QCOMPARE(sr::fractionAfterDrag(300, 0, 0.4), 0.4);
+    // A drag past the limit is remembered at the limit.
+    QCOMPARE(sr::fractionAfterDrag(990, 1000, 0.25), sr::kMaxFraction);
+}
+
+void TestSpectrumRow::height_aBadShareFallsBackToTheDefault()
+{
+    QCOMPARE(sr::sanitisedFraction(0.0), sr::kDefaultFraction);
+    QCOMPARE(sr::sanitisedFraction(-1.0), sr::kDefaultFraction);
+    QCOMPARE(sr::sanitisedFraction(std::nan("")), sr::kDefaultFraction);
+    QCOMPARE(sr::sanitisedFraction(3.0), sr::kMaxFraction);
+}
+
+void TestSpectrumRow::unit_readsTheLastParentheses()
+{
+    QCOMPARE(sr::unitOfAxisTitle(u"Intensity (Jy/beam)"_s), u"jy/beam"_s);
+    QCOMPARE(sr::unitOfAxisTitle(u"Flux (mJy) (Jy/Beam)"_s), u"jy/beam"_s);
+    QCOMPARE(sr::unitOfAxisTitle(u"Mean value"_s), QString());
+    QCOMPARE(sr::unitOfAxisTitle(u"Mean value ()"_s), QString());
+    QCOMPARE(sr::unitOfAxisTitle(QString()), QString());
+}
+
+void TestSpectrumRow::groups_layeredPutsSameUnitCurvesInOnePlot()
+{
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s), curve(u"c"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(g.size(), 1);
+    QCOMPARE(g[0], (QList<int>{ 0, 1, 2 }));
+}
+
+void TestSpectrumRow::groups_layeredNeverMixesUnits()
+{
+    // Two in Jy/beam, one in K: the third gets a plot of its own even in Layered.
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s, u"Velocity"_s, u"k"_s), curve(u"c"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(g[0], (QList<int>{ 0, 2 }));
+    QCOMPARE(g[1], (QList<int>{ 1 }));
+}
+
+void TestSpectrumRow::groups_layeredNeverMixesSpectralAxes()
+{
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s, u"Channel"_s) };
+    QCOMPARE(sr::plotGroups(c, sr::Mode::Layered).size(), 2);
+}
+
+void TestSpectrumRow::groups_splitGivesEveryCurveItsOwnPlot()
+{
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s), curve(u"c"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Split);
+    QCOMPARE(g.size(), 3);
+    QCOMPARE(g[1], (QList<int>{ 1 }));
+}
+
+void TestSpectrumRow::groups_noCurvesNoPlots()
+{
+    QVERIFY(sr::plotGroups({}, sr::Mode::Layered).isEmpty());
+    QVERIFY(sr::plotGroups({}, sr::Mode::Split).isEmpty());
+}
+
+void TestSpectrumRow::groups_splitByUnitsOnlyInLayered()
+{
+    const QList<sr::Curve> same{ curve(u"a"_s), curve(u"b"_s) };
+    const QList<sr::Curve> mixed{ curve(u"a"_s), curve(u"b"_s, u"Velocity"_s, u"k"_s) };
+    QVERIFY(!sr::splitByUnits(same, sr::Mode::Layered));
+    QVERIFY(sr::splitByUnits(mixed, sr::Mode::Layered));
+    // In Split the user asked for it: not the units' doing.
+    QVERIFY(!sr::splitByUnits(mixed, sr::Mode::Split));
+}
+
+void TestSpectrumRow::primary_theLivePreviewElseTheFirst()
+{
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"live"_s, u"Velocity"_s, u"jy/beam"_s, true),
+                              curve(u"c"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(sr::primaryOfGroup(c, g[0]), 1);
+    const QList<sr::Curve> kept{ curve(u"a"_s), curve(u"b"_s) };
+    QCOMPARE(sr::primaryOfGroup(kept, sr::plotGroups(kept, sr::Mode::Layered)[0]), 0);
+    QCOMPARE(sr::primaryOfGroup(kept, {}), -1);
+}
+
+void TestSpectrumRow::groupOf_findsThePlotOfACurve()
+{
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s, u"Velocity"_s, u"k"_s), curve(u"c"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(sr::groupOf(c, g, u"c"_s), 0);
+    QCOMPARE(sr::groupOf(c, g, u"b"_s), 1);
+    QCOMPARE(sr::groupOf(c, g, u"zzz"_s), -1);
+}
+
+void TestSpectrumRow::colours_areDistinctAndCycle()
+{
+    QSet<QString> seen;
+    for (int i = 0; i < 8; ++i)
+        seen.insert(sr::curveColour(i));
+    QCOMPARE(seen.size(), 8);
+    QCOMPARE(sr::curveColour(8), sr::curveColour(0));
+    QCOMPARE(sr::curveColour(-1), sr::curveColour(7));
+}
+
+void TestSpectrumRow::state_roundTrips()
+{
+    sr::State s;
+    s.open = true;
+    s.fraction = 0.33;
+    s.mode = sr::Mode::Split;
+    const QString token = sr::encodeState(s);
+    QVERIFY(!token.isEmpty());
+    QVERIFY(sr::decodeState(token) == s);
+    sr::State closed;
+    closed.open = false;
+    closed.fraction = 0.4;
+    closed.mode = sr::Mode::Layered;
+    QVERIFY(sr::decodeState(sr::encodeState(closed)) == closed);
+}
+
+void TestSpectrumRow::state_aLayoutSavedBeforeTheRowReadsClosed()
+{
+    const sr::State s = sr::decodeState(QString());
+    QVERIFY(!s.open);
+    QCOMPARE(s.fraction, sr::kDefaultFraction);
+    QCOMPARE(int(s.mode), int(sr::Mode::Layered));
+}
+
+void TestSpectrumRow::state_aGarbledTokenReadsAsTheDefault()
+{
+    for (const QString &bad : { u"open"_s, u"open|x|split"_s, u"a|b"_s, u"open|0.3|split|extra"_s }) {
+        const sr::State s = sr::decodeState(bad);
+        QVERIFY2(!s.open && s.fraction == sr::kDefaultFraction, qPrintable(bad));
+    }
+    // A fraction out of range is brought back inside.
+    QCOMPARE(sr::decodeState(u"open|9|split"_s).fraction, sr::kMaxFraction);
+}
+
+void TestSpectrumRow::state_theDefaultIsNotWritten()
+{
+    QVERIFY(sr::encodeState(sr::State{}).isEmpty());
+    sr::State open;
+    open.open = true;
+    QVERIFY(!sr::encodeState(open).isEmpty());
+}
+
+void TestSpectrumRow::mode_tokens()
+{
+    QCOMPARE(int(sr::modeFromToken(u"split"_s)), int(sr::Mode::Split));
+    QCOMPARE(int(sr::modeFromToken(u"SPLIT"_s)), int(sr::Mode::Split));
+    QCOMPARE(int(sr::modeFromToken(u"layered"_s)), int(sr::Mode::Layered));
+    QCOMPARE(int(sr::modeFromToken(u"nonsense"_s)), int(sr::Mode::Layered));
+    QCOMPARE(sr::modeLabel(sr::Mode::Split), u"Split"_s);
+    QCOMPARE(sr::modeLabel(sr::Mode::Layered), u"Layered"_s);
+}

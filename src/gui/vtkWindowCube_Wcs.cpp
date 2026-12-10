@@ -426,6 +426,7 @@ void vtkWindowCube::setRestFrequency(double restFreqHz)
         else
             this->m_paneSpectra[i]->setSpectralAxisContext(QString(), QString(), 0.0);
     }
+    this->repushRowSpectralContext();   // the spectrum row's plots (#843)
     // The region spectrum is always on the cube's own axis.
     this->pushSpectralAxisContext(this->probePlotWidget);
 }

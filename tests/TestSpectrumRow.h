@@ -1,0 +1,35 @@
+#pragma once
+// TestSpectrumRow.h
+// QTest class for the cube window's spectrum row (#843): its height rule and the share the user
+// leaves it at, how its curves are grouped into plots (Layered, Split, and the units that are
+// never drawn on one axis), which curve of a plot the controls act on, and the saved token.
+
+#include <QObject>
+
+class TestSpectrumRow : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void height_startsAtAQuarterOfTheGrid();
+    void height_neverBelowTheFloorNorAboveTheCeiling();
+    void height_aVeryShortGridKeepsItsPanes();
+    void height_noGridNoHeight();
+    void height_dragRemembersTheShare();
+    void height_aBadShareFallsBackToTheDefault();
+    void unit_readsTheLastParentheses();
+    void groups_layeredPutsSameUnitCurvesInOnePlot();
+    void groups_layeredNeverMixesUnits();
+    void groups_layeredNeverMixesSpectralAxes();
+    void groups_splitGivesEveryCurveItsOwnPlot();
+    void groups_noCurvesNoPlots();
+    void groups_splitByUnitsOnlyInLayered();
+    void primary_theLivePreviewElseTheFirst();
+    void groupOf_findsThePlotOfACurve();
+    void colours_areDistinctAndCycle();
+    void state_roundTrips();
+    void state_aLayoutSavedBeforeTheRowReadsClosed();
+    void state_aGarbledTokenReadsAsTheDefault();
+    void state_theDefaultIsNotWritten();
+    void mode_tokens();
+};

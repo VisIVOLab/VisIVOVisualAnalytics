@@ -932,12 +932,58 @@ void ProfileWidget::setSpectrumCurrentChannel(double spectralValueAtChannel)
     if (!m_channelMarker) {
         m_channelMarker = new QCPItemLine(ui->plot1);
         m_channelMarker->setPen(QPen(QColor(tPrimary()), 1.0, Qt::DashLine));
+        // From the bottom to the top of the plot whatever the value axis does: the cursor
+        // lives on in a row whose plots rescale at every update.
+        m_channelMarker->start->setTypeY(QCPItemPosition::ptAxisRectRatio);
+        m_channelMarker->end->setTypeY(QCPItemPosition::ptAxisRectRatio);
     }
-    m_channelMarker->start->setCoords(spectralValueAtChannel,
-                                      ui->plot1->yAxis->range().lower);
-    m_channelMarker->end->setCoords(spectralValueAtChannel,
-                                    ui->plot1->yAxis->range().upper);
+    m_channelMarker->start->setCoords(spectralValueAtChannel, 0.0);
+    m_channelMarker->end->setCoords(spectralValueAtChannel, 1.0);
     ui->plot1->replot();
+}
+
+void ProfileWidget::setLinkedAxisSignals(bool on)
+{
+    if (!ui->plot1)
+        return;
+    for (const QMetaObject::Connection &c : std::as_const(m_linkConnections))
+        QObject::disconnect(c);
+    m_linkConnections.clear();
+    if (!on)
+        return;
+    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
+    QPointer<ProfileWidget> self(this);
+    m_linkConnections << QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged),
+                                          this, [self](const QCPRange &r) {
+                                              if (self)
+                                                  emit self->xRangeChanged(r.lower, r.upper);
+                                          });
+    // A click that did not drag picks the channel under it; a drag pans, a wheel zooms.
+    m_linkConnections << QObject::connect(ui->plot1, &QCustomPlot::mousePress, this,
+                                          [self](QMouseEvent *e) {
+                                              if (self && e->button() == Qt::LeftButton)
+                                                  self->m_clickPress = e->pos();
+                                          });
+    m_linkConnections << QObject::connect(
+            ui->plot1, &QCustomPlot::mouseRelease, this, [self](QMouseEvent *e) {
+                if (!self || e->button() != Qt::LeftButton || self->m_pickComponent >= 0
+                    || (e->pos() - self->m_clickPress).manhattanLength() > 3)
+                    return;
+                if (!self->ui->plot1->axisRect()->rect().contains(e->pos()))
+                    return;
+                emit self->channelPicked(self->ui->plot1->xAxis->pixelToCoord(e->pos().x()));
+            });
+}
+
+void ProfileWidget::setSpectrumXRange(double lower, double upper)
+{
+    if (!ui->plot1 || m_dialogInProgress || !(upper > lower))
+        return;
+    const QCPRange now = ui->plot1->xAxis->range();
+    if (now.lower == lower && now.upper == upper)
+        return;
+    ui->plot1->xAxis->setRange(lower, upper);
+    ui->plot1->replot(QCustomPlot::rpQueuedReplot);
 }
 
 // ── Gaussian line fit (backend /v1/spectral/linefit) ─────────────────────────

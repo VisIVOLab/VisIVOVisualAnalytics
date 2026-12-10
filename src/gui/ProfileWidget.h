@@ -7,6 +7,8 @@
 #include <vtkSmartPointer.h>
 
 #include <QColor>
+#include <QList>
+#include <QPoint>
 #include <QWidget>
 #include <QVector>
 
@@ -108,6 +110,14 @@ public:
     /// displaying). Drawn as a vertical reference line on the spectrum.
     /// Pass spectralValueAtChannel = NaN to clear the marker.
     void setSpectrumCurrentChannel(double spectralValueAtChannel);
+
+    /// For a plot that is one of several stacked in the cube window's spectrum row (#843): while
+    /// on, a change of the x range is reported (xRangeChanged) and a click that does not drag
+    /// reports the spectral value under it (channelPicked). Off by default.
+    void setLinkedAxisSignals(bool on);
+    /// Set the x range. A change emits xRangeChanged like a drag does, so the one that links
+    /// the plots guards against the echo.
+    void setSpectrumXRange(double lower, double upper);
 
     /// Give the widget the backend coordinates so the "Fit Gaussian" button can
     /// call POST /v1/spectral/linefit on the current spectrum. Without this the
@@ -220,6 +230,11 @@ public:
     QString statsToolTip() const;                 ///< its tooltip: fit warnings and caveats
 
 signals:
+    /// The x range of the spectrum plot changed (only while setLinkedAxisSignals is on).
+    void xRangeChanged(double lower, double upper);
+    /// The user clicked the plot at this spectral value (only while setLinkedAxisSignals is on).
+    void channelPicked(double spectralValue);
+
     /// Emitted whenever the displayed spectrum / its stats / pin set changes, so an external
     /// (Inspector) controls panel can refresh its stats readout + enabled/pin state.
     void spectrumChanged();
@@ -266,6 +281,8 @@ private:
     QCPItemLine *refLineX;
     QCPItemLine *refLineY;
     QCPItemLine *m_channelMarker{ nullptr };
+    QList<QMetaObject::Connection> m_linkConnections;   ///< setLinkedAxisSignals(true)
+    QPoint m_clickPress;                                 ///< where the last left press landed
     UsageMode usageMode{ UsageMode::ProbeLive };
 
     QPushButton *m_btnSavePlot1 { nullptr };

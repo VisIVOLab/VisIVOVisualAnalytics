@@ -26,6 +26,8 @@
 #include "LutScale.h"
 #include "MomentDisplayRange.h"
 #include "PaneGrid.h"
+#include "ProfileWidget.h"
+#include "SpectrumRowModel.h"
 #include "PaneFieldState.h"
 #include "PaneFields.h"
 #include "PaneVariables.h"
@@ -794,6 +796,9 @@ private:
         QVector<double> key;      ///< spectral axis (velocity / frequency)
         QVector<double> values;   ///< intensity per channel
         QString xLabel, yLabel;   ///< axis titles
+        /// The unit the values were recorded in when the title names none (a region's "Mean value"):
+        /// the spectrum row never layers it with a spectrum in another unit (#843).
+        QString unit;
         QString label;            ///< identical to the tree/dropdown label
         /// Where a line-of-sight spectrum was taken (the CSV export writes it):
         /// dataset pixel and WCS position; -1 / empty for a region or a stack.
@@ -804,6 +809,86 @@ private:
     std::array<class ProfileWidget *, 4> m_paneSpectra{ nullptr, nullptr, nullptr, nullptr };
     class ProfileWidget *ensureSlotSpectrumView(int slot, const QString &xLabel,
                                                 const QString &yLabel);   ///< per-slot spectrum view
+    /// A configured, chrome-less spectrum plot: the one factory behind a pane's view and the
+    /// plots of the spectrum row.
+    class ProfileWidget *createSpectrumView(const QString &xLabel, const QString &yLabel);
+    /// Put the product's curve, axes, spectral-axis context, CSV provenance and export gate in
+    /// @p sp (mountView and the spectrum row both do).
+    void loadSpectrumView(class ProfileWidget *sp, const QString &productId);
+
+    // ── The spectrum row (#843) ──────────────────────────────────────────────────
+    // Spectra (the live one, the kept ones) open in ONE full-width pane under the 1 / 2 / 4
+    // grid, not in more panes of it: the panes above keep their layout and widths, and give the
+    // row only its height. The row is a pane of the grid (PaneGrid::row(): header, title menu,
+    // maximise, close) but not one of its four slots, so the slot arrays, the layout rules and
+    // every "visible pane" loop stay what they were. Its curves are Layered in one plot, or Split
+    // into stacked plots that share the spectral axis and the channel cursor; curves that
+    // cannot share a value axis (another unit) are split even in Layered (SpectrumRowModel.h).
+    // A spectrum can still be put in an ordinary pane from the pane's view menu.
+    static constexpr int kSpectrumRowSlot = 4;   ///< what "the row" answers where a pane slot is asked
+    /// The row's chrome goes into @p outer, a vertical splitter whose first widget is the main
+    /// splitter.
+    void buildSpectrumRow(QSplitter *outer);
+    /// Show @p id in the row (opening it at its remembered height). False: not a spectrum
+    /// product of this window, or the row is not built.
+    bool addSpectrumToRow(const QString &id);
+    /// Take @p id out of the row (it stays a product). The row closes with its last curve unless
+    /// @p closeIfEmpty is false (the caller is about to add another).
+    void removeSpectrumFromRow(const QString &id, bool closeIfEmpty = true);
+    /// Close the row and let go of every curve in it; the panes are as they were before it opened.
+    void closeSpectrumRow();
+    void closeSpectrumRowIfEmpty();
+    bool spectrumInRow(const QString &id) const { return m_rowSpectra.contains(id); }
+    bool spectrumRowOpen() const;
+    /// Lay the row's curves out again (after a curve was added or removed, the mode or a unit
+    /// changed) / push one curve's new data (a live update) without rebuilding what did not change.
+    void rebuildSpectrumRow();
+    void refreshSpectrumRowCurve(const QString &id);
+    void setSpectrumRowMode(visivo::spectrumrow::Mode mode);
+    /// The row becomes the selected pane (the Inspector's spectrum controls act on its plot
+    /// @p plot, or the last one used when -1) / stops being it.
+    void selectSpectrumRow(int plot = -1);
+    /// Select the row on the plot that draws @p id (false when the row does not hold it).
+    bool selectSpectrumInRow(const QString &id);
+    void applyRowHeight(int gridHeight = -1);
+    void updateRowChannelCursor();
+    void onRowChannelPicked(double spectralValue);
+    void repushRowSpectralContext();
+    void syncRowChrome();
+    void applySpectrumRowState(const visivo::spectrumrow::State &state);
+    visivo::spectrumrow::State spectrumRowState() const;
+    /// The spectrum product a plot draws as its main curve: a pane's or a row plot's.
+    QString spectrumProductOf(const class ProfileWidget *view) const;
+    /// The plot and product the Inspector's controls act on while the row is the selected pane
+    /// (@p selected) or, failing that, while a tool's live spectrum is drawn in it.
+    class ProfileWidget *rowInspectorTarget(QString *productId, bool selected) const;
+    /// One plot of the row: the widget, the products it draws (the first of @c ids that is its
+    /// @c primary is the main curve, the others are laid over it) and what its x axis is.
+    struct RowPlot
+    {
+        QPointer<class ProfileWidget> view;
+        QStringList ids;
+        QString primary;
+        QString xKey;
+    };
+    QList<visivo::spectrumrow::Curve> spectrumRowCurves() const;   ///< the row's products as curves
+    void applyRowOverlays(const RowPlot &plot);   ///< the curves laid over a plot's main one
+    QList<RowPlot> m_rowPlots;
+    QStringList m_rowSpectra;                 ///< product ids in the row, in the order added
+    visivo::spectrumrow::Mode m_rowMode{ visivo::spectrumrow::Mode::Layered };
+    double m_rowFraction{ visivo::spectrumrow::kDefaultFraction };   ///< its share of the grid's height
+    bool m_rowSelected{ false };              ///< the row, not a pane, is the one controls act on
+    int m_rowFocusPlot{ 0 };
+    bool m_rowSyncingX{ false };              ///< echo guard of the linked x range
+    bool m_rowBuilt{ false };
+    QPointer<QSplitter> m_gridSplitter;       ///< vertical: the main splitter, then the row
+    QPointer<QSplitter> m_rowTracks;          ///< vertical: the row's plots
+    QPointer<QComboBox> m_rowModeCombo;
+    /// The other regions' live spectra laid over the selected region's (Tools ▸ Regions ▸
+    /// Overlay All Region Spectra), as curves: for a pane (applyLiveRegionOverlay) and for the
+    /// row. False when that setting is off or no region is selected.
+    bool liveRegionOverlayCurves(QVector<ProfileWidget::OverlayCurve> *curves,
+                                 QString *primaryName, QColor *primaryColour);
 
     // Spectrum controls migrated to Inspector › Analysis (they used to clutter each spectrum
     // pane). Built once, shown only while the ACTIVE pane is a spectrum product, and driven onto
@@ -1510,6 +1595,8 @@ private:
         QString mainFields;
         QString mainLooks;
         int activePane{ 0 };
+        /// The spectrum row's state (SpectrumRowModel.h): empty in a layout saved before it.
+        QString spectrumRow;
         QByteArray splitterState, leftColumnState, rightColumnState;
         bool sessionCollapsed{ false };
         bool inspectorCollapsed{ true };

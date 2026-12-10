@@ -1,0 +1,587 @@
+// The cube viewer's spectrum row (issue #843) — partial class of vtkWindowCube.
+//
+// Extracting a spectrum used to put it in a pane of the grid, so a click on the slice grew the
+// grid (1 -> 2 -> 4) and reshaped the 3-D view and the slice the user had arranged, and a
+// spectrum, which is wide and short, was squeezed into a square. Spectra now open in ONE
+// full-width row under the grid:
+//
+//   * the panes above keep their layout (1, 2 side by side or stacked, 4) and their widths;
+//     they only give the row its height, always the same share;
+//   * the row is a pane of the grid, with the same chrome (PaneGrid::row(): active border,
+//     title menu, maximise), and is closed with its own button: no separate dock;
+//   * the live spectrum and the kept ones share it, Layered in one plot or Split into stacked
+//     plots that share the spectral axis and the channel cursor. Curves that cannot share a
+//     value axis (another unit) are split even in Layered (SpectrumRowModel.h);
+//   * the channel cursor of every plot on the cube's spectral axis follows the slice's channel,
+//     and a click on a plot moves the slice to that channel.
+//
+// The row is NOT a fifth slot of the pane arrays: it keeps the layout rules, the slot loops
+// and the saved pane arrangement as they were, and adds its own state to the saved layout.
+// A spectrum can still be put in an ordinary pane from the pane's view menu, as before.
+//
+// The pure rules (height, grouping, tokens) are in SpectrumRowModel.h and unit-tested.
+
+#include "vtkWindowCube.h"
+#include "ui_vtkWindowCube.h"
+
+#include "ProfileWidget.h"
+
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QMenu>
+#include <QPair>
+#include <QShortcut>
+#include <QSplitter>
+#include <QTimer>
+#include <QToolButton>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+using namespace Qt::StringLiterals;
+namespace sr = visivo::spectrumrow;
+
+bool vtkWindowCube::spectrumRowOpen() const
+{
+    return m_rowBuilt && m_paneGrid && m_paneGrid->rowVisible();
+}
+
+void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
+{
+    if (m_rowBuilt || !m_paneGrid || !outer)
+        return;
+    m_gridSplitter = outer;
+    m_paneGrid->buildRow(outer);
+    const PaneGrid::Slot &row = m_paneGrid->row();
+    if (!row.frame || !row.viewHostLayout)
+        return;
+    row.frame->setMinimumHeight(sr::kMinRowHeight);
+
+    // The row's plots: one, or several stacked, in a splitter the user can drag.
+    m_rowTracks = new QSplitter(Qt::Vertical, row.viewHost);
+    m_rowTracks->setChildrenCollapsible(false);
+    row.viewHostLayout->addWidget(m_rowTracks);
+
+    // The title is the row's view menu: which spectra are in it.
+    if (row.titleBtn) {
+        row.titleBtn->setText(u"Spectra ▾"_s);
+        auto *menu = new QMenu(row.titleBtn);
+        row.titleBtn->setMenu(menu);
+        QObject::connect(menu, &QMenu::aboutToShow, this, [this, menu]() {
+            menu->clear();
+            QList<QPair<QString, QString>> all;   // label, id
+            for (auto it = m_products1d.cbegin(); it != m_products1d.cend(); ++it)
+                all.push_back({ it->label, it.key() });
+            std::sort(all.begin(), all.end());
+            for (const auto &entry : std::as_const(all)) {
+                QAction *a = menu->addAction(entry.first);
+                a->setCheckable(true);
+                a->setChecked(m_rowSpectra.contains(entry.second));
+                a->setToolTip(u"Show or hide this spectrum in the row. It stays in Session Data."_s);
+                const QString id = entry.second;
+                QObject::connect(a, &QAction::triggered, this, [this, id](bool on) {
+                    if (on)
+                        this->addSpectrumToRow(id);
+                    else
+                        this->removeSpectrumFromRow(id);
+                });
+            }
+            if (all.isEmpty())
+                menu->addAction(u"No spectra yet"_s)->setEnabled(false);
+            menu->addSeparator();
+            QObject::connect(menu->addAction(u"Close the row"_s), &QAction::triggered, this,
+                             [this]() { this->closeSpectrumRow(); });
+        });
+    }
+
+    // Layered / Split: the same two words as a pane's fields.
+    m_rowModeCombo = new QComboBox();
+    for (const sr::Mode m : { sr::Mode::Layered, sr::Mode::Split })
+        m_rowModeCombo->addItem(sr::modeLabel(m), int(m));
+    m_rowModeCombo->setToolTip(
+            u"Layered: every spectrum in one plot. Split: one plot per spectrum, stacked, sharing "
+            u"the spectral axis and the channel cursor, each with its own value axis. Spectra in "
+            u"another unit are never drawn on one value axis: they are split even when Layered."_s);
+    if (row.controls)
+        row.controls->addWidget(m_rowModeCombo);
+    QObject::connect(m_rowModeCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
+        if (i >= 0)
+            this->setSpectrumRowMode(static_cast<sr::Mode>(m_rowModeCombo->itemData(i).toInt()));
+    });
+
+    QObject::connect(m_paneGrid, &PaneGrid::rowPressed, this, [this]() { this->selectSpectrumRow(); });
+    QObject::connect(m_paneGrid, &PaneGrid::rowMaximiseToggled, this, [this]() {
+        m_paneGrid->setRowMaximised(!m_paneGrid->rowMaximised());
+        if (m_escRestoreShortcut)
+            m_escRestoreShortcut->setEnabled(m_paneGrid->rowMaximised() || m_maximizedPane >= 0
+                                             || anyTool2dArmed() || anyTool3dArmed());
+    });
+    QObject::connect(m_paneGrid, &PaneGrid::rowCloseRequested, this,
+                     [this]() { this->closeSpectrumRow(); });
+
+    // The height is the user's: a drag of the divider is remembered, a resize of the window
+    // keeps the share (the panes take the rest, always the same amount of height for the row).
+    QObject::connect(m_gridSplitter, &QSplitter::splitterMoved, this, [this]() {
+        if (!spectrumRowOpen() || m_paneGrid->rowMaximised())
+            return;
+        const QList<int> sz = m_gridSplitter->sizes();
+        if (sz.size() != 2)
+            return;
+        m_rowFraction = sr::fractionAfterDrag(sz[1], sz[0] + sz[1], m_rowFraction);
+        this->saveLayoutSettings();
+    });
+    m_gridSplitter->installEventFilter(this);
+
+    // The channel cursor follows the slice.
+    QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this,
+                     [this]() { this->updateRowChannelCursor(); });
+    m_rowBuilt = true;
+}
+
+// ── Opening, closing, laying out ─────────────────────────────────────────────
+
+bool vtkWindowCube::addSpectrumToRow(const QString &id)
+{
+    if (!m_rowBuilt || !m_products1d.contains(id))
+        return false;
+    if (!m_rowSpectra.contains(id))
+        m_rowSpectra << id;
+    const bool opening = !spectrumRowOpen();
+    if (opening) {
+        m_paneGrid->setRowVisible(true);
+        this->applyRowHeight();
+        // The splitter is laid out a moment later when the row has just been shown.
+        QTimer::singleShot(0, this, [this]() { this->applyRowHeight(); });
+    }
+    this->rebuildSpectrumRow();
+    if (opening)
+        this->saveLayoutSettings();
+    return true;
+}
+
+void vtkWindowCube::removeSpectrumFromRow(const QString &id, bool closeIfEmpty)
+{
+    if (!m_rowSpectra.removeAll(id))
+        return;
+    if (m_rowSpectra.isEmpty() && !closeIfEmpty)
+        return;   // the caller adds the next one, and the row stays at its height
+    this->rebuildSpectrumRow();
+}
+
+void vtkWindowCube::closeSpectrumRowIfEmpty()
+{
+    if (m_rowSpectra.isEmpty() && spectrumRowOpen())
+        this->closeSpectrumRow();
+}
+
+void vtkWindowCube::closeSpectrumRow()
+{
+    if (!m_rowBuilt)
+        return;
+    const bool wasOpen = spectrumRowOpen();
+    m_rowSpectra.clear();
+    // Let go of every plot and the curves in them: a closed row holds nothing.
+    while (!m_rowPlots.isEmpty()) {
+        RowPlot p = m_rowPlots.takeLast();
+        if (p.view) {
+            p.view->setLinkedAxisSignals(false);
+            p.view->updateSpectrumPlot({}, {}, QString(), /*live=*/false);
+            p.view->setOverlaySpectra({});
+            p.view->setParent(nullptr);
+            p.view->deleteLater();
+        }
+    }
+    m_paneGrid->setRowVisible(false);   // also gives a maximised row back
+    const bool wasSelected = m_rowSelected;
+    m_rowSelected = false;
+    m_rowFocusPlot = 0;
+    refreshPaneActiveStyles();
+    if (wasSelected || m_specInspTarget)
+        this->updateSpectrumInspectorControls();
+    if (wasOpen)
+        this->saveLayoutSettings();
+}
+
+void vtkWindowCube::applyRowHeight(int gridHeight)
+{
+    if (!m_gridSplitter || !spectrumRowOpen() || m_paneGrid->rowMaximised())
+        return;
+    const int total = (gridHeight >= 0 ? gridHeight : m_gridSplitter->height())
+            - m_gridSplitter->handleWidth();
+    const int h = sr::rowHeightFor(total, m_rowFraction);
+    if (h <= 0)
+        return;
+    const QList<int> now = m_gridSplitter->sizes();
+    if (now.size() == 2 && now[1] == h && now[0] + now[1] == total)
+        return;
+    m_gridSplitter->setSizes({ total - h, h });
+}
+
+QList<sr::Curve> vtkWindowCube::spectrumRowCurves() const
+{
+    // A spectrum with no spectral label is on the cube's own axis; one with no unit in its value
+    // title ("Mean value" of a region) is in the cube's own unit. A product recorded in another
+    // unit (a spectrum pinned before the display unit was switched) keeps its own.
+    const QString cubeAxis = this->spectralAxisTitle();
+    const QString cubeUnit = sr::unitOfAxisTitle(this->intensityAxisLabel());
+    QList<sr::Curve> out;
+    for (const QString &id : m_rowSpectra) {
+        const auto it = m_products1d.constFind(id);
+        if (it == m_products1d.constEnd())
+            continue;
+        sr::Curve c;
+        c.id = id;
+        c.x = (it->xLabel.isEmpty() || it->xLabel == cubeAxis) ? cubeAxis : it->xLabel;
+        const QString unit = !it->unit.isEmpty() ? it->unit : sr::unitOfAxisTitle(it->yLabel);
+        c.y = unit.isEmpty() ? cubeUnit : unit;
+        c.live = (id == m_spectrumLiveId) || (id == m_regionLiveId);
+        out.push_back(c);
+    }
+    return out;
+}
+
+void vtkWindowCube::rebuildSpectrumRow()
+{
+    if (!m_rowBuilt || !m_rowTracks)
+        return;
+    // A product that is gone has nothing to show (a row never keeps one: it would hold its curve).
+    m_rowSpectra.erase(std::remove_if(m_rowSpectra.begin(), m_rowSpectra.end(),
+                                      [this](const QString &id) { return !m_products1d.contains(id); }),
+                       m_rowSpectra.end());
+    if (m_rowSpectra.isEmpty()) {
+        this->closeSpectrumRow();
+        return;
+    }
+    const QList<sr::Curve> curves = this->spectrumRowCurves();
+    const QList<QList<int>> groups = sr::plotGroups(curves, m_rowMode);
+
+    const int before = int(m_rowPlots.size());
+    while (m_rowPlots.size() < groups.size()) {
+        ProfileWidget *v = this->createSpectrumView(QString(), QString());
+        v->setLinkedAxisSignals(true);
+        // One spectral axis: dragging or zooming a plot moves the others on the same axis.
+        QObject::connect(v, &ProfileWidget::xRangeChanged, this,
+                         [this, view = QPointer<ProfileWidget>(v)](double lo, double hi) {
+                             if (m_rowSyncingX || !view)
+                                 return;
+                             QString key;
+                             for (const RowPlot &p : std::as_const(m_rowPlots))
+                                 if (p.view == view)
+                                     key = p.xKey;
+                             m_rowSyncingX = true;
+                             for (const RowPlot &p : std::as_const(m_rowPlots))
+                                 if (p.view && p.view != view && p.xKey == key)
+                                     p.view->setSpectrumXRange(lo, hi);
+                             m_rowSyncingX = false;
+                         });
+        QObject::connect(v, &ProfileWidget::channelPicked, this,
+                         [this](double value) { this->onRowChannelPicked(value); });
+        m_rowTracks->addWidget(v);
+        v->show();
+        RowPlot p;
+        p.view = v;
+        m_rowPlots.push_back(p);
+    }
+    while (m_rowPlots.size() > groups.size()) {
+        RowPlot p = m_rowPlots.takeLast();
+        if (p.view) {
+            p.view->setLinkedAxisSignals(false);
+            p.view->updateSpectrumPlot({}, {}, QString(), /*live=*/false);   // frees its curve
+            p.view->setOverlaySpectra({});
+            p.view->setParent(nullptr);
+            p.view->deleteLater();
+        }
+    }
+    for (int g = 0; g < groups.size(); ++g) {
+        RowPlot &p = m_rowPlots[g];
+        const int primaryAt = sr::primaryOfGroup(curves, groups[g]);
+        p.primary = curves[groups[g][primaryAt]].id;
+        p.xKey = curves[groups[g][primaryAt]].x;
+        // The main curve first, then the ones laid over it in the order they were added.
+        p.ids = { p.primary };
+        for (int k = 0; k < groups[g].size(); ++k)
+            if (k != primaryAt)
+                p.ids << curves[groups[g][k]].id;
+        if (!p.view)
+            continue;
+        this->loadSpectrumView(p.view, p.primary);
+        this->applyRowOverlays(p);
+    }
+    if (int(m_rowPlots.size()) != before && m_rowPlots.size() > 1) {
+        // Equal heights; the row's own height is the grid's business.
+        QList<int> equal;
+        for (qsizetype i = 0; i < m_rowPlots.size(); ++i)
+            equal << (1 << 20);
+        m_rowTracks->setSizes(equal);
+    }
+    m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
+    this->syncRowChrome();
+    this->updateRowChannelCursor();
+    this->updateSpectrumInspectorControls();
+}
+
+void vtkWindowCube::applyRowOverlays(const RowPlot &plot)
+{
+    if (!plot.view)
+        return;
+    QVector<ProfileWidget::OverlayCurve> curves;
+    QString name;
+    QColor colour;
+    auto labelOf = [this](const QString &id) { return m_products1d.value(id).label; };
+    auto colourOf = [this](const QString &id) {
+        return QColor(sr::curveColour(int(std::max<qsizetype>(0, m_rowSpectra.indexOf(id)))));
+    };
+    if (plot.ids.size() > 1) {
+        name = labelOf(plot.primary);
+        colour = colourOf(plot.primary);
+        for (int k = 1; k < plot.ids.size(); ++k) {
+            const auto it = m_products1d.constFind(plot.ids[k]);
+            if (it == m_products1d.constEnd())
+                continue;
+            ProfileWidget::OverlayCurve c;
+            c.name = it->label;
+            c.colour = colourOf(plot.ids[k]);
+            c.key = it->key;
+            c.values = it->values;
+            curves.push_back(std::move(c));
+        }
+    }
+    // The other regions' live spectra, when that setting is on and this plot draws the live one.
+    if (!m_regionLiveId.isEmpty() && plot.primary == m_regionLiveId) {
+        QVector<ProfileWidget::OverlayCurve> extra;
+        QString extraName;
+        QColor extraColour;
+        if (this->liveRegionOverlayCurves(&extra, &extraName, &extraColour)) {
+            name = extraName;
+            colour = extraColour;
+            curves += extra;
+        }
+    }
+    if (curves.isEmpty()) {
+        if (plot.view->overlaySpectrumCount() > 0)
+            plot.view->setOverlaySpectra({});
+        return;
+    }
+    plot.view->setOverlaySpectra(curves, name, colour);
+}
+
+void vtkWindowCube::refreshSpectrumRowCurve(const QString &id)
+{
+    // A live update, or a unit that changed, for one spectrum of the row: the plots are laid out
+    // again only when the grouping changed; otherwise just that plot's data moves.
+    if (!spectrumRowOpen() || id.isEmpty() || !m_rowSpectra.contains(id))
+        return;
+    const QList<sr::Curve> curves = this->spectrumRowCurves();
+    const QList<QList<int>> groups = sr::plotGroups(curves, m_rowMode);
+    bool same = groups.size() == m_rowPlots.size();
+    for (int g = 0; same && g < groups.size(); ++g) {
+        QStringList ids;
+        for (int i : groups[g])
+            ids << curves[i].id;
+        const int primaryAt = sr::primaryOfGroup(curves, groups[g]);
+        const QString primary = primaryAt >= 0 ? curves[groups[g][primaryAt]].id : QString();
+        QStringList have = m_rowPlots[g].ids;
+        std::sort(ids.begin(), ids.end());
+        std::sort(have.begin(), have.end());
+        same = (ids == have) && primary == m_rowPlots[g].primary;
+    }
+    if (!same) {
+        this->rebuildSpectrumRow();
+        return;
+    }
+    const auto it = m_products1d.constFind(id);
+    if (it == m_products1d.constEnd())
+        return;
+    for (const RowPlot &p : std::as_const(m_rowPlots)) {
+        if (!p.view || !p.ids.contains(id))
+            continue;
+        if (p.primary == id) {
+            p.view->setSpectrumAxisLabels(it->xLabel, it->yLabel);
+            p.view->updateSpectrumPlot(it->key, it->values, it->label, /*live=*/true);
+            p.view->setSpectrumContext(this->filepath, it->pixelX, it->pixelY, it->position);
+        }
+        this->applyRowOverlays(p);
+    }
+    this->syncRowChrome();
+}
+
+void vtkWindowCube::setSpectrumRowMode(sr::Mode mode)
+{
+    if (mode == m_rowMode)
+        return;
+    m_rowMode = mode;
+    this->syncRowChrome();
+    if (spectrumRowOpen())
+        this->rebuildSpectrumRow();
+    this->saveLayoutSettings();
+}
+
+void vtkWindowCube::syncRowChrome()
+{
+    if (!m_rowBuilt)
+        return;
+    if (m_rowModeCombo) {
+        const QSignalBlocker block(m_rowModeCombo);
+        m_rowModeCombo->setCurrentIndex(m_rowModeCombo->findData(int(m_rowMode)));
+    }
+    const PaneGrid::Slot &row = m_paneGrid->row();
+    if (!row.qualifier)
+        return;
+    QStringList bits;
+    bits << (m_rowSpectra.size() == 1 ? u"1 spectrum"_s : u"%1 spectra"_s.arg(m_rowSpectra.size()));
+    if (sr::splitByUnits(this->spectrumRowCurves(), m_rowMode))
+        bits << u"split by unit"_s;
+    if (!m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId))
+        bits << (this->probeFrozen ? u"\U0001F512 pinned, click the slice to resume"_s
+                                   : u"\U0001F7E2 live, hover the slice"_s);
+    row.qualifier->setText(bits.join(u"  ·  "_s));
+}
+
+// ── The row as the selected pane ─────────────────────────────────────────────
+
+void vtkWindowCube::selectSpectrumRow(int plot)
+{
+    if (!spectrumRowOpen())
+        return;
+    if (plot >= 0 && plot < m_rowPlots.size())
+        m_rowFocusPlot = plot;
+    m_rowSelected = true;
+    refreshPaneActiveStyles();
+    this->updateSpectrumInspectorControls();
+}
+
+bool vtkWindowCube::selectSpectrumInRow(const QString &id)
+{
+    if (!spectrumRowOpen() || !m_rowSpectra.contains(id))
+        return false;
+    for (int i = 0; i < m_rowPlots.size(); ++i)
+        if (m_rowPlots[i].ids.contains(id)) {
+            this->selectSpectrumRow(i);
+            return true;
+        }
+    return false;
+}
+
+ProfileWidget *vtkWindowCube::rowInspectorTarget(QString *productId, bool selected) const
+{
+    if (!spectrumRowOpen() || m_rowPlots.isEmpty())
+        return nullptr;
+    int at = -1;
+    if (selected) {
+        at = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
+    } else {
+        // A running tool's live spectrum, whichever plot draws it.
+        for (const QString &live : { m_spectrumLiveId, m_regionLiveId }) {
+            if (live.isEmpty())
+                continue;
+            for (int i = 0; i < m_rowPlots.size() && at < 0; ++i)
+                if (m_rowPlots[i].ids.contains(live))
+                    at = i;
+            if (at >= 0)
+                break;
+        }
+    }
+    if (at < 0 || !m_rowPlots[at].view)
+        return nullptr;
+    if (productId)
+        *productId = m_rowPlots[at].primary;
+    return m_rowPlots[at].view;
+}
+
+QString vtkWindowCube::spectrumProductOf(const ProfileWidget *view) const
+{
+    if (!view)
+        return {};
+    for (int i = 0; i < 4; ++i)
+        if (m_paneSpectra[i] == view)
+            return m_slots[i].view.productId;
+    for (const RowPlot &p : m_rowPlots)
+        if (p.view == view)
+            return p.primary;
+    return {};
+}
+
+// ── The channel cursor ───────────────────────────────────────────────────────
+
+void vtkWindowCube::updateRowChannelCursor()
+{
+    if (!spectrumRowOpen())
+        return;
+    bool ok = false;
+    // The spin box is 1-based, the spectral axis wants a dataset voxel index.
+    const double value = this->spectralAxisValue(ui->spinSlice->value() - 1, &ok);
+    const QString cubeAxis = this->spectralAxisTitle();
+    for (const RowPlot &p : std::as_const(m_rowPlots))
+        if (p.view)
+            p.view->setSpectrumCurrentChannel(
+                    ok && p.xKey == cubeAxis ? value : std::numeric_limits<double>::quiet_NaN());
+}
+
+void vtkWindowCube::onRowChannelPicked(double spectralValue)
+{
+    // A click on a plot on the cube's own spectral axis moves the slice to the channel under it.
+    const auto *from = qobject_cast<ProfileWidget *>(sender());
+    for (const RowPlot &p : std::as_const(m_rowPlots))
+        if (p.view == from && p.xKey != this->spectralAxisTitle())
+            return;
+    const int channels = ui->spinSlice->maximum();
+    int best = -1;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    for (int c = 0; c < channels; ++c) {
+        bool ok = false;
+        const double v = this->spectralAxisValue(c, &ok);
+        if (!ok)
+            return;   // the axis has no physical values: nothing to compare the click with
+        const double d = std::abs(v - spectralValue);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = c;
+        }
+    }
+    if (best >= 0 && ui->spinSlice->value() != best + 1)
+        ui->spinSlice->setValue(best + 1);
+}
+
+void vtkWindowCube::repushRowSpectralContext()
+{
+    // The rest frequency arrived (or changed): the plots on the cube's own axis take it.
+    const QString cubeAxis = this->spectralAxisTitle();
+    for (const RowPlot &p : std::as_const(m_rowPlots)) {
+        if (!p.view)
+            continue;
+        if (p.xKey == cubeAxis)
+            this->pushSpectralAxisContext(p.view);
+        else
+            p.view->setSpectralAxisContext(QString(), QString(), 0.0);
+    }
+}
+
+// ── The saved layout ─────────────────────────────────────────────────────────
+
+sr::State vtkWindowCube::spectrumRowState() const
+{
+    sr::State s;
+    s.open = spectrumRowOpen();
+    s.fraction = m_rowFraction;
+    s.mode = m_rowMode;
+    return s;
+}
+
+void vtkWindowCube::applySpectrumRowState(const sr::State &state)
+{
+    // The height and the way it draws come back at once. Whether it was open does not open an
+    // empty row (the spectra are products of a session and are not saved): the row opens when
+    // the first spectrum arrives, at that height; a window that already has spectra opens it.
+    m_rowFraction = sr::sanitisedFraction(state.fraction);
+    m_rowMode = state.mode;
+    this->syncRowChrome();
+    if (state.open && !m_rowSpectra.isEmpty() && !spectrumRowOpen() && m_rowBuilt) {
+        m_paneGrid->setRowVisible(true);
+        this->applyRowHeight();
+        this->rebuildSpectrumRow();
+    } else if (spectrumRowOpen()) {
+        this->applyRowHeight();
+        this->rebuildSpectrumRow();
+    }
+}

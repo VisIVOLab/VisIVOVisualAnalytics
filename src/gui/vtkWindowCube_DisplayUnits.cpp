@@ -99,6 +99,7 @@ void vtkWindowCube::rescaleProbeSpectrum(double factor)
             && m_paneSpectra[i])
             m_paneSpectra[i]->updateSpectrumPlot(s.key, s.values, u"Spectrum (live)"_s,
                                                  /*live=*/true);
+    this->refreshSpectrumRowCurve(m_spectrumLiveId);
 }
 
 void vtkWindowCube::rescaleVolumeColourState(double factor)
