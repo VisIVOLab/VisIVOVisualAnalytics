@@ -317,8 +317,9 @@ is then greyed out, its tooltip says that no `definitions.h` was found, and
   and probe values, statistics, histogram, isosurface and threshold levels, the
   axes of the 2-D view and the time all follow; the data in the file do not
   change.
-- *Units…* takes the run's three units, or a factor and a unit for this
-  variable (for example `Msun/pc^3`) and for the coordinates (for example `pc`).
+- *Units…* takes the run's three units, or, for this variable and for the
+  coordinates, what one code unit is: *1 code unit =* a factor and a unit
+  (for example `Msun/pc^3`, `pc`).
   A field left empty keeps what the file gives; *Forget typed* goes back to
   `definitions.h`. What you type is kept with the run, so every variable of it
   and a later session use it, and it replaces `definitions.h` for that number.
