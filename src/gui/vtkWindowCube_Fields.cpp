@@ -1361,14 +1361,14 @@ void vtkWindowCube::rebuildFieldsPanel()
             }
         };
         // Drag a card to reorder, as in the image window's layer list: the order is the order the
-        // pane composes its fields in. Only the pane's added fields move (the pane's own variable
-        // is the first layer by design); the window's own view has no saved order, so no card of
-        // it is movable.
+        // view composes its fields in (the pane's, or the window's own slice and 3-D box). Only
+        // the added fields move (the view's own variable is the first layer by design).
         model->onOrderChanged = [this, slot](const QStringList &names, const QString &moved) {
-            if (slot < 0)
-                return;
             Q_UNUSED(moved);
-            this->reorderPaneFields(slot, names);
+            if (slot < 0)
+                this->reorderMainFields(names);
+            else
+                this->reorderPaneFields(slot, names);
         };
         // The card dragged is the selected one, as in the layer list (the press made it the
         // list's current card). Done when the drag is over, dropped or cancelled alike: a press
@@ -1403,8 +1403,10 @@ void vtkWindowCube::rebuildFieldsPanel()
                                      u"The selected card's colour map is edited in the Colour map "
                                      u"panel."_s
                                    : u"Tick shows or hides a field in the slice and in the 3-D box; "
-                                     u"x takes it out and frees what it holds. The selected card's "
-                                     u"colour map is edited in the Colour map panel."_s);
+                                     u"x takes it out and frees what it holds. Drag a card to change "
+                                     u"the order the fields are drawn in (this window's own variable "
+                                     u"stays first). The selected card's colour map is edited in the "
+                                     u"Colour map panel."_s);
         // At most kMaxFields cards: the list is as tall as they are, never scrolls.
         view->setFixedHeight(int(names.size()) * visivo::LayerCardMetrics{}.height + 4);
         visivo::relayoutOnViewportWidthChange(view);
@@ -1692,6 +1694,7 @@ QList<vf::FieldCard> vtkWindowCube::fieldCards() const
         c.colourMap = f->colourMap;
         c.scale = scaleOf(f->scale);
         c.opacity = f->opacity;
+        c.movable = true;   // the order is the compositing order, and the layout saves it (#837)
         cards << c;
     }
     return cards;

@@ -39,4 +39,11 @@ private slots:
     void looks_aReorderKeepsEachFieldsOwnMap();
     void looks_anUnknownMapFallsBackToTheDefault();
     void looks_scaleNamesCoverEveryStretch();
+    void mainView_looksRoundTripSliceAndFieldsInOrder();
+    void mainView_aSliceLookAloneSavesNoFields();
+    void mainView_anOlderLayoutRestoresWithDefaults();
+    void mainView_aFieldCannotTakeTheSlicesEntry();
+    void mainView_reorderKeepsEachFieldsLook();
+    void mainView_aNameTheRunLacksIsLeftOutAndTheLimitHolds();
+    void mainView_aSaveBeforeTheListIsKnownKeepsWhatWasRestored();
 };
