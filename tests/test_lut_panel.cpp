@@ -77,6 +77,7 @@ private slots:
     void dialogKeepsApplyAndNeedsIt();
     void unbindLetsGoOfTheLayersImageAndTable();
     void theEditorSaysWhichEndOfTheRangeWasTouched();
+    void aConstantPlaneOpensOnASpanAroundItsValue();
     void aCrossedRangeIsRefusedWithANote();
     void aCrossedRangeMovesTheAutoEndOfAHostThatHasOne();
     void twoTypedEndsThatCrossAreRefusedWhateverTheHost();
@@ -206,6 +207,48 @@ void typeEnd(QLineEdit *line, const QString &text, bool finish)
         emit line->editingFinished();
 }
 }  // namespace
+
+void TestLutPanel::aConstantPlaneOpensOnASpanAroundItsValue()
+{
+    // A plane of one value (a variable that is constant in the run): the table has no width. The
+    // editor opens on a small span around the value, and a Min typed below it is taken, not
+    // refused as "Min must be below Max"; the reset buttons put back that span.
+    auto image = vtkSmartPointer<vtkImageData>::New();
+    image->SetDimensions(4, 4, 1);
+    vtkNew<vtkFloatArray> scalars;
+    scalars->SetNumberOfComponents(1);
+    scalars->SetNumberOfTuples(16);
+    for (int i = 0; i < 16; ++i)
+        scalars->SetValue(i, 1.0f);
+    image->GetPointData()->SetScalars(scalars);
+    auto lut = vtkSmartPointer<vtkLookupTable>::New();
+    lut->SetObjectName(ColorMaps::DefaultColorMap);
+    lut->SetTableRange(1.0, 1.0);
+
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *lineMin = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    auto *lineMax = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    QVERIFY(lineMin && lineMax);
+    const double lo = lineMin->text().toDouble();
+    const double hi = lineMax->text().toDouble();
+    QVERIFY(lo < 1.0 && hi > 1.0);
+
+    QSignalSpy applied(&editor, &LUTCustomizerWidget::lutUpdated);
+    typeEnd(lineMin, QStringLiteral("0.5"), true);
+    QVERIFY(!hintText(&editor).contains(QStringLiteral("must be below")));
+    QVERIFY(applied.count() >= 1);
+    QVERIFY(lut->GetTableRange()[0] < lut->GetTableRange()[1]);
+
+    // The reset buttons: the span the editor opened on.
+    auto *resetMin = editor.findChild<QToolButton *>(QStringLiteral("btnResetMin"));
+    auto *resetMax = editor.findChild<QToolButton *>(QStringLiteral("btnResetMax"));
+    QVERIFY(resetMin && resetMax);
+    resetMin->click();
+    resetMax->click();
+    QVERIFY(lineMin->text().toDouble() < lineMax->text().toDouble());
+}
 
 void TestLutPanel::aCrossedRangeIsRefusedWithANote()
 {

@@ -154,7 +154,9 @@ inline QStringList layoutTokens(const QStringList &slotProductIds,
 {
     QStringList out;
     for (int i = 0; i < slotProductIds.size(); ++i) {
-        const QString name = rowToName.value(slotProductIds[i]);
+        // A slot with no product names no variable, whatever rows the map holds for "no row".
+        const QString name = slotProductIds[i].isEmpty() ? QString()
+                                                         : rowToName.value(slotProductIds[i]);
         out << (name.isEmpty() && i < visivo::panes::kSlots ? pending[i] : name);
     }
     return out;

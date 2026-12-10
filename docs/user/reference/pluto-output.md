@@ -125,6 +125,28 @@ black-to-colour map so that fields add up as dyes. Under the cards are the setti
 about combining the fields: the *Weight* of the field in the slice, a *Threshold*, the
 colour bar's tick and *Opacity by value* (below). Every field must be on the same grid.
 
+**On a pane that shows another variable.** *Add Field…* adds to the pane you are working in
+(the active one, with the amber border). On the 3-D view or the 2-D slice it adds to the
+window's own view, as above. On a pane that shows another variable of the run (for
+instance *prs* or *vx2*, picked in the pane's title menu) it adds the field to that pane
+only, drawn over the pane's variable: *FIELDS* then lists that pane's cards, the pane's
+variable first, and the *Slice layout* box applies to it too. Every pane keeps its own list,
+so *prs* can carry *vx1* in one pane and *vx2* in another, each with its own colour map, and
+the 3-D box is not changed. Each field's colour bar stands beside the pane's picture, one
+after the other, never over the data. The selected card's colour map is edited in the
+**Colour map** panel (the pane's own variable: the pane's colour map). The **x** on a card
+takes the field out of that pane and frees what it held (its planes here and its dataset on
+the backend) unless another pane or the window's own view still uses it; removing the field's
+*FIELD* row in Session Data takes it out of every pane. At most three fields are in one pane,
+the pane's variable included. **Drag a card** to change the order the fields are drawn in
+(the order of *Layered* and *Split*; the colour bars follow it): the card goes where the
+line shows when you drop it, and the layout remembers the order. The pane's own variable stays
+the first card and cannot be dragged or dropped above. The window's own view (the 3-D box and
+its slice) has no order to change. A variable that the window's own field names (the slice and the
+3-D box) is not offered to a pane. The lists are part of the layout saved with the output
+file and go on to the next output of a timeline, by name; the colour maps of the added fields
+start from the defaults there.
+
 **Opacity by value.** With *Opacity by value* ticked (it is, for each added
 field), a field's opacity ramps with its value: 0 at the bottom of the range, 1
 at the top, times the field's *Opacity*. The shape box picks the ramp (*Linear*,
@@ -265,7 +287,8 @@ the regions and the products all belong to one output. What you set up stays:
   whether they are shown;
 - the fields added with *Add Field…* (by name, with their colour map, scale,
   range, threshold and opacity) and how the slice combines them;
-- the panes and what each shows, the display units (physical or code) and where
+- the panes and what each shows (the fields added to a pane by name, with the default
+  colour maps), the display units (physical or code) and where
   the 3-D view is drawn (Auto, Local or Remote);
 - the window's place and size.
 

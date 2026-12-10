@@ -460,6 +460,25 @@ field.
   everything placed in plane pixels still lands; the pane is framed on the
   picture. The picture is one RGBA image in the slice's image stack above the
   window's slice, which it hides while it is on.
+- **Panes with another variable.** A pane that shows another variable of the run (a
+  `Pane2DView`) takes added fields too, each pane with a list of its own
+  (`PaneFields.h`: which pane Add Field goes to, what it offers, which variables the lists
+  keep read, the layout tokens). The picture is made by the same code as the slice's
+  (`FieldComposite.h`: `composeLayers`, one table per field, one `VolumeColorbar` per layer
+  stacked beside the picture by `showLayerBars`), over the pane's plane through the pane's
+  own table, and handed to the pane (`Pane2DView::setComposite`), which hides its own bar
+  and frames the picture. The pane keeps only the look of each added field
+  (`PaneFieldState.h`, a `FieldLook`); the field's dataset and planes are the window's
+  record of that variable (`SimField`), read once for however many panes use it and let
+  go with the last (`PaneVariables.h` `reconcile`, which counts the lists). The 3-D box
+  is not touched. The cards are dragged to reorder like the image window's layer list
+  (`FieldCardModel`: `beginMoveRows`, so the selection stays on the card; `canMoveCard` keeps
+  every card with `movable == false`, the pane's own variable, on its row). A move reaches
+  the window as `onOrderChanged` -> `reorderPaneFields` (`PaneFieldState::reorderTo`, the same
+  sort a restored layout uses), which redoes the composite and saves the layout. Selecting a
+  card waits for the mouse release (a press that rebuilt the section would delete the list
+  under the drag); after a drag, dropped or cancelled, `FieldCardListView::onDragFinished`
+  selects the card that was dragged.
 - **3-D box.** Each field's voxels are read once with the route the cube was
   read with: the preview at the stride in use, or the box of the full-resolution
   cube. The result must have the dimensions of the cube drawn, or the field is

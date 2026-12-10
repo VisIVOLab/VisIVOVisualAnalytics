@@ -26,6 +26,8 @@
 #include "LutScale.h"
 #include "MomentDisplayRange.h"
 #include "PaneGrid.h"
+#include "PaneFieldState.h"
+#include "PaneFields.h"
 #include "PaneVariables.h"
 #include "LassoReplay.h"
 #include "SharedSelection.h"
@@ -1496,6 +1498,9 @@ private:
         /// Per slot, the name of the output's variable the pane shows (empty: none). By name,
         /// because the row ids of another output's window differ (#798).
         QStringList viewVariables;
+        /// Per slot, the fields added to the pane that shows a variable (#825), by name, as one token
+        /// each (PaneFields.h).
+        QStringList viewFields;
         int activePane{ 0 };
         QByteArray splitterState, leftColumnState, rightColumnState;
         bool sessionCollapsed{ false };
@@ -1660,7 +1665,8 @@ protected:
     // A field added with Add Field (#825): the card selected in FIELDS is what the panel
     // edits, on that field's plane of the slice on screen.
     QString m_lutPanelField;                              ///< the field the Field target is bound to
-    void onFieldLutEdited(LUTCustomizerWidget *editor, const QString &fieldName);
+    int m_lutPanelFieldSlot{ -1 };                        ///< ... on that pane (-1: the window's own view)
+    void onFieldLutEdited(LUTCustomizerWidget *editor, int slot, const QString &fieldName);
     /// The panel edits @p fieldName's colour map (this window's own field: the active pane's).
     void followFieldInLutPanel(const QString &fieldName);
     /// "Edit colour map" on a field's card: the panel, or the dialog the user chose instead.
@@ -1676,14 +1682,15 @@ protected:
     void syncFieldEditorRanges();
     /// The range the field's plane \a img is drawn over (a typed end is the user's, an auto one
     /// follows the plane, as the composite does), put into the field's table; returned.
-    std::array<double, 2> applyFieldPlaneRange(SimField &f, vtkImageData *img);
+    std::array<double, 2> applyFieldPlaneRange(FieldLook &f, vtkImageData *img);
     QPointer<LUTCustomizerDialog> m_fieldLutCustomizer;
     QString m_fieldLutCustomizerField;   ///< the field the floating editor was opened on
+    int m_fieldLutCustomizerSlot{ -1 };  ///< ... and the pane it is added to (-1: the window's view)
     /// The plane the floating editor is bound to: a rebind only when another one is on screen,
     /// so a colour map or stretch chosen and not yet applied survives other fields' reads.
     vtkWeakPointer<vtkImageData> m_fieldLutDialogPlane;   // identity only: owns nothing
     /// Let the colour map editors (panel and floating) go of @p fieldName's plane and table.
-    void releaseFieldFromLutEditors(const QString &fieldName);
+    void releaseFieldFromLutEditors(const QString &fieldName, int slot = -1);
     QPointer<ProfileWidget> profileWidget;
     QPointer<ProfileWidget> probePlotWidget;
     /// The region spectrum product probePlotWidget shows last, so a
@@ -4561,10 +4568,57 @@ protected:
     QPointer<QWidget> m_fieldsHost;          ///< the list in the left dock, rebuilt as fields change
     QPointer<QWidget> m_fieldsSection;       ///< its section: shown with the list
     QPointer<visivo::fields::FieldCardModel> m_fieldCardModel;   ///< the cards, as the list shows them
-    /// The cards: this window's own variable, then each added field (#825).
+    /// The cards: this window's own variable, then each added field (#825); of the active pane
+    /// when it shows another variable of the run, else of the window's own view.
     QList<visivo::fields::FieldCard> fieldCards() const;
     /// The cards' colour map, stretch, weight and tick follow the fields (no new list).
     void refreshFieldCards();
+
+    // ── Add Field on a pane that shows another variable (#825; vtkWindowCube_PaneFields.cpp) ──
+    // Each such pane keeps its own list of added fields, drawn over its plane by the code the
+    // slice uses (FieldComposite.h) and shown as the same layer cards. The data of an added
+    // field is the window's record of that variable (m_paneVars / m_fields), read once; the look
+    // is the pane's (m_paneFields).
+    std::array<PaneFieldState, 4> m_paneFields;
+    visivo::panefields::Lists m_pendingPaneFields;   ///< restored from a layout, waiting for the run's list
+    /// The pane whose list the FIELDS section shows (-1: the window's own view), and the variable
+    /// that pane showed then: the section is built again when either changes.
+    int m_fieldsSlot{ -1 };
+    QString m_fieldsBase;
+    std::array<bool, 4> m_paneCompositeQueued{ false, false, false, false };
+    /// The variable each slot shows (empty: not a variable of the run).
+    visivo::panevars::SlotNames shownPaneVariables() const;
+    /// The pane Add Field goes to now: the active one when it shows a variable, else -1.
+    int fieldTargetSlot() const;
+    /// The look of the field @p name added to pane @p slot (-1: to the window's own view).
+    FieldLook *fieldLook(int slot, const QString &name) const;
+    /// The plane of the slice on screen of the variable @p name (null: not read yet).
+    vtkImageData *fieldPlane(const QString &name) const;
+    /// The variables the panes' added fields need read.
+    QStringList variablesInPaneFields() const;
+    QList<QPair<QString, QString>> paneFieldsToAdd(int slot) const;
+    void addPaneField(int slot, const QString &name, const QString &path);
+    void removePaneField(int slot, const QString &name);
+    /// The cards of pane @p slot were dragged into @p names' order: its added fields follow, the
+    /// picture and the bars are redone and the layout saved.
+    void reorderPaneFields(int slot, const QStringList &names);
+    /// A variable left the window (its Session Data row was removed): it leaves every pane's list.
+    void forgetPaneField(const QString &name);
+    /// The picture of pane @p slot's fields, or its plane alone when it has none shown (or a
+    /// plane is missing). Every pane that has a list is redone by updatePaneComposites.
+    void updatePaneComposite(int slot);
+    void updatePaneComposites();
+    void queuePaneComposite(int slot);
+    void refreshPaneFieldBars(int slot);
+    /// What a change of a field's look sets going on pane @p slot (-1: the window's own view).
+    void fieldLookChanged(int slot, FieldLook *look, bool rebuild3d);
+    /// Builds the section again when the pane it is about (or what it shows) changed.
+    void followFieldsContext();
+    QStringList paneFieldTokens() const;
+    void applyPaneFieldTokens(const QStringList &tokens);
+    /// Two slots swapped their views: their lists (and the pictures) go with the views.
+    void swapPaneFields(int a, int b);
+    void resolvePendingPaneFields();
     QPointer<QComboBox> m_fieldLayoutCombo;
     QPointer<QLineEdit> m_fieldSeamEdit;
     /// The FIELDS section of the left dock (a simulation volume). The section is
@@ -4654,6 +4708,8 @@ protected:
     QList<QPair<QString, QString>> fieldsToAdd() const;
     /// A field names a limit: why none can be added now, or empty.
     QString whyNoFieldCanBeAdded() const;
+    /// The same for where Add Field goes now (the active pane's list, or the window's own view).
+    QString whyNoFieldCanBeAddedHere() const;
     void addFieldFromMenu();
     void addField(const QString &name, const QString &path);
     /// @p keepForPanes: a variable a pane still shows stays read, for the pane (#798).

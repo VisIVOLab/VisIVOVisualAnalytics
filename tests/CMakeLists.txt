@@ -122,6 +122,8 @@ add_executable(VisIVOTests
     test_pane_layout.cpp
     TestPaneVariables.h
     test_pane_variables.cpp
+    TestPaneFields.h
+    test_pane_fields.cpp
     TestPaneDebug.h
     test_pane_debug.cpp
     TestWindowGeometry.h
@@ -1020,6 +1022,34 @@ if (TARGET Qt6::Widgets AND TARGET VTK::FiltersStatistics)
         VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
     add_test(NAME VisIVOFieldCards COMMAND VisIVOFieldCardsTest)
     set_tests_properties(VisIVOFieldCards PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# The picture of several fields and the bars beside it (#825): the code the cube window's 2-D slice
+# and a pane that shows another variable of the output (Add Field on that pane) draw their fields
+# with, composed and stacked offscreen. Needs the VTK colour maps and QtWidgets (the bars).
+if (TARGET Qt6::Widgets AND TARGET VTK::FiltersStatistics)
+    add_executable(VisIVOFieldCompositeTest
+        test_field_composite.cpp
+        ${VISIVO_ROOT}/src/gui/FieldComposite.cpp
+        ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+        ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+        ${VISIVO_ROOT}/src/vtk/LutScale.cpp
+    )
+    set_target_properties(VisIVOFieldCompositeTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOFieldCompositeTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+    )
+    target_link_libraries(VisIVOFieldCompositeTest PRIVATE
+        Qt::Widgets Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
+    add_test(NAME VisIVOFieldComposite COMMAND VisIVOFieldCompositeTest)
+    set_tests_properties(VisIVOFieldComposite PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 

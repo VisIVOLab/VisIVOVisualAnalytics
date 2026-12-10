@@ -420,6 +420,65 @@ void Pane2DView::rebuildLut()
     m_lut->Modified();
 }
 
+void Pane2DView::setComposite(vtkImageData *rgba)
+{
+    if (!m_renderer || !m_actor)
+        return;
+    const bool wasOn = m_compositeOn;
+    double before[6] = { 0, 0, 0, 0, 0, 0 };
+    if (vtkImageData *prev = this->frameImage())
+        prev->GetBounds(before);
+    if (rgba) {
+        if (!m_compActor) {
+            // An RGBA picture drawn over the plane's slot: nearest, as the plane is, and never
+            // picked (a click on a pane is the pane's).
+            vtkNew<vtkImageSliceMapper> mapper;
+            mapper->SetInputData(rgba);
+            m_compActor = vtkSmartPointer<vtkImageSlice>::New();
+            m_compActor->SetMapper(mapper);
+            m_compActor->GetProperty()->SetInterpolationTypeToNearest();
+            m_compActor->PickableOff();
+            m_renderer->AddViewProp(m_compActor);
+        } else if (auto *mapper = vtkImageSliceMapper::SafeDownCast(m_compActor->GetMapper())) {
+            mapper->SetInputData(rgba);
+        }
+        m_compImage = rgba;
+    } else {
+        m_compImage = nullptr;
+        // The mapper holds its input: let the picture go with the last field.
+        if (m_compActor)
+            if (auto *mapper = vtkImageSliceMapper::SafeDownCast(m_compActor->GetMapper()))
+                mapper->SetInputData(nullptr);
+    }
+    m_compositeOn = rgba != nullptr;
+    m_actor->SetVisibility(m_compositeOn ? 0 : 1);
+    if (m_compActor)
+        m_compActor->SetVisibility(m_compositeOn ? 1 : 0);
+    // The window draws the bars of the layers (VolumeColorbar, beside the picture); the pane's
+    // own bar is the plane's alone and is not drawn next to them.
+    if (m_bar)
+        m_bar->setShown(!m_compositeOn);
+    // The frame the pane fits is the picture's: a picture of another extent (a split or a
+    // mirrored one) is framed again, one on the plane's own frame only moves the bars' gutter.
+    double after[6] = { 0, 0, 0, 0, 0, 0 };
+    if (vtkImageData *now = this->frameImage())
+        now->GetBounds(after);
+    bool same = true;
+    for (int i = 0; i < 6; ++i)
+        same = same && std::abs(before[i] - after[i]) < 1e-9;
+    if (!same)
+        this->fit(/*force=*/true);
+    else if (wasOn != m_compositeOn)
+        this->refitForLut();
+}
+
+vtkImageData *Pane2DView::frameImage() const
+{
+    if (m_compositeOn && m_compImage)
+        return m_compImage;
+    return m_source ? vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0)) : nullptr;
+}
+
 vtkImageData *Pane2DView::imageData() const
 {
     return m_source ? vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0)) : nullptr;
@@ -653,7 +712,7 @@ bool Pane2DView::cameraStateNormalized(double dataCenterXY[2], double &worldHeig
     const int *size = m_renderer->GetSize();
     if (!size || size[0] <= 0 || size[1] <= 0)
         return false;
-    auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
+    auto *image = this->frameImage();
     const double d = dpr();
     const auto gutter = this->gutter();
     const auto data = CubeGeom::dataAreaFor(size, image, gutter);
@@ -667,7 +726,7 @@ bool Pane2DView::viewFrame(int size[2], CubeGeom::ImageRect &area) const
     const int *rs = m_renderer->GetSize();
     if (!rs || rs[0] <= 0 || rs[1] <= 0)
         return false;
-    auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
+    auto *image = this->frameImage();
     area = CubeGeom::dataAreaFor(rs, image,
                                  this->gutter());
     size[0] = rs[0];
@@ -686,7 +745,7 @@ void Pane2DView::setCameraStateNormalized(const double dataCenterXY[2], double w
     const int *size = m_renderer->GetSize();
     if (!size || size[0] <= 0 || size[1] <= 0)
         return;
-    auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
+    auto *image = this->frameImage();
     const double d = dpr();
     const auto gutter = this->gutter();
     const auto data = CubeGeom::dataAreaFor(size, image, gutter);
@@ -801,7 +860,7 @@ void Pane2DView::fit(bool force)
         && gutter.bottom == m_fitBottom)
         return;   // same geometry — do NOT touch the camera (the user may have zoomed)
 
-    auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
+    auto *image = this->frameImage();
     CubeGeom::ImageRect dataArea;
     // Same viewport, other gutter (a colour bar label got wider): the zoom and pan stay; a
     // resize or a forced fit frames the whole image again.
@@ -843,7 +902,7 @@ void Pane2DView::updateWcsOverlay()
     if (!m_overlayXAxis || !m_overlayYAxis || !m_overlayXTitle || !m_overlayYTitle)
         return;
 
-    auto *imageData = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
+    auto *imageData = this->frameImage();
 
     // Visibility is decided below, per actor (the leftmost x label, crowded labels,
     // a title with no room): switching everything on here and then returning on an

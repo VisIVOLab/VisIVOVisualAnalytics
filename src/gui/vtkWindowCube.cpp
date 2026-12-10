@@ -10742,8 +10742,10 @@ void vtkWindowCube::showPaneLUTCustomizer()
 
 void vtkWindowCube::updateDisplaySectionForActivePane()
 {
-    // The active pane may have changed: the colour map panel follows it.
+    // The active pane may have changed: the colour map panel follows it, and so does the list
+    // of fields in the left dock (Add Field goes to the active pane, #825).
     this->bindLutPanel(/*force=*/false);
+    this->followFieldsContext();
     if (!m_displayStack || !m_displaySection)
         return;
     const ViewId kind =
@@ -11280,6 +11282,18 @@ void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QStr
             m_wantedField = field;
             this->rebuildFieldsPanel();
             this->followFieldInLutPanel(field);
+        }
+        return;
+    }
+    // The row of a field added to the active pane (#825): its card, not the pane that may show
+    // that variable of its own.
+    if (const QString variable = this->variableOfRow(productId);
+        !variable.isEmpty() && m_activePane >= 0 && m_activePane < 4
+        && m_paneFields[std::size_t(m_activePane)].extraNamed(variable)) {
+        if (m_fieldsSlot != m_activePane || m_paneFields[std::size_t(m_activePane)].detail != variable) {
+            m_wantedField = variable;
+            this->rebuildFieldsPanel();
+            this->followFieldInLutPanel(variable);
         }
         return;
     }
@@ -11932,6 +11946,9 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         // mirror it into the dock Range fields (drag + dock are one state), and propagate
         // to Linked same-product panes. Only for the ACTIVE pane, and never re-entrantly.
         QObject::connect(pv, &Pane2DView::rangeChanged, this, [this, slot](double lo, double hi) {
+            // The fields added to this pane are drawn through its table: the picture follows it.
+            if (m_paneViews[slot] && m_paneViews[slot]->hasComposite())
+                this->queuePaneComposite(slot);
             if (m_applyingPaneDisplay)
                 return;
             // A drag (the dock and the buttons say so themselves): the user's range.
@@ -11944,6 +11961,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
             propagatePaneRangeWithinWindow(slot);   // range-only: cheap on a live drag
         });
         QObject::connect(pv, &Pane2DView::lutChanged, this, [this, slot]() {
+            if (m_paneViews[slot] && m_paneViews[slot]->hasComposite())
+                this->queuePaneComposite(slot);
             refreshPaneLutStrip(slot);            // §5.4: keep this pane's header strip current
             // The product keeps the stretch last chosen on any pane showing it, so
             // its next mount (another pane, a layout change, Session Data) and a
@@ -13368,6 +13387,7 @@ void vtkWindowCube::refreshPaneChrome()
                         for (int j = 0; j < 4; ++j) {
                             if (j != i && m_slots[j].view == cand) {
                                 std::swap(m_slots[i].view, m_slots[j].view);
+                                swapPaneFields(i, j);
                                 mountView(i);
                                 mountView(j);
                                 syncPick3d2d();
@@ -14463,6 +14483,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
         if (m_activePane != 0) {
             m_survivorSwap = { m_activePane, m_slots[m_activePane].view, m_slots[0].view };
             std::swap(m_slots[0].view, m_slots[m_activePane].view);
+            swapPaneFields(0, m_activePane);
         }
     }
     // 1 → more: the swap above is undone when nothing changed in the two slots meanwhile, so
@@ -14470,6 +14491,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
     if (panes > 1 && m_paneCount == 1 && m_survivorSwap.slot > 0
         && m_slots[0].view == m_survivorSwap.survivor && m_slots[m_survivorSwap.slot].view == m_survivorSwap.formerFirst) {
         std::swap(m_slots[0].view, m_slots[m_survivorSwap.slot].view);
+        swapPaneFields(0, m_survivorSwap.slot);
         m_activePane = m_survivorSwap.slot;
     }
     if (panes > 1)
@@ -14560,6 +14582,7 @@ vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirectio
     }
     // A variable is saved by name (#798): another output has other row ids, the same variables.
     st.viewVariables = this->variableTokens();
+    st.viewFields = this->paneFieldTokens();   // the fields added to the panes (#825)
     st.activePane = m_activePane;
     if (m_paneSplitter)
         st.splitterState = m_paneSplitter->saveState();
@@ -14600,6 +14623,7 @@ void vtkWindowCube::saveLayoutSettings()
     s.setValue(u"viewKinds"_s, QVariant::fromValue(st.viewKinds));
     s.setValue(u"viewProducts"_s, st.viewProducts);
     s.setValue(u"viewVariables"_s, st.viewVariables);
+    s.setValue(u"viewFields"_s, st.viewFields);
     s.setValue(u"activePane"_s, st.activePane);
     if (m_paneSplitter)
         s.setValue(u"splitterState"_s, st.splitterState);
@@ -14622,6 +14646,7 @@ void vtkWindowCube::restoreLayoutSettings()
             st.viewKinds = s.value(u"viewKinds"_s).value<QList<int>>();
             st.viewProducts = s.value(u"viewProducts"_s).toStringList();
             st.viewVariables = s.value(u"viewVariables"_s).toStringList();
+            st.viewFields = s.value(u"viewFields"_s).toStringList();
             st.activePane = s.value(u"activePane"_s, 0).toInt();
             st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
             st.paneCount = s.value(u"paneCount"_s, 1).toInt();
@@ -14670,6 +14695,8 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
         }
         m_slots[i].view = pv;
     }
+    // The fields added to the panes wait for the run's list as the variables do (#825).
+    this->applyPaneFieldTokens(st.viewFields);
     m_activePane = std::clamp(st.activePane, 0, 3);
     m_paneDirection = static_cast<PaneDirection>(std::clamp(st.paneDirection, 0, 2));
     m_restoringLayout = true;   // applyPaneLayout must not re-save (would clobber states)
@@ -14683,6 +14710,8 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
         m_rightColumn->restoreState(st.rightColumnState);
     applyDockState(st);
     layout2dPane(/*force=*/true);
+    // Those that the list resolves now are read with the panes' variables.
+    this->resolvePendingPaneFields();
 }
 
 void vtkWindowCube::applyDockState(const PaneLayoutState &st)

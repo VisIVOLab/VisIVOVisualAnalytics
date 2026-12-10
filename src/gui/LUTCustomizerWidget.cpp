@@ -3,6 +3,7 @@
 
 #include "ColorMaps.h"
 #include "ColormapIcon.h"
+#include "FieldSelection.h"
 #include "LutScale.h"
 #include "theme/SegmentedToggle.h"
 
@@ -493,7 +494,8 @@ void LUTCustomizerWidget::setHistogram(const visivo::LutHistogram &histogram,
     this->datasetRange[1] = histogram.hasRange() ? histogram.hi : 0.0;
     // Min and Max the user has not touched follow the layer (its range may be
     // what just became known); ones they typed in stay theirs.
-    const double *lutRange = this->lut->GetTableRange();
+    const double *held = this->lut->GetTableRange();
+    const auto lutRange = visivo::fields::openedRange(held[0], held[1]);
     const auto shownText = rangeTexts(this->m_shownRange[0], this->m_shownRange[1]);
     if (ui->lineMin->text() == shownText.first && ui->lineMax->text() == shownText.second) {
         this->m_shownRange[0] = lutRange[0];
@@ -535,7 +537,10 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     this->m_rangeEdited = false;
     this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
     this->clearRangeProblem();
-    const double *lutRange = this->lut->GetTableRange();
+    // A constant plane has a table with no width: the editor opens on a small span around its
+    // value, so Min and Max can be edited.
+    const double *held = this->lut->GetTableRange();
+    const auto lutRange = visivo::fields::openedRange(held[0], held[1]);
     this->m_shownRange[0] = lutRange[0];
     this->m_shownRange[1] = lutRange[1];
     const auto [minText, maxText] = rangeTexts(lutRange[0], lutRange[1]);
@@ -572,7 +577,8 @@ void LUTCustomizerWidget::showLutRange(bool onlyUntouched)
 {
     if (!this->lut)
         return;
-    const double *r = this->lut->GetTableRange();
+    const double *held = this->lut->GetTableRange();
+    const auto r = visivo::fields::openedRange(held[0], held[1]);
     const auto [minText, maxText] = rangeTexts(r[0], r[1]);
     if (!onlyUntouched || this->m_minEnd == RangeEnd::Untouched) {
         ui->lineMin->setText(minText);
@@ -616,9 +622,11 @@ void LUTCustomizerWidget::resetMin()
     m_rangeEdited = true;
     m_minEnd = RangeEnd::Reset;
     this->clearRangeProblem();   // the end is put back: what was refused is not pending
-    ui->lineMin->setText(QString::number(this->datasetRange[0]));
-    this->refLineMin->point1->setCoords(this->datasetRange[0], 0);
-    this->refLineMin->point2->setCoords(this->datasetRange[0], 1);
+    // A constant dataset resets to the span the editor opened on, not to a range with no width.
+    const double lo = visivo::fields::openedRange(this->datasetRange[0], this->datasetRange[1])[0];
+    ui->lineMin->setText(QString::number(lo));
+    this->refLineMin->point1->setCoords(lo, 0);
+    this->refLineMin->point2->setCoords(lo, 1);
     ui->plot->replot();
 }
 
@@ -627,9 +635,10 @@ void LUTCustomizerWidget::resetMax()
     m_rangeEdited = true;
     m_maxEnd = RangeEnd::Reset;
     this->clearRangeProblem();
-    ui->lineMax->setText(QString::number(this->datasetRange[1]));
-    this->refLineMax->point1->setCoords(this->datasetRange[1], 0);
-    this->refLineMax->point2->setCoords(this->datasetRange[1], 1);
+    const double hi = visivo::fields::openedRange(this->datasetRange[0], this->datasetRange[1])[1];
+    ui->lineMax->setText(QString::number(hi));
+    this->refLineMax->point1->setCoords(hi, 0);
+    this->refLineMax->point2->setCoords(hi, 1);
     ui->plot->replot();
 }
 

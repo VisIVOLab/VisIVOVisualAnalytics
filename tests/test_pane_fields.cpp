@@ -1,0 +1,235 @@
+// test_pane_fields.cpp
+// Unit tests for Add Field on a pane that shows another variable of a simulation output (#825):
+// PaneFields.h, with the variable rules (PaneVariables.h) and the pane rules (PaneLayoutModel.h)
+// it rides on.
+
+#include "TestPaneFields.h"
+
+#include "PaneFields.h"
+#include "PaneLayoutModel.h"
+#include "PaneVariables.h"
+
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+namespace pf = visivo::panefields;
+namespace vp = visivo::panevars;
+using visivo::panes::kSlots;
+
+namespace {
+
+const QString kOwn = u"/d/data.0000.dbl::rho"_s;
+const vp::Siblings kRun{ { u"rho"_s, kOwn },
+                         { u"prs"_s, u"/d/data.0000.dbl::prs"_s },
+                         { u"vx1"_s, u"/d/data.0000.dbl::vx1"_s },
+                         { u"vx2"_s, u"/d/data.0000.dbl::vx2"_s } };
+
+vp::SlotNames names(const QStringList &perSlot)
+{
+    vp::SlotNames out;
+    for (int i = 0; i < kSlots && i < perSlot.size(); ++i)
+        out[std::size_t(i)] = perSlot[i];
+    return out;
+}
+
+pf::Lists lists(const QList<QStringList> &perSlot)
+{
+    pf::Lists out;
+    for (int i = 0; i < kSlots && i < perSlot.size(); ++i)
+        out[std::size_t(i)] = perSlot[i];
+    return out;
+}
+
+const std::array<bool, kSlots> kAll{ true, true, true, true };
+
+}   // namespace
+
+void TestPaneFields::target_theActivePaneWhenItShowsAVariable()
+{
+    // Pane 2 shows prs and is the active one: Add Field goes to it.
+    QCOMPARE(pf::targetSlot(1, names({ u""_s, u"prs"_s, u"vx1"_s, u""_s })), 1);
+    QCOMPARE(pf::targetSlot(2, names({ u""_s, u"prs"_s, u"vx1"_s, u""_s })), 2);
+}
+
+void TestPaneFields::target_theWindowsOwnViewOtherwise()
+{
+    // The active pane shows the slice or the 3-D view (no variable of the run): the window's own
+    // view, as Add Field always did.
+    QCOMPARE(pf::targetSlot(0, names({ u""_s, u"prs"_s })), -1);
+    QCOMPARE(pf::targetSlot(3, names({ u"vx1"_s, u"prs"_s })), -1);
+}
+
+void TestPaneFields::target_noPaneAtAll()
+{
+    QCOMPARE(pf::targetSlot(-1, names({ u"prs"_s })), -1);
+    QCOMPARE(pf::targetSlot(kSlots, names({ u"prs"_s })), -1);
+}
+
+void TestPaneFields::normalised_neverThePanesOwnVariableNorTwice()
+{
+    const QStringList n = pf::normalised({ u"vx1"_s, u"prs"_s, u"vx1"_s, u""_s, u"vx2"_s }, u"prs"_s);
+    QCOMPARE(n, (QStringList{ u"vx1"_s, u"vx2"_s }));
+}
+
+void TestPaneFields::limit_thePanesVariableCountsTowardsIt()
+{
+    // At most kMaxFields (3) in one view, the pane's own variable included: two can be added.
+    QVERIFY(pf::mayAdd(0));
+    QVERIFY(pf::mayAdd(1));
+    QVERIFY(!pf::mayAdd(2));
+}
+
+void TestPaneFields::offered_notTheOwnFieldNorWhatIsThereAlready()
+{
+    // Pane on prs with vx1 added: vx2 is left. The window's own field (rho) is its slice and 3-D
+    // box, and is not offered to a pane.
+    const vp::Siblings o = pf::offered(kRun, kOwn, u"prs"_s, { u"vx1"_s });
+    QCOMPARE(o.size(), 1);
+    QCOMPARE(o[0].first, u"vx2"_s);
+    QCOMPARE(o[0].second, u"/d/data.0000.dbl::vx2"_s);
+    // Nothing added yet: the two others.
+    QCOMPARE(pf::offered(kRun, kOwn, u"prs"_s, {}).size(), 2);
+}
+
+void TestPaneFields::offered_aPlainCubeOffersNone()
+{
+    QVERIFY(pf::offered({}, u"/d/m33.fits"_s, u"prs"_s, {}).isEmpty());
+    QVERIFY(pf::offered({ { u"rho"_s, kOwn } }, kOwn, u"prs"_s, {}).isEmpty());
+}
+
+void TestPaneFields::whyNone_saysTheLimitOrTheEmptyList()
+{
+    QVERIFY(pf::whyNone(0, 2).isEmpty());
+    QVERIFY(pf::whyNone(2, 1).contains(u"At most 3"_s));
+    QVERIFY(pf::whyNone(1, 0).contains(u"already"_s));
+}
+
+void TestPaneFields::needed_onlyVisiblePanesThatShowAVariable()
+{
+    // Pane 1 shows the slice (no variable): its list draws nothing, and is not read. Pane 4 is
+    // not in the layout.
+    const pf::Lists l = lists({ { u"vx1"_s }, { u"vx2"_s }, {}, { u"vx1"_s } });
+    const auto n = pf::needed(l, names({ u""_s, u"prs"_s, u"prs"_s, u"prs"_s }),
+                              { true, true, true, false });
+    QCOMPARE(n, (QStringList{ u"vx2"_s }));
+}
+
+void TestPaneFields::needed_twoPanesOnOneVariableAreOneRead()
+{
+    const pf::Lists l = lists({ { u"vx1"_s }, { u"vx1"_s, u"vx2"_s } });
+    const auto n = pf::needed(l, names({ u"prs"_s, u"rho2"_s }), kAll);
+    QCOMPARE(n, (QStringList{ u"vx1"_s, u"vx2"_s }));
+}
+
+void TestPaneFields::needed_fourToOneFreesWhatTheHiddenPanesDrew()
+{
+    const pf::Lists l = lists({ { u"vx1"_s }, { u"vx2"_s } });
+    const auto n = pf::needed(l, names({ u"prs"_s, u"prs"_s }), { true, false, false, false });
+    QCOMPARE(n, (QStringList{ u"vx1"_s }));
+}
+
+void TestPaneFields::reconcile_aFieldOnlyAPaneDrawsIsReadOnceAndLetGo()
+{
+    // The panes' variables and the lists' are read together (the window adds them before
+    // reconciling): vx1 is drawn in pane 2 only.
+    QStringList shown{ u"prs"_s };
+    shown << pf::needed(lists({ {}, { u"vx1"_s } }), names({ u""_s, u"prs"_s }), kAll);
+    vp::Plan plan = vp::reconcile(shown, {}, {});
+    QCOMPARE(plan.toRead, (QStringList{ u"prs"_s, u"vx1"_s }));
+    QVERIFY(plan.toFree.isEmpty());
+    // Held now; the card is removed: nothing needs vx1 and it is let go.
+    shown = { u"prs"_s };
+    plan = vp::reconcile(shown, { u"prs"_s, u"vx1"_s }, {});
+    QCOMPARE(plan.toFree, (QStringList{ u"vx1"_s }));
+    QVERIFY(plan.toRead.isEmpty());
+}
+
+void TestPaneFields::reconcile_theCombinedViewKeepsItsOwn()
+{
+    // vx1 is added to the window's own view too: removing it from the pane frees nothing.
+    const vp::Plan plan = vp::reconcile({ u"prs"_s }, { u"prs"_s }, { u"vx1"_s });
+    QVERIFY(plan.toFree.isEmpty());
+    QVERIFY(plan.toRead.isEmpty());
+}
+
+void TestPaneFields::tokens_roundTrip()
+{
+    const pf::Lists l = lists({ {}, { u"vx1"_s, u"vx2"_s }, { u"prs"_s }, {} });
+    const QStringList tokens = pf::layoutTokens(l);
+    QCOMPARE(tokens.size(), kSlots);
+    QCOMPARE(tokens[0], QString());
+    QCOMPARE(pf::decode(tokens[1]), (QStringList{ u"vx1"_s, u"vx2"_s }));
+    QCOMPARE(pf::decode(tokens[2]), (QStringList{ u"prs"_s }));
+    QVERIFY(pf::decode(tokens[3]).isEmpty());
+}
+
+void TestPaneFields::tokens_anAwkwardNameCannotSplitTheToken()
+{
+    const QStringList awkward{ u"a,b"_s, u"50%"_s, u"%2C"_s };
+    QCOMPARE(pf::decode(pf::encode(awkward)), awkward);
+}
+
+void TestPaneFields::tokens_aSaveBeforeTheListIsKnownKeepsTheNames()
+{
+    // A layout restored before the run's list was known still names its fields; a save in that
+    // moment must not wipe them.
+    const pf::Lists pending = lists({ { u"vx1"_s }, {}, { u"vx2"_s } });
+    const QStringList tokens = pf::layoutTokens(lists({ {}, {}, {}, {} }), pending);
+    QCOMPARE(pf::decode(tokens[0]), (QStringList{ u"vx1"_s }));
+    QCOMPARE(pf::decode(tokens[2]), (QStringList{ u"vx2"_s }));
+    // Once the lists exist they are what is saved.
+    const QStringList now = pf::layoutTokens(lists({ { u"vx2"_s }, {}, {}, {} }), pending);
+    QCOMPARE(pf::decode(now[0]), (QStringList{ u"vx2"_s }));
+}
+
+void TestPaneFields::tokens_anotherRunsNamesAreLeftOut()
+{
+    // "temperature" is not a variable of this run; the window's own field is not offered to a
+    // pane either.
+    const QStringList r = pf::resolve(pf::encode({ u"vx1"_s, u"temperature"_s, u"rho"_s, u"vx2"_s }),
+                                      kRun, kOwn, u"prs"_s);
+    QCOMPARE(r, (QStringList{ u"vx1"_s, u"vx2"_s }));
+}
+
+void TestPaneFields::tokens_theNextOutputGetsTheSameLists()
+{
+    // The next output of a series is another file of the same run: the same names, other paths.
+    const vp::Siblings next{ { u"rho"_s, u"/d/data.0001.dbl::rho"_s },
+                             { u"prs"_s, u"/d/data.0001.dbl::prs"_s },
+                             { u"vx1"_s, u"/d/data.0001.dbl::vx1"_s },
+                             { u"vx2"_s, u"/d/data.0001.dbl::vx2"_s } };
+    const QString token = pf::encode({ u"vx1"_s, u"vx2"_s });
+    QCOMPARE(pf::resolve(token, next, u"/d/data.0001.dbl::rho"_s, u"prs"_s),
+             (QStringList{ u"vx1"_s, u"vx2"_s }));
+}
+
+void TestPaneFields::layout_anotherLayoutReplacesTheListsNotAddsToThem()
+{
+    // A pane holds vx1 and vx2; the layout applied names vx2 only: vx1 goes. An older layout
+    // with no fields (empty list) takes both away.
+    const QStringList have{ u"vx1"_s, u"vx2"_s };
+    QCOMPARE(pf::unlisted(have, { u"vx2"_s }), (QStringList{ u"vx1"_s }));
+    QCOMPARE(pf::unlisted(have, {}), have);
+    QVERIFY(pf::unlisted(have, have).isEmpty());
+    QVERIFY(pf::unlisted({}, have).isEmpty());
+}
+
+void TestPaneFields::layout_keptAndRestoredFieldsTakeTheLayoutsOrder()
+{
+    // The pane keeps vx1; the layout is [vx2, vx1]: vx2 is made and the pair reads vx2 then vx1
+    // (Layered draws in that order, Split shows the first extra).
+    QCOMPARE(pf::orderLike({ u"vx1"_s, u"vx2"_s }, { u"vx2"_s, u"vx1"_s }),
+             (QStringList{ u"vx2"_s, u"vx1"_s }));
+    // A name the layout does not give follows; a name it gives that is not there is skipped.
+    QCOMPARE(pf::orderLike({ u"a"_s, u"vx1"_s }, { u"vx2"_s, u"vx1"_s }),
+             (QStringList{ u"vx1"_s, u"a"_s }));
+    QCOMPARE(pf::orderLike({ u"vx1"_s }, {}), (QStringList{ u"vx1"_s }));
+}
+
+void TestPaneFields::tokens_aVariablePickedAsTheBaseLeavesTheList()
+{
+    // The user picked vx1 from the pane's dropdown while it was in the pane's list: it is the
+    // pane's own card now, not a second one. At most two are added.
+    const QStringList r = pf::resolve(pf::encode({ u"vx1"_s, u"vx2"_s, u"prs"_s }), kRun, kOwn, u"vx1"_s);
+    QCOMPARE(r, (QStringList{ u"vx2"_s, u"prs"_s }));
+}

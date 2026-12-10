@@ -948,9 +948,15 @@ set(PROJECT_SOURCES
         src/gui/LayerBlendLut.h
         src/gui/FieldOverlay.h
         src/gui/FieldCardModel.h
+        src/gui/FieldCardListView.h
         src/gui/SimField.h
+        src/gui/FieldComposite.cpp
+        src/gui/FieldComposite.h
+        src/gui/PaneFields.h
+        src/gui/PaneFieldState.h
         src/gui/vtkWindowCube_Fields.cpp
         src/gui/vtkWindowCube_PaneVariables.cpp
+        src/gui/vtkWindowCube_PaneFields.cpp
         src/gui/vtkWindowImage_Cosmology.cpp
         src/gui/vtkWindowImage_ImageFit.cpp
         src/gui/vtkWindowImage_Region.cpp

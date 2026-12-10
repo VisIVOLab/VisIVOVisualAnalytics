@@ -677,7 +677,12 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   and Min/Max the **Colour map** panel edits, as for an image layer; under the cards
   stay the settings about combining fields: *Weight*, *Opacity by value* (shape,
   *Rev.*), *Threshold* and the colour bar's tick. Each added field's opacity can
-  ramp with its value, in the slice and in the box alike. See
+  ramp with its value, in the slice and in the box alike. *Add Field…* goes to the
+  **active pane**: when that pane shows another variable of the run (see *Panes
+  with variables*), the field is drawn over that pane's variable, in that pane
+  alone, and *FIELDS* shows that pane's cards (the pane's variable first); every
+  such pane keeps its own list, with its own colour maps, and the 3-D box keeps the
+  fields of the window's own view. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the
   image follow each other by sky, and the cursor of one is a crosshair in the other.

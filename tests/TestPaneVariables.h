@@ -29,6 +29,7 @@ private slots:
     void tokens_savedByNameNotByRow();
     void tokens_anotherOutputHasOtherRows();
     void tokens_aPaneStillWaitingForTheListKeepsItsVariable();
+    void tokens_aSlotWithNoProductNamesNoVariable();
     void reconcile_aVariableRemovedWhileOpeningIsReadAgain();
     void tokens_aSavedPlutoLayoutFindsItsVariablesInTheNextOutput();
     void tokens_aSaveBeforeTheRowsExistKeepsTheNames();

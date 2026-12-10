@@ -124,6 +124,18 @@ inline std::array<double, 2> tableRange(std::optional<double> typedLo, std::opti
     return { lo, hi };
 }
 
+/// A range with no width (a constant plane) as the Colour map editor shows it: a small span around
+/// the value, so Min and Max can be edited and reset without telling the user off for a range
+/// they cannot change. A range that has a width, or is not finite, is returned as it is.
+inline std::array<double, 2> openedRange(double lo, double hi)
+{
+    if (!std::isfinite(lo) || !std::isfinite(hi) || hi > lo)
+        return { lo, hi };
+    const double middle = 0.5 * (lo + hi);
+    const double half = middle != 0.0 ? std::abs(middle) * 0.05 : 0.5;
+    return { middle - half, middle + half };
+}
+
 /// The positive floor of a field's volume for a Log colour range. Blank voxels of the volume
 /// are set to a sentinel (a value below the data's, which is positive for positive data), so a
 /// sampled floor below the data's own minimum is the sentinel's and not the data's: the floor
