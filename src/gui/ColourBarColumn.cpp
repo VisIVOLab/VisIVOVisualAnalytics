@@ -224,7 +224,11 @@ void ColourBarColumn::setSpanOnAll(QWidget *host, std::optional<QPair<int, int>>
 {
     host->setProperty(kSpanProperty,
                       span ? QVariant(QPoint(span->first, span->second)) : QVariant());
-    for (QObject *child : host->children())
+    // A copy of the list: placing a bar raises it, which moves it to the end of the host's
+    // children, and a loop over the live list would skip the bar that followed (it kept the
+    // old span until the next redraw, taller or shorter than its neighbours).
+    const QObjectList bars = host->children();
+    for (QObject *child : bars)
         if (auto *bar = qobject_cast<VolumeColorbar *>(child))
             bar->setVerticalSpan(span);
 }

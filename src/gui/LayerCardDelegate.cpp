@@ -4,7 +4,8 @@
 
 #include "ColormapIcon.h"
 #include "LayerCardGeometry.h"
-#include "LayerListModel.h"
+#include "LayerCardRoles.h"
+#include "LutScale.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAbstractItemView>
@@ -43,19 +44,36 @@ const QString &blendWord()
     return word;
 }
 
-/// Where the Blend tick of this row sits: left of the "base" tag, which only
-/// the base image carries. Paint and click read the one rectangle.
+/// What the model says of the row besides its name (LayerCardRoles.h).
+bool hasBlend(const QModelIndex &index)
+{
+    return index.data(visivo::layercard::BlendTick).isValid();
+}
+bool isRemovable(const QModelIndex &index)
+{
+    return index.data(visivo::layercard::Removable).toBool();
+}
+
+/// Where the Blend tick of this row sits: left of the tag (the "base" word, which
+/// only the base image carries) and of the remove button, which only some cards
+/// have. Paint and click read the one rectangle.
 QRect blendRectFor(const QStyleOptionViewItem &option, const QModelIndex &index, int *tagWidth)
 {
     const QFontMetrics mono(monoFontFor(option.font));
-    const auto *model = qobject_cast<const LayerListModel *>(index.model());
-    const int tagW = (model && index.row() == model->getMasterIndex())
-            ? mono.horizontalAdvance(u"base"_s) + kGap
-            : 0;
+    const QString tag = index.data(visivo::layercard::Tag).toString();
+    const int tagW = tag.isEmpty() ? 0 : mono.horizontalAdvance(tag) + kGap;
     if (tagWidth)
         *tagWidth = tagW;
-    return visivo::layerBlendRect(option.rect.adjusted(4, 2, -4, -2), tagW,
+    const int removeW = isRemovable(index) ? visivo::layerRemoveReserve(kMetrics) : 0;
+    return visivo::layerBlendRect(option.rect.adjusted(4, 2, -4, -2), tagW + removeW,
                                   mono.horizontalAdvance(blendWord()), kMetrics);
+}
+
+/// A click on the card's remove button.
+bool removableHit(const QStyleOptionViewItem &option, const QModelIndex &index, const QPoint &pos)
+{
+    return isRemovable(index)
+            && visivo::layerRemoveHitRect(option.rect.adjusted(4, 2, -4, -2), kMetrics).contains(pos);
 }
 
 /// One gradient per colormap, rendered once at a fixed width and scaled to the
@@ -80,11 +98,6 @@ QPixmap gradientFor(const std::string &name)
 }   // namespace
 
 LayerCardDelegate::LayerCardDelegate(QObject *parent) : QStyledItemDelegate(parent) { }
-
-const LayerListModel *LayerCardDelegate::layerModel(const QModelIndex &index)
-{
-    return qobject_cast<const LayerListModel *>(index.model());
-}
 
 QRect LayerCardDelegate::checkboxRect(const QStyleOptionViewItem &option)
 {
@@ -143,7 +156,6 @@ QSize LayerCardDelegate::sizeHint(const QStyleOptionViewItem &option,
 void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                               const QModelIndex &index) const
 {
-    const auto *model = layerModel(index);
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
 
@@ -176,11 +188,19 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
             ->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &check, painter, view);
 
     const int textLeft = box.right() + kGap;
-    const int textRight = card.right() - kPadX;
+    // The remove button at the right end, when the card has one.
+    const bool removable = isRemovable(index);
+    int textRight = card.right() - kPadX;
+    if (removable) {
+        const QRect x = visivo::layerRemoveRect(card, kMetrics);
+        painter->setPen(QPen(QColor(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())), 1.5));
+        const QRectF g = QRectF(x).adjusted(3.5, 3.5, -3.5, -3.5);
+        painter->drawLine(g.topLeft(), g.bottomRight());
+        painter->drawLine(g.topRight(), g.bottomLeft());
+        textRight -= visivo::layerRemoveReserve(kMetrics);
+    }
 
-    QString tag;
-    if (model && index.row() == model->getMasterIndex())
-        tag = u"base"_s;
+    const QString tag = index.data(visivo::layercard::Tag).toString();
     int tagWidth = 0;
     const QFont monoFont = monoFontFor(option.font);
     if (!tag.isEmpty()) {
@@ -193,43 +213,43 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     }
 
     // The Blend tick, apart from visibility: the layers it marks are the ones
-    // Additive Blend, RGB Composite and Blink act on.
-    const QRect blendRect = blendRectFor(option, index, nullptr);
-    const bool ticked = index.data(LayerListModel::BlendTickRole).toBool();
-    QStyleOptionViewItem tick(option);
-    tick.rect = visivo::layerBlendBoxRect(blendRect, kMetrics);
-    tick.state = (option.state & ~QStyle::State_HasFocus)
-            | (ticked ? QStyle::State_On : QStyle::State_Off);
-    (view ? view->style() : QApplication::style())
-            ->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &tick, painter, view);
-    painter->setFont(monoFont);
-    painter->setPen(QColor(QLatin1StringView(ticked ? VisivoTheme::kPrimary()
-                                                    : VisivoTheme::kOnSurfaceVariant())));
-    painter->drawText(QRect(tick.rect.right() + kGap / 2, blendRect.top(),
-                            blendRect.right() - tick.rect.right() - kGap / 2 + 1, kBoxSide),
-                      Qt::AlignLeft | Qt::AlignVCenter, blendWord());
+    // Additive Blend, RGB Composite and Blink act on. A model with nothing to
+    // blend (the cube window's fields) has none.
+    int nameRight = textRight - tagWidth;
+    if (hasBlend(index)) {
+        const QRect blendRect = blendRectFor(option, index, nullptr);
+        nameRight = blendRect.left();
+        const bool ticked = index.data(visivo::layercard::BlendTick).toBool();
+        QStyleOptionViewItem tick(option);
+        tick.rect = visivo::layerBlendBoxRect(blendRect, kMetrics);
+        tick.state = (option.state & ~QStyle::State_HasFocus)
+                | (ticked ? QStyle::State_On : QStyle::State_Off);
+        (view ? view->style() : QApplication::style())
+                ->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &tick, painter, view);
+        painter->setFont(monoFont);
+        painter->setPen(QColor(QLatin1StringView(ticked ? VisivoTheme::kPrimary()
+                                                        : VisivoTheme::kOnSurfaceVariant())));
+        painter->drawText(QRect(tick.rect.right() + kGap / 2, blendRect.top(),
+                                blendRect.right() - tick.rect.right() - kGap / 2 + 1, kBoxSide),
+                          Qt::AlignLeft | Qt::AlignVCenter, blendWord());
+    }
 
     QFont nameFont = option.font;
     nameFont.setPixelSize(12);
     painter->setFont(nameFont);
     painter->setPen(QColor(QLatin1StringView(VisivoTheme::kOnSurface())));
-    const QRect nameRect(textLeft, box.top(),
-                         std::max(0, blendRect.left() - kGap - textLeft), kBoxSide);
+    const QRect nameRect(textLeft, box.top(), std::max(0, nameRight - kGap - textLeft), kBoxSide);
     painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
                       QFontMetrics(nameFont).elidedText(index.data(Qt::DisplayRole).toString(),
                                                         Qt::ElideMiddle, nameRect.width()));
 
     // ── Row 2: the layer's own colour map, stretch and opacity ───────────────
-    if (!model) {
-        painter->restore();
-        return;
-    }
-    const int row = index.row();
+    const auto mode = std::clamp(index.data(visivo::layercard::Scale).toInt(), 0, 4);
     const QString scale =
-            QString::fromLatin1(LutScale::modeLabels().at(
-                                        static_cast<std::size_t>(model->scaleMode(row))))
+            QString::fromLatin1(LutScale::modeLabels().at(static_cast<std::size_t>(mode)))
                     .toLower();
-    const QString opacity = u"%1%"_s.arg(std::lround(model->getLayerOpacity(row) * 100.0));
+    const QString opacity =
+            u"%1%"_s.arg(std::lround(index.data(visivo::layercard::Opacity).toDouble() * 100.0));
 
     painter->setFont(monoFont);
     const QFontMetrics monoMetrics(monoFont);
@@ -238,7 +258,7 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 
     const QRect strip = visivo::layerStripRect(card, detailWidth, kMetrics);
     const int stripTop = strip.top();
-    painter->drawPixmap(strip, gradientFor(model->getColorMapName(row)));
+    painter->drawPixmap(strip, gradientFor(index.data(visivo::layercard::ColourMap).toString().toStdString()));
     // A hairline around the strip, or a dark colormap dissolves into the card.
     painter->setPen(QPen(QColor(4, 138, 191, 60), 1));
     painter->setBrush(Qt::NoBrush);
@@ -277,17 +297,22 @@ bool LayerCardDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
         const bool onVisibility = hit.contains(mouse->pos());
         // The Blend tick and its word, with the same vertical slack as the
         // visibility gutter.
-        const bool onBlend = !onVisibility
+        const bool onRemove = removableHit(option, index, mouse->pos());
+        const bool onBlend = !onVisibility && !onRemove && hasBlend(index)
                 && blendRectFor(option, index, nullptr)
                            .adjusted(-kGap / 2, -kMetrics.paddingY, kGap / 2, kMetrics.paddingY)
                            .contains(mouse->pos());
-        if (!onVisibility && !onBlend)
+        if (!onVisibility && !onBlend && !onRemove)
             return false;   // not ours: the view selects and starts drags as usual
         if (event->type() != QEvent::MouseButtonRelease)
             return true;    // handled: the toggle happens on the release
+        if (onRemove) {
+            emit removeRequested(index);
+            return true;
+        }
         if (onBlend) {
-            const bool ticked = index.data(LayerListModel::BlendTickRole).toBool();
-            model->setData(index, !ticked, LayerListModel::BlendTickRole);
+            const bool ticked = index.data(visivo::layercard::BlendTick).toBool();
+            model->setData(index, !ticked, visivo::layercard::BlendTick);
             return true;
         }
         const bool visible =

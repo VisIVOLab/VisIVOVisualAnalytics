@@ -156,6 +156,8 @@ add_executable(VisIVOTests
     test_catalogue_tool_gate.cpp
     TestFieldSelection.h
     test_field_selection.cpp
+    TestFieldCardModel.h
+    test_field_card_model.cpp
     TestSimulationVolume.h
     TestDisplayFixes.h
     test_display_fixes.cpp
@@ -989,6 +991,33 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TAR
         VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
     add_test(NAME VisIVOLutPanel COMMAND VisIVOLutPanelTest)
     set_tests_properties(VisIVOLutPanel PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# The cube window's FIELDS cards (#825): FieldCardModel drawn by the image window's
+# LayerCardDelegate, clicked offscreen. Needs the VTK colour maps (the card's strip).
+if (TARGET Qt6::Widgets AND TARGET VTK::FiltersStatistics)
+    add_executable(VisIVOFieldCardsTest
+        test_field_cards_view.cpp
+        ${VISIVO_ROOT}/src/gui/LayerCardDelegate.cpp
+        ${VISIVO_ROOT}/src/gui/ColormapIcon.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+        ${VISIVO_ROOT}/src/vtk/LutScale.cpp
+    )
+    set_target_properties(VisIVOFieldCardsTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOFieldCardsTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+    )
+    target_link_libraries(VisIVOFieldCardsTest PRIVATE
+        Qt::Widgets Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
+    add_test(NAME VisIVOFieldCards COMMAND VisIVOFieldCardsTest)
+    set_tests_properties(VisIVOFieldCards PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 

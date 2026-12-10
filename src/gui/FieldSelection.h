@@ -19,6 +19,11 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+
 namespace visivo::fields {
 
 /// The field to detail: @p wanted when the view has it (a row was selected, a
@@ -67,6 +72,80 @@ inline QString overviewSummary(const QString &colourMap, const QString &scaleLab
     if (colourMap.isEmpty())
         return scaleLabel;
     return scaleLabel.isEmpty() ? colourMap : colourMap + QStringLiteral(", ") + scaleLabel;
+}
+
+/// What the colour map editor did to one end of the range (LUTCustomizerWidget::RangeEnd).
+enum class EndEdit { Untouched, Typed, Reset };
+
+/// A field's typed end after an edit: untouched keeps what it was (typed or auto), a value
+/// typed or dragged is the user's, and the editor's reset puts the end back to auto, which
+/// follows the planes. The editor floors a Log range by itself, so an end it did not touch
+/// is never read back from its table.
+inline std::optional<double> endAfterEditor(std::optional<double> current, EndEdit how, double value)
+{
+    switch (how) {
+    case EndEdit::Typed:
+        return value;
+    case EndEdit::Reset:
+        return std::nullopt;
+    case EndEdit::Untouched:
+        break;
+    }
+    return current;
+}
+
+/// The range a field is drawn over, in its plane or in its volume: each typed end as it is,
+/// an auto end from @p locked (the range kept while the slice range is locked, when
+/// @p lockedRangeKnown) else from @p own (the plane's or the volume's finite range). In Log
+/// an auto Min is the positive floor (@p logFloor, 0: none), found the same way in both
+/// views; a typed Min is the user's. A range that crosses or is flat is repaired by moving
+/// the auto end when only one end is typed (a typed Max stands, the Min goes below it; a
+/// typed Min stands, the Max goes above it), else by opening the Max a little.
+inline std::array<double, 2> tableRange(std::optional<double> typedLo, std::optional<double> typedHi,
+                                        bool lockedRangeKnown, const std::array<double, 2> &locked,
+                                        const std::array<double, 2> &own, bool logScale,
+                                        double logFloor)
+{
+    const auto &autoRange = lockedRangeKnown ? locked : own;
+    double lo = typedLo.value_or(autoRange[0]);
+    double hi = typedHi.value_or(autoRange[1]);
+    if (logScale && !typedLo && logFloor > 0.0)
+        lo = logFloor;
+    if (!(hi > lo)) {
+        const auto gap = [](double v) { return std::max(1e-12, std::abs(v) * 1e-6); };
+        if (typedHi && !typedLo) {
+            lo = hi - gap(hi);
+            if (logScale && !(lo > 0.0) && hi > 0.0)
+                lo = 0.5 * hi;   // a Log range stays positive
+        } else {
+            hi = lo + gap(lo);
+        }
+    }
+    return { lo, hi };
+}
+
+/// The positive floor of a field's volume for a Log colour range. Blank voxels of the volume
+/// are set to a sentinel (a value below the data's, which is positive for positive data), so a
+/// sampled floor below the data's own minimum is the sentinel's and not the data's: the floor
+/// is never below @p dataMin when that is positive. 0 (no floor) stays 0.
+inline double volumeLogFloor(double sampledFloor, double dataMin)
+{
+    if (sampledFloor > 0.0 && dataMin > 0.0)
+        return std::max(sampledFloor, dataMin);
+    return sampledFloor;
+}
+
+/// What a field's colour bar says about its auto ends: where they come from (@p source:
+/// "plane" in the slice, "volume" in the box), so the two views' different auto ranges are
+/// not mistaken for one. Empty when both ends are typed (identical in both views).
+inline QString autoEndsNote(std::optional<double> typedLo, std::optional<double> typedHi,
+                            const QString &source)
+{
+    if (typedLo && typedHi)
+        return {};
+    const QString which = typedLo ? QStringLiteral("max") : typedHi ? QStringLiteral("min") : QString();
+    return which.isEmpty() ? QStringLiteral("auto: ") + source
+                           : QStringLiteral("auto ") + which + QStringLiteral(": ") + source;
 }
 
 }   // namespace visivo::fields

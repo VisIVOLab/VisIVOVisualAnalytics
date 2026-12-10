@@ -18,4 +18,7 @@ private slots:
     void theStripSitsBelowTheCheckbox();
     void theBlendTickSitsLeftOfTheTagOnTheFirstRow();
     void theBlendTickMovesRightWhenThereIsNoTag();
+    void theRemoveButtonSitsAtTheRightEndOfTheFirstRow();
+    void theRemoveClickTargetStopsBeforeTheBlendTick();
+    void theRemoveButtonTakesRoomFromWhatSitsLeftOfIt();
 };

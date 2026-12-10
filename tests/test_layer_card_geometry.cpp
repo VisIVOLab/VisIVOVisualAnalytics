@@ -96,3 +96,37 @@ void TestLayerCardGeometry::theBlendTickMovesRightWhenThereIsNoTag()
     QCOMPARE(without.left() - withTag.left(), 30);
     QCOMPARE(without.width(), withTag.width());
 }
+
+void TestLayerCardGeometry::theRemoveButtonSitsAtTheRightEndOfTheFirstRow()
+{
+    const QRect card = kRow.adjusted(4, 2, -4, -2);
+    const QRect x = visivo::layerRemoveRect(card);
+    QVERIFY(card.contains(x));
+    QCOMPARE(x.width(), kMetrics.boxSide);
+    // Level with the visibility box, and clear of the card's edge by the padding.
+    QCOMPARE(x.top(), layerCheckboxRect(card).top());
+    QCOMPARE(card.right() - x.right(), kMetrics.paddingX);
+    // A click on it is in its target; one on the visibility box is not.
+    QVERIFY(visivo::layerRemoveHitRect(card).contains(x.center()));
+    QVERIFY(!visivo::layerRemoveHitRect(card).contains(layerCheckboxRect(card).center()));
+}
+
+void TestLayerCardGeometry::theRemoveClickTargetStopsBeforeTheBlendTick()
+{
+    const QRect card = kRow.adjusted(4, 2, -4, -2);
+    const QRect blend = visivo::layerBlendRect(card, visivo::layerRemoveReserve(), 28);
+    const QRect hit = visivo::layerRemoveHitRect(card);
+    // The Blend tick of a removable card is left of the button, and the two targets
+    // (the tick's with its own slack, as the delegate hit-tests it) do not overlap.
+    QVERIFY(blend.right() < hit.left());
+    QVERIFY(!hit.intersects(blend.adjusted(-kMetrics.gap / 2, 0, kMetrics.gap / 2, 0)));
+}
+
+void TestLayerCardGeometry::theRemoveButtonTakesRoomFromWhatSitsLeftOfIt()
+{
+    const QRect card = kRow.adjusted(4, 2, -4, -2);
+    const QRect without = visivo::layerBlendRect(card, 0, 28);
+    const QRect with = visivo::layerBlendRect(card, visivo::layerRemoveReserve(), 28);
+    QCOMPARE(without.left() - with.left(), visivo::layerRemoveReserve());
+    QCOMPARE(visivo::layerRemoveReserve(), kMetrics.boxSide + kMetrics.gap);
+}

@@ -96,6 +96,8 @@ class TestColourBarLook : public QObject
 private slots:
     void barsOfAStripShareTheirGeometry();
     void aNoteAddedLaterRealignsTheStrip();
+    void everyBarOfAHostTakesANewSpan();
+    void bars3InAShortStripKeepAReadableSwatch();
     void aBarHiddenOrRemovedRepaintsItsNeighbour();
     void aMidGreyStripGetsTheMoreReadableInk();
     void everyViewDrawsTheSameBar();
@@ -164,6 +166,79 @@ void TestColourBarLook::barsOfAStripShareTheirGeometry()
     QVERIFY(onScreen(barA).first >= 0);
     QCOMPARE(onScreen(barA).first, onScreen(barB).first);
     QCOMPARE(onScreen(barA).second, onScreen(barB).second);
+}
+
+void TestColourBarLook::everyBarOfAHostTakesANewSpan()
+{
+    // Fields stacked beside a 2-D slice: the image was refitted, so the span changed. Each bar
+    // is raised as it is placed, which reorders the host's children: none may be left on the
+    // old span (it was drawn taller than its neighbours until the next redraw).
+    QWidget host;
+    host.resize(400, 360);
+    QList<VolumeColorbar *> bars;
+    for (int i = 0; i < 4; ++i) {
+        auto *bar = new VolumeColorbar(&host);
+        bar->attachTo(&host);
+        bar->setLook(makeLook(u"tr%1"_s.arg(i), QString(), QString(), std::nullopt));
+        bar->show();
+        bars << bar;
+    }
+    ColourBarColumn::setSpanOnAll(&host, QPair<int, int>(20, 300));
+    ColourBarColumn::setSpanOnAll(&host, QPair<int, int>(60, 200));
+    for (const VolumeColorbar *bar : bars) {
+        QCOMPARE(bar->y(), 60);
+        QCOMPARE(bar->height(), 200);
+    }
+    // A bar made after the span was set takes the host's.
+    auto *late = new VolumeColorbar(&host);
+    late->attachTo(&host);
+    late->setLook(makeLook(u"late"_s, QString(), QString(), std::nullopt));
+    QCOMPARE(late->y(), 60);
+    QCOMPARE(late->height(), 200);
+}
+
+void TestColourBarLook::bars3InAShortStripKeepAReadableSwatch()
+{
+    // Three bars with a title, a note and a threshold caption in a short host (a small
+    // window): the colour strip must not collapse to a dash. The rows go first (caption, then
+    // note), all bars alike so their strips still end together; with room nothing is dropped.
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const int line = fm.height() + 2;
+    const auto swatchHeights = [&](int hostHeight, QList<QPair<int, int>> &rows) {
+        ColourBarColumn column;
+        column.setBackground(QColor(0, 0, 4));
+        QList<VolumeColorbar *> bars;
+        int offset = 0;
+        for (int i = 0; i < 3; ++i) {
+            auto *bar = new VolumeColorbar(&column);
+            bar->attachTo(&column);
+            bar->setLook(makeLook(u"tr%1"_s.arg(i), u"auto: volume"_s, u"> 0.2"_s, 0.3));
+            bar->setRightOffset(offset);
+            offset += bar->width() + visivo::colourbar::kBarGap;
+            bar->show();
+            bars << bar;
+        }
+        ColourBarColumn::setSpanOnAll(&column, QPair<int, int>(0, hostHeight));
+        column.resize(column.reservedWidth(), hostHeight);
+        const int mid = visivo::colourbar::kPad + visivo::colourbar::kSwatchWidth / 2;
+        const QImage screen =
+                column.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        rows.clear();
+        for (const VolumeColorbar *bar : std::as_const(bars))
+            rows << swatchRows(screen, bar->x() + mid);
+    };
+    QList<QPair<int, int>> tall, shortHost;
+    swatchHeights(400, tall);
+    swatchHeights(120, shortHost);
+    // With room: the strip starts under the title and the note, as it always did.
+    QVERIFY(tall[0].first >= visivo::colourbar::kPad + 2 * line);
+    QCOMPARE(tall[0], tall[1]);
+    // Short: rows were shed, the strip is at least as tall as the rule wants, and level.
+    for (const auto &rows : std::as_const(shortHost))
+        QVERIFY2(rows.second - rows.first + 1 >= 4 * line - 4,
+                 qPrintable(u"%1..%2"_s.arg(rows.first).arg(rows.second)));
+    QCOMPARE(shortHost[0], shortHost[1]);
+    QCOMPARE(shortHost[1], shortHost[2]);
 }
 
 void TestColourBarLook::aNoteAddedLaterRealignsTheStrip()

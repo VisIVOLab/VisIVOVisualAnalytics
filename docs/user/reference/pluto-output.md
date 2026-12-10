@@ -109,14 +109,21 @@ To see two or three variables of the run together (a passive tracer over the
 density, ρ beside p), open one and use *Add Field…* in the left dock, *FIELDS*.
 It lists the other variables of the output; pick one and it joins this window,
 with a *FIELD* row in Session Data. At most three fields are in one view, this
-one included. *FIELDS* has one line per field (the box shows or hides it, the
-name selects it) and, under them, the settings of the selected field; selecting
-the field's row in Session Data does the same. They are: *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
-map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
-*Square* or *Power*, as the window's own map; a positive field over three
-decades starts on *Log*, and *Power* takes its exponent from the box beside
-it), *Min* and *Max* of the colour map, a *Threshold*, and *Opacity by value* (below). *Remove* takes the field out. Every field must be on the same
-grid.
+one included. *FIELDS* has one card per field, the same card as an image layer in
+the image window: a tick (shows or hides the field), its name, the gradient of its
+colour map with its stretch and weight, and an **x** that takes the field out and
+frees what it held. This window's own variable is the first card and has no **x**.
+Click a card to select it (selecting the field's row in Session Data does the same):
+the **Colour map** panel then edits that field's colour map, stretch (*Linear*, *Log*,
+*Sqrt*, *Square* or *Power*; a positive field over three decades starts on *Log*) and
+*Min* and *Max*, as it does for an image layer. The fields show the range the colour
+bar shows. A Min typed above the Max (or a Max below the Min) keeps the end you typed and
+moves the end that follows the data; if you typed both ends and they cross, the fields are
+outlined and the note says so. In *Log* an auto Min is the data's positive floor, and the
+bars say whether an auto end comes from the plane or from the volume. A new field starts on a
+black-to-colour map so that fields add up as dyes. Under the cards are the settings
+about combining the fields: the *Weight* of the field in the slice, a *Threshold*, the
+colour bar's tick and *Opacity by value* (below). Every field must be on the same grid.
 
 **Opacity by value.** With *Opacity by value* ticked (it is, for each added
 field), a field's opacity ramps with its value: 0 at the bottom of the range, 1
@@ -317,8 +324,9 @@ is then greyed out, its tooltip says that no `definitions.h` was found, and
   and probe values, statistics, histogram, isosurface and threshold levels, the
   axes of the 2-D view and the time all follow; the data in the file do not
   change.
-- *Units…* takes the run's three units, or a factor and a unit for this
-  variable (for example `Msun/pc^3`) and for the coordinates (for example `pc`).
+- *Units…* takes the run's three units, or, for this variable and for the
+  coordinates, what one code unit is: *1 code unit =* a factor and a unit
+  (for example `Msun/pc^3`, `pc`).
   A field left empty keeps what the file gives; *Forget typed* goes back to
   `definitions.h`. What you type is kept with the run, so every variable of it
   and a later session use it, and it replaces `definitions.h` for that number.

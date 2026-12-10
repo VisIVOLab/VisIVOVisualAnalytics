@@ -26,6 +26,7 @@ private slots:
     void aThresholdTakenFromMinIsNotBelowIt();
     void slimBarKeepsTheStripAndThreeTicks();
     void ticksThinOutOnAShortBar();
+    void aShortBarShedsRowsBeforeItsStrip();
     void everyBarOfAGutterSpansTheImage();
     void wideEnoughPaneKeepsTheFullBar();
     void narrowPaneKeepsAxisLabelsAndSlimsTheBar();

@@ -15,10 +15,12 @@
 // it is a delegate rather than a widget per row so the existing model, the
 // drag-to-reorder (which is the z-order) and the selection all keep working
 // untouched — only the painting changes.
+//
+// The delegate reads the rows through the roles of LayerCardRoles.h, not through
+// one model class: the image window's LayerListModel and the cube window's
+// FieldCardModel (the fields added to a simulation view) are drawn by it alike.
 
 #include <QStyledItemDelegate>
-
-class LayerListModel;
 
 class LayerCardDelegate : public QStyledItemDelegate
 {
@@ -36,10 +38,14 @@ public:
     bool editorEvent(QEvent *event, QAbstractItemModel *model,
                      const QStyleOptionViewItem &option, const QModelIndex &index) override;
 
+signals:
+    /// The remove button (x) of a card was clicked (cards whose model answers
+    /// LayerCardRoles.h's Removable with true). Only asked for: the model's owner removes.
+    void removeRequested(const QModelIndex &index);
+
 private:
     /// The 14×14 box at the left of the row, in `option.rect` coordinates.
     static QRect checkboxRect(const QStyleOptionViewItem &option);
-    static const LayerListModel *layerModel(const QModelIndex &index);
 };
 
 class QAbstractItemView;

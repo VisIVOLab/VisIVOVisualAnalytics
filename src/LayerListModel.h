@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 
+#include "LayerCardRoles.h"
 #include "LutScale.h"
 
 struct ImageLayerLoadResult;
@@ -31,7 +32,7 @@ public:
     /// Role of the "Blend" tick of a layer (bool): whether the layer is in the
     /// set that Additive Blend, RGB Composite and Blink act on (#577). Apart
     /// from Qt::CheckStateRole, which is visibility.
-    static constexpr int BlendTickRole = Qt::UserRole + 1;
+    static constexpr int BlendTickRole = visivo::layercard::BlendTick;
 
     /**
    * Layer List Model used in vtkWindowImage

@@ -21,7 +21,10 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDialogButtonBox>
+#include <QToolButton>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QMainWindow>
@@ -72,6 +75,18 @@ private slots:
     void initTestCase();
     void dialogHostsTheEditorAndKeepsItsApi();
     void dialogKeepsApplyAndNeedsIt();
+    void unbindLetsGoOfTheLayersImageAndTable();
+    void theEditorSaysWhichEndOfTheRangeWasTouched();
+    void aCrossedRangeIsRefusedWithANote();
+    void aCrossedRangeMovesTheAutoEndOfAHostThatHasOne();
+    void twoTypedEndsThatCrossAreRefusedWhateverTheHost();
+    void showLutRangeKeepsAnEndBeingTyped();
+    void aCrossedRangeKeepsThePendingColourMap();
+    void aHostCanRefuseACrossedRange();
+    void aCrossedLogRangeNeedsAPositiveMax();
+    void aLayerHostSaysWhyALogMaxIsRefused();
+    void resettingAnEndClearsTheRefusalInAnApplyEditor();
+    void theEndsShownStayDistinctAfterAHostMovedOne();
     void panelEditorEditsLive();
     void bindingTheEditorIsNotAnEdit();
     void aTypedRangeAppliesWhenTheFieldIsLeft();
@@ -127,6 +142,283 @@ void TestLutPanel::dialogKeepsApplyAndNeedsIt()
     apply->click();
     QCOMPARE(updated.count(), 1);
     QCOMPARE(dialog.scaleMode(), LutScale::Mode::Sqrt);
+}
+
+void TestLutPanel::unbindLetsGoOfTheLayersImageAndTable()
+{
+    // A layer removed while the editor is bound to it (a field of the cube window): the
+    // editor must not keep its plane or its table alive.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    const int imageRefs = image->GetReferenceCount();
+    const int lutRefs = lut->GetReferenceCount();
+    editor.unbind();
+    QCOMPARE(image->GetReferenceCount(), imageRefs - 1);
+    QCOMPARE(lut->GetReferenceCount(), lutRefs - 1);
+    QVERIFY(!editor.isEnabled());
+    // Bound again, it works as before.
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    editor.setEnabled(true);
+    QCOMPARE(editor.scaleMode(), LutScale::Mode::Linear);
+}
+
+void TestLutPanel::theEditorSaysWhichEndOfTheRangeWasTouched()
+{
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QCOMPARE(editor.minEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    QCOMPARE(editor.maxEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    // Typing in Min only: Min is typed, Max untouched.
+    auto *lineMin = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    QVERIFY(lineMin);
+    lineMin->clear();
+    QTest::keyClicks(lineMin, QStringLiteral("5"));
+    QVERIFY(editor.rangeEdited());
+    QCOMPARE(editor.minEnd(), LUTCustomizerWidget::RangeEnd::Typed);
+    QCOMPARE(editor.maxEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    // Binding again starts from nothing touched.
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QCOMPARE(editor.minEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    QVERIFY(!editor.rangeEdited());
+}
+
+namespace {
+QString hintText(QWidget *editor)
+{
+    // The note line is one of the editor's labels: all their texts together, to look in.
+    QString all;
+    for (auto *label : editor->findChildren<QLabel *>())
+        all += label->text() + QLatin1Char('\n');
+    return all;
+}
+
+void typeEnd(QLineEdit *line, const QString &text, bool finish)
+{
+    line->setText(text);
+    emit line->textEdited(text);
+    if (finish)
+        emit line->editingFinished();
+}
+}  // namespace
+
+void TestLutPanel::aCrossedRangeIsRefusedWithANote()
+{
+    // A layer's range is only what is set: a Min above the Max is not applied, and the user is
+    // told, rather than the edit silently doing nothing.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QSignalSpy updated(&editor, &LUTCustomizerWidget::lutUpdated);
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    QVERIFY(min);
+    QVERIFY(min->styleSheet().isEmpty());
+    typeEnd(min, QStringLiteral("80"), true);
+    QCOMPARE(updated.count(), 0);
+    QCOMPARE(lut->GetTableRange()[0], 0.0);
+    QCOMPARE(lut->GetTableRange()[1], 63.0);
+    QVERIFY(!min->styleSheet().isEmpty());
+    QVERIFY(hintText(&editor).contains(QStringLiteral("Min must be below Max")));
+    // A range that holds is applied and the note goes back to the usual hint.
+    typeEnd(min, QStringLiteral("10"), true);
+    QCOMPARE(updated.count(), 1);
+    QCOMPARE(lut->GetTableRange()[0], 10.0);
+    QVERIFY(min->styleSheet().isEmpty());
+    QVERIFY(!hintText(&editor).contains(QStringLiteral("must be below")));
+}
+
+void TestLutPanel::aCrossedRangeMovesTheAutoEndOfAHostThatHasOne()
+{
+    // The simulation fields have an end that follows the plane: the typed end stands, the
+    // host moves the other. The editor hands the host what was typed, the table untouched.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.setHostMovesCrossedEnd(true);
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    int seen = 0;
+    double requested[2] = { 0.0, 0.0 };
+    double tableAtEmit[2] = { -1.0, -1.0 };
+    bool crossedAtEmit = false;
+    QObject::connect(&editor, &LUTCustomizerWidget::lutUpdated, &editor, [&]() {
+        ++seen;
+        crossedAtEmit = editor.rangeCrossed();
+        requested[0] = editor.requestedMin();
+        requested[1] = editor.requestedMax();
+        tableAtEmit[0] = lut->GetTableRange()[0];
+        tableAtEmit[1] = lut->GetTableRange()[1];
+        // The host moves the Max past the typed Min.
+        lut->SetTableRange(80.0, 90.0);
+    });
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    typeEnd(min, QStringLiteral("80"), true);
+    QCOMPARE(seen, 1);
+    QVERIFY(crossedAtEmit);
+    QCOMPARE(requested[0], 80.0);
+    QCOMPARE(requested[1], 63.0);
+    QCOMPARE(tableAtEmit[0], 0.0);
+    QVERIFY(!editor.rangeCrossed());
+    QVERIFY(!editor.rangeEdited());
+    // The fields now show the range the host settled on.
+    QCOMPARE(min->text().toDouble(), 80.0);
+    QCOMPARE(max->text().toDouble(), 90.0);
+    QVERIFY(min->styleSheet().isEmpty());
+}
+
+void TestLutPanel::twoTypedEndsThatCrossAreRefusedWhateverTheHost()
+{
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.setHostMovesCrossedEnd(true);
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QSignalSpy updated(&editor, &LUTCustomizerWidget::lutUpdated);
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    typeEnd(min, QStringLiteral("50"), false);
+    typeEnd(max, QStringLiteral("20"), true);
+    QCOMPARE(updated.count(), 0);
+    QVERIFY(!min->styleSheet().isEmpty());
+    QVERIFY(!max->styleSheet().isEmpty());
+    QVERIFY(hintText(&editor).contains(QStringLiteral("cross")));
+    QCOMPARE(lut->GetTableRange()[0], 0.0);
+}
+
+void TestLutPanel::showLutRangeKeepsAnEndBeingTyped()
+{
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    // The host's table moved (another plane arrived) while Min is typed and not applied.
+    typeEnd(min, QStringLiteral("5"), false);
+    lut->SetTableRange(2.0, 40.0);
+    editor.showLutRange(/*onlyUntouched=*/true);
+    QCOMPARE(min->text().toDouble(), 5.0);
+    QCOMPARE(max->text().toDouble(), 40.0);
+    editor.showLutRange();
+    QCOMPARE(min->text().toDouble(), 2.0);
+}
+
+void TestLutPanel::aCrossedRangeKeepsThePendingColourMap()
+{
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.setHostMovesCrossedEnd(true);
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *combo = editor.findChild<QComboBox *>(QStringLiteral("comboLut"));
+    QVERIFY(combo && combo->count() > 2);
+    const QString other = combo->itemText(1) == QString::fromStdString(lut->GetObjectName())
+            ? combo->itemText(2) : combo->itemText(1);
+    combo->setCurrentText(other);
+    QString mapAtEmit;
+    QObject::connect(&editor, &LUTCustomizerWidget::lutUpdated, &editor,
+                     [&]() { mapAtEmit = QString::fromStdString(lut->GetObjectName()); });
+    typeEnd(editor.findChild<QLineEdit *>(QStringLiteral("lineMin")), QStringLiteral("80"), true);
+    QCOMPARE(mapAtEmit, other);
+}
+
+void TestLutPanel::aHostCanRefuseACrossedRange()
+{
+    // The other end was fixed by the user earlier: the host says so, nothing is applied, and the
+    // typed value stays for them to correct.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.setHostMovesCrossedEnd(true);
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QObject::connect(&editor, &LUTCustomizerWidget::lutUpdated, &editor,
+                     [&]() { editor.refuseCrossedRange(QStringLiteral("Max is set to 63: reset it.")); });
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    typeEnd(min, QStringLiteral("80"), true);
+    QVERIFY(!min->styleSheet().isEmpty());
+    QVERIFY(hintText(&editor).contains(QStringLiteral("Max is set to 63")));
+    QVERIFY(editor.rangeEdited());
+    QCOMPARE(min->text(), QStringLiteral("80"));
+}
+
+void TestLutPanel::aCrossedLogRangeNeedsAPositiveMax()
+{
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.setHostMovesCrossedEnd(true);
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Log, 2.0);
+    QSignalSpy updated(&editor, &LUTCustomizerWidget::lutUpdated);
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    typeEnd(max, QStringLiteral("-1"), true);
+    QCOMPARE(updated.count(), 0);
+    QVERIFY(hintText(&editor).contains(QStringLiteral("Max above zero")));
+}
+
+void TestLutPanel::aLayerHostSaysWhyALogMaxIsRefused()
+{
+    // An image layer (no auto ends): a Log Max of 0 or below names the log scale, not Min.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Log, 2.0);
+    typeEnd(editor.findChild<QLineEdit *>(QStringLiteral("lineMax")), QStringLiteral("-5"), true);
+    QVERIFY(hintText(&editor).contains(QStringLiteral("log scale needs a Max above zero")));
+    QVERIFY(!hintText(&editor).contains(QStringLiteral("Min must be below Max")));
+}
+
+void TestLutPanel::resettingAnEndClearsTheRefusalInAnApplyEditor()
+{
+    // The floating editor applies on Apply, not on Reset: the refusal of the typed range must
+    // not outlive the Reset that puts the end back.
+    LUTCustomizerWidget editor;   // not in panel mode: no live apply
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    typeEnd(min, QStringLiteral("80"), false);
+    QMetaObject::invokeMethod(&editor, "updateLut", Qt::DirectConnection);
+    QVERIFY(!max->styleSheet().isEmpty());
+    editor.findChild<QToolButton *>(QStringLiteral("btnResetMin"))->click();
+    QVERIFY(max->styleSheet().isEmpty());
+    QVERIFY(min->styleSheet().isEmpty());
+    QVERIFY(!hintText(&editor).contains(QStringLiteral("must be below")));
+}
+
+void TestLutPanel::theEndsShownStayDistinctAfterAHostMovedOne()
+{
+    // Six digits would write 100 and 100.0001 alike, and the next apply would read a crossed
+    // range back out of the fields.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    editor.setHostMovesCrossedEnd(true);
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QObject::connect(&editor, &LUTCustomizerWidget::lutUpdated, &editor,
+                     [&]() { lut->SetTableRange(100.0, 100.0001); });
+    typeEnd(editor.findChild<QLineEdit *>(QStringLiteral("lineMin")), QStringLiteral("100"), true);
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    QVERIFY(min->text().toDouble() < max->text().toDouble());
+    // Bound again (the editor closed and reopened): the same.
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QVERIFY(min->text().toDouble() < max->text().toDouble());
 }
 
 void TestLutPanel::panelEditorEditsLive()

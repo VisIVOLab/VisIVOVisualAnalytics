@@ -24,6 +24,7 @@
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
 #include "TestCatalogueToolGate.h"
+#include "TestFieldCardModel.h"
 #include "TestFieldSelection.h"
 #include "TestSimulationVolume.h"
 #include "TestVolumeSeries.h"
@@ -199,6 +200,7 @@ int main(int argc, char *argv[])
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldSelection   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestFieldCardModel   t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationVolume t; status |= QTest::qExec(&t, argc, argv); }
     { TestVolumeSeries t; status |= QTest::qExec(&t, argc, argv); }
     { TestDisplayFixes t; status |= QTest::qExec(&t, argc, argv); }

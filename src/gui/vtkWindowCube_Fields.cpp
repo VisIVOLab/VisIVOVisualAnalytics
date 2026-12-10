@@ -28,6 +28,9 @@
 #include "theme/DockRowLayout.h"
 #include "theme/DockWidgets.h"
 #include "FieldSelection.h"
+#include "LayerCardDelegate.h"
+#include "LUTCustomizerDialog.h"
+#include "LayerCardGeometry.h"
 #include "ui_vtkWindowCube.h"
 
 #include "ColorMaps.h"
@@ -74,10 +77,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QTimer>
 #include <QStatusBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -178,10 +183,12 @@ void mapThroughTable(vtkLookupTable *lut, vtkImageData *img, std::vector<std::ui
 /// ticks, the field's name, and the threshold when there is one.
 void paintFieldBar(VolumeColorbar *bar, const std::function<void(double, double *)> &colourAt,
                    LutScale::Mode mode, double gamma, double lo, double hi, const QString &title,
-                   std::optional<double> thresholdPosition, const QString &thresholdCaption)
+                   std::optional<double> thresholdPosition, const QString &thresholdCaption,
+                   const QString &note = QString())
 {
     bar->setFromScale([=](double u) { return LutScale::valueAt(mode, u, lo, hi, gamma); }, colourAt);
     bar->setTitle(title);
+    bar->setNote(note);   // where an auto end comes from (plane or volume)
     bar->setThreshold(thresholdPosition, thresholdCaption);
 }
 
@@ -204,6 +211,22 @@ std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fa
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
     return { lo, hi };
+}
+
+/// The range the box draws a field's colours over. A typed end is the user's, the same as in
+/// the slice; an auto end comes from the volume's voxels, and in Log an auto Min is the
+/// volume's positive floor, found as the slice finds its plane's (LutScale::sampledPositiveFloor)
+/// instead of a fixed number of decades under the Max.
+std::array<double, 2> fieldVolumeColourRange(const SimField &f)
+{
+    const bool log = f.scale == LutScale::Mode::Log;
+    const double floor = log && !f.lo && f.volumeImage
+            ? vf::volumeLogFloor(LutScale::sampledPositiveFloor(f.volumeImage), f.dataRange[0])
+            : 0.0;
+    auto r = vf::tableRange(f.lo, f.hi, false, {}, f.dataRange, log, floor);
+    if (log)
+        r = LutScale::rangeFor(LutScale::Mode::Log, r[0], r[1]);
+    return r;
 }
 
 /// Bars side by side from the right edge: each one's offset is the widths of
@@ -342,6 +365,8 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
     this->rebuildFieldsPanel();
     if (!row.isEmpty() && m_workspaceChrome)
         m_workspaceChrome->selectSessionProduct(row);
+    // The Colour map panel, when it is up, edits the field just added (its plane comes with the read).
+    this->followFieldInLutPanel(name);
     if (alreadyRead) {
         // Its dataset is open (or still opening: finishFieldOpen carries on from there).
         if (!added->datasetId.isEmpty()) {
@@ -431,6 +456,7 @@ void vtkWindowCube::resetMainFieldLookWhenAlone()
 
 void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
 {
+    bool wasBound = false;
     for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
         if ((*it)->name != name)
             continue;
@@ -470,6 +496,10 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
         }
         // A pane that showed it (even one whose read was still opening) asks again, or says why not.
         this->queueVariableReconcile();
+        // The Colour map panel was on this field: it goes back to following the active pane.
+        wasBound = (m_lutPanelBound == LutPanelTarget::Field || m_lutPanelWant == LutPanelTarget::Field)
+                && m_lutPanelField == name;
+        this->releaseFieldFromLutEditors(name);
         break;
     }
     // Alone again, this window's variable is the whole view: its tick, weight and bar
@@ -479,6 +509,10 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
     this->rebuildFieldVolumes();
     this->updateFieldComposite();
     this->rebuildFieldsPanel();
+    // The panel was on this field: it follows the active pane again (not a rebind of the
+    // others, which would re-seat a range the user set).
+    if (wasBound)
+        this->bindLutPanel(/*force=*/true);
     this->refreshVolumeColorbar();
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
@@ -512,6 +546,9 @@ void vtkWindowCube::fieldsFollowSlice()
     if (m_fields.empty() || !m_fieldViews)
         return;
     this->updateFieldComposite();
+    // The colour map editors read the plane now on screen, one already read as well as one
+    // that has just arrived.
+    this->fieldEditorsFollowPlane();
 }
 
 void vtkWindowCube::requestFieldSlices()
@@ -590,6 +627,8 @@ void vtkWindowCube::applyFieldSliceResult(const QString &name, const RemoteCubeS
         if (this->fieldNamed(name))
             this->updateFieldComposite();
         this->applyVariablePlane(*f);
+        // The Colour map editors edit this field's plane: the one now on screen.
+        this->fieldEditorsFollowPlane();
     }
 }
 
@@ -641,6 +680,26 @@ void vtkWindowCube::setFieldCompositeVisible(bool on)
     this->refreshFieldBars2d();
     if (this->sliceWin)
         this->sliceWin->Render();
+}
+
+std::array<double, 2> vtkWindowCube::applyFieldPlaneRange(SimField &f, vtkImageData *img)
+{
+    // The table: typed Min/Max, else this plane's range (kept while the
+    // range is locked, as the window's own slice does).
+    // Each end on its own: a typed end stands, an auto one follows the plane.
+    std::array<double, 2> own{ 0.0, 1.0 };
+    const bool lockedKnown = m_sliceRangeLocked && f.sliceRangeKnown;
+    if (!(f.lo && f.hi) && !lockedKnown)
+        if (vtkDataArray *s = img->GetPointData()->GetScalars())
+            s->GetFiniteRange(own.data(), 0);
+    const bool logScale = f.scale == LutScale::Mode::Log;
+    const double logFloor = logScale && !f.lo ? LutScale::sampledPositiveFloor(img) : 0.0;
+    const auto range = vf::tableRange(f.lo, f.hi, lockedKnown, f.sliceRange, own, logScale, logFloor);
+    f.sliceRange = { range[0], range[1] };
+    f.sliceRangeKnown = true;
+    LutScale::build(f.lut, f.colourMap.toStdString(), f.scale, range[0], range[1], f.scaleGamma);
+    f.lut->SetNanColor(0., 0., 0., 0.);
+    return range;
 }
 
 void vtkWindowCube::updateFieldComposite()
@@ -712,34 +771,8 @@ void vtkWindowCube::updateFieldComposite()
             this->setFieldCompositeVisible(false);
             return;
         }
-        // The table: typed Min/Max, else this plane's range (kept while the
-        // range is locked, as the window's own slice does).
-        double lo = 0.0, hi = 1.0;
-        const bool typed = f->lo && f->hi;
-        if (typed) {
-            lo = *f->lo;
-            hi = *f->hi;
-        } else if (this->m_sliceRangeLocked && f->sliceRangeKnown) {
-            lo = f->sliceRange[0];
-            hi = f->sliceRange[1];
-        } else {
-            double r[2] = { 0.0, 1.0 };
-            if (vtkDataArray *s = img->GetPointData()->GetScalars())
-                s->GetFiniteRange(r, 0);
-            lo = f->lo.value_or(r[0]);
-            hi = f->hi.value_or(r[1]);
-        }
-        if (f->scale == LutScale::Mode::Log && !typed) {
-            const double floorValue = LutScale::sampledPositiveFloor(img);
-            if (floorValue > 0.0)
-                lo = floorValue;
-        }
-        if (!(hi > lo))
-            hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
-        f->sliceRange = { lo, hi };
-        f->sliceRangeKnown = true;
-        LutScale::build(f->lut, f->colourMap.toStdString(), f->scale, lo, hi, f->scaleGamma);
-        f->lut->SetNanColor(0., 0., 0., 0.);
+        const auto range = this->applyFieldPlaneRange(*f, img);
+        const double lo = range[0], hi = range[1];
         Layer l;
         l.opacity = f->opacity;
         mapThroughTable(f->lut, img, l.rgba);
@@ -846,6 +879,7 @@ void vtkWindowCube::updateFieldComposite()
     if (wasShown && geometryChanged)
         this->layout2dPaneFor(/*slice=*/true, /*force=*/true);
     this->refreshFieldBars2d();
+    this->syncFieldEditorRanges();
     if (this->sliceWin)
         this->sliceWin->Render();
 }
@@ -902,7 +936,8 @@ void vtkWindowCube::refreshFieldBars2d()
             paintFieldBar(
                     f->bar2d, [lut](double value, double *rgb) { lut->GetColor(value, rgb); },
                     f->scale, f->scaleGamma, f->sliceRange[0], f->sliceRange[1],
-                    this->fieldBarTitle(*f), std::nullopt, QString());
+                    this->fieldBarTitle(*f), std::nullopt, QString(),
+                    vf::autoEndsNote(f->lo, f->hi, u"plane"_s));
             f->bar2d->show();
             order << f->bar2d;
         } else if (f->bar2d) {
@@ -1090,16 +1125,15 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     } else if (vtkVolumeProperty *main = this->volume->GetProperty()) {
         f.property->SetScalarOpacityUnitDistance(main->GetScalarOpacityUnitDistance());
     }
-    double lo = f.lo.value_or(f.dataRange[0]);
-    double hi = f.hi.value_or(f.dataRange[1]);
-    if (!(hi > lo))
-        hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+    const auto plain = vf::tableRange(f.lo, f.hi, false, {}, f.dataRange, false, 0.0);
+    double lo = plain[0];
+    double hi = plain[1];
     // The opacity ramp has the slice's range (rampBounds), not the colours': a
     // Log colour stretch floors only the colours.
     const auto rb = rampBounds(f, lo, hi);
     const double rampLo = rb[0], rampHi = rb[1];
     if (f.scale == LutScale::Mode::Log) {
-        const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
+        const auto r = fieldVolumeColourRange(f);
         lo = r[0];
         hi = r[1];
     }
@@ -1245,15 +1279,10 @@ void vtkWindowCube::refreshFieldBars3d()
             f->bar3d->hide();
             f->bar3d->attachTo(this->m_barColumn3d);
         }
-        double lo = f->lo.value_or(f->dataRange[0]);
-        double hi = f->hi.value_or(f->dataRange[1]);
-        if (!(hi > lo))
-            hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
-        if (f->scale == LutScale::Mode::Log) {
-            const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
-            lo = r[0];
-            hi = r[1];
-        }
+        const auto range = f->scale == LutScale::Mode::Log
+                ? fieldVolumeColourRange(*f)
+                : vf::tableRange(f->lo, f->hi, false, {}, f->dataRange, false, 0.0);
+        const double lo = range[0], hi = range[1];
         // By value there is no default threshold: only a typed one is marked.
         const bool marked = !f->byValue.on || f->threshold.has_value();
         const double threshold = std::clamp(f->threshold.value_or(f->defaultThreshold), lo, hi);
@@ -1264,7 +1293,8 @@ void vtkWindowCube::refreshFieldBars3d()
                                        scalePositionOn(f->scale, f->scaleGamma, threshold, lo, hi))
                              : std::nullopt,
                       marked ? u"threshold %1"_s.arg(QString::number(threshold, 'g', 3))
-                             : QString());
+                             : QString(),
+                      vf::autoEndsNote(f->lo, f->hi, u"volume"_s));
         f->bar3d->show();
         order << f->bar3d;
     }
@@ -1418,8 +1448,10 @@ void vtkWindowCube::rebuildFieldsPanel()
                 u"Slice layout"_s, makeValueWithAction(m_fieldLayoutCombo.data(), m_fieldSeamEdit.data())));
     }
 
-    // The overview: one line per field, this window's then the ones added. The
-    // field whose settings follow is the one selected here or in Session Data.
+    // The cards: one per field, this window's own first, then the ones added. They are the
+    // image window's layer cards (LayerCardDelegate): the tick shows or hides the field, the
+    // x removes it, and the card selected is the field whose settings follow and whose colour
+    // map the shared Colour map panel edits (#825).
     QStringList names{ this->mainFieldName() };
     for (const auto &f : m_fields)
         names << f->name;
@@ -1427,95 +1459,72 @@ void vtkWindowCube::rebuildFieldsPanel()
     m_detailField = detail;
     m_wantedField.clear();
 
-    auto summaries = std::make_shared<QHash<QString, QPointer<QLabel>>>();
-    const auto overviewRow = [&](const QString &name, bool shown,
-                                 const std::function<void(bool)> &onShown, const QString &summary,
-                                 bool selected, const QString &title) {
-        auto *row = new QWidget();
-        auto *h = new QHBoxLayout(row);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(6);
-        auto *check = new QCheckBox();
-        check->setChecked(shown);
-        check->setToolTip(u"Show or hide this field in the slice and in the 3-D box."_s);
-        connect(check, &QCheckBox::toggled, this, [onShown](bool on) { onShown(on); });
-        h->addWidget(check);
-        // The name selects the field: its settings come under the overview.
-        auto *pick = new QPushButton(title);
-        pick->setFlat(true);
-        pick->setCursor(Qt::PointingHandCursor);
-        pick->setFocusPolicy(Qt::TabFocus);
-        pick->setToolTip(u"Show this field's settings below."_s);
-        pick->setStyleSheet(
-                QStringLiteral("QPushButton { background: transparent; border: none; padding: 2px 0;"
-                               " text-align: left; font-weight: %1; color: %2; }")
-                        .arg(selected ? u"700"_s : u"400"_s,
-                             QString::fromLatin1(selected ? VisivoTheme::kOnSurface()
-                                                          : VisivoTheme::kOnSurfaceVariant())));
-        connect(pick, &QPushButton::clicked, this, [this, name]() { this->selectField(name); });
-        h->addWidget(pick, 1);
-        if (!summary.isEmpty()) {
-            auto *what = new QLabel(summary);
-            what->setStyleSheet(QStringLiteral("color:%1; font-size:10px;")
-                                        .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-            h->addWidget(what);
-            summaries->insert(name, what);
-        }
-        row->setMinimumHeight(visivo::dock::kRowHeight);
-        layout->addWidget(row);
-    };
-
-    const auto scaleLabelOf = [](LutScale::Mode mode) {
-        return mode == LutScale::Mode::Linear
-                ? QString()
-                : QString::fromLatin1(LutScale::modeLabels()[std::size_t(mode)]);
-    };
-    if (layers)
-        overviewRow(names.first(), m_mainFieldShown,
-                    [this](bool on) {
-                        m_mainFieldShown = on;
-                        this->rebuildFieldVolumes();
-                        this->updateFieldComposite();
-                        if (ui->vtkCube->renderWindow())
-                            ui->vtkCube->renderWindow()->Render();
-                    },
-                    u"this window"_s, detail == names.first(), names.first());
-    for (const auto &f : m_fields) {
-        const QString name = f->name;
-        overviewRow(name, f->shown,
-                    [this, name](bool on) {
-                        if (SimField *x = this->fieldNamed(name)) {
-                            x->shown = on;
-                            this->fieldLookChanged(x, true);
-                            if (on)
-                                this->requestFieldSlices();
-                        }
-                    },
-                    vf::overviewSummary(f->colourMap, scaleLabelOf(f->scale)), detail == name,
-                    name);
+    if (layers) {
+        auto *view = new QListView();
+        auto *model = new vf::FieldCardModel(view);
+        m_fieldCardModel = model;
+        model->setCards(this->fieldCards());
+        model->onShownChanged = [this](const QString &name, bool on) {
+            if (name == this->mainFieldName()) {
+                m_mainFieldShown = on;
+                this->rebuildFieldVolumes();
+                this->updateFieldComposite();
+                if (ui->vtkCube->renderWindow())
+                    ui->vtkCube->renderWindow()->Render();
+            } else if (SimField *x = this->fieldNamed(name)) {
+                x->shown = on;
+                this->fieldLookChanged(x, true);
+                if (on)
+                    this->requestFieldSlices();
+            }
+        };
+        view->setModel(model);
+        auto *delegate = new LayerCardDelegate(view);
+        view->setItemDelegate(delegate);
+        view->setSpacing(0);
+        view->setUniformItemSizes(true);
+        view->setSelectionMode(QAbstractItemView::SingleSelection);
+        view->setFrameShape(QFrame::NoFrame);
+        view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        view->setToolTip(u"Tick shows or hides a field in the slice and in the 3-D box; x takes it "
+                         u"out and frees what it holds. The selected card's colour map is edited in "
+                         u"the Colour map panel."_s);
+        // At most kMaxFields cards: the list is as tall as they are, never scrolls.
+        view->setFixedHeight(int(names.size()) * visivo::LayerCardMetrics{}.height + 4);
+        visivo::relayoutOnViewportWidthChange(view);
+        // The user's own choice only: the model is filled before the view is shown.
+        const int row = model->rowOf(detail);
+        if (row >= 0)
+            view->setCurrentIndex(model->index(row));
+        connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this,
+                [this, model](const QModelIndex &current) {
+                    const QString name = model->nameAt(current.row());
+                    if (!name.isEmpty() && name != m_detailField)
+                        this->selectField(name);
+                });
+        // A click on the card that is already selected still hands the Colour map panel to it
+        // (the panel may have followed a pane since).
+        connect(view, &QListView::clicked, this, [this, model](const QModelIndex &index) {
+            const QString name = model->nameAt(index.row());
+            if (!name.isEmpty() && name == m_detailField)
+                this->followFieldInLutPanel(name);
+        });
+        connect(delegate, &LayerCardDelegate::removeRequested, this,
+                [this, model](const QModelIndex &index) {
+                    // The list is rebuilt by the removal, under the click that asked for it.
+                    const QString name = model->nameAt(index.row());
+                    if (!name.isEmpty() && this->fieldNamed(name))
+                        QTimer::singleShot(0, this, [this, name]() { this->removeField(name); });
+                });
+        layout->addWidget(view);
+    } else {
+        m_fieldCardModel = nullptr;
     }
 
-    // The settings of the field in detail.
+    // The settings of the selected card that are about combining fields; its colour map,
+    // stretch and range are edited in the Colour map panel.
     if (SimField *field = this->fieldNamed(detail); layers && (field || detail == names.first())) {
-        const QString title = field ? field->name : names.first() + u" (this window)"_s;
-        auto *head = new QWidget();
-        auto *hh = new QHBoxLayout(head);
-        hh->setContentsMargins(0, 6, 0, 0);
-        auto *name = new QLabel(title);
-        name->setStyleSheet(QStringLiteral("font-weight:700; color:%1;")
-                                    .arg(QLatin1StringView(VisivoTheme::kOnSurface())));
-        hh->addWidget(name, 1);
-        if (field) {
-            auto *remove = new QToolButton();
-            remove->setText(u"Remove"_s);
-            remove->setToolTip(u"Take this field out of the view and free what it holds."_s);
-            const QString fieldName = field->name;
-            connect(remove, &QToolButton::clicked, this,
-                    [this, fieldName]() { this->removeField(fieldName); });
-            hh->addWidget(remove);
-        }
-        layout->addWidget(head);
-
         const double opacity = field ? field->opacity : m_mainFieldOpacity;
         auto *slider = new QSlider(Qt::Horizontal);
         slider->setRange(0, 100);
@@ -1532,19 +1541,21 @@ void vtkWindowCube::rebuildFieldsPanel()
                 if (SimField *x = this->fieldNamed(fieldName)) {
                     x->opacity = p / 100.0;
                     this->fieldLookChanged(x, false);
+                    this->refreshFieldCards();
                 }
             });
         } else {
             connect(slider, &QSlider::valueChanged, this, [this](int p) {
                 m_mainFieldOpacity = p / 100.0;
                 this->updateFieldComposite();
+                this->refreshFieldCards();
             });
         }
         slider->setProperty("inspectorFillRow", true);
 
         auto *bar = new QCheckBox(u"Show"_s);
         bar->setChecked(field ? field->barShown : m_mainFieldBarShown);
-        bar->setToolTip(u"Show this field's colour bar on the 2-D slice (View > Colour Bars "
+        bar->setToolTip(u"Show this field's colour bar beside the 2-D slice (View > Colour Bars "
                         u"hides all of them). The 3-D bar goes with the field."_s);
         if (field) {
             const QString fieldName = field->name;
@@ -1574,66 +1585,17 @@ void vtkWindowCube::rebuildFieldsPanel()
             layout->addWidget(note);
         } else {
             const QString fieldName = field->name;
-            auto *combo = new QComboBox();
-            for (const auto &n : ColorMaps::GetColorMapNames())
-                combo->addItem(QString::fromStdString(n));
-            combo->setCurrentText(field->colourMap);
-            connect(combo, &QComboBox::currentTextChanged, this,
-                    [this, fieldName, summaries, scaleLabelOf](const QString &t) {
-                        if (SimField *f = this->fieldNamed(fieldName)) {
-                            f->colourMap = t;
-                            this->fieldLookChanged(f, false);
-                            if (QLabel *l = summaries->value(fieldName))
-                                l->setText(vf::overviewSummary(f->colourMap,
-                                                               scaleLabelOf(f->scale)));
-                        }
-                    });
-            layout->addWidget(makeKeyValueRow(u"Colour map"_s, combo));
-
-            // The same stretches as the window's own map (Linear, Log, Sqrt, Square,
-            // Power); Power takes its exponent from the box beside it.
-            const auto labels = LutScale::modeLabels();
-            const auto tips = LutScale::modeToolTips();
-            auto *scale = new QComboBox();
-            for (std::size_t i = 0; i < labels.size(); ++i) {
-                scale->addItem(QString::fromLatin1(labels[i]), int(i));
-                scale->setItemData(int(i), QString::fromLatin1(tips[i]), Qt::ToolTipRole);
-            }
-            scale->setCurrentIndex(scale->findData(int(field->scale)));
-            scale->setToolTip(u"How the colours are stretched between Min and Max."_s);
-            auto *gamma = new QDoubleSpinBox();
-            gamma->setRange(0.1, 10.0);
-            gamma->setSingleStep(0.1);
-            gamma->setDecimals(2);
-            gamma->setMinimumWidth(gamma->fontMetrics().horizontalAdvance(u"γ 10.00"_s) + 36);
-            gamma->setValue(field->scaleGamma);
-            gamma->setPrefix(u"γ "_s);
-            gamma->setToolTip(u"The exponent of the Power stretch (t^γ)."_s);
-            gamma->setEnabled(field->scale == LutScale::Mode::Power);
-            connect(scale, &QComboBox::currentIndexChanged, this,
-                    [this, fieldName, scale, gamma, summaries, scaleLabelOf](int) {
-                        if (SimField *f = this->fieldNamed(fieldName)) {
-                            f->scale = vf::scaleFromIndex(scale->currentData().toInt());
-                            f->scaleChosen = true;
-                            f->sliceRangeKnown = false;
-                            gamma->setEnabled(vf::usesGamma(f->scale));
-                            this->fieldLookChanged(f, false);
-                            if (QLabel *l = summaries->value(fieldName))
-                                l->setText(vf::overviewSummary(f->colourMap,
-                                                               scaleLabelOf(f->scale)));
-                        }
-                    });
-            connect(gamma, &QDoubleSpinBox::valueChanged, this, [this, fieldName](double g) {
-                if (SimField *f = this->fieldNamed(fieldName)) {
-                    f->scaleGamma = g;
-                    f->sliceRangeKnown = false;
-                    this->fieldLookChanged(f, false);
-                }
-            });
-            layout->addWidget(makeKeyValueRow(u"Stretch"_s, makeValueWithAction(scale, gamma)));
+            auto *edit = new QPushButton(u"Colour map…"_s);
+            edit->setToolTip(u"Edit this field's colour map, stretch and range in the Colour map "
+                             u"panel."_s);
+            connect(edit, &QPushButton::clicked, this,
+                    [this, fieldName]() { this->editFieldColourMap(fieldName); });
+            layout->addWidget(makeKeyValueRow(u"Colour map"_s, edit));
             layout->addWidget(makeKeyValueRow(u"Weight"_s, slider));
 
             // Opacity by value: the switch and Rev., then the shape and its exponent.
+            const auto labels = LutScale::modeLabels();
+            const auto tips = LutScale::modeToolTips();
             auto *byOn = new QCheckBox(u"On"_s);
             byOn->setChecked(field->byValue.on);
             byOn->setToolTip(u"Opacity ramps with the value: 0 at Min up to 1 at Max, times the "
@@ -1709,12 +1671,6 @@ void vtkWindowCube::rebuildFieldsPanel()
                 return edit;
             };
             layout->addWidget(makeKeyValueRow(
-                    u"Min"_s, number("auto", u"The colour map's low end; empty: the data's."_s,
-                                     field->lo, &SimField::lo)));
-            layout->addWidget(makeKeyValueRow(
-                    u"Max"_s, number("auto", u"The colour map's high end; empty: the data's."_s,
-                                     field->hi, &SimField::hi)));
-            layout->addWidget(makeKeyValueRow(
                     u"Threshold"_s,
                     number("auto",
                            u"The value where the field starts to show; below it the field is "
@@ -1733,9 +1689,40 @@ void vtkWindowCube::rebuildFieldsPanel()
     WorkspaceChrome::fitControlsToColumn(m_fieldsHost);
 }
 
+QList<vf::FieldCard> vtkWindowCube::fieldCards() const
+{
+    const auto scaleOf = [](LutScale::Mode m) { return int(m); };
+    QList<vf::FieldCard> cards;
+    vf::FieldCard main;
+    main.name = this->mainFieldName();
+    main.shown = m_mainFieldShown;
+    main.colourMap = m_activeSliceLutName;
+    main.scale = scaleOf(m_sliceScaleMode);
+    main.opacity = m_mainFieldOpacity;
+    main.removable = false;
+    main.tag = u"main"_s;
+    cards << main;
+    for (const auto &f : m_fields) {
+        vf::FieldCard c;
+        c.name = f->name;
+        c.shown = f->shown;
+        c.colourMap = f->colourMap;
+        c.scale = scaleOf(f->scale);
+        c.opacity = f->opacity;
+        cards << c;
+    }
+    return cards;
+}
+
+void vtkWindowCube::refreshFieldCards()
+{
+    if (m_fieldCardModel)
+        m_fieldCardModel->updateCards(this->fieldCards());
+}
+
 void vtkWindowCube::selectField(const QString &name)
 {
-    // Show this field's settings under the overview, and its Session Data row
+    // Show this field's settings under the cards, and its Session Data row
     // with it (an added field is a row there; this window's own is not).
     m_wantedField = name;
     if (SimField *f = this->fieldNamed(name)) {
@@ -1744,6 +1731,8 @@ void vtkWindowCube::selectField(const QString &name)
             m_workspaceChrome->selectSessionProduct(row);
     }
     this->rebuildFieldsPanel();
+    // The Colour map panel, when it is up, edits the selected card's field.
+    this->followFieldInLutPanel(name);
 }
 
 void vtkWindowCube::fieldsFollowUnits()
@@ -1802,6 +1791,7 @@ void vtkWindowCube::queueFieldCompositeUpdate()
             return;
         m_fieldViews->updatePending = false;
         this->updateFieldComposite();
+        this->refreshFieldCards();   // the window's own field's card shows its map
     });
 }
 

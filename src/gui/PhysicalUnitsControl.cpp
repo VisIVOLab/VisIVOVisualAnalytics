@@ -171,8 +171,9 @@ void PhysicalUnitsControl::askForUnits()
     auto *form = new QFormLayout(dialog);
     auto *hint = new QLabel(
             u"PLUTO writes code units. Give the run's units (cgs) and the pressure, time and "
-            u"magnetic field follow as PLUTO derives them, or type a factor and unit for this "
-            u"variable. Leave a field empty to keep what the file gives."_s,
+            u"magnetic field follow as PLUTO derives them, or say what one code unit of this "
+            u"variable or of the coordinates is (a factor and its unit). Leave a field empty "
+            u"to keep what the file gives."_s,
             dialog);
     hint->setWordWrap(true);
     form->addRow(hint);
@@ -199,7 +200,8 @@ void PhysicalUnitsControl::askForUnits()
     auto *valueRow = new QHBoxLayout();
     valueRow->addWidget(valueFactor);
     valueRow->addWidget(valueUnit);
-    form->addRow(u"This variable: value ×"_s, valueRow);
+    valueFactor->setToolTip(u"The factor: 1 code unit of this variable equals this many of the unit."_s);
+    form->addRow(u"This variable: 1 code unit ="_s, valueRow);
 
     auto *lengthFactor = new QLineEdit(dialog);
     auto *lengthUnit = new QLineEdit(dialog);
@@ -208,7 +210,8 @@ void PhysicalUnitsControl::askForUnits()
     auto *lengthRow = new QHBoxLayout();
     lengthRow->addWidget(lengthFactor);
     lengthRow->addWidget(lengthUnit);
-    form->addRow(u"Coordinates ×"_s, lengthRow);
+    lengthFactor->setToolTip(u"The factor: 1 code unit of length equals this many of the unit."_s);
+    form->addRow(u"Coordinates: 1 code unit ="_s, lengthRow);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                                  | QDialogButtonBox::Reset,

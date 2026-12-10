@@ -8,7 +8,10 @@
 
 namespace visivo {
 
-enum class LutPanelTarget { None, Slice, Volume, Pane };
+// Field is one field added to a simulation view (Add Field): the card selected in the
+// FIELDS list asks for it (never the pane's own choice), and it holds while that pane is
+// the active one.
+enum class LutPanelTarget { None, Slice, Volume, Pane, Field };
 
 // The kind of view the active pane holds, as far as the colour map is concerned.
 enum class LutPaneKind { Other, Slice2D, View3D, ImageProduct };

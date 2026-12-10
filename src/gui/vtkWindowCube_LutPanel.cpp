@@ -2,17 +2,24 @@
 
 #include "LUTCustomizerDialog.h"
 #include "LUTCustomizerWidget.h"
+#include "FieldSelection.h"
 #include "LutPanelDock.h"
 #include "Pane2DView.h"
 
 #include <vtkAlgorithm.h>
+#include <vtkDataArray.h>
 #include <vtkImageData.h>
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
+#include <vtkPointData.h>
 #include <vtkRenderer.h>
 #include <vtkTrivialProducer.h>
 
+#include <QStatusBar>
+#include <QTimer>
 #include <QToolButton>
+
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -50,6 +57,9 @@ void vtkWindowCube::setupLutPanel()
         case LutPanelTarget::Pane:
             this->onPaneLutEdited(editor, this->m_lutPanelPane);
             break;
+        case LutPanelTarget::Field:
+            this->onFieldLutEdited(editor, this->m_lutPanelField);
+            break;
         case LutPanelTarget::None:
             break;
         }
@@ -65,6 +75,8 @@ void vtkWindowCube::setupLutPanel()
             this->lutCustomizer3D->close();
         if (this->m_paneLutCustomizer)
             this->m_paneLutCustomizer->close();
+        if (this->m_fieldLutCustomizer)
+            this->m_fieldLutCustomizer->close();
         this->bindLutPanel(/*force=*/true);
     });
     // "Open in window": the editor of what the panel was showing, as a window.
@@ -78,6 +90,9 @@ void vtkWindowCube::setupLutPanel()
             break;
         case LutPanelTarget::Pane:
             this->showPaneLUTCustomizer();
+            break;
+        case LutPanelTarget::Field:
+            this->showFieldLUTCustomizer();
             break;
         case LutPanelTarget::None:
             break;
@@ -143,6 +158,8 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
     if (only != LutPanelTarget::None && target != only)
         return;
     LUTCustomizerWidget *editor = this->m_lutPanel->editor();
+    // A field has an auto end to move when the other is typed past it; a layer has not.
+    editor->setHostMovesCrossedEnd(target == LutPanelTarget::Field);
     // Nothing to edit on this pane (a spectrum, an empty pane): say so rather
     // than leave the last view's controls live.
     editor->setEnabled(target != LutPanelTarget::None);
@@ -182,6 +199,16 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
             image = pane->imageData();
             lut = pane->lookupTable();
             title = this->viewTitle(this->m_slots[this->m_activePane].view);
+        }
+        break;
+    case LutPanelTarget::Field:
+        // The plane of the slice on screen: the field's own look, which the 2-D picture and
+        // the 3-D box share.
+        if (const SimField *f = this->fieldNamed(this->m_lutPanelField)) {
+            const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+            image = plane != f->slices.constEnd() ? plane->Get() : nullptr;
+            lut = f->lut.Get();
+            title = this->variableTitle(f->name);
         }
         break;
     case LutPanelTarget::None:
@@ -227,7 +254,205 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
         this->m_paneLutTarget = pane;
         editor->init(image, lut, pane->scale(), pane->gamma());
         break;
+    case LutPanelTarget::Field:
+        if (const SimField *f = this->fieldNamed(this->m_lutPanelField))
+            editor->init(image, lut, f->scale, f->scaleGamma);
+        break;
     case LutPanelTarget::None:
         break;
     }
+}
+
+void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
+{
+    // This window's own field has no panel of its own: it is what the active pane shows
+    // (the slice, the 3-D view), so the panel goes back to following the pane.
+    if (fieldName.isEmpty() || !this->fieldNamed(fieldName)) {
+        if (this->m_lutPanelWant == LutPanelTarget::Field)
+            this->m_lutPanelWant = LutPanelTarget::None;
+    } else {
+        this->m_lutPanelField = fieldName;
+        this->m_lutPanelWant = LutPanelTarget::Field;
+        this->m_lutPanelWantPane = this->activeLutPaneId();
+    }
+    this->bindLutPanel(/*force=*/true);
+}
+
+void vtkWindowCube::fieldEditorsFollowPlane()
+{
+    if (m_lutPanelBound == LutPanelTarget::Field || m_lutPanelWant == LutPanelTarget::Field)
+        this->bindLutPanel(/*force=*/false, LutPanelTarget::Field);
+    this->rebindFieldLutDialog();
+    this->syncFieldEditorRanges();
+}
+
+void vtkWindowCube::syncFieldEditorRanges()
+{
+    // A table is the bar's range once the composite has built it, which waits for every shown
+    // field's plane: a plane that arrives first is bound at once, its range follows here.
+    if (m_lutPanel && m_lutPanelBound == LutPanelTarget::Field && this->fieldNamed(m_lutPanelField))
+        m_lutPanel->editor()->showLutRange(/*onlyUntouched=*/true);
+    if (m_fieldLutCustomizer && m_fieldLutCustomizer->isVisible()
+        && this->fieldNamed(m_fieldLutCustomizerField))
+        m_fieldLutCustomizer->editor()->showLutRange(/*onlyUntouched=*/true);
+}
+
+void vtkWindowCube::rebindFieldLutDialog()
+{
+    // The slice moved: the floating editor reads the field's plane now on screen.
+    // Not under a Min or Max typed and not yet applied: binding again would wipe it.
+    if (!m_fieldLutCustomizer || !m_fieldLutCustomizer->isVisible()
+        || m_fieldLutCustomizer->editor()->rangeEdited())
+        return;
+    const SimField *f = this->fieldNamed(m_fieldLutCustomizerField);
+    if (!f || !f->lut)
+        return;
+    const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+    if (plane == f->slices.constEnd() || (*plane)->GetNumberOfPoints() <= 0)
+        return;
+    if (plane->Get() == m_fieldLutDialogPlane.Get())
+        return;   // still the plane it edits: nothing moved, so nothing of its controls is reset
+    m_fieldLutDialogPlane = plane->Get();
+    m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
+}
+
+void vtkWindowCube::releaseFieldFromLutEditors(const QString &fieldName)
+{
+    if (m_lutPanelField == fieldName) {
+        if (m_lutPanelWant == LutPanelTarget::Field)
+            m_lutPanelWant = LutPanelTarget::None;
+        if (m_lutPanelBound == LutPanelTarget::Field) {
+            m_lutPanelBound = LutPanelTarget::None;
+            m_lutPanelImage = nullptr;
+            m_lutPanelLut = nullptr;
+            if (m_lutPanel)
+                m_lutPanel->editor()->unbind();
+        }
+        m_lutPanelField.clear();
+    }
+    if (m_fieldLutCustomizer && m_fieldLutCustomizerField == fieldName) {
+        m_fieldLutCustomizer->close();
+        m_fieldLutCustomizer->editor()->unbind();
+        m_fieldLutCustomizerField.clear();
+        m_fieldLutDialogPlane = nullptr;
+    }
+}
+
+void vtkWindowCube::editFieldColourMap(const QString &fieldName)
+{
+    if (!this->fieldNamed(fieldName))
+        return;
+    this->m_lutPanelField = fieldName;
+    if (!this->openLutPanelFor(LutPanelTarget::Field))
+        this->showFieldLUTCustomizer();
+}
+
+void vtkWindowCube::showFieldLUTCustomizer()
+{
+    SimField *f = this->fieldNamed(this->m_lutPanelField);
+    if (!f || !f->lut)
+        return;
+    const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+    if (plane == f->slices.constEnd() || (*plane)->GetNumberOfPoints() <= 0) {
+        this->statusBar()->showMessage(
+                u"%1's plane is not read yet: its colour map opens once it is."_s.arg(f->name), 5000);
+        return;
+    }
+    if (!this->m_fieldLutCustomizer) {
+        // A tool window of this one, parented to it: showing it brings up this window's
+        // own group only, not the Data Hub or another window of the application.
+        this->m_fieldLutCustomizer = new LUTCustomizerDialog(this);
+        this->m_fieldLutCustomizer->editor()->setHostMovesCrossedEnd(true);
+        this->m_fieldLutCustomizer->setWindowFlags(Qt::Tool | Qt::WindowTitleHint
+                                                   | Qt::WindowCloseButtonHint);
+        QObject::connect(this->m_fieldLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
+            if (!this->m_fieldLutCustomizer)
+                return;
+            this->onFieldLutEdited(this->m_fieldLutCustomizer->editor(),
+                                   this->m_fieldLutCustomizerField);
+            // A slice that moved while this range was typed and not yet applied was not
+            // followed: the editor is bound to the plane on screen now that it is applied.
+            QTimer::singleShot(0, this, [this]() { this->rebindFieldLutDialog(); });
+        });
+    }
+    this->m_fieldLutCustomizerField = f->name;
+    this->m_fieldLutDialogPlane = plane->Get();
+    this->m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
+    const bool wasShown = this->m_fieldLutCustomizer->isVisible();
+    this->m_fieldLutCustomizer->show();
+    if (wasShown)
+        this->m_fieldLutCustomizer->raise();
+}
+
+void vtkWindowCube::onFieldLutEdited(LUTCustomizerWidget *editor, const QString &fieldName)
+{
+    SimField *f = this->fieldNamed(fieldName);
+    if (!f || !f->lut)
+        return;
+    // A crossed range: the typed end stands and the other follows the data, only when the other
+    // is auto. One the user set earlier is theirs, and is not overruled silently.
+    QString refusal;
+    if (editor->rangeCrossed()) {
+        const bool minTyped = editor->minEnd() == LUTCustomizerWidget::RangeEnd::Typed;
+        const bool maxTyped = editor->maxEnd() == LUTCustomizerWidget::RangeEnd::Typed;
+        const bool minReset = editor->minEnd() == LUTCustomizerWidget::RangeEnd::Reset;
+        const bool maxReset = editor->maxEnd() == LUTCustomizerWidget::RangeEnd::Reset;
+        if (minTyped && f->hi && !maxReset)
+            refusal = u"Max is set to %1: reset Max (or type a larger Max) to put Min above it."_s
+                              .arg(*f->hi);
+        else if (maxTyped && f->lo && !minReset)
+            refusal = u"Min is set to %1: reset Min (or type a smaller Min) to put Max below it."_s
+                              .arg(*f->lo);
+    }
+    // The editor rewrote the field's own table: adopt its map and stretch, and, when Min or
+    // Max was typed or dragged (not a map or stretch change), the range as the user's.
+    const std::string map = f->lut->GetObjectName();
+    if (!map.empty())
+        f->colourMap = QString::fromStdString(map);
+    f->scale = editor->scaleMode();
+    f->scaleGamma = editor->scaleGamma();
+    f->scaleChosen = true;
+    if (!refusal.isEmpty()) {
+        // The map and stretch chosen with the edit stand; the range stays as it was.
+        editor->refuseCrossedRange(refusal);
+        f->sliceRangeKnown = false;
+        this->fieldLookChanged(f, /*rebuild3d=*/false);
+        this->refreshFieldCards();
+        return;
+    }
+    const bool ranged = editor->rangeEdited();
+    if (ranged) {
+        // Only an end the user typed or dragged is read back from the table; the reset puts an
+        // end back to auto, and an end left alone stays as it was (the editor floors a Log
+        // range itself, which is not the user's Min).
+        const auto how = [](LUTCustomizerWidget::RangeEnd e) {
+            switch (e) {
+            case LUTCustomizerWidget::RangeEnd::Typed:
+                return visivo::fields::EndEdit::Typed;
+            case LUTCustomizerWidget::RangeEnd::Reset:
+                return visivo::fields::EndEdit::Reset;
+            case LUTCustomizerWidget::RangeEnd::Untouched:
+                break;
+            }
+            return visivo::fields::EndEdit::Untouched;
+        };
+        // A crossed range never reached the table: the typed values are the editor's.
+        const double crossed[2] = { editor->requestedMin(), editor->requestedMax() };
+        const double *r = editor->rangeCrossed() ? crossed : f->lut->GetTableRange();
+        f->lo = visivo::fields::endAfterEditor(f->lo, how(editor->minEnd()), r[0]);
+        f->hi = visivo::fields::endAfterEditor(f->hi, how(editor->maxEnd()), r[1]);
+    }
+    f->sliceRangeKnown = false;
+    this->fieldLookChanged(f, /*rebuild3d=*/ranged);
+    if (ranged && editor->rangeCrossed()) {
+        // The composite waits for planes that are not here, or the field is not shown: the
+        // table still has to hold the range the crossed edit settled on.
+        const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+        if (plane != f->slices.constEnd() && (*plane)->GetNumberOfPoints() > 0)
+            this->applyFieldPlaneRange(*f, plane->Get());
+    }
+    // The editor shows what the bar shows: the table's range, where it floored a Log Min or
+    // moved the end a crossed range left behind.
+    editor->showLutRange();
+    this->refreshFieldCards();
 }
