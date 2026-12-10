@@ -246,11 +246,17 @@ void vtkWindowCube::showExportMovieDialog()
         outFirst->setToolTip(u"Position in the run's outputs (1 to %1)."_s.arg(nOut));
         outLast->setToolTip(outFirst->toolTip());
         outStride->setToolTip(u"Every n-th output: 2 takes every other one."_s);
-        source->addItems({ u"3-D view"_s, u"2-D Slice"_s, u"All panes as laid out"_s });
-        // The pane the user is looking at, when it is one of the first two.
-        const ViewId active = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view.kind
-                                                                      : ViewId::None;
-        source->setCurrentIndex(active == ViewId::Slice2D ? 1 : 0);
+        // The panes on screen, by their titles, and all of them as laid out: nothing has to
+        // be rearranged before the export.
+        const auto panes = this->seriesMoviePanes();
+        for (const auto &p : panes)
+            source->addItem(p.second, p.first);
+        const bool rayTraced = m_renderStack && m_renderStack->currentWidget() == m_rtView;
+        if (panes.size() > 1 && !rayTraced)
+            source->addItem(u"All panes as laid out"_s, visivo::seriesmovie::kAllPanes);
+        // The pane the user is on.
+        const int onActive = source->findData(m_activePane);
+        source->setCurrentIndex(onActive >= 0 ? onActive : 0);
         ownRange->setToolTip(u"Off: the colour range shown now holds for every frame, so the "
                              u"frames compare. On: each output is coloured over its own data."_s);
         stamp->setChecked(true);
@@ -293,14 +299,20 @@ void vtkWindowCube::showExportMovieDialog()
     auto syncRows = [&]() {
         const bool scan = (mode->currentIndex() == 0);
         const bool run = (mode->currentIndex() == 2);
-        chStart->setEnabled(scan);
-        chEnd->setEnabled(scan);
-        orbitFrames->setEnabled(!scan && !run);
-        for (QWidget *w : std::initializer_list<QWidget *>{ outFirst, outLast, outStride, source,
-                                                             ownRange, stamp })
-            w->setEnabled(run);
-        // The colour bars stand beside the 3-D view's picture: an orbit's, or a run's 3-D view.
-        bar->setVisible(!scan && (!run || source->currentIndex() == 0));
+        // Only the rows of the mode chosen are in the dialog.
+        form->setRowVisible(chStart, scan);
+        form->setRowVisible(chEnd, scan);
+        form->setRowVisible(orbitFrames, mode->currentIndex() == 1);
+        if (hasSeries) {
+            for (QWidget *w : std::initializer_list<QWidget *>{ outFirst, outLast, outStride,
+                                                                 source, ownRange, stamp })
+                form->setRowVisible(w, run);
+        }
+        // The colour bars stand beside the 3-D view's picture: an orbit's, or a 3-D pane's.
+        const int pane = source->currentIndex() >= 0 ? source->currentData().toInt()
+                                                     : visivo::seriesmovie::kAllPanes;
+        const bool pane3d = pane >= 0 && pane < 4 && m_slots[pane].view.kind == ViewId::View3D;
+        form->setRowVisible(bar, mode->currentIndex() == 1 || (run && pane3d));
         const int frames = scan ? std::abs(chEnd->value() - chStart->value()) + 1
                 : run ? static_cast<int>(visivo::seriesmovie::outputs(
                                                  nOut, m_seriesAvailable, outFirst->value() - 1,
@@ -311,6 +323,7 @@ void vtkWindowCube::showExportMovieDialog()
                               .arg(frames).arg(px.width()).arg(px.height())
                               .arg(double(frames) / fps->value(), 0, 'f', 1).arg(fps->value())
                               .arg(visivo::MovieEncoder::outputNote()));
+        dlg.adjustSize();
     };
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, [syncRows](int) { syncRows(); });
     QObject::connect(chStart, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
@@ -323,6 +336,7 @@ void vtkWindowCube::showExportMovieDialog()
     QObject::connect(size, &visivo::MovieSizeChooser::sizeChanged, &dlg,
                      [syncRows](const QSize &) { syncRows(); });
     syncRows();
+    dlg.adjustSize();
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     buttons->button(QDialogButtonBox::Ok)->setText(u"Export…"_s);
@@ -369,7 +383,12 @@ void vtkWindowCube::showExportMovieDialog()
         visivo::seriesmovie::Options opt;
         opt.outputs = visivo::seriesmovie::outputs(nOut, m_seriesAvailable, outFirst->value() - 1,
                                                    outLast->value() - 1, outStride->value());
-        opt.source = static_cast<visivo::seriesmovie::Source>(source->currentIndex());
+        if (source->currentIndex() < 0) {
+            QMessageBox::information(this, u"Export Movie"_s,
+                                     u"No pane is on screen to record: show one, then export again."_s);
+            return;
+        }
+        opt.pane = source->currentData().toInt();
         opt.range = ownRange->isChecked() ? visivo::seriesmovie::RangePolicy::PerOutput
                                           : visivo::seriesmovie::RangePolicy::Fixed;
         opt.stampTime = opt.stampOutput = stamp->isChecked();
@@ -381,7 +400,7 @@ void vtkWindowCube::showExportMovieDialog()
                                      u"None of the chosen outputs can be opened."_s);
             return;
         }
-        if (const QString problem = this->seriesMovieSourceProblem(opt.source); !problem.isEmpty()) {
+        if (const QString problem = this->seriesMovieSourceProblem(opt.pane); !problem.isEmpty()) {
             QMessageBox::information(this, u"Export Movie"_s, problem);
             return;
         }

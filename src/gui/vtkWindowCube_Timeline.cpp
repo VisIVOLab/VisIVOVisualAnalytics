@@ -663,7 +663,7 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     // carried below names them, this is how they look.
     for (int i = 0; i < 4; ++i)
         old->rememberVariableLook(i);
-    m_variableLooks = old->m_variableLooks;
+    m_variableLooks = old->seriesLooksForStep();
     m_seriesFocusKind = old->m_seriesFocusKind;
     m_seriesCarry = old->seriesCarryForStep();
     this->updateSeriesTimelineUi();

@@ -4462,6 +4462,8 @@ protected:
     /// range policy, or the one before it when the movie is going back) while a movie
     /// runs, else the window's as it is.
     SeriesCarry seriesCarryForStep() const;
+    /// How the variables look in the panes, as a step hands them on (the movie's while it runs).
+    visivo::panevars::Looks seriesLooksForStep() const;
     /// The window replacing @p old takes the movie over.
     void adoptSeriesMovie(vtkWindowCube *old);
     /// Whether this output is loaded and drawn, for the movie's frame.
@@ -4470,9 +4472,11 @@ protected:
     QImage seriesMovieFrame(const visivo::seriesmovie::Options &options, QString *error);
     /// Asks the timeline for output @p target on the movie's behalf; true when the step began.
     bool seriesMovieStep(int target);
-    /// Why the view the movie would record cannot be recorded now (not on screen, the
-    /// ray-traced light); empty when it can.
-    QString seriesMovieSourceProblem(visivo::seriesmovie::Source source) const;
+    /// Why what the movie would record (pane @p pane, or all) cannot be recorded now (not on
+    /// screen, the ray-traced light); empty when it can.
+    QString seriesMovieSourceProblem(int pane) const;
+    /// The panes on screen a movie of the run can record, as (slot, title).
+    QList<QPair<int, QString>> seriesMoviePanes() const;
     /// Whether the 3-D view is the server's picture (so a frame is the stream's, not drawn here).
     bool seriesMovieStreamed() const;
     /// Stops a movie of the run's outputs that this window carries (it is closing).

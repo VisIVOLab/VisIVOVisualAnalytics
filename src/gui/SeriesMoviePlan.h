@@ -9,6 +9,8 @@
 // adds between them. No widgets, no VTK: tests/test_series_movie_plan.cpp.
 
 #include "FrameStamp.h"
+#include "MomentDisplayRange.h"
+#include "PaneVariables.h"
 #include "VolumeSeries.h"
 
 #include <QColor>
@@ -17,6 +19,7 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <algorithm>
@@ -24,8 +27,9 @@
 
 namespace visivo::seriesmovie {
 
-/// What a frame shows: the 3-D view, the 2-D slice, or the panes as laid out.
-enum class Source { View3D, Slice2D, AllPanes };
+/// What a frame shows: one of the panes on screen (its slot, 0 to 3), or all of them as
+/// laid out.
+constexpr int kAllPanes = -1;
 
 /// Whether the colour range of the first output holds for the whole movie (frames
 /// that compare), or each output has the range of its own data.
@@ -35,11 +39,11 @@ enum class RangePolicy { Fixed, PerOutput };
 struct Options
 {
     QVector<int> outputs;                  ///< positions in the series, in the order of the frames
-    Source source = Source::View3D;
+    int pane = kAllPanes;                  ///< the slot recorded, or kAllPanes
     RangePolicy range = RangePolicy::Fixed;
     bool stampTime = true;                 ///< the output's time on the frame
     bool stampOutput = true;               ///< and its number
-    bool barStrip = true;                  ///< the 3-D view's colour bars in a strip beside the picture
+    bool barStrip = true;                  ///< the 3-D view's colour bars in a strip beside the picture (a 3-D pane)
     QSize frameSize;
     int fps = 15;
     QString output;                        ///< an .mp4, or a folder for a PNG sequence
@@ -78,6 +82,28 @@ inline void applyRangePolicy(volseries::View &view, RangePolicy policy)
     view.sliceRangeLocked = fixed && view.sliceRange[1] > view.sliceRange[0];
 }
 
+/// The colour range of a pane that shows a variable of the run, for the frames of a movie
+/// (the variables' looks are kept by name from output to output, a range only when it was
+/// chosen): a fixed range is the one the pane shows now, for every output; each output's
+/// own range is no range kept. A pane range that is not one is left to the output.
+inline void applyVariableRange(visivo::panevars::Looks &looks, const QString &name, double lo,
+                               double hi, RangePolicy policy)
+{
+    if (name.isEmpty())
+        return;
+    if (policy == RangePolicy::PerOutput) {
+        looks.dropRange(name);
+        return;
+    }
+    if (!visivo::momentrange::rangeAcceptable(lo, hi))
+        return;
+    visivo::panevars::Look look = looks.lookOf(name).value_or(visivo::panevars::Look());
+    look.hasRange = true;
+    look.lo = lo;
+    look.hi = hi;
+    looks.remember(name, look);
+}
+
 /// What the frame of output @p k says: its time (in the units the window shows) and
 /// its number, as the simulation movies' frames do (FrameStamp, drawn by
 /// paintRaytraceOverlay). Each is left out when not asked for, and the time when the
@@ -94,6 +120,32 @@ inline stamp::FrameStamp stampFor(const volseries::Series &series, int k,
         s.showDate = !s.date.isEmpty();
     }
     return s;
+}
+
+/// The stamp as one line ("Output 63   t = 6300 (code units)"): in the band above the
+/// picture it needs one line of room, not two.
+inline QString stampLine(const stamp::FrameStamp &s)
+{
+    QStringList parts;
+    if (!s.title.isEmpty())
+        parts << s.title;
+    if (!s.date.isEmpty())
+        parts << s.date;
+    return parts.join(QStringLiteral("   "));
+}
+
+/// The height of the band the stamp stands in, above the picture, in a frame of
+/// @p frameHeight pixels: 0 without a stamp. The text is sized by the frame's height
+/// as the simulation movies' (FrameStamp, paintRaytraceOverlay: height / 36, at least 8
+/// pixels), and the band holds one line of it with its margin, so the stamp is never over
+/// the picture, its axes or its bars. Even, as a frame is.
+inline int bandHeight(int frameHeight, bool stamped)
+{
+    if (!stamped || frameHeight < 1)
+        return 0;
+    const double unit = std::max(8.0, frameHeight / 36.0);
+    const int band = static_cast<int>(std::ceil(2.5 * unit));
+    return band + (band & 1);
 }
 
 /// Where a picture of @p source pixels is drawn in a frame of @p frame: as large as

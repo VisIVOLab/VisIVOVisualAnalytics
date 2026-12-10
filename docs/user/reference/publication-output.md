@@ -67,11 +67,11 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 | *Frames per second* | Playback rate. A 300-channel scan at 30 fps lasts 10 s. |
 | *Colour bar* | Orbit, and a time series of the 3-D view: draws the colour bar of the 3-D view in a strip beside the picture. Off when the view shows none. |
 | *First output*, *Last output*, *Every n-th output* | Time series only: which of the run's outputs the movie goes through (positions 1 to N in the *Time series* section). An output that does not open is left out. |
-| *View to record* | Time series only: the *3-D view*, the *2-D Slice*, or *All panes as laid out* (one, two or four panes, as they stand). |
-| *Each output's own colour range* | Time series only. Off (default): the colour range shown when you start holds for every frame, so the frames compare. On: each output is coloured over its own data. |
-| *Stamp the time and the output* | Time series only: writes the output's number and its simulation time (in the units the window shows) at the top left of each frame. |
+| *View to record* | Time series only: one of the panes on screen, listed by its title (*3D View*, *2D Slice*, a variable such as *prs (dyn/cm^2)*), or *All panes as laid out* (two or four panes). Nothing has to be rearranged first. The 3-D view and the 2-D Slice are drawn at the frame size; any other pane, and all of them, are read from the screen as they stand, with their colour bars, and fitted into the frame. |
+| *Each output's own colour range* | Time series only. Off (default): the colour range each pane shows when you start holds for every frame, so the frames compare; this covers the main variable and the variables shown in other panes. On: each output is coloured over its own data. |
+| *Stamp the time and the output* | Time series only: writes the output's number and its simulation time (in the units the window shows) in a band above the picture, never over the data, the axes or the colour bars. |
 
-The dialog says what you will get (frames, size, length) and whether an MP4 can be
+Only the rows of the chosen mode are shown. The dialog says what you will get (frames, size, length) and whether an MP4 can be
 made. The movie is an MP4 (H.264) when `ffmpeg` is installed, saved where you choose
 (your Movies folder is offered first); without `ffmpeg` it is a PNG sequence in a
 folder you choose. The dialog says so before you start.
@@ -98,12 +98,12 @@ Set the view first (variable, colour map and range, threshold, slice, panes, cam
 the movie then steps through the outputs by itself, draws each with the view as it was
 when you started, and writes one frame per output. The window changes output as it does
 when you press *Next*, so you see the run go by and can keep working in other windows;
-the progress window shows the frame and *Cancel* stops it. Changes you make to the
+the progress window shows the frame and *Cancel* stops it. While it records, the progress window keeps the cube window from being closed: a view that is closed or changed would corrupt the frames. Cancel first if you must close it. Changes you make to the
 view while it records are not in the movie, and the *Time series* controls are off until
 it ends. Every frame is drawn in a window made from the view as it was when you started, so
 the first output is opened once more even if you are on it. When it ends, or is cancelled, the
 window returns to the output it was on (opened again) with the view as it was before the movie, and the outputs read for the movie are closed, as in
-any step. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
+any step, and the cube window is left in front. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
 server is recorded from the picture it streams: after each step the movie waits until the view
 has had no command and the stream no new frame for a moment.
 

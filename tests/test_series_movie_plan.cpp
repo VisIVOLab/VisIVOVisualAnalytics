@@ -128,6 +128,72 @@ void TestSeriesMoviePlan::range_thatIsNoRangeIsLeftToTheOutput()
     QVERIFY(!v.sliceRangeLocked);
 }
 
+void TestSeriesMoviePlan::variableRange_fixedKeepsWhatThePaneShows()
+{
+    visivo::panevars::Looks looks;
+    visivo::panevars::Look vx;
+    vx.colourMap = u"Plasma"_s;
+    vx.scale = 1;
+    looks.remember(u"vx2"_s, vx);   // a look with no range: the pane followed each plane
+    sm::applyVariableRange(looks, u"vx2"_s, -3.0, 4.5, sm::RangePolicy::Fixed);
+    const auto got = looks.lookOf(u"vx2"_s);
+    QVERIFY(got && got->hasRange);
+    QCOMPARE(got->lo, -3.0);
+    QCOMPARE(got->hi, 4.5);
+    // The rest of the look is the user's, untouched.
+    QCOMPARE(got->colourMap, u"Plasma"_s);
+    QCOMPARE(got->scale, 1);
+    // A variable that had no look yet gets one with the range.
+    sm::applyVariableRange(looks, u"prs"_s, 0.0, 2.0, sm::RangePolicy::Fixed);
+    QVERIFY(looks.lookOf(u"prs"_s) && looks.lookOf(u"prs"_s)->hasRange);
+}
+
+void TestSeriesMoviePlan::variableRange_perOutputDropsIt()
+{
+    visivo::panevars::Looks looks;
+    visivo::panevars::Look prs;
+    prs.colourMap = u"Viridis"_s;
+    prs.hasRange = true;
+    prs.lo = 1.0;
+    prs.hi = 2.0;
+    looks.remember(u"prs"_s, prs);   // typed by the user before the movie
+    sm::applyVariableRange(looks, u"prs"_s, 5.0, 9.0, sm::RangePolicy::PerOutput);
+    QVERIFY(!looks.lookOf(u"prs"_s)->hasRange);
+    QCOMPARE(looks.lookOf(u"prs"_s)->colourMap, u"Viridis"_s);
+}
+
+void TestSeriesMoviePlan::variableRange_thatIsNoRangeChangesNothing()
+{
+    visivo::panevars::Looks looks;
+    sm::applyVariableRange(looks, u"vx2"_s, 3.0, 1.0, sm::RangePolicy::Fixed);   // inverted
+    sm::applyVariableRange(looks, QString(), 0.0, 1.0, sm::RangePolicy::Fixed);   // no variable
+    QCOMPARE(looks.size(), 0);
+}
+
+void TestSeriesMoviePlan::stampLine_isOneLine()
+{
+    const vs::Series s = run(3, 5);
+    const auto st = sm::stampFor(s, 1, visivo::units::PhysicalUnits(), false, true, true);
+    QCOMPARE(sm::stampLine(st), u"Output 6   t = 600 (code units)"_s);
+    QCOMPARE(sm::stampLine(sm::stampFor(s, 1, visivo::units::PhysicalUnits(), false, false, true)),
+             u"Output 6"_s);
+    QVERIFY(sm::stampLine(sm::stampFor(s, 1, visivo::units::PhysicalUnits(), false, false, false)).isEmpty());
+}
+
+void TestSeriesMoviePlan::band_holdsOneLineOfTheStampAndNothingWithout()
+{
+    QCOMPARE(sm::bandHeight(1080, false), 0);
+    QCOMPARE(sm::bandHeight(0, true), 0);
+    // 1080 / 36 = 30 px text; the band holds the line and its margin and is even.
+    const int band = sm::bandHeight(1080, true);
+    QVERIFY(band >= 2 * 30 && band <= 3 * 30);
+    QCOMPARE(band % 2, 0);
+    // A small frame keeps the text's floor of 8 px.
+    QVERIFY(sm::bandHeight(100, true) >= 20);
+    // The picture under the band is still most of the frame.
+    QVERIFY(sm::bandHeight(2160, true) < 2160 / 8);
+}
+
 void TestSeriesMoviePlan::stamp_saysTheTimeAndTheOutput()
 {
     const vs::Series s = run(7, 61);

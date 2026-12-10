@@ -19,6 +19,11 @@ private slots:
     void range_fixedLocksWhatIsShown();
     void range_perOutputLocksNothing();
     void range_thatIsNoRangeIsLeftToTheOutput();
+    void variableRange_fixedKeepsWhatThePaneShows();
+    void variableRange_perOutputDropsIt();
+    void variableRange_thatIsNoRangeChangesNothing();
+    void stampLine_isOneLine();
+    void band_holdsOneLineOfTheStampAndNothingWithout();
     void stamp_saysTheTimeAndTheOutput();
     void stamp_followsThePhysicalUnits();
     void stamp_leavesOutWhatIsNotAsked();

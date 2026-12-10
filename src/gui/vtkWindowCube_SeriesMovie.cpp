@@ -26,6 +26,8 @@
 #include "ui_vtkWindowCube.h"
 
 #include "MovieExporter.h"
+#include <vtkLookupTable.h>
+#include "Pane2DView.h"
 #include "RaytraceOverlay.h"
 #include "RemoteRenderWidget.h"
 #include "RaytraceViewport.h"
@@ -37,6 +39,7 @@
 #include <vtkRendererCollection.h>
 
 #include <QApplication>
+#include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QMessageBox>
 #include <QPainter>
@@ -62,6 +65,8 @@ struct vtkWindowCube::SeriesMovieRun
     QPointer<QTimer> timer;
     SeriesCarry startCarry;                      ///< the view before the movie: what the step back takes
     SeriesCarry movieCarry;                      ///< the view of the frames (range policy applied)
+    visivo::panevars::Looks startLooks;          ///< how the variables looked in their panes, and
+    visivo::panevars::Looks movieLooks;          ///< as the frames show them (range policy applied)
     int originalIndex = -1;
 
     enum class Phase { Frames, Returning, Over };
@@ -95,6 +100,7 @@ struct vtkWindowCube::SeriesMovieRun
     void abort(const QString &why);
     void over();
     void report();
+    void bringBack();
 };
 
 bool vtkWindowCube::seriesMovieRunning() const
@@ -111,31 +117,46 @@ void vtkWindowCube::cancelSeriesMovie()
     run->abort(u"The window was closed."_s);
 }
 
-QString vtkWindowCube::seriesMovieSourceProblem(sm::Source source) const
+QList<QPair<int, QString>> vtkWindowCube::seriesMoviePanes() const
 {
-    if (source != sm::Source::Slice2D && m_renderStack
-        && m_renderStack->currentWidget() == m_rtView) {
-        return u"The ray-traced view makes its movies from its own Movie… button, which "
-               u"renders them on the backend."_s;
+    // The ray-traced light is not drawn here: its movies are its own.
+    const bool rayTraced = m_renderStack && m_renderStack->currentWidget() == m_rtView;
+    QList<QPair<int, QString>> panes;
+    for (int i = 0; i < 4; ++i) {
+        const PaneSlot &s = m_slots[i];
+        if (s.view.isNone() || !s.frame || !s.frame->isVisible())
+            continue;
+        if (rayTraced && s.view.kind == ViewId::View3D)
+            continue;
+        panes.append({ i, this->viewTitle(s.view) });
     }
-    if (source == sm::Source::AllPanes) {
+    // Two panes of one title (a variable twice) are told apart by their place.
+    for (auto &p : panes) {
+        int same = 0;
+        for (const auto &q : panes)
+            same += q.second == p.second ? 1 : 0;
+        if (same > 1)
+            p.second += u" (pane %1)"_s.arg(p.first + 1);
+    }
+    return panes;
+}
+
+QString vtkWindowCube::seriesMovieSourceProblem(int pane) const
+{
+    const bool rayTraced = m_renderStack && m_renderStack->currentWidget() == m_rtView;
+    if (pane == sm::kAllPanes) {
+        if (rayTraced && this->view3dVisible()) {
+            return u"The ray-traced view makes its movies from its own Movie… button, which "
+                   u"renders them on the backend."_s;
+        }
         if (!m_paneSplitter || !m_paneSplitter->isVisible())
             return u"The panes are not on screen: show them, then export again."_s;
         return QString();
     }
-    const bool slice = source == sm::Source::Slice2D;
-    if (slice && !m_sliceBackdropProductId.isEmpty()) {
-        return u"The 2-D Slice is showing a map, not the output's own variable. Choose 2D Slice "
-               u"in its pane menu, then export the movie."_s;
-    }
-    const ViewId needed = slice ? ViewId::Slice2D : ViewId::View3D;
-    for (int i = 0; i < 4; ++i)
-        if (m_slots[i].view.kind == needed && m_slots[i].frame && m_slots[i].frame->isVisible())
+    for (const auto &p : this->seriesMoviePanes())
+        if (p.first == pane)
             return QString();
-    return slice ? u"The movie records the 2-D Slice as it is on screen: show it in a pane, then "
-                   u"export again."_s
-                 : u"The movie records the 3-D view as it is on screen: show it in a pane, then "
-                   u"export again."_s;
+    return u"That pane is not on screen: show it, then export again."_s;
 }
 
 bool vtkWindowCube::seriesMovieStreamed() const
@@ -158,9 +179,11 @@ bool vtkWindowCube::seriesMovieReady() const
     r.shown = !m_seriesRevealPending;
     r.idle = this->seriesBusyReason().isEmpty();
     // Only the picture of a view drawn on the server has to settle; a slice is drawn here.
+    const int pane = m_seriesMovie ? m_seriesMovie->options.pane : sm::kAllPanes;
     const bool source3d = m_seriesMovie
-            && (m_seriesMovie->options.source == sm::Source::View3D
-                || (m_seriesMovie->options.source == sm::Source::AllPanes && this->view3dVisible()));
+            && (pane == sm::kAllPanes ? this->view3dVisible()
+                                      : (pane >= 0 && pane < 4
+                                         && m_slots[pane].view.kind == ViewId::View3D));
     if (source3d && this->seriesMovieStreamed()) {
         r.streamed = true;
         r.continuous = m_remoteRenderWidget->continuousStream();
@@ -169,6 +192,14 @@ bool vtkWindowCube::seriesMovieReady() const
         r.sinceFrameMs = m_remoteRenderWidget->msSinceFrame();
     }
     return sm::readyForFrame(r);
+}
+
+visivo::panevars::Looks vtkWindowCube::seriesLooksForStep() const
+{
+    if (m_seriesMovie && m_seriesMovie->phase != SeriesMovieRun::Phase::Over)
+        return m_seriesMovie->phase == SeriesMovieRun::Phase::Frames ? m_seriesMovie->movieLooks
+                                                                     : m_seriesMovie->startLooks;
+    return m_variableLooks;
 }
 
 vtkWindowCube::SeriesCarry vtkWindowCube::seriesCarryForStep() const
@@ -208,15 +239,30 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
 QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
 {
     const QScopedValueRollback<bool> frame(m_movieFrameActive, true);
+    // The stamp stands in a band above the picture: never over the data, its axes or its bars.
+    const visivo::stamp::FrameStamp st = sm::stampFor(m_series, m_series.index, m_physicalUnits,
+                                                      m_showPhysical, o.stampTime, o.stampOutput);
+    const QString line = sm::stampLine(st);
+    const int band = sm::bandHeight(o.frameSize.height(), !line.isEmpty());
+    const QSize inner(o.frameSize.width(), o.frameSize.height() - band);
+    const QColor background = this->palette().window().color();
+    const auto fail = [error](const QString &why) {
+        if (error)
+            *error = why;
+        return QImage();
+    };
+
+    const bool all = o.pane == sm::kAllPanes;
+    if (!all && (o.pane < 0 || o.pane > 3 || !m_slots[o.pane].frame
+                 || !m_slots[o.pane].frame->isVisible()))
+        return fail(u"The pane is no longer on screen."_s);
+    const ViewId kind = all ? ViewId::None : m_slots[o.pane].view.kind;
+
     QImage image;
-    switch (o.source) {
-    case sm::Source::View3D: {
+    if (kind == ViewId::View3D) {
         const bool streamed = this->seriesMovieStreamed();
-        if (!streamed && !ui->vtkCube->isVisible()) {
-            if (error)
-                *error = u"The 3-D view is no longer on screen."_s;
-            return QImage();
-        }
+        if (!streamed && !ui->vtkCube->isVisible())
+            return fail(u"The 3-D view is no longer on screen."_s);
         std::optional<ColourBarColumn::Snapshot> bar;
         if (o.barStrip && m_barColumn3d) {
             const ColourBarColumn::Snapshot snapshot = m_barColumn3d->snapshot();
@@ -225,60 +271,47 @@ QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
         }
         QImage fromServer;
         if (streamed) {
-            // The picture the server last streamed, the output's once the stream has caught up.
+            // The picture the server last streamed, the output's once the stream has settled.
             fromServer = m_remoteRenderWidget->currentFrame();
-            if (fromServer.isNull()) {
-                if (error)
-                    *error = u"The server has not sent the 3-D view yet."_s;
-                return QImage();
-            }
+            if (fromServer.isNull())
+                return fail(u"The server has not sent the 3-D view yet."_s);
         }
-        image = this->renderView3dFrame(o.frameSize, bar, {}, error, fromServer);
-        break;
-    }
-    case sm::Source::Slice2D: {
+        image = this->renderView3dFrame(inner, bar, {}, error, fromServer);
+    } else if (kind == ViewId::Slice2D) {
         auto *rw = ui->vtkImage->renderWindow();
         auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
-        if (!ren || !ui->vtkImage->isVisible()) {
-            if (error)
-                *error = u"The 2-D Slice is no longer on screen."_s;
-            return QImage();
-        }
-        image = visivo::renderexport::renderFrame(rw, ren, o.frameSize, {}, error);
-        break;
+        if (!ren || !ui->vtkImage->isVisible())
+            return fail(u"The 2-D Slice is no longer on screen."_s);
+        image = visivo::renderexport::renderFrame(rw, ren, inner, {}, error);
+    } else {
+        // Any other pane, or all of them: as they stand on screen, drawn by their own widgets
+        // (the colour bar beside a variable, the server's picture), fitted into the frame.
+        QWidget *shown = all ? static_cast<QWidget *>(m_paneSplitter.data())
+                             : static_cast<QWidget *>(m_slots[o.pane].frame.data());
+        if (!shown || !shown->isVisible())
+            return fail(u"The panes are no longer on screen."_s);
+        image = sm::letterbox(shown->grab().toImage(), inner, background);
+        if (image.isNull())
+            return fail(u"The panes could not be read back."_s);
     }
-    case sm::Source::AllPanes: {
-        if (!m_paneSplitter || !m_paneSplitter->isVisible()) {
-            if (error)
-                *error = u"The panes are no longer on screen."_s;
-            return QImage();
-        }
-        // The panes as they stand, drawn by their own widgets (the server's picture
-        // included), fitted into the frame.
-        image = sm::letterbox(m_paneSplitter->grab().toImage(), o.frameSize,
-                              this->palette().window().color());
-        if (image.isNull() && error)
-            *error = u"The panes could not be read back."_s;
-        break;
-    }
-    }
-    if (image.isNull())
+    if (image.isNull() || band == 0)
         return image;
 
-    // The output's time and number, as a simulation movie's frame carries them.
-    const visivo::stamp::FrameStamp st = sm::stampFor(m_series, m_series.index, m_physicalUnits,
-                                                      m_showPhysical, o.stampTime, o.stampOutput);
-    if (!st.title.isEmpty() || !st.date.isEmpty()) {
-        visivo::RaytraceOverlay overlay;
-        overlay.box = false;
-        overlay.colourbar = false;
-        overlay.stamp = st;
-        overlay.font = this->font();
-        QPainter painter(&image);
-        visivo::paintRaytraceOverlay(painter, QRectF(QPointF(0, 0), image.size()), QJsonObject(),
-                                     overlay);
-    }
-    return image;
+    QImage framed(o.frameSize, QImage::Format_RGB32);
+    framed.fill(background);
+    QPainter painter(&framed);
+    painter.drawImage(0, band, image);
+    // The overlay sizes its text by the height of the target it is given: the frame's, as the
+    // band was reckoned by.
+    visivo::RaytraceOverlay overlay;
+    overlay.box = false;
+    overlay.colourbar = false;
+    overlay.stamp.title = line;
+    overlay.font = this->font();
+    visivo::paintRaytraceOverlay(painter, QRectF(QPointF(0, 0), framed.size()), QJsonObject(),
+                                 overlay);
+    painter.end();
+    return framed;
 }
 
 // ── The run ──────────────────────────────────────────────────────────────────
@@ -453,6 +486,23 @@ void vtkWindowCube::SeriesMovieRun::over()
     report();
 }
 
+// The progress window was the one with the keyboard while the movie ran (the windows of the
+// outputs came and went under it): when it closes the system hands the key to another window of
+// the application (the Data Hub) and brings it over the cube. The cube window is put back in
+// front, once the hand-over is done, when the application is the one the user is in.
+void vtkWindowCube::SeriesMovieRun::bringBack()
+{
+    const QPointer<vtkWindowCube> win = window;
+    if (!win)
+        return;
+    QTimer::singleShot(0, win, [win]() {
+        if (win && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+            win->raise();
+            win->activateWindow();
+        }
+    });
+}
+
 void vtkWindowCube::SeriesMovieRun::report()
 {
     if (phase != Phase::Over || !finishedSeen || reported)
@@ -461,6 +511,9 @@ void vtkWindowCube::SeriesMovieRun::report()
     vtkWindowCube *win = window;
     if (!win)
         return;
+    // The progress window is closed (the movie ended before the way back did, or after): the
+    // cube window is the one in front.
+    bringBack();
     if (!failed) {
         win->statusBar()->showMessage(message, 8000);
         return;
@@ -496,6 +549,20 @@ bool vtkWindowCube::startSeriesMovie(const sm::Options &options, QString *why)
     run->startCarry = this->captureSeriesView();
     run->movieCarry = run->startCarry;
     sm::applyRangePolicy(run->movieCarry.view, options.range);
+    // The variables the panes show: what the pane shows now is what the movie keeps (a range
+    // chosen or the plane's own), as the carry does for the main field.
+    for (int i = 0; i < 4; ++i)
+        this->rememberVariableLook(i);
+    run->startLooks = m_variableLooks;
+    run->movieLooks = m_variableLooks;
+    for (int i = 0; i < 4; ++i) {
+        Pane2DView *pv = m_paneViews[i];
+        const QString name = pv ? this->variableOfRow(m_paneProductId[i]) : QString();
+        if (!pv || name.isEmpty() || !m_slots[i].frame || !m_slots[i].frame->isVisible()
+            || m_slots[i].view.kind != ViewId::Product)
+            continue;
+        sm::applyVariableRange(run->movieLooks, name, pv->rangeMin(), pv->rangeMax(), options.range);
+    }
 
     // The exporter and its timer belong to the application, not to a window: the window
     // that starts the movie is gone at the first step.
