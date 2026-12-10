@@ -56,6 +56,20 @@ using namespace Qt::StringLiterals;
 namespace vs = visivo::volseries;
 namespace sm = visivo::seriesmovie;
 
+namespace {
+// The progress window of a movie moves to the window that takes the movie over. A widget
+// is hidden when it is given another parent, so it is shown again if it was on screen.
+void sm_adoptProgress(const QPointer<QProgressDialog> &progress, QWidget *window)
+{
+    if (!progress)
+        return;
+    const bool wasShown = progress->isVisible();
+    progress->setParent(window, progress->windowFlags());
+    if (wasShown)
+        progress->show();
+}
+} // namespace
+
 struct vtkWindowCube::SeriesMovieRun
 {
     sm::Options options;
@@ -172,6 +186,18 @@ bool vtkWindowCube::seriesMovieVariablesDrawn(int pane, QString *error) const
 
 void vtkWindowCube::cancelSeriesMovie()
 {
+    // A movie that ended and still encodes has its progress window on this one: the window
+    // closed by the user takes it along, so the encoding is stopped with it (a window that
+    // gave its place to the next has handed the tail over).
+    // Held in locals: closing the progress window cancels the exporter, whose end clears the tail.
+    const std::shared_ptr<SeriesMovieRun> tail = m_seriesMovieTail;
+    if (tail && tail->exporter && tail->exporter->running()) {
+        const QPointer<visivo::MovieExporter> exporter = tail->exporter;
+        if (tail->progress)
+            tail->progress->close();
+        if (exporter)
+            exporter->cancel();   // a no-op when the close above has already cancelled it
+    }
     // A window that gave its place to the next goes on in that one.
     if (!m_seriesMovie || m_seriesMovieHandedOver)
         return;
@@ -289,6 +315,11 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
     if (old->m_seriesMovieTail) {
         m_seriesMovieTail = old->m_seriesMovieTail;
         m_seriesMovieTail->window = this;
+        // Its progress window stands on a window that is about to close: no parentless
+        // top-level ever exists (the system would hand the key to another window when it
+        // appears or goes).
+        sm_adoptProgress(m_seriesMovieTail->progress, this);
+        old->m_seriesMovieTail.reset();   // the window that goes on owns it: a close below cancels it
     }
     if (!old->m_seriesMovie || old->m_seriesMovie->phase == SeriesMovieRun::Phase::Over)
         return;
@@ -300,10 +331,7 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
     run->windowPhase = run->phase;
     run->lostView = !m_seriesViewKept;
     // The progress window goes with the movie: the one that closes now would take it.
-    if (run->progress) {
-        run->progress->setParent(this, run->progress->windowFlags());
-        run->progress->show();
-    }
+    sm_adoptProgress(run->progress, this);
     this->updateSeriesTimelineUi();
 }
 
@@ -559,12 +587,9 @@ void vtkWindowCube::SeriesMovieRun::over()
         timer->stop();
         timer->deleteLater();
     }
-    // The movie may still be encoding: its progress window must not go with the window
-    // it stands on.
-    if (progress && exporter && exporter->running()) {
-        progress->setParent(nullptr, progress->windowFlags());
-        progress->show();   // a widget is hidden when it is given another parent
-    }
+    // The movie may still be encoding: its progress window stays on the window it stands on,
+    // and the next window the user steps to takes it over (adoptSeriesMovie). It is never
+    // made a top-level of its own.
     vtkWindowCube *win = window;
     if (win) {
         // No other movie from this window while this one encodes (and writes its .part file);

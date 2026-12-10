@@ -168,11 +168,17 @@ QImage vtkWindowCube::withBarStrip(const QImage &scene, const QSize &frameSize,
 
 // The progress window of a movie: it does not block, the viewer stays in use, and its
 // Cancel stops the exporter. Shared by every mode.
+// It is a tool window of the cube window that never takes the keyboard. An ordinary dialog
+// does: while it is shown the cube window is not the key one, and when it closes macOS hands
+// the key to another window of the application (the Data Hub) and raises it over the cube.
 QProgressDialog *vtkWindowCube::makeMovieProgress(visivo::MovieExporter *exporter)
 {
     auto *progress = new QProgressDialog(u"Starting…"_s, u"Cancel"_s, 0, 1000, this);
     progress->setWindowTitle(u"Export Movie"_s);
     progress->setWindowModality(Qt::NonModal);
+    progress->setWindowFlags((progress->windowFlags() & ~Qt::WindowType_Mask) | Qt::Tool
+                             | Qt::WindowDoesNotAcceptFocus);
+    progress->setAttribute(Qt::WA_ShowWithoutActivating);
     progress->setAutoClose(false);
     progress->setAutoReset(false);
     progress->setMinimumDuration(0);
@@ -206,14 +212,22 @@ void vtkWindowCube::showExportMovieDialog()
     dlg.setWindowTitle(u"Export Movie"_s);
     auto *form = new QFormLayout(&dlg);
 
-    auto *mode = new QComboBox(&dlg);
-    mode->addItems({ u"Channel scan (2D channel maps)"_s, u"Camera orbit (3D view)"_s });
     // A run's outputs (#826): the timeline's series, when this volume has one.
     const bool hasSeries = visivo::volseries::hasTimeline(m_series);
     const int nOut = hasSeries ? static_cast<int>(m_series.paths.size()) : 0;
-    if (hasSeries)
-        mode->addItem(u"Time series (outputs of the run)"_s);
+    // Only the modes that apply here: a scan needs a spectral axis (a simulation volume has a
+    // slice axis, not channels), a time series needs outputs. The last mode used is kept for
+    // the next movie, as the frame size is.
+    using visivo::seriesmovie::ExportMode;
+    static ExportMode lastMode = ExportMode::ChannelScan;
+    const QVector<ExportMode> offered =
+            visivo::seriesmovie::offeredModes(!m_simulationVolume, nz, hasSeries);
+    auto *mode = new QComboBox(&dlg);
+    for (ExportMode m : offered)
+        mode->addItem(visivo::seriesmovie::modeLabel(m), int(m));
+    mode->setCurrentIndex(visivo::seriesmovie::startModeIndex(offered, lastMode));
     form->addRow(u"Mode"_s, mode);
+    const auto modeNow = [mode]() { return ExportMode(mode->currentData().toInt()); };
 
     auto *chStart = new QSpinBox(&dlg);
     chStart->setRange(1, nz);
@@ -299,12 +313,12 @@ void vtkWindowCube::showExportMovieDialog()
     form->addRow(note);
 
     auto syncRows = [&]() {
-        const bool scan = (mode->currentIndex() == 0);
-        const bool run = (mode->currentIndex() == 2);
+        const bool scan = (modeNow() == ExportMode::ChannelScan);
+        const bool run = (modeNow() == ExportMode::TimeSeries);
         // Only the rows of the mode chosen are in the dialog.
         form->setRowVisible(chStart, scan);
         form->setRowVisible(chEnd, scan);
-        form->setRowVisible(orbitFrames, mode->currentIndex() == 1);
+        form->setRowVisible(orbitFrames, modeNow() == ExportMode::CameraOrbit);
         if (hasSeries) {
             for (QWidget *w : std::initializer_list<QWidget *>{ outFirst, outLast, outStride,
                                                                  source, ownRange, stamp })
@@ -314,7 +328,7 @@ void vtkWindowCube::showExportMovieDialog()
         const int pane = source->currentIndex() >= 0 ? source->currentData().toInt()
                                                      : visivo::seriesmovie::kAllPanes;
         const bool pane3d = pane >= 0 && pane < 4 && m_slots[pane].view.kind == ViewId::View3D;
-        form->setRowVisible(bar, mode->currentIndex() == 1 || (run && pane3d));
+        form->setRowVisible(bar, modeNow() == ExportMode::CameraOrbit || (run && pane3d));
         const int frames = scan ? std::abs(chEnd->value() - chStart->value()) + 1
                 : run ? static_cast<int>(visivo::seriesmovie::outputs(
                                                  nOut, m_seriesAvailable, outFirst->value() - 1,
@@ -325,7 +339,12 @@ void vtkWindowCube::showExportMovieDialog()
                               .arg(frames).arg(px.width()).arg(px.height())
                               .arg(double(frames) / fps->value(), 0, 'f', 1).arg(fps->value())
                               .arg(visivo::MovieEncoder::outputNote()));
-        dlg.adjustSize();
+        // Resized where it stands: adjustSize() on a window that is open puts it back in the
+        // middle of the screen (choosing Custom size moved it).
+        const QPoint at = dlg.pos();
+        dlg.resize(dlg.sizeHint().expandedTo(dlg.minimumSizeHint()));
+        if (dlg.isVisible())
+            dlg.move(at);
     };
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, [syncRows](int) { syncRows(); });
     QObject::connect(chStart, &QSpinBox::valueChanged, &dlg, [syncRows](int) { syncRows(); });
@@ -338,7 +357,7 @@ void vtkWindowCube::showExportMovieDialog()
     QObject::connect(size, &visivo::MovieSizeChooser::sizeChanged, &dlg,
                      [syncRows](const QSize &) { syncRows(); });
     syncRows();
-    dlg.adjustSize();
+    dlg.adjustSize();   // before it is open: it has no place yet
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     buttons->button(QDialogButtonBox::Ok)->setText(u"Export…"_s);
@@ -349,7 +368,9 @@ void vtkWindowCube::showExportMovieDialog()
     if (dlg.exec() != QDialog::Accepted)
         return;
 
-    const bool scan = (mode->currentIndex() == 0);
+    const ExportMode chosen = modeNow();
+    lastMode = chosen;
+    const bool scan = (chosen == ExportMode::ChannelScan);
     fps->interpretText();   // a rate typed and not yet confirmed still counts
     const int fpsVal = fps->value();
     const QSize frameSize = visivo::movie::evenSize(size->size());
@@ -380,7 +401,7 @@ void vtkWindowCube::showExportMovieDialog()
         return output;
     };
 
-    if (mode->currentIndex() == 2) {
+    if (chosen == ExportMode::TimeSeries) {
         // The outputs of the run (#826): the window steps through them itself.
         visivo::seriesmovie::Options opt;
         opt.outputs = visivo::seriesmovie::outputs(nOut, m_seriesAvailable, outFirst->value() - 1,

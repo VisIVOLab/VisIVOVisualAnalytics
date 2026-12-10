@@ -39,4 +39,6 @@ private slots:
     void ready_aContinuousStreamNeedsAFewFrames();
     void ready_aSettledViewThatSendsNoMoreFramesIsReady();
     void giveUp_isLongerThanASlowLoad();
+    void modes_onlyTheOnesThatApplyAreOffered();
+    void modes_theLastOneUsedStartsTheList();
 };

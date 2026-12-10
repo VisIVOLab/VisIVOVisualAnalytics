@@ -60,7 +60,7 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 
 | Field | What it does |
 |---|---|
-| *Mode* | *Channel scan (2D channel maps)* steps through the channels, recording the 2-D slice (kinematic-model contours included). *Camera orbit (3D view)* turns the 3-D camera a full 360°. |
+| *Mode* | *Channel scan (2D channel maps)* steps through the channels, recording the 2-D slice (kinematic-model contours included). *Camera orbit (3D view)* turns the 3-D camera a full 360°. The list offers only the modes that apply (no scan for a volume without a spectral axis, no time series without the outputs of a run), and opens on the mode you used last. |
 | *First channel*, *Last channel* | Channel range of a scan; the full range by default. |
 | *Orbit frames (360°)* | Number of frames in an orbit. |
 | *Frame size* | 720p, 1080p (default), 4K, 8K, a square 2048 × 2048, or *Custom* width and height. It does not depend on the window: a 1080p movie comes out of a small window, and the window is not resized. |
@@ -103,7 +103,7 @@ view while it records are not in the movie, and the *Time series* controls are o
 it ends. Every frame is drawn in a window made from the view as it was when you started, so
 the first output is opened once more even if you are on it. When it ends, or is cancelled, the
 window returns to the output it was on (opened again) with the view as it was before the movie, and the outputs read for the movie are closed, as in
-any step, and the cube window is left in front. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
+any step, and the cube window is left in front (the progress window is a tool window of the cube window and never takes the keyboard from it). Closing the cube window while the movie is still being written cancels it. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
 server is recorded from the picture it streams: after each step the movie waits until the view
 has had no command and the stream no new frame for a moment.
 

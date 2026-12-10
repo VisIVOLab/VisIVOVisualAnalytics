@@ -35,6 +35,39 @@ constexpr int kAllPanes = -1;
 /// that compare), or each output has the range of its own data.
 enum class RangePolicy { Fixed, PerOutput };
 
+/// The movies the Export Movie dialog offers.
+enum class ExportMode { ChannelScan = 0, CameraOrbit = 1, TimeSeries = 2 };
+
+inline QString modeLabel(ExportMode m)
+{
+    switch (m) {
+    case ExportMode::ChannelScan: return QStringLiteral("Channel scan (2D channel maps)");
+    case ExportMode::CameraOrbit: return QStringLiteral("Camera orbit (3D view)");
+    case ExportMode::TimeSeries: return QStringLiteral("Time series (outputs of the run)");
+    }
+    return {};
+}
+
+/// The modes that apply to this volume, in the order of the list: a scan needs a spectral axis
+/// with more than one channel, a time series needs the outputs of a run; an orbit always.
+inline QVector<ExportMode> offeredModes(bool spectralAxis, int channels, bool hasOutputs)
+{
+    QVector<ExportMode> modes;
+    if (spectralAxis && channels > 1)
+        modes.append(ExportMode::ChannelScan);
+    modes.append(ExportMode::CameraOrbit);
+    if (hasOutputs)
+        modes.append(ExportMode::TimeSeries);
+    return modes;
+}
+
+/// Where the mode list starts: the mode used last when it still applies, else the first.
+inline int startModeIndex(const QVector<ExportMode> &offered, ExportMode last)
+{
+    const int at = int(offered.indexOf(last));
+    return at >= 0 ? at : 0;
+}
+
 /// What the export dialog asks for.
 struct Options
 {

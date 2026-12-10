@@ -366,3 +366,29 @@ void TestSeriesMoviePlan::giveUp_isLongerThanASlowLoad()
     // The timeline itself waits a minute for a part of the carry.
     QVERIFY(sm::kGiveUpMs > 60000);
 }
+
+void TestSeriesMoviePlan::modes_onlyTheOnesThatApplyAreOffered()
+{
+    using M = sm::ExportMode;
+    // A spectral cube of one run: all three.
+    QCOMPARE(sm::offeredModes(true, 40, true), (QVector<M>{ M::ChannelScan, M::CameraOrbit, M::TimeSeries }));
+    // No outputs: no time series.
+    QCOMPARE(sm::offeredModes(true, 40, false), (QVector<M>{ M::ChannelScan, M::CameraOrbit }));
+    // A simulation volume (no spectral axis) or a single channel: no scan.
+    QCOMPARE(sm::offeredModes(false, 64, true), (QVector<M>{ M::CameraOrbit, M::TimeSeries }));
+    QCOMPARE(sm::offeredModes(true, 1, false), (QVector<M>{ M::CameraOrbit }));
+}
+
+void TestSeriesMoviePlan::modes_theLastOneUsedStartsTheList()
+{
+    using M = sm::ExportMode;
+    const QVector<M> all{ M::ChannelScan, M::CameraOrbit, M::TimeSeries };
+    QCOMPARE(sm::startModeIndex(all, M::TimeSeries), 2);
+    QCOMPARE(sm::startModeIndex(all, M::CameraOrbit), 1);
+    // The list of another volume has no scan: the mode used last is found where it stands.
+    const QVector<M> noScan{ M::CameraOrbit, M::TimeSeries };
+    QCOMPARE(sm::startModeIndex(noScan, M::TimeSeries), 1);
+    // A mode that does not apply here falls back to the first one offered.
+    QCOMPARE(sm::startModeIndex(noScan, M::ChannelScan), 0);
+    QCOMPARE(sm::startModeIndex(QVector<M>{ M::CameraOrbit }, M::TimeSeries), 0);
+}
