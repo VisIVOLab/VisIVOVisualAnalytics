@@ -1431,6 +1431,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     ui->menuView->addAction(this->actionShowCuttingPlane);
     QObject::connect(this->actionShowCuttingPlane, &QAction::toggled, this, [this](bool checked) {
         this->setRemoteCuttingPlaneVisible(checked);
+        this->updateVolumeBar();   // Isosurface: the plane's bar comes and goes with it (#840)
         if (ui->vtkCube->renderWindow()) {
             ui->vtkCube->renderWindow()->Render();
         }
@@ -1476,9 +1477,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->m_actColourBars->setCheckable(true);
     this->m_actColourBars->setChecked(true);
     this->m_actColourBars->setToolTip(
-            u"Show or hide the colour bars on the 2-D slice and the moment map, the "
-            u"added fields' included. Saved images and figures keep their own colour-bar "
-            u"option."_s);
+            u"Show or hide the colour bars on the 2-D slice, the moment map and the 3-D "
+            u"view, the added fields' included. Saved images and figures keep their own "
+            u"colour-bar option."_s);
     QObject::connect(this->m_actColourBars, &QAction::toggled, this,
                      [this](bool on) { this->setColourBarsShown(on); });
 
@@ -7042,12 +7043,20 @@ void vtkWindowCube::refreshVolumeColorbar()
 {
     // The colour state of the volume changed: an open panel on it shows the new one.
     this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+    this->updateVolumeBar();
+}
+
+void vtkWindowCube::updateVolumeBar()
+{
+    if (this->m_refreshingVolumeBar)
+        return;   // asking the slice bar to catch up rebuilds it, which comes back here
+    const QScopedValueRollback<bool> running(this->m_refreshingVolumeBar, true);
     if (!this->m_volumeColorbar)
         return;
     // The ray-traced picture has its own colours and range: its bar, in the same strip.
     if (this->m_rtView && this->m_renderStack->currentWidget() == this->m_rtView) {
         const auto look = visivo::raytraceBarLook(this->m_rtView->overlay());
-        if (look && this->m_rtView->overlay().colourbar) {
+        if (look && this->m_rtView->overlay().colourbar && this->m_colourBarsShown) {
             this->m_volumeColorbar->setLook(*look);
             this->m_volumeColorbar->show();
         } else {
@@ -7056,18 +7065,60 @@ void vtkWindowCube::refreshVolumeColorbar()
         this->refreshFieldBars3d();
         return;
     }
-    // A surface is drawn in one colour, and a hidden rendering has none.
+    // THE decision (colourbar::bar3dContent): the volume's colours while the volume is drawn;
+    // a surface is one colour and a hidden rendering has none, so then the cutting plane's
+    // bar, if the plane is on, because the plane is coloured by the map in every
+    // representation (#840). No other path shows or hides this bar.
     const auto range = this->volumeDataRange();
-    if (!range || this->m_isosurfaceDrawn || !this->m_show3dRendering) {
+    visivo::colourbar::Bar3dState state;
+    state.barsShown = this->m_colourBarsShown;
+    state.viewDrawn = !this->m_remoteQueueUiShown;   // a session still waiting draws nothing
+    state.rendering3dShown = this->m_show3dRendering;
+    state.isosurfaceDrawn = this->m_isosurfaceDrawn;
+    state.volumeRangeKnown = range.has_value();
+    state.cuttingPlaneShown = this->actionShowCuttingPlane && this->actionShowCuttingPlane->isChecked();
+    // The plane of a streamed view is coloured on the backend, over its own cube-wide range
+    // that this client does not hold: the local slice's table would label it wrongly.
+    state.sliceRangeKnown = this->m_sliceBar && this->lutSlice
+            && this->m_effectiveRenderMode != RenderMode::Remote
+            && this->lutSlice->GetRange()[1] > this->lutSlice->GetRange()[0];
+    const auto content = visivo::colourbar::bar3dContent(state);
+    if (content == visivo::colourbar::Bar3dContent::None) {
         this->m_volumeColorbar->hide();
         this->refreshFieldBars3d();
         return;
     }
+    if (content == visivo::colourbar::Bar3dContent::CuttingPlane) {
+        // The slice's own bar, as it is (its map, scale and range; the room it keeps for
+        // its labels too, so this bar does not change width from channel to channel),
+        // saying what it colours and with no threshold: the plane has none.
+        this->m_sliceBar->ensureCurrent();
+        VolumeColorbar::Look look = this->m_sliceBar->bar()->look();
+        // What the strip decided for this bar, not the slice's.
+        look.noteWrapped = this->m_volumeColorbar->look().noteWrapped;
+        look.background = this->m_volumeColorbar->look().background;
+        look.title = this->volumeBarTitle();
+        look.note = u"cutting plane"_s;
+        look.threshold.reset();
+        look.thresholdCaption.clear();
+        this->m_volumeColorbar->setLook(look);
+        this->m_volumeColorbar->show();
+        this->refreshFieldBars3d();
+        return;
+    }
+    this->m_volumeColorbar->setNote(QString());   // the volume's bar says nothing under its title
     // The colours over the Min..Max the volume is drawn with (volumeColourRange),
     // rebuilt as applyVolumeLutToPipeline and the LUT editor build them.
     const auto [lo, hi] = this->volumeColourRange();
     vtkNew<vtkLookupTable> lut;
     vtkNew<vtkColorTransferFunction> ctf;
+    // Room for the widest label of the whole data range, so the bar's width (and the view
+    // beside it) does not change when the range does (#841).
+    this->m_volumeColorbar->setLabelReserve(visivo::colourbar::labelReserve(
+            range->first, range->second,
+            [fm = QFontMetrics(VolumeColorbar::barFont())](const QString &t) {
+                return fm.horizontalAdvance(t);
+            }));
     LutScale::build(lut, this->m_activeColorMapName.isEmpty()
                                  ? ColorMaps::DefaultColorMap
                                  : this->m_activeColorMapName.toStdString(),

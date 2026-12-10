@@ -141,6 +141,15 @@ void VolumeColorbar::setTicks(const QVector<QPair<double, QString>> &ticks)
     refresh();
 }
 
+void VolumeColorbar::setLabelReserve(const QString &text)
+{
+    if (text == m_look.labelReserve)
+        return;
+    m_look.labelReserve = text;
+    reposition();
+    refresh();
+}
+
 void VolumeColorbar::setTitle(const QString &title)
 {
     if (title == m_look.title)
@@ -193,7 +202,7 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
             widest = std::max(widest, fm.horizontalAdvance(row));
         return ::kPad + widest + ::kPad;
     }
-    int labels = 0;
+    int labels = look.labelReserve.isEmpty() ? 0 : fm.horizontalAdvance(look.labelReserve);
     if (look.slim) {
         for (const int i : visivo::colourbar::slimTickIndices(look.ticks.size()))
             labels = std::max(labels, fm.horizontalAdvance(look.ticks[i].second));

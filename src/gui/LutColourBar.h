@@ -7,6 +7,7 @@
 #include <vtkSmartPointer.h>
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 #include "LutScale.h"
@@ -40,6 +41,15 @@ public:
     /// The scale the table's colours are laid on (LutScale); Linear by default.
     /// Asked at every rebuild, so a window can hand over its current choice.
     void setScale(std::function<std::pair<LutScale::Mode, double>()> scale);
+    /// The range the bar's labels may take over everything the table will show (the whole
+    /// cube, for a slice bar), asked at every rebuild. The bar keeps room for the widest label
+    /// of that range, so its width does not follow the channel on screen and the picture
+    /// beside it does not change size (#841).
+    void setLabelHull(std::function<std::optional<std::pair<double, double>>()> hull);
+    /// The bar keeps the widest labels it has shown, until its quantity or scale changes: for a
+    /// bar whose whole range is not known (a pane's variable), and on top of a hull for the
+    /// rare channel whose range is so narrow that its labels need more digits than the hull's.
+    void setKeepWidestLabels(bool on);
     /// Above the bar: the quantity and its unit.
     void setTitle(const QString &title);
     /// Under the title (the bar's note line).
@@ -54,6 +64,10 @@ public:
     /// that measures the bar asks first, so it never reads a stale width).
     void ensureCurrent();
 
+signals:
+    /// The bar was rebuilt from the table (a view of the same colours follows it).
+    void refreshed();
+
 private:
     void scheduleRefresh();
     static void onModified(vtkObject *caller, unsigned long event, void *client, void *data);
@@ -63,6 +77,10 @@ private:
     vtkSmartPointer<vtkCallbackCommand> m_observer;
     unsigned long m_observerTag{ 0 };
     std::function<std::pair<LutScale::Mode, double>()> m_scale;
+    std::function<std::optional<std::pair<double, double>>()> m_hull;
+    bool m_keepWidest{ false };
+    QString m_keptLabel;                      ///< the widest label shown (m_keepWidest)
+    LutScale::Mode m_keptMode{ LutScale::Mode::Linear };
     QString m_title;
     QString m_note;
     bool m_shown{ true };

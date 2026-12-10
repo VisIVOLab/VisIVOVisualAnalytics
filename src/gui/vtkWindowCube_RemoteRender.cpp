@@ -550,6 +550,7 @@ void vtkWindowCube::showRemoteQueueState(bool queued)
         if (!this->m_remoteQueueUiShown)
             return;
         this->m_remoteQueueUiShown = false;
+        this->refreshVolumeColorbar();   // the view is drawn again (or local): its bar follows
         this->updateDataStatePanel();
         return;
     }
@@ -560,9 +561,9 @@ void vtkWindowCube::showRemoteQueueState(bool queued)
     if (this->m_renderStack)
         this->m_renderStack->setCurrentIndex(1);
     // No colour bar over a view that is not drawn yet (a kept session's was
-    // still there); Live attaches it again, with the new session's range.
-    if (this->m_volumeColorbar)
-        this->m_volumeColorbar->hide();
+    // still there); Live attaches it again, with the new session's range. The one
+    // decision (refreshVolumeColorbar) reads the flag set above.
+    this->refreshVolumeColorbar();
     if (this->m_remoteRenderWidget) {
         const visivo::RenderSessionAnswer &a = this->m_remoteQueueAnswer;
         this->m_remoteRenderWidget->showStatus(

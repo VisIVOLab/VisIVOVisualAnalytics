@@ -755,6 +755,8 @@ void vtkWindowCube::setColourBarsShown(bool on)
     for (int i = 0; i < 4; ++i)
         if (m_paneViews[i] && m_paneViews[i]->hasComposite())
             this->refreshPaneFieldBars(i);   // the bars of the panes' added fields
+    if (this->m_volumeColorbar)
+        this->updateVolumeBar();   // the 3-D view's bars go with the switch too
     if (this->sliceWin)
         this->sliceWin->Render();
     if (this->momentWin)
@@ -1117,7 +1119,8 @@ void vtkWindowCube::syncFieldVolumeVisibility()
 
 void vtkWindowCube::refreshFieldBars3d()
 {
-    const bool show = this->fieldsDrawn3d() && this->m_show3dRendering && !this->m_isosurfaceDrawn;
+    const bool show = this->fieldsDrawn3d() && this->m_show3dRendering && !this->m_isosurfaceDrawn
+            && this->m_colourBarsShown && !this->m_remoteQueueUiShown;
     QList<QPointer<VolumeColorbar>> order;
     for (const auto &f : m_fields) {
         const bool mine = show && f->shown && f->volumeImage && f->volume;

@@ -1798,7 +1798,12 @@ protected:
     QPointer<ChannelOverlay> channelOverlay;
     /// The 3-D volume's colour bar, on the 3-D view shown (issue #83).
     QPointer<VolumeColorbar> m_volumeColorbar;
+    /// Decides whether the 3-D view's bar is shown and what it shows (colourbar::bar3dContent):
+    /// the one place that shows or hides it.
     void refreshVolumeColorbar();
+    /// The bar alone, with no change to an open colour panel (the slice's colours moved).
+    void updateVolumeBar();
+    bool m_refreshingVolumeBar{ false };   ///< refreshVolumeColorbar is running (it asks the slice bar)
     /// The same scrubber on the 2-D Slice: without a 3-D pane on screen (slice +
     /// moment + PV) it is the only way to change channel. Mirrors channelOverlay.
     QPointer<ChannelOverlay> channelOverlay2d;

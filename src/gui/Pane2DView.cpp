@@ -184,6 +184,9 @@ Pane2DView::Pane2DView(QObject *parent)
     m_bar = new LutColourBar(m_widget, this);
     m_bar->setLookupTable(m_lut);
     m_bar->setScale([this] { return std::make_pair(m_scale, m_gamma); });
+    // A pane's variable has no known whole range here: the bar keeps the widest labels it has
+    // shown, so the picture does not change scale from one channel to the next (#841).
+    m_bar->setKeepWidestLabels(true);
 
     // --- WCS overlay actors (4 props + tick vectors) ----------------------------
     m_overlayXAxis = vtkSmartPointer<vtkAxisActor2D>::New();

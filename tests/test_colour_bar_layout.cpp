@@ -344,3 +344,90 @@ void TestColourBarLayout::theIsoLegendKeepsTheRowsThatFit()
     // No levels: nothing to fit.
     QCOMPARE(rowsThatFit(0, 100, 16), 0);
 }
+
+void TestColourBarLayout::the3dBarFollowsWhatIsColoured()
+{
+    // Volume mode with a volume on screen: the volume's bar (threshold caption and all).
+    cb::Bar3dState s;
+    s.volumeRangeKnown = true;
+    s.sliceRangeKnown = true;
+    s.cuttingPlaneShown = true;
+    QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::Volume);
+    // Isosurface mode (#840): a surface is one colour, but the cutting plane is coloured by the
+    // map, so its bar stands in the volume's place.
+    s.isosurfaceDrawn = true;
+    QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::CuttingPlane);
+    // The plane switched off: nothing coloured by the map is left.
+    s.cuttingPlaneShown = false;
+    QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::None);
+    // The volume layer switched off, the plane on: the plane's bar, in either representation.
+    s.cuttingPlaneShown = true;
+    s.isosurfaceDrawn = false;
+    s.rendering3dShown = false;
+    QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::CuttingPlane);
+    // The plane has no range yet: no bar rather than an empty one.
+    s.sliceRangeKnown = false;
+    QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::None);
+}
+
+void TestColourBarLayout::the3dBarIsDecidedOncePerState()
+{
+    // View > Colour Bars off, or a view that waits for its session: no bar in any mode, so a
+    // path that shows it for a moment has nothing to show (#840).
+    for (const bool iso : { false, true }) {
+        cb::Bar3dState s;
+        s.volumeRangeKnown = true;
+        s.sliceRangeKnown = true;
+        s.cuttingPlaneShown = true;
+        s.isosurfaceDrawn = iso;
+        QVERIFY(cb::bar3dContent(s) != cb::Bar3dContent::None);
+        s.barsShown = false;
+        QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::None);
+        s.barsShown = true;
+        s.viewDrawn = false;
+        QCOMPARE(cb::bar3dContent(s), cb::Bar3dContent::None);
+    }
+}
+
+void TestColourBarLayout::labelReserveDoesNotFollowTheChannel()
+{
+    const auto px = [](const QString &t) { return int(t.size()); };
+    // The reserve comes from the cube's whole range: it is the same whatever channel is on screen.
+    const QString whole = cb::labelReserve(-1.5, 3.2, px);
+    QVERIFY(!whole.isEmpty());
+    // The labels of two channels of that cube ("-0.988" and "-1.23" are two widths) never
+    // exceed the reserve, so the bar is as wide for one as for the other.
+    for (const double lo : { -0.988, -1.23, -0.0099 }) {
+        const QStringList labels = visivo::tickLabels({ lo, lo / 2, 0.0, 0.5, 1.0 });
+        for (const QString &label : labels)
+            QVERIFY2(px(label) <= px(whole), qPrintable(label));
+    }
+    // A bar's width is its widest text: with the reserve it is one number for both channels.
+    const int reserved = px(whole);
+    QCOMPARE(cb::barWidth(std::max(reserved, px(QStringLiteral("-0.988"))), 10, 0, 0, 0),
+             cb::barWidth(std::max(reserved, px(QStringLiteral("-1.23"))), 10, 0, 0, 0));
+}
+
+void TestColourBarLayout::labelReserveCoversTheExponentForm()
+{
+    const auto px = [](const QString &t) { return int(t.size()); };
+    // A cube of tiny values writes its labels as "-9.88e-05": the reserve has room for that.
+    QCOMPARE(px(cb::labelReserve(-1.2e-4, 3.4e-4, px)), px(QStringLiteral("-1.20e-04")));
+    // Non-negative data has no sign to make room for.
+    QCOMPARE(px(cb::labelReserve(0.0, 3.4e-4, px)), px(QStringLiteral("3.40e-04")));
+    // A range with a thousand or more: the decimals the spacing needs.
+    QVERIFY(px(cb::labelReserve(0.0, 12345.0, px)) >= px(QStringLiteral("12345.000")));
+    // No range: no reserve.
+    QVERIFY(cb::labelReserve(std::nan(""), 1.0, px).isEmpty());
+}
+
+void TestColourBarLayout::widerLabelOnlyGrows()
+{
+    const auto px = [](const QString &t) { return int(t.size()); };
+    QString kept;
+    for (const QString &label : { u"-0.988"_s, u"-1.23"_s, u"0.5"_s })
+        kept = cb::widerLabel(kept, label, px);
+    // The widest it has had stays, whatever channel is on screen now.
+    QCOMPARE(kept, u"-0.988"_s);
+    QCOMPARE(cb::widerLabel(kept, u"-9.88e-05"_s, px), u"-9.88e-05"_s);
+}

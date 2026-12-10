@@ -95,6 +95,7 @@ class TestColourBarLook : public QObject
 
 private slots:
     void barsOfAStripShareTheirGeometry();
+    void aBarKeepsItsWidthWhateverTheChannelWrites();
     void aNoteAddedLaterRealignsTheStrip();
     void everyBarOfAHostTakesANewSpan();
     void bars3InAShortStripKeepAReadableSwatch();
@@ -106,6 +107,26 @@ private slots:
     void a3dExportKeepsTheBarOutsideTheData();
     void theBarFontIsTheScreensAndNotMonospace();
 };
+
+void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
+{
+    // Two channels of one cube write "-0.988" and "-1.23" ... "3.2": without a reserve the bar
+    // changes width (and the picture beside it changes scale, #841); with the reserve of the
+    // cube's whole range it is one width.
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const auto advance = [&fm](const QString &t) { return fm.horizontalAdvance(t); };
+    VolumeColorbar::Look a = makeLook(u"K"_s, QString(), QString(), std::nullopt);
+    VolumeColorbar::Look b = a;
+    a.ticks = { qMakePair(0.0, u"-0.1"_s), qMakePair(1.0, u"0.5"_s) };
+    b.ticks = { qMakePair(0.0, u"-0.988"_s), qMakePair(1.0, u"0.85"_s) };
+    QVERIFY(VolumeColorbar::widthFor(fm, a) < VolumeColorbar::widthFor(fm, b));
+    const QString reserve = visivo::colourbar::labelReserve(-1.5, 3.2, advance);
+    a.labelReserve = b.labelReserve = reserve;
+    QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
+    // The slim form keeps the same room.
+    a.slim = b.slim = true;
+    QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
+}
 
 void TestColourBarLook::barsOfAStripShareTheirGeometry()
 {
