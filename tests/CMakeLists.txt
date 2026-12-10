@@ -289,6 +289,8 @@ add_executable(VisIVOTests
     test_skava_client.cpp
     TestOidcPkce.h
     test_oidc_pkce.cpp
+    TestOidcLoginFailure.h
+    test_oidc_login_failure.cpp
     TestPvPathGeometry.h
     TestPvDisplay.h
     test_pv_display.cpp

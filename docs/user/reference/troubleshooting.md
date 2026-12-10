@@ -60,6 +60,18 @@ macOS, which has no EGL. Rendering then happens on your machine. For a large
 cube use *View ▸ Load Full Resolution* and watch the memory, or crop the region
 you need.
 
+### "The sign-in page could not be opened" (VLKB)
+
+The login window is an embedded web page. If it cannot load, or the web
+engine's helper process does not start or dies, the window closes by itself and
+this message appears; you stay signed out and the application is not blocked.
+Check the network (some services need the VPN) and try again. If it keeps
+happening, open *View ▸ Diagnostics*: the entry from `AuthWrapper/OIDC` names
+the login host and what the web engine reported (the page could not be loaded,
+or the render process crashed or was killed). On a build made from source this
+usually points to a Qt WebEngine that is missing or not runnable. Esc closes the
+login window at any time.
+
 ## Opening files
 
 ### "The file … is truncated"
