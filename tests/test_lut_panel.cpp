@@ -228,6 +228,12 @@ void TestLutPanel::draggingALineAppliesOnRelease()
     send(QEvent::MouseButtonRelease, 10.0, Qt::LeftButton, Qt::NoButton);
     QCOMPARE(updated.count(), 1);
 
+    // A click on a line without a drag leaves nothing highlighted.
+    send(QEvent::MouseButtonPress, 10.0, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, 10.0, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(updated.count(), 1);
+    QVERIFY(plot->selectedItems().isEmpty());
+
     // Away from both lines a drag pans the plot and moves no line.
     send(QEvent::MouseButtonPress, 30.0, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, 40.0, Qt::NoButton, Qt::LeftButton);

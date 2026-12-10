@@ -203,7 +203,9 @@ void LUTCustomizerWidget::setupPlot()
     ui->plot->yAxis->setNumberFormat(u"eb"_s);   // "10^N" exponent format
     ui->plot->yAxis->setNumberPrecision(0);
 
-    ui->plot->setInteractions(QCP::iSelectItems | QCP::iRangeDrag);
+    // No iSelectItems: a Min/Max line is taken on the press (pickReferenceLine); the
+    // plot's own click selection comes on the release and would highlight a line again.
+    ui->plot->setInteractions(QCP::iRangeDrag);
     ui->plot->axisRect()->setRangeDrag(Qt::Horizontal);
 
     // ── Histogram graph — impulse style (vertical bars from y=0). lsImpulse
