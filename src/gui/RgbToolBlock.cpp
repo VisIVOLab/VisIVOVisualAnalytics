@@ -7,9 +7,11 @@
 #include <QListWidget>
 #include <QModelIndex>
 #include <QPersistentModelIndex>
+#include <QPointer>
 #include <QPushButton>
 
 #include <cmath>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -21,13 +23,13 @@ constexpr int kIndexRole = Qt::UserRole;
 
 RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)> wavelengthOf,
                            const QSet<int> &alreadyTicked, QWidget *parent)
-    : ToolParamBlock(parent), m_layers(layers)
+    : ToolParamBlock(parent), m_layers(layers), m_wavelengthOf(std::move(wavelengthOf))
 {
     addSection(u"Layers"_s);
     addNote(u"Tick the images to combine and drag them into order: the top one is red, then "
             u"green and blue (with more, red through blue by hue). When the headers give a "
-            u"wavelength the list starts sorted with the longest on top. The blend is additive; "
-            u"each layer's range and stretch are set on its own card."_s);
+            u"wavelength the list is sorted with the longest on top, until you drag a row yourself. "
+            u"The blend is additive; each layer's range and stretch are set on its own card."_s);
 
     m_list = new QListWidget(this);
     m_list->setMinimumHeight(120);
@@ -36,11 +38,10 @@ RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)
     m_list->setDefaultDropAction(Qt::MoveAction);
     addWidget(m_list);
 
-    std::vector<double> wavelengths;
-    for (int row = 0; row < m_layers->rowCount(); ++row)
-        wavelengths.push_back(wavelengthOf ? wavelengthOf(row) : std::nan(""));
-    for (int row : visivo::blend::rgbRowOrder(wavelengths))
-        addRow(row, alreadyTicked.isEmpty() || alreadyTicked.contains(row));
+    // A drag is the user taking the order over; the sort below moves items with
+    // take/insert, which the list does not report as a move.
+    connect(m_list->model(), &QAbstractItemModel::rowsMoved, this, [this]() { m_userOrdered = true; });
+    fillFromLayers(alreadyTicked);
 
     QPushButton *apply = addButton(u"Apply"_s, /*primary=*/true);
     QPushButton *addImage = addButton(u"Add image file…"_s);
@@ -68,6 +69,70 @@ RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)
             m_rowsBeforeReset.push_back(rowOf(m_list->item(i)));
     });
     connect(m_layers, &QAbstractItemModel::modelReset, this, &RgbToolBlock::onModelReset);
+
+    // Last, once the list follows the layers: the lookup may wait for a header,
+    // and a layer added meanwhile is then not missed (the sort stands down if
+    // the list changed under it, and the insertion queues its own).
+    sortByWavelength();
+}
+
+void RgbToolBlock::fillFromLayers(const QSet<int> &alreadyTicked)
+{
+    for (int row = 0; row < m_layers->rowCount(); ++row)
+        addRow(row, alreadyTicked.isEmpty() || alreadyTicked.contains(row));
+}
+
+void RgbToolBlock::queueSort()
+{
+    // Never inside the model's own signal: the lookup can read a file header and
+    // wait in a nested event loop, and the window is still in the middle of
+    // adding the layer (its image is not on the stack yet). One sort for any
+    // number of insertions; it is dropped if the user has taken the order over.
+    if (m_sortQueued)
+        return;
+    m_sortQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                m_sortQueued = false;
+                if (!m_userOrdered)
+                    sortByWavelength();
+            },
+            Qt::QueuedConnection);
+}
+
+void RgbToolBlock::sortByWavelength()
+{
+    if (!m_wavelengthOf || m_list->count() < 2)
+        return;
+    // The lookup may read a file header, which waits in a nested event loop: the
+    // tool can be switched off meanwhile (the block is deleted) or the list can
+    // change. So the rows are read first, nothing of the block is touched while
+    // waiting, and the sort is dropped if the list is not the one that was read.
+    std::vector<int> listRows;
+    for (int i = 0; i < m_list->count(); ++i)
+        listRows.push_back(rowOf(m_list->item(i)));
+    const QPointer<RgbToolBlock> self(this);
+    const auto lookup = m_wavelengthOf;   // a copy: the block may go while it runs
+    std::vector<double> wavelengths;
+    for (const int row : listRows) {
+        wavelengths.push_back(row >= 0 ? lookup(row) : std::nan(""));
+        if (!self)
+            return;
+    }
+    if (m_list->count() != static_cast<int>(listRows.size()))
+        return;
+    for (int i = 0; i < m_list->count(); ++i)
+        if (rowOf(m_list->item(i)) != listRows[static_cast<std::size_t>(i)])
+            return;
+    // By list position: rgbRowOrder keeps the order as it is unless every layer
+    // has a wavelength (it is then the sorted permutation of the positions).
+    const std::vector<int> order = visivo::blend::rgbRowOrder(wavelengths);
+    QList<QListWidgetItem *> items;
+    for (int i = m_list->count() - 1; i >= 0; --i)
+        items.prepend(m_list->takeItem(i));
+    for (int position : order)
+        m_list->addItem(items.at(position));
 }
 
 void RgbToolBlock::onModelReset()
@@ -79,8 +144,9 @@ void RgbToolBlock::onModelReset()
             && static_cast<int>(m_rowsBeforeReset.size()) == m_list->count();
     if (!sameRows) {
         m_list->clear();
-        for (int row = 0; row < m_layers->rowCount(); ++row)
-            addRow(row, true);
+        m_userOrdered = false;
+        fillFromLayers({});
+        queueSort();
         return;
     }
     for (int i = 0; i < m_list->count(); ++i) {
@@ -130,6 +196,10 @@ void RgbToolBlock::onRowsInserted(const QModelIndex &, int first, int last)
     // A layer added while the tool is open joins ticked: the user added it to use it.
     for (int row = first; row <= last; ++row)
         addRow(row, true);
+    // At its place by wavelength while the order is still the automatic one;
+    // at the end once the user has dragged (their order is not rebuilt).
+    if (!m_userOrdered)
+        queueSort();
 }
 
 void RgbToolBlock::onRowsRemoved()

@@ -11,6 +11,7 @@ class TestRegionModel : public QObject
     Q_OBJECT
 
 private slots:
+    void derivedRowsGoWithTheirRegion();
     void containsFollowsTheBackendRules();
     void aBoxFromCornersHoldsTheSamePixelsAsBefore();
     void displayedBoundsAreTheVoxelsInside();

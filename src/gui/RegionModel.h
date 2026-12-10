@@ -23,7 +23,9 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QHash>
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -1187,6 +1189,20 @@ inline bool fromCanonical(const QJsonObject &o, double originOffset, Region *out
 }
 
 // ── The list ─────────────────────────────────────────────────────────────────
+
+/// The rows (statistics, path profiles) measured on regions that were in the
+/// list before and are not now; \a rowRegion maps each row to its region. A
+/// region that is back (Undo) takes no row: its rows went when it was deleted.
+inline QStringList rowsOfRemovedRegions(const QHash<QString, int> &rowRegion,
+                                        const QSet<int> &before, const QSet<int> &now)
+{
+    QStringList rows;
+    for (auto it = rowRegion.cbegin(); it != rowRegion.cend(); ++it)
+        if (before.contains(it.value()) && !now.contains(it.value()))
+            rows << it.key();
+    rows.sort();
+    return rows;
+}
 
 /// The regions of one window, the selected one, and an undo stack. Every
 /// change pushes the state before it; a drag is one change however many mouse

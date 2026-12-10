@@ -332,8 +332,11 @@ void RegionPropertiesBlock::rebuildFields()
                     if (hint == QAbstractItemDelegate::SubmitModelCache)
                         applyOnEnter();
                 });
-        m_fieldsForm->addRow(u"Vertices"_s, m_vertices);
-        m_fieldsForm->addRow(QString(), rowButtons);
+        // The table takes the whole row, under its caption: beside a label it
+        // would be too narrow for a sexagesimal position, which it elided.
+        m_fieldsForm->addRow(new QLabel(u"Vertices"_s, m_fieldsHost));
+        m_fieldsForm->addRow(m_vertices);
+        m_fieldsForm->addRow(rowButtons);
     } else {
         m_lon = new QLineEdit(m_fieldsHost);
         m_lat = new QLineEdit(m_fieldsHost);

@@ -39,6 +39,8 @@
 #include <QTableWidget>
 #include <QtTest/QtTest>
 
+#include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 
@@ -243,7 +245,10 @@ private slots:
                                              QStringLiteral("c") });
         // The headers give 70, 500 and 160 micron: the 500 starts on top (red).
         const std::vector<double> lambda = { 70e-6, 500e-6, 160e-6 };
-        RgbToolBlock block(&layers, [&lambda](int row) { return lambda[size_t(row)]; }, { 2 });
+        const auto wavelengthOf = [&lambda](int row) {
+            return size_t(row) < lambda.size() ? lambda[size_t(row)] : std::nan("");
+        };
+        RgbToolBlock block(&layers, wavelengthOf, { 2 });
         std::vector<int> chosen, left;
         block.rows(&chosen, &left);
         // Only row 2 was ticked on the layer cards: it alone is in.
@@ -271,6 +276,54 @@ private slots:
         // A layer renamed on its card is renamed here.
         QVERIFY(layers.setData(layers.index(1), QStringLiteral("renamed")));
         QCOMPARE(list->item(1)->text(), QStringLiteral("renamed"));
+    }
+
+    void rgbAddedLayerFollowsTheWavelengthOrder()
+    {
+        QStringListModel layers(QStringList{ QStringLiteral("p70"), QStringLiteral("p500") });
+        std::vector<double> lambda = { 70e-6, 500e-6 };
+        RgbToolBlock block(&layers, [&lambda](int row) { return lambda[size_t(row)]; }, {});
+        auto *list = block.findChild<QListWidget *>();
+        QVERIFY(list);
+        const auto names = [list]() {
+            QStringList n;
+            for (int i = 0; i < list->count(); ++i)
+                n << list->item(i)->text();
+            return n;
+        };
+        QCOMPARE(names(), (QStringList{ QStringLiteral("p500"), QStringLiteral("p70") }));
+
+        // A 160 micron layer added later goes between them, ticked, not at the end.
+        list->item(1)->setCheckState(Qt::Unchecked);   // the ticks travel with the items
+        lambda.push_back(160e-6);
+        QVERIFY(layers.insertRows(2, 1));
+        QVERIFY(layers.setData(layers.index(2), QStringLiteral("p160")));
+        // setData after the insert: the list was built with the placeholder name.
+        QCOMPARE(list->count(), 3);
+        // Not inside the model's signal (the window is still adding the layer, and
+        // the lookup may wait on a file header): the list is sorted a turn later.
+        QCOMPARE(list->item(2)->text(), QStringLiteral("p160"));
+        QApplication::processEvents();
+        QCOMPARE(list->item(1)->text(), QStringLiteral("p160"));
+        QCOMPARE(list->item(1)->checkState(), Qt::Checked);
+        QCOMPARE(list->item(2)->checkState(), Qt::Unchecked);
+        std::vector<int> chosen, left;
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 1, 2 }));   // layer rows: p500, then the new one
+        QCOMPARE(left, (std::vector<int>{ 0 }));
+
+        // The user drags a row: the order is theirs from then on, and the next
+        // layer joins at the end whatever its wavelength.
+        QVERIFY(list->model()->moveRow(QModelIndex(), 2, QModelIndex(), 0));
+        lambda.push_back(1000e-6);   // the longest: automatic order would put it on top
+        QVERIFY(layers.insertRows(3, 1));
+        QApplication::processEvents();
+        QCOMPARE(list->count(), 4);
+        chosen.clear();
+        left.clear();
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen.back(), 3);
+        QCOMPARE(left.size(), size_t(1));
     }
 
     void rgbListSurvivesAModelReset()
@@ -345,6 +398,47 @@ private slots:
             QVERIFY2(clipped.isEmpty(),
                      qPrintable((polygon ? QStringLiteral("polygon:\n") : QStringLiteral("circle:\n"))
                                 + clipped));
+        }
+    }
+
+    void regionPropertiesVertexTableFitsSkyText_data() { momentBlockFits_data(); }
+    void regionPropertiesVertexTableFitsSkyText()
+    {
+        QFETCH(int, width);
+        // The widest text a sky frame gives a vertex: sexagesimal to 0.1 ms of
+        // time and 1 mas of arc (formatPosition), and degrees to 8 decimals.
+        const std::vector<std::array<QString, 2>> frames[] = {
+            { { QStringLiteral("10:21:57.1234"), QStringLiteral("-12:34:56.789") },
+              { QStringLiteral("23:59:59.9999"), QStringLiteral("-89:59:59.999") },
+              { QStringLiteral("00:00:00.0000"), QStringLiteral("+00:00:00.000") } },
+            { { QStringLiteral("155.48808333"), QStringLiteral("-12.58244722") },
+              { QStringLiteral("359.99999999"), QStringLiteral("-89.99999999") },
+              { QStringLiteral("0.00000000"), QStringLiteral("0.00000000") } } };
+        for (const auto &vertices : frames) {
+            const auto make = []() -> QWidget * {
+                visivo::regions::Region r;
+                r.id = 1;
+                r.name = QStringLiteral("Polygon 1");
+                r.shape = visivo::regions::Shape::Polygon;
+                r.points = { { 10.5, 20.5 }, { 30.5, 20.5 }, { 20.5, 40.5 } };
+                auto *block = new RegionPropertiesBlock({});
+                block->showRegion(r);
+                return block;
+            };
+            // Typed in as the converted text would be: the table is what is measured.
+            const auto fill = [&vertices](QWidget *block) {
+                auto *table = block->findChild<QTableWidget *>();
+                QVERIFY(table);
+                // More rows than the table shows at once, so its scroll bar takes room too.
+                constexpr int kRows = 12;
+                table->setRowCount(kRows);
+                for (int i = 0; i < kRows; ++i)
+                    for (int c = 0; c < 2; ++c)
+                        table->setItem(i, c, new QTableWidgetItem(
+                                vertices[std::size_t(i) % vertices.size()][std::size_t(c)]));
+            };
+            const QString clipped = clippedAt(make, width, fill);
+            QVERIFY2(clipped.isEmpty(), qPrintable(vertices[0][0] + QStringLiteral(":\n") + clipped));
         }
     }
 

@@ -45,6 +45,7 @@
 #include <QTimer>
 
 #include <cmath>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 using visivo::regions::Hit;
@@ -222,8 +223,26 @@ void vtkWindowImage::updateDeleteAction()
                                       || this->measurementDeletable());
 }
 
+void vtkWindowImage::releaseStatsOfRemovedRegions()
+{
+    QSet<int> now;
+    for (const Region &r : this->m_regions.regions())
+        now.insert(r.id);
+    const QSet<int> before = std::exchange(m_regionIdsSeen, now);
+    // Undo brings the region back, not the measurement: it was of the region as
+    // it stood, and is measured again from the list.
+    for (const int id : before) {
+        if (now.contains(id))
+            continue;
+        const QString productId = this->scopedProductId(u"region-%1"_s.arg(id));
+        if (!ProductRegistry::instance().product(productId).productId.isEmpty())
+            this->forgetResultProduct(productId);
+    }
+}
+
 void vtkWindowImage::onRegionListChanged()
 {
+    this->releaseStatsOfRemovedRegions();
     this->refreshRegionListOverlay();
     this->updateRegionReadout();
     // The component fit says which region it would fit inside.

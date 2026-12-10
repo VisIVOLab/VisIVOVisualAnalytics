@@ -9,9 +9,13 @@
 // list order (the first is red, then green and blue, or red through blue by hue)
 // and the rows left out, and the window gives each its colour map and sums them.
 //
-// The list follows the window's layer list while the block is open: a layer
-// added joins ticked at the end, a removed one leaves, a renamed one is renamed;
-// the user's order and ticks are never rebuilt under them.
+// The list follows the window's layer list while the block is open: a removed
+// layer leaves, a renamed one is renamed, a layer added joins ticked; the user's
+// order and ticks are never rebuilt under them. Where an added layer goes: while
+// the user has not dragged a row, the list stays in the longest-wavelength-first
+// order it started in (the new layer is placed by its own header, when every
+// layer has one); once the user has reordered it, the new layer joins at the end
+// and the order is theirs.
 
 #include "ToolParamBlock.h"
 
@@ -57,10 +61,20 @@ private:
     void onRowsRemoved();
     void onModelReset();
     void onDataChanged(const QModelIndex &top, const QModelIndex &bottom);
+    /// Fills the list from every layer, all ticked unless \a alreadyTicked says which.
+    void fillFromLayers(const QSet<int> &alreadyTicked);
+    /// Puts the items in the longest-wavelength-first order when every layer's
+    /// header gives a wavelength; otherwise leaves them where they are.
+    void sortByWavelength();
+    /// The same, once the event loop is back (see the .cpp for why not at once).
+    void queueSort();
     static int rowOf(const QListWidgetItem *item);
 
     QAbstractItemModel *m_layers;
     QListWidget *m_list{ nullptr };
+    std::function<double(int)> m_wavelengthOf;
+    bool m_sortQueued{ false };
+    bool m_userOrdered{ false };   ///< a row was dragged: the order is the user's now
     std::vector<int> m_rowsBeforeReset;   ///< each item's layer row when a reset began
 };
 

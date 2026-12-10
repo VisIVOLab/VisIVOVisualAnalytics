@@ -140,6 +140,26 @@ bool vtkWindowImage::removeLayerRow(int row)
     return true;
 }
 
+void vtkWindowImage::forgetResultProduct(const QString &id)
+{
+    m_extractedSpectra.remove(id);
+    m_powerSpectra.remove(id);
+    m_powerSpectrumFits.remove(id);
+    m_skeletonMasks.remove(id);
+    // A component fit: its numbers, its table and the ellipses it drew
+    // (the model and residual maps are layers of their own, removed as such).
+    if (m_imageFit)
+        m_imageFit->forgetRun(id);
+    if (m_skeletonShownProduct == id)
+        this->clearSkeletonOverlay();
+    if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
+        recorded->close();
+    // A path profile's plot shows the numbers of this row: it goes with it.
+    if (m_pathProfile)
+        m_pathProfile->forgetProduct(id);
+    ProductRegistry::instance().removeProduct(id);
+}
+
 void vtkWindowImage::removeSessionProducts(const QStringList &productIds)
 {
     int removed = 0;
@@ -156,22 +176,7 @@ void vtkWindowImage::removeSessionProducts(const QStringList &productIds)
             continue;
         }
         // Not a layer: what the window kept to reopen it, and what it had open.
-        m_extractedSpectra.remove(id);
-        m_powerSpectra.remove(id);
-        m_powerSpectrumFits.remove(id);
-        m_skeletonMasks.remove(id);
-        // A component fit: its numbers, its table and the ellipses it drew
-        // (the model and residual maps are layers of their own, removed as such).
-        if (m_imageFit)
-            m_imageFit->forgetRun(id);
-        if (m_skeletonShownProduct == id)
-            this->clearSkeletonOverlay();
-        if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
-            recorded->close();
-        // A path profile's plot shows the numbers of this row: it goes with it.
-        if (m_pathProfile)
-            m_pathProfile->forgetProduct(id);
-        ProductRegistry::instance().removeProduct(id);
+        this->forgetResultProduct(id);
         ++removed;
     }
     if (removed > 0)

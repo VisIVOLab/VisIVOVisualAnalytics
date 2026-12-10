@@ -1374,3 +1374,25 @@ void TestRegionModel::dashesCutAnOutlineIntoPieces()
     QVERIFY(dashLengths(LineStyle::Dashed, 4.0)[0] > dashLengths(LineStyle::Dashed, 2.0)[0]);
     QVERIFY(dashLengths(LineStyle::Dotted, 2.0)[0] < dashLengths(LineStyle::Dashed, 2.0)[0]);
 }
+
+void TestRegionModel::derivedRowsGoWithTheirRegion()
+{
+    // Two stats rows and a path profile, on regions 1 and 2.
+    const QHash<QString, int> rows{ { QStringLiteral("regionstats1"), 1 },
+                                    { QStringLiteral("pathprofile2"), 2 },
+                                    { QStringLiteral("regionstats3"), 2 } };
+    // Region 2 deleted: its two rows go, region 1's stays.
+    QCOMPARE(rowsOfRemovedRegions(rows, { 1, 2 }, { 1 }),
+             (QStringList{ QStringLiteral("pathprofile2"), QStringLiteral("regionstats3") }));
+    // Nothing deleted, or a region added: no row goes.
+    QVERIFY(rowsOfRemovedRegions(rows, { 1, 2 }, { 1, 2 }).isEmpty());
+    QVERIFY(rowsOfRemovedRegions(rows, { 1, 2 }, { 1, 2, 3 }).isEmpty());
+    // Undo brings region 2 back: the rows were released when it was deleted
+    // (the caller forgets them), so none is named for it now.
+    QHash<QString, int> after = rows;
+    after.remove(QStringLiteral("pathprofile2"));
+    after.remove(QStringLiteral("regionstats3"));
+    QVERIFY(rowsOfRemovedRegions(after, { 1 }, { 1, 2 }).isEmpty());
+    // A row of a region the list never held (a restored session) is not touched.
+    QVERIFY(rowsOfRemovedRegions(rows, {}, {}).isEmpty());
+}

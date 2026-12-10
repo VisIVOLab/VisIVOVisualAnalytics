@@ -209,6 +209,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     // A path profile's plot shows the numbers of this row: it goes with it.
     if (m_pathProfile)
         m_pathProfile->forgetProduct(id);
+    m_regionStatsProducts.remove(id);
 
     ProductRegistry::instance().removeProduct(id);
 }
