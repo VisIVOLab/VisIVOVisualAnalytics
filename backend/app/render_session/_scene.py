@@ -361,6 +361,7 @@ class SceneMixin:
 
         # Frame the volume — initial camera centred on the cube.
         self._renderer.ResetCamera()
+        self._after_camera_fit_on_thread()
         cam = self._renderer.GetActiveCamera()
         cam.Azimuth(self.view.azimuth)
         cam.Elevation(self.view.elevation)

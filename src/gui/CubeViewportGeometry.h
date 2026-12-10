@@ -5,6 +5,8 @@
 // Free functions (no class state) used by multiple overlays — catalogue,
 // slice/moment WCS overlays, isosurface clipping — so they live in one place.
 
+#include "CameraFraming.h"
+
 #include <array>
 #include <optional>
 #include <utility>
@@ -152,11 +154,17 @@ bool normalizedToFocalScale(const int size[2], const ImageRect &dataArea,
 
 /// A 3-D view whose pane changed shape (split direction, pane count, window or dock resize):
 /// moves the camera so the framed box stays in view, with the framing it had relative to the
-/// fitted one (visivo::framing). @p lastAspect is the caller's memory of the aspect the camera
-/// was framed for (0 = unknown: taken from the render window's current size, which still
-/// holds the size of the last fit); it is updated here. @p widthPx / @p heightPx are the
-/// widget's NEW size, because the render window has not adopted it yet when the resize event
-/// arrives. Returns whether the camera moved. Ignores degenerate sizes.
+/// fitted one (visivo::framing). @p framed is the caller's memory of the shape the camera is
+/// framed for (aspect 0 = unknown: taken from the render window's current size, which still
+/// holds the size of the last fit, with no strip); it is updated here. @p widthPx / @p heightPx
+/// are the widget's NEW size, because the render window has not adopted it yet when the resize
+/// event arrives. @p bottomInsetPx is the strip at the bottom that hides the render (the
+/// channel slider): the box is framed inside the rest. Returns whether the camera moved.
+/// Ignores degenerate sizes.
+bool reframeForPaneShape(vtkRenderer *renderer, visivo::framing::ViewShape &framed, int widthPx,
+                         int heightPx, int bottomInsetPx);
+
+/// The same for a view with no overlay strip, remembering only the aspect.
 bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx);
 
 }  // namespace CubeGeom

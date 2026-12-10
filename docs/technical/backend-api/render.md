@@ -329,7 +329,7 @@ Every other command is applied to the session's view. Each one counts as activit
 | `set_show_outline` | `visible` (bool, default `true`) | Bounding-box wireframe. |
 | `set_show_axes` | `visible` (bool, default `true`) | Orientation axes. |
 | `set_show_rendering` | `visible` (bool, default `true`) | Shows or hides the volume or isosurface itself (outline and cutting plane stay). |
-| `resize` | `width`, `height` (pixels, each clamped to 64 to 4096) | Render window size. During a drag the new size is applied when the drag ends. |
+| `resize` | `width`, `height` (pixels, each clamped to 64 to 4096); optional `bottom_inset` (pixels at the bottom of the frame that the client covers with its channel slider) | Render window size. During a drag the new size is applied when the drag ends. A cube session also refits its camera to the shape of the pane, keeping the direction and the relative zoom, so that the whole box lies in the frame above the strip (`render_session/_framing.py`). |
 | `jpeg_quality` | `quality` (1 to 100; the session default is 95) | JPEG quality of the frames. During a drag frames are encoded at no more than 60. |
 | `opacity` | `scale` (0 to 1, default 0.5) | Legacy: stored, has no visible effect; use `set_threshold`. |
 

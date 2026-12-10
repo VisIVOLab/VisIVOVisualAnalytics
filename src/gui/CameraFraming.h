@@ -9,6 +9,14 @@
 // pane is taller than wide the HORIZONTAL extent limits it: the same camera cuts the box at
 // the sides and the user has to dolly out by hand. vtkRenderer::ResetCamera already
 // accounts for that; these helpers give the same rule for a camera that is not reset.
+//
+// A pane can also have a strip at its bottom that hides the render (the channel slider
+// floats over the 3-D view). ViewShape carries it as a fraction of the height: the box is
+// then framed inside the visible part, and the camera's window centre moves the picture up
+// by half the strip so the box sits in the middle of what can be seen. The Python twin of
+// these rules is backend/app/render_session/_framing.py (the remote view's camera lives in
+// the backend); the numbers in tests/test_camera_framing.cpp and backend/tests/
+// test_render_framing.py are the same ones.
 
 #include <algorithm>
 #include <cmath>
@@ -60,10 +68,71 @@ inline double parallelScaleFactor(double oldAspect, double newAspect)
     return need(newAspect) / need(oldAspect);
 }
 
+/// What a pane shows of the 3-D view: its shape and the share of its height covered at the
+/// bottom by an overlay (0 for none).
+struct ViewShape
+{
+    double aspect = 1.0;           ///< width / height of the whole pane
+    double bottomFraction = 0.0;   ///< covered strip / height, in [0, kMaxBottomFraction]
+};
+
+inline constexpr double kMaxBottomFraction = 0.6;   // a strip never takes most of the view
+
+/// The shape of a pane @p widthPx x @p heightPx with @p bottomInsetPx covered at its bottom.
+inline ViewShape shapeOf(double widthPx, double heightPx, double bottomInsetPx)
+{
+    ViewShape s;
+    if (!(widthPx > 0.) || !(heightPx > 0.))
+        return s;
+    s.aspect = clampAspect(widthPx / heightPx);
+    s.bottomFraction = std::clamp(bottomInsetPx / heightPx, 0.0, kMaxBottomFraction);
+    return s;
+}
+
+/// Distance from the centre at which a sphere of @p radius fits the VISIBLE part of a pane:
+/// the vertical angle shrinks with the covered strip, the horizontal one is the pane's own.
+inline double fitDistance(double radius, double viewAngleDeg, const ViewShape &shape)
+{
+    const double half = std::tan(std::clamp(viewAngleDeg, 1e-3, 179.0) * kPi / 360.);
+    const double vertical = half * (1.0 - std::clamp(shape.bottomFraction, 0.0, kMaxBottomFraction));
+    const double horizontal = half * clampAspect(shape.aspect);
+    return radius / std::max(1e-6, std::sin(std::atan(std::min(vertical, horizontal))));
+}
+
+/// Factor for the camera distance when the pane goes from @p from to @p to: the box keeps its
+/// place relative to the fitted one (a user's zoom survives). Generalises the aspect-only form.
+inline double distanceFactor(double viewAngleDeg, const ViewShape &from, const ViewShape &to)
+{
+    return fitDistance(1.0, viewAngleDeg, to) / fitDistance(1.0, viewAngleDeg, from);
+}
+
+/// Same for a parallel projection (parallel scale = half the whole pane's vertical extent).
+inline double parallelScaleFactor(const ViewShape &from, const ViewShape &to)
+{
+    const auto need = [](const ViewShape &s) {
+        return std::max(1.0 / (1.0 - std::clamp(s.bottomFraction, 0.0, kMaxBottomFraction)),
+                        1.0 / clampAspect(s.aspect));
+    };
+    return need(to) / need(from);
+}
+
+/// The camera's vertical window centre (normalised, +1 = the top edge) that puts the middle of
+/// the visible part on the camera axis: VTK moves the picture DOWN for a positive value, so
+/// the covered strip asks for a negative one.
+inline double windowCenterY(const ViewShape &shape)
+{
+    return -std::clamp(shape.bottomFraction, 0.0, kMaxBottomFraction);
+}
+
 /// Whether a sphere of @p radius at @p distance lies inside the view (test helper too).
 inline bool sphereInView(double radius, double distance, double viewAngleDeg, double aspect)
 {
     return distance + 1e-9 >= fitDistance(radius, viewAngleDeg, aspect);
+}
+
+inline bool sphereInView(double radius, double distance, double viewAngleDeg, const ViewShape &shape)
+{
+    return distance + 1e-9 >= fitDistance(radius, viewAngleDeg, shape);
 }
 
 }   // namespace visivo::framing

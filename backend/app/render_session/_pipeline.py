@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from ._framing import reframe_camera, shape_of
 from ._regions import parse_regions
 from ._clip_plane import parse_clip_plane, set_mapper_planes, vtk_planes
 from ._common import (
@@ -59,6 +60,26 @@ def crop_planes(box: Any, shape_xyz: tuple[int, int, int]) -> tuple[float, ...] 
 
 class PipelineMixin:
     """Command-apply, chunk-poll, frame-render and close worker methods."""
+
+    def _after_camera_fit_on_thread(self) -> None:
+        """A ResetCamera has just fitted the whole render window: the box is then framed
+        for that shape with no strip, and goes into the visible part of the pane."""
+        size = self._render_window.GetSize() if self._render_window is not None else None
+        if size and size[0] > 0 and size[1] > 0:
+            self._framed_shape = shape_of(size[0], size[1])
+        self._reframe_to_pane_on_thread()
+
+    def _reframe_to_pane_on_thread(self) -> None:
+        """Moves the camera from the shape it is framed for to the pane's own, keeping its
+        direction and relative zoom (_framing.py). Nothing before the first fit or the
+        first resize."""
+        pane, framed = self._pane_shape, self._framed_shape
+        if self._renderer is None or pane is None or framed is None:
+            return
+        if reframe_camera(self._renderer.GetActiveCamera(), framed, pane):
+            self._renderer.ResetCameraClippingRange()
+        self._framed_shape = pane
+        self.mark_dirty()
 
     def _apply_crop_on_thread(self, planes: tuple[float, ...] | None) -> None:
         """Crop the volume to ``planes``, the box's faces in voxel coordinates
@@ -132,7 +153,10 @@ class PipelineMixin:
 
         Viewport / encoding:
 
-        ``{"type": "resize",       "width": int, "height": int}``
+        ``{"type": "resize",       "width": int, "height": int,
+                                    "bottom_inset": int}``      — the strip (px) at the
+          bottom that the client's channel slider covers; the box is framed in the rest
+          (_framing.py)
         ``{"type": "jpeg_quality", "quality": int}``           — 1..100
 
         Legacy (kept for backward compat with the spike client):
@@ -182,6 +206,7 @@ class PipelineMixin:
             if self._renderer is not None:
                 try:
                     camera_preset(self._renderer, command)
+                    self._after_camera_fit_on_thread()
                 except ValueError as exc:
                     logger.warning("[render-session %s] camera_preset refused: %s",
                                    self.session_id, exc)
@@ -238,6 +263,7 @@ class PipelineMixin:
             # Camera back to the cube-fitting default.
             if self._renderer is not None:
                 self._renderer.ResetCamera()
+                self._after_camera_fit_on_thread()
 
         # ── Volume LUT / opacity / blend ─────────────────────────────
         elif ctype == "set_transfer_functions":
@@ -394,6 +420,7 @@ class PipelineMixin:
         elif ctype == "resize":
             w = max(64,  min(4096, int(command.get("width",  self.view.width))))
             h = max(64,  min(4096, int(command.get("height", self.view.height))))
+            inset = max(0, min(h, int(command.get("bottom_inset", 0) or 0)))
             if self.view.interactive and self._lod_prev_size is not None:
                 # We're in half-res LOD mode. Store the new full-res
                 # target so the LOD-exit restore picks it up; don't
@@ -404,6 +431,10 @@ class PipelineMixin:
                 self.view.width, self.view.height = w, h
                 if self._render_window is not None:
                     self._render_window.SetSize(w, h)
+            # The box is framed in the part of the pane the client can see (the strip at
+            # the bottom is under its channel slider), and again when the pane changes shape.
+            self._pane_shape = shape_of(w, h, inset)
+            self._reframe_to_pane_on_thread()
         elif ctype == "jpeg_quality":
             self.view.jpeg_quality = max(1, min(100, int(command.get("quality", 85))))
 

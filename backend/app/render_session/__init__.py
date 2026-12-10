@@ -128,6 +128,10 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         # Render-window size remembered across an LOD cycle so we can
         # restore it on release. None when not in interactive mode.
         self._lod_prev_size = None
+        # The pane shape the client last reported (resize: width, height and the strip its
+        # channel slider covers) and the shape the camera is framed for (_framing.py).
+        self._pane_shape = None
+        self._framed_shape = None
         # Volume-mapper sampling (auto-adjust, image and ray sample distances)
         # saved across an LOD cycle; None when not in interactive mode.
         self._lod_prev_sampling = None
@@ -327,7 +331,9 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         return {"position": list(cam.GetPosition()), "focal_point": list(cam.GetFocalPoint()),
                 "view_up": list(cam.GetViewUp()), "view_angle": cam.GetViewAngle(),
                 "parallel": bool(cam.GetParallelProjection()),
-                "parallel_scale": cam.GetParallelScale()}
+                "parallel_scale": cam.GetParallelScale(),
+                # Picking on the client needs it (the strip under its channel slider).
+                "window_center_y": cam.GetWindowCenter()[1]}
 
     async def initialize(self) -> None:
         """Run the VTK pipeline setup on the worker thread."""

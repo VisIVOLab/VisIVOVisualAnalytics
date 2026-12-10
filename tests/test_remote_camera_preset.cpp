@@ -11,6 +11,21 @@
 #include <QJsonObject>
 #include <QTest>
 
+void TestRemoteCameraPreset::theResizeCarriesTheStripAnOverlayCovers()
+{
+    // The cube window's channel slider covers the bottom of the frame: the backend reads
+    // ``bottom_inset`` to frame the box above it. A view with nothing over it sends no key.
+    const QJsonObject covered =
+            QJsonObject::fromVariantMap(visivo::remote::resizeCommand(1600, 400, 96));
+    QCOMPARE(covered.value(QStringLiteral("type")).toString(), QStringLiteral("resize"));
+    QCOMPARE(covered.value(QStringLiteral("width")).toInt(), 1600);
+    QCOMPARE(covered.value(QStringLiteral("height")).toInt(), 400);
+    QCOMPARE(covered.value(QStringLiteral("bottom_inset")).toInt(), 96);
+    const QJsonObject plain = QJsonObject::fromVariantMap(visivo::remote::resizeCommand(800, 600));
+    QVERIFY(!plain.contains(QStringLiteral("bottom_inset")));
+    QCOMPARE(plain.size(), 3);
+}
+
 void TestRemoteCameraPreset::thePresetIsNamedWithItsAngles()
 {
     // Camera > Top is Elevation(90) on the local camera, and the same angles

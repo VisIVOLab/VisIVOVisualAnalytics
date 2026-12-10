@@ -2751,9 +2751,15 @@ protected:
     vtkNew<vtkCoordinate> coordinate;
     double initialCameraPosition[3];
     double initialCameraFocalPoint[3];
-    /// Aspect (width / height) the 3-D camera is framed for: a change of pane shape moves the
-    /// camera by the difference (CubeGeom::reframeForPaneShape). 0 until the first resize.
-    double m_cube3dAspect{ 0. };
+    /// Shape (aspect and covered bottom strip) the 3-D camera is framed for: a change of pane
+    /// shape moves the camera by the difference (CubeGeom::reframeForPaneShape). Aspect 0 until
+    /// the first resize.
+    visivo::framing::ViewShape m_cube3dShape{ 0., 0. };
+    /// Pixels at the bottom of the 3-D view that the channel slider covers (0 when it is hidden):
+    /// the box is framed in the rest, in the local and the remote view alike.
+    int cube3dBottomInset() const;
+    /// After a ResetCamera, which fits the whole window: frames the box in the visible part.
+    void refitCube3dToPane();
     void setupCubeRenderer();
     void setupSliceRenderer();
     void setupMomentRenderer();

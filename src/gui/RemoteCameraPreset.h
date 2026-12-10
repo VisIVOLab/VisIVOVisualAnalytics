@@ -25,6 +25,20 @@ inline QVariantMap cameraPresetCommand(double azimuth, double elevation)
                         { QStringLiteral("elevation"), elevation } };
 }
 
+/// The ``resize`` command: the session renders at @p width x @p height physical pixels. A view
+/// whose bottom @p bottomInset pixels are covered by an overlay (the channel slider) says so, and
+/// the backend frames the box in the rest and refits when the pane changes shape (render_session/
+/// _framing.py); 0 (and no key) for a view with nothing over it.
+inline QVariantMap resizeCommand(int width, int height, int bottomInset = 0)
+{
+    QVariantMap command{ { QStringLiteral("type"), QStringLiteral("resize") },
+                         { QStringLiteral("width"), width },
+                         { QStringLiteral("height"), height } };
+    if (bottomInset > 0)
+        command.insert(QStringLiteral("bottom_inset"), bottomInset);
+    return command;
+}
+
 /// The ``set_camera`` command that puts a session's camera where @p camera
 /// (an answer of GET /v1/render/{id}/camera) says: a session that replaces a
 /// lost one starts from the view the user had (issue #411). Empty when

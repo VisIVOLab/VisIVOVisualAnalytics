@@ -34,6 +34,10 @@ struct Camera
     double viewAngle = 30.0;   ///< degrees, full vertical angle
     bool parallel = false;
     double parallelScale = 1.0;
+    /// The camera's vertical window centre (normalised): a view whose bottom is covered by an
+    /// overlay has the picture moved up (a negative value; render_session/_framing.py). Read
+    /// by picking only; the other consumers of a camera in JSON do not move the picture.
+    double windowCenterY = 0.0;
 };
 
 /// The radius fills this much more than itself on screen: the target and a
@@ -64,6 +68,8 @@ inline std::optional<Camera> cameraFromJson(const QJsonObject &json)
     cam.parallel = json.value(QLatin1String("parallel")).toBool(false);
     const double scale = json.value(QLatin1String("parallel_scale")).toDouble(1.0);
     cam.parallelScale = scale > 0.0 && std::isfinite(scale) ? scale : 1.0;
+    const double centre = json.value(QLatin1String("window_center_y")).toDouble(0.0);
+    cam.windowCenterY = std::isfinite(centre) && std::abs(centre) < 1.0 ? centre : 0.0;
     return cam;
 }
 

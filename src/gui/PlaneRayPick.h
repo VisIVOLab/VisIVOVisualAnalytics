@@ -67,7 +67,9 @@ inline std::optional<Ray> rayThrough(const framing::Camera &camera, double aspec
         return std::nullopt;
     const Vec3 up = cross(*right, *d);   // the view up made square with the direction
     const double nx = 2.0 * u - 1.0;
-    const double ny = 2.0 * v - 1.0;
+    // The window centre moves the picture on the frame: the point at height v looks at the
+    // image-plane height that many half-heights from the camera axis.
+    const double ny = 2.0 * v - 1.0 + camera.windowCenterY;
     Ray ray;
     if (camera.parallel) {
         // The scale is half the picture's height.

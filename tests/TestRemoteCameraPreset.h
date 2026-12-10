@@ -12,6 +12,7 @@ class TestRemoteCameraPreset : public QObject
 
 private slots:
     void thePresetIsNamedWithItsAngles();
+    void theResizeCarriesTheStripAnOverlayCovers();
     void aLostSessionsCameraGoesToItsReplacement();
     void thePointStyleFollowsTheSizeSlider();
     void aTableWithoutLocalRowsStillGetsTheNewSize();
