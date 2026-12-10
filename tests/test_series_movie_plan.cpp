@@ -227,34 +227,57 @@ void TestSeriesMoviePlan::ready_needsTheWindowShownAndIdle()
     QVERIFY(!sm::readyForFrame(r));
 }
 
-void TestSeriesMoviePlan::ready_aStreamedViewWaitsForTheStream()
+void TestSeriesMoviePlan::ready_aStreamedViewWaitsUntilItIsQuiet()
 {
     sm::Readiness r;
     r.shown = true;
     r.idle = true;
     r.streamed = true;
-    r.framesSince = 0;
-    QVERIFY(!sm::readyForFrame(r));
-    r.framesSince = sm::kStreamFrames;
-    r.sinceViewCommandMs = 100;        // a command just went: the picture is the one before
+    QVERIFY(!sm::readyForFrame(r));    // no frame yet: the stream has not started
+    r.framesSince = 1;
+    r.sinceViewCommandMs = 100;        // a command just went: the picture may be the one before
+    r.sinceFrameMs = 5000;
     QVERIFY(!sm::readyForFrame(r));
     r.sinceViewCommandMs = sm::kStreamQuietMs;
     QVERIFY(sm::readyForFrame(r));
     r.sinceViewCommandMs = -1;         // no command sent at all
     QVERIFY(sm::readyForFrame(r));
+}
+
+void TestSeriesMoviePlan::ready_aContinuousStreamNeedsAFewFrames()
+{
+    sm::Readiness r;
+    r.shown = true;
+    r.idle = true;
+    r.streamed = true;
+    r.continuous = true;
+    r.sinceFrameMs = 30;               // frames keep coming: silence is not the sign
+    r.sinceViewCommandMs = sm::kStreamQuietMs;
     r.framesSince = sm::kStreamFrames - 1;
     QVERIFY(!sm::readyForFrame(r));
+    r.framesSince = sm::kStreamFrames;
+    QVERIFY(sm::readyForFrame(r));
+    r.sinceViewCommandMs = 50;
+    QVERIFY(!sm::readyForFrame(r));
+}
+
+void TestSeriesMoviePlan::ready_aSettledViewThatSendsNoMoreFramesIsReady()
+{
+    // The socket's stream sends a frame only when the scene changes: one frame, then silence.
+    sm::Readiness r;
+    r.shown = true;
+    r.idle = true;
+    r.streamed = true;
+    r.framesSince = 1;
+    r.sinceViewCommandMs = 2000;
+    r.sinceFrameMs = 100;              // the frame came a moment ago: more may follow
+    QVERIFY(!sm::readyForFrame(r));
+    r.sinceFrameMs = 2000;             // and then nothing
+    QVERIFY(sm::readyForFrame(r));
 }
 
 void TestSeriesMoviePlan::giveUp_isLongerThanASlowLoad()
 {
     // The timeline itself waits a minute for a part of the carry.
     QVERIFY(sm::kGiveUpMs > 60000);
-}
-
-void TestSeriesMoviePlan::return_onlyWhenTheWindowIsElsewhere()
-{
-    QVERIFY(sm::returnNeeded(3, 7));
-    QVERIFY(!sm::returnNeeded(3, 3));
-    QVERIFY(!sm::returnNeeded(-1, 3));
 }

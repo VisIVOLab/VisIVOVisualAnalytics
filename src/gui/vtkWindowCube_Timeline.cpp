@@ -344,7 +344,12 @@ void vtkWindowCube::switchSeriesIndex(int requested)
         return;
     }
     const int count = static_cast<int>(m_series.paths.size());
-    const int target = Steps::sliderTarget(m_seriesAvailable, count, m_series.index, requested);
+    int target = Steps::sliderTarget(m_seriesAvailable, count, m_series.index, requested);
+    // The movie builds every frame's window from its own view, so it may ask for the output
+    // that is shown (the first frame, the way back): a new window of the same output.
+    if (m_seriesMovieStepAllowed && requested == m_series.index && requested >= 0
+        && requested < count && (requested >= m_seriesAvailable.size() || m_seriesAvailable.at(requested)))
+        target = requested;
     if (target < 0) {
         this->updateSeriesTimelineUi();
         return;

@@ -100,7 +100,8 @@ struct ScanRun
 
 bool vtkWindowCube::movieRunning() const
 {
-    return (this->m_movieExporter && this->m_movieExporter->running()) || this->seriesMovieRunning();
+    return (this->m_movieExporter && this->m_movieExporter->running()) || this->seriesMovieRunning()
+            || (this->m_seriesMovieEncoding && this->m_seriesMovieEncoding->running());
 }
 
 void vtkWindowCube::cancelMovieExport()

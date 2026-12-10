@@ -28,7 +28,8 @@ private slots:
     void fit_ofNothingIsNothing();
     void letterbox_fillsTheBandsAndKeepsTheShape();
     void ready_needsTheWindowShownAndIdle();
-    void ready_aStreamedViewWaitsForTheStream();
+    void ready_aStreamedViewWaitsUntilItIsQuiet();
+    void ready_aContinuousStreamNeedsAFewFrames();
+    void ready_aSettledViewThatSendsNoMoreFramesIsReady();
     void giveUp_isLongerThanASlowLoad();
-    void return_onlyWhenTheWindowIsElsewhere();
 };

@@ -134,36 +134,41 @@ struct Readiness
     bool idle = false;           ///< nothing is loading or waiting to be applied (the timeline's busy reason is empty)
     bool viewKept = true;        ///< the view of the output before was taken over (the same grid)
     bool streamed = false;       ///< the picture is the server's stream
+    bool continuous = false;     ///< the server sends frames all the time (else only when the scene changes)
     quint64 framesSince = 0;     ///< streamed frames that have arrived since the window was made
     qint64 sinceViewCommandMs = -1;   ///< how long ago the last view command went (-1: none)
+    qint64 sinceFrameMs = -1;         ///< how long ago the last frame came (-1: none)
 };
 
-/// Streamed frames that must have arrived, and how long the view must have been
-/// quiet, before the stream's picture is the output's and not the one before.
+/// How long the view and its stream must have been quiet before the stream's picture
+/// is the output's and not the one before, and how many frames a continuous stream
+/// must have sent.
+constexpr qint64 kStreamQuietMs = 700;
 constexpr quint64 kStreamFrames = 3;
-constexpr qint64 kStreamQuietMs = 600;
 
 /// Whether the output is loaded and drawn: shown, nothing loading, and, for a view
-/// drawn on the server, its stream has caught up with the commands the window sent.
+/// drawn on the server, its stream has settled. The server sends a frame only when
+/// the scene changes (and never asks to be asked for one again), so a settled view
+/// is no more frames: it is a first frame that has come, no view command for a while,
+/// and no frame for a while. A stream that sends frames all the time has no such
+/// silence; it has sent a few since the last command instead.
 inline bool readyForFrame(const Readiness &r)
 {
     if (!r.shown || !r.idle)
         return false;
     if (!r.streamed)
         return true;
-    return r.framesSince >= kStreamFrames
-            && (r.sinceViewCommandMs < 0 || r.sinceViewCommandMs >= kStreamQuietMs);
+    if (r.framesSince < 1)
+        return false;
+    if (r.sinceViewCommandMs >= 0 && r.sinceViewCommandMs < kStreamQuietMs)
+        return false;
+    if (r.continuous)
+        return r.framesSince >= kStreamFrames;
+    return r.sinceFrameMs < 0 || r.sinceFrameMs >= kStreamQuietMs;
 }
 
 /// How long a frame waits for its output before it is skipped: an output that
 /// loads for longer than this is a failure, not a slow step.
 constexpr qint64 kGiveUpMs = 180000;
-
-/// Whether the movie steps (to the output it started from) once its frames are over:
-/// when the window shows another.
-inline bool returnNeeded(int original, int shown)
-{
-    return original >= 0 && original != shown;
-}
 
 } // namespace visivo::seriesmovie

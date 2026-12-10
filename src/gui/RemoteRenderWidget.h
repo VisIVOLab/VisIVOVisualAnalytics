@@ -98,6 +98,11 @@ public:
     /// for a few after a step before it takes the picture (the first ones are the
     /// output before's).
     quint64 framesReceived() const { return m_framesReceived; }
+    /// How long ago the last frame came (-1: none yet), and whether the server sends frames
+    /// all the time (WebRTC) rather than when the scene changes (JPEG over the socket, which
+    /// sends nothing for a view that did not change).
+    qint64 msSinceFrame() const { return m_sinceFrame.isValid() ? m_sinceFrame.elapsed() : -1; }
+    bool continuousStream() const { return m_transport == Transport::H265WebRTC; }
 
     /// Open a session channel. The branch — JPEG-WS vs H.264-WebRTC
     /// — is chosen by the current :c:`transport` setting at the time
@@ -214,6 +219,7 @@ private:
 
     QImage m_currentFrame;
     quint64 m_framesReceived{ 0 };
+    QElapsedTimer m_sinceFrame;
     QString m_status{ QStringLiteral("Idle") };
     bool m_live{ false };
     visivo::StreamCloseRecorder m_close;

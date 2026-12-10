@@ -4450,6 +4450,9 @@ protected:
     std::shared_ptr<SeriesMovieRun> m_seriesMovie;
     /// This window's step was taken by the movie: its closing is a hand-over, not an end.
     bool m_seriesMovieHandedOver{ false };
+    /// The movie's exporter after the run is over, while it still encodes: this window
+    /// does not start another movie meanwhile.
+    QPointer<visivo::MovieExporter> m_seriesMovieEncoding;
     /// Set while the movie itself asks for a step (a click on the card is refused meanwhile).
     bool m_seriesMovieStepAllowed{ false };
     /// Starts the movie over @p options (the dialog's); false, with a reason, when it

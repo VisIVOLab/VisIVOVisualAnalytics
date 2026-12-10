@@ -100,11 +100,12 @@ when you started, and writes one frame per output. The window changes output as 
 when you press *Next*, so you see the run go by and can keep working in other windows;
 the progress window shows the frame and *Cancel* stops it. Changes you make to the
 view while it records are not in the movie, and the *Time series* controls are off until
-it ends. The first frame is the window as it stands when you start, when it is on the first
-output of the movie. When it ends, or is cancelled, the window returns to the output it was on, with
-the view as it was before the movie, and the outputs read for the movie are closed, as in
+it ends. Every frame is drawn in a window made from the view as it was when you started, so
+the first output is opened once more even if you are on it. When it ends, or is cancelled, the
+window returns to the output it was on (opened again) with the view as it was before the movie, and the outputs read for the movie are closed, as in
 any step. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
-server is recorded from the picture it streams, which the movie waits for after each step.
+server is recorded from the picture it streams: after each step the movie waits until the view
+has had no command and the stream no new frame for a moment.
 
 Limits: the view to record (the 2-D Slice for a scan, the 3-D view for an orbit) has to
 be on screen in a pane, and a scan is refused while the slice shows a map instead of

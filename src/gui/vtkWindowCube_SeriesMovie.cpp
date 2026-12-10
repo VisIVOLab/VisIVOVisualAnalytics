@@ -76,6 +76,8 @@ struct vtkWindowCube::SeriesMovieRun
     QElapsedTimer waited;
     QString lastError;
     bool lostView = false;                       ///< the window of this output could not take the view over
+    bool carried = false;                        ///< the window shown was made by a step of the movie
+    Phase windowPhase = Phase::Frames;           ///< the phase it was made in (which view it took over)
     bool aborted = false;                        ///< the window was closed by the user
     // What the exporter said when it ended, shown once the window is back on its output:
     // the encoding usually ends while the windows are still stepping back, and a window
@@ -161,8 +163,10 @@ bool vtkWindowCube::seriesMovieReady() const
                 || (m_seriesMovie->options.source == sm::Source::AllPanes && this->view3dVisible()));
     if (source3d && this->seriesMovieStreamed()) {
         r.streamed = true;
+        r.continuous = m_remoteRenderWidget->continuousStream();
         r.framesSince = m_remoteRenderWidget->framesReceived();
         r.sinceViewCommandMs = m_remoteRenderWidget->msSinceViewCommand();
+        r.sinceFrameMs = m_remoteRenderWidget->msSinceFrame();
     }
     return sm::readyForFrame(r);
 }
@@ -185,6 +189,8 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
     m_seriesMovie = run;
     old->m_seriesMovieHandedOver = true;
     run->window = this;
+    run->carried = true;
+    run->windowPhase = run->phase;
     run->lostView = !m_seriesViewKept;
     // The progress window goes with the movie: the one that closes now would take it.
     if (run->progress) {
@@ -296,7 +302,10 @@ void vtkWindowCube::SeriesMovieRun::framesOver()
         return;
     }
     phase = Phase::Returning;
-    if (win->m_seriesSwitching || sm::returnNeeded(originalIndex, win->m_series.index)) {
+    // Every window the movie made took its frozen view, the colour range policy included: the
+    // output it started from is opened again with the view as it was, even when it is the
+    // one the movie ended on. A movie that never stepped left the window as it was.
+    if (win->m_seriesSwitching || carried) {
         target = originalIndex;
         wait = Wait::Step;
         waited.restart();
@@ -334,7 +343,9 @@ void vtkWindowCube::SeriesMovieRun::tick()
         return;
     }
     if (wait == Wait::Step) {
-        if (win->m_series.index == target && !win->m_seriesSwitching) {
+        // The window shown has the view this step wants: made by the movie, in this phase.
+        if (win->m_series.index == target && !win->m_seriesSwitching && carried
+            && windowPhase == phase) {
             wait = Wait::Ready;
         } else if (win->m_seriesSwitching || !win->seriesBusyReason().isEmpty()) {
             return;   // the window is loading: ask again
@@ -423,10 +434,14 @@ void vtkWindowCube::SeriesMovieRun::over()
     }
     // The movie may still be encoding: its progress window must not go with the window
     // it stands on.
-    if (progress && exporter && exporter->running())
+    if (progress && exporter && exporter->running()) {
         progress->setParent(nullptr, progress->windowFlags());
+        progress->show();   // a widget is hidden when it is given another parent
+    }
     vtkWindowCube *win = window;
     if (win) {
+        // No other movie from this window while this one encodes (and writes its .part file).
+        win->m_seriesMovieEncoding = exporter;
         win->m_seriesMovie.reset();
         win->updateSeriesTimelineUi();
     }
