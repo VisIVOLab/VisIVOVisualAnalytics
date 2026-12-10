@@ -393,12 +393,39 @@ void TestSeriesMoviePlan::modes_theLastOneUsedStartsTheList()
     QCOMPARE(sm::startModeIndex(QVector<M>{ M::CameraOrbit }, M::TimeSeries), 0);
 }
 
-void TestSeriesMoviePlan::close_stopsTheEncodingOfAMovieThatIsNotHandedOver()
+void TestSeriesMoviePlan::close_aMovieThatIsAliveHoldsTheCloseAndStopsStepping()
 {
-    // The user closes the window while the movie is written: stopped, on the way back too.
-    QVERIFY(sm::closeStopsEncoding(false, true));
-    // Nothing is being written: nothing to stop.
-    QVERIFY(!sm::closeStopsEncoding(false, false));
-    // A step gave the window's place to the next one: the movie goes on there.
-    QVERIFY(!sm::closeStopsEncoding(true, true));
+    sm::CloseState state;
+    QVERIFY(state.mayStep());
+    QVERIFY(state.mayShowWindow());
+    // A movie that is over (or never ran): the close is the window's own.
+    QVERIFY(!state.hold(false, false));
+    QVERIFY(!state.closing);
+    // A window closed by its replacement's reveal is not the user's.
+    QVERIFY(!state.hold(true, true));
+    QVERIFY(!state.closing);
+    // The user's close while it runs: held; no step, no window shown from then on.
+    QVERIFY(state.hold(true, false));
+    QVERIFY(state.closing);
+    QVERIFY(!state.mayStep());
+    QVERIFY(!state.mayShowWindow());
+    // Every other close of the run, until the end, is held as well (even when it has stopped).
+    QVERIFY(state.hold(false, false));
+}
+
+void TestSeriesMoviePlan::close_everythingIsClosedOnceNothingIsGoing()
+{
+    sm::CloseState state;
+    // Nothing asked: nothing to close.
+    QVERIFY(!state.readyToCloseAll(false, 0));
+    QVERIFY(state.hold(true, false));
+    // The exporter still ends, or a step is still being opened (it will make a window).
+    QVERIFY(!state.readyToCloseAll(true, 0));
+    QVERIFY(!state.readyToCloseAll(false, 1));
+    QVERIFY(!state.readyToCloseAll(true, 2));
+    QVERIFY(state.readyToCloseAll(false, 0));
+    // Then the windows go, and their own closes are not held again.
+    state.closeAll();
+    QVERIFY(!state.hold(true, false));
+    QVERIFY(!state.hold(false, false));
 }

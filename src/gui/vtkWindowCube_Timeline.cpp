@@ -334,7 +334,8 @@ void vtkWindowCube::stepSeries(int delta)
 
 void vtkWindowCube::switchSeriesIndex(int requested)
 {
-    if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_closeWhenIdle)
+    if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_closeWhenIdle
+        || this->seriesMovieClosing())
         return;
     // While a movie records the outputs, only the movie steps.
     if (this->seriesMovieRunning() && !m_seriesMovieStepAllowed) {
@@ -469,7 +470,8 @@ void vtkWindowCube::finishSeriesStep(const SeriesOpened &step)
 {
     // Closed while the output was opening: nothing replaces it; the output
     // that was opened goes back.
-    if (m_closeWhenIdle) {
+    // Nor does a movie that is being closed: the output goes back, no window is made.
+    if (m_closeWhenIdle || this->seriesMovieClosing()) {
         closeUnused(this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
                     step.opened.datasetId);
         m_seriesSwitching = false;
@@ -1001,6 +1003,10 @@ void vtkWindowCube::takeSeriesPlace(vtkWindowCube *old)
 {
     if (!old)
         return;
+    // A movie that is being closed shows no window: this one stays unshown until it is closed
+    // with the others (a window made by a step that was already on its way).
+    if (this->seriesMovieClosing())
+        return;
     m_seriesReplaced = old;
     m_seriesReplacedLook = visivo::windowswap::lookOf(old);
     m_seriesRevealPending = true;
@@ -1041,6 +1047,8 @@ void vtkWindowCube::revealSeriesWindow()
     if (!m_seriesRevealPending)
         return;
     m_seriesRevealPending = false;
+    if (this->seriesMovieClosing())
+        return;   // closed with the rest of its movie, never shown
     // The user closed the window this one replaces and it is only waiting to finish its work
     // (a close of a busy window hides it and goes on when it is idle): this one is not shown.
     const auto *oldCube = qobject_cast<vtkWindowCube *>(m_seriesReplaced.data());
@@ -1057,17 +1065,8 @@ void vtkWindowCube::revealSeriesWindow()
     // Data Hub) and raises it over the cube. This one is put in front at once, in the same
     // turn, and again after the system's own hand-over, while the application is the one the
     // user is in.
-    if (m_seriesMovie && QGuiApplication::applicationState() == Qt::ApplicationActive) {
-        this->raise();
-        this->activateWindow();
-        QTimer::singleShot(0, this, [this]() {
-            if (isVisible() && !QApplication::activeModalWidget()
-                && QGuiApplication::applicationState() == Qt::ApplicationActive) {
-                raise();
-                activateWindow();
-            }
-        });
-    }
+    if (m_seriesMovie)
+        this->keepInFront();
     // The keyboard where the user had it (their window was the active one).
     QWidget *target = nullptr;
     switch (m_seriesFocusKind) {

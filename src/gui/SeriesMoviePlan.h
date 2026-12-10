@@ -61,13 +61,38 @@ inline QVector<ExportMode> offeredModes(bool spectralAxis, int channels, bool ha
     return modes;
 }
 
-/// A window the user closes stops the movie it still writes, in whatever phase it is (the
-/// frames, or the way back to the starting output); a window that gave its place to the next
-/// has handed the movie over and leaves it going.
-inline bool closeStopsEncoding(bool handedOver, bool encoding)
+/// The close of a movie that is still alive, one step at a time. The windows of the run come
+/// and go while it stops (a step in flight makes a window later, a staged one waits to be
+/// shown), so the close is not carried out where it is asked for: it is held, the run is
+/// stopped, and when nothing of it is left going every window of the run is closed in one
+/// place. One close by the user leaves no window of the run.
+struct CloseState
 {
-    return !handedOver && encoding;
-}
+    bool closing{ false };    ///< a close was asked for: stop, and close everything at the end
+    bool finished{ false };   ///< the windows are being closed: their own closes go through
+
+    /// The user closes a window of the run. True: the close is held (the window is not closed
+    /// now). A window the reveal of its replacement closes is not the user's.
+    bool hold(bool runAlive, bool yielding)
+    {
+        if (finished || yielding)
+            return false;
+        if (!closing && !runAlive)
+            return false;
+        closing = true;
+        return true;
+    }
+    /// The windows of the run are closed from here on.
+    void closeAll() { finished = true; }
+    /// A closing run asks for no output (no step back, no step on) and shows no window.
+    bool mayStep() const { return !closing; }
+    bool mayShowWindow() const { return !closing; }
+    /// Everything is closed once the exporter has ended and no step is still being opened.
+    bool readyToCloseAll(bool exporterRunning, int stepsInFlight) const
+    {
+        return closing && !exporterRunning && stepsInFlight == 0;
+    }
+};
 
 /// Where the mode list starts: the mode used last when it still applies, else the first.
 inline int startModeIndex(const QVector<ExportMode> &offered, ExportMode last)

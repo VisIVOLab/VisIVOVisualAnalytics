@@ -77,6 +77,7 @@ struct vtkWindowCube::SeriesMovieRun
     /// Every window the movie has been in (the one now, the ones it left, and the ones made and
     /// not yet shown): when the user closes one, the ones not yet shown are closed with it.
     QList<QPointer<vtkWindowCube>> windows;
+    sm::CloseState close;                        ///< the user closed a window of the movie
     QPointer<visivo::MovieExporter> exporter;
     QPointer<QProgressDialog> progress;
     QPointer<QTimer> timer;
@@ -115,6 +116,10 @@ struct vtkWindowCube::SeriesMovieRun
     void failFrame(const QString &why);
     void deliver(vtkWindowCube *win);
     void abort(const QString &why);
+    void stop();                                 ///< the window is closed: no frame, no output, no file
+    /// A close was asked for: when the exporter has ended and no step is still being opened,
+    /// every window of the run is closed (except @p keep, whose own close this is). True when done.
+    bool closeIfStopped(bool force, vtkWindowCube *keep = nullptr);
     void over();
     void report();
     void bringBack();
@@ -189,46 +194,72 @@ bool vtkWindowCube::seriesMovieVariablesDrawn(int pane, QString *error) const
 
 void vtkWindowCube::cancelSeriesMovie()
 {
-    // The user closes a window of the movie: the windows made for its next steps and not yet
-    // shown (the output of the last frame, the one of the way back, in whichever order they
-    // are ready) would appear in its place and need a close of their own. A window closed by
-    // the reveal of its replacement is not the user's close.
-    if (!m_seriesYielding) {
-        const auto run = m_seriesMovie ? m_seriesMovie : m_seriesMovieTail;
-        if (run) {
-            for (const QPointer<vtkWindowCube> &w : std::as_const(run->windows)) {
-                if (!w || w == this || !w->m_seriesRevealPending)
-                    continue;
-                w->m_seriesRevealPending = false;
-                w->m_seriesReplaced.clear();
-                QTimer::singleShot(0, w, [w]() { w->close(); });
-            }
-        }
-    }
-    // Called when the user closes this window (a window that gave its place to the next has
-    // handed its run and tail over). The progress window stands on this window and goes
-    // with it, so a movie still being written has no Cancel left: it is stopped here, in
-    // whatever phase it is (the way back included; abort() alone lets that one finish).
-    // Held in locals: closing the progress window cancels the exporter, whose end clears
-    // the window's run and tail.
+    // Called when this window is closed (a window that gave its place to the next has handed
+    // its run and tail over). The progress window stands on this window and goes with it, so
+    // a movie still being written has no Cancel left: it is stopped here, in whatever phase
+    // it is (the way back included; abort() alone lets that one finish). Held in locals:
+    // stopping it clears the window's run and tail.
     const std::shared_ptr<SeriesMovieRun> tail = m_seriesMovieTail;
     const std::shared_ptr<SeriesMovieRun> run = m_seriesMovieHandedOver ? nullptr : m_seriesMovie;
-    if (run) {
-        // Aborted before the exporter's end reaches it: it must end the run, not start the way back.
-        run->aborted = true;
-        run->lastError = u"The window was closed."_s;
-    }
-    for (const std::shared_ptr<SeriesMovieRun> &r : { tail, run }) {
-        if (!r || !sm::closeStopsEncoding(false, r->exporter && r->exporter->running()))
-            continue;
-        const QPointer<visivo::MovieExporter> exporter = r->exporter;
-        if (r->progress)
-            r->progress->close();
-        if (exporter)
-            exporter->cancel();   // a no-op when the close above has already cancelled it
-    }
+    if (tail)
+        tail->stop();
     if (run)
-        run->abort(u"The window was closed."_s);
+        run->stop();
+}
+
+bool vtkWindowCube::seriesMovieClosing() const
+{
+    const auto run = m_seriesClosingRun ? m_seriesClosingRun
+                                        : (m_seriesMovie ? m_seriesMovie : m_seriesMovieTail);
+    return run && run->close.closing && !run->close.finished;
+}
+
+// The user closes a window of a movie that is still alive. The windows of the run come and go
+// while it stops (a step in flight makes a window later, a staged one waits to be shown), so
+// the close is not carried out where it is asked for: the run is stopped, every window of it
+// is hidden, and when nothing of it is left going they are all closed from one place.
+bool vtkWindowCube::holdCloseForSeriesMovie()
+{
+    const std::shared_ptr<SeriesMovieRun> run = m_seriesClosingRun
+            ? m_seriesClosingRun : (m_seriesMovie ? m_seriesMovie : m_seriesMovieTail);
+    if (!run)
+        return false;
+    const bool alive = run->phase != SeriesMovieRun::Phase::Over
+            || (run->exporter && run->exporter->running());
+    const bool first = !run->close.closing;
+    if (!run->close.hold(alive, m_seriesYielding))
+        return false;
+    // Gone for the user from now on; and every window of the run keeps the run, which stopping
+    // it lets go of (a step still in flight finds the movie closing).
+    this->hide();
+    m_seriesClosingRun = run;
+    if (!run->windows.contains(this))
+        run->windows.append(this);   // the one asked to close is closed with the others
+    for (const QPointer<vtkWindowCube> &w : std::as_const(run->windows))
+        if (w) {
+            w->hide();
+            w->m_seriesClosingRun = run;
+        }
+    if (first) {
+        run->stop();
+        // The way to the end: looked at every moment until the windows are closed.
+        auto *poll = new QTimer(qApp);
+        poll->setInterval(100);
+        auto *clock = new QElapsedTimer;
+        clock->start();
+        QObject::connect(poll, &QTimer::timeout, poll, [run, poll, clock]() {
+            if (run->closeIfStopped(clock->elapsed() > sm::kGiveUpMs)) {
+                poll->stop();
+                poll->deleteLater();
+                delete clock;
+            }
+        });
+        poll->start();
+    }
+    // Stopped already and nothing in flight (the usual case): no reason to wait for a tick.
+    if (run->closeIfStopped(false, this))
+        return false;
+    return true;
 }
 
 QList<QPair<int, QString>> vtkWindowCube::seriesMoviePanes() const
@@ -341,6 +372,7 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
     if (old->m_seriesMovieTail) {
         m_seriesMovieTail = old->m_seriesMovieTail;
         m_seriesMovieTail->window = this;
+        m_seriesMovieTail->windows.append(this);
         // Its progress window stands on a window that is about to close: no parentless
         // top-level ever exists (the system would hand the key to another window when it
         // appears or goes).
@@ -603,6 +635,44 @@ void vtkWindowCube::SeriesMovieRun::abort(const QString &why)
     over();
 }
 
+// The window the movie is in is closed: whatever phase it is in, the frames and the encoding
+// stop and the partial file goes (abort() alone lets the way back finish its movie).
+void vtkWindowCube::SeriesMovieRun::stop()
+{
+    // Aborted before the exporter's end reaches it: it ends the run, it does not start the way back.
+    aborted = true;
+    lastError = u"The window was closed."_s;
+    if (exporter && exporter->running()) {
+        const QPointer<visivo::MovieExporter> keep = exporter;
+        if (progress)
+            progress->close();
+        if (keep)
+            keep->cancel();   // a no-op when the close above has already cancelled it
+    }
+    abort(lastError);
+}
+
+bool vtkWindowCube::SeriesMovieRun::closeIfStopped(bool force, vtkWindowCube *keep)
+{
+    if (close.finished)
+        return true;
+    int stepsInFlight = 0;
+    for (const QPointer<vtkWindowCube> &w : std::as_const(windows))
+        if (w && w->m_seriesSwitching)
+            ++stepsInFlight;
+    if (!force && !close.readyToCloseAll(exporter && exporter->running(), stepsInFlight))
+        return false;
+    close.closeAll();
+    // A window is closed when its turn comes, not inside the close of another.
+    for (const QPointer<vtkWindowCube> &w : std::as_const(windows)) {
+        if (!w || w == keep)
+            continue;
+        w->m_seriesRevealPending = false;
+        QTimer::singleShot(0, w, [w]() { w->close(); });
+    }
+    return true;
+}
+
 void vtkWindowCube::SeriesMovieRun::over()
 {
     if (phase == Phase::Over)
@@ -637,12 +707,7 @@ void vtkWindowCube::SeriesMovieRun::bringBack()
     const QPointer<vtkWindowCube> win = window;
     if (!win)
         return;
-    QTimer::singleShot(0, win, [win]() {
-        if (win && QGuiApplication::applicationState() == Qt::ApplicationActive) {
-            win->raise();
-            win->activateWindow();
-        }
-    });
+    win->keepInFront();
 }
 
 void vtkWindowCube::SeriesMovieRun::report()
@@ -753,6 +818,7 @@ bool vtkWindowCube::startSeriesMovie(const sm::Options &options, QString *why)
     }, Qt::SingleShotConnection);
     QObject::connect(exporter, &visivo::MovieExporter::finished, exporter, &QObject::deleteLater);
     progress->show();
+    this->keepInFront();   // the dialogs that led here are gone: the Data Hub is not to come over the cube
     this->updateSeriesTimelineUi();
     this->statusBar()->showMessage(
             u"Exporting a movie of the run in the background: %1 outputs of %2 × %3."_s

@@ -4449,6 +4449,10 @@ protected:
     // frozen view go with it.
     struct SeriesMovieRun;
     std::shared_ptr<SeriesMovieRun> m_seriesMovie;
+    /// The run whose close is being carried out, held by every window of it until they are
+    /// closed: stopping the run lets go of m_seriesMovie and the tail, and a step still in
+    /// flight must find that the movie is closing.
+    std::shared_ptr<SeriesMovieRun> m_seriesClosingRun;
     /// This window's step was taken by the movie: its closing is a hand-over, not an end.
     bool m_seriesMovieHandedOver{ false };
     /// The run after it is over, while its movie still encodes: this window starts no other
@@ -4493,6 +4497,16 @@ protected:
     bool seriesMovieStreamed() const;
     /// Stops a movie of the run's outputs that this window carries (it is closing).
     void cancelSeriesMovie();
+    /// The user closes a window of a movie that is still alive: the run is stopped and the
+    /// close is held until nothing of it is left going; then every window of the run is
+    /// closed together. True when this close must be ignored for now.
+    bool holdCloseForSeriesMovie();
+    /// Whether the movie this window belongs to is being closed (no step, no window shown).
+    bool seriesMovieClosing() const;
+    /// Puts this window in front of the application's others, now and again over the next
+    /// moments, while the application is the one the user is in: when a window or dialog
+    /// closes, macOS makes the Data Hub the key window and raises it over the cube.
+    void keepInFront();
     /// Whether a movie of the run's outputs is being recorded, in this or in an earlier window.
     bool seriesMovieRunning() const;
     /// The progress window every movie mode shows (vtkWindowCube_Movie.cpp).

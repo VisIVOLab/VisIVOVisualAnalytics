@@ -41,5 +41,6 @@ private slots:
     void giveUp_isLongerThanASlowLoad();
     void modes_onlyTheOnesThatApplyAreOffered();
     void modes_theLastOneUsedStartsTheList();
-    void close_stopsTheEncodingOfAMovieThatIsNotHandedOver();
+    void close_aMovieThatIsAliveHoldsTheCloseAndStopsStepping();
+    void close_everythingIsClosedOnceNothingIsGoing();
 };

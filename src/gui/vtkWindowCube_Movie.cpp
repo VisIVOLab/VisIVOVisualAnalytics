@@ -193,16 +193,8 @@ QProgressDialog *vtkWindowCube::makeMovieProgress(visivo::MovieExporter *exporte
     // while the application is the one the user is in. The window it stands on at that moment:
     // a time series moves it from window to window.
     const auto cubeBack = [progress]() {
-        QWidget *cube = progress->parentWidget();
-        if (!cube)
-            return;
-        QTimer::singleShot(0, cube, [cube]() {
-            if (cube->isVisible() && !QApplication::activeModalWidget()
-                && QGuiApplication::applicationState() == Qt::ApplicationActive) {
-                cube->raise();
-                cube->activateWindow();
-            }
-        });
+        if (auto *cube = qobject_cast<vtkWindowCube *>(progress->parentWidget()))
+            cube->keepInFront();
     };
     QObject::connect(progress, &QDialog::finished, progress, cubeBack);   // closed
     QObject::connect(progress, &QProgressDialog::canceled, progress, cubeBack);   // Cancel hides it
@@ -212,6 +204,25 @@ QProgressDialog *vtkWindowCube::makeMovieProgress(visivo::MovieExporter *exporte
         progress->setValue(int(fraction * 1000.0));
     });
     return progress;
+}
+
+void vtkWindowCube::keepInFront()
+{
+    // The system's hand-over comes some moments after the window or dialog closes (the Data
+    // Hub was seen in front for up to a second): at once, and again as it settles. Each time
+    // only if the cube is still shown, nothing modal stands over it and the application is
+    // the one the user is in.
+    const QPointer<vtkWindowCube> self(this);
+    const auto front = [self]() {
+        if (self && self->isVisible() && !QApplication::activeModalWidget()
+            && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+            self->raise();
+            self->activateWindow();
+        }
+    };
+    front();
+    for (const int ms : { 0, 250, 700 })
+        QTimer::singleShot(ms, this, front);
 }
 
 void vtkWindowCube::showExportMovieDialog()
@@ -684,6 +695,7 @@ void vtkWindowCube::showExportMovieDialog()
             QMessageBox::warning(self, u"Export Movie"_s, text);
     }, Qt::SingleShotConnection);
     progress->show();
+    this->keepInFront();   // the dialogs that led here are gone: the Data Hub is not to come over the cube
     this->statusBar()->showMessage(
             u"Exporting a movie in the background: %1 frames of %2 × %3."_s
                     .arg(nFrames).arg(frameSize.width()).arg(frameSize.height()),

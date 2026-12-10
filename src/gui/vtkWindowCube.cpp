@@ -4617,6 +4617,12 @@ void vtkWindowCube::showEvent(QShowEvent *event)
 
 void vtkWindowCube::closeEvent(QCloseEvent *event)
 {
+    // A movie of the run's outputs is alive: it is stopped first, and every window of it
+    // closes together once nothing of it is going (one close, no window left behind).
+    if (this->holdCloseForSeriesMovie()) {
+        event->ignore();
+        return;
+    }
     // The panes as they are now (views and variables change without a layout pass): the next
     // window of the run, or the next launch, opens with them. The last save: tearing the
     // session down after this (rows dropped, panes emptied) must not replace it.
