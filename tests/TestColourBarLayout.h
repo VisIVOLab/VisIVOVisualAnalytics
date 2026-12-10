@@ -33,4 +33,9 @@ private slots:
     void tooNarrowPaneHidesTheBar();
     void aBottomReserveKeepsTheBarClearOfTheSlider();
     void theIsoLegendKeepsTheRowsThatFit();
+    void the3dBarFollowsWhatIsColoured();
+    void the3dBarIsDecidedOncePerState();
+    void labelReserveDoesNotFollowTheChannel();
+    void labelReserveCoversTheExponentForm();
+    void widerLabelOnlyGrows();
 };

@@ -1352,6 +1352,16 @@ void vtkWindowCube::setupSliceRenderer()
     this->m_sliceBar->setLookupTable(this->lutSlice);
     this->m_sliceBar->setScale([this] { return std::make_pair(m_sliceScaleMode, m_sliceScaleGamma); });
     this->m_sliceBar->setTitle(this->volumeBarTitle());
+    // The bar keeps room for the widest label of the whole cube, so it does not change width
+    // as the channels play and the slice beside it does not change scale (#841).
+    this->m_sliceBar->setLabelHull([this] { return this->volumeDataRange(); });
+    this->m_sliceBar->setKeepWidestLabels(true);
+    // The cutting plane in the 3-D view is coloured by this table (Isosurface mode shows its
+    // bar there): when the slice's colours or range change, that bar follows (#840).
+    QObject::connect(this->m_sliceBar, &LutColourBar::refreshed, this, [this]() {
+        if (this->m_volumeColorbar)
+            this->updateVolumeBar();
+    });
     this->m_sliceBar->setShown(true);
 
     // Contours

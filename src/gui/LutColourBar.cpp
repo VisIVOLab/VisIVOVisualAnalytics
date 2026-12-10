@@ -3,6 +3,7 @@
 #include "ColourBarLayout.h"
 #include "VolumeColorbar.h"
 
+#include <QFontMetrics>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
@@ -55,11 +56,26 @@ void LutColourBar::setScale(std::function<std::pair<LutScale::Mode, double>()> s
     refresh();
 }
 
+void LutColourBar::setLabelHull(std::function<std::optional<std::pair<double, double>>()> hull)
+{
+    m_hull = std::move(hull);   // another cube: the kept width is not its own
+    m_keptLabel.clear();
+    refresh();
+}
+
+void LutColourBar::setKeepWidestLabels(bool on)
+{
+    m_keepWidest = on;
+    m_keptLabel.clear();
+    refresh();
+}
+
 void LutColourBar::setTitle(const QString &title)
 {
     if (title == m_title)
         return;
     m_title = title;
+    m_keptLabel.clear();   // another quantity: its labels are its own
     if (m_bar)
         m_bar->setTitle(title);
 }
@@ -132,7 +148,25 @@ void LutColourBar::refresh()
             [lut](double value, double *rgb) { lut->GetColor(value, rgb); });
     m_bar->setTitle(m_title);
     m_bar->setNote(m_note);
+    // The room for the labels: the widest of the whole range's, else the widest so far.
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
+    const auto hull = m_hull ? m_hull() : std::nullopt;
+    QString reserve = hull ? visivo::colourbar::labelReserve(hull->first, hull->second, advance)
+                           : QString();
+    if (m_keepWidest) {
+        // On top of the hull's room, whatever a very narrow channel range has needed beyond it.
+        if (mode != m_keptMode)
+            m_keptLabel.clear();   // another scale writes other labels
+        m_keptMode = mode;
+        m_keptLabel = visivo::colourbar::widerLabel(m_keptLabel, reserve, advance);
+        for (const auto &tick : m_bar->look().ticks)
+            m_keptLabel = visivo::colourbar::widerLabel(m_keptLabel, tick.second, advance);
+        reserve = m_keptLabel;
+    }
+    m_bar->setLabelReserve(reserve);
     m_seenMTime = m_lut->GetMTime();
     if (m_shown)
         m_bar->show();
+    emit refreshed();
 }

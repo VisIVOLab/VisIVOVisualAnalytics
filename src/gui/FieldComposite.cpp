@@ -3,6 +3,7 @@
 #include "FieldSelection.h"
 #include "LayerBlendLut.h"
 #include "VolumeColorbar.h"
+#include <QFontMetrics>
 
 #include <vtkDataArray.h>
 #include <vtkImageData.h>
@@ -218,7 +219,7 @@ void showLayerBars(QWidget *owner, QWidget *host, const std::vector<BarLayer> &l
         QPointer<VolumeColorbar> &bar = *l.bar;
         if (!l.wanted) {
             if (bar)
-                bar->hide();
+                bar->hide();   // its kept label width stays: the composite hides between channels
             continue;
         }
         if (!bar) {
@@ -229,9 +230,18 @@ void showLayerBars(QWidget *owner, QWidget *host, const std::vector<BarLayer> &l
         if (bar->parentWidget() != host)
             bar->attachTo(host);
         vtkLookupTable *lut = l.lut;
+        // The channel on screen moves the range, and with it the labels: the bar keeps the
+        // widest it has shown (for this quantity), so the picture beside it does not change
+        // scale from one channel to the next (#841).
+        QString kept = bar->look().title == l.title ? bar->look().labelReserve : QString();
         paintFieldBar(
                 bar, [lut](double value, double *rgb) { lut->GetColor(value, rgb); }, l.mode,
                 l.gamma, l.lo, l.hi, l.title, std::nullopt, QString(), l.note);
+        const QFontMetrics fm(VolumeColorbar::barFont());
+        const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
+        for (const auto &tick : bar->look().ticks)
+            kept = visivo::colourbar::widerLabel(kept, tick.second, advance);
+        bar->setLabelReserve(kept);
         bar->show();
         order << bar;
     }

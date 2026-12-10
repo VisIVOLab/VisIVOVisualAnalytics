@@ -42,6 +42,75 @@ inline QString widestThresholdCaption()
     return QStringLiteral("threshold -8.88e-88 < Min");
 }
 
+/// What the 3-D view's own bar shows (issue #840): the volume's colours, the colours of the
+/// cutting plane (the slice, through the slice's map and range), or nothing.
+enum class Bar3dContent { None, Volume, CuttingPlane };
+
+/// What is on the 3-D view and coloured by the map, as far as its bar is concerned.
+struct Bar3dState
+{
+    bool barsShown = true;          ///< View > Colour Bars
+    bool viewDrawn = true;          ///< false while the view waits for its session
+    bool rendering3dShown = true;   ///< the volume / surfaces layer is on
+    bool isosurfaceDrawn = false;   ///< a surface (one colour) stands where the volume was
+    bool volumeRangeKnown = false;
+    bool cuttingPlaneShown = false; ///< the plane is on (Layers)
+    bool sliceRangeKnown = false;   ///< the slice's map has a range to show
+};
+
+/// THE decision, taken in one place so that no two paths disagree (a later one hiding what an
+/// earlier one showed): the volume's bar while the volume is drawn; else, when a surface or
+/// nothing stands in its place, the cutting plane's bar if the plane is on, because the plane
+/// is coloured by the map in every representation.
+inline Bar3dContent bar3dContent(const Bar3dState &s)
+{
+    if (!s.barsShown || !s.viewDrawn)
+        return Bar3dContent::None;
+    if (s.rendering3dShown && !s.isosurfaceDrawn && s.volumeRangeKnown)
+        return Bar3dContent::Volume;
+    if (s.cuttingPlaneShown && s.sliceRangeKnown)
+        return Bar3dContent::CuttingPlane;
+    return Bar3dContent::None;
+}
+
+/// The label text a bar keeps room for (issue #841), so that its width does not follow the
+/// range of the channel on screen: the widest of the labels of `lo`..`hi` (as tickLabels writes
+/// them) and of the exponent form that any narrower range inside it can fall to. `advance`
+/// measures a text in pixels. The sign is counted only when the range has negative values.
+inline QString labelReserve(double lo, double hi, const std::function<int(const QString &)> &advance)
+{
+    if (!(std::isfinite(lo) && std::isfinite(hi)))
+        return {};
+    QVector<double> quarters;
+    for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+        quarters << lo + u * (hi - lo);
+    QStringList candidates = tickLabels(quarters);
+    for (const double v : { lo, hi })
+        candidates << QString::number(v, 'e', 2);
+    // Written out above a thousand, with the decimals the spacing needs (up to three).
+    const double largest = std::max(std::abs(lo), std::abs(hi));
+    if (largest >= 1e3 && largest < 1e5)
+        candidates << QString::number(lo < 0.0 ? -largest : largest, 'f', 3);
+    QString widest;
+    int widestPx = -1;
+    for (const QString &text : std::as_const(candidates)) {
+        const int px = advance(text);
+        if (px > widestPx) {
+            widest = text;
+            widestPx = px;
+        }
+    }
+    return widest;
+}
+
+/// The wider of two label texts: a bar with no range to reserve for keeps the widest labels it
+/// has had (reset when its quantity or scale changes), so it does not shrink between channels.
+inline QString widerLabel(const QString &kept, const QString &candidate,
+                          const std::function<int(const QString &)> &advance)
+{
+    return advance(candidate) > advance(kept) ? candidate : kept;
+}
+
 /// The width of one bar: the strip and its tick labels, or the longest of its
 /// title, note and threshold caption when one of those is wider. All are text
 /// widths in pixels; `captionReserve` is the width of widestThresholdCaption().

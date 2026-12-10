@@ -44,6 +44,10 @@ public:
         QString note;   ///< under the title: what the picture is (issue #603)
         std::optional<double> threshold;
         QString thresholdCaption;
+        /// A label text the bar keeps room for beside its colour strip even when its own
+        /// labels are narrower, so its width does not follow the range of the channel on
+        /// screen and the picture beside it does not change size (#841).
+        QString labelReserve;
         /// The slim bar of a pane too narrow for the full one: no title, note or
         /// caption, three ticks, tighter padding (ColourBarLayout.h).
         bool slim = false;
@@ -88,6 +92,8 @@ public:
                       const std::function<void(double, double *)> &colourAt);
     /// Labelled values: (position, text).
     void setTicks(const QVector<QPair<double, QString>> &ticks);
+    /// The label text whose width the bar keeps for its tick labels (Look::labelReserve).
+    void setLabelReserve(const QString &text);
     /// Above the bar: the quantity (a field name, a unit); empty for none.
     void setTitle(const QString &title);
     /// Under the title: whether the picture is a visual smoothing or an SPH

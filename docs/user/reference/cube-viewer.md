@@ -397,8 +397,12 @@ keeps the switch where it is, and a threshold or range you typed with it.
   first colour, above Max the last. It is independent of the threshold.
 - Colour bar (a strip right of the 3-D view, never over the data): spans Min
   to Max, titled with `BUNIT`, with a notch at the threshold and the part below
-  it dimmed. Hidden for the isosurface (the isosurface levels have their own
-  legend, in the same strip). With several fields added, their bars stand side
+  it dimmed. In Isosurface mode the surface is one colour, so the bar shows the
+  cutting plane instead (*Cutting plane* under the title: the slice's colour map
+  and range, no threshold), for as long as the plane is on (in a local view; a streamed
+  view's plane is coloured on the server and shows no bar); the isosurface levels
+  have their own legend, in the same strip. *View ▸ Colour Bars* hides the 3-D
+  view's bars with the others. With several fields added, their bars stand side
   by side in the strip, each titled with its field and unit. The 3-D view
   gets narrower by the strip; with no bar shown it has the whole width.
 
@@ -419,6 +423,11 @@ the colours to a dash; the labels thin out to the ends and the middle, and none
 overprints another. *Save View As*, the PDF and SVG forms and
 the movie frames add the same strip beside the picture, in the same font, so a
 saved image reads like the screen.
+
+A bar keeps its width while the channels play: it reserves room for the widest
+label the whole cube can need, so only the numbers and the colours change, and the
+slice beside it keeps its position and scale. (A pane's bar keeps the widest labels
+it has shown for its variable and scale.)
 
 ### Colour maps
 
@@ -648,8 +657,8 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   label the part of the image on screen, at every zoom and pan, and read the sky
   positions of that part (they agree with the cursor readout). Stepping the
   channel keeps the zoom and pan. Resizing the pane, the layout button and
-  *Shift+R* frame the whole image again; a colour bar label that grows wider on
-  another channel moves the frame but keeps what part of the image is in view.
+  *Shift+R* frame the whole image again. The colour bar keeps its width from one
+  channel to the next, so Play does not change the slice's scale.
 - *Overlay Slice on an Open Image*: sends the current 2-D slice as contours to
   the first open image viewer.
 - *Link Views*: keeps cube windows (and the panes of one window) in step:
