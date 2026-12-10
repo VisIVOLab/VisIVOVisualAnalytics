@@ -33,6 +33,8 @@
 #include <QSignalBlocker>
 #include <QSet>
 #include <QTimer>
+#include <QWheelEvent>
+#include <QCoreApplication>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QToolButton>
@@ -759,6 +761,8 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
         m_baseTickFont = ui->plot1->xAxis->tickLabelFont();
         m_baseLabelFont = ui->plot1->xAxis->labelFont();
         m_baseLayoutMargins = ui->plot1->plotLayout()->margins();
+        if (this->layout())
+            m_baseContentsMargins = this->layout()->contentsMargins();
         if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
             m_baseTitleFont = te->font();
             m_baseTitleMargins = te->margins();
@@ -786,6 +790,10 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
     if (!stacked)
         ui->plot1->axisRect()->setMinimumMargins(QMargins());   // no longer lined up with others
     ui->plot1->plotLayout()->setMargins(stacked ? QMargins(3, 1, 3, 1) : m_baseLayoutMargins);
+    // The widget's own margin around the plot is dead room (the style gives a layout 10 to 20 px):
+    // a stacked plot has none, so it is all plot, and a wheel over it zooms it.
+    if (this->layout())
+        this->layout()->setContentsMargins(stacked ? QMargins() : m_baseContentsMargins);
     if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
         QFont f = m_baseTitleFont;
         if (stacked && f.pointSizeF() > 0)
@@ -1002,6 +1010,20 @@ void ProfileWidget::setSpectrumCurrentChannel(double spectralValueAtChannel)
     m_channelMarker->start->setCoords(spectralValueAtChannel, 0.0);
     m_channelMarker->end->setCoords(spectralValueAtChannel, 1.0);
     ui->plot1->replot();
+}
+
+void ProfileWidget::zoomWheelAt(const QPoint &globalPos, const QPoint &angleDelta,
+                                Qt::KeyboardModifiers mods)
+{
+    if (!ui->plot1 || !ui->plot1->isVisible())
+        return;
+    QPoint at = ui->plot1->mapFromGlobal(globalPos);
+    const QRect area = ui->plot1->axisRect()->rect();
+    at.setX(std::clamp(at.x(), area.left(), area.right()));
+    at.setY(std::clamp(at.y(), area.top(), area.bottom()));
+    QWheelEvent wheel(QPointF(at), QPointF(ui->plot1->mapToGlobal(at)), QPoint(), angleDelta,
+                      Qt::NoButton, mods, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(ui->plot1, &wheel);
 }
 
 QMargins ProfileWidget::naturalPlotAreaMargins()

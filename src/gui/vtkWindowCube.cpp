@@ -11914,10 +11914,36 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             bar->setValue(bar->value() - (d.y() != 0 ? d.y() : d.x()));
             return true;
         }
-        // Not Shift: the scroll area itself never takes it (it reaches it only when a plot let it
-        // through, over a margin or a gap).
-        if (watched == m_rowScroll.data() || watched == m_rowScroll->viewport())
+        // Not Shift: the wheel is for the plots, never for the scroll area. One that reaches a
+        // plot's widget (its margin) or the area (a gap) rather than the plot itself zooms the plot
+        // under it, or the nearest.
+        const bool onPlotWidget = [&] {
+            for (const RowPlot &p : std::as_const(m_rowPlots))
+                if (p.view && watched == p.view.data())
+                    return true;
+            return false;
+        }();
+        if (onPlotWidget || watched == m_rowScroll.data() || watched == m_rowScroll->viewport()) {
+            const QPoint global = wheel->globalPosition().toPoint();
+            ProfileWidget *target = nullptr;
+            int nearest = std::numeric_limits<int>::max();
+            for (const RowPlot &p : std::as_const(m_rowPlots)) {
+                if (!p.view)
+                    continue;
+                const QPoint local = p.view->mapFromGlobal(global);
+                const int away = p.view->rect().contains(local)
+                        ? 0
+                        : std::min(std::abs(local.y() - p.view->rect().top()),
+                                   std::abs(local.y() - p.view->rect().bottom()));
+                if (away < nearest) {
+                    nearest = away;
+                    target = p.view;
+                }
+            }
+            if (target)
+                target->zoomWheelAt(global, wheel->angleDelta(), wheel->modifiers());
             return true;
+        }
     }
     // Header presses, a double-click on a header (pop-out) and the close of a pop-out window
     // are the PaneGrid's: it emits headerPressed / docks the pane itself.

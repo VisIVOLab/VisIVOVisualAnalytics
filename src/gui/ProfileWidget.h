@@ -128,6 +128,10 @@ public:
     /// plots: each is told the widest of them (setPlotAreaMargins) so their areas, and the shared
     /// x axis and channel cursor, are at the same x. (QCPMarginGroup cannot span separate plots.)
     QMargins naturalPlotAreaMargins();
+    /// A wheel step at @p globalPos that landed on the widget but not on the plot's axis area
+    /// (its own margin, the room around the plot): zoom the plot as if it had landed on the
+    /// nearest point of the area, so a wheel over a stacked plot always zooms it.
+    void zoomWheelAt(const QPoint &globalPos, const QPoint &angleDelta, Qt::KeyboardModifiers mods);
     void setPlotAreaMargins(int left, int right);
 
     /// Give the widget the backend coordinates so the "Fit Gaussian" button can
@@ -301,7 +305,7 @@ private:
     bool m_stackShowsX{ true };
     bool m_baseStyleSaved{ false };       ///< the look before setStackedStyle changed it
     QFont m_baseTickFont, m_baseLabelFont, m_baseTitleFont;
-    QMargins m_baseLayoutMargins, m_baseTitleMargins;
+    QMargins m_baseLayoutMargins, m_baseTitleMargins, m_baseContentsMargins;
     void applyAxisTitles();
     QPoint m_clickPress;                                 ///< where the last left press landed
     UsageMode usageMode{ UsageMode::ProbeLive };
