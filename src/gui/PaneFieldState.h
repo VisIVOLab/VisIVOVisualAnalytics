@@ -8,13 +8,13 @@
 // once however many panes use it; only the look is the pane's own, so the same variable can be
 // cyan in one pane and magenta in another.
 
+#include "PaneFields.h"
 #include "SimField.h"
 
 #include <QPointer>
 #include <QString>
 #include <QStringList>
 
-#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -42,11 +42,7 @@ struct PaneFieldState
     /// it is. True when the order changed.
     bool reorderTo(const QStringList &order)
     {
-        const QStringList before = names();
-        std::stable_sort(extras.begin(), extras.end(), [&](const auto &a, const auto &b) {
-            return order.indexOf(a->name) < order.indexOf(b->name);
-        });
-        return names() != before;
+        return visivo::panefields::reorderNamed(extras, order);
     }
     QStringList names() const
     {

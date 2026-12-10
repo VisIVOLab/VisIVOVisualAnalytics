@@ -468,7 +468,17 @@ field.
   the pane's own variable first; a missing token is an older layout and an unknown map falls
   back to the default). Min/Max are not saved. The pane's own variable's look goes into the
   by-name look store (`m_variableLooks`) that applies it when the pane is mounted; the added
-  fields take theirs when they are made. The picture is made by the same code as the slice's
+  fields take theirs when they are made. The window's own view (slice and 3-D box) is saved
+  with the same tokens in two keys of its own (#837): `mainFields` (the names, in the
+  compositing order, `m_fields`) and `mainLooks` (`encodeMainLooks`: the slice's colour map
+  and stretch under the reserved name `@main`, then the fields' looks). Both wait in
+  `m_pendingMainFields` / `m_pendingMainLooks` until the run's list is here
+  (`resolvePendingMainFields`, called from `resolvePendingPaneFields`); the slice's look is
+  applied at once and pins its stretch (`m_sliceScaleSaved`) so the volume's default log does
+  not replace it. Its cards are `movable` like a pane's, and `reorderMainFields` reorders
+  `m_fields` (`reorderNamed`, shared with the panes), then redraws the composite, the 3-D
+  cast and the bars. A series carries the same tokens through its layout. The picture is
+  made by the same code as the slice's
   (`FieldComposite.h`: `composeLayers`, one table per field, one `VolumeColorbar` per layer
   stacked beside the picture by `showLayerBars`), over the pane's plane through the pane's
   own table, and handed to the pane (`Pane2DView::setComposite`), which hides its own bar

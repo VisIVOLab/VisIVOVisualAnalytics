@@ -141,15 +141,19 @@ the backend) unless another pane or the window's own view still uses it; removin
 the pane's variable included. **Drag a card** to change the order the fields are drawn in
 (the order of *Layered* and *Split*; the colour bars follow it): the card goes where the
 line shows when you drop it, and the layout remembers the order. The pane's own variable stays
-the first card and cannot be dragged or dropped above. The window's own view (the 3-D box and
-its slice) has no order to change. A variable that the window's own field names (the slice and the
-3-D box) is not offered to a pane. The lists are part of the layout saved with the output
+the first card and cannot be dragged or dropped above. The cards of the window's own view (the
+3-D box and its slice) are dragged the same way: the order is the one the fields are composed
+in on the slice and in the box, and the colour bars follow it. A variable that the window's own
+field names (the slice and the 3-D box) is not offered to a pane. The lists are part of the layout saved with the output
 file and go on to the next output of a timeline, by name. So are the colour map and the stretch
 (linear, log, square root, square, power) of each pane's variable and of each added field, and the
 opacity of an added field, all by the field's name: reordering the cards never swaps their colours.
 Min and Max are not kept (they follow the data). A layout saved by an earlier version has no colour
-maps: its fields open with the defaults. The window's own view (the 3-D box and its slice) is not
-part of the saved layout.
+maps: its fields open with the defaults. The window's own view is saved in the same way: the
+fields added to it, their order, each field's colour map, stretch and opacity (by name), and the
+colour map and stretch of its own slice. They come back when the file is opened again, once the
+run's variables are known (a field the run does not have is left out), and go on to the next
+output of a timeline. Min and Max follow the data there too.
 
 **Opacity by value.** With *Opacity by value* ticked (it is, for each added
 field), a field's opacity ramps with its value: 0 at the bottom of the range, 1

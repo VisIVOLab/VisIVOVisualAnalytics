@@ -1504,6 +1504,11 @@ private:
         /// Per slot, the colour map and stretch of the pane's variable and of each added field, by
         /// name, as one token each (PaneFields.h, #832). Empty in a layout saved before.
         QStringList viewLooks;
+        /// The window's own view (its slice and its 3-D box), as the tokens above are (#837): the
+        /// names of the fields added to it in their order, and the looks of its slice and of those
+        /// fields. Empty in a layout saved before.
+        QString mainFields;
+        QString mainLooks;
         int activePane{ 0 };
         QByteArray splitterState, leftColumnState, rightColumnState;
         bool sessionCollapsed{ false };
@@ -4586,6 +4591,15 @@ protected:
     visivo::panefields::Lists m_pendingPaneFields;   ///< restored from a layout, waiting for the run's list
     /// The looks a layout names, per slot, until the fields they belong to are made (#832).
     std::array<QList<visivo::panefields::NamedLook>, 4> m_pendingPaneLooks;
+    /// The same for the window's own view (#837): the fields a layout adds to it and their looks,
+    /// until the run's list is here.
+    QStringList m_pendingMainFields;
+    QList<visivo::panefields::NamedLook> m_pendingMainLooks;
+    /// The slice's stretch came from a saved layout: the volume's default (log) does not replace it.
+    bool m_sliceScaleSaved{ false };
+    /// The slice's look of a layout restored before the slice's renderer exists (the constructor).
+    std::optional<visivo::panefields::NamedLook> m_pendingSliceLook;
+    bool m_sliceRendererReady{ false };
     /// The pane whose list the FIELDS section shows (-1: the window's own view), and the variable
     /// that pane showed then: the section is built again when either changes.
     int m_fieldsSlot{ -1 };
@@ -4626,6 +4640,22 @@ protected:
     /// @p variables: the name each slot shows in the same layout (the pane's own variable's look
     /// is kept with the variable, ready for when its pane is mounted).
     void applyPaneLookTokens(const QStringList &tokens, const QStringList &variables);
+    /// The window's own view in a saved layout (#837): the names of its added fields (in their
+    /// order) and the looks of its slice and of those fields. Min and Max are not kept.
+    QString mainFieldToken() const;
+    QString mainLookToken() const;
+    void applyMainViewTokens(const QString &fields, const QString &looks);
+    /// The slice's colour map and stretch of a saved layout, put on the window's own slice.
+    void applyMainSliceLook(const visivo::panefields::NamedLook &saved);
+    void applyPendingSliceLook();
+    /// The Display panel's Clip fields show the slice's range in force (after a plane arrived).
+    void syncSliceClipFields();
+    /// The cards of the window's own view were dragged into @p names' order: its added fields
+    /// follow (the order they are composed in, on the slice and in the 3-D box), and the layout
+    /// is saved.
+    void reorderMainFields(const QStringList &names);
+    /// The fields a layout names are added to the window's own view once the run's list is here.
+    void resolvePendingMainFields();
     /// Two slots swapped their views: their lists (and the pictures) go with the views.
     void swapPaneFields(int a, int b);
     void resolvePendingPaneFields();

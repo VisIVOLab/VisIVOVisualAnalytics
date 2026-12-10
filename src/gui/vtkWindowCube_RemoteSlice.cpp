@@ -449,6 +449,8 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
         LutScale::setRange(this->lutSlice, this->m_sliceScaleMode,
                            result.imageRange[0], result.imageRange[1]);
     }
+    if (!backdrop)
+        this->syncSliceClipFields();   // the Display panel's Clip shows the range now in force
 
     {
         const QSignalBlocker blockSlider(ui->sliderSlice);

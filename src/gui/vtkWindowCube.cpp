@@ -1865,6 +1865,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // pre-§3.0 changeImageRenderer swap, which is known to preserve the interactor.
     if (m_vtkMoment)
         m_vtkMoment->setRenderWindow(this->momentWin);
+    // The layout restored by the pane chrome names the slice's colours: its table is made now.
+    m_sliceRendererReady = true;
+    this->applyPendingSliceLook();
 
     // Attach the cutting-plane texture now that setupSliceRenderer() has
     // wired sliceColors with a real input and LUT — connecting it earlier
@@ -9736,6 +9739,8 @@ void vtkWindowCube::setActiveDisplayScale(LutScale::Mode mode)
         }
         this->m_sliceScaleMode = mode;
         applySliceLutByName(this->m_activeSliceLutName);   // re-apply the stretch at range
+        // A log stretch moved the low end to the pixels' floor: Clip shows it.
+        this->syncSliceClipFields();
         if (this->sliceWin)
             this->sliceWin->Render();
     }
@@ -10885,6 +10890,24 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
         m_paneScaleSeg->setCurrentIndex(visivo::scaleSegment(activeDisplayScale()));
     }
     // paneDisplayGuard restores m_applyingPaneDisplay on scope exit (RAII).
+}
+
+void vtkWindowCube::syncSliceClipFields()
+{
+    // The Clip fields read the range in force. A plane that arrives sets it (the first one after
+    // a restored layout replaces the placeholder range; a log stretch samples its floor from the
+    // pixels; a channel changes it), and the fields must show it, not what they were filled with.
+    if (!m_paneRangeMin || !m_paneRangeMax || !this->activePaneIsSlice() || !this->lutSlice)
+        return;
+    // A field the user is typing in is left alone: a plane arriving (a Play frame) would replace
+    // the text before it is committed.
+    const QWidget *focus = QApplication::focusWidget();
+    const auto typing = [focus](const QWidget *w) { return focus && (focus == w || w->isAncestorOf(focus)); };
+    const QSignalBlocker a(m_paneRangeMin), b(m_paneRangeMax);
+    if (!typing(m_paneRangeMin))
+        m_paneRangeMin->setValue(this->activeDisplayRangeLo());
+    if (!typing(m_paneRangeMax))
+        m_paneRangeMax->setValue(this->activeDisplayRangeHi());
 }
 
 void vtkWindowCube::propagatePaneLutWithinWindow(int srcSlot)
@@ -14590,6 +14613,8 @@ vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirectio
     st.viewVariables = this->variableTokens();
     st.viewFields = this->paneFieldTokens();   // the fields added to the panes (#825)
     st.viewLooks = this->paneLookTokens();     // and what each of them looks like (#832)
+    st.mainFields = this->mainFieldToken();    // the window's own view: its added fields (#837)
+    st.mainLooks = this->mainLookToken();      // and the looks of its slice and of those fields
     st.activePane = m_activePane;
     if (m_paneSplitter)
         st.splitterState = m_paneSplitter->saveState();
@@ -14632,6 +14657,8 @@ void vtkWindowCube::saveLayoutSettings()
     s.setValue(u"viewVariables"_s, st.viewVariables);
     s.setValue(u"viewFields"_s, st.viewFields);
     s.setValue(u"viewLooks"_s, st.viewLooks);
+    s.setValue(u"mainFields"_s, st.mainFields);
+    s.setValue(u"mainLooks"_s, st.mainLooks);
     s.setValue(u"activePane"_s, st.activePane);
     if (m_paneSplitter)
         s.setValue(u"splitterState"_s, st.splitterState);
@@ -14656,6 +14683,8 @@ void vtkWindowCube::restoreLayoutSettings()
             st.viewVariables = s.value(u"viewVariables"_s).toStringList();
             st.viewFields = s.value(u"viewFields"_s).toStringList();
             st.viewLooks = s.value(u"viewLooks"_s).toStringList();   // none in a layout saved before #832
+            st.mainFields = s.value(u"mainFields"_s).toString();     // nor the window's own view's,
+            st.mainLooks = s.value(u"mainLooks"_s).toString();       // before #837
             st.activePane = s.value(u"activePane"_s, 0).toInt();
             st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
             st.paneCount = s.value(u"paneCount"_s, 1).toInt();
@@ -14720,6 +14749,8 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
         m_rightColumn->restoreState(st.rightColumnState);
     applyDockState(st);
     layout2dPane(/*force=*/true);
+    // The window's own view: the slice's colours now, its added fields once the run's list is here.
+    this->applyMainViewTokens(st.mainFields, st.mainLooks);
     // Those that the list resolves now are read with the panes' variables.
     this->resolvePendingPaneFields();
 }
@@ -17559,7 +17590,7 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
     this->m_volumeScaleMode = mode;
     this->onVolumeScaleChanged();
     if (mode == LutScale::Mode::Log && this->m_sliceScaleMode == LutScale::Mode::Linear
-        && this->anchorSliceLogFloor(LutScale::Mode::Log)) {
+        && !this->m_sliceScaleSaved && this->anchorSliceLogFloor(LutScale::Mode::Log)) {
         this->m_sliceScaleMode = LutScale::Mode::Log;
         this->applySliceLutByName(this->m_activeSliceLutName);
         this->updateDisplaySectionForActivePane();

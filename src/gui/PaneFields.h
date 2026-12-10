@@ -12,7 +12,8 @@
 // Which pane Add Field goes to, what each list may offer, which variables the lists keep read,
 // and the tokens that put the lists back from a saved layout (the same tokens carry them to the
 // next output of a series, with each field's colour map and stretch) are here, so they are
-// unit-tested (tests/test_pane_fields.cpp). The
+// unit-tested (tests/test_pane_fields.cpp). The window's own view (its slice and its 3-D box)
+// is saved in the same way, with the same tokens, in two keys of its own (#837). The
 // window's side is vtkWindowCube_PaneFields.cpp.
 //
 // Header-only, QtCore only. The slot numbering is PaneLayoutModel.h's.
@@ -28,7 +29,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace visivo::panefields {
 
@@ -275,6 +278,68 @@ inline QStringList orderLike(const QStringList &names, const QStringList &wanted
     for (const QString &name : names)
         if (!out.contains(name))
             out << name;
+    return out;
+}
+
+/// @p items in the order @p order gives, each kept as it is; true when the order changed. @p order
+/// must name every item (panefields::orderLike makes it so): a name it lacks would sort first.
+/// The window's own added fields and a pane's share it, so a drag reorders both the same way.
+template <class T>
+inline bool reorderNamed(std::vector<std::unique_ptr<T>> &items, const QStringList &order)
+{
+    const auto namesOf = [&items] {
+        QStringList out;
+        for (const auto &item : items)
+            out << item->name;
+        return out;
+    };
+    const QStringList before = namesOf();
+    std::stable_sort(items.begin(), items.end(), [&order](const auto &a, const auto &b) {
+        return order.indexOf(a->name) < order.indexOf(b->name);
+    });
+    return namesOf() != before;
+}
+
+// ── The window's own view in a saved layout (#837) ─────────────────────────
+
+/// The name the window's own slice goes under in its looks token. A field can never carry it (no
+/// variable of a run is called like this), and it does not depend on what the run calls the
+/// window's own variable, which another output of the series may spell differently.
+inline QString mainLookName()
+{
+    return QStringLiteral("@main");
+}
+
+/// The looks token of the window's own view: its slice's colour map and stretch, then each field
+/// added to it. @p fields keep their order, which is the saved one only through the names token.
+inline QString encodeMainLooks(NamedLook slice, const QList<NamedLook> &fields)
+{
+    slice.name = mainLookName();
+    slice.opacity = std::nullopt;   // the weight of the window's own variable is not a saved look
+    QList<NamedLook> all{ slice };
+    for (const NamedLook &look : fields)
+        if (look.name != mainLookName())
+            all << look;
+    return encodeLooks(all);
+}
+
+/// What a window's own view's looks token holds. A layout saved before #837 has none: no slice
+/// look and no field look, everything opens with its defaults.
+struct MainLooks
+{
+    std::optional<NamedLook> slice;
+    QList<NamedLook> fields;
+};
+
+inline MainLooks decodeMainLooks(const QString &token)
+{
+    MainLooks out;
+    for (const NamedLook &look : decodeLooks(token)) {
+        if (look.name == mainLookName())
+            out.slice = look;
+        else
+            out.fields << look;
+    }
     return out;
 }
 

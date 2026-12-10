@@ -29,9 +29,11 @@
 
 #include <vtkImageData.h>
 #include <vtkLookupTable.h>
+#include <vtkRenderWindow.h>
 #include <vtkRenderer.h>   // Pane2DView::renderer() is inline in its header
 
 #include <QDockWidget>   // WorkspaceChrome::inspectorDock() is inline in its header
+#include <QScopedValueRollback>
 #include <QStatusBar>
 #include <QTimer>
 
@@ -182,6 +184,8 @@ void vtkWindowCube::forgetPaneField(const QString &name)
         m_pendingPaneFields[std::size_t(i)].removeAll(name);
         m_pendingPaneLooks[std::size_t(i)].removeIf([&](const pf::NamedLook &l) { return l.name == name; });
     }
+    m_pendingMainFields.removeAll(name);
+    m_pendingMainLooks.removeIf([&](const pf::NamedLook &l) { return l.name == name; });
 }
 
 // ── The picture ─────────────────────────────────────────────────────────────
@@ -475,6 +479,163 @@ void vtkWindowCube::applyPaneLookTokens(const QStringList &tokens, const QString
     }
 }
 
+// ── The window's own view in a saved layout (#837) ──────────────────────────
+// Its added fields (m_fields), their order and looks, and its slice's colour map and stretch are
+// saved as the panes' are, with the same tokens and the same by-name looks. The fields wait for
+// the run's list as a pane's do.
+
+QString vtkWindowCube::mainFieldToken() const
+{
+    QStringList names;
+    for (const auto &f : m_fields)
+        names << f->name;
+    // A list still waiting for the run's list keeps its names (a layout saved in that moment).
+    return pf::encode(names.isEmpty() ? m_pendingMainFields : names);
+}
+
+QString vtkWindowCube::mainLookToken() const
+{
+    pf::NamedLook slice;
+    // A map or a product worn on the slice has its own colours there: the channel's are what the
+    // slice goes back to, and what is saved.
+    const bool backdrop = !m_sliceBackdropProductId.isEmpty();
+    slice.colourMap = backdrop ? m_sliceLutNameBeforeBackdrop : m_activeSliceLutName;
+    slice.scale = static_cast<int>(backdrop ? m_sliceScaleBeforeBackdrop : m_sliceScaleMode);
+    slice.gamma = backdrop ? m_sliceGammaBeforeBackdrop : m_sliceScaleGamma;
+    QList<pf::NamedLook> looks;
+    for (const auto &f : m_fields) {
+        pf::NamedLook look;
+        look.name = f->name;
+        look.colourMap = f->colourMap;
+        look.scale = static_cast<int>(f->scale);
+        look.gamma = f->scaleGamma;
+        look.opacity = f->opacity;
+        looks << look;
+    }
+    for (const QString &name : m_pendingMainFields)
+        if (!pf::lookFor(looks, name))
+            if (const auto kept = pf::lookFor(m_pendingMainLooks, name))
+                looks << *kept;
+    return pf::encodeMainLooks(slice, looks);
+}
+
+void vtkWindowCube::applyMainSliceLook(const pf::NamedLook &saved)
+{
+    // A layout is not a choice to send to the windows this one is linked to.
+    const QScopedValueRollback<bool> guard(m_applyingLinkedUpdate, true);
+    const auto mode = static_cast<LutScale::Mode>(saved.scale);
+    // No plane yet: a log stretch is accepted and its floor sampled when the plane arrives.
+    if (this->anchorSliceLogFloor(mode))
+        m_sliceScaleMode = mode;
+    m_sliceScaleGamma = saved.gamma;
+    // The stretch is the user's: the volume's default (log, for a positive cube over three
+    // decades) does not take the slice over it when the first data arrives.
+    m_sliceScaleSaved = true;
+    // A map this build lacks leaves the slice's own.
+    this->applySliceLutByName(pf::knownColourMap(saved.colourMap, availableColourMaps(),
+                                                 m_activeSliceLutName));
+    if (const int slot = this->sliceSlot(); slot >= 0)
+        this->refreshPaneLutStrip(slot);
+    this->updateDisplaySectionForActivePane();
+    this->refreshFieldCards();
+}
+
+void vtkWindowCube::applyMainViewTokens(const QString &fields, const QString &looks)
+{
+    const QStringList wanted = pf::decode(fields);
+    const pf::MainLooks saved = pf::decodeMainLooks(looks);
+    m_pendingMainFields = wanted;
+    m_pendingMainLooks = saved.fields;
+    // A layout is the whole list of the view: what it does not name goes (another layout, or an
+    // older one with no fields, must not leave the previous extras on top).
+    QStringList have;
+    for (const auto &f : m_fields)
+        have << f->name;
+    for (const QString &name : pf::unlisted(have, wanted))
+        this->removeField(name);
+    // Fields the view already has are put to the layout's look now; the others when they are made.
+    bool changed = false;
+    for (const auto &f : m_fields)
+        if (const auto look = pf::lookFor(saved.fields, f->name)) {
+            applySavedLook(*f, *look);
+            this->fieldLookChanged(f.get(), true);
+            changed = true;
+        }
+    if (changed)
+        this->updateFieldComposite();
+    // The slice's table is made when its renderer is set up (the constructor restores before
+    // that and would be overwritten): the look waits for it.
+    m_pendingSliceLook = saved.slice;
+    if (m_sliceRendererReady)
+        this->applyPendingSliceLook();
+}
+
+void vtkWindowCube::applyPendingSliceLook()
+{
+    if (!m_pendingSliceLook)
+        return;
+    const pf::NamedLook look = *m_pendingSliceLook;
+    m_pendingSliceLook.reset();
+    this->applyMainSliceLook(look);
+}
+
+void vtkWindowCube::reorderMainFields(const QStringList &names)
+{
+    QStringList have;
+    for (const auto &f : m_fields)
+        have << f->name;
+    // @p names lists the window's own variable too (the first card, which stays so): orderLike
+    // leaves it out, as it is not one of the added fields.
+    if (!pf::reorderNamed(m_fields, pf::orderLike(have, names)))
+        return;
+    // The order is the order the fields are composed in, on the slice and in the 3-D box: both
+    // are drawn again, with the bars (stacked in that order), and the layout is saved.
+    this->rebuildFieldVolumes();
+    this->updateFieldComposite();
+    this->refreshVolumeColorbar();
+    if (ui->vtkCube->renderWindow())
+        ui->vtkCube->renderWindow()->Render();
+    this->queueVariableReconcile();
+}
+
+void vtkWindowCube::resolvePendingMainFields()
+{
+    if (!this->paneVariablesAvailable())
+        return;   // the run's list is not here yet: the names wait
+    if (m_pendingMainFields.isEmpty() && m_pendingMainLooks.isEmpty())
+        return;
+    const QStringList pending = m_pendingMainFields;
+    const QList<pf::NamedLook> pendingLooks = m_pendingMainLooks;
+    m_pendingMainFields.clear();
+    m_pendingMainLooks.clear();
+    for (const QString &name : pf::resolve(pf::encode(pending), m_siblingFieldList, this->filepath,
+                                           this->mainFieldName())) {
+        if (this->fieldNamed(name))
+            continue;   // already there (a series carried it): its look is the carried one
+        if (!this->whyNoFieldCanBeAdded().isEmpty())
+            break;
+        const QString path = vs::fieldReference(m_siblingFieldList, name);
+        if (path.isEmpty())
+            continue;
+        this->addField(name, path);
+        SimField *field = this->fieldNamed(name);
+        if (!field)
+            continue;
+        if (const auto saved = pf::lookFor(pendingLooks, name)) {
+            applySavedLook(*field, *saved);
+            this->fieldLookChanged(field, true);
+        }
+    }
+    // The order is the layout's: the picture, the box and the bars are redone for it.
+    QStringList have;
+    for (const auto &f : m_fields)
+        have << f->name;
+    if (pf::reorderNamed(m_fields, pf::orderLike(have, pending)))
+        this->rebuildFieldVolumes();
+    this->updateFieldComposite();
+    this->rebuildFieldsPanel();
+}
+
 void vtkWindowCube::swapPaneFields(int a, int b)
 {
     if (a == b || a < 0 || b < 0 || a > 3 || b > 3)
@@ -500,6 +661,7 @@ void vtkWindowCube::resolvePendingPaneFields()
 {
     if (!this->paneVariablesAvailable())
         return;   // the run's list is not here yet: the names wait
+    this->resolvePendingMainFields();
     const vp::SlotNames bases = this->shownPaneVariables();
     bool any = false;
     for (int i = 0; i < 4; ++i) {

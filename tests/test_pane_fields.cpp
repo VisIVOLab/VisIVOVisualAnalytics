@@ -11,6 +11,9 @@
 
 #include <QTest>
 
+#include <memory>
+#include <vector>
+
 using namespace Qt::StringLiterals;
 namespace pf = visivo::panefields;
 namespace vp = visivo::panevars;
@@ -351,4 +354,130 @@ void TestPaneFields::looks_scaleNamesCoverEveryStretch()
         QCOMPARE(pf::scaleFromName(pf::scaleName(mode)), mode);
     QCOMPARE(pf::scaleFromName(u"LOG"_s), 1);   // read without regard to case
     QCOMPARE(pf::scaleFromName(u"asinh"_s), 0);
+}
+
+// ── The window's own view in a saved layout (#837) ──────────────────────────
+
+namespace {
+struct Item
+{
+    QString name;
+    QString map;
+};
+
+std::vector<std::unique_ptr<Item>> items(const QList<QPair<QString, QString>> &list)
+{
+    std::vector<std::unique_ptr<Item>> out;
+    for (const auto &p : list)
+        out.push_back(std::make_unique<Item>(Item{ p.first, p.second }));
+    return out;
+}
+
+QStringList namesOf(const std::vector<std::unique_ptr<Item>> &v)
+{
+    QStringList out;
+    for (const auto &i : v)
+        out << i->name;
+    return out;
+}
+}   // namespace
+
+void TestPaneFields::mainView_looksRoundTripSliceAndFieldsInOrder()
+{
+    // The slice (its own entry, no opacity of its own) and two added fields, in the order saved.
+    const QString token = pf::encodeMainLooks(look(u"ignored"_s, u"Inferno"_s, 1, 2.0, 0.4),
+                                              { look(u"vx1"_s, u"PureCyan"_s, 4, 3.5, 0.7),
+                                                look(u"prs"_s, u"PureMagenta"_s, 2, 2.0, 1.0) });
+    const pf::MainLooks back = pf::decodeMainLooks(token);
+    QVERIFY(back.slice);
+    QCOMPARE(back.slice->colourMap, u"Inferno"_s);
+    QCOMPARE(back.slice->scale, 1);
+    QVERIFY(!back.slice->opacity);   // the weight of the window's own variable is not a look
+    QCOMPARE(back.fields.size(), 2);
+    QCOMPARE(back.fields[0].name, u"vx1"_s);
+    QCOMPARE(back.fields[0].scale, 4);
+    QCOMPARE(back.fields[0].gamma, 3.5);
+    QCOMPARE(*back.fields[0].opacity, 0.7);
+    QCOMPARE(back.fields[1].colourMap, u"PureMagenta"_s);
+    // The names token carries the order; the same names are the ones the run resolves.
+    const QString names = pf::encode({ u"vx1"_s, u"prs"_s });
+    QCOMPARE(pf::resolve(names, kRun, kOwn, u"rho"_s), (QStringList{ u"vx1"_s, u"prs"_s }));
+}
+
+void TestPaneFields::mainView_aSliceLookAloneSavesNoFields()
+{
+    // A plain cube, or a run with nothing added: only the slice's colour map and stretch.
+    const pf::MainLooks back = pf::decodeMainLooks(
+            pf::encodeMainLooks(look({}, u"Magma"_s, 4, 3.0), {}));
+    QVERIFY(back.slice);
+    QCOMPARE(back.slice->colourMap, u"Magma"_s);
+    QCOMPARE(back.slice->scale, 4);
+    QCOMPARE(back.slice->gamma, 3.0);
+    QVERIFY(back.fields.isEmpty());
+}
+
+void TestPaneFields::mainView_anOlderLayoutRestoresWithDefaults()
+{
+    // A layout saved before #837 has neither key: no slice look, no field, nothing to wait for.
+    const pf::MainLooks back = pf::decodeMainLooks(QString());
+    QVERIFY(!back.slice);
+    QVERIFY(back.fields.isEmpty());
+    QVERIFY(pf::decode(QString()).isEmpty());
+    // A pane-style token (no slice entry) gives fields and no slice look.
+    const pf::MainLooks panes = pf::decodeMainLooks(pf::encodeLooks({ look(u"prs"_s, u"Gray"_s, 0) }));
+    QVERIFY(!panes.slice);
+    QCOMPARE(panes.fields.size(), 1);
+}
+
+void TestPaneFields::mainView_aFieldCannotTakeTheSlicesEntry()
+{
+    // No field is called like the slice's entry: one that is does not displace the slice's look.
+    const pf::MainLooks back = pf::decodeMainLooks(pf::encodeMainLooks(
+            look({}, u"Viridis"_s, 0), { look(pf::mainLookName(), u"PureCyan"_s, 1) }));
+    QCOMPARE(back.slice->colourMap, u"Viridis"_s);
+    QVERIFY(back.fields.isEmpty());
+}
+
+void TestPaneFields::mainView_reorderKeepsEachFieldsLook()
+{
+    auto v = items({ { u"vx1"_s, u"cyan"_s }, { u"prs"_s, u"magenta"_s }, { u"vx2"_s, u"gold"_s } });
+    // The card list gives the whole order, the window's own variable (rho) first: it is not an
+    // added field, so it is left out.
+    const QStringList dragged{ u"rho"_s, u"vx2"_s, u"vx1"_s, u"prs"_s };
+    QVERIFY(pf::reorderNamed(v, pf::orderLike(namesOf(v), dragged)));
+    QCOMPARE(namesOf(v), (QStringList{ u"vx2"_s, u"vx1"_s, u"prs"_s }));
+    // Each kept its own map: the items moved whole.
+    QCOMPARE(v[0]->map, u"gold"_s);
+    QCOMPARE(v[1]->map, u"cyan"_s);
+    QCOMPARE(v[2]->map, u"magenta"_s);
+    // The same order again changes nothing (no redraw, no save).
+    QVERIFY(!pf::reorderNamed(v, pf::orderLike(namesOf(v), dragged)));
+    // The looks token written after the reorder reads back by name, in the new order.
+    QList<pf::NamedLook> looks;
+    for (const auto &i : v)
+        looks << look(i->name, i->map, 0);
+    const pf::MainLooks back = pf::decodeMainLooks(pf::encodeMainLooks(look({}, u"Viridis"_s, 0), looks));
+    QCOMPARE(back.fields[0].name, u"vx2"_s);
+    QCOMPARE(pf::lookFor(back.fields, u"vx1"_s)->colourMap, u"cyan"_s);
+}
+
+void TestPaneFields::mainView_aNameTheRunLacksIsLeftOutAndTheLimitHolds()
+{
+    // Another run's layout: the name the run does not have is left out; the window's own variable
+    // is never added to itself; at most kMaxFields - 1 are kept.
+    const QString token = pf::encode({ u"gone"_s, u"rho"_s, u"prs"_s, u"vx1"_s, u"vx2"_s });
+    const QStringList r = pf::resolve(token, kRun, kOwn, u"rho"_s);
+    QVERIFY(!r.contains(u"gone"_s));
+    QVERIFY(!r.contains(u"rho"_s));
+    QVERIFY(r.size() <= visivo::fields::kMaxFields - 1);
+    QCOMPARE(r.first(), u"prs"_s);
+}
+
+void TestPaneFields::mainView_aSaveBeforeTheListIsKnownKeepsWhatWasRestored()
+{
+    // The same rule as the panes': nothing made yet, the pending names are what is saved.
+    const pf::Lists none;
+    pf::Lists pending;
+    pending[0] = { u"vx1"_s, u"prs"_s };
+    QCOMPARE(pf::layoutTokens(none, pending)[0], pf::encode({ u"vx1"_s, u"prs"_s }));
 }
