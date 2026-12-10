@@ -45,6 +45,7 @@
 #include "RemoteSliceCache.h"
 #include "SpectralAxisTypes.h"
 #include "FieldOverlay.h"
+#include "FieldCardModel.h"
 #include "SimField.h"
 
 // Forward-declared here; full headers are included in vtkWindowCube.cpp where
@@ -1654,6 +1655,17 @@ protected:
     LutPanelTarget m_lutPanelWant{ LutPanelTarget::None };   ///< an Edit button's request
     visivo::LutPaneId m_lutPanelWantPane;                    ///< ... valid for this pane, showing this
     bool m_lutPanelEditing{ false };   ///< an edit is being applied: do not rebind under it
+    // A field added with Add Field (#825): the card selected in FIELDS is what the panel
+    // edits, on that field's plane of the slice on screen.
+    QString m_lutPanelField;                              ///< the field the Field target is bound to
+    vtkSmartPointer<vtkImageData> m_lutPanelFieldImage;   ///< keeps the plane the editor reads alive
+    void onFieldLutEdited(LUTCustomizerWidget *editor, const QString &fieldName);
+    /// The panel edits @p fieldName's colour map (this window's own field: the active pane's).
+    void followFieldInLutPanel(const QString &fieldName);
+    /// "Edit colour map" on a field's card: the panel, or the dialog the user chose instead.
+    void editFieldColourMap(const QString &fieldName);
+    void showFieldLUTCustomizer();
+    QPointer<LUTCustomizerDialog> m_fieldLutCustomizer;
     QPointer<ProfileWidget> profileWidget;
     QPointer<ProfileWidget> probePlotWidget;
     /// The region spectrum product probePlotWidget shows last, so a
@@ -4448,6 +4460,12 @@ protected:
     QPointer<QAction> m_actColourBars;
     QPointer<QWidget> m_fieldsHost;          ///< the list in the left dock, rebuilt as fields change
     QPointer<QWidget> m_fieldsSection;       ///< its section: shown with the list
+    QPointer<visivo::fields::FieldCardModel> m_fieldCardModel;   ///< the cards, as the list shows them
+    bool m_fieldsRebuilding{ false };   ///< the list is being rebuilt: its selection is not the user's
+    /// The cards: this window's own variable, then each added field (#825).
+    QList<visivo::fields::FieldCard> fieldCards() const;
+    /// The cards' colour map, stretch, weight and tick follow the fields (no new list).
+    void refreshFieldCards();
     QPointer<QComboBox> m_fieldLayoutCombo;
     QPointer<QLineEdit> m_fieldSeamEdit;
     /// The FIELDS section of the left dock (a simulation volume). The section is

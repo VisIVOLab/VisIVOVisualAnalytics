@@ -660,13 +660,17 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   shared. See [A variable in each pane](pluto-output.md#a-variable-in-each-pane).
 - *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, as one picture, instead of a second window. *FIELDS* lists every field of the view on one
-  line (shown, name, colour map), the slice layout (*Layered*, *Additive*,
-  *Split*, *Mirrored*) stays at its top, and under the list are the settings of
-  one field: the one selected in the list or on its row in Session Data (the
-  *FIELD* row), else the one just added. Removing that row removes the field from
-  the view and frees what it held. Each added field's opacity can ramp with its
-  value (*Opacity by value*: shape, *Rev.*), in the slice and in the box alike. See
+  box, as one picture, instead of a second window. *FIELDS* lists every field of the view as a
+  card, the same card as the image window's layers: a tick (shown or hidden), the
+  name, the colour map's gradient with its stretch and weight, and an **x** that
+  takes the field out of the view and frees what it held (this window's own
+  variable is the first card and has no **x**). The slice layout (*Layered*,
+  *Additive*, *Split*, *Mirrored*) stays at its top. The selected card (a click, or
+  the field's *FIELD* row in Session Data) is the field whose colour map, stretch
+  and Min/Max the **Colour map** panel edits, as for an image layer; under the cards
+  stay the settings about combining fields: *Weight*, *Opacity by value* (shape,
+  *Rev.*), *Threshold* and the colour bar's tick. Each added field's opacity can
+  ramp with its value, in the slice and in the box alike. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the
   image follow each other by sky, and the cursor of one is a crosshair in the other.

@@ -11273,6 +11273,7 @@ void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QStr
         if (m_detailField != field) {
             m_wantedField = field;
             this->rebuildFieldsPanel();
+            this->followFieldInLutPanel(field);
         }
         return;
     }

@@ -210,6 +210,17 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
     case BlendTickRole: {
         return m_blendTicks.contains(index.row());
     }
+    // What the layer card draws on its second row (LayerCardRoles.h).
+    case visivo::layercard::ColourMap:
+        return QString::fromStdString(this->getColorMapName(index.row()));
+    case visivo::layercard::Scale:
+        return static_cast<int>(this->scaleMode(index.row()));
+    case visivo::layercard::Opacity:
+        return this->getLayerOpacity(index.row());
+    case visivo::layercard::Tag:
+        return index.row() == this->getMasterIndex() ? QStringLiteral("base") : QString();
+    case visivo::layercard::Removable:
+        return false;   // image layers are removed from Session Data
     case Qt::SizeHintRole: {
         return QSize(-1, 36);
     }

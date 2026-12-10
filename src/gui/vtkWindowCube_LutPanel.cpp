@@ -12,6 +12,7 @@
 #include <vtkRenderer.h>
 #include <vtkTrivialProducer.h>
 
+#include <QStatusBar>
 #include <QToolButton>
 
 using namespace Qt::StringLiterals;
@@ -50,6 +51,9 @@ void vtkWindowCube::setupLutPanel()
         case LutPanelTarget::Pane:
             this->onPaneLutEdited(editor, this->m_lutPanelPane);
             break;
+        case LutPanelTarget::Field:
+            this->onFieldLutEdited(editor, this->m_lutPanelField);
+            break;
         case LutPanelTarget::None:
             break;
         }
@@ -65,6 +69,8 @@ void vtkWindowCube::setupLutPanel()
             this->lutCustomizer3D->close();
         if (this->m_paneLutCustomizer)
             this->m_paneLutCustomizer->close();
+        if (this->m_fieldLutCustomizer)
+            this->m_fieldLutCustomizer->close();
         this->bindLutPanel(/*force=*/true);
     });
     // "Open in window": the editor of what the panel was showing, as a window.
@@ -78,6 +84,9 @@ void vtkWindowCube::setupLutPanel()
             break;
         case LutPanelTarget::Pane:
             this->showPaneLUTCustomizer();
+            break;
+        case LutPanelTarget::Field:
+            this->showFieldLUTCustomizer();
             break;
         case LutPanelTarget::None:
             break;
@@ -184,6 +193,16 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
             title = this->viewTitle(this->m_slots[this->m_activePane].view);
         }
         break;
+    case LutPanelTarget::Field:
+        // The plane of the slice on screen: the field's own look, which the 2-D picture and
+        // the 3-D box share.
+        if (const SimField *f = this->fieldNamed(this->m_lutPanelField)) {
+            const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+            image = plane != f->slices.constEnd() ? plane->Get() : nullptr;
+            lut = f->lut.Get();
+            title = this->variableTitle(f->name);
+        }
+        break;
     case LutPanelTarget::None:
         break;
     }
@@ -195,6 +214,7 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
         this->m_lutPanelBound = LutPanelTarget::None;
         this->m_lutPanelImage = nullptr;
         this->m_lutPanelLut = nullptr;
+        this->m_lutPanelFieldImage = nullptr;
         return;
     }
 
@@ -206,6 +226,9 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
     this->m_lutPanelImage = image;
     this->m_lutPanelLut = lut;
     this->m_lutPanelPane = pane;
+    // The field's planes are cached and let go as the slice moves: the editor reads this one
+    // until it is bound to another.
+    this->m_lutPanelFieldImage = target == LutPanelTarget::Field ? image : nullptr;
 
     switch (target) {
     case LutPanelTarget::Slice:
@@ -227,7 +250,84 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
         this->m_paneLutTarget = pane;
         editor->init(image, lut, pane->scale(), pane->gamma());
         break;
+    case LutPanelTarget::Field:
+        if (const SimField *f = this->fieldNamed(this->m_lutPanelField))
+            editor->init(image, lut, f->scale, f->scaleGamma);
+        break;
     case LutPanelTarget::None:
         break;
     }
+}
+
+void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
+{
+    // This window's own field has no panel of its own: it is what the active pane shows
+    // (the slice, the 3-D view), so the panel goes back to following the pane.
+    if (fieldName.isEmpty() || !this->fieldNamed(fieldName)) {
+        if (this->m_lutPanelWant == LutPanelTarget::Field)
+            this->m_lutPanelWant = LutPanelTarget::None;
+    } else {
+        this->m_lutPanelField = fieldName;
+        this->m_lutPanelWant = LutPanelTarget::Field;
+        this->m_lutPanelWantPane = this->activeLutPaneId();
+    }
+    this->bindLutPanel(/*force=*/true);
+}
+
+void vtkWindowCube::editFieldColourMap(const QString &fieldName)
+{
+    if (!this->fieldNamed(fieldName))
+        return;
+    this->m_lutPanelField = fieldName;
+    if (!this->openLutPanelFor(LutPanelTarget::Field))
+        this->showFieldLUTCustomizer();
+}
+
+void vtkWindowCube::showFieldLUTCustomizer()
+{
+    SimField *f = this->fieldNamed(this->m_lutPanelField);
+    if (!f || !f->lut)
+        return;
+    const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+    if (plane == f->slices.constEnd() || (*plane)->GetNumberOfPoints() <= 0) {
+        this->statusBar()->showMessage(
+                u"%1's plane is not read yet: its colour map opens once it is."_s.arg(f->name), 5000);
+        return;
+    }
+    if (!this->m_fieldLutCustomizer) {
+        this->m_fieldLutCustomizer = new LUTCustomizerDialog(this);
+        QObject::connect(this->m_fieldLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
+            if (this->m_fieldLutCustomizer)
+                this->onFieldLutEdited(this->m_fieldLutCustomizer->editor(), this->m_lutPanelField);
+        });
+    }
+    this->m_lutPanelFieldImage = *plane;   // the dialog reads it until it is closed or rebound
+    this->m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
+    this->m_fieldLutCustomizer->show();
+    this->m_fieldLutCustomizer->raise();
+    this->m_fieldLutCustomizer->activateWindow();
+}
+
+void vtkWindowCube::onFieldLutEdited(LUTCustomizerWidget *editor, const QString &fieldName)
+{
+    SimField *f = this->fieldNamed(fieldName);
+    if (!f || !f->lut)
+        return;
+    // The editor rewrote the field's own table: adopt its map and stretch, and, when Min or
+    // Max was typed or dragged (not a map or stretch change), the range as the user's.
+    const std::string map = f->lut->GetObjectName();
+    if (!map.empty())
+        f->colourMap = QString::fromStdString(map);
+    f->scale = editor->scaleMode();
+    f->scaleGamma = editor->scaleGamma();
+    f->scaleChosen = true;
+    const bool ranged = editor->rangeEdited();
+    if (ranged) {
+        const double *r = f->lut->GetTableRange();
+        f->lo = r[0];
+        f->hi = r[1];
+    }
+    f->sliceRangeKnown = false;
+    this->fieldLookChanged(f, /*rebuild3d=*/ranged);
+    this->refreshFieldCards();
 }

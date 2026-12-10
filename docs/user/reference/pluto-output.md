@@ -109,14 +109,17 @@ To see two or three variables of the run together (a passive tracer over the
 density, ρ beside p), open one and use *Add Field…* in the left dock, *FIELDS*.
 It lists the other variables of the output; pick one and it joins this window,
 with a *FIELD* row in Session Data. At most three fields are in one view, this
-one included. *FIELDS* has one line per field (the box shows or hides it, the
-name selects it) and, under them, the settings of the selected field; selecting
-the field's row in Session Data does the same. They are: *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
-map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
-*Square* or *Power*, as the window's own map; a positive field over three
-decades starts on *Log*, and *Power* takes its exponent from the box beside
-it), *Min* and *Max* of the colour map, a *Threshold*, and *Opacity by value* (below). *Remove* takes the field out. Every field must be on the same
-grid.
+one included. *FIELDS* has one card per field, the same card as an image layer in
+the image window: a tick (shows or hides the field), its name, the gradient of its
+colour map with its stretch and weight, and an **x** that takes the field out and
+frees what it held. This window's own variable is the first card and has no **x**.
+Click a card to select it (selecting the field's row in Session Data does the same):
+the **Colour map** panel then edits that field's colour map, stretch (*Linear*, *Log*,
+*Sqrt*, *Square* or *Power*; a positive field over three decades starts on *Log*) and
+*Min* and *Max*, as it does for an image layer. A new field starts on a
+black-to-colour map so that fields add up as dyes. Under the cards are the settings
+about combining the fields: the *Weight* of the field in the slice, a *Threshold*, the
+colour bar's tick and *Opacity by value* (below). Every field must be on the same grid.
 
 **Opacity by value.** With *Opacity by value* ticked (it is, for each added
 field), a field's opacity ramps with its value: 0 at the bottom of the range, 1

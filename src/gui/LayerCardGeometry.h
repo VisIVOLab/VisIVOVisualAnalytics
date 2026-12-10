@@ -46,6 +46,29 @@ inline QRect layerVisibilityHitRect(const QRect &row, const LayerCardMetrics &m 
     return hit;
 }
 
+/// The remove button (x) at the right end of the first row, on a card that has one.
+inline QRect layerRemoveRect(const QRect &card, const LayerCardMetrics &m = {})
+{
+    return QRect(card.right() - m.paddingX - m.boxSide + 1, card.top() + m.paddingY + 1,
+                 m.boxSide, m.boxSide);
+}
+
+/// The room the remove button takes at the right edge, for what sits left of it
+/// (the tag, the Blend tick, the name).
+inline int layerRemoveReserve(const LayerCardMetrics &m = {})
+{
+    return m.boxSide + m.gap;
+}
+
+/// What a click has to land in to remove the layer: the button with some slack,
+/// as the visibility box has, but not into the name beside it.
+inline QRect layerRemoveHitRect(const QRect &card, const LayerCardMetrics &m = {})
+{
+    QRect hit = layerRemoveRect(card, m);
+    hit.adjust(-m.gap / 2, -m.paddingY, m.paddingX, m.paddingY);
+    return hit;
+}
+
 /// The Blend tick on the first row, left of the "base" tag: the box, then its
 /// word, as one click target (the word is a tick's label, so clicking it
 /// ticks). @p reservedRight is the width the tag already takes at the right
