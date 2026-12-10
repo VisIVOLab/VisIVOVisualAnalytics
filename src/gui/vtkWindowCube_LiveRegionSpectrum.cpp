@@ -408,13 +408,23 @@ void vtkWindowCube::applyLiveRegionSpectrum(const Region &region, const QVector<
     this->updateSpectrumInspectorControls();
 }
 
+QString vtkWindowCube::liveRegionQualifier() const
+{
+    // The region and whether its spectrum is the file's or the 3-D preview's: the qualifier of a
+    // pane and of the spectrum row.
+    const Region *r = this->m_regions.find(m_regionLiveRegionId);
+    const QString name = r ? r->name : u"Region"_s;
+    const QString state = m_regionLiveFullRes ? u"● full resolution"_s : u"○ preview"_s;
+    return u"%1  ·  %2"_s.arg(name, state);
+}
+
 void vtkWindowCube::updateLiveRegionHeader()
 {
     if (m_regionLiveId.isEmpty())
         return;
+    this->syncRowChrome();
     const Region *r = this->m_regions.find(m_regionLiveRegionId);
     const QString name = r ? r->name : u"Region"_s;
-    const QString state = m_regionLiveFullRes ? u"● full resolution"_s : u"○ preview"_s;
     const QString hint = u"%1  ·  Analyse Region (or Keep in the Inspector) saves it in "
                          u"Session Data"_s.arg(m_regionLiveMeta);
     for (int i = 0; i < 4; ++i)
@@ -425,7 +435,7 @@ void vtkWindowCube::updateLiveRegionHeader()
             m_paneSpectra[i]->setSpectrumMeta(u"%1 (live)  ·  %2"_s.arg(name, m_regionLiveMeta),
                                               hint);
             if (m_slots[i].qualifier)
-                m_slots[i].qualifier->setText(u"%1  ·  %2"_s.arg(name, state));
+                m_slots[i].qualifier->setText(this->liveRegionQualifier());
         }
 }
 

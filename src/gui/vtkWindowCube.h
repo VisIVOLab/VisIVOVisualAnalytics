@@ -851,7 +851,15 @@ private:
     /// Select the row on the plot that draws @p id (false when the row does not hold it).
     bool selectSpectrumInRow(const QString &id);
     void applyRowHeight(int gridHeight = -1);
-    void updateRowChannelCursor();
+    /// Maximise the row over the grid or give the grid back; the row returns to its remembered
+    /// share of the height afterwards.
+    void setSpectrumRowMaximised(bool on);
+    QPointer<class QTimer> m_rowSaveTimer;    ///< saves the layout once a drag of the divider rests
+    /// Put the dashed channel marker of the spectrum row's plots (and the shared probe plot) at
+    /// 0-based @p channel; -1 reads the channel on screen (m_displayedSliceIndex), else the
+    /// spin box. Called wherever the slice changes: most paths write the spin box under a
+    /// QSignalBlocker, so its valueChanged cannot be relied on.
+    void updateChannelCursors(int channel = -1);
     void onRowChannelPicked(double spectralValue);
     void repushRowSpectralContext();
     void syncRowChrome();
@@ -973,6 +981,11 @@ private:
     QString m_lastProbeSpectrumProduct;
     /// Write the live spectrum pane's state + the two ways out of the tool into
     /// its header (hover tracks / click pins / click again resumes).
+    /// "pixel (x, y)  ·  live / saved as … / pinned": the state of the live spectrum, for a pane's
+    /// qualifier and the spectrum row's.
+    QString liveSpectrumQualifier() const;
+    /// "Region  ·  full resolution / preview", likewise for the live region spectrum.
+    QString liveRegionQualifier() const;
     void updateLiveSpectrumHeader();
     void startLiveSpectrum();   ///< place a live spectrum pane + tree entry
     void stopLiveSpectrum();    ///< drop the live pane + tree entry

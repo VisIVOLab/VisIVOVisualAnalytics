@@ -111,17 +111,17 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     });
 
     QObject::connect(m_paneGrid, &PaneGrid::rowPressed, this, [this]() { this->selectSpectrumRow(); });
-    QObject::connect(m_paneGrid, &PaneGrid::rowMaximiseToggled, this, [this]() {
-        m_paneGrid->setRowMaximised(!m_paneGrid->rowMaximised());
-        if (m_escRestoreShortcut)
-            m_escRestoreShortcut->setEnabled(m_paneGrid->rowMaximised() || m_maximizedPane >= 0
-                                             || anyTool2dArmed() || anyTool3dArmed());
-    });
+    QObject::connect(m_paneGrid, &PaneGrid::rowMaximiseToggled, this,
+                     [this]() { this->setSpectrumRowMaximised(!m_paneGrid->rowMaximised()); });
     QObject::connect(m_paneGrid, &PaneGrid::rowCloseRequested, this,
                      [this]() { this->closeSpectrumRow(); });
 
     // The height is the user's: a drag of the divider is remembered, a resize of the window
     // keeps the share (the panes take the rest, always the same amount of height for the row).
+    m_rowSaveTimer = new QTimer(this);
+    m_rowSaveTimer->setSingleShot(true);
+    m_rowSaveTimer->setInterval(400);
+    QObject::connect(m_rowSaveTimer, &QTimer::timeout, this, [this]() { this->saveLayoutSettings(); });
     QObject::connect(m_gridSplitter, &QSplitter::splitterMoved, this, [this]() {
         if (!spectrumRowOpen() || m_paneGrid->rowMaximised())
             return;
@@ -129,13 +129,19 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
         if (sz.size() != 2)
             return;
         m_rowFraction = sr::fractionAfterDrag(sz[1], sz[0] + sz[1], m_rowFraction);
-        this->saveLayoutSettings();
+        // The ceiling holds during the drag, not only on the next resize: a row pulled past it
+        // is brought back at once. (setSizes does not emit splitterMoved.)
+        const int most = sr::rowHeightFor(sz[0] + sz[1], sr::kMaxFraction);
+        if (sz[1] > most)
+            m_gridSplitter->setSizes({ sz[0] + sz[1] - most, most });
+        // One write when the drag rests, not one per pixel.
+        m_rowSaveTimer->start();
     });
     m_gridSplitter->installEventFilter(this);
 
     // The channel cursor follows the slice.
     QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this,
-                     [this]() { this->updateRowChannelCursor(); });
+                     [this](int v) { this->updateChannelCursors(v - 1); });
     m_rowBuilt = true;
 }
 
@@ -201,6 +207,22 @@ void vtkWindowCube::closeSpectrumRow()
         this->updateSpectrumInspectorControls();
     if (wasOpen)
         this->saveLayoutSettings();
+}
+
+void vtkWindowCube::setSpectrumRowMaximised(bool on)
+{
+    if (!m_rowBuilt || on == m_paneGrid->rowMaximised())
+        return;
+    m_paneGrid->setRowMaximised(on);
+    if (!on) {
+        // The splitter had given the row everything: back to the share the user left it at, now
+        // and once the grid has been laid out again.
+        this->applyRowHeight();
+        QTimer::singleShot(0, this, [this]() { this->applyRowHeight(); });
+    }
+    if (m_escRestoreShortcut)
+        m_escRestoreShortcut->setEnabled(m_paneGrid->rowMaximised() || m_maximizedPane >= 0
+                                         || anyTool2dArmed() || anyTool3dArmed());
 }
 
 void vtkWindowCube::applyRowHeight(int gridHeight)
@@ -317,7 +339,7 @@ void vtkWindowCube::rebuildSpectrumRow()
     }
     m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
     this->syncRowChrome();
-    this->updateRowChannelCursor();
+    this->updateChannelCursors();
     this->updateSpectrumInspectorControls();
 }
 
@@ -432,9 +454,12 @@ void vtkWindowCube::syncRowChrome()
     bits << (m_rowSpectra.size() == 1 ? u"1 spectrum"_s : u"%1 spectra"_s.arg(m_rowSpectra.size()));
     if (sr::splitByUnits(this->spectrumRowCurves(), m_rowMode))
         bits << u"split by unit"_s;
+    // The same strings as a pane's header (the pixel, live / pinned / saved as, the region's
+    // full-resolution or preview state).
     if (!m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId))
-        bits << (this->probeFrozen ? u"\U0001F512 pinned, click the slice to resume"_s
-                                   : u"\U0001F7E2 live, hover the slice"_s);
+        bits << this->liveSpectrumQualifier();
+    if (!m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId))
+        bits << this->liveRegionQualifier();
     row.qualifier->setText(bits.join(u"  ·  "_s));
 }
 
@@ -504,18 +529,22 @@ QString vtkWindowCube::spectrumProductOf(const ProfileWidget *view) const
 
 // ── The channel cursor ───────────────────────────────────────────────────────
 
-void vtkWindowCube::updateRowChannelCursor()
+void vtkWindowCube::updateChannelCursors(int channel)
 {
-    if (!spectrumRowOpen())
-        return;
+    if (channel < 0)
+        channel = m_displayedSliceIndex >= 0 ? m_displayedSliceIndex : ui->spinSlice->value() - 1;
     bool ok = false;
     // The spin box is 1-based, the spectral axis wants a dataset voxel index.
-    const double value = this->spectralAxisValue(ui->spinSlice->value() - 1, &ok);
+    const double value = channel >= 0 ? this->spectralAxisValue(channel, &ok) : 0.0;
+    const double none = std::numeric_limits<double>::quiet_NaN();
+    if (this->probePlotWidget)
+        this->probePlotWidget->setSpectrumCurrentChannel(ok ? value : none);
+    if (!spectrumRowOpen())
+        return;
     const QString cubeAxis = this->spectralAxisTitle();
     for (const RowPlot &p : std::as_const(m_rowPlots))
         if (p.view)
-            p.view->setSpectrumCurrentChannel(
-                    ok && p.xKey == cubeAxis ? value : std::numeric_limits<double>::quiet_NaN());
+            p.view->setSpectrumCurrentChannel(ok && p.xKey == cubeAxis ? value : none);
 }
 
 void vtkWindowCube::onRowChannelPicked(double spectralValue)

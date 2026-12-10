@@ -17,6 +17,7 @@ private slots:
     void height_noGridNoHeight();
     void height_dragRemembersTheShare();
     void height_aBadShareFallsBackToTheDefault();
+    void height_theCeilingHeldDuringADragIsTheCeilingHeightOfTheGrid();
     void unit_readsTheLastParentheses();
     void groups_layeredPutsSameUnitCurvesInOnePlot();
     void groups_layeredNeverMixesUnits();

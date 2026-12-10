@@ -66,6 +66,16 @@ void TestSpectrumRow::height_aBadShareFallsBackToTheDefault()
     QCOMPARE(sr::sanitisedFraction(3.0), sr::kMaxFraction);
 }
 
+void TestSpectrumRow::height_theCeilingHeldDuringADragIsTheCeilingHeightOfTheGrid()
+{
+    // The window clamps a drag with rowHeightFor(grid, kMaxFraction); remembering that height
+    // gives back exactly the ceiling share, so the clamp and the memory agree.
+    const int most = sr::rowHeightFor(1000, sr::kMaxFraction);
+    QCOMPARE(most, 600);
+    QCOMPARE(sr::fractionAfterDrag(most, 1000, 0.25), sr::kMaxFraction);
+    QCOMPARE(sr::rowHeightFor(1000, sr::fractionAfterDrag(most + 200, 1000, 0.25)), most);
+}
+
 void TestSpectrumRow::unit_readsTheLastParentheses()
 {
     QCOMPARE(sr::unitOfAxisTitle(u"Intensity (Jy/beam)"_s), u"jy/beam"_s);

@@ -471,6 +471,10 @@ void vtkWindowCube::refreshSpectralAxisUi()
                                     : descriptor.sourceLabel);
     this->updateDataStatePanel();
     this->updateSanityPanel();
+    // The spectrum row's plots were grouped by the axis they were on: lay them out again for the
+    // axis shown now (a switch from velocity to frequency changes which curves share a plot).
+    if (this->spectrumRowOpen())
+        this->rebuildSpectrumRow();
 }
 
 bool vtkWindowCube::remoteHasWcsAxis(int axis) const

@@ -3361,18 +3361,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 co->setChannel(v);
                 co->setSpectralLabel(ui->lineSpectral->text());
             }
-            // Keep the spectrum window's channel marker in sync with the
-            // slice the user is looking at: a dashed vertical line at the
-            // spectral coordinate of the current channel makes it obvious
-            // which sample of the profile corresponds to the slice on screen.
-            if (this->probePlotWidget) {
-                bool ok = false;
-                // v is 1-based in the spin box; spectralAxisValue expects a
-                // dataset voxel index (0-based).
-                const double sp = this->spectralAxisValue(v - 1, &ok);
-                this->probePlotWidget->setSpectrumCurrentChannel(
-                        ok ? sp : std::numeric_limits<double>::quiet_NaN());
-            }
+            // The spectrum plots' channel marker follows the slice: updateChannelCursors().
+            this->updateChannelCursors(v - 1);
         });
         QObject::connect(ui->sliderSlice, &QSlider::rangeChanged, this,
                          [this](int lo, int hi) {
@@ -7883,6 +7873,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     this->refreshCubeStatRows();
     ui->lineSpectral->setText(this->formatSpectralAxisValue(clampedSlice));
     this->refreshSpectralAxisUi();
+    this->updateChannelCursors(clampedSlice);   // the spin box above was written under a blocker
     qDebug().noquote()
             << QStringLiteral("[perf][cube] apply cube UI fields: %1 ms").arg(
                        cubeFieldsTimer.elapsed());
@@ -11363,7 +11354,10 @@ void vtkWindowCube::setActivePane(int pane)
     // its controls — used to stop the tool and delete the preview the user had
     // just made. The amber border says where it is listening; Esc ends it.
     m_activePane = pane;
-    // A pane takes the focus back from the spectrum row.
+    // A pane takes the focus back from the spectrum row. Two selections, on purpose: the DISPLAY
+    // dock follows the PANE (m_activePane), while the Inspector's spectrum controls follow the
+    // ROW while it is selected (m_rowSelected). Every direct write to m_activePane clears the
+    // latter too.
     const bool rowWasSelected = m_rowSelected;
     m_rowSelected = false;
     refreshPaneActiveStyles();   // also re-gates interactors (§5.1)
@@ -12750,6 +12744,17 @@ void vtkWindowCube::updateLiveSpectrumPane(const QVector<double> &key,
     this->updateLiveSpectrumHeader();
 }
 
+QString vtkWindowCube::liveSpectrumQualifier() const
+{
+    // The pixel and the state of the live spectrum, for the header of whatever shows it: a pane's
+    // qualifier and the spectrum row's. Three states, each with its own next step.
+    const QString px = u"pixel (%1, %2)"_s.arg(this->probeVoxel[0]).arg(this->probeVoxel[1]);
+    return !this->probeFrozen ? px + u"  \u00B7  \U0001F7E2 live"_s
+            : m_lastProbeSpectrumPinned
+            ? px + u"  \u00B7  \U0001F4BE saved as %1"_s.arg(m_lastProbeSpectrumProduct)
+            : px + u"  \u00B7  \U0001F512 pinned, click again to resume"_s;
+}
+
 void vtkWindowCube::updateLiveSpectrumHeader()
 {
     if (m_spectrumLiveId.isEmpty())
@@ -12785,13 +12790,7 @@ void vtkWindowCube::updateLiveSpectrumHeader()
             // the status bar, where there is room for them).
             m_paneSpectra[i]->setSpectrumMeta(parts.join(u"  \u00B7  "_s), hint);
             if (m_slots[i].qualifier)
-                m_slots[i].qualifier->setText(
-                        !this->probeFrozen
-                                ? px + u"  \u00B7  \U0001F7E2 live"_s
-                                : m_lastProbeSpectrumPinned
-                                ? px + u"  \u00B7  \U0001F4BE saved as %1"_s
-                                          .arg(m_lastProbeSpectrumProduct)
-                                : px + u"  \u00B7  \U0001F512 pinned, click again to resume"_s);
+                m_slots[i].qualifier->setText(this->liveSpectrumQualifier());
         }
 }
 
@@ -13076,7 +13075,7 @@ void vtkWindowCube::buildPaneSlots()
         if (m_maximizedPane >= 0)
             restorePaneMaximize();
         else if (m_paneGrid->rowMaximised()) {
-            m_paneGrid->setRowMaximised(false);
+            this->setSpectrumRowMaximised(false);
             refreshPaneActiveStyles();   // an idle Esc is free again
         }
     });
@@ -14630,6 +14629,7 @@ void vtkWindowCube::maximizePane(int slot)
     m_preMaxActive = m_activePane;
     m_maximizedPane = slot;
     m_activePane = slot;
+    m_rowSelected = false;   // a pane filling the workspace is the one in focus
 
     m_paneGrid->showOnly(slot);   // pure visibility toggle: no view is parked or re-rendered
     if (m_escRestoreShortcut)
@@ -14650,6 +14650,7 @@ void vtkWindowCube::restorePaneMaximize()
     m_paneGrid->resetMaximiseButtons();     // every ⤢ glyph (only one was ⤡)
     m_maximizedPane = -1;
     m_activePane = wasActive;
+    m_rowSelected = false;
     if (m_escRestoreShortcut)
         m_escRestoreShortcut->setEnabled(anyTool2dArmed() || anyTool3dArmed());
     applyPaneLayout(m_preMaxPaneCount);     // re-applies frame/column visibility + fits
@@ -14674,7 +14675,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
             m_escRestoreShortcut->setEnabled(false);
     }
     if (m_paneGrid->rowMaximised())
-        m_paneGrid->setRowMaximised(false);   // a layout change gives the grid back
+        this->setSpectrumRowMaximised(false);   // a layout change gives the grid back
     panes = visivo::panes::normalisedCount(panes);
 
     // 4 → 1 survivor rule (spec §3.4): the ACTIVE pane's view moves into slot 0
@@ -14694,13 +14695,16 @@ void vtkWindowCube::applyPaneLayout(int panes)
         std::swap(m_slots[0].view, m_slots[m_survivorSwap.slot].view);
         swapPaneFields(0, m_survivorSwap.slot);
         m_activePane = m_survivorSwap.slot;
+        m_rowSelected = false;
     }
     if (panes > 1)
         m_survivorSwap = {};
 
     m_paneCount = panes;
-    if (panes == 1)
+    if (panes == 1) {
         m_activePane = 0;
+        m_rowSelected = false;
+    }
 
     // 2-pane direction: explicit override or width-derived (paneStacked()).
     const bool stacked = (panes == 2 && paneStacked());
@@ -14912,6 +14916,7 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
     this->applyPaneFieldTokens(st.viewFields);
     this->applyPaneLookTokens(st.viewLooks, st.viewVariables);
     m_activePane = std::clamp(st.activePane, 0, 3);
+    m_rowSelected = false;
     m_paneDirection = static_cast<PaneDirection>(std::clamp(st.paneDirection, 0, 2));
     m_restoringLayout = true;   // applyPaneLayout must not re-save (would clobber states)
     applyPaneLayout(st.paneCount);     // re-mounts, re-fits, re-chromes
