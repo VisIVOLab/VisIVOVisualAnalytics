@@ -66,6 +66,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -572,8 +573,34 @@ void vtkWindowCube::setupRegionListActions()
 
 // ── Drawing the list ─────────────────────────────────────────────────────────
 
+void vtkWindowCube::releaseStatsOfRemovedRegions()
+{
+    QSet<int> now;
+    for (const Region &r : this->m_regions.regions())
+        now.insert(r.id);
+    const QSet<int> before = std::exchange(m_regionIdsSeen, now);
+    // Undo brings the region back, not the measurement.
+    bool dropped = false;
+    for (const QString &productId :
+         visivo::regions::rowsOfRemovedRegions(m_regionStatsProducts, before, now)) {
+        if (ProductRegistry::instance().product(productId).productId.isEmpty()) {
+            m_regionStatsProducts.remove(productId);   // the user removed the row first
+            continue;
+        }
+        this->dropSessionProduct(productId);   // forgets it in m_regionStatsProducts too
+        dropped = true;
+    }
+    // As removeSessionProducts ends: the panes drop their chrome for the row, and
+    // the saved layout forgets it (quietly: the region's own message is on screen).
+    if (dropped) {
+        this->refreshPaneChrome();
+        this->saveLayoutSettings();
+    }
+}
+
 void vtkWindowCube::onRegionListChanged()
 {
+    this->releaseStatsOfRemovedRegions();
     // Shown before the change: the last region deleted still needs the 3-D
     // view drawn again, to take it off.
     const bool planeWasShown = this->m_planeRegionOverlay.visible();
@@ -1094,15 +1121,19 @@ void vtkWindowCube::measurePathProfile(const Region &path)
         const Region *now = this->m_regions.find(r.id);
         return now && visivo::regions::sameGeometry(*now, r);
     };
-    request.keep = [this](const QString &label, const QVariantMap &params, const QVariantMap &,
-                          const QVariantMap &origin) {
+    request.keep = [this, pathId = path.id](const QString &label, const QVariantMap &params,
+                                            const QVariantMap &, const QVariantMap &origin) {
         // A statistics-like product of its own: its rows are in Provenance and
         // the path is put back in the list from the row. No result window (the
         // row would raise the cube window instead of replaying the numbers).
         const int n = ++this->m_regionStatsCount;
-        return this->registerAnalysisProduct(u"region"_s, label, params, /*window=*/nullptr,
-                                      this->scopedProductId(u"pathprofile%1"_s.arg(n)), QString(),
-                                      /*revealProvenance=*/false, origin);
+        const QString id = this->registerAnalysisProduct(
+                u"region"_s, label, params, /*window=*/nullptr,
+                this->scopedProductId(u"pathprofile%1"_s.arg(n)), QString(),
+                /*revealProvenance=*/false, origin);
+        // Goes with the path when it is deleted (releaseStatsOfRemovedRegions).
+        m_regionStatsProducts.insert(id, pathId);
+        return id;
     };
     this->statusBar()->showMessage(u"%1: reading the profile along the path…"_s.arg(path.name), 4000);
     m_pathProfile->measure(request);
@@ -1461,6 +1492,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     this->registerAnalysisProduct(u"region"_s, u"%1 stats"_s.arg(label), params,
                                   /*window=*/nullptr, pid, QString(),
                                   /*revealProvenance=*/true, origin);
+    m_regionStatsProducts.insert(pid, region.id);
     this->statusBar()->showMessage(
             u"%1: mean %2 · median %3 · %4/%5 px (no cube spectrum; stats saved in Session Data)."_s
                     .arg(label, fmt(stats.mean) + fluxNote, fmt(stats.median))

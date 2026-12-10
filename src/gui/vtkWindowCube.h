@@ -4647,6 +4647,14 @@ protected:
     /// statistics from one surface mean nothing on another.
     QVariantMap stampRegionSurface(QVariantMap origin) const;
     int m_regionStatsCount{ 0 };
+    /// Statistics-only rows (a region with no cube spectrum to hang them on, a
+    /// path profile) and the region each was measured on; and the ids the list
+    /// held at its last change. A kept spectrum is a data product and stays;
+    /// these rows are only a measurement, so they leave with their region
+    /// (releaseStatsOfRemovedRegions).
+    QHash<QString, int> m_regionStatsProducts;
+    QSet<int> m_regionIdsSeen;
+    void releaseStatsOfRemovedRegions();
 
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the
     /// pane-layout + Linked controls. Tools trigger the existing dialog QActions.

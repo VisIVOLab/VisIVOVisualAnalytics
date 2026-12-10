@@ -83,6 +83,42 @@ inline QString nameOf(const QWidget *w)
                                            text.left(40));
 }
 
+/// The width the widest cell of column \a column asks for: its text in the
+/// cell's own font (FontRole), with the cell's margin, and the room of a check
+/// box or an icon when it has one. A cell that holds a widget (setIndexWidget)
+/// is not measured here: the widget is checked as a control of its own.
+inline int cellTextWidth(const QTableView *table, int column)
+{
+    const QStyle *style = table->style();
+    const int margin = 2 * (style->pixelMetric(QStyle::PM_FocusFrameHMargin) + 1);
+    int widest = 0;
+    for (int row = 0; row < table->model()->rowCount(); ++row) {
+        const QModelIndex index = table->model()->index(row, column);
+        if (table->indexWidget(index))
+            continue;
+        const QString text = index.data(Qt::DisplayRole).toString();
+        const bool checked = index.data(Qt::CheckStateRole).isValid();
+        const bool icon = index.data(Qt::DecorationRole).isValid();
+        if (text.isEmpty() && !checked && !icon)
+            continue;
+        // A partial font (bold only) is completed from the table's, as the delegate does.
+        const QVariant fontData = index.data(Qt::FontRole);
+        const QFontMetrics fm(fontData.isValid() ? qvariant_cast<QFont>(fontData).resolve(table->font())
+                                                 : table->font());
+        int w = (text.isEmpty() ? 0 : fm.horizontalAdvance(text)) + margin;
+        if (checked)
+            w += style->pixelMetric(QStyle::PM_IndicatorWidth) + style->pixelMetric(QStyle::PM_CheckBoxLabelSpacing);
+        if (icon) {
+            // An unset icon size is the style's small icon, as the view draws it.
+            const int side = table->iconSize().isValid() ? table->iconSize().width()
+                                                         : style->pixelMetric(QStyle::PM_SmallIconSize);
+            w += side + style->pixelMetric(QStyle::PM_FocusFrameHMargin) + 1;
+        }
+        widest = std::max(widest, w);
+    }
+    return widest;
+}
+
 /// What of the block's controls is cut at the block's current width. The host
 /// has to be shown and laid out.
 inline QStringList clippedControls(QWidget *block)
@@ -189,6 +225,11 @@ inline QStringList clippedControls(QWidget *block)
                 if (header->sectionSize(i) < header->sectionSizeHint(i))
                     add(w, QStringLiteral("column %1 is %2 px, its content needs %3 px")
                                    .arg(i).arg(header->sectionSize(i)).arg(header->sectionSizeHint(i)));
+                // The header's hint is its caption's; the cells' text is what a
+                // narrow column elides ("10:21:57...").
+                else if (const int need = cellTextWidth(table, i); need > header->sectionSize(i))
+                    add(w, QStringLiteral("column %1 is %2 px, its cells need %3 px")
+                                   .arg(i).arg(header->sectionSize(i)).arg(need));
             }
             if (sum > table->viewport()->width())
                 add(w, QStringLiteral("columns %1 px, viewport %2 px")

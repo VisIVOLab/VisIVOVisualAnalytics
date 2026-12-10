@@ -309,7 +309,14 @@ PNG is always at the base image's full size.
 *Make RGB Composite…* (*View* menu, *Tools ▸ Layers*, or the *RGB…* button)
 shows the layers in the Inspector's *Parameters* tab; tick the ones to combine
 (the layers already ticked *blend* start ticked) and drag them into order.
-Switch the tool off in *Tools* to take the block away. *Apply* makes the
+When every layer's header gives a wavelength the list starts with the longest
+on top, and a layer added while the tool is on is placed by its wavelength too;
+once you drag a row yourself the order is yours, and a layer added after that
+joins at the end. Switch the tool off in *Tools* to take the block away: the
+composite stays on show, because it is the layers' own display state (their
+colour maps and the *Additive* switch), and the status bar says so. Untick
+*Additive* (above the layer list, or in the *View* menu) to go back to normal
+blending. *Apply* makes the
 chosen layers the blend set. They get a black-to-colour map in
 list order and full opacity, and the blend is switched on. With three images
 the maps are *PureRed*, *PureGreen* and *PureBlue*; with two, red and blue;

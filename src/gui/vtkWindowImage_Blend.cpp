@@ -657,6 +657,15 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
         if (m_rgbBlock)
             m_rgbBlock->deleteLater();
         m_rgbBlock = nullptr;
+        // The composite is the layers' display state (their colour maps and the
+        // Additive switch above the layer list), not a result of the tool: like a
+        // colour map set on a card, it stays when the tool's block goes. Said, so
+        // that nothing is left on show without the user knowing how to undo it.
+        if (this->m_blendAdditive)
+            this->statusBar()->showMessage(
+                    u"RGB composite kept: untick Additive (above the layer list, or in the View "
+                    u"menu) to go back to normal blending."_s,
+                    8000);
         return;
     }
     if (!this->layers) {
