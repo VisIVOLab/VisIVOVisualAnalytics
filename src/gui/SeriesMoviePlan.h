@@ -40,6 +40,7 @@ struct Options
 {
     QVector<int> outputs;                  ///< positions in the series, in the order of the frames
     int pane = kAllPanes;                  ///< the slot recorded, or kAllPanes
+    QString paneKey;                       ///< what that pane showed (paneKey()): each window's pane must show it still
     RangePolicy range = RangePolicy::Fixed;
     bool stampTime = true;                 ///< the output's time on the frame
     bool stampOutput = true;               ///< and its number
@@ -122,6 +123,16 @@ inline stamp::FrameStamp stampFor(const volseries::Series &series, int k,
     return s;
 }
 
+/// What a pane shows, as a key that is the same in every output's window: the fixed views by
+/// name, a variable of the run by its name. Empty for a view the movie cannot follow (a
+/// product of the session, which a step does not carry to the next window).
+inline QString paneKey(const QString &fixedView, const QString &variable)
+{
+    if (!variable.isEmpty())
+        return QStringLiteral("var:") + variable;
+    return fixedView;
+}
+
 /// The stamp as one line ("Output 63   t = 6300 (code units)"): in the band above the
 /// picture it needs one line of room, not two.
 inline QString stampLine(const stamp::FrameStamp &s)
@@ -144,8 +155,10 @@ inline int bandHeight(int frameHeight, bool stamped)
     if (!stamped || frameHeight < 1)
         return 0;
     const double unit = std::max(8.0, frameHeight / 36.0);
-    const int band = static_cast<int>(std::ceil(2.5 * unit));
-    return band + (band & 1);
+    // Never more than a quarter of the frame: a very small frame has a band that clips its
+    // text rather than a picture with no height.
+    const int band = std::min(static_cast<int>(std::ceil(2.5 * unit)), frameHeight / 4);
+    return band - (band & 1);
 }
 
 /// Where a picture of @p source pixels is drawn in a frame of @p frame: as large as

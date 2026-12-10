@@ -4450,9 +4450,9 @@ protected:
     std::shared_ptr<SeriesMovieRun> m_seriesMovie;
     /// This window's step was taken by the movie: its closing is a hand-over, not an end.
     bool m_seriesMovieHandedOver{ false };
-    /// The movie's exporter after the run is over, while it still encodes: this window
-    /// does not start another movie meanwhile.
-    QPointer<visivo::MovieExporter> m_seriesMovieEncoding;
+    /// The run after it is over, while its movie still encodes: this window starts no other
+    /// movie meanwhile, and the end of the encoding is told to the window the user is in.
+    std::shared_ptr<SeriesMovieRun> m_seriesMovieTail;
     /// Set while the movie itself asks for a step (a click on the card is refused meanwhile).
     bool m_seriesMovieStepAllowed{ false };
     /// Starts the movie over @p options (the dialog's); false, with a reason, when it
@@ -4477,6 +4477,13 @@ protected:
     QString seriesMovieSourceProblem(int pane) const;
     /// The panes on screen a movie of the run can record, as (slot, title).
     QList<QPair<int, QString>> seriesMoviePanes() const;
+    /// Whether a movie of the run is over but still being encoded.
+    bool seriesMovieEncoding() const;
+    /// What pane @p slot shows, as seriesmovie::paneKey says it (empty: not a pane to follow).
+    QString seriesMoviePaneKey(int slot) const;
+    /// Whether the variables of the panes that are recorded are read and drawn on the plane
+    /// on screen; the reason when one could not be read.
+    bool seriesMovieVariablesDrawn(int pane, QString *error) const;
     /// Whether the 3-D view is the server's picture (so a frame is the stream's, not drawn here).
     bool seriesMovieStreamed() const;
     /// Stops a movie of the run's outputs that this window carries (it is closing).

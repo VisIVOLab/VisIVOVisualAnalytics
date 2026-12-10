@@ -194,6 +194,25 @@ void TestSeriesMoviePlan::band_holdsOneLineOfTheStampAndNothingWithout()
     QVERIFY(sm::bandHeight(2160, true) < 2160 / 8);
 }
 
+void TestSeriesMoviePlan::band_neverTakesTheWholeOfASmallFrame()
+{
+    // The smallest frame a custom size allows (16 px high) keeps a picture under the band.
+    for (int h : { 16, 18, 20, 32, 64 }) {
+        const int band = sm::bandHeight(h, true);
+        QVERIFY2(h - band >= h * 3 / 4, qPrintable(QString::number(h)));
+        QCOMPARE(band % 2, 0);
+    }
+}
+
+void TestSeriesMoviePlan::paneKey_isTheVariableOrTheView()
+{
+    QCOMPARE(sm::paneKey(u"3d"_s, QString()), u"3d"_s);
+    QCOMPARE(sm::paneKey(QString(), u"prs"_s), u"var:prs"_s);
+    // A variable wins over the view name; a pane with neither has no key.
+    QCOMPARE(sm::paneKey(u"product"_s, u"vx2"_s), u"var:vx2"_s);
+    QVERIFY(sm::paneKey(QString(), QString()).isEmpty());
+}
+
 void TestSeriesMoviePlan::stamp_saysTheTimeAndTheOutput()
 {
     const vs::Series s = run(7, 61);

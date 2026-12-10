@@ -101,7 +101,7 @@ struct ScanRun
 bool vtkWindowCube::movieRunning() const
 {
     return (this->m_movieExporter && this->m_movieExporter->running()) || this->seriesMovieRunning()
-            || (this->m_seriesMovieEncoding && this->m_seriesMovieEncoding->running());
+            || this->seriesMovieEncoding();
 }
 
 void vtkWindowCube::cancelMovieExport()
@@ -389,6 +389,8 @@ void vtkWindowCube::showExportMovieDialog()
             return;
         }
         opt.pane = source->currentData().toInt();
+        opt.paneKey = opt.pane == visivo::seriesmovie::kAllPanes ? QString()
+                                                                 : this->seriesMoviePaneKey(opt.pane);
         opt.range = ownRange->isChecked() ? visivo::seriesmovie::RangePolicy::PerOutput
                                           : visivo::seriesmovie::RangePolicy::Fixed;
         opt.stampTime = opt.stampOutput = stamp->isChecked();

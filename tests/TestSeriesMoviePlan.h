@@ -24,6 +24,8 @@ private slots:
     void variableRange_thatIsNoRangeChangesNothing();
     void stampLine_isOneLine();
     void band_holdsOneLineOfTheStampAndNothingWithout();
+    void band_neverTakesTheWholeOfASmallFrame();
+    void paneKey_isTheVariableOrTheView();
     void stamp_saysTheTimeAndTheOutput();
     void stamp_followsThePhysicalUnits();
     void stamp_leavesOutWhatIsNotAsked();

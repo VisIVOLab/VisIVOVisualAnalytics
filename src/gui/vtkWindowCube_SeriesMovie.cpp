@@ -108,6 +108,50 @@ bool vtkWindowCube::seriesMovieRunning() const
     return m_seriesMovie && m_seriesMovie->phase != SeriesMovieRun::Phase::Over;
 }
 
+bool vtkWindowCube::seriesMovieEncoding() const
+{
+    // The run is over (the window is the user's again) and its movie is still being written.
+    return m_seriesMovieTail && m_seriesMovieTail->exporter && m_seriesMovieTail->exporter->running();
+}
+
+QString vtkWindowCube::seriesMoviePaneKey(int slot) const
+{
+    if (slot < 0 || slot > 3)
+        return QString();
+    const PaneView &v = m_slots[slot].view;
+    switch (v.kind) {
+    case ViewId::View3D:   return sm::paneKey(u"3d"_s, QString());
+    case ViewId::Slice2D:  return sm::paneKey(u"slice"_s, QString());
+    case ViewId::Spectrum: return sm::paneKey(u"spectrum"_s, QString());
+    case ViewId::Product:  return sm::paneKey(QString(), this->variableOfRow(v.productId));
+    case ViewId::None:     break;
+    }
+    return QString();
+}
+
+bool vtkWindowCube::seriesMovieVariablesDrawn(int pane, QString *error) const
+{
+    QStringList names;
+    if (pane == sm::kAllPanes)
+        names = this->variablesInPanes();
+    else if (pane >= 0 && pane < 4 && m_slots[pane].view.kind == ViewId::Product)
+        names << this->variableOfRow(m_slots[pane].view.productId);
+    for (const QString &name : names) {
+        if (name.isEmpty())
+            continue;
+        if (m_variableErrors.contains(name)) {
+            if (error)
+                *error = u"%1 could not be read: %2"_s.arg(name, m_variableErrors.value(name));
+            return false;
+        }
+        // Read, and its plane for the slice on screen drawn in the pane.
+        const SimField *f = this->variableNamed(name);
+        if (!f || f->datasetId.isEmpty() || m_variablePlane.value(name, -1) != m_displayedSliceIndex)
+            return false;
+    }
+    return true;
+}
+
 void vtkWindowCube::cancelSeriesMovie()
 {
     // A window that gave its place to the next goes on in that one.
@@ -127,6 +171,10 @@ QList<QPair<int, QString>> vtkWindowCube::seriesMoviePanes() const
         if (s.view.isNone() || !s.frame || !s.frame->isVisible())
             continue;
         if (rayTraced && s.view.kind == ViewId::View3D)
+            continue;
+        // A product of the session (a moment map) is not carried to the window of the next
+        // output: only the views and the variables of the run can be followed.
+        if (this->seriesMoviePaneKey(i).isEmpty())
             continue;
         panes.append({ i, this->viewTitle(s.view) });
     }
@@ -177,7 +225,9 @@ bool vtkWindowCube::seriesMovieReady() const
 {
     sm::Readiness r;
     r.shown = !m_seriesRevealPending;
-    r.idle = this->seriesBusyReason().isEmpty();
+    r.idle = this->seriesBusyReason().isEmpty()
+            && this->seriesMovieVariablesDrawn(m_seriesMovie ? m_seriesMovie->options.pane
+                                                             : sm::kAllPanes, nullptr);
     // Only the picture of a view drawn on the server has to settle; a slice is drawn here.
     const int pane = m_seriesMovie ? m_seriesMovie->options.pane : sm::kAllPanes;
     const bool source3d = m_seriesMovie
@@ -216,9 +266,12 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
 {
     if (!old)
         return;
-    // A movie that ended but still encodes stays known through the steps the user takes after.
-    if (old->m_seriesMovieEncoding && old->m_seriesMovieEncoding->running())
-        m_seriesMovieEncoding = old->m_seriesMovieEncoding;
+    // A movie that ended but still encodes stays known through the steps the user takes
+    // after, and its end is told to this window.
+    if (old->m_seriesMovieTail) {
+        m_seriesMovieTail = old->m_seriesMovieTail;
+        m_seriesMovieTail->window = this;
+    }
     if (!old->m_seriesMovie || old->m_seriesMovie->phase == SeriesMovieRun::Phase::Over)
         return;
     const std::shared_ptr<SeriesMovieRun> run = old->m_seriesMovie;
@@ -257,6 +310,9 @@ QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
                  || !m_slots[o.pane].frame->isVisible()))
         return fail(u"The pane is no longer on screen."_s);
     const ViewId kind = all ? ViewId::None : m_slots[o.pane].view.kind;
+    // The pane of this output's window shows what the pane of the first one did.
+    if (!all && this->seriesMoviePaneKey(o.pane) != o.paneKey)
+        return fail(u"The pane no longer shows what the movie started with."_s);
 
     QImage image;
     if (kind == ViewId::View3D) {
@@ -407,6 +463,12 @@ void vtkWindowCube::SeriesMovieRun::tick()
         }
     }
     if (wait == Wait::Ready) {
+        QString variableError;
+        if (win->m_series.index == target && !win->seriesMovieVariablesDrawn(options.pane, &variableError)
+            && !variableError.isEmpty()) {
+            failFrame(variableError);
+            return;
+        }
         if (win->m_series.index != target) {
             // The step landed on another output than the one asked for.
             failFrame(u"Output %1 was not the one shown."_s.arg(win->m_series.numbers.value(target)));
@@ -478,8 +540,9 @@ void vtkWindowCube::SeriesMovieRun::over()
     }
     vtkWindowCube *win = window;
     if (win) {
-        // No other movie from this window while this one encodes (and writes its .part file).
-        win->m_seriesMovieEncoding = exporter;
+        // No other movie from this window while this one encodes (and writes its .part file);
+        // the window the user steps to next takes the run on (adoptSeriesMovie).
+        win->m_seriesMovieTail = win->m_seriesMovie;
         win->m_seriesMovie.reset();
         win->updateSeriesTimelineUi();
     }
@@ -511,6 +574,7 @@ void vtkWindowCube::SeriesMovieRun::report()
     vtkWindowCube *win = window;
     if (!win)
         return;
+    win->m_seriesMovieTail.reset();   // the encoding is over: the window may record again
     // The progress window is closed (the movie ended before the way back did, or after): the
     // cube window is the one in front.
     bringBack();
