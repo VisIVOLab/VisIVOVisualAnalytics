@@ -24,6 +24,7 @@
 #include "VolumeColorbar.h"
 #include "WorkspaceChrome.h"
 #include "app/VolumeSeries.h"
+#include "vtk/ColorMaps.h"
 #include "theme/VisivoTheme.h"
 
 #include <vtkImageData.h>
@@ -179,6 +180,7 @@ void vtkWindowCube::forgetPaneField(const QString &name)
     for (int i = 0; i < 4; ++i) {
         this->removePaneField(i, name);
         m_pendingPaneFields[std::size_t(i)].removeAll(name);
+        m_pendingPaneLooks[std::size_t(i)].removeIf([&](const pf::NamedLook &l) { return l.name == name; });
     }
 }
 
@@ -368,6 +370,111 @@ void vtkWindowCube::applyPaneFieldTokens(const QStringList &tokens)
     }
 }
 
+namespace {
+/// The colour maps this build has: a saved name outside them falls back to the default.
+QStringList availableColourMaps()
+{
+    static const QStringList names = [] {
+        QStringList out;
+        for (const std::string &name : ColorMaps::GetColorMapNames())
+            out << QString::fromStdString(name);
+        return out;
+    }();
+    return names;
+}
+
+/// A saved look put on a field of a pane. A colour map this build lacks leaves the field's own.
+void applySavedLook(FieldLook &field, const pf::NamedLook &saved)
+{
+    field.colourMap = pf::knownColourMap(saved.colourMap, availableColourMaps(), field.colourMap);
+    field.scale = static_cast<LutScale::Mode>(saved.scale);
+    field.scaleGamma = saved.gamma;
+    // The stretch is the user's: the default one (log for a positive field over three decades) is
+    // not chosen over it when the first plane arrives.
+    field.scaleChosen = true;
+    if (saved.opacity)
+        field.opacity = *saved.opacity;
+}
+}   // namespace
+
+QStringList vtkWindowCube::paneLookTokens() const
+{
+    const vp::SlotNames shown = this->shownPaneVariables();
+    QStringList out;
+    for (int i = 0; i < 4; ++i) {
+        const auto slot = std::size_t(i);
+        const PaneFieldState &st = m_paneFields[slot];
+        QList<pf::NamedLook> looks;
+        // The pane's own variable: as the pane shows it, else as it was last left (the pane is
+        // not mounted yet, or the variable is still waiting for the run's list).
+        const QString base = !shown[slot].isEmpty() ? shown[slot] : m_pendingVariablePanes[slot];
+        if (!base.isEmpty()) {
+            const Pane2DView *pv = m_paneViews[i];
+            const bool mounted = !shown[slot].isEmpty() && pv && pv->lutInitialized()
+                    && m_slots[i].view.kind == ViewId::Product
+                    && m_paneProductId[slot] == m_slots[i].view.productId;
+            pf::NamedLook own;
+            own.name = base;
+            if (mounted) {
+                own.colourMap = pv->colorMapName();
+                own.scale = static_cast<int>(pv->scale());
+                own.gamma = pv->gamma();
+                looks << own;
+            } else if (const auto kept = m_variableLooks.lookOf(base); kept && (!kept->colourMap.isEmpty() || kept->scale != 0)) {
+                own.colourMap = kept->colourMap;
+                own.scale = kept->scale;
+                own.gamma = kept->gamma;
+                looks << own;
+            }
+        }
+        for (const auto &e : st.extras) {
+            pf::NamedLook look;
+            look.name = e->name;
+            look.colourMap = e->colourMap;
+            look.scale = static_cast<int>(e->scale);
+            look.gamma = e->scaleGamma;
+            look.opacity = e->opacity;
+            looks << look;
+        }
+        // A list still waiting for the run's list keeps the looks it came with.
+        for (const QString &name : m_pendingPaneFields[slot])
+            if (!pf::lookFor(looks, name))
+                if (const auto kept = pf::lookFor(m_pendingPaneLooks[slot], name))
+                    looks << *kept;
+        out << pf::encodeLooks(looks);
+    }
+    return out;
+}
+
+void vtkWindowCube::applyPaneLookTokens(const QStringList &tokens, const QStringList &variables)
+{
+    for (int i = 0; i < 4; ++i) {
+        const auto slot = std::size_t(i);
+        m_pendingPaneLooks[slot] = pf::decodeLooks(i < tokens.size() ? tokens[i] : QString());
+        // The pane's own variable keeps its look by name, as it does when it moves between panes
+        // (#798): the pane takes it when its product is mounted. The layout is what the window
+        // opens with (or the next output carries over), so its look replaces the one kept.
+        const QString variable = i < variables.size() ? variables[i] : QString();
+        const auto own = variable.isEmpty() ? std::nullopt
+                                            : pf::lookFor(m_pendingPaneLooks[slot], variable);
+        if (own) {
+            // A map this build lacks leaves the variable's own (or the default at the mount); its
+            // stretch is kept.
+            vp::Look look = m_variableLooks.lookOf(variable).value_or(vp::Look{});
+            look.colourMap = pf::knownColourMap(own->colourMap, availableColourMaps(), look.colourMap);
+            look.scale = own->scale;
+            look.gamma = own->gamma;
+            m_variableLooks.remember(variable, look);
+        }
+        // Fields the pane already has are put to the layout's look now; the others when they are made.
+        for (const auto &e : m_paneFields[slot].extras)
+            if (const auto saved = pf::lookFor(m_pendingPaneLooks[slot], e->name))
+                applySavedLook(*e, *saved);
+        if (!m_paneFields[slot].extras.empty())
+            this->queuePaneComposite(i);
+    }
+}
+
 void vtkWindowCube::swapPaneFields(int a, int b)
 {
     if (a == b || a < 0 || b < 0 || a > 3 || b > 3)
@@ -375,6 +482,7 @@ void vtkWindowCube::swapPaneFields(int a, int b)
     // The list belongs to the view, not to the slot: it moves with the view it was added to.
     std::swap(m_paneFields[std::size_t(a)], m_paneFields[std::size_t(b)]);
     std::swap(m_pendingPaneFields[std::size_t(a)], m_pendingPaneFields[std::size_t(b)]);
+    std::swap(m_pendingPaneLooks[std::size_t(a)], m_pendingPaneLooks[std::size_t(b)]);
     for (int *slot : { &m_lutPanelFieldSlot, &m_fieldLutCustomizerSlot })
         if (*slot == a)
             *slot = b;
@@ -400,6 +508,8 @@ void vtkWindowCube::resolvePendingPaneFields()
         if (!m_pendingVariablePanes[std::size_t(i)].isEmpty())
             continue;
         const QStringList pending = m_pendingPaneFields[std::size_t(i)];
+        const QList<pf::NamedLook> pendingLooks = m_pendingPaneLooks[std::size_t(i)];
+        m_pendingPaneLooks[std::size_t(i)].clear();
         m_pendingPaneFields[std::size_t(i)].clear();
         for (const QString &name : pf::resolve(pf::encode(pending), m_siblingFieldList,
                                                this->filepath, bases[std::size_t(i)])) {
@@ -409,6 +519,8 @@ void vtkWindowCube::resolvePendingPaneFields()
             look->name = name;
             look->colourMap = QString::fromLatin1(vf::defaultMapFor(int(st.extras.size())));
             look->lut = vtkSmartPointer<vtkLookupTable>::New();
+            if (const auto saved = pf::lookFor(pendingLooks, name))
+                applySavedLook(*look, *saved);
             this->variableRow(name);   // its Session Data row
             st.extras.push_back(std::move(look));
             any = true;

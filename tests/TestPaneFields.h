@@ -32,4 +32,11 @@ private slots:
     void tokens_aVariablePickedAsTheBaseLeavesTheList();
     void layout_anotherLayoutReplacesTheListsNotAddsToThem();
     void layout_keptAndRestoredFieldsTakeTheLayoutsOrder();
+    void looks_roundTripKeepsMapScaleGammaAndOpacity();
+    void looks_anAwkwardNameOrMapCannotSplitTheToken();
+    void looks_anOlderLayoutHasNoLooksAndStillReads();
+    void looks_aDamagedTokenKeepsWhatReads();
+    void looks_aReorderKeepsEachFieldsOwnMap();
+    void looks_anUnknownMapFallsBackToTheDefault();
+    void looks_scaleNamesCoverEveryStretch();
 };

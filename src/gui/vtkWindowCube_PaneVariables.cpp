@@ -521,8 +521,10 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
     const auto look = m_variableLooks.lookOf(name);
     if (!look)
         return;
-    if (!look->colourMap.isEmpty())
-        pv->setColorMap(look->colourMap, static_cast<LutScale::Mode>(look->scale), look->gamma, false);
+    // A look with a stretch and no map (a saved map this build lacks, #832) keeps the pane's own map.
+    if (!look->colourMap.isEmpty() || look->scale != 0)
+        pv->setColorMap(look->colourMap.isEmpty() ? pv->colorMapName() : look->colourMap,
+                        static_cast<LutScale::Mode>(look->scale), look->gamma, false);
     if (look->invert)
         pv->setInvert(true);
     if (look->hasRange && visivo::momentrange::rangeAcceptable(look->lo, look->hi)) {
