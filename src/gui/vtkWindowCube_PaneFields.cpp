@@ -401,10 +401,17 @@ void vtkWindowCube::resolvePendingPaneFields()
         // The order is the layout's (Layered and Split read it): the looks kept and the ones just
         // made are put in it, the kept looks as they are.
         {
-            const QStringList order = pf::orderLike(st.names(), pending);
+            const QStringList before = st.names();
+            const QStringList order = pf::orderLike(before, pending);
             std::stable_sort(st.extras.begin(), st.extras.end(), [&](const auto &a, const auto &b) {
                 return order.indexOf(a->name) < order.indexOf(b->name);
             });
+            // Only the order changed: the picture already composed and the cards are of the old
+            // order, so both are redone.
+            if (st.names() != before) {
+                this->queuePaneComposite(i);
+                any = true;
+            }
         }
         // The pane now shows a variable that is also in its list (the user picked it from the
         // dropdown): it is the pane's own card, not a second one.
