@@ -6,6 +6,8 @@
 #include "LutScale.h"
 #include "theme/SegmentedToggle.h"
 
+#include <cmath>
+
 #include <vtkDataSetAttributes.h>
 #include <vtkDoubleArray.h>
 #include <vtkExtractHistogram.h>
@@ -242,8 +244,10 @@ void LUTCustomizerWidget::setupPlot()
     this->refLineMax->point1->setCoords(0, 0);
     this->refLineMax->point2->setCoords(0, 1);
 
-    QObject::connect(ui->plot, &QCustomPlot::itemClick, this,
-                     &LUTCustomizerWidget::selectReferenceLine);
+    // A line is picked up on the press, near it as well as on it: the plot's own
+    // item click comes on the release, after the press has started a pan.
+    QObject::connect(ui->plot, &QCustomPlot::mousePress, this,
+                     &LUTCustomizerWidget::pickReferenceLine);
     QObject::connect(ui->plot, &QCustomPlot::mouseMove, this,
                      &LUTCustomizerWidget::moveReferenceLine);
     QObject::connect(ui->plot, &QCustomPlot::mouseRelease, this,
@@ -544,15 +548,50 @@ void LUTCustomizerWidget::resetMax()
     ui->plot->replot();
 }
 
-void LUTCustomizerWidget::selectReferenceLine(QCPAbstractItem *item)
+QCPItemStraightLine *LUTCustomizerWidget::referenceLineAt(int px) const
 {
-    this->selectedLine = qobject_cast<QCPItemStraightLine *>(item);
+    // The nearer of the two within a few pixels; on a tie (the lines on one
+    // pixel) the side of the press picks: left takes Min, right takes Max.
+    constexpr double kGrab = 6.0;
+    const auto pixelOf = [this](const QCPItemStraightLine *line) {
+        return ui->plot->xAxis->coordToPixel(line->point1->coords().x());
+    };
+    const double dMin = px - pixelOf(this->refLineMin);
+    const double dMax = px - pixelOf(this->refLineMax);
+    const bool nearMin = std::abs(dMin) <= kGrab;
+    const bool nearMax = std::abs(dMax) <= kGrab;
+    if (nearMin && nearMax) {
+        if (std::abs(std::abs(dMin) - std::abs(dMax)) < 0.5)
+            return dMax > 0 ? this->refLineMax : this->refLineMin;
+        return std::abs(dMin) < std::abs(dMax) ? this->refLineMin : this->refLineMax;
+    }
+    return nearMin ? this->refLineMin : nearMax ? this->refLineMax : nullptr;
+}
+
+void LUTCustomizerWidget::pickReferenceLine(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton)
+        return;
+    QCPItemStraightLine *line = referenceLineAt(event->pos().x());
+    if (!line)
+        return;   // away from both: the press pans the plot
+    // Before the plot hands the press on: no pan starts under the line.
+    this->selectedLine = line;
     ui->plot->setInteraction(QCP::iRangeDrag, false);
+    line->setSelected(true);
+    ui->plot->replot();
 }
 
 void LUTCustomizerWidget::moveReferenceLine(QMouseEvent *event)
 {
-    if (!this->selectedLine || event->buttons().testFlag(Qt::NoButton)) {
+    if (!this->selectedLine || event->buttons() == Qt::NoButton) {
+        // Hovering: show that a line can be taken.
+        if (event->buttons() == Qt::NoButton) {
+            if (referenceLineAt(event->pos().x()))
+                ui->plot->setCursor(Qt::SizeHorCursor);
+            else
+                ui->plot->unsetCursor();
+        }
         return;
     }
 
