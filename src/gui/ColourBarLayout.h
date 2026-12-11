@@ -37,7 +37,7 @@ inline constexpr int kCaptionWrapPx = 160;   ///< a caption-only strip (no bar):
 // The slim bar a narrow pane shows in place of the full one: no title, note or
 // caption, three ticks, tighter padding and gaps.
 inline constexpr int kSlimPad = 4;
-inline constexpr int kSlimGap = 4;      ///< from the data to a slim bar
+inline constexpr int kSlimGap = kDataGap;   ///< from the data to a slim bar: the same gap
 inline constexpr int kSlimMargin = 4;   ///< from the column's outer edge, slim
 inline constexpr int kAxisMinPx = 88;   ///< a Y axis column that still reads its labels
 inline constexpr int kMinDataPx = 64;   ///< the least width the picture itself keeps

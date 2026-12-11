@@ -47,6 +47,9 @@ public:
     /// Logical pixels the bar takes at the bottom of its host, margins included:
     /// what a 2-D view keeps free below its axes so the bar does not cover them.
     static int reservedHeight();
+    /// Logical pixels from the host's bottom to the slider's top edge (its own margin below
+    /// it is part of reservedHeight but not of what a margin to the slider is measured to).
+    static int sliderTopHeight();
 
 signals:
     /// Emitted when the user drags or arrows the overlay slider. The host

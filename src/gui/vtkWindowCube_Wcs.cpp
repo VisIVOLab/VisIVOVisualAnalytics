@@ -927,22 +927,26 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
     // the room the gutter keeps for them; the channel bar's strip is left out. The slice view
     // drops the y title in a squeezed axis column and the x title above a short pane; the moment
     // view always draws both.
-    const double reserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::reservedHeight() * dpr : 0.;
+    // The margin to the channel slider is measured to its top edge, which stands a margin above
+    // the reserved strip's bottom.
+    const double reserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::sliderTopHeight() * dpr : 0.;
     const bool yTitle = !slice || g.left >= 0.8 * CubeGeom::ImageGutter{}.left * dpr;
     const bool xTitle = !slice || !(reserve > 0. && g.bottom - reserve < 46. * dpr);
-    const visivo::AxisReach reach = visivo::axisReach(
-            this->showWcsAxes, slice ? m_slice2dYLabelChars : m_moment2dYLabelChars, yTitle, xTitle, dpr);
+    // What the overlay measured on its actors; until it has, the estimate from the offsets it uses.
+    const visivo::AxisReach &seen = slice ? m_slice2dReach : m_moment2dReach;
+    const visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
+            : seen.bottom > 0.0 ? seen : visivo::axisReach(true, 0, yTitle, xTitle, dpr);
     return CubeGeom::centredOnBlock(g, barHost ? ColourBarColumn::plotSideExtent(barHost) * dpr : 0.,
                                     reach.left, reach.bottom, reach.top, reserve);
 }
 
-void vtkWindowCube::noteYLabelChars(bool slice, int measured)
+void vtkWindowCube::noteAxesReach(bool slice, const visivo::AxisReach &measured)
 {
-    int &kept = slice ? m_slice2dYLabelChars : m_moment2dYLabelChars;
-    const int next = visivo::yLabelCharsNext(kept, measured);
-    if (next == kept)
+    visivo::AxisReach &kept = slice ? m_slice2dReach : m_moment2dReach;
+    if (!visivo::axisReachMoved(kept, measured))
         return;
-    kept = next;
+    kept = measured;
+    // Not from inside this frame's render: the layout (and with it the picture's place) follows.
     QTimer::singleShot(0, this, [this, slice]() { this->layout2dPaneFor(slice, /*force=*/false); });
 }
 
@@ -1223,14 +1227,18 @@ void vtkWindowCube::updateSliceWcsOverlay()
     // as many of the others as fit side by side (#544).
     CubeWcs::thinXTickLabels(renderer, this->sliceOverlayXTickActors, xRight - axisX, dpr,
                              /*skipFirst=*/true);
-    // The longest y label sets how far left the title stands, hence the plot block's left edge:
-    // the layout is told once it changes (not from inside this frame's render).
-    this->noteYLabelChars(/*slice=*/true, sliceYLabelChars);
     // The y title clears the tick labels, whatever their precision.
     this->sliceOverlayYTitleActor->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * dpr, 12. * dpr,
                                                  sliceYLabelChars, visivo::kYLabelCharWidth * dpr, visivo::kYTickGap * dpr)),
             static_cast<int>((bottomMargin + yTop) / 2.));
+    // What the axes now draw beyond the picture, read from the actors: the plot block is
+    // centred on it (#846).
+    this->noteAxesReach(/*slice=*/true,
+                        CubeWcs::measureAxesReach(renderer, this->sliceOverlayXTickActors,
+                                                  this->sliceOverlayYTickActors,
+                                                  this->sliceOverlayXTitleActor, this->sliceOverlayYTitleActor,
+                                                  axisX, bottomMargin, yTop));
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks for slice x=%1..%2 y=%3..%4 size=%5x%6 actor=%7 endpoints=(%8,%9)->(%10,%11) outer=%12")
                        .arg(visible.xmin, 0, 'g', 12)
@@ -1403,11 +1411,15 @@ void vtkWindowCube::updateMomentWcsOverlay()
     // Leftmost label dropped (corner collision), the rest thinned to fit (#544).
     CubeWcs::thinXTickLabels(renderer, this->momentOverlayXTickActors, xRight - axisX, dpr,
                              /*skipFirst=*/true);
-    this->noteYLabelChars(/*slice=*/false, momentYLabelChars);
     this->momentOverlayYTitleActor->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * dpr, 12. * dpr,
                                                  momentYLabelChars, visivo::kYLabelCharWidth * dpr, visivo::kYTickGap * dpr)),
             static_cast<int>((bottomMargin + yTop) / 2.));
+    this->noteAxesReach(/*slice=*/false,
+                        CubeWcs::measureAxesReach(renderer, this->momentOverlayXTickActors,
+                                                  this->momentOverlayYTickActors,
+                                                  this->momentOverlayXTitleActor, this->momentOverlayYTitleActor,
+                                                  axisX, bottomMargin, yTop));
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks for moment x=%1..%2 y=%3..%4 size=%5x%6 actor=%7 endpoints=(%8,%9)->(%10,%11) outer=%12")
                        .arg(visible.xmin, 0, 'g', 12)

@@ -111,7 +111,16 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
         this->m_barColumn->followLocalCamera(
                 this->m_renderStack, ui->vtk, ui->vtk,
                 [this, cache](int width, int height) -> std::optional<double> {
-                    return cache->get(this->renderer.Get(), width, height);
+                    // The particles' own box next to the props': the splat and glyph mappers
+                    // can report no bounds while the small helper props do, and the data would
+                    // then look as if it stopped near the middle of the view.
+                    std::optional<CubeGeom::Bounds6> own;
+                    if (this->sourcePoints && this->sourcePoints->GetNumberOfPoints() > 0) {
+                        CubeGeom::Bounds6 b{};
+                        this->sourcePoints->GetBounds(b.data());
+                        own = b;
+                    }
+                    return cache->get(this->renderer.Get(), width, height, own);
                 });
     }
     QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this,

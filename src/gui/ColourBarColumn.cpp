@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QSplitter>
 
 #include <algorithm>
@@ -357,6 +358,17 @@ ColourBarColumn *ColourBarColumn::wrapOverlay(QWidget *content)
 void ColourBarColumn::setDataRightProvider(std::function<std::optional<double>()> provider)
 {
     m_dataRight = std::move(provider);
+    // Looked at again on a timer, besides after every frame: a camera that moved while no frame
+    // was swapped (a view that only redraws its own texture) must still be seen.
+    if (!m_poll) {
+        m_poll = new QTimer(this);
+        m_poll->setInterval(200);
+        QObject::connect(m_poll, &QTimer::timeout, this, [this]() {
+            if (this->isVisible())
+                this->updateAside();
+        });
+        m_poll->start();
+    }
     this->updateAside();
 }
 
@@ -438,6 +450,23 @@ void ColourBarColumn::updateAside()
         || host->height() < visivo::colourbar::kMinPlacementPx)
         return;
     const std::optional<double> right = m_dataRight();
+    // What the provider answers, now and then (a line a second at most, and only for a change):
+    // the move-aside depends on a camera read the client cannot show.
+    if (!m_logClock.isValid() || m_logClock.elapsed() > 1000) {
+        const bool none = !right.has_value();
+        if (none != m_lastNone || (right && std::abs(*right - m_lastRight) > 6.0)) {
+            m_logClock.restart();
+            m_lastNone = none;
+            m_lastRight = right.value_or(0.0);
+            qInfo().noquote() << u"[colourbar] 3-D bars: data reaches %1 (pane %2x%3, framed column x=%4, edge x=%5, %6)"_s
+                                         .arg(right ? QString::number(*right, 'f', 0) : u"unknown (no camera read)"_s)
+                                         .arg(host->width())
+                                         .arg(host->height())
+                                         .arg(visivo::colourbar::bar3dFramedX(host->width(), host->height(), m_width))
+                                         .arg(visivo::colourbar::bar3dEdgeX(host->width(), m_width))
+                                         .arg(m_aside ? u"aside"_s : u"beside the box"_s);
+        }
+    }
     if (!right)
         return;   // no camera to read: the bars stay where they are
     const int framed = visivo::colourbar::bar3dFramedX(host->width(), host->height(), m_width);

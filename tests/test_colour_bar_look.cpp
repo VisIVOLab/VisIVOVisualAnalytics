@@ -112,6 +112,7 @@ private slots:
     void the3dBarsOverlayAFullWidthViewAndSlideAside();
     void theOverlayFollowsThePageOnScreen();
     void aPaneWithNoRoomKeepsItsBarsBesideTheView();
+    void theBarsLookAtTheCameraOnATimerToo();
     void a2dPaneStandsItsBarsBesideThePicture();
 };
 
@@ -710,6 +711,35 @@ void TestColourBarLook::theOverlayFollowsThePageOnScreen()
     QVERIFY(floor > 0);
     const int x = bar->geometry().left() - 2;
     QCOMPARE(shot.pixelColor(x, floor + 2).alpha(), 0);
+}
+
+void TestColourBarLook::theBarsLookAtTheCameraOnATimerToo()
+{
+    // A camera that moves while no frame is swapped (nothing calls updateAside): the column
+    // still sees it within a fraction of a second.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    std::optional<double> dataRight = 100.0;
+    column->setDataRightProvider([&dataRight]() { return dataRight; });
+    parent.resize(1000, 500);
+    parent.show();
+    QCoreApplication::processEvents();
+    namespace cb = visivo::colourbar;
+    const int colW = column->reservedWidth();
+    const int framed = cb::bar3dFramedX(host->width(), host->height(), colW);
+    QCOMPARE(column->x(), framed);
+    dataRight = 5000.0;
+    QTRY_COMPARE_WITH_TIMEOUT(column->x(), cb::bar3dEdgeX(host->width(), colW), 1000);
+    dataRight = 100.0;
+    QTRY_COMPARE_WITH_TIMEOUT(column->x(), framed, 1000);
 }
 
 void TestColourBarLook::aPaneWithNoRoomKeepsItsBarsBesideTheView()

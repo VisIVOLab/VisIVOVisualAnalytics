@@ -1,5 +1,6 @@
 #include "Pane2DView.h"
 
+#include "ChannelOverlay.h"
 #include "ColorMaps.h"
 #include "ColourBarColumn.h"
 #include "CubeViewportGeometry.h"
@@ -845,9 +846,15 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
     // room the gutter keeps for them; the channel bar's strip is left out.
     const bool yTitle = !this->yTitleHidden(g);
     const bool xTitle = !(m_bottomReserve > 0 && g.bottom - m_bottomReserve * d < 46. * d);
-    const visivo::AxisReach reach = visivo::axisReach(m_showWcsAxes, m_yLabelChars, yTitle, xTitle, d);
+    // Measured on the overlay's actors once they have drawn; the estimate stands until then.
+    const visivo::AxisReach reach = !m_showWcsAxes ? visivo::AxisReach{}
+            : m_reach.bottom > 0.0 ? m_reach : visivo::axisReach(true, 0, yTitle, xTitle, d);
+    // The margin to the channel slider is measured to its top edge.
+    const double sliderTop = m_bottomReserve > 0
+            ? std::max(0, m_bottomReserve - (ChannelOverlay::reservedHeight() - ChannelOverlay::sliderTopHeight()))
+            : 0;
     return CubeGeom::centredOnBlock(g, ColourBarColumn::plotSideExtent(m_widget) * d, reach.left,
-                                    reach.bottom, reach.top, m_bottomReserve * d);
+                                    reach.bottom, reach.top, sliderTop * d);
 }
 
 bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const
@@ -1101,18 +1108,20 @@ void Pane2DView::updateWcsOverlay()
     // Drop the leftmost x label (corner collision with the bottom y label) and keep
     // only as many of the others as fit side by side (#544).
     CubeWcs::thinXTickLabels(m_renderer, m_overlayXTicks, xRight - axisX, d, /*skipFirst=*/true);
-    // The longest y label sets how far left the title stands, hence the block's left edge: the
-    // layout is told once it changes (not from inside this frame's render).
-    const int labelChars = visivo::yLabelCharsNext(m_yLabelChars, yLabelChars);
-    if (labelChars != m_yLabelChars) {
-        m_yLabelChars = labelChars;
-        QMetaObject::invokeMethod(this, &Pane2DView::refitForLut, Qt::QueuedConnection);
-    }
     // The y title clears the tick labels, whatever their precision.
     m_overlayYTitle->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * d, 12. * d, yLabelChars,
                                                  visivo::kYLabelCharWidth * d, visivo::kYTickGap * d)),
             static_cast<int>((bottomMargin + yTop) / 2.));
+    // What the axes now draw beyond the picture, read from the actors: the plot block is
+    // centred on it (#846). The layout follows once it changed, not from inside this render.
+    const visivo::AxisReach reach = CubeWcs::measureAxesReach(
+            m_renderer, m_overlayXTicks, m_overlayYTicks, m_overlayXTitle, m_overlayYTitle, axisX,
+            bottomMargin, yTop);
+    if (visivo::axisReachMoved(m_reach, reach)) {
+        m_reach = reach;
+        QMetaObject::invokeMethod(this, &Pane2DView::refitForLut, Qt::QueuedConnection);
+    }
 }
 
 void Pane2DView::setOverlayPath(const std::vector<std::array<double, 2>> &pixels)

@@ -390,7 +390,8 @@ inline constexpr double kLabelHalfHeight = 9.0;  ///< half a tick label's height
 
 /// What the axes draw beyond the picture's edges, in device pixels (@p dpr scales the logical
 /// offsets above, as the overlays scale them), from the longest y label (@p yLabelChars, 0 when
-/// not measured yet).
+/// not measured yet). The overlays measure the actors as placed once they have drawn
+/// (CubeWcs::measureAxesReach); this estimate stands until then.
 struct AxisReach
 {
     double left{ 0.0 };
@@ -421,12 +422,12 @@ inline AxisReach axisReach(bool axesShown, int yLabelChars, bool yTitleShown, bo
     return r;
 }
 
-/// The longest-label count to keep after measuring @p measured: it grows at once and shrinks
-/// only by more than one character, so the block does not shift between two label widths
-/// (every shift refits the picture).
-inline int yLabelCharsNext(int kept, int measured)
+/// Whether a newly measured reach differs from the kept one by more than a few pixels: a label
+/// that lost a digit is not worth refitting the picture for.
+inline bool axisReachMoved(const AxisReach &kept, const AxisReach &now, double slack = 3.0)
 {
-    return (measured > kept || measured + 1 < kept) ? measured : kept;
+    return std::abs(now.left - kept.left) > slack || std::abs(now.bottom - kept.bottom) > slack
+            || std::abs(now.top - kept.top) > slack;
 }
 
 }   // namespace visivo

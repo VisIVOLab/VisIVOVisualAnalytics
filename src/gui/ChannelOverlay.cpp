@@ -222,6 +222,11 @@ int ChannelOverlay::reservedHeight()
     return kOverlayHeight + 2 * kOverlayMargin;
 }
 
+int ChannelOverlay::sliderTopHeight()
+{
+    return kOverlayHeight + kOverlayMargin;
+}
+
 void ChannelOverlay::repositionOverParent()
 {
     auto *p = parentWidget();

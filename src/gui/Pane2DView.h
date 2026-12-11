@@ -26,6 +26,7 @@
 #include "LinkedCameraSync.h"
 #include "ViewportRefitGate.h"
 #include "LutScale.h"
+#include "WcsAxisTicks.h"
 
 class QTimer;
 class QWidget;
@@ -249,7 +250,7 @@ private:
     double m_fitBottom{ -1. };
     double m_fitLeft{ -1. };   ///< left and top of the last fit's gutter (to read the zoom back)
     double m_fitTop{ -1. };
-    int m_yLabelChars{ 0 };     ///< the longest y label (kept, see yLabelCharsNext): the block's left edge
+    visivo::AxisReach m_reach;   ///< what the axes draw beyond the picture, measured (device px; bottom 0: not yet)
     int m_bottomReserve{ 0 };   ///< logical px kept free at the bottom (channel bar)
 
     // overlay cache (see vtkWindowCube::updateMomentWcsOverlay)

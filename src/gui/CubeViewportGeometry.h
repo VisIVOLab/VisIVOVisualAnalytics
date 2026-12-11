@@ -174,7 +174,12 @@ bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx,
 /// now: its visible props' bounds projected through the active camera (visivo::colourbar::
 /// projectedRightPx). The 3-D views' colour bars slide aside when it reaches them (#846).
 /// Nothing without a renderer, with nothing visible or with a degenerate view.
-std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx);
+/// @p dataBounds, when the window knows its data's box itself, are joined to the props' bounds:
+/// a mapper that reports none (or a few small helper props that do) must not make the data look
+/// as if it stopped at the middle of the view.
+using Bounds6 = std::array<double, 6>;
+std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx,
+                                           const std::optional<Bounds6> &dataBounds = std::nullopt);
 
 /// projectedDataRightPx for a view asked after every frame (and after every recomposite of the
 /// window, which is no new frame): the answer is kept while the camera, the renderer, the props
@@ -184,7 +189,8 @@ std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx
 class DataRightCache
 {
 public:
-    std::optional<double> get(vtkRenderer *renderer, double widthPx, double heightPx);
+    std::optional<double> get(vtkRenderer *renderer, double widthPx, double heightPx,
+                              const std::optional<Bounds6> &dataBounds = std::nullopt);
 
 private:
     vtkRenderer *m_renderer{ nullptr };
@@ -194,6 +200,7 @@ private:
     double m_width{ 0.0 };
     double m_height{ 0.0 };
     long long m_madeAtMs{ -1 };
+    std::optional<Bounds6> m_dataBounds;
     std::optional<double> m_result;
 };
 

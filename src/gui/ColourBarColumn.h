@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QPair>
 #include <QVector>
 #include <QWidget>
@@ -13,6 +14,7 @@
 
 class QPainter;
 class QStackedWidget;
+class QTimer;
 
 /// The strip beside a view that holds its colour bars (issue #682): the bars
 /// are never drawn over the data. The view and the column sit side by side in
@@ -171,7 +173,11 @@ private:
     bool m_stacking{ false };
     bool m_overlay{ false };
     bool m_aside{ false };
-    bool m_beside{ false };   ///< an overlay column that stands beside the view for lack of room
+    bool m_beside{ false };
+    QTimer *m_poll{ nullptr };       ///< looks at the camera now and then (setDataRightProvider)
+    QElapsedTimer m_logClock;
+    bool m_lastNone{ false };
+    double m_lastRight{ 0.0 };   ///< an overlay column that stands beside the view for lack of room
     std::function<std::optional<double>()> m_dataRight;
     void placeOverlay();
     /// Overlay or beside the view, by the host's shape (visivo::colourbar::bar3dBesideView).

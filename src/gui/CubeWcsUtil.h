@@ -43,6 +43,16 @@ void configureVerticalAxisTitle(vtkAxisActor2D *axis);
 void thinXTickLabels(vtkRenderer *renderer,
                      const std::vector<vtkSmartPointer<vtkTextActor>> &labels, double axisPx,
                      double dpr, bool skipFirst);
+/// What the axes draw beyond the picture, read from the text actors as they are placed (their
+/// display position and bounding box, in device pixels): the far edge of the y labels and
+/// title to the left of @p axisX, the lowest edge of the x labels and title under
+/// @p bottomMargin, the highest edge of the y labels over @p yTop. Hidden actors count for
+/// nothing. The plot block of a 2-D pane is centred on this (#846).
+visivo::AxisReach measureAxesReach(vtkRenderer *renderer,
+                                   const std::vector<vtkSmartPointer<vtkTextActor>> &xTicks,
+                                   const std::vector<vtkSmartPointer<vtkTextActor>> &yTicks,
+                                   vtkTextActor *xTitle, vtkTextActor *yTitle, double axisX,
+                                   double bottomMargin, double yTop);
 /// Point a VTK text property at the app's bundled Lato (extracted from resources to
 /// a cache file) so the 2-D overlays share the UI font, not VTK's default (§3.0c #8).
 void applyOverlayFont(vtkTextProperty *tp);

@@ -639,10 +639,13 @@ void vtkWindowImage::layoutPanels()
         const std::size_t at = static_cast<std::size_t>(panel);
         const int viewport[2] = { std::max(1, static_cast<int>(std::lround((pixels[at].w - gutter) * scale))),
                                   std::max(1, static_cast<int>(std::lround(pixels[at].h * scale))) };
-        const double axisRoom = this->wcsGutter(viewport).left / scale;
+        const CubeGeom::ImageGutter room = this->wcsGutter(viewport);
+        const double axisRoom = room.left / scale;
         const double drawn = m_wcsDrawn.bottom > 0.0 ? m_wcsDrawn.left / scale : axisRoom;
+        // Right of the picture there is the plot's own margin (room for the last x label) and
+        // then the gutter the bar stands in: the block ends at the bar.
         shifts[at] = std::max(0, static_cast<int>(std::lround(visivo::colourbar::blockAlongShift(
-                                         { axisRoom, static_cast<double>(gutter), 0.0, 0.0 },
+                                         { axisRoom, gutter + room.right / scale, 0.0, 0.0 },
                                          ColourBarColumn::plotSideExtent(host), drawn))));
     }
     for (int panel = 0; panel < count; ++panel) {

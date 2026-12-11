@@ -484,15 +484,24 @@ bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx,
     return true;
 }
 
-std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx)
+std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx,
+                                           const std::optional<Bounds6> &dataBounds)
 {
     auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
     if (!camera)
         return std::nullopt;
     double b[6];
     renderer->ComputeVisiblePropBounds(b);
-    if (!validBounds(b))
+    const bool propsValid = validBounds(b);
+    if (dataBounds && validBounds(dataBounds->data())) {
+        for (int axis = 0; axis < 3; ++axis) {
+            b[2 * axis] = propsValid ? std::min(b[2 * axis], (*dataBounds)[2 * axis]) : (*dataBounds)[2 * axis];
+            b[2 * axis + 1] = propsValid ? std::max(b[2 * axis + 1], (*dataBounds)[2 * axis + 1])
+                                         : (*dataBounds)[2 * axis + 1];
+        }
+    } else if (!propsValid) {
         return std::nullopt;   // nothing visible yet (VTK's empty box is inverted)
+    }
     visivo::framing::Camera pose;
     camera->GetPosition(pose.position.data());
     camera->GetFocalPoint(pose.focal.data());
@@ -504,7 +513,8 @@ std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx
                                                heightPx);
 }
 
-std::optional<double> DataRightCache::get(vtkRenderer *renderer, double widthPx, double heightPx)
+std::optional<double> DataRightCache::get(vtkRenderer *renderer, double widthPx, double heightPx,
+                                          const std::optional<Bounds6> &dataBounds)
 {
     auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
     if (!camera)
@@ -520,7 +530,8 @@ std::optional<double> DataRightCache::get(vtkRenderer *renderer, double widthPx,
                                     .count();
     const bool same = renderer == m_renderer && camera->GetMTime() == m_cameraMTime
             && renderer->GetMTime() == m_rendererMTime && stamp == m_propsStamp
-            && widthPx == m_width && heightPx == m_height && m_madeAtMs >= 0
+            && widthPx == m_width && heightPx == m_height && dataBounds == m_dataBounds
+            && m_madeAtMs >= 0
             && nowMs - m_madeAtMs < 1000;
     if (same)
         return m_result;
@@ -531,7 +542,8 @@ std::optional<double> DataRightCache::get(vtkRenderer *renderer, double widthPx,
     m_width = widthPx;
     m_height = heightPx;
     m_madeAtMs = nowMs;
-    m_result = projectedDataRightPx(renderer, widthPx, heightPx);
+    m_dataBounds = dataBounds;
+    m_result = projectedDataRightPx(renderer, widthPx, heightPx, dataBounds);
     return m_result;
 }
 

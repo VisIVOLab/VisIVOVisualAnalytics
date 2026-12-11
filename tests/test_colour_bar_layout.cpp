@@ -605,10 +605,11 @@ void TestColourBarLayout::theAxisReachFollowsTheLabelsAsDrawn()
     // No axes, nothing drawn beyond the picture.
     const visivo::AxisReach none = visivo::axisReach(false, 11, true, true, 1.0);
     QCOMPARE(none.left + none.bottom + none.top, 0.0);
-    // The kept label count grows at once and shrinks only past one character.
-    QCOMPARE(visivo::yLabelCharsNext(8, 9), 9);
-    QCOMPARE(visivo::yLabelCharsNext(8, 7), 8);
-    QCOMPARE(visivo::yLabelCharsNext(8, 6), 6);
+    // A measured reach replaces the kept one only when it moved by more than a few pixels.
+    const visivo::AxisReach kept{ 100, 47, 9 };
+    QVERIFY(!visivo::axisReachMoved(kept, { 102, 46, 10 }));
+    QVERIFY(visivo::axisReachMoved(kept, { 108, 47, 9 }));
+    QVERIFY(visivo::axisReachMoved(kept, { 100, 47, 14 }));
 }
 
 void TestColourBarLayout::theBlockIsCentredOnWhatTheOverlayDraws()
