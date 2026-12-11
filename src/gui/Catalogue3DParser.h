@@ -142,32 +142,45 @@ inline QString normalizeColName(const QString &raw)
 }
 
 /// The VLKB writes "no value" as -9999 in a number column and as the word
-/// "missing" in a text one; other archives use "nan", "null" or leave the cell
-/// empty. None of these is a measurement, so none may reach a colour scale, a
-/// range or a position. (-9999 is the one sentinel taken as a number: it is
-/// the archive's own and is no value any catalogue column legitimately holds.)
-inline bool isMissingValue(const QVariant &raw)
+/// "missing" in a text one; other archives use "nan" or leave the cell empty.
+/// None of these is a measurement, so none may reach a colour scale or a range.
+///
+/// -9999 is the archive's marker in a VALUE column only (@p sentinel): in a
+/// POSITION column it is a coordinate like any other, and a source at
+/// x = -9999 Mpc is not a gap. The backend applies the same rule when it reads
+/// the file (_mask_no_value in dependencies.py).
+///
+/// Called for every cell of a table of millions of rows: no allocation, and a
+/// number is not parsed from text twice.
+inline bool isMissingValue(const QVariant &raw, bool sentinel = true)
 {
     if (!raw.isValid() || raw.isNull())
         return true;
-    if (raw.metaType().id() == QMetaType::QString || raw.metaType().id() == QMetaType::QByteArray) {
-        const QString text = raw.toString().trimmed();
-        if (text.isEmpty())
+    const int type = raw.metaType().id();
+    if (type == QMetaType::Double || type == QMetaType::Float) {
+        const double number = raw.toDouble();
+        return std::isnan(number) || (sentinel && number == -9999.0);
+    }
+    if (type == QMetaType::QString) {
+        const QString &text = *static_cast<const QString *>(raw.constData());
+        const QStringView trimmed = QStringView(text).trimmed();
+        if (trimmed.isEmpty())
             return true;
-        static const QStringList words{ QStringLiteral("missing"), QStringLiteral("nan"),
-                                        QStringLiteral("null"),    QStringLiteral("none"),
-                                        QStringLiteral("n/a"),     QStringLiteral("na") };
-        if (words.contains(text, Qt::CaseInsensitive))
+        if (trimmed.size() == 7 && trimmed.compare(u"missing", Qt::CaseInsensitive) == 0)
+            return true;
+        if (trimmed.size() == 3 && trimmed.compare(u"nan", Qt::CaseInsensitive) == 0)
             return true;
     }
+    if (!sentinel)
+        return false;
     bool ok = false;
     const double number = raw.toDouble(&ok);
-    return ok && (std::isnan(number) || number == -9999.0);
+    return ok && number == -9999.0;
 }
 
-inline bool maybeNumeric(const QVariant &raw, double &value)
+inline bool maybeNumeric(const QVariant &raw, double &value, bool sentinel = true)
 {
-    if (isMissingValue(raw)) {
+    if (isMissingValue(raw, sentinel)) {
         return false;
     }
     bool ok = false;
@@ -182,6 +195,15 @@ inline bool maybeNumeric(const QVariant &raw, double &value)
 inline bool maybeNumeric(const QString &raw, double &value)
 {
     return maybeNumeric(QVariant(raw.trimmed()), value);
+}
+
+/// A column that says where a row is (RA/Dec, X/Y/Z): -9999 there is a value.
+inline bool isPositionField(const Catalogue3DSchema &schema, const QString &name)
+{
+    return name == schema.xFieldName || name == schema.yFieldName || name == schema.zFieldName
+            || name == schema.raFieldName || name == schema.decFieldName
+            || name == QLatin1String("x") || name == QLatin1String("y")
+            || name == QLatin1String("z");
 }
 
 inline QString fieldString(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
@@ -199,7 +221,7 @@ inline double fieldDouble(const Catalogue3DEntry &entry, const Catalogue3DSchema
     const int idx = schema.indexOf(fieldName);
     double parsed = 0.0;
     const bool valid = (idx >= 0 && idx < entry.fields.size())
-            && maybeNumeric(entry.fields.at(idx), parsed);
+            && maybeNumeric(entry.fields.at(idx), parsed, !isPositionField(schema, fieldName));
     if (ok) {
         *ok = valid;
     }
@@ -752,11 +774,12 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
 
         if (cartesian) {
             double x = 0.0, y = 0.0, z = 0.0;
-            // A missing coordinate (-9999, "missing") is no position: the row
-            // is skipped rather than drawn at -9999.
-            if (!detail::maybeNumeric(row.value(schema.xFieldName), x)
-                || !detail::maybeNumeric(row.value(schema.yFieldName), y)
-                || !detail::maybeNumeric(row.value(schema.zFieldName), z)) {
+            // A coordinate that is absent ("missing", empty, NaN) is no
+            // position: the row is skipped. -9999 is NOT absent here: it is a
+            // coordinate like another.
+            if (!detail::maybeNumeric(row.value(schema.xFieldName), x, false)
+                || !detail::maybeNumeric(row.value(schema.yFieldName), y, false)
+                || !detail::maybeNumeric(row.value(schema.zFieldName), z, false)) {
                 ++result.skippedEntries;
                 continue;
             }
@@ -771,8 +794,8 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
             entry.sceneZ = z;
         } else {
             double raDeg = 0.0, decDeg = 0.0;
-            if (!detail::maybeNumeric(row.value(schema.raFieldName), raDeg)
-                || !detail::maybeNumeric(row.value(schema.decFieldName), decDeg)) {
+            if (!detail::maybeNumeric(row.value(schema.raFieldName), raDeg, false)
+                || !detail::maybeNumeric(row.value(schema.decFieldName), decDeg, false)) {
                 ++result.skippedEntries;
                 continue;
             }

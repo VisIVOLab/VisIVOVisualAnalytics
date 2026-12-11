@@ -100,17 +100,23 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
     if (rawColumn >= 0 && rawColumn < entry.fields.size()) {
         const QVariant &value = entry.fields.at(rawColumn);
         // "Missing" and -9999 are the archive's way of saying there is no value:
-        // shown as such, not as a number that looks like one.
-        // In a text column only the archive's own word is masked: "NA" or
-        // "None" there can be a name.
-        const QString type = rawColumn < static_cast<int>(this->schema->fields.size())
-                ? this->schema->fields[static_cast<std::size_t>(rawColumn)].type.toLower()
-                : QString();
-        const bool numeric = type == QStringLiteral("float") || type == QStringLiteral("int");
-        const bool missing = numeric
-                ? Catalogue3DParser::detail::isMissingValue(value)
-                : value.toString().trimmed().compare(QStringLiteral("missing"),
-                                                     Qt::CaseInsensitive) == 0;
+        // shown as such, not as a number that looks like one. The schema's types
+        // are "int", "float", "string" and "bool" (backend field typing). In a
+        // text column only the archive's own word is masked ("NA" can be a
+        // name), and -9999 in a position column is a position.
+        const QString &type = this->schema->fields[static_cast<std::size_t>(rawColumn)].type;
+        const bool numeric = type == QLatin1String("float") || type == QLatin1String("int");
+        bool missing = Catalogue3DParser::detail::isMissingValue(value);
+        if (missing && numeric && !value.isNull()) {
+            // A -9999 only: NaN is a gap wherever it is.
+            missing = !(value.toDouble() == -9999.0
+                        && Catalogue3DParser::detail::isPositionField(
+                                *this->schema, this->schema->headers.at(rawColumn)));
+        } else if (missing && !numeric) {
+            missing = value.metaType().id() == QMetaType::QString
+                    && QStringView(value.toString()).trimmed().compare(
+                               u"missing", Qt::CaseInsensitive) == 0;
+        }
         return missing ? QVariant(QStringLiteral("—")) : value;
     }
     return {};

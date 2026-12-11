@@ -100,9 +100,12 @@ through a default mask, and every tool takes its parameters in the Inspector.
   and the layers are added in the order the rows were selected, not the order
   the archive answered. VLKB filaments in the catalogue table get GLON/GLAT
   from the centroid of their outline and a *Length (arcmin)* column. In a 3-D
-  catalogue, the archive's `-9999` and `missing` are no values: they are not
-  drawn, not coloured, not part of a range and are shown as "—", and a table
-  of X/Y/Z positions shows no RA/Dec instead of `0.0000` on every row.
+  catalogue, the archive's `missing` and `-9999` are no values: in a value
+  column they are not coloured, not part of a range and are shown as "—", in
+  Local and in Remote alike (the backend reads them as gaps, and a column of
+  numbers and `missing` is a numeric column). A position column keeps `-9999`
+  as a coordinate. A table of X/Y/Z positions shows no RA/Dec instead of
+  `0.0000` on every row.
 - **ALMA Science Archive (#497).** Search the archive (*Data* menu, Data Hub,
   command palette) by target, position, band and frequency, and open its
   images and cubes on the backend without saving them on this computer first.

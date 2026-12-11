@@ -478,6 +478,13 @@ private:
     /// its shared viewer: the first one opens it, the rest follow, and a
     /// window that cannot be opened is reported, not forgotten.
     void drainVlkbLayers(QPointer<VLKBInventoryTree> tree);
+    /// A cutout whose inventory window was closed while it was in flight: the
+    /// ones that follow join the viewer the first of them opens, instead of a
+    /// window each.
+    void addOrphanVlkbLayer(const QString &backendPath, const QString &displayName);
+    QPointer<vtkWindowImage> m_vlkbOrphanWindow;
+    bool m_vlkbOrphanOpening{ false };
+    QList<QPair<QString, QString>> m_vlkbOrphanParked;
 
     /// Keep a fetched cutout as a file, without opening it. The cutout lives on
     /// the BACKEND, which may be another machine, so it travels: workspace copy,

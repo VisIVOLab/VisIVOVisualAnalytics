@@ -217,6 +217,14 @@ void TestVlkbFixes::theArchivesNoValueMarkersAreMissing()
     QVERIFY(!isMissingValue(QVariant(-9998.5)));
     QVERIFY(!isMissingValue(QVariant(12.5)));
     QVERIFY(!isMissingValue(QVariant(u"M31"_s)));
+    // Text that merely looks like a marker is a name, not a gap.
+    QVERIFY(!isMissingValue(QVariant(u"NA"_s)));
+    QVERIFY(!isMissingValue(QVariant(u"None"_s)));
+    // In a position column -9999 is a coordinate; the words and NaN still are gaps.
+    QVERIFY(!isMissingValue(QVariant(-9999.0), false));
+    QVERIFY(!isMissingValue(QVariant(u"-9999"_s), false));
+    QVERIFY(isMissingValue(QVariant(u"missing"_s), false));
+    QVERIFY(isMissingValue(QVariant(std::nan("")), false));
 }
 
 void TestVlkbFixes::missingValuesAreNeverNumbers()
@@ -260,20 +268,24 @@ void TestVlkbFixes::aMissingCoordinateSkipsTheRow()
     const auto s = xyzSchema();
     const QList<QVariantMap> rows{
         xyzRow(u"a"_s, 1.0, 2.0, 3.0, 10.0),
-        xyzRow(u"b"_s, -9999.0, 2.0, 3.0, 10.0),
-        xyzRow(u"c"_s, 1.0, u"missing"_s, 3.0, 10.0),
+        xyzRow(u"b"_s, -9999.0, 2.0, 3.0, 10.0),      // a real position
+        xyzRow(u"c"_s, 1.0, u"missing"_s, 3.0, 10.0),  // no position
         xyzRow(u"d"_s, 4.0, 5.0, 6.0, -9999.0) };
     const auto parsed = Catalogue3DParser::parseBackendSubset(s, rows);
     QVERIFY(parsed.valid);
-    QCOMPARE(parsed.entries.size(), std::size_t(2));
-    QCOMPARE(parsed.skippedEntries, 2);
-    // The row that is kept with a missing flux keeps its position, but the
-    // flux is no number.
-    const auto &d = parsed.entries[1];
+    QCOMPARE(parsed.entries.size(), std::size_t(3));
+    QCOMPARE(parsed.skippedEntries, 1);
+    // A source at x = -9999 is kept where it is.
+    QCOMPARE(parsed.entries[1].sceneX, -9999.0);
+    // The row with a missing flux keeps its position, but the flux is no number.
+    const auto &d = parsed.entries[2];
     QCOMPARE(d.sceneX, 4.0);
     bool ok = true;
     Catalogue3DParser::detail::fieldDouble(d, s, u"flux"_s, &ok);
     QVERIFY(!ok);
+    // ... and the position field itself is read as a number at -9999.
+    Catalogue3DParser::detail::fieldDouble(parsed.entries[1], s, u"x"_s, &ok);
+    QVERIFY(ok);
 }
 
 void TestVlkbFixes::aTableOfXyzHasNoSkyPosition()
@@ -299,11 +311,11 @@ void TestVlkbFixes::aSkyTableKeepsItsPosition()
     s.decFieldName = u"DEC"_s;
     const QList<QVariantMap> rows{
         { { u"RA"_s, 10.5 }, { u"DEC"_s, -20.0 }, { u"z"_s, 0.02 } },
-        { { u"RA"_s, -9999.0 }, { u"DEC"_s, 5.0 }, { u"z"_s, 0.02 } } };
+        { { u"RA"_s, u"missing"_s }, { u"DEC"_s, 5.0 }, { u"z"_s, 0.02 } } };
     const auto parsed = Catalogue3DParser::parseBackendSubset(s, rows);
     QVERIFY(parsed.valid);
     QCOMPARE(parsed.entries.size(), std::size_t(1));
     QCOMPARE(parsed.entries[0].raDeg, 10.5);
     QCOMPARE(parsed.entries[0].decDeg, -20.0);
-    QCOMPARE(parsed.skippedEntries, 1);   // the row whose RA is "no value"
+    QCOMPARE(parsed.skippedEntries, 1);   // the row whose RA is "missing"
 }

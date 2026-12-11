@@ -653,18 +653,20 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
                          if (tree)
                              tree->noteCutoutFinished(displayName, res.valid);
                          if (!res.valid) {
+                             // This slot is settled BEFORE the box: the box is
+                             // modal and spins its own event loop, and the
+                             // cutouts behind this one would sit in the queue
+                             // until the user dismissed it.
+                             if (slot >= 0 && tree) {
+                                 tree->failLayerSlot(slot);
+                                 this->drainVlkbLayers(tree);
+                             }
                              // The text is the remote service's own, shown as
                              // PLAIN text so markup in it is read, not rendered.
                              QMessageBox box(QMessageBox::Critical, u"VLKB cutout failed"_s,
                                              res.error, QMessageBox::Ok, this);
                              box.setTextFormat(Qt::PlainText);
                              box.exec();
-                             // The user has been told; the cutouts after this one
-                             // must not wait for it any longer.
-                             if (slot >= 0 && tree) {
-                                 tree->failLayerSlot(slot);
-                                 this->drainVlkbLayers(tree);
-                             }
                              return;
                          }
 
@@ -694,9 +696,13 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
                              return;
                          }
                          // The inventory was closed while this was in flight: no
-                         // shared viewer to wait for, so it gets one of its own
-                         // rather than being dropped.
-                         this->openVlkbImageLayer(res.path, displayName, {});
+                         // shared viewer to wait for, so it joins the one the
+                         // first such cutout opens, rather than being dropped
+                         // or opening a window apiece.
+                         if (slot >= 0)
+                             this->addOrphanVlkbLayer(res.path, displayName);
+                         else
+                             this->openVlkbImageLayer(res.path, displayName, {});
                      });
 
     const QString backendUrl = this->settings->getBackendUrl();
@@ -722,21 +728,25 @@ void MainWindow::drainVlkbLayers(QPointer<VLKBInventoryTree> tree)
     if (!win) {
         if (!tree->claimImageWindow())
             return;
-        const auto first = tree->takeFirstPendingLayer();
-        this->openVlkbImageLayer(first.first, first.second, tree);
-        // The inventory may have been closed while the window opened.
-        if (!tree)
-            return;
-        win = tree->linkedImageWindow();
+        // The first layer that opens becomes the viewer; one that cannot be
+        // opened (openVlkbImageViewer has said why) does not take the rest
+        // with it: the next parked layer tries instead.
+        QStringList notOpened;
+        while (!win && tree->hasPendingLayers()) {
+            const auto first = tree->takeFirstPendingLayer();
+            this->openVlkbImageLayer(first.first, first.second, tree);
+            // The inventory may have been closed while the window opened.
+            if (!tree)
+                return;
+            win = tree->linkedImageWindow();
+            if (!win)
+                notOpened << first.second;
+        }
         if (!win) {
-            // openVlkbImageViewer has said why. Whatever was waiting for this
-            // window has nowhere to go: say so instead of dropping it.
-            QStringList lost{ first.second };
-            for (const auto &parked : tree->takePendingLayers())
-                lost << parked.second;
+            tree->takePendingLayers();   // nothing left; gives the claim back
             QMessageBox box(QMessageBox::Warning, u"VLKB cutouts not opened"_s,
                             u"No viewer could be opened, so these cutouts could not be added:\n\n%1"_s
-                                    .arg(lost.join(u'\n')),
+                                    .arg(notOpened.join(u'\n')),
                             QMessageBox::Ok, this);
             box.setTextFormat(Qt::PlainText);
             box.exec();
@@ -744,6 +754,29 @@ void MainWindow::drainVlkbLayers(QPointer<VLKBInventoryTree> tree)
         }
     }
     for (const auto &layer : tree->takePendingLayers())
+        win->addLayerFromBackendPath(layer.first, layer.second);
+}
+
+void MainWindow::addOrphanVlkbLayer(const QString &backendPath, const QString &displayName)
+{
+    if (m_vlkbOrphanWindow) {
+        m_vlkbOrphanWindow->addLayerFromBackendPath(backendPath, displayName);
+        return;
+    }
+    if (m_vlkbOrphanOpening) {
+        // Another orphan is opening the viewer (a nested event loop delivered
+        // this one): it adds whatever is parked once it exists.
+        m_vlkbOrphanParked.append({ backendPath, displayName });
+        return;
+    }
+    m_vlkbOrphanOpening = true;
+    vtkWindowImage *win = this->openVlkbImageViewer(backendPath, displayName);
+    m_vlkbOrphanOpening = false;
+    m_vlkbOrphanWindow = win;
+    const auto parked = std::exchange(m_vlkbOrphanParked, {});
+    if (!win)
+        return;   // openVlkbImageViewer has said why
+    for (const auto &layer : parked)
         win->addLayerFromBackendPath(layer.first, layer.second);
 }
 

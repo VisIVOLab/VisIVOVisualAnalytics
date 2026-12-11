@@ -1173,6 +1173,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     QObject::connect(&this->remoteImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         m_remotePreviewInFlight = false;
                          const auto result = this->remoteImageWatcher.result();
                          if (result.requestGeneration != this->remoteLoadGeneration) {
                              qDebug().noquote()
@@ -1207,6 +1208,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     QObject::connect(&this->remoteFullImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         m_remoteFullInFlight = false;
                          // A unit switch lets the running load go by setting an empty
                          // future, which reports finished with no result to read.
                          if (this->remoteFullImageWatcher.future().resultCount() == 0) return;
@@ -1923,6 +1925,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
 void vtkWindowImage::startRemotePreviewLoad()
 {
+    m_remotePreviewInFlight = true;
     this->remoteImageWatcher.setFuture(
             QtConcurrent::run(&fetchRemoteImageLayer, this->remoteBackendUrl,
                               this->remoteDatasetId, this->filepath, true, 1536,
@@ -2884,9 +2887,10 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
 
 void vtkWindowImage::startRemoteFullResolutionLoad()
 {
-    if (this->remoteFullImageWatcher.isRunning()) {
+    if (this->remoteFullImageWatcher.isRunning() || m_remoteFullInFlight) {
         return;
     }
+    m_remoteFullInFlight = true;
     this->transitioningToFull = true;
     this->suspendLutEditorUpdates = true;
     qDebug().noquote()
@@ -2918,7 +2922,9 @@ bool vtkWindowImage::isBusy() const
     // finished() of the layer before it - that layer was never applied. Three
     // VLKB cutouts finishing together lost one this way. The flag stays up
     // until the slot has run.
-    return m_layerLoadInFlight || this->layerLoadWatcher.isRunning()
+    // The master's two loads have the same gap, with the same flags.
+    return m_layerLoadInFlight || m_remotePreviewInFlight || m_remoteFullInFlight
+            || this->layerLoadWatcher.isRunning()
             || this->remoteImageWatcher.isRunning()
             || this->remoteFullImageWatcher.isRunning()
             || this->m_stokesListingWatcher.isRunning()

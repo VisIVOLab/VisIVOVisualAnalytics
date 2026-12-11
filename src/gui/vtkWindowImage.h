@@ -1169,6 +1169,11 @@ protected:
     /// A layer load was started and its finished handler has not run yet: the
     /// future can be done (isBusy() false) a moment before the handler is.
     bool m_layerLoadInFlight{ false };
+    /// The same gap for the master image: its preview / full-resolution load
+    /// was started and the finished handler has not run, though the future may
+    /// be done. A layer applied in that gap would land before the master exists.
+    bool m_remotePreviewInFlight{ false };
+    bool m_remoteFullInFlight{ false };
     bool m_handoverActive{ false };
     void showPersistentStatusMessage(const QString &text, int minDurationMs = 400);
     void clearPersistentStatusMessage();

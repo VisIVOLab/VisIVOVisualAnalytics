@@ -145,6 +145,7 @@ void vtkWindowImage::reloadBaseImage()
     this->m_lodApplied = { -1, -1, -1, -1, -1 };
     this->m_viewportLodEnabled = false;   // back on with the full-resolution image
     this->remoteFullImageWatcher.setFuture(QFuture<ImageLayerLoadResult>());
+    m_remoteFullInFlight = false;   // let go: no result is coming for it
     this->transitioningToFull = false;
     this->suspendLutEditorUpdates = false;
     // A region measurement on its way asked the source and the background one after the
