@@ -27,4 +27,7 @@ private slots:
     void aSflWithTheGlsPvCardsIsTheGlsGrid();
     void aSflWithAnotherFiducialPointIsPassedThrough();
     void theBoxAxesOfAnNcpCubeAtDec56AreReadThroughTheProjection();
+    void aFourAxisContinuumHeaderReadsAsSin();
+    void aCtypeLongerThanTheFieldIsCutNotOverrun();
+    void aStringValueThatDoesNotFitStillEndsInANul();
 };

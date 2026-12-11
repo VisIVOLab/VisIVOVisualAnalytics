@@ -1,4 +1,5 @@
 #include "ChannelMapsWindow.h"
+#include "FileSheet.h"
 #include "PlotColourBar.h"
 #include "ChannelMapsLayout.h"
 #include "WindowCloseShortcut.h"
@@ -579,8 +580,8 @@ void ChannelMapsWindow::saveMosaicPng()
             QDir(defaultDir.isEmpty() ? QDir::homePath() : defaultDir)
                     .filePath(u"%1_channel_maps.png"_s
                               .arg(QFileInfo(m_filepath).completeBaseName()));
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save channel maps mosaic"_s, suggested,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Save channel maps mosaic"_s, suggested,
             u"PNG image (*.png);;All files (*)"_s);
     if (path.isEmpty()) return;
 

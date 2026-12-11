@@ -27,8 +27,8 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   *Ruler*, *Annotate*. One mode is armed at a time and decides what a click on the
   image does; *Region* adds a shape strip (*Box*, *Circle*, *Poly*,
   *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects.
-  With nothing armed (*Pan*) the line reads: drag for the colour range, middle-drag
-  to pan, wheel to zoom. In a narrow window the line is cut short with an ellipsis
+  With nothing armed (*Pan*) the line reads: drag for the colour range,
+  shift-drag or middle-drag to pan, wheel to zoom. In a narrow window the line is cut short with an ellipsis
   (hover it for the whole text).
 - Status bar: cursor readout, coordinate frame, a *WCS* badge (yellow when
   the backend had to repair the header; the tooltip lists the changes) and a
@@ -201,7 +201,11 @@ the cube viewer):
   selected layer, the one the colour bar and the *Edit* editor show: the
   horizontal motion widens or narrows the range, the vertical motion moves it up
   or down. There is no second window/level state behind it. Pan with the middle
-  button and zoom with the wheel.
+  button, or with Shift held while dragging with the left one (a trackpad or a
+  Magic Mouse has no middle button), and zoom with the wheel or a two-finger
+  scroll. The cube's 2-D panes and the compare panes work the same way. With a
+  tool armed (Region, Ruler, Annotate, Probe) a Shift-drag belongs to the tool and does
+  not pan.
 - *View ▸ Reset Display* (or the R key while the image has the focus) brings the
   selected layer back to a linear stretch and to the autoscaled range it opened
   with. The colour map, the opacity and the camera are kept.

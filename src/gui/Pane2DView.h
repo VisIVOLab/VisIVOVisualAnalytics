@@ -137,6 +137,9 @@ public:
     void applyLut(const QString &name, LutScale::Mode scale, double gamma, bool invert);
     void setInvert(bool on);
     void setRange(double lo, double hi);                   // authoritative TableRange → colorbar
+    /// Asked at a Shift+left press (#855): false while a tool of the owning window is armed on
+    /// the pane, so the press goes to the tool and does not pan as well. Unset: Shift pans.
+    void setShiftPanAllowed(std::function<bool()> allowed) { m_shiftPanAllowed = std::move(allowed); }
 
     // Linked 2D: read/write the pan+zoom of the parallel camera (world focal x/y + parallel
     // scale). setCameraState adopts the camera it sets, so cameraChanged is not emitted for it.
@@ -207,6 +210,7 @@ private:
     std::vector<vtkSmartPointer<vtkTextActor>> m_overlayXTicks;
     std::vector<vtkSmartPointer<vtkTextActor>> m_overlayYTicks;
 
+    std::function<bool()> m_shiftPanAllowed;
     vtkSmartPointer<vtkCallbackCommand> m_endObserver;
     // Issue #358: the camera is sent to the linked views when a drawn frame shows it moved,
     // whatever moved it (wheel, drag, Shift+R). fit() and setCameraState() adopt the camera they

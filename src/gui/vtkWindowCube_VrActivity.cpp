@@ -14,6 +14,7 @@
 // not Headset Activity was ever opened (VrHeadsetFollow.h says which events).
 
 #include "vtkWindowCube.h"
+#include "FileSheet.h"
 
 #include "ui_vtkWindowCube.h"
 #include "CatalogueTableModel.h"
@@ -552,8 +553,8 @@ void vtkWindowCube::saveHeadsetClassification()
     const QString file = this->m_headsetClassificationFile;
     if (file.isEmpty())
         return;
-    const QString target = QFileDialog::getSaveFileName(
-            this, u"Save the Classified Catalogue"_s, QFileInfo(file).completeBaseName() + u".xml"_s,
+    const QString target = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Save the Classified Catalogue"_s, QFileInfo(file).completeBaseName() + u".xml"_s,
             u"VOTable (*.xml *.vot);;All files (*)"_s);
     if (target.isEmpty())
         return;

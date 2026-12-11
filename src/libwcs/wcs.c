@@ -394,8 +394,12 @@ char	*ctype2;	/* FITS WCS projection for axis 2 */
     if (!strncmp (ctype1, "LONG",4))
 	strncpy (ctype1, "XLON",4);
 
+    /* ctype[0] holds 15 characters and a NUL; a longer CTYPE is cut (issue #853) */
     lctype1 = strlen (ctype1) + 1;
+    if (lctype1 > (int) sizeof (wcs->ctype[0]))
+	lctype1 = (int) sizeof (wcs->ctype[0]);
     strncpy (wcs->ctype[0], ctype1, lctype1);
+    wcs->ctype[0][lctype1-1] = (char) 0;
 
     /* This is only to catch special non-standard projections */
     strncpy (wcs->ptype, ctype1, 3);
@@ -542,7 +546,8 @@ char	*ctype2;	/* FITS WCS projection for axis 2 */
 	}
     else
 	wcs->latbase = 0;
-    strcpy (wcs->ctype[1], ctype2);
+    strncpy (wcs->ctype[1], ctype2, sizeof (wcs->ctype[1]) - 1);
+    wcs->ctype[1][sizeof (wcs->ctype[1]) - 1] = (char) 0;
 
     /* Linear coordinates */
     if (!strncmp (ctype2,"LINEAR",6)) {

@@ -124,6 +124,27 @@ void TestColourBarLayout::columnHoldsBarsSideBySide()
              cb::kDataGap + 270 + 2 * cb::kBarGap + cb::kColumnMargin);
 }
 
+void TestColourBarLayout::aSteadyColumnNeverShrinksWhileABarShows()
+{
+    namespace cb = visivo::colourbar;
+    // Stepping from a layer whose labels read 2.20e+09 to one that reads 704: the strip stays.
+    const int wide = cb::columnWidth({ 70 });
+    const int narrow = cb::columnWidth({ 40 });
+    QVERIFY(narrow < wide);
+    int held = cb::steadyColumnWidth(wide, 0);
+    QCOMPARE(held, wide);
+    held = cb::steadyColumnWidth(narrow, held);
+    QCOMPARE(held, wide);
+    // A wider one than ever seen grows it.
+    const int wider = cb::columnWidth({ 90 });
+    held = cb::steadyColumnWidth(wider, held);
+    QCOMPARE(held, wider);
+    // Without a bar the strip is gone, and the next bar starts afresh.
+    held = cb::steadyColumnWidth(0, held);
+    QCOMPARE(held, 0);
+    QCOMPARE(cb::steadyColumnWidth(narrow, held), narrow);
+}
+
 void TestColourBarLayout::offsetsStartAtTheEdge()
 {
     const QVector<int> widths{ 90, 110, 80 };
@@ -409,6 +430,23 @@ void TestColourBarLayout::labelReserveDoesNotFollowTheChannel()
     const int reserved = px(whole);
     QCOMPARE(cb::barWidth(std::max(reserved, px(QStringLiteral("-0.988"))), 10, 0, 0, 0),
              cb::barWidth(std::max(reserved, px(QStringLiteral("-1.23"))), 10, 0, 0, 0));
+}
+
+void TestColourBarLayout::labelReserveOverLayersIsTheWidestOfThem()
+{
+    const auto px = [](const QString &t) { return int(t.size()); };
+    // Three layers whose labels read "704"-wide, "2.20e+09"-wide and in between: the bar keeps
+    // room for the widest from the start, whichever order they are stepped through (#855).
+    const QList<std::pair<double, double>> layers{ { 0.0, 704.0 }, { 0.0, 2.2e9 }, { 0.0, 3.5 } };
+    const QString reserve = cb::labelReserveOver(layers, px);
+    for (const auto &range : layers)
+        QVERIFY(px(reserve) >= px(cb::labelReserve(range.first, range.second, px)));
+    QCOMPARE(px(reserve), px(cb::labelReserve(0.0, 2.2e9, px)));
+    // A layer added later with wider labels widens it; none gives no reserve.
+    QList<std::pair<double, double>> more = layers;
+    more.append({ -3.4e-7, 1.0e-6 });
+    QVERIFY(px(cb::labelReserveOver(more, px)) >= px(reserve));
+    QVERIFY(cb::labelReserveOver({}, px).isEmpty());
 }
 
 void TestColourBarLayout::labelReserveCoversTheExponentForm()

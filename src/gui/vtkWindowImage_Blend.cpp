@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "FileSheet.h"
 #include "ImageLayerContext.h"
 #include "ui_vtkWindowImage.h"
 
@@ -708,14 +709,17 @@ void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std
     for (int row : chosen)
         this->layers->setBlendTicked(row, true);
     this->setBlendAdditive(true);
+    // The settings panel reads the selected layer when it is selected, not when its opacity
+    // or colour map is set from here: it would keep showing the old values (#855).
+    this->showCurrentLayerSettings();
 }
 
 void vtkWindowImage::saveBlendPng()
 {
     if (!this->m_blendAdditive || !this->layers)
         return;
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save Blended Image"_s,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Save Blended Image"_s,
             QFileInfo(this->filepath).completeBaseName() + u"_rgb.png"_s, u"PNG image (*.png)"_s);
     if (path.isEmpty())
         return;

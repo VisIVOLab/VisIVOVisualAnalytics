@@ -22,6 +22,7 @@
 // thread. Closing the window during a build is safe.
 
 #include "vtkWindowCube.h"
+#include "FileSheet.h"
 
 #include "ToolProgressSheet.h"
 #include "theme/ToolDialogStyle.h"
@@ -485,8 +486,8 @@ void vtkWindowCube::showKinematicModelDialog()
                 { u"vsys"_s, spinVsys->value() }, { u"sigma"_s, spinSig->value() },
                 { u"velocity_unit"_s, u"km/s"_s }, { u"rings"_s, arr } };
         QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-        const QString path = QFileDialog::getSaveFileName(
-                dlgPtr, u"Save rings as JSON"_s,
+        const QString path = visivo::runFileSheet(dlgPtr, visivo::FileSheetKind::SaveFile,
+                u"Save rings as JSON"_s,
                 QDir(dir).filePath(QFileInfo(this->filepath).completeBaseName() + u"_rings.json"_s),
                 u"JSON (*.json)"_s);
         if (path.isEmpty())

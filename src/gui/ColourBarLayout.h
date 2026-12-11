@@ -117,6 +117,21 @@ inline QString labelReserve(double lo, double hi, const std::function<int(const 
     return widest;
 }
 
+/// The label text a bar keeps room for when it will show several ranges in turn (the image
+/// window's layers, #855): the widest of each range's labelReserve, so the width does not
+/// change when the layer on screen does. Empty with no range.
+inline QString labelReserveOver(const QList<std::pair<double, double>> &ranges,
+                                const std::function<int(const QString &)> &advance)
+{
+    QString widest;
+    for (const auto &range : ranges) {
+        const QString candidate = labelReserve(range.first, range.second, advance);
+        if (!candidate.isEmpty() && (widest.isEmpty() || advance(candidate) > advance(widest)))
+            widest = candidate;
+    }
+    return widest;
+}
+
 /// The wider of two label texts: a bar with no range to reserve for keeps the widest labels it
 /// has had (reset when its quantity or scale changes), so it does not shrink between channels.
 inline QString widerLabel(const QString &kept, const QString &candidate,
@@ -383,6 +398,15 @@ inline int columnWidth(const QVector<int> &widths)
         total += w;
     total += kBarGap * (static_cast<int>(widths.size()) - 1);
     return kDataGap + total + kColumnMargin;
+}
+
+/// The width a column that keeps its widest form takes (#855): `needed` is what its bars need
+/// now, `widest` what it had, and it does not shrink while a bar is shown, so a picture beside
+/// it does not move when the labels of a layer are narrower than the layer before (`704` after
+/// `2.20e+09`). With no bar the column is empty and the next bar starts afresh.
+inline int steadyColumnWidth(int needed, int widest)
+{
+    return needed <= 0 ? 0 : std::max(needed, widest);
 }
 
 /// The bar's ticks over `valueAt` (position 0 bottom, 1 top to value): five
