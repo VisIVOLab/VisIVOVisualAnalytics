@@ -36,6 +36,7 @@
 #include "LutScale.h"
 
 #include <QActionGroup>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QFontInfo>
@@ -142,7 +143,7 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
             if (this->m_layersView && page == this->m_layersView.data())
                 return true;
             return this->m_remoteWidget && page == this->m_remoteWidget.data()
-                    && this->m_streamCameraMissing;
+                    && this->m_streamHealth.blind(QDateTime::currentMSecsSinceEpoch());
         });
     }
     QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this,
@@ -263,7 +264,7 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
             this->m_remoteView = nullptr;
             this->m_remoteDrawnRows = -1;
             this->m_streamCamera.reset();
-            this->m_streamCameraMissing = false;
+            this->m_streamHealth.reset();
             const bool wasWaiting = !view->isActive();
             view->stop();   // gives up a place in the backend's queue too
             view->deleteLater();
@@ -306,7 +307,7 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                                  this->m_remoteView = nullptr;
                                  this->m_remoteDrawnRows = -1;
                                  this->m_streamCamera.reset();
-                                 this->m_streamCameraMissing = false;
+                                 this->m_streamHealth.reset();
                                  view->deleteLater();
                              }
                              // The rows loaded here, coloured over their range.
@@ -383,17 +384,18 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
         // The camera the backend draws with: where the points end on screen, for the bars.
         QObject::connect(this->m_remoteView, &RemotePointView::cameraRead, this,
                          [this](const QJsonObject &camera) {
-                             this->m_streamCamera = visivo::framing::cameraFromJson(camera);
-                             this->m_streamCameraMissing = !this->m_streamCamera.has_value();
+                             const auto parsed = visivo::framing::cameraFromJson(camera);
+                             if (!parsed) {
+                                 this->noteStreamCameraFailure();
+                                 return;
+                             }
+                             this->m_streamCamera = parsed;
+                             this->m_streamHealth.noteRead();
                              if (this->m_barColumn)
                                  this->m_barColumn->refreshMode();
                          });
-        QObject::connect(this->m_remoteView, &RemotePointView::cameraUnavailable, this, [this]() {
-            this->m_streamCamera.reset();
-            this->m_streamCameraMissing = true;
-            if (this->m_barColumn)
-                this->m_barColumn->refreshMode();
-        });
+        QObject::connect(this->m_remoteView, &RemotePointView::cameraUnavailable, this,
+                         [this]() { this->noteStreamCameraFailure(); });
         QObject::connect(this->m_remoteView, &RemotePointView::liveChanged, this,
                          [view = QPointer<RemotePointView>(this->m_remoteView)](bool live) {
                              if (live && view)
@@ -417,6 +419,19 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
             this->onRenderStackVisibility(this->m_renderStack->isVisible());
     }
     this->updateRenderBadge();
+}
+
+void vtkWindowCatalogue3D::noteStreamCameraFailure()
+{
+    // A failed read keeps the camera, the mode and the position the bars have: only a page that
+    // stays blind (StreamCameraHealth) puts them beside the view. Asked again meanwhile, so a
+    // stray error is gone before it counts.
+    this->m_streamHealth.noteFailure(QDateTime::currentMSecsSinceEpoch());
+    const bool blind = this->m_streamHealth.blind(QDateTime::currentMSecsSinceEpoch());
+    if (!blind && this->m_remoteView)
+        this->m_remoteView->requestCameraSnapshot();
+    if (blind && this->m_barColumn)
+        this->m_barColumn->refreshMode();
 }
 
 void vtkWindowCatalogue3D::updateRenderBadge()

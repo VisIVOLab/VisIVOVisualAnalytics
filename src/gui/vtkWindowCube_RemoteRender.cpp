@@ -134,6 +134,7 @@
 #include <QMetaObject>
 #include <QMenu>
 #include <QMessageBox>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -800,17 +801,29 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
                 const QJsonObject camera = QJsonDocument::fromJson(reply->readAll()).object();
                 const bool usable = reply->error() == QNetworkReply::NoError
                         && !visivo::remote::setCameraCommand(camera).isEmpty();
-                if (usable) {
-                    this->m_remoteCamera = camera;
-                    this->m_remoteStreamCamera = visivo::framing::cameraFromJson(camera);
-                    this->m_remoteStreamCameraSid = sid;
-                    this->m_remoteNoCameraSid.clear();
-                }
-                if (!usable || !this->m_remoteStreamCamera) {
-                    // An older backend without the route: the bars cannot tell where the data
-                    // ends on this page and stand beside the view.
+                // What is known of the camera belongs to one session.
+                if (this->m_remoteStreamCameraSid != sid) {
                     this->m_remoteStreamCamera.reset();
-                    this->m_remoteNoCameraSid = sid;
+                    this->m_remoteStreamHealth.reset();
+                    this->m_remoteStreamCameraSid = sid;
+                }
+                const auto parsed = usable ? visivo::framing::cameraFromJson(camera)
+                                           : std::optional<visivo::framing::Camera>();
+                if (usable)
+                    this->m_remoteCamera = camera;
+                if (parsed) {
+                    this->m_remoteStreamCamera = parsed;
+                    this->m_remoteStreamHealth.noteRead();
+                } else {
+                    // A failed read keeps the camera, the mode and the position the bars have
+                    // (a switch resizes the stream); asked again meanwhile, and only a page that
+                    // stays blind puts them beside the view (StreamCameraHealth).
+                    const long long now = QDateTime::currentMSecsSinceEpoch();
+                    this->m_remoteStreamHealth.noteFailure(now);
+                    if (!this->m_remoteStreamHealth.blind(now)) {
+                        this->scheduleRemoteCameraSnapshot();
+                        return;
+                    }
                 }
                 if (this->m_barColumn3d)
                     this->m_barColumn3d->refreshMode();

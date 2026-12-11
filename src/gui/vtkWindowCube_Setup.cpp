@@ -148,6 +148,7 @@
 #include <QResizeEvent>
 #include <QStackedWidget>
 #include <QSplitter>
+#include <QDateTime>
 #include <QTimer>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -846,7 +847,10 @@ void vtkWindowCube::setupWorkspaceDocks()
                 });
     }
     // The Remote page: the camera the backend draws with (scheduleRemoteCameraSnapshot), over the
-    // cube's box in voxel coordinates (pixel i centred on i, as the plane pick has it). Read
+    // cube's box in voxel coordinates: the session's world is the cube's voxels (pixel i centred
+    // on i, x < remoteDatasetWidth), independent of any preview the local page shows; the plane
+    // pick (handleRemotePlanePick) reads the same camera in the same frame and only afterwards
+    // maps the hit to the local display world (cubeToDisplay). Read
     // after a turn, a wheel, a resize and when the stream goes live, not during a drag.
     this->m_barColumn3d->followCamera(
             this->m_renderStack, this->m_remoteRenderContainer, this->m_remoteRenderWidget,
@@ -867,7 +871,8 @@ void vtkWindowCube::setupWorkspaceDocks()
         if (this->m_rtView && page == this->m_rtView.data())
             return true;
         return page == this->m_remoteRenderContainer && !this->m_renderSessionId.isEmpty()
-                && this->m_remoteNoCameraSid == this->m_renderSessionId;
+                && this->m_remoteStreamCameraSid == this->m_renderSessionId
+                && this->m_remoteStreamHealth.blind(QDateTime::currentMSecsSinceEpoch());
     });
     QObject::connect(ui->vtkCube, &QOpenGLWidget::frameSwapped, this, [column = QPointer(this->m_barColumn3d)]() {
         if (column)

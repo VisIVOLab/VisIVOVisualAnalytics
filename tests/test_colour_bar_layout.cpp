@@ -823,6 +823,42 @@ void TestColourBarLayout::aStreamedPictureIsProjectedFromWhereItIsDrawn()
     QVERIFY(!cb::streamedDataRightPx(cam, box, 0, 0, 0).has_value());
 }
 
+void TestColourBarLayout::aStrayFailedCameraReadDoesNotMoveTheBars()
+{
+    cb::StreamCameraHealth health;
+    // Before any read nothing is known and nothing is forced: the pane's room decides.
+    QVERIFY(!health.blind(0));
+    QVERIFY(!health.blind(60000));
+    // One or two failed reads in a row, soon after one another: not blind.
+    health.noteFailure(1000);
+    QVERIFY(!health.blind(1100));
+    health.noteFailure(1300);
+    QVERIFY(!health.blind(1600));
+    // A good read forgets them, so failures far apart never add up.
+    health.noteRead();
+    QVERIFY(!health.blind(60000));
+    health.noteFailure(10000);
+    QVERIFY(!health.blind(10500));
+    health.noteRead();
+    health.noteFailure(20000);
+    health.noteFailure(20300);
+    QVERIFY(!health.blind(20400));
+    // The third in a row: blind.
+    health.noteFailure(20500);
+    QVERIFY(health.blind(20500));
+    // Blind by time: one failure, then no good read for more than two seconds.
+    cb::StreamCameraHealth slow;
+    slow.noteFailure(5000);
+    QVERIFY(!slow.blind(5000 + cb::StreamCameraHealth::kMaxBlindMs));
+    QVERIFY(slow.blind(5000 + cb::StreamCameraHealth::kMaxBlindMs + 1));
+    // And back: one good read and the page is trusted again.
+    slow.noteRead();
+    QVERIFY(!slow.blind(9000));
+    // A new session starts clean.
+    health.reset();
+    QVERIFY(!health.blind(30000));
+}
+
 void TestColourBarLayout::thePlateIsTheGroundOfThePageOnScreen()
 {
     namespace rb = visivo::renderbg;

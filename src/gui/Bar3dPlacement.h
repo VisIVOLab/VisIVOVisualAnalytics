@@ -158,4 +158,33 @@ inline std::optional<double> streamedDataRightPx(const visivo::framing::Camera &
     return frameX + *right;
 }
 
+/// Whether a streamed page's camera can be relied on, from how its reads (GET .../camera) have
+/// gone. A page keeps the mode and position its bars have through a stray failed read: every
+/// switch between beside and over changes the view's width, and on a streamed page that is a
+/// resize sent to the backend (an encoder re-open and a reframe), so a flaky link must not make
+/// the pane flip. Only a page that has gone blind for good stands beside the view: `kMaxFailures`
+/// failed reads in a row, or no good read for more than `kMaxBlindMs` since the first failure.
+/// Before the first read nothing is known and nothing is forced (the pane's room decides).
+struct StreamCameraHealth
+{
+    static constexpr int kMaxFailures = 3;
+    static constexpr long long kMaxBlindMs = 2000;
+
+    int failures = 0;
+    long long firstFailureMs = 0;
+
+    void noteRead() { failures = 0; }
+    void noteFailure(long long nowMs)
+    {
+        if (failures == 0)
+            firstFailureMs = nowMs;
+        ++failures;
+    }
+    void reset() { failures = 0; }
+    bool blind(long long nowMs) const
+    {
+        return failures >= kMaxFailures || (failures > 0 && nowMs - firstFailureMs > kMaxBlindMs);
+    }
+};
+
 }   // namespace visivo::colourbar
