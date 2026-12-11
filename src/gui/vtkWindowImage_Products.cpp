@@ -339,6 +339,9 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
 
     // The colours as the window shows them: the map's name, and its table, which the
     // dialog sends when the backend draws that map only approximately by name.
+    // The master layer is the window's own file (every other layer is aligned to it; see
+    // paths in the layer list rebuild), the one the figure draws and the display scale
+    // belongs to, whichever layer is active: its range and stretch are the ones to send.
     const int master = this->layers ? this->layers->getMasterIndex() : -1;
     if (master >= 0 && master < this->layers->rowCount()) {
         if (auto *lut = this->layers->getLookupTable(master)) {

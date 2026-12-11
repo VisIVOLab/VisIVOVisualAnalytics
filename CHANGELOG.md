@@ -22,7 +22,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   (new `value_scale` and `value_unit` fields of the figure route). *Image
   Quality / Artifacts* reports its brightness metrics in that unit and names
   it. *Export Contours…* writes the unit of the levels, the *Pixel Histogram*
-  axis names it, the model and residual maps of *Fit Image* are in it, and a
+  axis names it, the peaks, background, residual rms and the model and residual maps of *Fit Image* are in it, and a
   threshold or pruning level typed for *Skeleton / Voids* is read in it (the
   recorded recipe keeps the file's unit).
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a

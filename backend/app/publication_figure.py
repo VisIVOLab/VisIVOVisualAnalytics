@@ -301,14 +301,22 @@ def _set_ticks(coords, native: str, req) -> None:
         c.set_major_formatter(f)
 
 
+_SCALE_BLOCK_ROWS = 512
+
+
 def scaled_values(data: np.ndarray, req) -> np.ndarray:
     """``data`` in the unit the window shows: the file's values times the request's
-    ``value_scale`` (1 draws them as they are, without a copy)."""
+    ``value_scale`` (1 draws them as they are, without a copy). One rounding, in
+    double, in blocks of rows, so the only whole-image allocation is the result
+    (the dtype of ``data`` when it is floating, else float64)."""
     scale = float(getattr(req, "value_scale", 1.0) or 1.0)
     if scale == 1.0:
         return data
-    scaled = data.astype(np.float64) * scale   # one rounding, in double
-    return scaled.astype(data.dtype) if data.dtype.kind == "f" else scaled
+    out = np.empty(data.shape, dtype=data.dtype if data.dtype.kind == "f" else np.float64)
+    for r0 in range(0, data.shape[0], _SCALE_BLOCK_ROWS):
+        rows = slice(r0, r0 + _SCALE_BLOCK_ROWS)
+        np.multiply(data[rows], scale, out=out[rows], dtype=np.float64, casting="same_kind")
+    return out
 
 
 def colorbar_text(req, header) -> str:
@@ -343,10 +351,6 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
     cmap = _with_blank_colour(base)
     family = check_font(req.font_family)
     color = _overlay_color(cmap, req.overlay_color)
-    # The values as the window shows them: in the unit it was asked to show, which
-    # is not the file's when Units > Show as is set (issue #856). The range
-    # (vmin/vmax) the client sends is in that unit too.
-    data = scaled_values(data, req)
     height, width = data.shape
     # A very large image is decimated for a preview before anything is measured on
     # it: the layout is what a preview shows, and percentiles of 400 Mpixel cost
@@ -355,6 +359,11 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
     if preview and max(data.shape) > PREVIEW_DECIMATE_ABOVE:
         step = int(np.ceil(max(data.shape) / PREVIEW_DECIMATE_ABOVE))
         shown, extent = data[::step, ::step], (-0.5, width - 0.5, -0.5, height - 0.5)
+    # The values as the window shows them: in the unit it was asked to show, which is
+    # not the file's when Units > Show as is set (issue #856); the range (vmin/vmax)
+    # the client sends is in that unit too. Only what is drawn is scaled, after the
+    # preview's decimation.
+    shown = scaled_values(shown, req)
     norm = _norm(shown, req)
 
     dpi = float(req.dpi)

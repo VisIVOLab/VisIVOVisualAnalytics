@@ -729,7 +729,7 @@ Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNI
 colour bar included), *Image Quality / Artifacts* reports its minimum, maximum, mean,
 median and noise in that unit with the unit named, the *Pixel Histogram* axis names
 it, *Export Contours…* writes it with the levels (a `level_unit` tag in the DS9
-file, `level[unit]` in the CSV heading), the model and residual maps of *Fit
+file, `level[unit]` in the CSV heading), the peaks, background, residual rms and the model and residual maps of *Fit
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.
 

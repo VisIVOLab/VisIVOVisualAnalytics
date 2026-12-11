@@ -867,3 +867,23 @@ def test_scaled_values_and_label_follow_the_scale():
     # a scale with no unit named never carries the file's unit over the other values
     assert colorbar_text(SimpleNamespace(value_scale=2.0, value_unit="", colorbar_label=""),
                          {"BUNIT": "Jy/beam"}) == "value"
+
+
+def test_scaling_in_row_blocks_gives_the_same_values_as_one_pass():
+    from types import SimpleNamespace
+
+    from app.publication_figure import scaled_values
+    rng = np.random.default_rng(3)
+    data = rng.standard_normal((1300, 40)).astype(np.float32)   # more than two blocks
+    data[5, 5] = np.nan
+    req = SimpleNamespace(value_scale=1e6)
+    out = scaled_values(data, req)
+    expect = (data.astype(np.float64) * 1e6).astype(np.float32)
+    assert out.dtype == np.float32 and out.shape == data.shape
+    assert np.array_equal(out, expect, equal_nan=True)
+    # a strided view (the preview's decimation) and an integer image
+    view = data[::7, ::3]
+    assert np.array_equal(scaled_values(view, req), expect[::7, ::3], equal_nan=True)
+    ints = np.arange(12, dtype=np.int16).reshape(3, 4)
+    assert np.array_equal(scaled_values(ints, SimpleNamespace(value_scale=0.5)), ints * 0.5)
+    assert scaled_values(data, SimpleNamespace(value_scale=1.0)) is data

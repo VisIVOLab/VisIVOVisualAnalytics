@@ -65,19 +65,32 @@ void vtkWindowImage::setupImageFit()
         t->mapName = QFileInfo(self->filepath).fileName();
         return true;
     };
-    host.run = [self](const ImageFitController::Target &, const imf::Request &request,
+    // The user reads and types brightnesses in the unit the window shows; the fit is made in
+    // the file's (#856): the request leaves in it and the answer comes back into the unit
+    // shown, maps included, so the table, the maps and the colour bars agree.
+    host.fileRequest = [self](const imf::Request &request) {
+        return self ? imf::toFileUnits(request,
+                                       BackendClient::displayValueScale(self->remoteDatasetId))
+                    : request;
+    };
+    host.run = [self](const ImageFitController::Target &, const imf::Request &shownRequest,
                       ImageFitController::Done done) {
         if (!self)
             return;
+        const double scale = BackendClient::displayValueScale(self->remoteDatasetId);
+        const QString shownUnit = self->shownBunit();
+        const imf::Request request = imf::toFileUnits(shownRequest, scale);
         const QString url = self->remoteBackendUrl;
         const QString token = self->remoteBackendToken;
         const QString session = self->remoteSessionId;
         const QString datasetId = self->remoteDatasetId;
         auto *watcher = new QFutureWatcher<imf::Result>(self);
         QObject::connect(watcher, &QFutureWatcher<imf::Result>::finished, self,
-                         [watcher, done]() {
-            const imf::Result r = watcher->result();
+                         [watcher, done, scale, shownUnit]() {
+            imf::Result r = watcher->result();
             watcher->deleteLater();
+            if (r.valid)
+                imf::toDisplayUnits(r, scale, shownUnit);
             done(r, {}, r.valid ? QString() : r.error);
         });
         watcher->setFuture(QtConcurrent::run([url, token, session, datasetId, request]() {
@@ -92,14 +105,11 @@ void vtkWindowImage::setupImageFit()
             self->onRegionListChanged();
     };
     host.scopedId = [self](const QString &stem) { return self ? self->scopedProductId(stem) : stem; };
-    host.showMap = [self](const QString &label, const QByteArray &fitted, int x0, int y0, int w,
+    host.showMap = [self](const QString &label, const QByteArray &data, int x0, int y0, int w,
                           int h, bool residual, const QString &, const QVariantMap &) {
         if (!self)
             return;
-        // The fit answers in the file's unit; the layer's bar says the unit the window shows
-        // (#856), so the map is brought into it like the image routes' pixels.
-        QByteArray data = fitted;
-        visivo::units::scaleFloat32Pixels(data, BackendClient::displayValueScale(self->remoteDatasetId));
+        // The maps arrive in the unit shown (host.run converts the whole answer).
         auto img = imf::mapImage(data, x0, y0, w, h);
         double lo = 0.0, hi = 1.0;
         if (!img || !imf::mapRange(data, &lo, &hi))
