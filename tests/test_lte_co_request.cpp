@@ -393,10 +393,16 @@ void TestLteCoRequest::continuumMapsAreNotOfferedAsLines()
     QVERIFY(lte::canHoldLine(u"image"_s, u"K km/s"_s));
     QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam m/s"_s));
     QVERIFY(lte::canHoldLine(u"image"_s, u"K.km.s-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam.km.s-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam.m.s^-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam*(km/s)"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"JY/BEAM KM S-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam*Hz"_s));
     QVERIFY(lte::canHoldLine(u"image"_s, u"K"_s));         // the peak of 12CO
     QVERIFY(lte::canHoldLine(u"image"_s, QString()));      // unknown: not hidden
     // Continuum.
     QVERIFY(!lte::canHoldLine(u"image"_s, u"Jy/beam"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"JY/BEAM"_s));
     QVERIFY(!lte::canHoldLine(u"image"_s, u"mJy/pixel"_s));
     QVERIFY(!lte::canHoldLine(u"image"_s, u"MJy/sr"_s));
 }

@@ -257,7 +257,8 @@ three parts:
   and a flag map (0 ok, 1 optically thin, 2 no LTE solution, 3 below S/N).
   Double-click a map, or select it and click *Open Map*, to open it in a viewer.
   Each map's FITS header records the assumptions. A pixel that is flagged (below
-  S/N, no LTE solution, no data) is NaN in every map but the flag map. When no
+  S/N, no LTE solution, no data) is NaN in every map but the flag map (a no-solution
+  pixel keeps its ratio). A region's row keeps its ratio and carries its flag. When no
   pixel at all is solved, for instance because the velocity window misses the
   line, the status line under *Run*, the result's warnings and the backend log
   say so, with the counts and the window, instead of leaving empty maps;

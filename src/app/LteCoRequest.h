@@ -158,10 +158,11 @@ inline bool canHoldLine(const QString &kind, const QString &bunit)
     if (kind == QLatin1String("cube"))
         return true;
     static const QRegularExpression spectral(
-            QStringLiteral("(?:^|[\\s./*])(?:k?m\\s*/\\s*s|k?m\\s*s\\s*(?:\\^|\\*\\*)?\\s*-\\s*1"
+            QStringLiteral("(?:^|[\\s./*(])(?:k?m\\s*/\\s*s|k?m[\\s.*]*s[\\s.*^]*-\\s*1"
                            "|[kMG]?Hz)(?![A-Za-z])"),
             QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression fluxDensity(QStringLiteral("^\\s*[mMuµμkG]?Jy(?![A-Za-z])"));
+    static const QRegularExpression fluxDensity(QStringLiteral("^\\s*[mMuµμkG]?Jy(?![A-Za-z])"),
+                                                QRegularExpression::CaseInsensitiveOption);
     const QString unit = bunit.trimmed();
     if (unit.isEmpty() || spectral.match(unit).hasMatch())
         return true;

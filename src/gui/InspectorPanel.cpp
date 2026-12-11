@@ -654,7 +654,8 @@ void InspectorPanel::setToolSettings(const QString &toolName, QWidget *settings)
         settings->setProperty("visivoInspectorWatched", true);
         connect(settings, &QObject::destroyed,
                 [shown = m_toolSettingsShown, host = QPointer<QWidget>(m_toolSettingsHost),
-                 caption = QPointer<QLabel>(m_toolCaption)](QObject *gone) {
+                 caption = QPointer<QLabel>(m_toolCaption),
+                 panel = QPointer<InspectorPanel>(this)](QObject *gone) {
                     if (*shown != gone)
                         return;
                     *shown = nullptr;
@@ -662,6 +663,11 @@ void InspectorPanel::setToolSettings(const QString &toolName, QWidget *settings)
                         host->hide();
                     if (caption)
                         caption->hide();
+                    // The Parameters tab no longer has a tool waiting in it.
+                    if (panel) {
+                        panel->m_activeToolName.clear();
+                        panel->refreshParametersBadge();
+                    }
                 });
     }
     m_activeToolName = toolName;

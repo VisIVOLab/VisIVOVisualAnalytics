@@ -15962,7 +15962,7 @@ void vtkWindowCube::applyMomentToolGate()
     applyGate(m_actMomentPower.data(), m_cubeActionsEnabled && haveMoment, reasonNoMoment);
     applyGate(m_actMomentSkeleton.data(), m_cubeActionsEnabled && haveMoment, reasonNoMoment);
     // The HI mass needs a moment map of HI flux to measure (#863).
-    const bool haveHiMap = this->haveHiFluxMap();
+    const bool haveHiMap = m_cubeActionsEnabled && this->haveHiFluxMap();
     applyGate(m_actHiDistance.data(), haveHiMap, reasonNoHiMap);
     if (m_hiMassBlock)
         m_hiMassBlock->setMapState(haveHiMap, reasonNoHiMap);
