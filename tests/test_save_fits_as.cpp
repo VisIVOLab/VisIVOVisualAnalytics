@@ -28,12 +28,14 @@ void TestSaveFitsAs::aFileWrittenAsItIsNeedsNoNote()
 
 void TestSaveFitsAs::aLayerIsWrittenAsReadAndSaysSo()
 {
-    // The window's unit reaches the base image only: a layer saved while the window shows
-    // another unit says that it is written as read.
+    // A layer saved while the window shows another unit: converted when its own unit
+    // allows, else written as read. The note says both, and says nothing when the window
+    // has not changed the unit.
     const QString note = unitNote(false, QStringLiteral("K"), QStringLiteral("mK"));
+    QVERIFY(note.contains(QStringLiteral("mK")));
     QVERIFY(note.contains(QStringLiteral("as it was read")));
-    QVERIFY(note.contains(QStringLiteral("(K)")));
-    QVERIFY(note.contains(QStringLiteral("base image only")));
+    QVERIFY(note.contains(QStringLiteral("can be converted")));
+    QVERIFY(unitNote(false, QStringLiteral("K"), QString()).isEmpty());
 }
 
 void TestSaveFitsAs::theSuggestedNameEndsInFits()

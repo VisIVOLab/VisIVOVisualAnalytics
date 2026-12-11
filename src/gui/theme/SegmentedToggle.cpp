@@ -111,6 +111,12 @@ void SegmentedToggle::setItemToolTip(int index, const QString &toolTip)
     }
 }
 
+void SegmentedToggle::setItemLabel(int index, const QString &label)
+{
+    if (auto *btn = qobject_cast<QAbstractButton *>(m_group->button(index)))
+        btn->setText(label);
+}
+
 void SegmentedToggle::setItemIcon(int index, const QIcon &icon)
 {
     if (auto *btn = qobject_cast<QToolButton *>(m_group->button(index)))

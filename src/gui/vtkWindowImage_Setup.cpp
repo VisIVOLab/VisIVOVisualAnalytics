@@ -112,6 +112,7 @@
 #include <QLabel>
 #include <QMetaObject>
 #include <QMessageBox>
+#include <QScopeGuard>
 #include <QSignalBlocker>
 #include <QPlainTextEdit>
 #include <QDialog>
@@ -721,7 +722,9 @@ void vtkWindowImage::setupModeStrip()
                          u"with Shift held or the middle button to pan; wheel to zoom."_s);
     m_modeStrip->addItem(u"Probe"_s, u"Read pixel values and the profile under the cursor."_s);
     m_modeStrip->addItem(u"Region"_s, u"Drag a region and measure inside it."_s);
-    m_modeStrip->addItem(u"Ruler"_s, u"Measure a distance on the sky."_s);
+    // Angle is the second measurement of this segment: it reads "Angle" while that is armed.
+    m_modeStrip->addItem(u"Ruler"_s, u"Ruler or Angle: measure a distance, or an angle from three points. "
+                                     u"Tools ▸ Measure chooses which."_s);
     m_modeStrip->addItem(u"Annotate"_s, u"Place a text annotation on the image."_s);
     m_modeStrip->setCurrentIndex(0);
     layout->addWidget(m_modeStrip);
@@ -873,6 +876,16 @@ void vtkWindowImage::applyViewerMode(ViewerMode mode)
         case RegionMode::Box:
         case RegionMode::None:    shape = this->actionBoxRegion;     break;
         }
+        // Between the line and the polyline the exclusive action group unchecks the old
+        // shape before the new one is checked, and for that instant no region mode is
+        // armed. With Profile on that is not "another mode started": it is Profile's
+        // own drawing tool changing shape, so it stays on and follows the shape.
+        const bool profileShape = m_lastRegionShape == RegionMode::Line
+                || m_lastRegionShape == RegionMode::Polyline;
+        const bool profileOn = m_actPathProfile && m_actPathProfile->isChecked();
+        const QScopeGuard done([this]() { m_profileArming = false; });
+        if (profileOn && profileShape)
+            m_profileArming = true;
         if (shape && !shape->isChecked())
             shape->setChecked(true);
         break;
@@ -905,6 +918,8 @@ void vtkWindowImage::syncModeStrip()
 
     m_syncingModeStrip = true;
     m_modeStrip->setCurrentIndex(static_cast<int>(mode));
+    m_modeStrip->setItemLabel(static_cast<int>(ViewerMode::Ruler),
+                              this->m_measMode == MeasurementMode::Angle ? u"Angle"_s : u"Ruler"_s);
     if (m_regionShapeStrip) {
         m_regionShapeStrip->setVisible(mode == ViewerMode::Region);
         int shapeIndex = 0;

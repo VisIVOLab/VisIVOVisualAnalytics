@@ -42,6 +42,9 @@ public:
     /// Set a tooltip on a specific segment.
     void setItemToolTip(int index, const QString &toolTip);
 
+    /// Changes the text of a labelled segment (a segment that stands for two related tools).
+    void setItemLabel(int index, const QString &label);
+
     /// Replace a segment's icon (e.g. rotate the "2" glyph rows↔cols).
     void setItemIcon(int index, const QIcon &icon);
 

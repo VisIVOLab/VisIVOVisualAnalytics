@@ -36,6 +36,7 @@ struct SaveOutcome
     bool ok{ false };
     QString error;
     QString workspaceName;
+    QString writtenUnit;   ///< BUNIT of the saved file
 };
 
 }   // namespace
@@ -46,7 +47,8 @@ void vtkWindowImage::setupSaveFitsAs()
     m_actExportToWorkspace->setToolTip(
             u"Write a layer of this window as a FITS file where you choose. A copy stays in "
             u"Workspace Exports. A brightness unit chosen under UNITS is written into the file "
-            u"(values and BUNIT) for the base image, and the dialog says so."_s);
+            u"(values and BUNIT), for another layer when its own unit converts to it; the dialog "
+            u"says so."_s);
     QObject::connect(m_actExportToWorkspace, &QAction::triggered, this,
                      &vtkWindowImage::saveFitsAs);
     if (ui->menuFile) {
@@ -91,7 +93,9 @@ void vtkWindowImage::saveFitsAs()
     const QString layerName = names.at(pick);
 
     // The unit the file will be in, said before the sheet opens.
-    const QString unit = base ? this->brightnessDisplayUnit() : QString();
+    // For another layer the unit is asked for only if the layer's own unit offers it.
+    const QString unit = this->brightnessDisplayUnit();
+    const bool unitIfOffered = !base;
     const QString note = visivo::savefits::unitNote(base, this->remoteDatasetBunit,
                                                     this->brightnessDisplayUnit());
     if (!note.isEmpty()) {
@@ -149,12 +153,17 @@ void vtkWindowImage::saveFitsAs()
         params.insert(u"Workspace filename"_s, r.workspaceName);
         params.insert(u"Storage"_s, u"Workspace Exports and the chosen file"_s);
         params.insert(u"Layer"_s, layerName);
+        if (!r.writtenUnit.isEmpty())
+            params.insert(u"Brightness unit"_s, r.writtenUnit);
         self->registerAnalysisProduct(u"export"_s, u"FITS saved: %1"_s.arg(QFileInfo(localPath).fileName()),
                                       params, self->scopedProductId(u"wsexport"_s));
-        self->statusBar()->showMessage(u"Saved %1"_s.arg(localPath), 6000);
+        self->statusBar()->showMessage(
+                r.writtenUnit.isEmpty() ? u"Saved %1"_s.arg(localPath)
+                                        : u"Saved %1 in %2"_s.arg(localPath, r.writtenUnit),
+                8000);
     });
     watcher->setFuture(QtConcurrent::run([url, token, session, datasetId, layerPath, basename, unit,
-                                          localPath]() -> SaveOutcome {
+                                          unitIfOffered, localPath]() -> SaveOutcome {
         SaveOutcome out;
         BackendClient c(url, token);
         if (!session.isEmpty())
@@ -173,7 +182,7 @@ void vtkWindowImage::saveFitsAs()
         }
         // The backend gives a name already taken in Workspace Exports a numeric suffix
         // (cube_1.fits) and returns the name it used, so the copy never replaces another.
-        const auto copied = c.copyDatasetToWorkspace(id, basename, unit);
+        const auto copied = c.copyDatasetToWorkspace(id, basename, unit, unitIfOffered);
         if (opened) {
             QString ignored;
             c.closeDataset(id, ignored);   // the copy is made: the backend keeps nothing of it
@@ -183,6 +192,7 @@ void vtkWindowImage::saveFitsAs()
                                                : copied.error;
             return out;
         }
+        out.writtenUnit = copied.writtenUnit;
         out.workspaceName = copied.deletedFilename;   // the field carries the copy's name here
         QString err;
         if (!c.downloadExport(copied.deletedFilename, localPath, err)) {

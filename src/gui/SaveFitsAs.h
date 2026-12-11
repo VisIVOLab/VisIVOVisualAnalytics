@@ -5,10 +5,10 @@
 // (issue #860): which unit the file is written in, and a file name. Pure logic, no
 // widgets: unit-tested in tests/test_save_fits_as.cpp.
 //
-// The window's brightness unit (UNITS, #582) applies to the base image only; the layers
-// added over it are written as read. The command writes the copy in the unit shown, so a
-// converted file is announced before the save sheet opens rather than found out in the
-// header afterwards.
+// The window's brightness unit (UNITS, #582) is the one the base image is shown in. The
+// command writes the copy in the unit shown (a layer too, when its own unit converts to
+// it), so a converted file is announced before the save sheet opens rather than found out
+// in the header afterwards.
 
 #include <QFileInfo>
 #include <QString>
@@ -24,13 +24,16 @@ inline QString unitNote(bool baseLayer, const QString &fileUnit, const QString &
     const QString file = fileUnit.trimmed();
     const QString shown = writtenUnit.trimmed();
     if (!baseLayer) {
-        // The unit chosen for the window does not reach this layer: say so only when there
-        // is a choice that could be mistaken for applying to it.
-        if (shown.isEmpty() || shown == file)
+        // A layer is written in the unit the window shows when its own unit converts to it,
+        // and in its own unit when it does not; the window cannot tell which beforehand
+        // (@p fileUnit is the base image's, not this layer's), so the note says both and the
+        // message after the save names the unit written.
+        if (shown.isEmpty())
             return {};
-        return QStringLiteral("This layer is written as it was read%1: the brightness unit "
-                              "chosen for the window (%2) applies to the base image only.")
-                .arg(file.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(file), shown);
+        return QStringLiteral("The window shows brightness in %1. This layer is written in %1 "
+                              "if its own unit can be converted to it, and in its own unit "
+                              "as it was read if not; the message after the save says which.")
+                .arg(shown);
     }
     if (shown.isEmpty() || shown == file)
         return {};

@@ -413,14 +413,18 @@ BackendFilterFitsResult BackendClient::filterFits(const QString &path,
 }
 
 BackendWorkspaceDeleteResult BackendClient::copyDatasetToWorkspace(
-        const QString &datasetId, const QString &basename, const QString &displayUnit)
+        const QString &datasetId, const QString &basename, const QString &displayUnit,
+        bool unitIfOffered)
 {
     BackendWorkspaceDeleteResult result;
     QString error;
     QJsonObject request{ { QStringLiteral("dataset_id"),      datasetId },
                          { QStringLiteral("output_basename"), basename } };
-    if (!displayUnit.isEmpty())
+    if (!displayUnit.isEmpty()) {
         request.insert(QStringLiteral("display_unit"), displayUnit);
+        if (unitIfOffered)
+            request.insert(QStringLiteral("display_unit_if_offered"), true);
+    }
     const QJsonDocument body(request);
     const QByteArray raw =
             performPost(QUrl(m_baseUrl + QStringLiteral("/v1/exports/copy_dataset")),
@@ -433,6 +437,7 @@ BackendWorkspaceDeleteResult BackendClient::copyDatasetToWorkspace(
     result.valid           = obj.value(QStringLiteral("valid")).toBool();
     result.error           = obj.value(QStringLiteral("error")).toString();
     result.deletedFilename = obj.value(QStringLiteral("workspace_filename")).toString();
+    result.writtenUnit     = obj.value(QStringLiteral("written_unit")).toString();
     return result;
 }
 

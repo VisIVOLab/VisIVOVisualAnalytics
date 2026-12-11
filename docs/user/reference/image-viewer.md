@@ -724,8 +724,9 @@ Both use only the first plane of data with more than two axes.
 
 Writes a layer of the window as a FITS file where you choose. With several layers it asks
 which one. When the window shows another brightness unit than the file carries, a note says
-that the base image is written in the unit shown (values and `BUNIT`), or that a layer is
-written as read (the unit applies to the base image only). A name without `.fits` gets it, and
+that the base image is written in the unit shown (values and `BUNIT`). Another layer is written
+in that unit too when its own unit converts to it, and in its own unit as read when it does not;
+the message after the save names the unit written. A name without `.fits` gets it, and
 an existing file of that name asks before it is replaced. A copy stays in Workspace
 Exports, where the Data Hub's *Workspace Exports* panel can download, reopen or delete it.
 *File ▸ Export ▸ Save Blended Image as PNG…* writes the additive blend (also *Save PNG…*
@@ -754,7 +755,8 @@ file, `level[unit]` in the CSV heading), the peaks, background, residual rms and
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.
 
-The unit applies to the base image; another layer keeps its own file's unit. A map
+The unit applies to the base image; another layer keeps its own file's unit (except in
+*File ▸ Save FITS As…*, which converts it when it can). A map
 made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
 rotation measure) takes every layer in the unit the base is shown in, so P/I is the
 same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit

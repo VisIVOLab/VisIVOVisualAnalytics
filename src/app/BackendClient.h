@@ -1700,6 +1700,7 @@ struct BackendWorkspaceDeleteResult
     bool valid{ false };
     QString error;
     QString deletedFilename;
+    QString writtenUnit;   ///< copy_dataset: BUNIT of the copy
 };
 
 // ── S-04: Spectral stacking ───────────────────────────────────────────────────
@@ -3773,10 +3774,13 @@ public:
     /** POST /v1/exports/copy_dataset — copy a dataset's FITS file into
      *  the Workspace Exports dir. Useful for 2-D images. @p displayUnit (issue
      *  #582): the brightness unit the copy is written in, one the file offers;
-     *  empty is the file's own. */
+     *  empty is the file's own. With @p unitIfOffered the unit is applied only when
+     *  the file offers it, and otherwise the copy keeps its own (result.writtenUnit
+     *  says which it is). */
     BackendWorkspaceDeleteResult copyDatasetToWorkspace(const QString &datasetId,
                                                          const QString &basename,
-                                                         const QString &displayUnit = {});
+                                                         const QString &displayUnit = {},
+                                                         bool unitIfOffered = false);
     /** GET /v1/exports/list — enumerate the workspace contents, newest first. */
     BackendWorkspaceExportsList listExports();
     /** DELETE /v1/exports/{filename} — remove a workspace artefact. */
