@@ -1,6 +1,7 @@
 // SedWindow.cpp — see SedWindow.h.
 
 #include "SedWindow.h"
+#include "FileSheet.h"
 #include "WindowCloseShortcut.h"
 
 #include "SedPlotStyle.h"
@@ -2010,8 +2011,8 @@ int SedWindow::provenanceIndexFor(int row) const
 
 void SedWindow::exportSed()
 {
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Export SED"_s,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Export SED"_s,
             m_sed.sourceLabel.isEmpty() ? u"sed.csv"_s : u"%1_sed.csv"_s.arg(m_sed.sourceLabel),
             u"CSV files (*.csv)"_s);
     if (path.isEmpty())

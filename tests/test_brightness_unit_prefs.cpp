@@ -178,3 +178,31 @@ void TestBrightnessUnitPrefs::theDisplayUnitLabelFollowsTheDataset()
     BackendClient::setDisplayUnitLabel(id, QString());
     QVERIFY(BackendClient::displayUnitLabel(id).isEmpty());
 }
+
+void TestBrightnessUnitPrefs::imageQualityBrightnessesFollowTheScale()
+{
+    // Issue #856: Image Quality reports in the unit the window shows. The brightnesses
+    // follow the display scale; fractions, the dynamic range and the striping do not.
+    QVariantMap m{ { u"min"_s, -2.0 },        { u"max"_s, 8.0 },
+                   { u"mean"_s, 1.0 },        { u"median"_s, 0.5 },
+                   { u"robust_std"_s, 0.25 }, { u"dynamic_range"_s, 32.0 },
+                   { u"negative_fraction"_s, 0.1 }, { u"striping_metric"_s, 1.5 },
+                   { u"total_pixels"_s, 100 }, { u"negative_bowl"_s, false } };
+    const QVariantMap before = m;
+    visivo::units::scaleImageQualityMetrics(m, 1.0);
+    QCOMPARE(m, before);   // the file's own unit touches nothing
+    visivo::units::scaleImageQualityMetrics(m, 1e3);
+    QCOMPARE(m.value(u"min"_s).toDouble(), -2000.0);
+    QCOMPARE(m.value(u"max"_s).toDouble(), 8000.0);
+    QCOMPARE(m.value(u"mean"_s).toDouble(), 1000.0);
+    QCOMPARE(m.value(u"median"_s).toDouble(), 500.0);
+    QCOMPARE(m.value(u"robust_std"_s).toDouble(), 250.0);
+    for (const QString &k : { u"dynamic_range"_s, u"negative_fraction"_s, u"striping_metric"_s,
+                              u"total_pixels"_s, u"negative_bowl"_s })
+        QCOMPARE(m.value(k), before.value(k));
+    // a key the backend left out is not made up
+    QVariantMap sparse{ { u"max"_s, 2.0 } };
+    visivo::units::scaleImageQualityMetrics(sparse, 10.0);
+    QCOMPARE(sparse.size(), 1);
+    QCOMPARE(sparse.value(u"max"_s).toDouble(), 20.0);
+}

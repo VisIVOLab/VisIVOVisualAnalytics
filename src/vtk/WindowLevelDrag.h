@@ -31,6 +31,15 @@ inline std::array<double, 2> rangeAfterDrag(double lo0, double hi0, double dx, d
     return { newLevel - 0.5 * newWindow, newLevel + 0.5 * newWindow };
 }
 
+/// Whether a left press pans instead of starting the colour drag: Shift held (alone: ctrl and
+/// ctrl+shift are the base style's spin and dolly) while no tool of the viewer is armed. With a
+/// tool armed the press belongs to the tool (a region anchor, a ruler point, an annotation): the
+/// same press must not also pan.
+inline bool shiftPansPress(bool shift, bool ctrl, bool toolArmed)
+{
+    return shift && !ctrl && !toolArmed;
+}
+
 } // namespace WindowLevelDrag
 
 #endif

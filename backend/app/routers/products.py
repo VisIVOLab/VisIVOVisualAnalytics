@@ -481,8 +481,13 @@ class PublicationFigureRequest(BaseModel):
         None, min_length=2, max_length=1024)
     stretch: str = "linear"         # linear | sqrt | squared | log | asinh | sinh | power
     percent: float = Field(99.5, gt=0.0, le=100.0)   # clip, when vmin/vmax are not given
-    vmin: float | None = None       # the range, as the window shows it
+    vmin: float | None = None       # the range, as the window shows it (in value_unit)
     vmax: float | None = None
+    # The unit the window shows the values in, when it is not the file's (issue #856):
+    # the drawn values are the file's times ``value_scale``, the colour bar says
+    # ``value_unit`` (unless ``colorbar_label`` is set), and vmin/vmax are in that unit.
+    value_scale: float = Field(1.0, gt=0.0, allow_inf_nan=False)
+    value_unit: str = ""
     gamma: float = Field(1.0, gt=0.0, le=10.0)       # exponent of the power stretch
     title: str = ""
     xlabel: str = ""                # "" = the sky axes' names, or X/Y (pixels)

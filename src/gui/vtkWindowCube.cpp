@@ -12133,6 +12133,11 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         return nullptr;
     if (!m_paneViews[slot]) {
         auto *pv = new Pane2DView(this);
+        // Shift+left-drag pans a pane only with no tool armed on it (#855).
+        pv->setShiftPanAllowed([this]() {
+            return this->regionMode == RegionMode::None && !this->probeModeActive
+                    && !this->pvModeActive && !this->m_lassoActive;
+        });
         // Decoupled WCS: hand the view the dataset-level conversion closures (all const,
         // channel-independent). The per-axis form is the fallback; on the sky the
         // paired one below goes through the file's projection (issue #741).

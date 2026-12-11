@@ -17,6 +17,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <cstring>
 
 using namespace Qt::StringLiterals;
 namespace imf = visivo::imagefit;
@@ -428,6 +429,55 @@ void TestImageFitRequest::drawingARunKeepsTheFitRegionSelected()
     rg::RegionList other;
     imf::drawRun(other, twoComponents(), 1);
     QVERIFY(imf::fitRegionOf(other) == nullptr);
+}
+
+void TestImageFitRequest::brightnessesFollowTheUnitTheWindowShows()
+{
+    // Issue #856: a map shown as mJy/beam (shown = file * 1000) is read and typed there; the
+    // route and the recipe take the file's Jy/beam.
+    imf::Request shown;
+    imf::Guess g;
+    g.x = 4;
+    g.y = 5;
+    g.peak = 250.0;   // mJy/beam
+    shown.guesses.append(g);
+    shown.background.kind = u"plane"_s;
+    shown.background.c0 = 3.0;
+    shown.background.cx = 0.5;
+    const imf::Request file = imf::toFileUnits(shown, 1000.0);
+    QCOMPARE(file.guesses.first().peak, 0.25);
+    QCOMPARE(file.guesses.first().x, 4.0);   // positions are not brightnesses
+    QCOMPARE(file.background.c0, 0.003);
+    QVERIFY(std::isnan(file.background.cy));   // a value that was not set stays unset
+    QCOMPARE(imf::toFileUnits(shown, 1.0).guesses.first().peak, 250.0);
+
+    imf::Result r;
+    r.valid = true;
+    r.bunit = u"Jy/beam"_s;
+    imf::Component c;
+    c.peak = { 0.25, 0.01 };
+    c.major = { 6.0, 0.2 };
+    r.components.append(c);
+    r.background.c0 = 0.003;
+    r.residualRms = 0.0004;
+    const float model[2] = { 0.5f, -0.25f };
+    r.model = QByteArray(reinterpret_cast<const char *>(model), sizeof(model));
+    imf::toDisplayUnits(r, 1000.0, u"mJy/beam"_s);
+    QCOMPARE(r.bunit, u"mJy/beam"_s);
+    QCOMPARE(r.components.first().peak.value, 250.0);
+    QCOMPARE(r.components.first().peak.err, 10.0);
+    QCOMPARE(r.components.first().major.value, 6.0);   // sizes stay
+    QCOMPARE(r.background.c0, 3.0);
+    QCOMPARE(r.residualRms, 0.4);
+    float scaled[2];
+    std::memcpy(scaled, r.model.constData(), sizeof(scaled));
+    QCOMPARE(scaled[0], 500.0f);
+    QCOMPARE(scaled[1], -250.0f);
+    // the file's own unit touches nothing
+    imf::Result same;
+    same.bunit = u"Jy/beam"_s;
+    imf::toDisplayUnits(same, 1.0, u"Jy/beam"_s);
+    QCOMPARE(same.bunit, u"Jy/beam"_s);
 }
 
 void TestImageFitRequest::keptEllipsesAreOrdinaryRegions()

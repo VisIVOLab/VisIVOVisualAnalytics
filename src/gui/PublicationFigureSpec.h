@@ -188,6 +188,11 @@ struct Options
     bool useRange{ false };                        ///< vmin/vmax below, as the window shows
     double vmin{ 0.0 };
     double vmax{ 1.0 };
+    /// The unit the window shows the values in, when it is not the file's (Units > Show
+    /// as, issue #856): the file's value times valueScale is the value shown, vmin/vmax
+    /// are in it, and the backend draws and labels the figure in it.
+    double valueScale{ 1.0 };
+    QString valueUnit;
     // Text
     QString title;
     QString xlabel;
@@ -344,6 +349,10 @@ inline QJsonObject requestBody(const QString &datasetId, const Options &o, const
     if (o.useRange && o.vmin < o.vmax) {
         b["vmin"] = o.vmin;
         b["vmax"] = o.vmax;
+    }
+    if (o.valueScale != 1.0 && o.valueScale > 0.0 && std::isfinite(o.valueScale)) {
+        b["value_scale"] = o.valueScale;
+        b["value_unit"] = o.valueUnit;
     }
     QJsonArray regions;
     const auto add = [&regions](const QJsonArray &a) {

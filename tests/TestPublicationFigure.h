@@ -15,6 +15,7 @@ private slots:
     void defaultsAreTheOneClickFigure();
     void everyOptionReachesTheBody();
     void theWindowsRangeIsSentOnlyWhenUsed();
+    void theRangeTravelsWithTheUnitItIsIn();
     void aPreviewHasNoFileAndAFigureHasItsFormat();
     void overlaysAreSentOnlyWhenChosen();
     void annotationsAreCanonicalTextAndVectors();

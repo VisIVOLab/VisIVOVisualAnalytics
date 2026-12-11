@@ -1,4 +1,5 @@
 #include "LteResultView.h"
+#include "FileSheet.h"
 
 #include "WindowCloseShortcut.h"
 #include "theme/ToolDialogStyle.h"
@@ -179,8 +180,8 @@ void LteResultView::saveCsv()
 {
     if (!m_have || !m_run.response.valid)
         return;
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save the LTE Table"_s, m_run.csvBase + u"_lte.csv"_s, u"CSV (*.csv)"_s);
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Save the LTE Table"_s, m_run.csvBase + u"_lte.csv"_s, u"CSV (*.csv)"_s);
     if (path.isEmpty())
         return;
     const QString title = u"CO Isotopologues (LTE)"_s;

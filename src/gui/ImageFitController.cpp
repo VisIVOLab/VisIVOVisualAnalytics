@@ -200,7 +200,7 @@ void ImageFitController::onDone(const imf::Request &request, const Target &targe
     const QVariantMap record = ToolResultDialog::makeRecord(
             u"Gaussian Components"_s, target.mapName, sections);
 
-    imf::Request recorded = request;
+    imf::Request recorded = m_host.fileRequest ? m_host.fileRequest(request) : request;
     // A replay names the components the fit started from, as the request had them.
     QList<ReplayStep> replay = extras.leadingSteps;
     replay.append(imf::step(recorded, u"dataset_id: the one the open step returned."_s));

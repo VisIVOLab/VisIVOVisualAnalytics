@@ -10,6 +10,11 @@
 // window that asked: it opens from its title bar and, when it ends, the key goes straight
 // back to that window. Elsewhere it is a modal dialog of that window, so the behaviour
 // stays the same on every platform.
+//
+// Every file picker a viewer opens goes through here, the open ones too (#855): Cancel or
+// Open on a free-standing native panel gave the key to the Data Hub, not the viewer.
+// Whatever the platform does when the panel ends, the viewer is raised and activated after
+// it.
 
 #include <QEventLoop>
 #include <QFileDialog>
@@ -19,20 +24,41 @@
 
 namespace visivo {
 
-/// What the picker asks for: a file to write, or a folder.
-enum class FileSheetKind { SaveFile, Folder };
+/// What the picker asks for: a file to write, a file to read, or a folder.
+enum class FileSheetKind { SaveFile, OpenFile, Folder };
+
+/// Brings the window of @p host back in front and gives it the key. A picker that ends
+/// leaves the choice of the next key window to the system, which may pick another window
+/// of the application (the Data Hub) over the viewer the user was in.
+inline void raiseHostWindow(QWidget *host)
+{
+    QWidget *window = host ? host->window() : nullptr;
+    if (!window || !window->isVisible() || window->isMinimized())
+        return;
+    window->raise();
+    window->activateWindow();
+}
 
 /// Runs the picker as a sheet of @p host and returns the chosen path (empty when
-/// cancelled). A host that is not on screen cannot carry a sheet; the picker is then the
-/// ordinary modal one. @p path is the folder to start in, or, for a file, the suggested
-/// full path.
+/// cancelled), then raises @p host's window. A host that is not on screen cannot carry a
+/// sheet; the picker is then the ordinary modal one. @p path is the folder to start in, or,
+/// for a file to write, the suggested full path. @p filter is the usual
+/// "A (*.a);;B (*.b)" list.
+///
+/// The sheet runs a local event loop, so @p host can be closed from elsewhere while it is up
+/// (its product removed in the Data Hub, say). Then the answer is empty, as if cancelled: a
+/// caller that returns on an empty path (every caller does) never touches its deleted `this`.
 inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &caption,
                             const QString &path, const QString &filter = QString())
 {
+    const QPointer<QWidget> hostGuard(host);
     const QPointer<QFileDialog> dlg(new QFileDialog(host, caption, path, filter));
     if (kind == FileSheetKind::SaveFile) {
         dlg->setAcceptMode(QFileDialog::AcceptSave);
         dlg->setFileMode(QFileDialog::AnyFile);
+    } else if (kind == FileSheetKind::OpenFile) {
+        dlg->setAcceptMode(QFileDialog::AcceptOpen);
+        dlg->setFileMode(QFileDialog::ExistingFile);
     } else {
         dlg->setFileMode(QFileDialog::Directory);
         dlg->setOption(QFileDialog::ShowDirsOnly, true);
@@ -56,6 +82,9 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
         chosen = dlg->selectedFiles().constFirst();
     if (dlg)
         dlg->deleteLater();
+    if (!hostGuard)
+        return QString();   // the host went while the sheet was up: nothing to give back to
+    raiseHostWindow(hostGuard);
     return chosen;
 }
 

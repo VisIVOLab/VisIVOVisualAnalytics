@@ -53,6 +53,23 @@ static void wcsioset();
 void wcsrotset();
 char wcschar();
 
+/* Copy a header string into a fixed-size WCS field, cutting it to fit and
+ * always ending it with a NUL: a CTYPE longer than the field must not run
+ * over its neighbours (issue #853). */
+static void
+wcsstrcpy (dest, src, ndest)
+char *dest;		/* Destination field */
+const char *src;	/* String to copy */
+size_t ndest;		/* Size of the destination field in bytes */
+{
+    size_t n = strlen (src);
+    if (n > ndest - 1)
+	n = ndest - 1;
+    memcpy (dest, src, n);
+    dest[n] = (char) 0;
+    return;
+}
+
 /* set up a WCS structure from a FITS image header lhstring bytes long 
  * for a specified WCS name */
 
@@ -325,9 +342,8 @@ char *wchar;		/* Suffix character for one of multiple WCS */
     for (i = 0; i < naxes; i++) {
 
 	/* Check for number of pixels in axis more than one */
-	strcpy (keyword, "NAXIS");
-	sprintf (temp, "%d", i+1);
-	strcat (keyword, temp);
+	snprintf (temp, sizeof (temp), "%d", i+1);
+	snprintf (keyword, sizeof (keyword), "NAXIS%s", temp);
 	if (!hgeti4 (hstring, keyword, &j)) {
 	    if (i == 0 && wcs->nxpix > 1) {
 		/* fprintf (stderr,"WCSINIT: Missing keyword %s set to %.0f from IMAGEW\n",
@@ -344,8 +360,7 @@ char *wchar;		/* Suffix character for one of multiple WCS */
 	    }
 
 	/* Check for TAB WCS in axis */
-	strcpy (keyword, "CTYPE");
-	strcat (keyword, temp);
+	snprintf (keyword, sizeof (keyword), "CTYPE%s", temp);
 	if (hgets (hstring, keyword, 16, temp)) {
 	    if (strsrch (temp, "-TAB"))
 		j = 0;
@@ -402,13 +417,13 @@ char *wchar;		/* Suffix character for one of multiple WCS */
     if (hgetsc (hstring, "CTYPE1", &mchar, 16, ctype1)) {
 
 	/* Read second coordinate type */
-	strcpy (ctype2, ctype1);
+	wcsstrcpy (ctype2, ctype1, sizeof (ctype2));
 	if (!hgetsc (hstring, "CTYPE2", &mchar, 16, ctype2))
 	    twod = 0;
 	else
 	    twod = 1;
-	strcpy (wcs->ctype[0], ctype1);
-	strcpy (wcs->ctype[1], ctype2);
+	wcsstrcpy (wcs->ctype[0], ctype1, sizeof (wcs->ctype[0]));
+	wcsstrcpy (wcs->ctype[1], ctype2, sizeof (wcs->ctype[1]));
 	if (strsrch (ctype2, "LAT") || strsrch (ctype2, "DEC"))
 	    ilat = 2;
 	else
@@ -834,7 +849,7 @@ char *wchar;		/* Suffix character for one of multiple WCS */
 	}
 
     else if (mchar != cnull && mchar != cspace) {
-	(void) sprintf (temp, "WCSINITC: No image scale for WCS %c", mchar);
+	(void) snprintf (temp, sizeof (temp), "WCSINITC: No image scale for WCS %c", mchar);
 	setwcserr (temp);
 	wcsfree (wcs);
 	return (NULL);
@@ -868,7 +883,8 @@ char *wchar;		/* Suffix character for one of multiple WCS */
 	    strcpy (wcs->radecsys,"FK5");
 	wcs->epoch = wcs->equinox;
 	hgetr8 (hstring,"EPOCH",&wcs->epoch);
-	(void)sprintf (wcs->center,"%2.0f:%2.0f:%5.3f %c%2.0f:%2.0f:%5.3f %s",
+	(void)snprintf (wcs->center,sizeof (wcs->center),
+		       "%2.0f:%2.0f:%5.3f %c%2.0f:%2.0f:%5.3f %s",
 		       rah,ram,ras,decsign,decd,decm,decs,wcs->radecsys);
 	hgetr8 (hstring,"PLTSCALE",&wcs->plate_scale);
 	hgetr8 (hstring,"XPIXELSZ",&wcs->x_pixel_size);
@@ -1193,7 +1209,7 @@ invert_wcs( struct WorldCoor *wcs)
   	raw[lng] = rawmin[lng];
 	for (i=WCS_NGRIDPOINTS; i--; raw[lng]+=lngstep) {
 	    if (linrev(raw, &wcs->lin, pixin)) {
-		sprintf (errstr,"*Error*: incorrect linear conversion in %s",
+		snprintf (errstr,sizeof (errstr),"*Error*: incorrect linear conversion in %s",
 			 wcs->wcsl.pcode);
 		setwcserr (errstr);
 		}
@@ -1212,7 +1228,7 @@ invert_wcs( struct WorldCoor *wcs)
     rawsize = sqrt((raw[lng]-rawmin[lng])*(raw[lng]-rawmin[lng])
                  +(raw[lat]-rawmin[lat])*(raw[lat]-rawmin[lat]))*D2S;
     if (!rawsize) {
-	sprintf (errstr,"*Error*: incorrect linear conversion in %s",
+	snprintf (errstr,sizeof (errstr),"*Error*: incorrect linear conversion in %s",
 		 wcs->wcsl.pcode);
 	setwcserr (errstr);
 	}
@@ -1253,7 +1269,7 @@ invert_wcs( struct WorldCoor *wcs)
     rawsize = sqrt((raw[lng]-rawmin[lng])*(raw[lng]-rawmin[lng])
                  +(raw[lat]-rawmin[lat])*(raw[lat]-rawmin[lat]))*D2S;
     if (!rawsize) {
-	sprintf (errstr,"*Error*: incorrect linear conversion in %s",
+	snprintf (errstr,sizeof (errstr),"*Error*: incorrect linear conversion in %s",
 		 wcs->wcsl.pcode);
 	setwcserr (errstr);
 	}
@@ -1311,10 +1327,10 @@ struct WorldCoor *wcs;
     else if (wcs->syswcs == WCS_J2000)
 	strcpy (wcs->radecout, "FK5");
     else
-	strcpy (wcs->radecout, wcs->radecsys);
+	wcsstrcpy (wcs->radecout, wcs->radecsys, sizeof (wcs->radecout));
     wcs->sysout = wcscsys (wcs->radecout);
     wcs->eqout = wcs->equinox;
-    strcpy (wcs->radecin, wcs->radecsys);
+    wcsstrcpy (wcs->radecin, wcs->radecsys, sizeof (wcs->radecin));
     wcs->sysin = wcscsys (wcs->radecin);
     wcs->eqin = wcs->equinox;
     return;
@@ -1354,8 +1370,8 @@ char	*mchar;		/* Suffix character for one of multiple WCS */
     systring[0] = 0;
     eqstring[0] = 0;
     if (mchar[0]) {
-	sprintf (eqkey, "EQUINOX%c", mchar[0]);
-	sprintf (radeckey, "RADECSYS%c", mchar[0]);
+	snprintf (eqkey, sizeof (eqkey), "EQUINOX%c", mchar[0]);
+	snprintf (radeckey, sizeof (radeckey), "RADECSYS%c", mchar[0]);
 	}
     else {
 	strcpy (eqkey, "EQUINOX");
@@ -1451,7 +1467,7 @@ char	*mchar;		/* Suffix character for one of multiple WCS */
     if (systring[0] == (char) 0)
 	 hgets (hstring, radeckey, 31, systring);
     if (systring[0] != (char) 0) {
-	strcpy (wcs->radecsys,systring);
+	wcsstrcpy (wcs->radecsys, systring, sizeof (wcs->radecsys));
 	if (!eqhead) {
 	    if (!strncmp (wcs->radecsys,"FK4",3))
 		wcs->equinox = 1950.0;

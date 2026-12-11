@@ -137,8 +137,11 @@ int	*ival;		/* Keyword value returned */
     if (wchar[0] < (char) 64)
 	return (hgeti4 (hstring, keyword, ival));
     else {
-	strcpy (keyword1, keyword);
+	/* FITS keywords are at most 8 characters; cut a longer one to fit */
 	lkey = strlen (keyword);
+	if (lkey > (int) sizeof (keyword1) - 2)
+	    lkey = (int) sizeof (keyword1) - 2;
+	strncpy (keyword1, keyword, lkey);
 	keyword1[lkey] = wchar[0];
 	keyword1[lkey+1] = (char) 0;
 	return (hgeti4 (hstring, keyword1, ival));
@@ -390,8 +393,11 @@ double	*dval;		/* Keyword value returned */
     if (wchar[0] < (char) 64)
 	return (hgetr8 (hstring, keyword, dval));
     else {
-	strcpy (keyword1, keyword);
+	/* FITS keywords are at most 8 characters; cut a longer one to fit */
 	lkey = strlen (keyword);
+	if (lkey > (int) sizeof (keyword1) - 2)
+	    lkey = (int) sizeof (keyword1) - 2;
+	strncpy (keyword1, keyword, lkey);
 	keyword1[lkey] = wchar[0];
 	keyword1[lkey+1] = (char) 0;
 	return (hgetr8 (hstring, keyword1, dval));
@@ -754,8 +760,11 @@ char	*str;		/* String (returned) */
     if (wchar[0] < (char) 64)
 	return (hgets (hstring, keyword, lstr, str));
     else {
-	strcpy (keyword1, keyword);
+	/* FITS keywords are at most 8 characters; cut a longer one to fit */
 	lkey = strlen (keyword);
+	if (lkey > (int) sizeof (keyword1) - 2)
+	    lkey = (int) sizeof (keyword1) - 2;
+	strncpy (keyword1, keyword, lkey);
 	keyword1[lkey] = wchar[0];
 	keyword1[lkey+1] = (char) 0;
 	return (hgets (hstring, keyword1, lstr, str));
@@ -788,8 +797,12 @@ char *str;	/* String (returned) */
 	lval = strlen (value);
 	if (lval < lstr)
 	    strcpy (str, value);
-	else if (lstr > 1)
+	else if (lstr > 1) {
+	    /* A value that does not fit is cut, and the copy still ends in a
+	     * NUL: callers read it back as a C string (issue #853) */
 	    strncpy (str, value, lstr-1);
+	    str[lstr-1] = (char) 0;
+	    }
 	else
 	    str[0] = value[0];
 	return (1);

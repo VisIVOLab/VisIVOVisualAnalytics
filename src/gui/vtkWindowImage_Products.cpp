@@ -21,13 +21,16 @@
 //                  Activation replays the result window from its record.
 
 #include "vtkWindowImage.h"
+#include "app/BackendClient.h"
 #include "app/DatasetName.h"
+#include "app/PhysicalUnits.h"
 #include "ImageFitController.h"
 #include "ui_vtkWindowImage.h"
 
 #include "LayerListModel.h"   // src/, not src/gui/
 #include <QDockWidget>
 #include "ProductOrigin.h"
+#include "RegionMeasure.h"
 #include "ProductRegistry.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
@@ -326,9 +329,19 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
     ctx.overlays = std::make_shared<vf::Overlays>();
     ctx.fileStem = QFileInfo(this->filepath).completeBaseName() + u"_figure"_s;
     vf::Options &o = ctx.defaults;
+    // The unit the window shows: the colour range read below is in it, so the backend is
+    // told the factor and the name and draws and labels the figure in that unit (#856).
+    if (const double scale = BackendClient::displayValueScale(this->remoteDatasetId);
+        scale != 1.0) {
+        o.valueScale = scale;
+        o.valueUnit = this->shownBunit();
+    }
 
     // The colours as the window shows them: the map's name, and its table, which the
     // dialog sends when the backend draws that map only approximately by name.
+    // The master layer is the window's own file (every other layer is aligned to it; see
+    // paths in the layer list rebuild), the one the figure draws and the display scale
+    // belongs to, whichever layer is active: its range and stretch are the ones to send.
     const int master = this->layers ? this->layers->getMasterIndex() : -1;
     if (master >= 0 && master < this->layers->rowCount()) {
         if (auto *lut = this->layers->getLookupTable(master)) {
@@ -399,10 +412,16 @@ void vtkWindowImage::recordImageQuality(const QVariantMap &metrics)
         u"robust_std"_s, u"dynamic_range"_s, u"striping_metric"_s, u"negative_bowl"_s };
     QList<QPair<QString, QString>> rows;
     QVariantMap params;
+    // The brightnesses arrive in the unit the window shows (BackendClient::imageQuality)
+    // and are written with its name; the fractions and ratios have none.
+    const QString unit = this->shownBunit();
+    const QStringList &brightness = visivo::units::imageQualityBrightnessKeys();
     for (const QString &k : kOrder) {
         if (!metrics.contains(k))
             continue;
-        const QString v = metrics.value(k).toString();
+        const QString v = brightness.contains(k)
+                ? visivo::measure::withUnit(metrics.value(k).toDouble(), unit, 8)
+                : metrics.value(k).toString();
         rows.append({ k, v });
         params.insert(k, v);
     }

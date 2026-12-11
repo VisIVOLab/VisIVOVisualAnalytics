@@ -1,4 +1,5 @@
 #include "SourceTableDialog.h"
+#include "FileSheet.h"
 
 #include "VlkbPosString.h"
 #include "vlkb/VlkbQueryService.h"
@@ -331,8 +332,8 @@ void SourceTableDialog::updateRegionControls()
 
 void SourceTableDialog::openFile()
 {
-    const QString path = QFileDialog::getOpenFileName(
-            this, u"Open a source table"_s, QDir::homePath(),
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::OpenFile,
+            u"Open a source table"_s, QDir::homePath(),
             u"Source tables (*.tsv *.txt *.tab *.csv *.dat);;All files (*)"_s);
     if (!path.isEmpty())
         loadFile(path);

@@ -382,6 +382,33 @@ void TestContourSettings::sigmaIsRecordedInTheRegions()
                      .value(QStringLiteral("tag")).toArray().size(), 1);
 }
 
+void TestContourSettings::theUnitOfTheLevelsGoesIntoTheFile()
+{
+    // Levels read off a map shown in another unit than the file's say which (#856).
+    vc::Line line;
+    line.level = 6.9e8;
+    line.pixels = { { 0, 0 }, { 1, 1 } };
+    const QJsonArray regions = vc::canonicalRegions({ line }, 1.0, 0.0, QStringLiteral("Jy/sr"));
+    const QJsonArray tags = regions.at(0).toObject().value(QStringLiteral("props")).toObject()
+                                    .value(QStringLiteral("tag")).toArray();
+    QVERIFY(tags.contains(QStringLiteral("level_unit=Jy/sr")));
+    const QString csv = vc::verticesCsv(regions, QStringLiteral("x"), QStringLiteral("y"));
+    QCOMPARE(csv.split(QLatin1Char('\n')).first(),
+             QStringLiteral("level[Jy/sr],line,closed,vertex,x,y"));
+    // Lines of another file (no unit known) in the same table: the heading names none.
+    QJsonArray both = regions;
+    for (const QJsonValue &v : vc::canonicalRegions({ line }, 1.0))
+        both.append(v);
+    QVERIFY(vc::verticesCsv(both, QStringLiteral("x"), QStringLiteral("y"))
+                    .startsWith(QStringLiteral("level,line")));
+    // No unit known: the file is as it always was.
+    const QJsonArray plain = vc::canonicalRegions({ line }, 1.0);
+    QCOMPARE(plain.at(0).toObject().value(QStringLiteral("props")).toObject()
+                     .value(QStringLiteral("tag")).toArray().size(), 1);
+    QVERIFY(vc::verticesCsv(plain, QStringLiteral("x"), QStringLiteral("y"))
+                    .startsWith(QStringLiteral("level,line")));
+}
+
 void TestContourSettings::segmentsAreJoinedIntoLines()
 {
     // Points 0-1-2-3 an open line; 4-5-6-7 a square that closes. The segments

@@ -27,6 +27,37 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Cross-match with the catalogue service down answers 503/502 with "SIMBAD
   (CDS) is not reachable right now; try again later." (or "answered with an error" when it replied with one) and the client shows that
   sentence instead of "Error transferring http://… Internal Server Error".
+- **Image window: every export and tool follows the unit shown (#856).**
+  *Publication Figure…* no longer comes out black when *Units ▸ Show as*
+  differs from the file's unit: the window sends the factor and the unit, and
+  the backend draws, ranges and labels the figure in the unit the window shows
+  (new `value_scale` and `value_unit` fields of the figure route). *Image
+  Quality / Artifacts* reports its brightness metrics in that unit and names
+  it. *Export Contours…* writes the unit of the levels, the *Pixel Histogram*
+  axis names it, the peaks, background, residual rms and the model and residual maps of *Fit Image* are in it, and a
+  threshold or pruning level typed for *Skeleton / Voids* is read in it (the
+  recorded recipe keeps the file's unit).
+- **Image window: five viewer fixes (#855).** The picture no longer jumps by a
+  few pixels when stepping between layers: the strip that holds the colour bar
+  keeps the widest form its labels have taken while the window lives, and
+  the bar reserves room for the widest labels of every layer from the start. In *Pan*
+  mode Shift+left-drag pans (a trackpad or a Magic Mouse has no middle
+  button), in the image window, the cube's 2-D panes and the compare panes, while
+  no tool is armed; the mode line says so. Loading a catalogue or VLKB overlay leaves the camera
+  where it was, and the overlay no longer counts in the bounds a camera reset
+  frames. The file pickers the image and cube windows open (catalogue
+  overlay, annotations, region and contour import and export, saved views, and the
+  tools' own exports) are sheets of the viewer and hand the focus back to it, not to
+  the Data Hub; the pickers of the other dialogs (profile, ray-traced output,
+  cosmology, black-hole histories) are unchanged. *Make RGB
+  Composite* › *Apply* refreshes the *Layer settings* opacity slider and colour
+  map of the selected layer.
+- **A header with an over-long CTYPE no longer aborts the app (#853).** The
+  bundled libwcs cut a header string to the size it was given without ending
+  it, then copied it into a 16-byte field; a CTYPE of 16 characters or more
+  made the checked copy abort the process ("detected buffer overflow") when an
+  image was added as a layer. The string is now always ended, and the copies
+  into the WCS structure are bounded to their fields.
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
   unit, while the 3-D view is drawn on the backend left the threshold in one

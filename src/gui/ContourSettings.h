@@ -442,7 +442,7 @@ struct Line
 /// Qt writes them as JSON null, which the backend cannot read. A piece of a
 /// polygon that was cut is a polyline; pieces with too few vertices are skipped.
 inline QJsonArray canonicalRegions(const std::vector<Line> &lines, double lineWidth,
-                                   double sigma = 0.0)
+                                   double sigma = 0.0, const QString &valueUnit = QString())
 {
     QJsonArray out;
     const auto append = [&](const Line &l, const std::vector<std::array<double, 2>> &pts,
@@ -451,6 +451,9 @@ inline QJsonArray canonicalRegions(const std::vector<Line> &lines, double lineWi
         for (const auto &p : pts)
             points.append(QJsonArray{ p[0] + 1.0, p[1] + 1.0 });
         QJsonArray tags{ QStringLiteral("level=%1").arg(l.level, 0, 'g', 8) };
+        // The levels are in the unit the window shows, which may not be the file's.
+        if (!valueUnit.isEmpty())
+            tags.append(QStringLiteral("level_unit=%1").arg(valueUnit));
         // Levels in sigma: the file says which noise they are multiples of.
         if (sigma > 0.0) {
             tags.append(QStringLiteral("sigma=%1").arg(sigma, 0, 'g', 8));
@@ -632,6 +635,9 @@ struct LineSource
     double lineWidth{ 1.0 };
     /// The noise the levels are multiples of (0 when they are not).
     double sigma{ 0.0 };
+    /// The unit the levels and the noise are in: the one the window shows, which an
+    /// exported file names (empty when it is not known).
+    QString unit;
     /// How it was made, when that is worth telling (the image was thinned).
     QString note;
 };
@@ -724,24 +730,33 @@ void dashPolyline(const std::vector<std::array<double, 2>> &pts, double on, doub
 /// closes. @p xName and @p yName head the two coordinate columns.
 inline QString verticesCsv(const QJsonArray &regions, const QString &xName, const QString &yName)
 {
-    QString out = QStringLiteral("level,line,closed,vertex,%1,%2\n").arg(xName, yName);
+    QString body;
+    QString unit;        // the unit of the levels, when every line carries the same one
+    bool mixed = false;  // lines with another unit, or none: the heading cannot name one
     int lineNo = 0;
     for (const QJsonValue &rv : regions) {
         const QJsonObject r = rv.toObject();
         double level = std::numeric_limits<double>::quiet_NaN();
+        QString lineUnit;
         const QJsonArray tags = r.value(QStringLiteral("props")).toObject()
                                         .value(QStringLiteral("tag")).toArray();
         for (const QJsonValue &t : tags) {
             const QString tag = t.toString();
             if (tag.startsWith(QStringLiteral("level=")))
                 level = tag.mid(6).toDouble();
+            else if (tag.startsWith(QStringLiteral("level_unit=")))
+                lineUnit = tag.mid(11);
         }
+        if (lineNo == 0)
+            unit = lineUnit;
+        else if (lineUnit != unit)
+            mixed = true;
         const bool closed = r.value(QStringLiteral("shape")).toString() == QLatin1String("polygon");
         ++lineNo;
         int vertex = 0;
         for (const QJsonValue &pv : r.value(QStringLiteral("points")).toArray()) {
             const QJsonArray p = pv.toArray();
-            out += QStringLiteral("%1,%2,%3,%4,%5,%6\n")
+            body += QStringLiteral("%1,%2,%3,%4,%5,%6\n")
                            .arg(level, 0, 'g', 8)
                            .arg(lineNo)
                            .arg(closed ? 1 : 0)
@@ -750,7 +765,10 @@ inline QString verticesCsv(const QJsonArray &regions, const QString &xName, cons
                            .arg(p.at(1).toDouble(), 0, 'f', 8);
         }
     }
-    return out;
+    // The unit goes in the heading, so the levels are never read in the file's unit by mistake.
+    const QString levelHead = (unit.isEmpty() || mixed) ? QStringLiteral("level")
+                                             : QStringLiteral("level[%1]").arg(unit);
+    return QStringLiteral("%1,line,closed,vertex,%2,%3\n").arg(levelHead, xName, yName) + body;
 }
 
 }   // namespace visivo::contours
