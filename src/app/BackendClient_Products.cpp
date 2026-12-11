@@ -147,6 +147,8 @@ BackendImageQualityResult BackendClient::imageQuality(const QString &datasetId) 
     r.valid   = o.value(QStringLiteral("valid")).toBool();
     r.error   = o.value(QStringLiteral("error")).toString();
     r.metrics = o.value(QStringLiteral("metrics")).toObject().toVariantMap();
+    // The brightnesses are in the unit the window shows, like every image route's (#856).
+    visivo::units::scaleImageQualityMetrics(r.metrics, displayValueScale(datasetId));
     return r;
 }
 

@@ -33,6 +33,7 @@ private slots:
     void aRunDrawsOneEllipsePerComponent();
     void aNewRunReplacesTheEllipsesNotKept();
     void drawingARunKeepsTheFitRegionSelected();
+    void brightnessesFollowTheUnitTheWindowShows();
     void keptEllipsesAreOrdinaryRegions();
     void erasingARunTakesOnlyItsEllipses();
 };

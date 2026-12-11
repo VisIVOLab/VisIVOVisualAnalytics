@@ -821,3 +821,69 @@ def test_a_native_ecliptic_grid_gets_its_own_compass_not_a_turned_one():
         assert abs((got - want + 180.0) % 360.0 - 180.0) < 1.0, own
     # A frame it is not in still turns it.
     assert abs((_compass_arrows(w, "galactic")[1][0] - own[0] + 180.0) % 360.0 - 180.0) > 5.0
+
+
+# ── The unit the window shows (issue #856) ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_range_in_the_unit_shown_draws_the_same_figure_as_the_file_unit(client, ds):
+    """The blob is 0..1 Jy/beam; the window shows mJy/beam and its range 0..1000.
+    The figure must match the one drawn in the file's unit with the range 0..1."""
+    _, native = await _preview(client, ds, vmin=0.0, vmax=1.0, add_colorbar=False)
+    _, shown = await _preview(client, ds, vmin=0.0, vmax=1000.0, value_scale=1000.0,
+                              value_unit="mJy/beam", add_colorbar=False)
+    assert np.abs(native - shown).max() < 0.02
+    # without the scale the same range leaves nearly every pixel at the bottom colour
+    _, dark = await _preview(client, ds, vmin=0.0, vmax=1000.0, add_colorbar=False)
+    assert np.abs(native - dark).max() > 0.3
+
+
+@pytest.mark.asyncio
+async def test_the_colour_bar_names_the_unit_shown(client, ds):
+    async def svg(**opts):
+        body = await _fig(client, ds, output_basename="unit856.svg", **opts)
+        assert body["valid"], body["error"]
+        return Path(body["output_path"]).read_text()
+    assert "mJy/beam" in await svg(value_scale=1000.0, value_unit="mJy/beam")
+    # the label typed by the user wins; the file's own unit is named when nothing is scaled
+    assert "Typed" in await svg(value_scale=1000.0, value_unit="mJy/beam", colorbar_label="Typed")
+    assert ">Jy/beam<" in await svg()
+
+
+def test_scaled_values_and_label_follow_the_scale():
+    from types import SimpleNamespace
+
+    from app.publication_figure import colorbar_text, scaled_values
+    data = np.array([[1.0, np.nan], [-2.0, 0.5]], dtype=np.float32)
+    same = SimpleNamespace(value_scale=1.0, value_unit="", colorbar_label="")
+    assert scaled_values(data, same) is data
+    mjy = SimpleNamespace(value_scale=1000.0, value_unit="mJy/beam", colorbar_label="")
+    out = scaled_values(data, mjy)
+    assert out.dtype == np.float32 and np.isnan(out[0, 1])
+    assert out[0, 0] == 1000.0 and out[1, 0] == -2000.0 and out[1, 1] == 500.0
+    assert colorbar_text(mjy, {"BUNIT": "Jy/beam"}) == "mJy/beam"
+    assert colorbar_text(same, {"BUNIT": "Jy/beam"}) == "Jy/beam"
+    # a scale with no unit named never carries the file's unit over the other values
+    assert colorbar_text(SimpleNamespace(value_scale=2.0, value_unit="", colorbar_label=""),
+                         {"BUNIT": "Jy/beam"}) == "value"
+
+
+def test_scaling_in_row_blocks_gives_the_same_values_as_one_pass():
+    from types import SimpleNamespace
+
+    from app.publication_figure import scaled_values
+    rng = np.random.default_rng(3)
+    data = rng.standard_normal((1300, 40)).astype(np.float32)   # more than two blocks
+    data[5, 5] = np.nan
+    req = SimpleNamespace(value_scale=1e6)
+    out = scaled_values(data, req)
+    expect = (data.astype(np.float64) * 1e6).astype(np.float32)
+    assert out.dtype == np.float32 and out.shape == data.shape
+    assert np.array_equal(out, expect, equal_nan=True)
+    # a strided view (the preview's decimation) and an integer image
+    view = data[::7, ::3]
+    assert np.array_equal(scaled_values(view, req), expect[::7, ::3], equal_nan=True)
+    ints = np.arange(12, dtype=np.int16).reshape(3, 4)
+    assert np.array_equal(scaled_values(ints, SimpleNamespace(value_scale=0.5)), ints * 0.5)
+    assert scaled_values(data, SimpleNamespace(value_scale=1.0)) is data

@@ -12,6 +12,8 @@
 // tests/test_image_fit_request.cpp reads the backend's request model and
 // checks the keys written here against it.
 
+#include "PhysicalUnits.h"
+
 #include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -354,6 +356,47 @@ inline QList<Guess> guessesFromResult(const Result &r)
 inline Background backgroundFromResult(const Result &r)
 {
     return r.background;
+}
+
+// ── The brightness unit a window shows (issue #856) ─────────────────────────
+// The backend fits in the file's unit. A window that shows another one (Units >
+// Show as: shown = file * scale) reads and types brightnesses in it, so the
+// request leaves it for the file's unit and the answer comes back into it.
+// Positions, sizes, angles and the integrated flux (which names its own unit)
+// are not brightnesses and stay.
+
+/// @p r with the brightnesses typed in the unit shown (a guess's peak, the
+/// background level and slopes) in the file's unit. This is also the request a
+/// recipe records, as the route takes it.
+inline Request toFileUnits(Request r, double scale)
+{
+    if (scale == 1.0 || !(scale > 0.0) || !std::isfinite(scale))
+        return r;
+    for (Guess &g : r.guesses)
+        g.peak /= scale;
+    r.background.c0 /= scale;
+    r.background.cx /= scale;
+    r.background.cy /= scale;
+    return r;
+}
+
+/// The answer in the unit shown: peaks, background, residual rms (with their
+/// errors) and the model and residual maps times @p scale, named @p unit.
+inline void toDisplayUnits(Result &r, double scale, const QString &unit)
+{
+    if (scale == 1.0 || !(scale > 0.0) || !std::isfinite(scale))
+        return;
+    for (Component &c : r.components) {
+        c.peak.value *= scale;
+        c.peak.err *= scale;
+    }
+    for (double *v : { &r.background.c0, &r.background.cx, &r.background.cy, &r.c0Err, &r.cxErr,
+                       &r.cyErr, &r.residualRms })
+        *v *= scale;
+    visivo::units::scaleFloat32Pixels(r.model, scale);
+    visivo::units::scaleFloat32Pixels(r.residual, scale);
+    if (!unit.isEmpty())
+        r.bunit = unit;
 }
 
 // ── CSV ─────────────────────────────────────────────────────────────────────

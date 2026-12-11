@@ -387,7 +387,10 @@ void vtkWindowImage::showHistogramPanel()
     bars->setPen(QPen(QColor(70, 130, 180)));
     bars->setBrush(QColor(70, 130, 180, 120));
 
-    plot->xAxis->setLabel(u"Pixel Value"_s);
+    // The pixels are in the unit the window shows (#856): the axis says which.
+    plot->xAxis->setLabel(this->shownBunit().isEmpty()
+                                  ? u"Pixel Value"_s
+                                  : u"Pixel Value (%1)"_s.arg(this->shownBunit()));
     plot->yAxis->setLabel(u"Count"_s);
 
     // The LUT cursors must be reachable: if either of them sits outside the

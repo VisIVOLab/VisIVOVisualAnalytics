@@ -238,8 +238,14 @@ void vtkWindowImage::runSkeleton()
 {
     if (m_skeletonBusy || this->remoteDatasetId.isEmpty())
         return;
-    const BackendSkeletonRequest request =
+    // What the user typed is in the unit the window shows; the route takes the file's
+    // (#856), and so does the recipe that replays it.
+    const BackendSkeletonRequest shown =
             m_skeletonSettings ? m_skeletonSettings->request() : BackendSkeletonRequest{};
+    const double scale = BackendClient::displayValueScale(this->remoteDatasetId);
+    BackendSkeletonRequest request = shown;
+    request.threshold /= scale;
+    request.persistenceThreshold /= scale;
     m_skeletonBusy = true;
     if (m_skeletonSettings)
         m_skeletonSettings->setBusy(true);
@@ -252,7 +258,7 @@ void vtkWindowImage::runSkeleton()
     auto *watcher = new QFutureWatcher<BackendSkeletonResult>(this);
     QPointer<vtkWindowImage> self(this);
     QObject::connect(watcher, &QFutureWatcher<BackendSkeletonResult>::finished, this,
-                     [self, watcher, request]() {
+                     [self, watcher, request, shown, scale]() {
         const BackendSkeletonResult r = watcher->result();
         watcher->deleteLater();
         if (!self)
@@ -271,7 +277,9 @@ void vtkWindowImage::runSkeleton()
                 self->scopedProductId(u"skeleton-%1"_s.arg(++self->m_skeletonRuns));
         self->m_skeletonMasks.insert(productId, { r.data, r.width, r.height, r.mode });
 
-        QVariantMap params = cosmo::skeletonDisplayParams(request, r.threshold);
+        // Said in the unit the window shows, as the user typed it.
+        const double appliedThreshold = r.threshold * scale;
+        QVariantMap params = cosmo::skeletonDisplayParams(shown, appliedThreshold);
         params.insert(u"Skeleton pixels"_s, r.nSkeletonPixels);
         params.insert(u"End points"_s, r.nEndpoints);
         const QString finishedAt = cosmo::runFinishedAt();
@@ -279,7 +287,7 @@ void vtkWindowImage::runSkeleton()
         const QString summary = u"%1 skeleton pixels, %2 end points, threshold %3"_s
                                         .arg(r.nSkeletonPixels)
                                         .arg(r.nEndpoints)
-                                        .arg(r.threshold, 0, 'g', 6);
+                                        .arg(appliedThreshold, 0, 'g', 6);
         const QVariantMap record = ToolResultDialog::makeRecord(
                 voids ? u"Void Skeleton"_s : u"Filament Skeleton"_s,
                 QFileInfo(self->filepath).fileName(),

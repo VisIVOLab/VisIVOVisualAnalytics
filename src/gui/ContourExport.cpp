@@ -161,7 +161,7 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
         QJsonArray regions;
         for (const LineSource &src : *data) {
             const std::vector<Line> lines = joinLines(src, cancel.get());
-            for (const QJsonValue &r : canonicalRegions(lines, src.lineWidth, src.sigma))
+            for (const QJsonValue &r : canonicalRegions(lines, src.lineWidth, src.sigma, src.unit))
                 regions.append(r);
             if (!src.note.isEmpty() && !w.note.contains(src.note))
                 w.note += (w.note.isEmpty() ? QString() : u"; "_s) + src.note;

@@ -118,8 +118,10 @@ void PublicationFigureDialog::build()
     fi->addRow(u"Stretch"_s, w->stretch);
     fi->addRow(u"Power exponent"_s, w->gamma);
     fi->addRow(QString(), w->useRange);
-    fi->addRow(u"Minimum"_s, w->vmin);
-    fi->addRow(u"Maximum"_s, w->vmax);
+    // The range is in the unit the window shows, which the figure is drawn in too.
+    const QString inUnit = d.valueUnit.isEmpty() ? QString() : u" (%1)"_s.arg(d.valueUnit);
+    fi->addRow(u"Minimum"_s + inUnit, w->vmin);
+    fi->addRow(u"Maximum"_s + inUnit, w->vmax);
     fi->addRow(u"Clip at"_s, w->percent);
     tabs->addTab(image, u"Image"_s);
 
@@ -337,6 +339,9 @@ Options PublicationFigureDialog::options() const
     o.useRange = w->useRange->isChecked();
     o.vmin = w->vmin->value();
     o.vmax = w->vmax->value();
+    // Not edited here: the unit the window shows, in which the range is typed.
+    o.valueScale = m_ctx.defaults.valueScale;
+    o.valueUnit = m_ctx.defaults.valueUnit;
     o.title = w->title->text();
     o.xlabel = w->xlabel->text();
     o.ylabel = w->ylabel->text();

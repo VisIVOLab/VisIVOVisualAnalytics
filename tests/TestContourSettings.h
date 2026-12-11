@@ -32,6 +32,7 @@ private slots:
     void verticesThatAreNotNumbersCutTheLines();
     void linesWithTooFewFinitePointsAreSkipped();
     void sigmaIsRecordedInTheRegions();
+    void theUnitOfTheLevelsGoesIntoTheFile();
     void segmentsAreJoinedIntoLines();
     void segmentsWithABadEndSplitTheLine();
     void joinedLinesCarryLevelColourAndDash();

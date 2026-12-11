@@ -16,6 +16,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QVariantMap>
 #include <QVector>
 #include <QString>
 
@@ -317,6 +318,31 @@ inline void scaleFloat32Pixels(QByteArray &pixels, double scale)
         std::memcpy(&v, raw + i * sizeof(float), sizeof(float));
         v = static_cast<float>(static_cast<double>(v) * scale);
         std::memcpy(raw + i * sizeof(float), &v, sizeof(float));
+    }
+}
+
+/// The metrics of POST /v1/products/image_quality that are brightnesses, in the file's
+/// unit (the others are fractions, ratios and counts).
+inline const QStringList &imageQualityBrightnessKeys()
+{
+    static const QStringList keys{ QStringLiteral("min"), QStringLiteral("max"),
+                                   QStringLiteral("mean"), QStringLiteral("median"),
+                                   QStringLiteral("robust_std") };
+    return keys;
+}
+
+/// The image-quality metrics in the unit the window shows (issue #856): the
+/// brightnesses times the dataset's display scale, as every other image route's
+/// numbers are; fractions, the dynamic range (a ratio) and the striping metric are
+/// unitless and stay. Scale 1 touches nothing.
+inline void scaleImageQualityMetrics(QVariantMap &metrics, double scale)
+{
+    if (scale == 1.0 || !(scale > 0.0) || !std::isfinite(scale))
+        return;
+    for (const QString &key : imageQualityBrightnessKeys()) {
+        auto it = metrics.find(key);
+        if (it != metrics.end() && it->canConvert<double>())
+            *it = it->toDouble() * scale;
     }
 }
 

@@ -66,6 +66,9 @@ public:
         /// Sends the request to the backend (on a worker) and calls Done on the
         /// GUI thread. The window supplies the dataset.
         std::function<void(const Target &, const visivo::imagefit::Request &, Done)> run;
+        /// The request as the route takes it, when the window types brightnesses in a
+        /// unit other than the file's (#856): what a replay records. Null: as it is.
+        std::function<visivo::imagefit::Request(const visivo::imagefit::Request &)> fileRequest;
         visivo::regions::RegionList *regions{ nullptr };
         std::function<void()> regionsChanged;
         /// Product id scoped to the window.

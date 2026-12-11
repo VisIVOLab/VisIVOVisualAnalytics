@@ -729,6 +729,13 @@ measurement still running is dropped (measure again), and an open profile is
 labelled and plotted in the new unit. *Export to
 Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNIT`
 (`uJy/beam` for µJy) and a `HISTORY` line saying the values were multiplied.
+*Publication Figure…* is drawn and labelled in the unit shown (its colour range and
+colour bar included), *Image Quality / Artifacts* reports its minimum, maximum, mean,
+median and noise in that unit with the unit named, the *Pixel Histogram* axis names
+it, *Export Contours…* writes it with the levels (a `level_unit` tag in the DS9
+file, `level[unit]` in the CSV heading), the peaks, background, residual rms and the model and residual maps of *Fit
+Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
+is read in it.
 
 The unit applies to the base image; another layer keeps its own file's unit. A map
 made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
