@@ -234,7 +234,8 @@ Catalogue Query…* and *Export Catalogue…* ([Image viewer](image-viewer.md)).
 The sources are projected with the image WCS in whatever frame the viewer
 shows. When the catalogue service (SIMBAD, VizieR; CDS) does not answer, the
 cross-match says so ("SIMBAD (CDS) is not reachable right now; try again
-later.") and can be run again later.
+later."; "… answered with an error; try again later." when it replied with an
+error) and can be run again later.
 
 ### Overlay file formats
 

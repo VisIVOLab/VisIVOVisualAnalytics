@@ -746,7 +746,7 @@ class TestCrossmatchEndpoint:
                     headers=full_headers,
                 )
             assert resp.status_code == 502
-            assert "not reachable right now" in resp.json()["detail"]
+            assert resp.json()["detail"] == "SIMBAD (CDS) answered with an error; try again later."
 
     async def test_a_real_bug_stays_a_500(
         self, client, auth_headers, synthetic_fits_image
@@ -770,8 +770,15 @@ class TestCrossmatchEndpoint:
                 raise RuntimeError("our own bug") from None
         except RuntimeError as handled:
             suppressed = handled
+        try:
+            try:
+                raise ConnectionError("dropped")
+            except ConnectionError:
+                raise RuntimeError("our own bug")   # implicit context only, no `from`
+        except RuntimeError as handled:
+            implicit = handled
         for bug in (KeyError("ra_deg"), FileNotFoundError("image.fits"), refused, suppressed,
-                    rejected_query):
+                    implicit, rejected_query):
             with patch("app.compute.worker_crossmatch", side_effect=bug):
                 resp = await client.get(
                     f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",

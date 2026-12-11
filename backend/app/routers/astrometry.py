@@ -53,17 +53,15 @@ _UNREACHABLE_NAMES = {
 
 
 def _chain(exc: BaseException):
-    """The exception and what it was raised from: the explicit cause, else the
-    implicit context unless the code suppressed it (as Python's traceback does)."""
+    """The exception and what it was explicitly raised from (``raise ... from``).
+    The implicit context is not followed: a bug of ours raised while handling a
+    network error must not pass as the service being down."""
     seen: set[int] = set()
     cur: BaseException | None = exc
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
         yield cur
-        if cur.__cause__ is not None:
-            cur = cur.__cause__
-        else:
-            cur = None if cur.__suppress_context__ else cur.__context__
+        cur = cur.__cause__
 
 
 def _named(exc: BaseException, table: dict[str, set[str]]) -> bool:
@@ -148,7 +146,7 @@ async def crossmatch(
     Maps the worker's failure modes to HTTP: a missing astroquery install →
     503; an unknown catalogue identifier → 422; the catalogue service (SIMBAD
     TAP, VizieR) not answering → 503 (unreachable, timeout) or 502 (it answered with an
-    error) with a readable ``detail``. Anything else stays a 500.
+    error or a reply that is not a table) with a readable ``detail``. Anything else stays a 500.
     """
     from ..compute import worker_crossmatch  # noqa: PLC0415
 
@@ -169,10 +167,14 @@ async def crossmatch(
         status = external_service_status(exc)
         if status is None and isinstance(exc, ValueError):
             raise HTTPException(422, str(exc)) from exc
-        logger.warning("[crossmatch] failed dataset_id=%s error=%s", dataset_id, exc)
+        logger.warning("[crossmatch] failed dataset_id=%s error=%s", dataset_id, exc, exc_info=True)
+        if status == 503:
+            raise HTTPException(
+                503, f"{_service_name(catalogue)} is not reachable right now; "
+                     "try again later.") from exc
         if status is not None:
             raise HTTPException(
-                status, f"{_service_name(catalogue)} is not reachable right now; "
+                status, f"{_service_name(catalogue)} answered with an error; "
                         "try again later.") from exc
         raise HTTPException(500, str(exc)) from exc
 

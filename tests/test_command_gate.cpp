@@ -43,7 +43,7 @@ void TestCommandGate::sendingRegionsNeedsACubeInTheGroup()
     for (const bool selectedOnly : { true, false }) {
         const Gate none = sendRegionsToLinkedCube(/*cubeLinked=*/false, selectedOnly, 3, true);
         QVERIFY(!none.enabled);
-        QVERIFY(none.reason.contains(QStringLiteral("Link Views")));
+        QVERIFY(none.reason.contains(QStringLiteral("Linked on")));
         QVERIFY(none.reason.contains(QStringLiteral("Linked")));
         // With a cube in the group they run.
         QVERIFY(sendRegionsToLinkedCube(true, selectedOnly, 3, true).enabled);
@@ -66,13 +66,13 @@ void TestCommandGate::sendAllIsGreyWithoutRegionsAndSelectedWithoutSelection()
 void TestCommandGate::pvInLinkedCubeNeedsACubeAndALine()
 {
     QVERIFY(!pvInLinkedCube(false, true).enabled);
-    QVERIFY(pvInLinkedCube(false, true).reason.contains(QStringLiteral("Link Views")));
+    QVERIFY(pvInLinkedCube(false, true).reason.contains(QStringLiteral("Linked on")));
     const Gate noLine = pvInLinkedCube(true, false);
     QVERIFY(!noLine.enabled);
     QVERIFY(noLine.reason.contains(QStringLiteral("line")));
     QVERIFY(pvInLinkedCube(true, true).enabled);
     // Both missing: the way to get a cube is the first thing said.
-    QVERIFY(pvInLinkedCube(false, false).reason.contains(QStringLiteral("Link Views")));
+    QVERIFY(pvInLinkedCube(false, false).reason.contains(QStringLiteral("Linked on")));
 }
 
 void TestCommandGate::polarisationToolsNeedQAndU()

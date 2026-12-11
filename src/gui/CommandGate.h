@@ -47,8 +47,8 @@ inline Gate deny(const QString &reason)
 inline QString needLinkedCube()
 {
     return QStringLiteral(
-            "Needs a cube window with Link Views on: turn on Linked in the cube window "
-            "(and Link Views here, Tools ▸ Views, to keep the two in step).");
+            "Needs a cube window with Linked on: open the cube and switch on Linked in its "
+            "window (cube window \u25b8 Linked).");
 }
 
 /// Send Selected Region / Send All Regions to Linked Cube.

@@ -25,7 +25,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   is a second layer. The SED window greys *Scale 350/500 µm to the 250 µm source
   size* on a source without the SPIRE bands and says why the scaling exists.
   Cross-match with the catalogue service down answers 503/502 with "SIMBAD
-  (CDS) is not reachable right now; try again later." and the client shows that
+  (CDS) is not reachable right now; try again later." (or "answered with an error" when it replied with one) and the client shows that
   sentence instead of "Error transferring http://… Internal Server Error".
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
