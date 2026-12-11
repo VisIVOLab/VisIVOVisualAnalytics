@@ -48,8 +48,8 @@ Hi-GAL catalogue of clump properties.
 4. Only the four rows at 160, 250, 350 and 500 µm are ticked, because *Fit λ ≥*
    starts at 160 µm. Elia et al. (2021) fit one greybody to λ ≥ 160 µm, since
    the 70 µm and mid-infrared flux of a protostellar clump comes from warmer
-   dust. To try another limit, type it in *Fit λ ≥* and press *Tick these
-   bands*; 0 ticks every band. A flux or error can be edited by double-click.
+   dust. To try another limit, type it in *Fit λ ≥*; the bands are
+   ticked as soon as the value changes, and 0 ticks every band. A flux or error can be edited by double-click.
 
    ```{figure} img/12-dust-clumps-sed-2.png
    :alt: The SED window on the Photometry tab: every band in the plot, the four filled points at 160, 250, 350 and 500 micron, and the table scrolled to its last rows.
@@ -60,8 +60,8 @@ Hi-GAL catalogue of clump properties.
 
 5. In the *Fit* tab keep *Optically thin*, *κ(λ_ref)* 0.1 cm²/g at *λ_ref*
    300 µm (gas and dust, as in the catalogue), β fixed at 2 and *Apply PACS
-   colour corrections*. Set *Distance* to 11850 pc; the window always starts
-   at 1000 pc. Press *Fit greybody* and read the *Results* tab: *Mass* 652 ±
+   colour corrections*. Type *Distance*, 11850 pc: the field starts empty, because the mass depends
+   on it and the fit asks for it. Press *Fit greybody* and read the *Results* tab: *Mass* 652 ±
    14 M☉, *Temperature* 18.5 ± 0.3 K, *L, greybody only* 2540 L☉, *L_bol,
    observed + greybody* 4278 L☉, χ² 6.9 for 2 degrees of freedom.
 

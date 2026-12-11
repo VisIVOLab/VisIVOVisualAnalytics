@@ -1839,6 +1839,20 @@ struct BackendSedFit
     QStringList unbounded;
     /// Parameters whose best value sits on the edge of the search range.
     QStringList atBoundary;
+    /// Parameters whose best value sits on an end of the range the user typed
+    /// (the fit never leaves that range): widen it, or the data want more.
+    QStringList atRangeEdge;
+    /// One sentence for that wall and one for a fit the data reject, worded by
+    /// the backend (also among @ref warnings); empty when there is none.
+    QString rangeEdgeNote;
+    QString poorFitNote;
+    /// Whether χ² is a statistic: false when no flux errors were given.
+    bool chi2IsStatistical{ false };
+    /// P(χ² this large | dof); NaN when it is not defined.
+    double chi2PValue{ std::numeric_limits<double>::quiet_NaN() };
+    /// The distance the fit used (the backend assumes 1000 pc, and says so, when
+    /// a caller sends none).
+    double distancePc{ 0. };
     QStringList warnings;
     double chi2{ 0. };
     /// NaN when @ref dof is not positive: an under-determined fit has no
@@ -1904,7 +1918,6 @@ struct BackendSedDefaults
     QVector<double> scaleRange;
     double kappaRef{ 0.1 };
     double lambdaRefUm{ 300. };
-    double distancePc{ 1000. };
     QString modelsServiceUrl;
 };
 

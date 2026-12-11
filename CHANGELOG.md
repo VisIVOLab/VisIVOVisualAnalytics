@@ -13,6 +13,34 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### SED fitting and contour levels
+
+- **The SED fit stays inside the ranges you set (#859).** The grid refinement
+  pushed a range outward whenever the best value sat on its wall, so a λ₀ range
+  of 10 to 300 µm could return 4.4 µm. Each refinement step is now clamped to
+  the range typed in the Fit tab. A best fit on an end of a range gets one note
+  in the Results table and the log: widen the range, and remove the bands
+  shorter than 100 µm only when warm emission is the likely cause (a
+  temperature at its ceiling, λ₀ at its floor).
+- **SED inputs and verdicts (#859).** *Fit greybody* warns when bands shorter
+  than 100 µm are ticked (a greybody describes cold dust) and offers to untick
+  them, asking again only when the set of such bands changes. The distance has
+  no default: the field is empty until you type one, and both fits ask for it;
+  the API still assumes 1000 pc without one, and says so. *Fit λ ≥* ticks the
+  bands when you commit a changed value, and the *Tick these bands* button is
+  gone. A *Poor fit* row, with the p-value, appears when the flux errors are
+  given and P(χ²) for the degrees of freedom is below 10⁻³. Without errors the χ²
+  is not a statistic and no verdict is given.
+- **Contours start at a display range (#859).** The image's own contours and a
+  cube's slice contours used the data's minimum and maximum as *Lower* and
+  *Upper*, so one compact peak far above the rest left a single tiny contour.
+  The image's now start at the colour bar's range and follow it until you type a
+  bound; a cube slice starts in multiples of the noise (3, 5, 10, 20 σ), or at
+  its own colour range when you locked it; the contours of a cube pane use the
+  pane's range for their fallback levels. Logarithmic levels and *n × σ of the
+  noise* (with the existing noise estimate) stay one choice away in the same
+  panel.
+
 ### Cubes and images
 
 - **Commands that cannot run are greyed, with the reason (#858).** *Send

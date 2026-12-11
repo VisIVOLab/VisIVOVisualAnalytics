@@ -9,6 +9,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <limits>
 
 using visivo::SedPoint;
 using visivo::SedBuildResult;
@@ -460,6 +461,38 @@ void TestSedBuilder::theDefaultFitFallsBackToEveryBandWhenTooFewAreLeft()
     QVERIFY(!SedBuilder::applyDefaultFitRange(points, 160.0));
     for (const SedPoint &point : points)
         QVERIFY(point.use);
+}
+
+void TestSedBuilder::tickedColdDustBandsAreFoundAndUntickedKeepingTwo()
+{
+    std::vector<SedPoint> points(5);
+    const double wavelengths[] = { 24.0, 24.0, 70.0, 160.0, 250.0 };
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        points[i].wavelengthUm = wavelengths[i];
+        points[i].use = true;
+    }
+    points[1].use = false;   // an unticked branch does not count
+    // 100 µm, so the 70 µm band counts: the default fit (λ ≥ 160 µm) leaves it out too.
+    QCOMPARE(SedBuilder::kColdDustMinWavelengthUm, 100.0);
+    const std::vector<double> found = SedBuilder::tickedBandsShorterThan(
+            points, SedBuilder::kColdDustMinWavelengthUm);
+    QCOMPARE(found.size(), std::size_t(2));
+    QCOMPARE(found[0], 24.0);
+    QCOMPARE(found[1], 70.0);
+
+    QVERIFY(SedBuilder::untickBandsShorterThan(points, SedBuilder::kColdDustMinWavelengthUm));
+    QVERIFY(!points[0].use && !points[1].use && !points[2].use);
+    QVERIFY(points[3].use && points[4].use);
+    QVERIFY(SedBuilder::tickedBandsShorterThan(points, 100.0).empty());
+
+    // Two detections left would be one: the SED is left as it was.
+    std::vector<SedPoint> few(3);
+    few[0].wavelengthUm = 24.0;
+    few[1].wavelengthUm = 70.0;
+    few[2].wavelengthUm = 100.0;
+    few[2].upperLimit = true;
+    QVERIFY(!SedBuilder::untickBandsShorterThan(few, 70.0));
+    QVERIFY(few[0].use);
 }
 
 void TestSedBuilder::theCatalogueDistanceIsReadButInParsecs()

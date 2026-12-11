@@ -392,13 +392,33 @@ void vtkWindowCube::startSliceContours()
 {
     if (!m_contourLayer)
         return;
+    // Only the first time (a set the user hid and shows again keeps what it had),
+    // and only while the levels are still the stock Count ones and no bound was
+    // typed: whatever the user chose or typed wins.
+    const bool first = !m_sliceContoursStarted;
     m_sliceContoursStarted = true;
     // The sigma of the slice on screen and the pixel scale are looked at now:
     // the levels may be in sigma.
     vc::Settings s = m_contourLayer->settings();
-    if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0))
-        if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer()))
-            s.sigma = ContourLayer::noiseOf(image);
+    vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer());
+    if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0) && image)
+        s.sigma = ContourLayer::noiseOf(image);
+    if (first && !m_contourBoundsTyped && s.levelMode == vc::LevelMode::Count) {
+        // The noise is the cube's when Estimate Noise measured it (median over
+        // channels), else this channel's own; both in the unit on display.
+        double noise = m_noiseSigma;
+        if (!(noise > 0.0) && image)
+            noise = ContourLayer::noiseOf(image);
+        double slice[2] = { 0.0, 0.0 };
+        if (this->lutSlice)
+            this->lutSlice->GetTableRange(slice);
+        const vc::Settings start =
+                vc::sliceStartSettings(s, m_sliceRangeLocked, { slice[0], slice[1] }, noise);
+        // The panel shows nine digits: two bounds must stay two numbers.
+        if (QString::number(start.lower, 'g', 9).toDouble()
+            < QString::number(start.upper, 'g', 9).toDouble())
+            s = start;
+    }
     this->applyContourPixelScale();
     m_contourLayer->setSettings(s);
     m_contourLayer->setVisible(true);
@@ -433,7 +453,10 @@ void vtkWindowCube::startProductContours(const QString &productId)
     // that is zero outside its mask, a simulated field) the levels are
     // logarithmic between percentiles of the positive values, and the note says so.
     const bool radio = vc::isRadioUnit(product->unit) || std::isfinite(m_beamMajorDeg);
-    set.layer->setSettings(vc::defaultSettings(ContourLayer::statsOf(data), radio, &set.note));
+    // The pane's own colour range is what the fallback levels span.
+    set.layer->setSettings(vc::defaultSettings(ContourLayer::statsOf(data), radio, &set.note,
+                                               m_paneViews[slot]->rangeMin(),
+                                               m_paneViews[slot]->rangeMax()));
     set.layer->setVisible(true);
     m_productContours.append(set);
     this->syncProductContours();

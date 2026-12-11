@@ -19,6 +19,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <optional>
 #include <vector>
 
 class QCheckBox;
@@ -27,6 +28,7 @@ class QCustomPlot;
 class QCPGraph;
 class QDoubleSpinBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -60,10 +62,17 @@ private slots:
     void showPointTooltip(QMouseEvent *event);
     /// Sum the branches at each wavelength into one point, and back again.
     void setBranchesCollapsed(bool collapsed);
-    /// Tick the bands from the "Fit λ ≥" field up, untick the rest.
+    /// Tick the bands from the "Fit λ ≥" field up, untick the rest. Runs when
+    /// a changed value is committed (Enter, or leaving the field).
     void applyFitRange();
     /// Scale the 350 and 500 µm fluxes to the 250 µm source size, and back.
     void setScaledTo250(bool scaled);
+    /// The distance typed in the Fit tab, in pc. False, with the field marked
+    /// and a message shown, when it is empty or not a positive number.
+    bool requireDistance(double *distancePc, const QString &title);
+    /// Before a greybody fit: warn when bands shorter than 70 µm are ticked and
+    /// offer to untick them. False when the user cancels.
+    bool confirmColdDustBands();
     void runModelFit();
     void onGreybodyFitFinished();
     void onModelFitFinished();
@@ -163,6 +172,12 @@ private:
     /// The user typed in the parameter panel before the backend's defaults
     /// arrived; the late answer must not overwrite their numbers.
     bool m_parametersTouched{ false };
+    /// The short bands (wavelengths) the user chose to keep with "Fit anyway": not asked
+    /// again until the set of ticked short bands changes (typing 0 in "Fit λ ≥" does).
+    std::vector<double> m_coldDustAccepted;
+    /// The "Fit λ ≥" value the bands were last ticked for, so that leaving the field
+    /// unchanged does not tick again what the user unticked by hand.
+    double m_appliedFitMin{ visivo::SedBuilder::kDefaultFitMinWavelengthUm };
     /// Bumped by every change to the photometry or the fit parameters.
     quint64 m_inputRevision{ 0 };
 
@@ -172,13 +187,18 @@ private:
     QPointer<QCustomPlot> m_plot;
     QPointer<QTableWidget> m_bandTable;
     QPointer<QTableWidget> m_resultTable;
+    /// The notes that belong to the results (range edge, poor fit), under the table:
+    /// a wrapped label reflows with the window, which a spanned table cell does not.
+    QPointer<QLabel> m_resultNotes;
     QPointer<QTableWidget> m_modelTable;
     QPointer<QTextBrowser> m_log;
     QPointer<QTabWidget> m_tabs;
     QPointer<QLabel> m_statusLabel;
 
     QPointer<QComboBox> m_modelCombo;
-    QPointer<QDoubleSpinBox> m_distance;
+    /// A line edit, not a spin box: the distance is required and has no
+    /// default, and a spin box cannot be empty.
+    QPointer<QLineEdit> m_distance;
     QPointer<QDoubleSpinBox> m_kappaRef;
     QPointer<QDoubleSpinBox> m_lambdaRef;
     QPointer<QDoubleSpinBox> m_sizeArcsec;

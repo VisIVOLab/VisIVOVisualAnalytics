@@ -34,6 +34,7 @@ private slots:
     void msxErrorsArePercentOfTheFlux();
     void theDefaultFitStartsAt160Micron();
     void theDefaultFitFallsBackToEveryBandWhenTooFewAreLeft();
+    void tickedColdDustBandsAreFoundAndUntickedKeepingTwo();
     void theCatalogueDistanceIsReadButInParsecs();
     void scalingTo250ReproducesTheCatalogueFluxes();
     void scalingTo250NeedsA250Size();
