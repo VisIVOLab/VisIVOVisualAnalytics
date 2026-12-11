@@ -57,9 +57,6 @@ enum BandColumn {
     BandColumnCount,
 };
 
-/// Marks a results-table item that is a wrapped note row.
-constexpr int kNoteRole = Qt::UserRole + 1;
-
 QColor curveColour(visivo::SedPlot::Curve curve)
 {
     const visivo::SedPlot::Rgb rgb = visivo::SedPlot::curveColour(curve, VisivoTheme::isDark());
@@ -250,11 +247,11 @@ SedWindow::SedWindow(const visivo::SedBuildResult &sed, const QString &backendUr
                 return point.wavelengthUm < visivo::SedBuilder::kDefaultFitMinWavelengthUm;
             });
     if (anyBelowRange && rangeApplied) {
-        m_log->append(u"Bands below 160 µm are unticked: a single cold greybody describes "
-                      u"λ ≥ 160 µm only (Elia et al. 2017, 2021). Change the range in the "
-                      u"Photometry tab."_s);
+        m_log->append(u"Opened with the bands below 160 µm unticked: a single cold greybody "
+                      u"describes λ ≥ 160 µm only (Elia et al. 2017, 2021). The Photometry tab "
+                      u"shows which bands are ticked now."_s);
     } else if (anyBelowRange) {
-        m_log->append(u"Fewer than two bands at λ ≥ 160 µm: every band is ticked."_s);
+        m_log->append(u"Opened with every band ticked: fewer than two are at λ ≥ 160 µm."_s);
     }
     if (m_sed.catalogueDistancePc > 0.0) {
         m_log->append(u"The catalogue gives a distance of %1 kpc (column '%2'). The fit uses "
@@ -401,11 +398,13 @@ void SedWindow::buildUi()
             { u"Model"_s, u"Parameter"_s, u"Value"_s, u"± (Δχ²=1)"_s });
     m_resultTable->horizontalHeader()->setStretchLastSection(true);
     m_resultTable->verticalHeader()->setVisible(false);
-    // A note row is one wrapped sentence across the table: its height follows the
-    // width, so a resize (the last column stretches) fits it again.
-    connect(m_resultTable->horizontalHeader(), &QHeaderView::sectionResized, this,
-            [this]() { fitNoteRows(); });
     resultLayout->addWidget(m_resultTable, 2);
+    m_resultNotes = new QLabel(resultPage);
+    m_resultNotes->setWordWrap(true);
+    m_resultNotes->setTextFormat(Qt::RichText);
+    m_resultNotes->setStyleSheet(u"QLabel { color: #d9534f; }"_s);
+    m_resultNotes->hide();
+    resultLayout->addWidget(m_resultNotes);
     m_log = new QTextBrowser(resultPage);
     m_log->setMinimumHeight(110);
     resultLayout->addWidget(m_log, 1);
@@ -1386,6 +1385,8 @@ void SedWindow::clearFits()
     m_models.clear();
     m_modelTable->setRowCount(0);
     m_resultTable->setRowCount(0);
+    if (m_resultNotes)
+        m_resultNotes->hide();
     m_log->clear();
     m_resultsStale = false;
     updateIdleStatus();
@@ -1922,8 +1923,11 @@ void SedWindow::plotModel(const BackendSedModel &model, const QColor &colour)
 void SedWindow::showFitResults()
 {
     m_resultTable->setRowCount(0);
-    struct Note { int row; QString shown; QString full; };
-    QVector<Note> notes;
+    // A new result replaces what the log said about the old one (the photometry
+    // changed, the bands unticked at opening): those lines no longer apply.
+    m_log->clear();
+    QStringList noteHtml;
+    QStringList notePlain;
     for (const BackendSedFit &fit : m_fits) {
         const QString modelName = fit.model == u"thick"_s ? u"Thick"_s : u"Thin"_s;
         for (const QString &key : parameterOrder(fit.parameters)) {
@@ -1980,16 +1984,13 @@ void SedWindow::showFitResults()
         m_resultTable->setItem(row, 3, readOnlyItem(u"%1 band(s), %2 UL"_s
                                                             .arg(fit.bandsUsed)
                                                             .arg(fit.bandsUpperLimit)));
-        // Notes that belong to the result, not to the log scrolling past below it.
-        // The sentence is filled in after the columns are sized, so that its length
-        // does not widen them; it spans the table and wraps.
+        // Notes that belong to the result, not to the log scrolling past below it:
+        // one paragraph each, in the label under the table.
         const auto addNote = [&](const QString &title, const QString &text) {
-            const int noteRow = m_resultTable->rowCount();
-            m_resultTable->insertRow(noteRow);
-            m_resultTable->setItem(noteRow, 0, readOnlyItem(modelName));
-            m_resultTable->setItem(noteRow, 1, readOnlyItem(QString()));
-            m_resultTable->setSpan(noteRow, 1, 1, 3);
-            notes.append({ noteRow, u"%1: %2"_s.arg(title, text), text });
+            noteHtml << u"<p style='margin:0 0 4px 0'><b>%1, %2:</b> %3</p>"_s
+                                .arg(modelName.toHtmlEscaped(), title.toHtmlEscaped(),
+                                     text.toHtmlEscaped());
+            notePlain << u"%1, %2: %3"_s.arg(modelName, title, text);
         };
         // The backend words these, once: the same sentence is its warning.
         if (!fit.poorFitNote.isEmpty())
@@ -1998,42 +1999,17 @@ void SedWindow::showFitResults()
             addNote(u"Range edge"_s, fit.rangeEdgeNote);
     }
     m_resultTable->resizeColumnsToContents();
-    for (const Note &note : notes) {
-        auto *item = readOnlyItem(note.shown);
-        item->setForeground(QColor(0xd9, 0x53, 0x4f));
-        item->setToolTip(note.full);
-        item->setData(kNoteRole, true);
-        item->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        m_resultTable->setItem(note.row, 1, item);
-    }
-    fitNoteRows();
+    m_resultNotes->setText(noteHtml.join(QString()));
+    m_resultNotes->setToolTip(notePlain.join(u"\n"_s));
+    m_resultNotes->setVisible(!noteHtml.isEmpty());
 
     for (const BackendSedFit &fit : m_fits) {
         for (const QString &warning : fit.warnings) {
-            // Already a row of the results table.
+            // Already shown under the table.
             if (warning == fit.poorFitNote || warning == fit.rangeEdgeNote)
                 continue;
             m_log->append(u"<b>%1:</b> %2"_s.arg(fit.model, warning.toHtmlEscaped()));
         }
-    }
-}
-
-void SedWindow::fitNoteRows()
-{
-    if (!m_resultTable)
-        return;
-    int width = 0;
-    for (int column = 1; column < m_resultTable->columnCount(); ++column)
-        width += m_resultTable->columnWidth(column);
-    const QFontMetrics metrics(m_resultTable->font());
-    for (int row = 0; row < m_resultTable->rowCount(); ++row) {
-        const QTableWidgetItem *item = m_resultTable->item(row, 1);
-        if (!item || !item->data(kNoteRole).toBool())
-            continue;
-        // A little less than the cells' width: their own padding.
-        const QRect text = metrics.boundingRect(QRect(0, 0, std::max(40, width - 16), 100000),
-                                                Qt::TextWordWrap, item->text());
-        m_resultTable->setRowHeight(row, text.height() + 10);
     }
 }
 

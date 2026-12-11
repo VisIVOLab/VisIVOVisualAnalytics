@@ -65,9 +65,6 @@ private slots:
     /// Tick the bands from the "Fit λ ≥" field up, untick the rest. Runs when
     /// a changed value is committed (Enter, or leaving the field).
     void applyFitRange();
-    /// Give each wrapped note row of the results table the height its sentence needs
-    /// at the table's width.
-    void fitNoteRows();
     /// Scale the 350 and 500 µm fluxes to the 250 µm source size, and back.
     void setScaledTo250(bool scaled);
     /// The distance typed in the Fit tab, in pc. False, with the field marked
@@ -190,6 +187,9 @@ private:
     QPointer<QCustomPlot> m_plot;
     QPointer<QTableWidget> m_bandTable;
     QPointer<QTableWidget> m_resultTable;
+    /// The notes that belong to the results (range edge, poor fit), under the table:
+    /// a wrapped label reflows with the window, which a spanned table cell does not.
+    QPointer<QLabel> m_resultNotes;
     QPointer<QTableWidget> m_modelTable;
     QPointer<QTextBrowser> m_log;
     QPointer<QTabWidget> m_tabs;
