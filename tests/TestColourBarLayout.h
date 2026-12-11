@@ -19,6 +19,7 @@ private slots:
     void barWithACaptionGivesWayInANarrowView();
     void columnIsEmptyWithoutBars();
     void columnHoldsBarsSideBySide();
+    void aSteadyColumnNeverShrinksWhileABarShows();
     void offsetsStartAtTheEdge();
     void ticksAreFiveLabelledQuarters();
     void ticksFollowTheScale();
@@ -37,6 +38,7 @@ private slots:
     void the3dBarIsDecidedOncePerState();
     void labelReserveDoesNotFollowTheChannel();
     void labelReserveCoversTheExponentForm();
+    void labelReserveOverLayersIsTheWidestOfThem();
     void widerLabelOnlyGrows();
     void longTextWrapsToTheBarsOwnWidth();
     void aWordWiderThanTheLimitStaysWhole();

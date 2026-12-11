@@ -115,6 +115,15 @@ void TestSequentialColors::aRightDragWidensTheWindowAndALeftDragNarrowsIt()
     QCOMPARE(0.5 * (narrower[0] + narrower[1]), 5.0);
 }
 
+void TestSequentialColors::shiftPansOnlyWithoutAToolArmed()
+{
+    using WindowLevelDrag::shiftPansPress;
+    QVERIFY(shiftPansPress(true, false, false));
+    QVERIFY(!shiftPansPress(false, false, false));   // a plain press sets the colour range
+    QVERIFY(!shiftPansPress(true, true, false));     // ctrl+shift is not a pan
+    QVERIFY(!shiftPansPress(true, false, true));     // the armed tool owns the press
+}
+
 void TestSequentialColors::aVerticalDragMovesTheLevelAndKeepsTheWindow()
 {
     // Up (positive dy in VTK display coordinates) lowers the range, so the image

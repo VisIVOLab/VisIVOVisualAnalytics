@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "FileSheet.h"
 #include "CubeWcsUtil.h"
 
 #include "VlkbQueryComposer.h"
@@ -254,8 +255,8 @@ QString vtkWindowImage::vlkbCatalogueNoun(VlkbOverlayKind kind)
 
 void vtkWindowImage::loadCatalogueOverlay()
 {
-    const QString path = QFileDialog::getOpenFileName(
-            this, u"Load Catalogue Overlay"_s, QString(),
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::OpenFile,
+            u"Load Catalogue Overlay"_s, QString(),
             u"Catalogue tables, or region files read as regions (*.csv *.tsv *.txt *.reg *.crtf);;"
             u"Catalogue tables (*.csv *.tsv *.txt);;Region files (*.reg *.crtf);;"
             u"All files (*)"_s);
@@ -291,6 +292,13 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
     // However this returns, the overlays block ends up showing the count that
     // is actually on screen.
     const QScopeGuard overlaysGuard([this]() { this->refreshOverlaysBlock(); });
+    // An overlay is drawn on the view the user has: whatever the load touches, the camera
+    // ends where it was (#855). The label and axis observers see the restored pose.
+    const LinkedCameraSync::Pose cameraBefore = this->imageCameraPose();
+    const QScopeGuard cameraGuard([this, cameraBefore]() {
+        if (this->restoreImageCameraPose(cameraBefore))
+            this->vtkRender();   // the frame the load drew was at the wrong camera
+    });
     // Image-frame entries need no sky; any other is placed through it.
     if (std::any_of(parsed.entries.cbegin(), parsed.entries.cend(),
                     [](const CatalogueOverlayEntry &entry) {
@@ -1210,8 +1218,8 @@ void vtkWindowImage::exportCatalogueOverlay()
         statusBar()->showMessage(u"No catalogue overlay to export."_s, 4000);
         return;
     }
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Export Catalogue"_s,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Export Catalogue"_s,
             QFileInfo(this->filepath).completeBaseName() + u"_catalogue.csv"_s,
             u"CSV (*.csv);;All files (*)"_s);
     if (path.isEmpty())

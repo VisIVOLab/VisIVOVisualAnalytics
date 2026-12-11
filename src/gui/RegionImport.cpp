@@ -1,4 +1,5 @@
 #include "RegionImport.h"
+#include "FileSheet.h"
 
 #include "app/BackendClient.h"
 
@@ -32,8 +33,8 @@ void importRegionFile(QMainWindow *window, const ExportContext &ctx,
     const QPointer<QMainWindow> guard(window);
     QString path = givenPath;
     if (path.isEmpty())
-        path = QFileDialog::getOpenFileName(
-                window, u"Import Region File"_s, QFileInfo(ctx.filePath).absolutePath(),
+        path = visivo::runFileSheet(window, visivo::FileSheetKind::OpenFile,
+                u"Import Region File"_s, QFileInfo(ctx.filePath).absolutePath(),
                 u"Region files (*.reg *.crtf);;DS9 (*.reg);;CRTF (*.crtf);;All files (*)"_s);
     if (path.isEmpty() || !guard)
         return;

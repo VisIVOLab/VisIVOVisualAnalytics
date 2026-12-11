@@ -1,4 +1,5 @@
 #include "InspectorPanel.h"
+#include "FileSheet.h"
 #include "ElideOnResize.h"
 
 #include <QPointer>
@@ -143,8 +144,8 @@ InspectorPanel::InspectorPanel(QWidget *parent)
     connect(exportBtn, &QPushButton::clicked, this, [this]() {
         if (m_provParams.isEmpty())
             return;
-        const QString path = QFileDialog::getSaveFileName(
-                this, u"Export recipe"_s, u"recipe.json"_s, u"JSON (*.json)"_s);
+        const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+                u"Export recipe"_s, u"recipe.json"_s, u"JSON (*.json)"_s);
         if (path.isEmpty())
             return;
         QFile f(path);

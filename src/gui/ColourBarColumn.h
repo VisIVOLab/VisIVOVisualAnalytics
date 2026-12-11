@@ -48,6 +48,11 @@ public:
     /// vector field's); the cube places its fields' bars itself.
     void setAutoStack(bool on) { m_autoStack = on; }
 
+    /// The column keeps the widest form its bars have taken while one is shown (#855), so a view
+    /// beside it does not move by a few pixels when the labels change width (the image window
+    /// steps through layers whose ranges differ by orders of magnitude). Off by default.
+    void setKeepWidest(bool on) { m_keepWidest = on; }
+
     /// The background of the view the column stands beside.
     void setBackground(const QColor &colour);
     QColor background() const { return m_background; }
@@ -180,6 +185,7 @@ protected:
 private:
     QColor m_background{ 0, 0, 4 };   // #000004, the scientific colour maps' black
     int m_width{ 0 };
+    bool m_keepWidest{ false };
     bool m_autoStack{ false };
     bool m_stacking{ false };
     bool m_overlay{ false };

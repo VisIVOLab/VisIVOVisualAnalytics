@@ -15,6 +15,21 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **Image window: five viewer fixes (#855).** The picture no longer jumps by a
+  few pixels when stepping between layers: the strip that holds the colour bar
+  keeps the widest form its labels have taken while the window lives, and
+  the bar reserves room for the widest labels of every layer from the start. In *Pan*
+  mode Shift+left-drag pans (a trackpad or a Magic Mouse has no middle
+  button), in the image window, the cube's 2-D panes and the compare panes, while
+  no tool is armed; the mode line says so. Loading a catalogue or VLKB overlay leaves the camera
+  where it was, and the overlay no longer counts in the bounds a camera reset
+  frames. The file pickers the image and cube windows open (catalogue
+  overlay, annotations, region and contour import and export, saved views, and the
+  tools' own exports) are sheets of the viewer and hand the focus back to it, not to
+  the Data Hub; the pickers of the other dialogs (profile, ray-traced output,
+  cosmology, black-hole histories) are unchanged. *Make RGB
+  Composite* › *Apply* refreshes the *Layer settings* opacity slider and colour
+  map of the selected layer.
 - **A header with an over-long CTYPE no longer aborts the app (#853).** The
   bundled libwcs cut a header string to the size it was given without ending
   it, then copied it into a 16-byte field; a CTYPE of 16 characters or more

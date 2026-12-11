@@ -14,10 +14,26 @@ vtkStandardNewMacro(LutWindowLevelStyle);
 // the image-property window/level this style exists to replace. (The macOS
 // trackpad's phantom presses are dealt with by the widget, which turns touch
 // processing off, so a drag here is a deliberate one.)
+//
+// Shift+left-drag pans (the base class's shift-drag), for a trackpad or a Magic
+// Mouse that has no middle button. Only the plain shift counts: ctrl and
+// ctrl+shift would be the base class's spin and dolly, which an image has no use for.
 void LutWindowLevelStyle::OnLeftButtonDown()
 {
     if (!setRange || !this->GetInteractor())
         return;
+    // A pan whose release was never seen: end it, or the base class stays in its pan state.
+    if (m_panning) {
+        m_panning = false;
+        Superclass::OnLeftButtonUp();
+    }
+    const bool toolArmed = panWithShift && !panWithShift();
+    if (WindowLevelDrag::shiftPansPress(this->GetInteractor()->GetShiftKey() != 0,
+                                        this->GetInteractor()->GetControlKey() != 0, toolArmed)) {
+        m_panning = true;
+        Superclass::OnLeftButtonDown();
+        return;
+    }
     const int *p = this->GetInteractor()->GetEventPosition();
     m_x0 = p[0];
     m_y0 = p[1];
@@ -29,6 +45,12 @@ void LutWindowLevelStyle::OnLeftButtonDown()
 
 void LutWindowLevelStyle::OnLeftButtonUp()
 {
+    if (m_panning) {
+        // The release ends the base class's pan whatever the keys are by now.
+        m_panning = false;
+        Superclass::OnLeftButtonUp();
+        return;
+    }
     const bool changed = m_dragging && m_moved;
     m_dragging = false;
     m_moved = false;
@@ -39,6 +61,11 @@ void LutWindowLevelStyle::OnLeftButtonUp()
 
 void LutWindowLevelStyle::OnMouseMove()
 {
+    if (m_panning && !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+        // A release the widget never saw: end the pan, as the drag below is.
+        m_panning = false;
+        Superclass::OnLeftButtonUp();
+    }
     if (!m_dragging) {
         Superclass::OnMouseMove();   // pan/zoom in progress, hover: the base class's
         return;

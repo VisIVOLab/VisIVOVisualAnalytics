@@ -116,6 +116,7 @@ Pane2DView::Pane2DView(QObject *parent)
     style->getLo = [this]() { return this->rangeMin(); };
     style->getHi = [this]() { return this->rangeMax(); };
     style->setRange = [this](double lo, double hi) { this->setRange(lo, hi); };
+    style->panWithShift = [this]() { return !m_shiftPanAllowed || m_shiftPanAllowed(); };
     if (auto *iren = m_window->GetInteractor()) {
         iren->SetInteractorStyle(style);
     }

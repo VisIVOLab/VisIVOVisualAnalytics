@@ -19,5 +19,6 @@ private slots:
     void aRightDragWidensTheWindowAndALeftDragNarrowsIt();
     void aVerticalDragMovesTheLevelAndKeepsTheWindow();
     void aDragBackUndoesADragForward();
+    void shiftPansOnlyWithoutAToolArmed();
     void anEmptyStartRangeStillGivesAFiniteRange();
 };

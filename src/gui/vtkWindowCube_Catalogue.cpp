@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "FileSheet.h"
 #include "CatalogueReproject.h"
 #include "ui_vtkWindowCube.h"
 #include "CubeViewportGeometry.h"
@@ -202,8 +203,8 @@ std::vector<std::array<double, 2>> buildEllipsePolyline(double centerX, double c
 
 void vtkWindowCube::loadCatalogueOverlay()
 {
-    const QString path = QFileDialog::getOpenFileName(
-            this, u"Load Catalogue Overlay"_s, QString(),
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::OpenFile,
+            u"Load Catalogue Overlay"_s, QString(),
             u"Catalogue tables, or region files read as regions (*.csv *.tsv *.txt *.reg *.crtf);;"
             u"Catalogue tables (*.csv *.tsv *.txt);;Region files (*.reg *.crtf);;"
             u"All files (*)"_s);

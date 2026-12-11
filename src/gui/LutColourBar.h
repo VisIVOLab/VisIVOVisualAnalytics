@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -46,6 +47,10 @@ public:
     /// of that range, so its width does not follow the channel on screen and the picture
     /// beside it does not change size (#841).
     void setLabelHull(std::function<std::optional<std::pair<double, double>>()> hull);
+    /// Several ranges the table will take in turn (the image window's layers), asked at every
+    /// rebuild: the bar keeps room for the widest label of any of them, so stepping from one to
+    /// another does not change its width (#855). Counts on top of a label hull, if one is set.
+    void setLabelRanges(std::function<QList<std::pair<double, double>>()> ranges);
     /// The bar keeps the widest labels it has shown, until its quantity or scale changes: for a
     /// bar whose whole range is not known (a pane's variable), and on top of a hull for the
     /// rare channel whose range is so narrow that its labels need more digits than the hull's.
@@ -78,6 +83,7 @@ private:
     unsigned long m_observerTag{ 0 };
     std::function<std::pair<LutScale::Mode, double>()> m_scale;
     std::function<std::optional<std::pair<double, double>>()> m_hull;
+    std::function<QList<std::pair<double, double>>()> m_ranges;
     bool m_keepWidest{ false };
     QString m_keptLabel;                      ///< the widest label shown (m_keepWidest)
     LutScale::Mode m_keptMode{ LutScale::Mode::Linear };

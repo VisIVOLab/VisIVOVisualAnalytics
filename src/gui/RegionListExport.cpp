@@ -1,4 +1,5 @@
 #include "RegionListExport.h"
+#include "FileSheet.h"
 
 #include "app/BackendClient.h"
 
@@ -102,8 +103,9 @@ void exportRegionList(QMainWindow *window, const RegionList &list, const ExportC
     const QString toFrame = choice.contains(u"sky"_s) ? u"fk5"_s : QString();
     const QString filter = isCrtf ? u"CRTF region (*.crtf)"_s : u"DS9 region (*.reg)"_s;
     const QString suffix = isCrtf ? u".crtf"_s : u".reg"_s;
-    QString path = QFileDialog::getSaveFileName(window, u"Export Region File"_s,
-                                                QFileInfo(ctx.filePath).baseName() + suffix, filter);
+    QString path = visivo::runFileSheet(window, visivo::FileSheetKind::SaveFile,
+            u"Export Region File"_s,
+            QFileInfo(ctx.filePath).baseName() + suffix, filter);
     if (path.isEmpty() || !guard)
         return;
     if (!path.endsWith(suffix))

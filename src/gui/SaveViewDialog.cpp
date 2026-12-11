@@ -1,4 +1,5 @@
 #include "SaveViewDialog.h"
+#include "FileSheet.h"
 
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
@@ -166,8 +167,7 @@ QString saveViewAs(const SaveViewSource &source)
     Request request = dialog.request();
 
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-    QString path = QFileDialog::getSaveFileName(
-            parent, u"Save View As"_s,
+    QString path = visivo::runFileSheet(parent, visivo::FileSheetKind::SaveFile, u"Save View As"_s,
             dir + u"/"_s + suggestedName(source.name, request.format), filterFor(request.format));
     if (path.isEmpty())
         return {};

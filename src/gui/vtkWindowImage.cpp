@@ -2121,6 +2121,12 @@ vtkSmartPointer<vtkInteractorStyleImage> vtkWindowImage::makeImageInteractorStyl
         if (self)
             self->dragDisplayRange(lo, hi);
     };
+    // Shift+left pans only with nothing armed: a region, ruler or annotation press is the
+    // tool's (its observers act on the same press), and so is a VLKB box selection.
+    style->panWithShift = [self]() {
+        return self && self->currentViewerMode() == ViewerMode::Pan
+                && self->regionMode == RegionMode::None && !self->m_vlkbSelectActive;
+    };
     style->dragFinished = [self]() {
         if (self)
             self->updateLUTCustomizer();   // an open range editor shows the new range
@@ -2942,6 +2948,21 @@ LinkedCameraSync::Pose vtkWindowImage::imageCameraPose() const
     pose.viewAngle = camera->GetViewAngle();
     pose.parallelScale = camera->GetParallelScale();
     return pose;
+}
+
+bool vtkWindowImage::restoreImageCameraPose(const LinkedCameraSync::Pose &pose)
+{
+    auto *renderWindow = ui && ui->vtk ? ui->vtk->renderWindow() : nullptr;
+    auto *renderer = renderWindow ? renderWindow->GetRenderers()->GetFirstRenderer() : nullptr;
+    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
+    if (!camera || !(pose.parallelScale > 0.0) || this->imageCameraPose() == pose)
+        return false;
+    camera->SetPosition(pose.position.data());
+    camera->SetFocalPoint(pose.focalPoint.data());
+    camera->SetViewUp(pose.viewUp.data());
+    camera->SetParallelScale(pose.parallelScale);
+    renderer->ResetCameraClippingRange();
+    return true;
 }
 
 void vtkWindowImage::onImageCameraFrame()
