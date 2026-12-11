@@ -236,10 +236,9 @@ Static bearer token, resolved by `BackendClient` from:
 
 ### VLKB OIDC
 `AuthWrapper` wraps `OIDCAuthorizationCodeFlow` (PKCE) for the VLKB identity service.
-- `AuthWrapper::grant(AuthService::VLKB)` launches the browser-based flow
-- `HttpServerReplyHandler` captures the redirect callback on `localhost`
-- `VisIVOUrlSchemeHandler` handles the custom `visivo://` URL scheme on macOS
-- Tokens are stored in-process; `logout()` clears them
+- `AuthWrapper::grant(AuthService::VLKB)` opens the login page in an in-app window (a top-level, application-modal `QWebEngineView`, independent of the Settings dialog that starts it)
+- the redirect is `vlva://callback`: `VisIVOUrlSchemeHandler` answers it inside the login window and `OIDCAuthorizationCodeFlow` exchanges the code (with its own PKCE verifier); `SchemeReplyHandler` only supplies the redirect URI to Qt and listens on no port
+- the refresh token is kept in the platform's secure store, so the next start signs in silently; `logout()` clears it and the tokens
 
 ---
 

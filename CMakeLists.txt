@@ -379,8 +379,8 @@ set(PROJECT_SOURCES
         src/WebViewProcess.h
         src/auth/AuthWrapper.cpp
         src/auth/AuthWrapper.h
-        src/auth/HttpServerReplyHandler.cpp
-        src/auth/HttpServerReplyHandler.h
+        src/auth/SchemeReplyHandler.cpp
+        src/auth/SchemeReplyHandler.h
         src/auth/OIDCAuthorizationCodeFlow.cpp
         src/auth/OIDCAuthorizationCodeFlow.h
         src/auth/OidcPkce.cpp

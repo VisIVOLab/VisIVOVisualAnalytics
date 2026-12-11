@@ -15,6 +15,10 @@ private slots:
     void onlyAbnormalTerminationIsFailure();
     void linesCarryHostAndStatusNotQuery();
     void userMessageNamesServiceAndDiagnostics();
+    void windowLostAndNotConfiguredLines();
+    void windowGeometryCentresOnTheDialog();
+    void windowGeometryStaysOnTheScreen();
+    void windowGeometryWithoutAnchorCentresOnScreen();
 };
 
 #endif
