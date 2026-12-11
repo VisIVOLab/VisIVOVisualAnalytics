@@ -90,6 +90,15 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
 
     m_lowLine = makeMarkerLine(m_plot, kLowColour);
     m_highLine = makeMarkerLine(m_plot, kHighColour);
+    m_lowApplied = makeMarkerLine(m_plot, kLowColour);
+    m_highApplied = makeMarkerLine(m_plot, kHighColour);
+    for (QCPItemLine *line : { m_lowApplied.data(), m_highApplied.data() }) {
+        QPen pen = line->pen();
+        pen.setStyle(Qt::DotLine);
+        pen.setWidth(1);
+        line->setPen(pen);
+        line->setVisible(false);
+    }
     m_lowLabel = makeMarkerLabel(m_plot, kLowColour);
     m_highLabel = makeMarkerLabel(m_plot, kHighColour);
 
@@ -135,7 +144,9 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
             return;
         }
         const hist::Range before = m_range;
-        m_range = hist::draggedRange(m_dragging, x, m_range, m_dataMin, m_dataMax,
+        // Inside what is on screen: a marker pulled past the clipped view could not be taken
+        // again. (Untick the clip to reach the full range.)
+        m_range = hist::draggedRange(m_dragging, x, m_range, m_bins.vmin, m_bins.vmax,
                                      hist::minMarkerGap(m_dataMin, m_dataMax));
         m_moved = m_moved || m_range.low != before.low || m_range.high != before.high;
         this->placeMarkers();
@@ -213,6 +224,14 @@ void PixelHistogramWidget::setMarkers(double low, double high)
     m_plot->replot();
 }
 
+void PixelHistogramWidget::setApplied(double low, double high)
+{
+    m_applied = { low, high };
+    m_hasApplied = std::isfinite(low) && std::isfinite(high);
+    this->placeMarkers();
+    m_plot->replot(QCustomPlot::rpQueuedReplot);
+}
+
 void PixelHistogramWidget::setInfoText(const QString &text)
 {
     m_info->setText(text);
@@ -260,6 +279,21 @@ void PixelHistogramWidget::placeMarkers()
     };
     place(m_lowLine, m_lowLabel, hist::Marker::Low, m_range.low, rows.first);
     place(m_highLine, m_highLabel, hist::Marker::High, m_range.high, rows.second);
+    // Where the colour map differs from the marker, the map's own end is shown too.
+    const double tol = hist::minMarkerGap(m_dataMin, m_dataMax);
+    const auto showApplied = [&](QCPItemLine *line, QCPItemText *label, hist::Marker which,
+                                 double marker, double applied) {
+        const bool differs = m_hasApplied && std::fabs(applied - marker) > tol;
+        line->setVisible(differs);
+        if (!differs)
+            return;
+        line->start->setCoords(applied, 1.0);
+        line->end->setCoords(applied, 0.0);
+        label->setText(hist::markerLabel(which, marker)
+                       + QStringLiteral("  (colour map from %1)").arg(applied, 0, 'g', 5));
+    };
+    showApplied(m_lowApplied, m_lowLabel, hist::Marker::Low, m_range.low, m_applied.low);
+    showApplied(m_highApplied, m_highLabel, hist::Marker::High, m_range.high, m_applied.high);
 }
 
 void PixelHistogramWidget::emitRange(bool finished)

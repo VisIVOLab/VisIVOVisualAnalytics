@@ -2889,6 +2889,9 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
         // first priority.
         self->updateDataStatePanel();
         self->updateSanityPanel();
+        // An open histogram counts the pixels that are on screen now (a reload in another
+        // unit, the full-resolution image replacing the preview).
+        self->syncHistogramPanel(/*resample=*/true);
         qDebug().noquote()
                 << QStringLiteral("[perf][image] deferred apply (GPU upload): %1 ms")
                            .arg(renderTimer.elapsed());
@@ -3723,6 +3726,8 @@ void vtkWindowImage::showCurrentLayerSettings()
 
     this->layerController->activateLayer(index);
     this->refreshColourBarTitle();
+    // An open histogram follows the active layer and its colour range.
+    this->syncHistogramPanel(/*resample=*/false);
     this->vtkRender();
 }
 
@@ -3775,6 +3780,8 @@ void vtkWindowImage::setIntensityUnit(const QString &unit, const QString &note,
     this->refreshShownUnit();
     if (oldScale != 1.0)
         this->reloadForBrightnessUnit(1.0 / oldScale);
+    else
+        this->syncHistogramPanel(/*resample=*/true);   // same values, another unit name
 }
 
 QString vtkWindowImage::selectedLayerPath() const

@@ -102,8 +102,6 @@ void vtkWindowImage::refreshShownUnit()
     // An open profile is plotted in the unit shown: its value axis says so.
     if (this->profileWidget && !this->shownBunit().isEmpty())
         this->profileWidget->setValueAxisLabel(this->shownBunit());
-    // An open histogram counted the values in the old unit: count them again.
-    this->syncHistogramPanel(/*resample=*/true);
     this->refreshUnitAndBeamRows();
 }
 
@@ -135,6 +133,9 @@ void vtkWindowImage::reloadForBrightnessUnit(double factor)
             m_contourPanel->setProblem(problem);
         }
     }
+    // The markers take the scaled colour range; the pixels are counted again when the
+    // reloaded image arrives (applyRemoteMasterLayer).
+    this->syncHistogramPanel(/*resample=*/false);
     this->reloadBaseImage();
 }
 

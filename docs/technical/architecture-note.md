@@ -1426,15 +1426,27 @@ height rule is `SpectrumRowModel.h` (`rowHeightFor`, `fractionAfterDrag`).
   `addResultPlot`; without one (the cube window) the plot opens as a window.
 - **Row / column profile axes.** `ProfileSkyAxis.h`: the sky is looked up at up to
   65 pixels of the row (`remoteNativeSkyAt` + `convertRemoteCelestialCoordinates`,
-  the readout's own path) and interpolated; longitudes are unwrapped and put on
-  the turn of the row; an axis whose coordinate falls with the pixel is drawn
-  reversed. Off the projection, or without a celestial WCS, the keys stay pixels.
+  the readout's own path) and interpolated. `chooseAxis()` takes longitude (or
+  latitude) only when the other coordinate moves by less than 5 % of it along the
+  row and the values are monotone; a rotated header, another frame or a row over a
+  pole gives the signed great-circle offset from the pointer instead, and
+  anything unusable (no extent, non-finite, an offset that does not grow) falls
+  back to pixels. Longitudes are unwrapped and put on the turn of the row; an
+  axis that falls with the pixel is drawn reversed. The title names only the
+  pointer's position, never a constant coordinate.
 - **Histogram.** `PixelHistogramWidget` (rules in `HistogramModel.h`) is the one
   histogram of the image window and the cube's slice. Markers are items placed
   by value (x) and share of the plot height (y), so they span the plot on a log
   count axis; a label starts at its line and runs toward the middle of the plot,
-  so no edge cuts it. `rangeEdited(low, high, finished)` is throttled while
-  dragging; the window applies it through `LutScale::setRange`.
+  so no edge cuts it. A drag is clamped to the plotted range. `rangeEdited(low,
+  high, finished)` is throttled while dragging; the image window applies it
+  through `LutScale::setRange` and tells the widget the range the map really has
+  (`setApplied`: a log stretch floors a low end at or below zero; the marker keeps
+  the dragged value and a dotted line shows the floor). The image window's
+  histogram follows the active layer (`histogramLayer()`, re-synced at the end of
+  `showCurrentLayerSettings`) and is counted again after a master reload
+  (`applyRemoteMasterLayer`), not before, so a unit switch never pairs old
+  pixels with the new unit.
 
 ### Spectral-axis context for the line overlay
 

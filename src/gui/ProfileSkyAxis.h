@@ -8,8 +8,14 @@
 // and not 358, 359, 0, 1; and an axis whose coordinate falls with the pixel (galactic l
 // does, on the usual orientation) is drawn running backwards, so the plot reads like the image.
 //
-// Header-only, no Qt Widgets, no VTK, so the rules are tested (TestProfileSkyAxis).
+// The axis is longitude or latitude only when the row really runs along one of them. An image
+// shown in another frame than its own, or with a rotation in its header, has rows that cut
+// across both (and a row over a pole runs through every longitude): the axis is then the
+// angular offset from the pointer along the row, and where even that is meaningless, pixels.
+//
+// Header-only, no Qt Widgets, no VTK, so the rules are tested (TestResultPlots).
 
+#include <QString>
 #include <QVector>
 
 #include <algorithm>
@@ -108,6 +114,137 @@ inline double onTurnOf(double lon, const QVector<double> &keys)
         return lon;
     const double mid = 0.5 * (keys.first() + keys.last());
     return lon + 360.0 * std::round((mid - lon) / 360.0);
+}
+
+/// Great-circle distance between two sky positions, degrees (haversine).
+inline double separationDeg(double lon1, double lat1, double lon2, double lat2)
+{
+    constexpr double kRad = 3.14159265358979323846 / 180.0;
+    const double dLat = (lat2 - lat1) * kRad;
+    const double dLon = (lon2 - lon1) * kRad;
+    const double a = std::sin(dLat / 2) * std::sin(dLat / 2)
+            + std::cos(lat1 * kRad) * std::cos(lat2 * kRad) * std::sin(dLon / 2) * std::sin(dLon / 2);
+    return 2.0 * std::asin(std::sqrt(std::clamp(a, 0.0, 1.0))) / kRad;
+}
+
+/// The index of the entry of ascending, evenly spaced @p keys nearest to @p value, clamped.
+inline int nearestIndex(const QVector<double> &keys, double value)
+{
+    if (keys.size() < 2)
+        return 0;
+    const double step = (keys.last() - keys.first()) / (keys.size() - 1);
+    if (!(step > 0.0))
+        return 0;
+    return std::clamp(static_cast<int>(std::lround((value - keys.first()) / step)), 0,
+                      static_cast<int>(keys.size()) - 1);
+}
+
+/// What a profile's horizontal axis is.
+enum class Kind
+{
+    Pixels,      ///< no sky, or not usable: the pixel coordinate
+    Longitude,   ///< the row runs along the longitude
+    Latitude,    ///< the row runs along the latitude
+    Offset       ///< the angular offset from the pointer along the row
+};
+
+/// The axis chosen for one row or column, in the values of its sampled pixels.
+struct Choice
+{
+    Kind kind{ Kind::Pixels };
+    QVector<double> sampled;   ///< the axis value at each sampled pixel (degrees)
+    double probe{ 0.0 };       ///< the pointer's own value on that axis
+};
+
+/// A cross coordinate that moves by more than this share of the main one means the row is not
+/// along a coordinate line (rotation, another frame).
+constexpr double kCrossShare = 0.05;
+
+inline bool monotone(const QVector<double> &v)
+{
+    bool up = true, down = true;
+    for (int i = 1; i < v.size(); ++i) {
+        up = up && v[i] >= v[i - 1];
+        down = down && v[i] <= v[i - 1];
+    }
+    return up || down;
+}
+
+/// The axis of a row from the sky at its sampled pixels. @p at: the sampled pixel indices
+/// (ascending), @p lon, @p lat: the sky there (degrees); @p probeAt: the pointer's pixel index
+/// on the row; @p probeLon, @p probeLat: the sky at the pointer. Pixels when the sky is not
+/// usable: too few samples, a non-finite value, no extent, an offset that does not grow along
+/// the row.
+inline Choice chooseAxis(const QVector<int> &at, const QVector<double> &lon,
+                         const QVector<double> &lat, int probeAt, double probeLon, double probeLat)
+{
+    constexpr double kRad = 3.14159265358979323846 / 180.0;
+    Choice out;
+    const int n = at.size();
+    if (n < 2 || lon.size() != n || lat.size() != n)
+        return out;
+    for (int i = 0; i < n; ++i)
+        if (!std::isfinite(lon[i]) || !std::isfinite(lat[i]))
+            return out;
+    if (!std::isfinite(probeLon) || !std::isfinite(probeLat))
+        return out;
+    QVector<double> unwrapped = lon;
+    unwrapDegrees(unwrapped);
+    const auto [lonLo, lonHi] = std::minmax_element(unwrapped.begin(), unwrapped.end());
+    const auto [latLo, latHi] = std::minmax_element(lat.begin(), lat.end());
+    const double meanLat = 0.5 * (*latLo + *latHi);
+    // A longitude span means nothing at a pole: the circles of longitude shrink to a point.
+    const double lonSpan = std::fabs(meanLat) > 89.0 ? 0.0
+                                                     : (*lonHi - *lonLo) * std::cos(meanLat * kRad);
+    const double latSpan = *latHi - *latLo;
+    const double main = std::max(lonSpan, latSpan);
+    if (!(main > 1e-9))
+        return out;
+    const double cross = std::min(lonSpan, latSpan);
+    if (cross <= kCrossShare * main) {
+        if (lonSpan >= latSpan) {
+            out.sampled = unwrapped;
+            centreOnFirstTurn(out.sampled);
+            out.probe = onTurnOf(probeLon, out.sampled);
+            out.kind = Kind::Longitude;
+        } else {
+            out.sampled = lat;
+            out.probe = probeLat;
+            out.kind = Kind::Latitude;
+        }
+        if (monotone(out.sampled))
+            return out;
+        out = Choice{};
+    }
+    // Along the row, not along a coordinate: how far from the pointer, signed by the side.
+    QVector<double> offset(n);
+    for (int i = 0; i < n; ++i) {
+        const double d = separationDeg(lon[i], lat[i], probeLon, probeLat);
+        offset[i] = at[i] < probeAt ? -d : d;
+    }
+    if (!monotone(offset))
+        return Choice{};
+    out.kind = Kind::Offset;
+    out.sampled = offset;
+    out.probe = 0.0;
+    return out;
+}
+
+/// The unit an offset axis spanning @p spanDeg degrees is read in: the factor from degrees
+/// and its name.
+struct OffsetUnit
+{
+    double perDegree{ 1.0 };
+    QString name{ QStringLiteral("deg") };
+};
+
+inline OffsetUnit offsetUnitFor(double spanDeg)
+{
+    if (spanDeg >= 1.0)
+        return {};
+    if (spanDeg >= 1.0 / 60.0)
+        return { 60.0, QStringLiteral("arcmin") };
+    return { 3600.0, QStringLiteral("arcsec") };
 }
 
 }   // namespace visivo::profileaxis

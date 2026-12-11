@@ -26,6 +26,17 @@ private slots:
     void interpolate_isLinearBetweenSamples();
     void interpolate_noSamplesNoKeys();
     void backwards_whenTheCoordinateFalls();
+    void axis_alignedRowIsLongitude();
+    void axis_alignedColumnIsLatitude();
+    void axis_longitudeAcrossZeroIsContinuous();
+    void axis_rotatedRowIsAnOffset();
+    void axis_otherFrameRowIsAnOffset();
+    void axis_rowOverThePoleIsAnOffsetAndMonotone();
+    void axis_noExtentOrBadSkyIsPixels();
+    void axis_offsetIsSignedBySideOfThePointer();
+    void axis_offsetUnits();
+    void separation_knownValues();
+    void nearest_indexOfTheProbe();
 
     void bins_everyValueCountedOnce();
     void bins_outliersGoToTheEndBins();

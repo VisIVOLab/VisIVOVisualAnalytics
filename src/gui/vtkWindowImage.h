@@ -1452,6 +1452,9 @@ protected:
     void showHistogramPanel();
     /// The histogram's sample, from the master image as shown now (unit and values).
     void fillHistogram(PixelHistogramWidget *panel, bool keepMarkers);
+    /// The layer the histogram shows: the active one (the one the colour bar is on).
+    int histogramLayer() const;
+    int m_histogramLayer{ -1 };   ///< the layer its sample was taken from
     /// The colour range was changed outside the histogram or the unit changed: the open
     /// histogram follows.
     void syncHistogramPanel(bool resample);

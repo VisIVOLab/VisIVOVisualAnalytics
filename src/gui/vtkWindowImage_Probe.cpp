@@ -579,50 +579,87 @@ void vtkWindowImage::updateProbeProfile()
     axes.yLabel = u"Y pixel"_s;
     double markX = probeX, markY = probeY;
     if (this->remoteHasCelestialAxes()) {
+        namespace pa = visivo::profileaxis;
         // The frame and projection of the readout (remoteNativeSkyAt + the chosen frame).
         const auto skyAt = [this](double px, double py, double &lon, double &lat) {
             double nativeX = 0.0, nativeY = 0.0;
             return this->remoteNativeSkyAt(px, py, nativeX, nativeY)
                     && this->convertRemoteCelestialCoordinates(nativeX, nativeY, lon, lat);
         };
-        // One coordinate along a run of pixels: looked up at a few and interpolated.
-        const auto along = [&skyAt](const QVector<double> &pixels, bool alongX, double fixed,
-                                    int axis, QVector<double> &out) {
-            const QVector<int> at = visivo::profileaxis::sampleIndices(pixels.size());
-            QVector<double> sampled;
-            sampled.reserve(at.size());
-            for (const int i : at) {
-                double lon = 0.0, lat = 0.0;
-                const bool ok = alongX ? skyAt(pixels[i], fixed, lon, lat)
-                                       : skyAt(fixed, pixels[i], lon, lat);
-                if (!ok)
-                    return false;
-                sampled.push_back(axis == 0 ? lon : lat);
-            }
-            if (axis == 0) {
-                visivo::profileaxis::unwrapDegrees(sampled);
-                visivo::profileaxis::centreOnFirstTurn(sampled);
-            }
-            out = visivo::profileaxis::interpolate(pixels.size(), at, sampled);
-            return !out.isEmpty();
+        double probeLon = 0.0, probeLat = 0.0;
+        const bool probeOnSky = skyAt(probeX, probeY, probeLon, probeLat);
+        // The sky at a few pixels of a row (alongX) or a column, and the axis they make.
+        struct Axis
+        {
+            pa::Choice choice;
+            QVector<int> at;
         };
-        QVector<double> skyX, skyY;
-        double lon = 0.0, lat = 0.0;
-        if (skyAt(probeX, probeY, lon, lat) && along(keyX, true, probeY, 0, skyX)
-            && along(keyY, false, probeX, 1, skyY)) {
-            markX = visivo::profileaxis::onTurnOf(lon, skyX);
-            markY = lat;
-            axes.xLabel = u"%1 (deg)"_s.arg(this->selectedFrameAxisTitle(0));
-            axes.yLabel = u"%1 (deg)"_s.arg(this->selectedFrameAxisTitle(1));
-            axes.xTitle = u"Row profile  ·  %1 = %2"_s.arg(
-                    this->selectedFrameAxisTitle(1), this->formatRemoteOverlayCoordinate(1, lat));
-            axes.yTitle = u"Column profile  ·  %1 = %2"_s.arg(
-                    this->selectedFrameAxisTitle(0), this->formatRemoteOverlayCoordinate(0, lon));
-            axes.xReversed = visivo::profileaxis::runsBackwards(skyX);
-            axes.yReversed = visivo::profileaxis::runsBackwards(skyY);
-            keyX = skyX;
-            keyY = skyY;
-        }
+        const auto axisOf = [&](const QVector<double> &pixels, bool alongX) {
+            Axis ax;
+            if (!probeOnSky)
+                return ax;
+            ax.at = pa::sampleIndices(pixels.size());
+            QVector<double> lon, lat;
+            for (const int i : std::as_const(ax.at)) {
+                double lo = 0.0, la = 0.0;
+                if (!(alongX ? skyAt(pixels[i], probeY, lo, la) : skyAt(probeX, pixels[i], lo, la)))
+                    return Axis{};
+                lon.push_back(lo);
+                lat.push_back(la);
+            }
+            const int probeAt = pa::nearestIndex(pixels, alongX ? probeX : probeY);
+            ax.choice = pa::chooseAxis(ax.at, lon, lat, probeAt, probeLon, probeLat);
+            return ax;
+        };
+        const Axis row = axisOf(keyX, true);
+        const Axis column = axisOf(keyY, false);
+        const QString nameLon = this->selectedFrameAxisTitle(0);
+        const QString nameLat = this->selectedFrameAxisTitle(1);
+        const QString posText = u"%1 = %2, %3 = %4"_s.arg(
+                nameLon, this->formatRemoteOverlayCoordinate(0, probeLon), nameLat,
+                this->formatRemoteOverlayCoordinate(1, probeLat));
+        // One axis: its keys, label, title, direction and the pointer's value on it. The title
+        // names only what is true of it: the row passes through the pointer.
+        const auto apply = [&](const Axis &ax, const QVector<double> &pixels, bool isRow,
+                               QVector<double> &keys, double &mark, QString &label,
+                               QString &title, bool &reversed) {
+            const QString what = isRow ? u"Row profile"_s : u"Column profile"_s;
+            if (ax.choice.kind == pa::Kind::Pixels)
+                return;
+            QVector<double> values = ax.choice.sampled;
+            double probe = ax.choice.probe;
+            switch (ax.choice.kind) {
+            case pa::Kind::Longitude:
+                label = u"%1 (deg)"_s.arg(nameLon);
+                title = u"%1  ·  through %2"_s.arg(what, posText);
+                break;
+            case pa::Kind::Latitude:
+                label = u"%1 (deg)"_s.arg(nameLat);
+                title = u"%1  ·  through %2"_s.arg(what, posText);
+                break;
+            default: {
+                const auto [lo, hi] = std::minmax_element(values.begin(), values.end());
+                const pa::OffsetUnit unit = pa::offsetUnitFor(std::max(std::fabs(*lo), std::fabs(*hi)));
+                for (double &v : values)
+                    v *= unit.perDegree;
+                probe = 0.0;
+                label = u"Offset from the pointer along the %1 (%2)"_s.arg(
+                        isRow ? u"row"_s : u"column"_s, unit.name);
+                title = u"%1  ·  through %2"_s.arg(what, posText);
+                break;
+            }
+            }
+            keys = pa::interpolate(pixels.size(), ax.at, values);
+            if (keys.isEmpty())
+                return;
+            mark = probe;
+            reversed = pa::runsBackwards(keys);
+        };
+        QVector<double> skyX = keyX, skyY = keyY;
+        apply(row, keyX, true, skyX, markX, axes.xLabel, axes.xTitle, axes.xReversed);
+        apply(column, keyY, false, skyY, markY, axes.yLabel, axes.yTitle, axes.yReversed);
+        keyX = skyX;
+        keyY = skyY;
     }
     this->profileWidget->setImageAxes(axes);
     this->profileWidget->updateImageProfiles(keyX, valuesX, keyY, valuesY, markX, markY,

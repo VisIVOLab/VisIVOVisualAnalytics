@@ -618,9 +618,14 @@ cut there.
   window shows (the horizontal axis names it), with two markers, Low (red) and
   High (green), that are the colour range. Drag a marker on the plot and the
   image follows while you move; a marker stops at the other one, and the labels
-  stay inside the plot whatever the range. Changing the range in the colour-map
-  editor moves the markers (a range set by other means shows after you close and reopen
-  the histogram), and changing the display unit counts the pixels again. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
+  stay inside the plot whatever the range. The histogram follows the layer
+  the colour bar is on (select another layer and it counts that layer's pixels in
+  its unit), the markers follow the colour-map editor, and changing the display
+  unit counts the pixels again. A marker stays inside the plotted range
+  (untick *Clip* to reach the full one). On a logarithmic stretch the low end of
+  the colour map cannot be zero or negative: the marker keeps the value you gave
+  it, and a dotted line with *colour map from …* in its label shows where the map
+  really starts. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
   counts* uses a logarithmic count axis. It opens in the result row (below).
 - *Gaussian Components*: fits elliptical Gaussians to the selected region
   (position, size, position angle and flux with errors, sizes with the beam
@@ -650,10 +655,14 @@ you drag it to.
 
 **Row / column profile.** The probe (*Tools ▸ Measure ▸ Profile*) plots the
 pixel values along the row and along the column through the pointer, side by
-side. With a celestial WCS the horizontal axes are in the sky, in the frame and
-as the readout (the title names the other coordinate: *Row profile · Galactic
-Latitude = 0.12*), and an axis whose coordinate falls with the pixel runs
-backwards so the plot reads like the image; without one they are in pixels.
+side. With a celestial WCS a row that runs along the longitude (or a
+column along the latitude) is plotted against it, in the frame of the readout,
+and an axis whose coordinate falls with the pixel runs backwards so the plot
+reads like the image. When the image is shown in another frame, or its header
+rotates it, a row cuts across both coordinates: the axis is then the angular
+offset from the pointer along the row (negative one way, positive the other, in
+degrees, arcminutes or arcseconds as fits), and the title names only the pointer's
+position. Without a celestial WCS the axes are in pixels.
 
 ### Tools ▸ Structure
 

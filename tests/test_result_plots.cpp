@@ -10,6 +10,7 @@
 
 #include <QTest>
 
+#include <cmath>
 #include <limits>
 
 using namespace Qt::StringLiterals;
@@ -117,6 +118,153 @@ void TestResultPlots::backwards_whenTheCoordinateFalls()
     QVERIFY(pa::runsBackwards({ 2.0, 1.0, 0.0 }));
     QVERIFY(!pa::runsBackwards({ 0.0, 1.0 }));
     QVERIFY(!pa::runsBackwards({ 1.0 }));
+}
+
+namespace {
+/// A synthetic row of @p n samples from (lon0, lat0) in steps (dLon, dLat).
+void row(int n, double lon0, double lat0, double dLon, double dLat, QVector<int> &at,
+         QVector<double> &lon, QVector<double> &lat)
+{
+    for (int i = 0; i < n; ++i) {
+        at.push_back(i * 10);
+        lon.push_back(lon0 + i * dLon);
+        lat.push_back(lat0 + i * dLat);
+    }
+}
+}   // namespace
+
+void TestResultPlots::axis_alignedRowIsLongitude()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 120.0, 30.0, -0.01, 0.0, at, lon, lat);   // l falls with the pixel
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Longitude);
+    QVERIFY(pa::runsBackwards(c.sampled));
+    QCOMPARE(c.probe, lon[5]);
+}
+
+void TestResultPlots::axis_alignedColumnIsLatitude()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 120.0, 30.0, 0.0, 0.02, at, lon, lat);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Latitude);
+    QCOMPARE(c.probe, lat[5]);
+}
+
+void TestResultPlots::axis_longitudeAcrossZeroIsContinuous()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 359.9, 0.0, 0.02, 0.0, at, lon, lat);
+    for (double &l : lon)
+        l = std::fmod(l, 360.0);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Longitude);
+    QVERIFY(pa::monotone(c.sampled));
+    QVERIFY(c.sampled.first() < 0.0 && c.sampled.last() > 0.0);   // reads -0.1 .. 0.1
+    QVERIFY(std::fabs(c.probe - c.sampled[5]) < 1e-9);
+}
+
+void TestResultPlots::axis_rotatedRowIsAnOffset()
+{
+    // A header rotated by 45 degrees: both coordinates change along the row. The title must
+    // not claim a constant latitude, so the axis is the offset from the pointer.
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 10.0, 10.0, 0.01, 0.01, at, lon, lat);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Offset);
+    QCOMPARE(c.probe, 0.0);
+    QCOMPARE(c.sampled[5], 0.0);
+    QVERIFY(c.sampled.first() < 0.0 && c.sampled.last() > 0.0);
+    QVERIFY(pa::monotone(c.sampled));
+    // About 0.05 deg * sqrt(2) either side (flat sky).
+    QVERIFY(std::fabs(c.sampled.last() - 0.0707) < 0.002);
+}
+
+void TestResultPlots::axis_otherFrameRowIsAnOffset()
+{
+    // An equatorial image shown in galactic: rows cut across l and b at a steep angle.
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 100.0, 20.0, 0.1, 0.07, at, lon, lat);
+    QCOMPARE(pa::chooseAxis(at, lon, lat, 0, lon[0], lat[0]).kind, pa::Kind::Offset);
+    // A small tilt (3 %) stays a longitude axis.
+    QVector<int> at2;
+    QVector<double> lon2, lat2;
+    row(11, 100.0, 20.0, 0.1, 0.003, at2, lon2, lat2);
+    QCOMPARE(pa::chooseAxis(at2, lon2, lat2, 50, lon2[5], lat2[5]).kind, pa::Kind::Longitude);
+}
+
+void TestResultPlots::axis_rowOverThePoleIsAnOffsetAndMonotone()
+{
+    // A column over the pole: latitude rises to 89.5 and falls, longitude jumps by 180. Sorted
+    // by latitude (what a plot of the keys would do) it would scramble.
+    const QVector<int> at{ 0, 10, 20, 30 };
+    const QVector<double> lon{ 0.0, 0.0, 180.0, 180.0 };
+    const QVector<double> lat{ 85.0, 89.5, 89.5, 85.0 };
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 10, lon[1], lat[1]);
+    QCOMPARE(c.kind, pa::Kind::Offset);
+    QVERIFY(pa::monotone(c.sampled));
+    QVERIFY(c.sampled[0] < 0.0 && c.sampled[3] > 0.0);
+}
+
+void TestResultPlots::axis_noExtentOrBadSkyIsPixels()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(5, 10.0, 10.0, 0.0, 0.0, at, lon, lat);
+    QCOMPARE(pa::chooseAxis(at, lon, lat, 20, 10.0, 10.0).kind, pa::Kind::Pixels);
+    row(0, 0, 0, 0, 0, at, lon, lat);
+    QCOMPARE(pa::chooseAxis({ 0 }, { 1.0 }, { 1.0 }, 0, 1.0, 1.0).kind, pa::Kind::Pixels);
+    QVector<int> at2;
+    QVector<double> lon2, lat2;
+    row(5, 10.0, 10.0, 0.01, 0.0, at2, lon2, lat2);
+    lon2[2] = std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(pa::chooseAxis(at2, lon2, lat2, 20, 10.0, 10.0).kind, pa::Kind::Pixels);
+    // Mismatched sizes.
+    QCOMPARE(pa::chooseAxis({ 0, 1 }, { 1.0 }, { 1.0, 2.0 }, 0, 1.0, 1.0).kind, pa::Kind::Pixels);
+}
+
+void TestResultPlots::axis_offsetIsSignedBySideOfThePointer()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(5, 10.0, 10.0, 0.01, 0.01, at, lon, lat);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 20, lon[2], lat[2]);
+    QCOMPARE(c.kind, pa::Kind::Offset);
+    QVERIFY(c.sampled[0] < 0.0);
+    QCOMPARE(c.sampled[2], 0.0);
+    QVERIFY(c.sampled[4] > 0.0);
+    QVERIFY(std::fabs(c.sampled[0] + c.sampled[4]) < 1e-6);
+}
+
+void TestResultPlots::axis_offsetUnits()
+{
+    QCOMPARE(pa::offsetUnitFor(2.0).name, u"deg"_s);
+    QCOMPARE(pa::offsetUnitFor(0.1).name, u"arcmin"_s);
+    QCOMPARE(pa::offsetUnitFor(0.1).perDegree, 60.0);
+    QCOMPARE(pa::offsetUnitFor(0.001).name, u"arcsec"_s);
+}
+
+void TestResultPlots::separation_knownValues()
+{
+    QVERIFY(std::fabs(pa::separationDeg(0, 0, 90, 0) - 90.0) < 1e-9);
+    QVERIFY(std::fabs(pa::separationDeg(10, 89, 190, 89) - 2.0) < 1e-9);
+    QVERIFY(std::fabs(pa::separationDeg(359.5, 0, 0.5, 0) - 1.0) < 1e-9);
+    QCOMPARE(pa::separationDeg(5, 5, 5, 5), 0.0);
+}
+
+void TestResultPlots::nearest_indexOfTheProbe()
+{
+    const QVector<double> keys{ 100.0, 101.0, 102.0, 103.0 };
+    QCOMPARE(pa::nearestIndex(keys, 101.4), 1);
+    QCOMPARE(pa::nearestIndex(keys, 50.0), 0);
+    QCOMPARE(pa::nearestIndex(keys, 900.0), 3);
+    QCOMPARE(pa::nearestIndex({ 5.0 }, 5.0), 0);
 }
 
 void TestResultPlots::bins_everyValueCountedOnce()

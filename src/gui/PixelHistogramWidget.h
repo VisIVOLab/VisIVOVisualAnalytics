@@ -38,6 +38,10 @@ public:
     /// The colour range was changed elsewhere (the colour-map editor): the markers follow.
     /// Ignored while a marker is being dragged.
     void setMarkers(double low, double high);
+    /// The range the colour map really has now. A logarithmic stretch cannot start at or
+    /// below zero: it floors the low end. The markers keep the value the user dragged them to;
+    /// where the map differs, a dotted line and the label say so.
+    void setApplied(double low, double high);
     /// One line above the plot (what the sample is); empty hides it.
     void setInfoText(const QString &text);
 
@@ -60,6 +64,7 @@ private:
     QPointer<QCPBars> m_bars;
     QPointer<QCPItemLine> m_lowLine, m_highLine;
     QPointer<QCPItemText> m_lowLabel, m_highLabel;
+    QPointer<QCPItemLine> m_lowApplied, m_highApplied;
     QPointer<QCheckBox> m_robust, m_log;
     QPointer<QLabel> m_rangeLabel, m_info;
 
@@ -74,4 +79,6 @@ private:
     bool m_moved{ false };   ///< the marker under the pointer changed value since the press
     QElapsedTimer m_throttle;
     visivo::histogram::Range m_lastEmitted;
+    visivo::histogram::Range m_applied;
+    bool m_hasApplied{ false };
 };
