@@ -472,15 +472,18 @@ void TestSedBuilder::tickedColdDustBandsAreFoundAndUntickedKeepingTwo()
         points[i].use = true;
     }
     points[1].use = false;   // an unticked branch does not count
+    // 100 µm, so the 70 µm band counts: the default fit (λ ≥ 160 µm) leaves it out too.
+    QCOMPARE(SedBuilder::kColdDustMinWavelengthUm, 100.0);
     const std::vector<double> found = SedBuilder::tickedBandsShorterThan(
             points, SedBuilder::kColdDustMinWavelengthUm);
-    QCOMPARE(found.size(), std::size_t(1));
+    QCOMPARE(found.size(), std::size_t(2));
     QCOMPARE(found[0], 24.0);
+    QCOMPARE(found[1], 70.0);
 
     QVERIFY(SedBuilder::untickBandsShorterThan(points, SedBuilder::kColdDustMinWavelengthUm));
-    QVERIFY(!points[0].use && !points[1].use);
-    QVERIFY(points[2].use && points[3].use && points[4].use);
-    QVERIFY(SedBuilder::tickedBandsShorterThan(points, 70.0).empty());
+    QVERIFY(!points[0].use && !points[1].use && !points[2].use);
+    QVERIFY(points[3].use && points[4].use);
+    QVERIFY(SedBuilder::tickedBandsShorterThan(points, 100.0).empty());
 
     // Two detections left would be one: the SED is left as it was.
     std::vector<SedPoint> few(3);
@@ -490,21 +493,6 @@ void TestSedBuilder::tickedColdDustBandsAreFoundAndUntickedKeepingTwo()
     few[2].upperLimit = true;
     QVERIFY(!SedBuilder::untickBandsShorterThan(few, 70.0));
     QVERIFY(few[0].use);
-}
-
-void TestSedBuilder::aPoorFitAndARangeEdgeAreWorded()
-{
-    QVERIFY(SedBuilder::isPoorFit(88.0));
-    QVERIFY(!SedBuilder::isPoorFit(3.0));
-    QVERIFY(!SedBuilder::isPoorFit(std::numeric_limits<double>::quiet_NaN()));
-
-    const QString plain = SedBuilder::rangeEdgeNote({ QStringLiteral("λ₀ (µm)") }, false);
-    QVERIFY(plain.contains(QStringLiteral("at the edge of the range: widen it")));
-    QVERIFY(!plain.contains(QStringLiteral("bands <")));
-    const QString withBands = SedBuilder::rangeEdgeNote(
-            { QStringLiteral("λ₀ (µm)"), QStringLiteral("β") }, true);
-    QVERIFY(withBands.startsWith(QStringLiteral("λ₀ (µm), β at the edge")));
-    QVERIFY(withBands.endsWith(QStringLiteral("or remove the bands < 70 µm")));
 }
 
 void TestSedBuilder::theCatalogueDistanceIsReadButInParsecs()

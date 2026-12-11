@@ -346,15 +346,16 @@ void SedWindow::buildUi()
     m_fitMinWavelength->setSuffix(u" µm"_s);
     m_fitMinWavelength->setToolTip(rangeWhy);
     rangeLayout->addWidget(m_fitMinWavelength);
-    // Applies as soon as the value is committed: the bands ticked below follow
-    // the number shown, with no second button to press. 0 ticks every band.
-    m_fitMinWavelength->setKeyboardTracking(false);
-    // Each step re-ticks the bands: a coarse step, so a click is a decision.
+    // Applies when the value is committed (Enter, or leaving the field), not on
+    // every arrow or wheel step: the bands follow the number, with no second
+    // button. Only a changed value ticks again, so bands unticked by hand stay so.
     m_fitMinWavelength->setSingleStep(10.0);
-    connect(m_fitMinWavelength, &QDoubleSpinBox::valueChanged, this,
-            [this]() { applyFitRange(); });
-    auto *rangeNote = new QLabel(u"ticks one branch of every band from here up; 0 ticks all"_s,
-                                 rangeRow);
+    connect(m_fitMinWavelength, &QAbstractSpinBox::editingFinished, this, [this]() {
+        if (m_fitMinWavelength->value() != m_appliedFitMin)
+            applyFitRange();
+    });
+    auto *rangeNote = new QLabel(
+            u"ticks one branch of every band from here up (Enter); 0 ticks all"_s, rangeRow);
     rangeNote->setToolTip(rangeWhy);
     rangeLayout->addWidget(rangeNote);
     rangeLayout->addStretch(1);
@@ -805,6 +806,7 @@ void SedWindow::applyFitRange()
         return;
     propagateEditsToRawPoints();
     const double minimum = m_fitMinWavelength->value();
+    m_appliedFitMin = minimum;
     if (visivo::SedBuilder::applyDefaultFitRange(m_rawPoints, minimum)) {
         m_log->append(u"Ticked the bands at λ ≥ %1 µm."_s.arg(minimum));
     } else {
@@ -1232,12 +1234,10 @@ bool SedWindow::requireDistance(double *distancePc, const QString &title)
 
 bool SedWindow::confirmColdDustBands()
 {
-    if (m_coldDustAccepted)
-        return true;
     propagateEditsToRawPoints();
     const std::vector<double> shortBands = visivo::SedBuilder::tickedBandsShorterThan(
             m_rawPoints, visivo::SedBuilder::kColdDustMinWavelengthUm);
-    if (shortBands.empty())
+    if (shortBands.empty() || shortBands == m_coldDustAccepted)
         return true;
     QStringList names;
     for (double wavelength : shortBands)
@@ -1257,8 +1257,9 @@ bool SedWindow::confirmColdDustBands()
     box.setDefaultButton(exclude);
     box.exec();
     if (box.clickedButton() == keep) {
-        // The user knows their SED: asked once per window, not once per fit.
-        m_coldDustAccepted = true;
+        // The user knows their SED: not asked again for these bands, but asked if
+        // the set of ticked short bands changes.
+        m_coldDustAccepted = shortBands;
         return true;
     }
     if (box.clickedButton() != exclude)
@@ -1274,6 +1275,12 @@ bool SedWindow::confirmColdDustBands()
     m_log->append(u"Unticked the bands shorter than %1 µm: %2 µm."_s
                           .arg(visivo::SedBuilder::kColdDustMinWavelengthUm, 0, 'g', 4)
                           .arg(names.join(u", "_s)));
+    // The field shows the limit now in force.
+    if (m_fitMinWavelength) {
+        const QSignalBlocker blocker(m_fitMinWavelength);
+        m_fitMinWavelength->setValue(visivo::SedBuilder::kColdDustMinWavelengthUm);
+        m_appliedFitMin = visivo::SedBuilder::kColdDustMinWavelengthUm;
+    }
     rebuildDisplayedPoints();
     photometryChanged();
     return true;
@@ -1976,30 +1983,21 @@ void SedWindow::showFitResults()
             m_resultTable->setItem(noteRow, 2, item);
             m_resultTable->setSpan(noteRow, 2, 1, 2);
         };
-        if (visivo::SedBuilder::isPoorFit(fit.chi2Reduced)) {
-            addNote(u"Poor fit"_s,
-                    u"χ²ᵣ = %1: the model does not describe these bands. Check the errors, "
-                    u"the bands below %2 µm and the ranges."_s
-                            .arg(formatValue(fit.chi2Reduced))
-                            .arg(visivo::SedBuilder::kColdDustMinWavelengthUm, 0, 'g', 4));
-        }
-        if (!fit.atRangeEdge.isEmpty()) {
-            QStringList labels;
-            for (const QString &key : fit.atRangeEdge)
-                labels << parameterLabel(key);
-            const bool shortBands = std::any_of(
-                    m_provenance.points.cbegin(), m_provenance.points.cend(),
-                    [](const BackendSedPoint &p) {
-                        return p.wavelengthUm < visivo::SedBuilder::kColdDustMinWavelengthUm;
-                    });
-            addNote(u"Range edge"_s, visivo::SedBuilder::rangeEdgeNote(labels, shortBands));
-        }
+        // The backend words these, once: the same sentence is its warning.
+        if (!fit.poorFitNote.isEmpty())
+            addNote(u"Poor fit"_s, fit.poorFitNote);
+        if (!fit.rangeEdgeNote.isEmpty())
+            addNote(u"Range edge"_s, fit.rangeEdgeNote);
     }
     m_resultTable->resizeColumnsToContents();
 
     for (const BackendSedFit &fit : m_fits) {
-        for (const QString &warning : fit.warnings)
+        for (const QString &warning : fit.warnings) {
+            // Already a row of the results table.
+            if (warning == fit.poorFitNote || warning == fit.rangeEdgeNote)
+                continue;
             m_log->append(u"<b>%1:</b> %2"_s.arg(fit.model, warning.toHtmlEscaped()));
+        }
     }
 }
 

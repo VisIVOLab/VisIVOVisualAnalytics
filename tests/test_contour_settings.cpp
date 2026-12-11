@@ -657,6 +657,22 @@ void TestContourSettings::theEvenFallbackSpansTheDisplayRangeWhenThereIsOne()
     QVERIFY(note.contains(QStringLiteral("-2")));
 }
 
+void TestContourSettings::aSlicesContoursStartFromTheCubeRangeUnlessItsRangeIsLocked()
+{
+    // On a noise channel the slice's own range is a few sigma wide.
+    const std::pair<double, double> noiseChannel{ -0.004, 0.005 };
+    const std::pair<double, double> cube{ -0.02, 0.4 };
+    QCOMPARE(vc::sliceDisplayRange(false, noiseChannel, cube), cube);
+    QCOMPARE(vc::sliceDisplayRange(true, noiseChannel, cube), noiseChannel);
+    // Then the levels span the cube range, not those few sigma.
+    const auto bounds = vc::startingBounds(cube.first, cube.second, 0.0, 1.0);
+    QCOMPARE(bounds, cube);
+    // A cube range not yet known (the 0..0 placeholder) falls back to the data's.
+    const auto unknown = vc::sliceDisplayRange(false, noiseChannel, { 0.0, 0.0 });
+    QCOMPARE(vc::startingBounds(unknown.first, unknown.second, -1.0, 2.0),
+             std::make_pair(-1.0, 2.0));
+}
+
 void TestContourSettings::theLevelsInUseAreDescribed()
 {
     vc::Settings s;

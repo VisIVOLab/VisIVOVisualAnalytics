@@ -399,13 +399,20 @@ void vtkWindowCube::startSliceContours()
     if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0))
         if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer()))
             s.sigma = ContourLayer::noiseOf(image);
-    // Until the user types bounds, the levels span what the slice displays (its
-    // colour bar), not the cube's whole data range: one bright channel peak far
-    // above the rest would leave a single tiny contour.
-    if (!m_contourBoundsTyped && this->lutSlice) {
-        double display[2];
-        this->lutSlice->GetTableRange(display);
-        const auto bounds = vc::startingBounds(display[0], display[1], s.lower, s.upper);
+    // Until the user types bounds, the levels span a display range, not the
+    // cube's data extremes. Which one: the slice's colour range when it is
+    // locked (the user's own scale, one for every channel); otherwise the
+    // cube-wide display range (the volume's colour range), because the slice's
+    // own range follows each channel, and one started on a noise channel would
+    // freeze its levels at a few sigma. Both are in the unit on display.
+    if (!m_contourBoundsTyped) {
+        double slice[2] = { 0.0, 0.0 };
+        if (this->lutSlice)
+            this->lutSlice->GetTableRange(slice);
+        const auto display = vc::sliceDisplayRange(
+                m_sliceRangeLocked, { slice[0], slice[1] },
+                { this->currentCubeVisibleRange[0], this->currentCubeVisibleRange[1] });
+        const auto bounds = vc::startingBounds(display.first, display.second, s.lower, s.upper);
         // The panel shows nine digits: the two bounds must stay two numbers.
         if (QString::number(bounds.first, 'g', 9).toDouble()
             < QString::number(bounds.second, 'g', 9).toDouble()) {

@@ -62,6 +62,13 @@ BackendSedFit parseFit(const QJsonObject &object)
     fit.unbounded = toStringList(object.value(QStringLiteral("unbounded")).toArray());
     fit.atBoundary = toStringList(object.value(QStringLiteral("at_boundary")).toArray());
     fit.atRangeEdge = toStringList(object.value(QStringLiteral("at_range_edge")).toArray());
+    fit.rangeEdgeNote = object.value(QStringLiteral("range_edge_note")).toString();
+    fit.poorFitNote = object.value(QStringLiteral("poor_fit_note")).toString();
+    fit.chi2IsStatistical = object.value(QStringLiteral("chi2_is_statistical")).toBool(false);
+    const QJsonValue pValue = object.value(QStringLiteral("chi2_p_value"));
+    fit.chi2PValue = pValue.isDouble() ? pValue.toDouble()
+                                       : std::numeric_limits<double>::quiet_NaN();
+    fit.distancePc = object.value(QStringLiteral("distance_pc")).toDouble(0.0);
     fit.warnings = toStringList(object.value(QStringLiteral("warnings")).toArray());
     fit.chi2 = object.value(QStringLiteral("chi2")).toDouble();
     // dof ≤ 0 means there IS no reduced χ², and the backend sends null. Reading
@@ -269,7 +276,6 @@ BackendSedDefaults BackendClient::requestSedDefaults() const
     defaults.scaleRange = toDoubleVector(object.value(QStringLiteral("scale_range")).toArray());
     defaults.kappaRef = object.value(QStringLiteral("kappa_ref")).toDouble(0.1);
     defaults.lambdaRefUm = object.value(QStringLiteral("lambda_ref_um")).toDouble(300.0);
-    defaults.distancePc = object.value(QStringLiteral("distance_pc")).toDouble(1000.0);
     defaults.modelsServiceUrl = object.value(QStringLiteral("models_service_url")).toString();
     defaults.valid = true;
     return defaults;

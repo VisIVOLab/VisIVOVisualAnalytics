@@ -16,7 +16,8 @@ The fit ranges and constants the server suggests, so the client does not carry a
 second copy of them.
 Returns `mass_range`, `temp_range`, `beta_range`, `lambda0_range`,
 `scale_range` (each `[min, max, steps]`), `kappa_ref`, `lambda_ref_um`,
-`distance_pc`, `models_service_url`.
+`models_service_url`. There is no distance: the fit needs the source's own, and
+the desktop client has no default for it.
 
 ### `POST /v1/sed/fit`
 Fit a modified blackbody. `model` is `thin`, `thick`, or `both`.
@@ -43,6 +44,11 @@ Fit a modified blackbody. `model` is `thin`, `thick`, or `both`.
 
 Every range is `[min, max, steps]`; **one step holds that parameter fixed at its
 minimum**. Ranges left out fall back to the values `/v1/sed/defaults` reports.
+**The fit never leaves a range it was given**: a best value on an end of a range
+is reported (`at_range_edge`), not pushed past it.
+
+`distance_pc` is optional only for compatibility. Without it 1000 pc is assumed
+and the fit says so in `warnings`; the mass scales as D², so send the real one.
 An all-zero `errors_jy` should be omitted rather than sent — it means "no
 errors", not "zero uncertainty".
 
@@ -57,14 +63,20 @@ is skipped rather than failing the request). Each entry of `fits` carries:
 | `uncertainties` | Half-width of the Δχ² = 1 profile interval, per parameter |
 | `parameter_bounds` | The interval itself, `[lo, hi]` |
 | `unbounded` | Parameters whose interval ran off the end of the searched range — their uncertainty is a **lower bound** |
-| `at_boundary` | Parameters whose best value sits on the edge of the range |
+| `at_boundary` | Parameters whose Δχ² = 1 interval has the best value as an end. Kept for compatibility; `at_range_edge` is the one to read |
+| `at_range_edge` | Parameters whose best value sits on an end of the range that was sent |
+| `range_edge_note` | One sentence for those walls (`""` when none), also in `warnings`. It suggests dropping bands shorter than 100 µm only when warm emission is the likely cause (a temperature at its ceiling, λ₀ at its floor) |
+| `chi2_is_statistical` | `true` only when every fitted band has a flux error; otherwise χ² is (obs − model)²/model, which scales with the flux |
+| `chi2_p_value` | P(χ² this large) for `dof`, or `null` when χ² is not a statistic or `dof ≤ 0` |
+| `poor_fit_note` | A sentence, also in `warnings`, when `chi2_p_value < 1e-3`; `""` otherwise |
+| `distance_pc` | The distance used |
 | `chi2`, `dof` | dof is `N_detections − N_free_parameters` and **can be ≤ 0** |
 | `chi2_reduced` | `null` when `dof ≤ 0`: an under-determined fit has no reduced χ². Do not read a missing value as 0 |
 | `model_wavelength_um`, `model_flux_jy` | The fitted SED, sampled 5–2000 µm |
 | `band_wavelength_um`, `fitted_flux_jy` | The model at the input bands, **in the order they were sent** |
 | `luminosity_lsun` | Integrated over the sampled range only, so a lower bound on L_bol |
 | `bands_used`, `bands_upper_limit` | How many bands entered the χ², how many vetoed models |
-| `warnings` | Free text the caller should surface: unbounded intervals, missing errors, dof ≤ 0, refinement that did not settle |
+| `warnings` | Free text the caller should surface: a range edge, a poor fit, an assumed distance, unbounded intervals (for parameters not already at a range edge), missing errors, dof ≤ 0, refinement that did not settle (not given for a fit pinned to a range edge) |
 
 Upper limits are excluded from the χ² and **veto** any model brighter than the
 limit. 422 on an unusable SED: fewer than two detections, a non-positive

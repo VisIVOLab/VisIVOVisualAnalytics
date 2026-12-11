@@ -172,8 +172,12 @@ private:
     /// The user typed in the parameter panel before the backend's defaults
     /// arrived; the late answer must not overwrite their numbers.
     bool m_parametersTouched{ false };
-    /// The user chose "Fit anyway" with bands shorter than 70 µm ticked: not asked again.
-    bool m_coldDustAccepted{ false };
+    /// The short bands (wavelengths) the user chose to keep with "Fit anyway": not asked
+    /// again until the set of ticked short bands changes (typing 0 in "Fit λ ≥" does).
+    std::vector<double> m_coldDustAccepted;
+    /// The "Fit λ ≥" value the bands were last ticked for, so that leaving the field
+    /// unchanged does not tick again what the user unticked by hand.
+    double m_appliedFitMin{ visivo::SedBuilder::kDefaultFitMinWavelengthUm };
     /// Bumped by every change to the photometry or the fit parameters.
     quint64 m_inputRevision{ 0 };
 

@@ -41,8 +41,9 @@ detection with an upper limit is not collapsed, and the log says so.
 The window opens with only the bands at λ ≥ 160 µm ticked. At 70 µm and
 shorter the emission comes from warm, internally heated dust that a single
 cold greybody does not describe, and the Hi-GAL clump catalogue fits
-λ ≥ 160 µm for that reason (Elia et al. 2017, 2021). *Fit λ ≥* in the *Photometry* tab applies another limit as soon as you
-change it (0 ticks every band). With
+λ ≥ 160 µm for that reason (Elia et al. 2017, 2021). *Fit λ ≥* in the *Photometry* tab applies another limit when you press Enter or
+leave the field with a changed value (0 ticks every band); bands you untick by
+hand stay unticked until the limit itself changes. With
 fewer than two bands above the limit every band is ticked, and the log says so.
 
 A fit needs detections at two different wavelengths at least; upper limits
@@ -150,13 +151,19 @@ by a trapezoid in F_ν, plus the greybody beyond 160 µm. For such clumps it is
 the number to compare with the catalogue's L_bol.
 
 The fit never leaves the ranges you set: when the best value sits on an end of a
-range, the *Results* table adds a *Range edge* row and the log says so. A
-reduced χ² above 10 adds a *Poor fit* row: the model does not describe the
-bands, whatever the error bars say.
+range, the *Results* table adds one *Range edge* row. It suggests removing the
+bands shorter than 100 µm only when warm emission is the likely cause (a
+temperature at its ceiling, λ₀ at its floor); otherwise it says to widen the
+range. When the flux errors are given and the χ² probability for the degrees of
+freedom is below 10⁻³, a *Poor fit* row says so with the p-value: the model does
+not describe the bands. Without errors there is no such verdict, because the χ²
+is then not a statistic.
 
-A greybody describes cold dust. When bands shorter than 70 µm are ticked,
-*Fit greybody* asks first: *Exclude them* unticks those bands, *Fit anyway*
-keeps them (and does not ask again in that window), *Cancel* stops.
+A greybody describes cold dust. When bands shorter than 100 µm are ticked (70 µm
+included, as the default fit starts at 160 µm), *Fit greybody* asks first:
+*Exclude them* unticks those bands and sets *Fit λ ≥* to 100 µm, *Fit anyway*
+keeps them (and asks again only if the set of ticked short bands changes),
+*Cancel* stops.
 
 Uncertainties are 1σ intervals for one parameter (Δχ² = 1, the other
 parameters re-minimised). PACS 70, 100 and 160 µm colour corrections are on by
@@ -168,7 +175,7 @@ default; without them the temperature of cold sources is biased.
 | *no flux errors were supplied, so χ² is not a statistical quantity* | the best fit stands, but the ± values have no confidence meaning |
 | *N detections for M free parameters: the fit is not over-determined* | no reduced χ²; fix a parameter (usually β) or add a band |
 | *grid refinement stopped after 10 iterations without the χ² settling* | ranges far too wide, or a SED no greybody fits |
-| *X is at the edge of the range: widen the range, or remove the bands < 70 µm* | the best fit is on an end of the range you set, and the fit never leaves that range. Widen it, or take out the warm bands that pull the cold-dust fit there |
+| *X at the upper/lower edge of a to b: … widen the range[, or remove the bands < 100 µm]* | the best fit is on an end of the range you set, and the fit never leaves that range. Widen it; the second part appears when warm bands are the likely cause |
 | *mass is derived from the fitted size, λ₀ and β* (thick) | the mass range spans the corners of three profiled intervals, not a Δχ² = 1 interval on the mass |
 
 *Results are out of date* means the photometry or settings changed after the

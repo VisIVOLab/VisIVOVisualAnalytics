@@ -786,8 +786,15 @@ def test_thick_lambda0_never_leaves_the_range_the_user_set():
                        scale_range=[1.0, 1.0, 1], errors_jy=errors, colour_correction=False)
     assert 10.0 <= result.parameters["lambda0_um"] <= 300.0
     assert "lambda0_um" in result.at_range_edge
-    message = next(w for w in result.warnings if w.startswith("λ₀ is at the edge"))
-    assert "widen the range" in message and "remove the bands < 70" in message
+    # λ₀ against its floor is a source thick out to the far infrared, i.e. the
+    # warm bands are the likely cause: the note says to drop them.
+    assert "λ₀ at the lower edge of 10 to 300" in result.range_edge_note
+    assert "widen the range" in result.range_edge_note
+    assert "remove the bands < 100" in result.range_edge_note
+    assert result.range_edge_note in result.warnings
+    # One note for the wall: the open interval is not announced a second time.
+    assert not any("reaches the edge of the searched range for lambda0_um" in w
+                   for w in result.warnings)
 
 
 def test_every_axis_stays_inside_its_range_when_the_data_ask_for_more():
@@ -827,3 +834,97 @@ def test_a_low_mass_interior_solution_is_not_an_edge_on_the_log_mass_axis():
                       colour_correction=False)
     assert 1.0 < result.parameters["mass_msun"] < 10.0
     assert "mass_msun" not in result.at_range_edge
+
+
+def test_the_range_edge_hint_depends_on_which_wall_the_fit_hit():
+    # A temperature against its ceiling is warm excess: drop the short bands.
+    flux = greybody_thin(HIGAL_BANDS, 250.0, 35.0, 2.0, 1500.0, 0.1, 300.0)
+    hot = fit_thin(HIGAL_BANDS, flux, distance_pc=1500.0, kappa_ref=0.1,
+                   lambda_ref_um=300.0, mass_range=[10.0, 3000.0, 15],
+                   temp_range=[5.0, 12.0, 8], beta_range=[2.0, 2.0, 1],
+                   colour_correction=False)
+    assert "temperature at the upper edge" in hot.range_edge_note
+    assert "remove the bands < 100" in hot.range_edge_note   # 70 µm is in HIGAL_BANDS
+
+    # Against its floor it is not: only "widen the range".
+    flux = greybody_thin(HIGAL_BANDS, 250.0, 6.0, 2.0, 1500.0, 0.1, 300.0)
+    cold = fit_thin(HIGAL_BANDS, flux, distance_pc=1500.0, kappa_ref=0.1,
+                    lambda_ref_um=300.0, mass_range=[10.0, 3000.0, 15],
+                    temp_range=[10.0, 40.0, 15], beta_range=[2.0, 2.0, 1],
+                    colour_correction=False)
+    assert "temperature at the lower edge" in cold.range_edge_note
+    assert "remove the bands" not in cold.range_edge_note
+
+    # No short bands in the fit: nothing to remove, whatever the wall.
+    far = [250.0, 350.0, 500.0, 870.0]
+    flux = greybody_thin(far, 250.0, 35.0, 2.0, 1500.0, 0.1, 300.0)
+    none = fit_thin(far, flux, distance_pc=1500.0, kappa_ref=0.1, lambda_ref_um=300.0,
+                    mass_range=[10.0, 3000.0, 15], temp_range=[5.0, 12.0, 8],
+                    beta_range=[2.0, 2.0, 1], colour_correction=False)
+    assert "remove the bands" not in none.range_edge_note
+
+
+def _warm_excess_sed():
+    flux = np.asarray(greybody_thin(HIGAL_BANDS, 250.0, 18.0, 2.0, 1500.0, 0.1, 300.0))
+    flux[0] *= 6.0      # 70 µm far above any cold greybody
+    return flux
+
+
+def test_a_poor_fit_is_reported_with_its_p_value_only_when_chi2_is_statistical():
+    flux = _warm_excess_sed()
+    kwargs = dict(distance_pc=1500.0, kappa_ref=0.1, lambda_ref_um=300.0,
+                  mass_range=[10.0, 3000.0, 20], temp_range=[8.0, 40.0, 20],
+                  beta_range=[2.0, 2.0, 1], colour_correction=False)
+    with_errors = fit_thin(HIGAL_BANDS, flux, errors_jy=list(0.03 * flux), **kwargs)
+    assert with_errors.chi2_is_statistical
+    assert with_errors.chi2_p_value is not None and with_errors.chi2_p_value < 1e-3
+    assert "poor fit" in with_errors.poor_fit_note and "p = " in with_errors.poor_fit_note
+    assert with_errors.poor_fit_note in with_errors.warnings
+
+    # Without errors χ² is (obs-model)²/model: not a statistic, so no verdict.
+    without = fit_thin(HIGAL_BANDS, flux, **kwargs)
+    assert not without.chi2_is_statistical
+    assert without.chi2_p_value is None
+    assert without.poor_fit_note == ""
+
+    # A good fit says nothing.
+    good = np.asarray(greybody_thin(HIGAL_BANDS, 250.0, 18.0, 2.0, 1500.0, 0.1, 300.0))
+    ok = fit_thin(HIGAL_BANDS, good, errors_jy=list(0.05 * good), **kwargs)
+    assert ok.poor_fit_note == ""
+
+
+def test_an_under_determined_fit_has_no_p_value():
+    lam = [160.0, 250.0]
+    flux = greybody_thin(lam, 250.0, 18.0, 2.0, 1500.0, 0.1, 300.0)
+    result = fit_thin(lam, flux, distance_pc=1500.0, kappa_ref=0.1, lambda_ref_um=300.0,
+                      mass_range=[10.0, 3000.0, 15], temp_range=[8.0, 40.0, 15],
+                      beta_range=[2.0, 2.0, 1], errors_jy=[0.01 * f for f in flux],
+                      colour_correction=False)
+    assert result.dof <= 0
+    assert result.chi2_p_value is None and result.poor_fit_note == ""
+
+
+def test_the_distance_is_echoed_and_an_assumed_one_is_announced():
+    flux = list(greybody_thin(HIGAL_BANDS, 250.0, 18.0, 2.0, 1500.0, 0.1, 300.0))
+    params = {"mass_range": [10.0, 3000.0, 15], "temp_range": [8.0, 40.0, 15],
+              "colour_correction": False}
+    given = worker_sed_fit("thin", HIGAL_BANDS, flux, dict(params, distance_pc=1500.0))
+    assert given["distance_pc"] == 1500.0
+    assert not any("distance not given" in w for w in given["warnings"])
+
+    missing = worker_sed_fit("thin", HIGAL_BANDS, flux, params)
+    assert missing["distance_pc"] == 1000.0
+    assert any("distance not given: 1000 pc assumed" in w and "D²" in w
+               for w in missing["warnings"])
+
+
+def test_the_fit_route_without_a_distance_still_works_and_says_so():
+    client, auth = _client()
+    body = _fit_body()
+    del body["distance_pc"]
+    r = client.post("/v1/sed/fit", json=body, headers=auth)
+    assert r.status_code == 200, r.text
+    fit = r.json()["fits"][0]
+    assert fit["distance_pc"] == 1000.0
+    assert any("distance not given" in w for w in fit["warnings"])
+    assert "distance_pc" not in client.get("/v1/sed/defaults", headers=auth).json()

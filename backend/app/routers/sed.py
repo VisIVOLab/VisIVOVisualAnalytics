@@ -62,7 +62,9 @@ class SedFitRequest(BaseModel):
     errors_jy: list[float] | None = None
     upper_limits: list[bool] | None = None
 
-    distance_pc: float = 1000.0
+    # Optional for compatibility: when absent 1000 pc is assumed and the fit
+    # says so in its warnings. The desktop client always sends one.
+    distance_pc: float | None = None
     kappa_ref: float = DEFAULT_KAPPA_REF
     lambda_ref_um: float = DEFAULT_LAMBDA_REF_UM
     colour_correction: bool = True
@@ -111,7 +113,6 @@ async def sed_defaults(_: None = _auth):
         "scale_range": DEFAULT_SCALE_RANGE,
         "kappa_ref": DEFAULT_KAPPA_REF,
         "lambda_ref_um": DEFAULT_LAMBDA_REF_UM,
-        "distance_pc": 1000.0,
         "models_service_url": os.environ.get("VISIVO_VLKB_SEDFIT_URL", ""),
     }
 
@@ -123,7 +124,9 @@ async def sed_fit(request: SedFitRequest, _: None = _auth):
     Returns ``{valid, error, fits: [<fit>…], best}``; ``fits`` holds one entry
     per requested model ('both' runs thin and thick), and ``best`` names the one
     with the lower reduced χ². Each fit carries ``parameters``,
-    ``uncertainties`` (Δχ²ᵣ ≤ 1), ``chi2``/``chi2_reduced``/``dof``, the sampled
+    ``uncertainties`` (Δχ²ᵣ ≤ 1), ``chi2``/``chi2_reduced``/``dof`` (``chi2_is_statistical`` and
+    ``chi2_p_value`` say whether the χ² is a statistic, and how probable),
+    ``distance_pc`` as used, the sampled
     ``model_wavelength_um``/``model_flux_jy`` curve, ``fitted_flux_jy`` at the
     input bands, ``luminosity_lsun`` and any ``warnings`` (parameter pegged at a
     range boundary, refinement not converged).

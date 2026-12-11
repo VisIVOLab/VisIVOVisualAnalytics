@@ -280,6 +280,17 @@ inline std::pair<double, double> startingBounds(double displayLo, double display
     return { dataLo, dataHi };
 }
 
+/// The display range a cube slice's contours start from. The slice's own colour
+/// range follows each channel unless the user locked it, so a set started on a
+/// noise channel would freeze its levels at a few sigma: unlocked, the cube-wide
+/// display range is used; locked, the slice's, which is then the user's scale.
+inline std::pair<double, double> sliceDisplayRange(bool sliceRangeLocked,
+                                                   std::pair<double, double> slice,
+                                                   std::pair<double, double> cubeWide)
+{
+    return sliceRangeLocked ? slice : cubeWide;
+}
+
 /// The levels a file's contours start with (Load Contour from FITS): 3, 5, 10
 /// and 20 sigma of its noise, and -3 sigma, dashed, when @p radio (a radio
 /// image has a negative side that is noise or a sidelobe worth seeing). When

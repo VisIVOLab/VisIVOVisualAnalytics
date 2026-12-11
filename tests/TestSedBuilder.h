@@ -35,7 +35,6 @@ private slots:
     void theDefaultFitStartsAt160Micron();
     void theDefaultFitFallsBackToEveryBandWhenTooFewAreLeft();
     void tickedColdDustBandsAreFoundAndUntickedKeepingTwo();
-    void aPoorFitAndARangeEdgeAreWorded();
     void theCatalogueDistanceIsReadButInParsecs();
     void scalingTo250ReproducesTheCatalogueFluxes();
     void scalingTo250NeedsA250Size();

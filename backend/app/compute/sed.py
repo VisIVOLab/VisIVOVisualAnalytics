@@ -69,7 +69,12 @@ _PROFILE_NUISANCE_BUDGET = 20_000   # models per profile step
 _PROFILE_BISECTIONS = 32      # bisection steps that then locate it
 _MIN_POSITIVE = 1e-9
 _EDGE_TOLERANCE = 1e-3        # of the range width: a best fit this close is "on the edge"
-_COLD_DUST_BAND_UM = 70.0     # a greybody describes cold dust; shorter bands are warmer gas/dust
+# A greybody describes cold dust; shorter bands are warmer gas and dust. 100 µm,
+# so that 70 µm is included, as the app's own default fit (λ ≥ 160 µm, Elia et
+# al. 2017, 2021) leaves it out.
+_COLD_DUST_BAND_UM = 100.0
+_POOR_FIT_P_VALUE = 1e-3      # χ² survival probability below which the fit is called poor
+_ASSUMED_DISTANCE_PC = 1000.0  # used only when a caller of the API gives none
 
 
 class SedFitError(ValueError):
@@ -672,6 +677,15 @@ class SedFitResult:
     converged: bool = False
     at_boundary: list[str] = field(default_factory=list)
     at_range_edge: list[str] = field(default_factory=list)
+    # One sentence for a best fit on the wall of a range, and one for a fit the
+    # data reject; empty when there is nothing to say. Also in ``warnings``.
+    range_edge_note: str = ""
+    poor_fit_note: str = ""
+    # χ² is a statistic only when every fitted band has a flux error; without
+    # them it is (obs − model)²/model, which scales with the flux.
+    chi2_is_statistical: bool = False
+    chi2_p_value: float | None = None
+    distance_pc: float = 0.0
     model_wavelength_um: list[float] = field(default_factory=list)
     model_flux_jy: list[float] = field(default_factory=list)
     band_wavelength_um: list[float] = field(default_factory=list)
@@ -695,6 +709,11 @@ class SedFitResult:
             "converged": self.converged,
             "at_boundary": self.at_boundary,
             "at_range_edge": self.at_range_edge,
+            "range_edge_note": self.range_edge_note,
+            "poor_fit_note": self.poor_fit_note,
+            "chi2_is_statistical": self.chi2_is_statistical,
+            "chi2_p_value": self.chi2_p_value,
+            "distance_pc": self.distance_pc,
             "model_wavelength_um": self.model_wavelength_um,
             "model_flux_jy": self.model_flux_jy,
             "band_wavelength_um": self.band_wavelength_um,
@@ -756,6 +775,7 @@ def fit_thin(wavelength_um, flux_jy, *, distance_pc: float, kappa_ref: float,
         dof=dof, dof_warning=dof_warning, errors=errors, lam=lam, order=order,
         mask=mask, ul=ul, curve=curve, lum=lum)
     result.parameters["luminosity_lsun"] = lum
+    result.distance_pc = float(distance_pc)
     if lum > 0 and mass > 0:
         result.parameters["l_over_m"] = lum / mass
     return result
@@ -820,6 +840,7 @@ def fit_thick(wavelength_um, flux_jy, *, distance_pc: float, kappa_ref: float,
         best=best, ranges=ranges, iterations=iterations, converged=converged,
         dof=dof, dof_warning=dof_warning, errors=errors, lam=lam, order=order,
         mask=mask, ul=ul, curve=curve, lum=lum)
+    result.distance_pc = float(distance_pc)
     result.parameters["size_arcsec"] = size
     result.parameters["mass_msun"] = mass
     result.parameters["luminosity_lsun"] = lum
@@ -885,10 +906,10 @@ def _degrees_of_freedom(mask: np.ndarray, ranges: Sequence[Range]) -> tuple[int,
     return dof, ""
 
 
-def _on_range_edge(value: float, rng: Range) -> bool:
-    """True when the best fit sits on one end of the range the user typed."""
+def _range_edge(value: float, rng: Range) -> str | None:
+    """"lower" or "upper" when the best fit sits on an end of the range the user typed."""
     if rng.fixed:
-        return False
+        return None
     # The mass axis is stepped uniformly in M^0.2, so "near the edge" is measured
     # there: a linear tolerance on 1-5000 would call every mass below 6 an edge.
     if rng.log_like:
@@ -896,22 +917,40 @@ def _on_range_edge(value: float, rng: Range) -> bool:
     else:
         low, high = rng.minimum, rng.maximum
     tolerance = _EDGE_TOLERANCE * (high - low)
-    return value <= low + tolerance or value >= high - tolerance
+    if value <= low + tolerance:
+        return "lower"
+    if value >= high - tolerance:
+        return "upper"
+    return None
 
 
 _PARAMETER_LABELS = {"mass_msun": "mass", "temperature_k": "temperature", "beta": "β",
                      "lambda0_um": "λ₀", "scale": "size scale"}
 
 
-def _range_edge_message(name: str, rng: Range, *, short_bands: bool) -> str:
-    label = _PARAMETER_LABELS.get(name, name)
-    text = (f"{label} is at the edge of the range ({rng.minimum:g} to {rng.maximum:g}): "
-            "the data want a value beyond it; widen the range")
-    if short_bands and name in ("lambda0_um", "temperature_k", "beta"):
-        # Warm emission below ~70 µm is the usual reason a cold-dust model is
-        # dragged to the wall.
+def _range_edge_note(edges: list[tuple[str, str, Range]], *, short_bands: bool) -> str:
+    """One sentence for every parameter on the wall of its range.
+
+    Removing the short bands is suggested only when warm emission is the likely
+    cause: a temperature against its ceiling, or λ₀ against its floor (a source
+    that is thick out to the far infrared). Against the other walls it is not.
+    """
+    parts = [f"{_PARAMETER_LABELS.get(name, name)} at the {side} edge of "
+             f"{rng.minimum:g} to {rng.maximum:g}" for name, side, rng in edges]
+    text = "; ".join(parts) + ": the data want a value beyond it; widen the range"
+    warm = any((name == "temperature_k" and side == "upper")
+               or (name == "lambda0_um" and side == "lower") for name, side, _ in edges)
+    if short_bands and warm:
         text += f", or remove the bands < {_COLD_DUST_BAND_UM:g} µm"
     return text
+
+
+def _chi2_p_value(chi2: float, dof: int) -> float | None:
+    """Probability of a χ² this large for ``dof`` degrees of freedom."""
+    if dof <= 0 or not np.isfinite(chi2):
+        return None
+    from scipy.stats import chi2 as _chi2_dist  # noqa: PLC0415
+    return float(_chi2_dist.sf(chi2, dof))
 
 
 def _assemble(*, model: str, names: list[str], values: list[float],
@@ -922,7 +961,11 @@ def _assemble(*, model: str, names: list[str], values: list[float],
               curve: np.ndarray, lum: float) -> SedFitResult:
     at_boundary = [n for n, (lo, hi), rng, v in zip(names, bounds, ranges, values)
                    if not rng.fixed and (v <= lo or v >= hi) and (lo != hi)]
-    at_edge = [n for n, rng, v in zip(names, ranges, values) if _on_range_edge(v, rng)]
+    edges = [(n, side, rng) for n, rng, v in zip(names, ranges, values)
+             if (side := _range_edge(v, rng))]
+    at_edge = [n for n, _side, _rng in edges]
+    statistical = errors is not None and bool(np.all(np.asarray(errors)[mask] > 0))
+    p_value = _chi2_p_value(best.chi2, dof) if statistical else None
     # Report the fitted band fluxes in the order the caller gave the bands.
     inverse = np.empty_like(order)
     inverse[order] = np.arange(order.size)
@@ -942,6 +985,8 @@ def _assemble(*, model: str, names: list[str], values: list[float],
         converged=converged,
         at_boundary=at_boundary,
         at_range_edge=at_edge,
+        chi2_is_statistical=statistical,
+        chi2_p_value=p_value,
         model_wavelength_um=_MODEL_LAMBDA.tolist(),
         model_flux_jy=curve.tolist(),
         band_wavelength_um=lam[inverse].tolist(),
@@ -950,15 +995,26 @@ def _assemble(*, model: str, names: list[str], values: list[float],
         bands_used=int(np.count_nonzero(mask)),
         bands_upper_limit=int(np.count_nonzero(ul)),
     )
-    for name in at_edge:
-        result.warnings.append(_range_edge_message(name, ranges[names.index(name)],
-                                                   short_bands=bool(np.any(lam[mask | ul] < _COLD_DUST_BAND_UM))))
-    if result.unbounded:
+    if edges:
+        result.range_edge_note = _range_edge_note(
+            edges, short_bands=bool(np.any(lam[mask | ul] < _COLD_DUST_BAND_UM)))
+        result.warnings.append(result.range_edge_note)
+    # A parameter on the wall already has its note: its interval is open there
+    # too, and saying so a second time is the same news twice.
+    open_inside = [n for n in result.unbounded if n not in at_edge]
+    if open_inside:
         result.warnings.append(
             "the Δχ² ≤ 1 region reaches the edge of the searched range for "
-            + ", ".join(result.unbounded)
+            + ", ".join(open_inside)
             + "; the quoted uncertainty is a lower bound")
-    if not converged:
+    if p_value is not None and p_value < _POOR_FIT_P_VALUE:
+        result.poor_fit_note = (
+            f"poor fit: χ² = {best.chi2:.3g} for {dof} degrees of freedom (p = {p_value:.1e}); "
+            f"the model does not describe these bands. Check the errors, the bands "
+            f"< {_COLD_DUST_BAND_UM:g} µm and the ranges")
+        result.warnings.append(result.poor_fit_note)
+    # A fit pinned to a wall is not an unsettled one: the wall note says what to do.
+    if not converged and not edges:
         result.warnings.append(
             f"grid refinement stopped after {iterations} iterations without the χ² "
             "settling; treat the uncertainties as indicative")
@@ -974,10 +1030,23 @@ def _assemble(*, model: str, names: list[str], values: list[float],
 def worker_sed_fit(model: str, wavelength_um, flux_jy, params: dict) -> dict:
     """Process-pool entry point: run one SED fit and return a JSON-ready dict."""
     kind = (model or "thin").strip().lower()
+    # The desktop client always sends a distance. An API caller that does not
+    # gets 1000 pc, as it always did, and is told so: the mass scales as D².
+    given = params.get("distance_pc")
+    assumed = given is None
+    distance_pc = _ASSUMED_DISTANCE_PC if assumed else float(given)
+    result = _run_fit(kind, wavelength_um, flux_jy, params, distance_pc)
+    if assumed:
+        result["warnings"].append(
+            f"distance not given: {_ASSUMED_DISTANCE_PC:g} pc assumed; the mass scales as D²")
+    return result
+
+
+def _run_fit(kind: str, wavelength_um, flux_jy, params: dict, distance_pc: float) -> dict:
     common = dict(
         errors_jy=params.get("errors_jy"),
         upper_limits=params.get("upper_limits"),
-        distance_pc=float(params.get("distance_pc", 1000.0)),
+        distance_pc=distance_pc,
         kappa_ref=float(params.get("kappa_ref", 0.1)),
         lambda_ref_um=float(params.get("lambda_ref_um", 300.0)),
         colour_correction=bool(params.get("colour_correction", True)),
@@ -998,4 +1067,4 @@ def worker_sed_fit(model: str, wavelength_um, flux_jy, params: dict) -> dict:
             lambda0_range=params.get("lambda0_range", [10.0, 300.0, 30]),
             scale_range=params.get("scale_range", [1.0, 1.0, 1]),
             **common).as_dict()
-    raise SedFitError(f"unknown SED model '{model}' (expected 'thin' or 'thick')")
+    raise SedFitError(f"unknown SED model '{kind}' (expected 'thin' or 'thick')")
