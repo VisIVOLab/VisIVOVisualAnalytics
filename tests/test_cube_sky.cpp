@@ -6,6 +6,7 @@
 #include "AstroUtils.h"
 #include "CatalogueReproject.h"
 #include "FitsHeaderString.h"
+#include "fitshead.h"
 #include "gui/BoxAxisTicks.h"
 #include "SkyProjection.h"
 
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -451,4 +453,79 @@ void TestCubeSky::theBoxAxesOfAnNcpCubeAtDec56AreReadThroughTheProjection()
     for (const double v : dec.value)
         decLabels << visivo::formatDegreeTick(v, dec.span);
     QCOMPARE(QSet<QString>(decLabels.begin(), decLabels.end()).size(), 5);
+}
+
+namespace {
+
+// A 15979 x 14204 x 1 x 1 continuum image in the shape radio pipelines write it:
+// SIN sky axes, FREQ and STOKES of length one, a PC matrix and PV2_i cards
+// (issue #853). The two sky CTYPEs are parameters so a test can make them too long.
+std::vector<std::string> continuumHeader(const QString &ctype1, const QString &ctype2)
+{
+    return {
+        card("SIMPLE", u"T"_s), card("BITPIX", u"-32"_s), card("NAXIS", u"4"_s),
+        card("NAXIS1", u"15979"_s), card("NAXIS2", u"14204"_s),
+        card("NAXIS3", u"1"_s), card("NAXIS4", u"1"_s),
+        card("EQUINOX", u"2000.0"_s), card("RADESYS", u"FK5"_s, true),
+        card("LONPOLE", u"180.0"_s), card("LATPOLE", num(-62.17081944444)),
+        card("PC01_01", u"1.0"_s), card("PC02_02", u"1.0"_s), card("PC03_03", u"1.0"_s),
+        card("PC04_04", u"1.0"_s),
+        card("CTYPE1", ctype1, true), card("CRVAL1", num(303.2624083333)),
+        card("CDELT1", num(-5.555555555556e-4)), card("CRPIX1", num(12908.0)),
+        card("CUNIT1", u"deg"_s, true),
+        card("CTYPE2", ctype2, true), card("CRVAL2", num(-62.17081944444)),
+        card("CDELT2", num(5.555555555556e-4)), card("CRPIX2", num(4156.0)),
+        card("CUNIT2", u"deg"_s, true),
+        card("CTYPE3", u"FREQ"_s, true), card("CRVAL3", num(9.434907407407e8)),
+        card("CDELT3", num(1.0)), card("CRPIX3", num(1.0)), card("CUNIT3", u"Hz"_s, true),
+        card("CTYPE4", u"STOKES"_s, true), card("CRVAL4", num(1.0)),
+        card("CDELT4", num(1.0)), card("CRPIX4", num(1.0)), card("CUNIT4", u""_s, true),
+        card("PV2_1", u"0.0"_s), card("PV2_2", u"0.0"_s),
+        card("DATE-OBS", u"2019-07-17T13:23:37.3"_s, true), card("ORIGIN", u"synthetic"_s, true)
+    };
+}
+
+}   // namespace
+
+void TestCubeSky::aFourAxisContinuumHeaderReadsAsSin()
+{
+    AstroUtils sky(continuumHeader(u"RA---SIN"_s, u"DEC--SIN"_s));
+    QVERIFY(sky.hasSky());
+    // The reference pixel (1-based CRPIX, 0-based here) is the reference value.
+    double lon = 0.0, lat = 0.0;
+    QVERIFY(sky.pixelToNative(12908.0 - 1.0, 4156.0 - 1.0, lon, lat));
+    QVERIFY(std::fabs(lon - 303.2624083333) < 1e-6);
+    QVERIFY(std::fabs(lat + 62.17081944444) < 1e-6);
+}
+
+void TestCubeSky::aCtypeLongerThanTheFieldIsCutNotOverrun()
+{
+    // libwcs keeps a CTYPE in 16 bytes. A longer one used to be copied past the
+    // end of the field, which the C library's checked copy turns into an abort
+    // ("detected buffer overflow"); now the header is read, or refused, in place.
+    const QString longLon = u"RA---SIN-ABCDEFGHIJKLMNOP"_s;
+    const QString longLat = u"DEC--SIN-ABCDEFGHIJKLMNOP"_s;
+    for (const auto &types : { std::pair{ longLon, u"DEC--SIN"_s },
+                               std::pair{ u"RA---SIN"_s, longLat },
+                               std::pair{ longLon, longLat } }) {
+        AstroUtils sky(continuumHeader(types.first, types.second));
+        Q_UNUSED(sky.hasSky());
+    }
+    QVERIFY(true);   // getting here is the check: the process is still alive
+}
+
+void TestCubeSky::aStringValueThatDoesNotFitStillEndsInANul()
+{
+    // hgets() cut a value to the size it was given but left the cut copy
+    // without its NUL, so the next strcpy of it read on into the stack.
+    const std::string header = visivo::buildFitsHeaderString(
+            continuumHeader(u"RA---SIN-ABCDEFGHIJKLMNOP"_s, u"DEC--SIN"_s));
+    char value[16];
+    std::memset(value, 'X', sizeof(value));
+    QVERIFY(hgets(header.c_str(), "CTYPE1", static_cast<int>(sizeof(value)), value));
+    QCOMPARE(value[sizeof(value) - 1], '\0');
+    QCOMPARE(std::string(value), std::string("RA---SIN-ABCDEF"));
+    // A value that fits is copied whole.
+    QVERIFY(hgets(header.c_str(), "CTYPE2", static_cast<int>(sizeof(value)), value));
+    QCOMPARE(std::string(value), std::string("DEC--SIN"));
 }

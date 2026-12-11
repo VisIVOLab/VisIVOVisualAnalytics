@@ -471,6 +471,8 @@ if (TARGET visivo_shared_core)
     target_sources(VisIVOTests PRIVATE TestAstroMatch.h test_astro_match.cpp
                                        TestCubeSky.h test_cube_sky.cpp)
     target_link_libraries(VisIVOTests PRIVATE visivo_shared_core)
+    # The header-string readers of libwcs (hgets), which TestCubeSky calls directly.
+    target_include_directories(VisIVOTests PRIVATE ${VISIVO_ROOT}/src/libwcs)
     target_compile_definitions(VisIVOTests PRIVATE VISIVO_TEST_ASTRO_MATCH)
 endif()
 
