@@ -15,6 +15,12 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **A header with an over-long CTYPE no longer aborts the app (#853).** The
+  bundled libwcs cut a header string to the size it was given without ending
+  it, then copied it into a 16-byte field; a CTYPE of 16 characters or more
+  made the checked copy abort the process ("detected buffer overflow") when an
+  image was added as a layer. The string is now always ended, and the copies
+  into the WCS structure are bounded to their fields.
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
   unit, while the 3-D view is drawn on the backend left the threshold in one
