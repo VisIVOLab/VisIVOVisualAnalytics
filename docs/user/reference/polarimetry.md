@@ -26,6 +26,15 @@ For a walk-through, see [Polarimetry: RM synthesis](../use-cases/07-polarimetry.
   A companion holding a single Stokes plane is taken as the role you gave it,
   even if its header says otherwise.
 
+In the image viewer the tools that read the Stokes layers (*Show Polarization
+Vectors*, *Compute Pol. Intensity*, *Pol. Angle*, *Frac. Pol.*, *Debiased P*)
+are greyed until the companions are loaded; their tooltip names the missing
+layers. *Frac. Pol.* needs I, Q and U. *Compute Faraday RM* is greyed until the
+window has three Q/U pairs (six layers) at different frequencies, and *Compute
+Spectral Index* until it has two layers at different frequencies (read from their
+headers; the Stokes companions share the base image's). *Load Stokes Q/U/V Companions…* is
+always available.
+
 - *Polarised Intensity & Angle (current channel)*: for the channel on screen,
   makes *Polarised intensity (ch N)* and *Polarisation angle (ch N)*:
 

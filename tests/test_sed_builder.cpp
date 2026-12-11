@@ -540,6 +540,45 @@ void TestSedBuilder::scalingTo250NeedsA250Size()
     QCOMPARE(scaling.factors[1], 15.0 / 50.0);
 }
 
+void TestSedBuilder::scalingTo250IsGreyedWithItsReason()
+{
+    // A source with no SPIRE bands (issue #858): the box is greyed and says why.
+    std::vector<SedPoint> points(1);
+    points[0].wavelengthUm = 70.0;
+    points[0].sizeArcsec = 10.0;
+    auto gate = SedBuilder::sizeScalingAvailability(points, /*scaled=*/false);
+    QVERIFY(!gate.enabled);
+    QVERIFY(gate.reason.contains(QStringLiteral("250")));
+
+    // 250 µm without a longer band to scale, and the reverse.
+    points.assign(1, SedPoint{});
+    points[0].wavelengthUm = 250.0;
+    points[0].sizeArcsec = 30.0;
+    gate = SedBuilder::sizeScalingAvailability(points, false);
+    QVERIFY(!gate.enabled);
+    QVERIFY(gate.reason.contains(QStringLiteral("350 or 500")));
+    points[0].wavelengthUm = 500.0;
+    gate = SedBuilder::sizeScalingAvailability(points, false);
+    QVERIFY(!gate.enabled);
+    QVERIFY(gate.reason.contains(QStringLiteral("250")));
+
+    // 250 µm and 500 µm, both with a size: available.
+    points.resize(2);
+    points[0].wavelengthUm = 250.0;
+    points[0].sizeArcsec = 30.0;
+    points[1].wavelengthUm = 500.0;
+    points[1].sizeArcsec = 50.0;
+    gate = SedBuilder::sizeScalingAvailability(points, false);
+    QVERIFY(gate.enabled);
+    QVERIFY(gate.reason.isEmpty());
+
+    // A box that is ticked stays clickable, so the scaling can be undone.
+    points.resize(1);
+    QVERIFY(SedBuilder::sizeScalingAvailability(points, /*scaled=*/true).enabled);
+
+    QVERIFY(SedBuilder::sizeScalingWhy().contains(QStringLiteral("Elia")));
+}
+
 void TestSedBuilder::scalingTo250NeverMixesDeconvolvedAndObservedSizes()
 {
     // 250 µm just above its beam deconvolves to 2.7″; 350 µm below its beam

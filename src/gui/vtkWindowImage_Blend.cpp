@@ -610,12 +610,12 @@ void vtkWindowImage::onBlendRenderStart()
     this->hideLayersUnderBlend(/*onlyJoined=*/true);
 }
 
-double vtkWindowImage::layerWavelengthMetres(int row)
+double vtkWindowImage::layerWavelengthMetres(int row, bool fetch)
 {
     const QString path = this->layers ? this->layers->layerFilepath(row) : QString();
     if (path.isEmpty())
         return std::numeric_limits<double>::quiet_NaN();
-    const QStringList cards = this->layerCardsForPath(path);
+    const QStringList cards = fetch ? this->layerCardsForPath(path) : m_layerCards.value(path);
     const auto number = [&cards](const QString &key) {
         bool ok = false;
         const double v = visivo::layerctx::headerKeyword(cards, key).toDouble(&ok);

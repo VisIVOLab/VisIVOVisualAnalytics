@@ -354,11 +354,12 @@ void SedWindow::buildUi()
     bandsLayout->addWidget(rangeRow);
 
     m_scaleTo250 = new QCheckBox(u"Scale 350/500 µm to the 250 µm source size"_s, bandsPage);
-    m_scaleTo250->setToolTip(
+    m_scaleTo250Tip =
             u"Multiply the 350 and 500 µm fluxes by θ₂₅₀/θ_λ, the ratio of the deconvolved "
             u"source sizes (beams 17.8, 25.0 and 35.7″), so that every band measures the same "
             u"gas. This is how the Hi-GAL clump catalogue (Elia et al. 2017, 2021) builds its "
-            u"SEDs; the VLKB rows carry the unscaled fluxes."_s);
+            u"SEDs; the VLKB rows carry the unscaled fluxes."_s;
+    m_scaleTo250->setToolTip(m_scaleTo250Tip);
     connect(m_scaleTo250, &QCheckBox::toggled, this, &SedWindow::setScaledTo250);
     bandsLayout->addWidget(m_scaleTo250);
     m_bandTable = new QTableWidget(bandsPage);
@@ -697,8 +698,23 @@ void SedWindow::buildParameterPanel(QWidget *page)
     connect(m_colourCorrection, &QCheckBox::toggled, this, touched);
 }
 
+void SedWindow::refreshScaleTo250()
+{
+    if (!m_scaleTo250)
+        return;
+    // Greyed, with the reason, when the source has no SPIRE bands with sizes: it
+    // used to untick itself and say why only in the Results log (#858).
+    const visivo::SedBuilder::ScalingAvailability gate =
+            visivo::SedBuilder::sizeScalingAvailability(m_rawPoints, m_scaleTo250->isChecked());
+    const QString why = visivo::SedBuilder::sizeScalingWhy();
+    m_scaleTo250->setEnabled(gate.enabled);
+    m_scaleTo250->setToolTip(gate.enabled ? m_scaleTo250Tip + u"\n\n"_s + why
+                                          : gate.reason + u"\n\n"_s + why);
+}
+
 void SedWindow::refreshBandTable()
 {
+    this->refreshScaleTo250();
     m_updatingTable = true;
     m_bandTable->clearContents();
     m_bandTable->setRowCount(static_cast<int>(m_sed.points.size()));

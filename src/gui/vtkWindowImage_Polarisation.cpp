@@ -209,6 +209,44 @@ double vtkWindowImage::layerUnitFactor(int layer) const
     return visivo::stokes::toBaseUnit(isBase, BackendClient::displayValueScale(this->remoteDatasetId));
 }
 
+void vtkWindowImage::refreshPolarisationActions()
+{
+    // A time x frequency plane hides these tools altogether (setDynamicSpectrumMode).
+    if (m_dynamicSpectrumMode)
+        return;
+    const bool haveI = findLayerByStokesRole(StokesRole::I) >= 0;
+    const bool haveQ = findLayerByStokesRole(StokesRole::Q) >= 0;
+    const bool haveU = findLayerByStokesRole(StokesRole::U) >= 0;
+    const int layerCount = this->layers ? this->layers->rowCount() : 0;
+    const CommandGate::Gate qu = CommandGate::needsStokesQU(haveQ, haveU);
+    CommandGate::applyGate(m_actComputeStokesP.data(), qu);
+    CommandGate::applyGate(m_actComputeStokesPA.data(), qu);
+    CommandGate::applyGate(m_actComputeStokesPdebiased.data(), qu);
+    CommandGate::applyGate(m_actComputeStokesFrac.data(),
+                           CommandGate::needsStokesIQU(haveI, haveQ, haveU));
+    CommandGate::applyGate(m_actComputeFaradayRM.data(),
+                           CommandGate::faradayRm(layerCount));
+    // Two layers at different frequencies, from their headers. Only the headers
+    // already read are used: a layer's is asked for on a worker thread, and this
+    // runs again when it arrives (a slow backend must not stall a layer change).
+    std::vector<double> wavelengths;
+    int unread = 0;
+    if (layerCount >= 2) {
+        for (int row = 0; row < layerCount; ++row) {
+            const QString path = this->layers->layerFilepath(row);
+            if (!path.isEmpty() && !m_layerCards.contains(path)) {
+                ++unread;
+                this->readLayerCardsAsync(path);
+            }
+            wavelengths.push_back(this->layerWavelengthMetres(row, /*fetch=*/false));
+        }
+    }
+    CommandGate::applyGate(m_actComputeSpectralIndex.data(),
+                           CommandGate::spectralIndex(wavelengths, unread));
+    // A vector overlay that is on stays clickable, to be turned off.
+    CommandGate::applyGate(m_actTogglePolVecs.data(), qu, /*keepOn=*/true);
+}
+
 int vtkWindowImage::findLayerByStokesRole(StokesRole role) const
 {
     if (!this->layers) return -1;
@@ -291,8 +329,10 @@ void vtkWindowImage::detectAndLoadStokesCompanions()
 
     // The master layer is treated as Stokes I.
     const int masterIdx = this->layers->getMasterIndex();
-    if (!m_stokesRoles.contains(masterIdx))
+    if (!m_stokesRoles.contains(masterIdx)) {
         m_stokesRoles.insert(masterIdx, StokesRole::I);
+        this->refreshPolarisationActions();
+    }
 
     // The listing goes off-thread; the rest of the work resumes in
     // onStokesListingReady(). The watcher is a member of this window, so if the
@@ -999,6 +1039,7 @@ void vtkWindowImage::addDerivedLayer(vtkSmartPointer<vtkImageData> data,
 
     const int newIdx = this->layers->rowCount() - 1;
     m_stokesRoles.insert(newIdx, role);
+    this->refreshPolarisationActions();
     this->setLayerDisplayName(newIdx, name);
     // A panel that took the new layer on its way in built its bar before the role
     // was known: give it the unit of the map it shows. The plain bar, when the new
@@ -1166,6 +1207,7 @@ void vtkWindowImage::setPolVectorsVisible(bool vis)
                 const QSignalBlocker block(m_actTogglePolVecs);
                 m_actTogglePolVecs->setChecked(false);
             }
+            this->refreshPolarisationActions();
             m_polVecsVisible = false;
             m_polVecActor->VisibilityOff();
             if (ui->vtk->renderWindow())
@@ -1184,6 +1226,7 @@ void vtkWindowImage::setPolVectorsVisible(bool vis)
             const QSignalBlocker block(m_actTogglePolVecs);
             m_actTogglePolVecs->setChecked(false);
         }
+        this->refreshPolarisationActions();
         releaseToolSettings(u"Polarisation vectors"_s);
         refreshToolSettingsPanel(/*reveal=*/false);
         if (ui->vtk->renderWindow())

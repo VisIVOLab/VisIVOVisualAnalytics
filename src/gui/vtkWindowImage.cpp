@@ -1159,6 +1159,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                      m_stokesRoles.insert(lastIdx, StokesRole::U);
                                  else if (m_pendingVlkbDisplayName == u"Stokes V"_s)
                                      m_stokesRoles.insert(lastIdx, StokesRole::V);
+                                 this->refreshPolarisationActions();
                              }
                              m_pendingVlkbDisplayName.clear();
                          }
@@ -1667,6 +1668,16 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
             u"Overlay polarization vectors (oriented along PA, length ∝ P) on the image."_s);
     QObject::connect(m_actTogglePolVecs, &QAction::toggled, this,
                      &vtkWindowImage::setPolVectorsVisible);
+    // Switched off with the Q or U layer gone: the toggle, which stayed clickable
+    // to allow that, is greyed from then on.
+    QObject::connect(m_actTogglePolVecs, &QAction::toggled, this,
+                     [this]() { this->refreshPolarisationActions(); });
+    // The tools follow the layers: grey until their Stokes layers are there (#858).
+    for (auto signal : { &QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved })
+        QObject::connect(this->layers, signal, this, [this]() { this->refreshPolarisationActions(); });
+    QObject::connect(this->layers, &QAbstractItemModel::modelReset, this,
+                     [this]() { this->refreshPolarisationActions(); });
+    this->refreshPolarisationActions();
 
     // Setup Menu View
     this->actionShowWcsAxes = new QAction(u"Show WCS Axes"_s, this);
@@ -3791,6 +3802,28 @@ QStringList vtkWindowImage::layerCardsForPath(const QString &path)
     const QStringList cards = header.valid ? header.cards : QStringList();
     this->m_layerCards.insert(path, cards);
     return cards;
+}
+
+void vtkWindowImage::readLayerCardsAsync(const QString &path)
+{
+    if (path.isEmpty() || m_layerCards.contains(path) || m_layerCardsPending.contains(path))
+        return;
+    m_layerCardsPending.insert(path);
+    const QString url = this->remoteBackendUrl;
+    const QString token = this->remoteBackendToken;
+    auto *watcher = new QFutureWatcher<QStringList>(this);
+    QObject::connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, path]() {
+        // Remembered even when the read failed, as layerCardsForPath does.
+        m_layerCards.insert(path, watcher->result());
+        m_layerCardsPending.remove(path);
+        watcher->deleteLater();
+        this->refreshPolarisationActions();
+    });
+    watcher->setFuture(QtConcurrent::run([url, token, path]() -> QStringList {
+        BackendClient client(url, token);
+        const auto header = client.fileHeader(path);
+        return header.valid ? header.cards : QStringList();
+    }));
 }
 
 void vtkWindowImage::refreshUnitAndBeamRows()

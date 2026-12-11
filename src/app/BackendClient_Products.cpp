@@ -1,5 +1,6 @@
 #include "BackendClient.h"
 #include "DiagnosticsManager.h"
+#include "SofiaSuggest.h"   // visivo::refusalText
 
 #include <QByteArray>
 #include <QDataStream>
@@ -364,8 +365,16 @@ BackendCrossmatchResult BackendClient::requestCrossmatch(
                    + QStringLiteral("/v1/astrometry/crossmatch/") + datasetId
                    + QStringLiteral("?radius_arcsec=") + QString::number(radiusArcsec)
                    + QStringLiteral("&catalogue=") + catalogue);
-    const QByteArray raw = performGet(url, error);
-    if (!error.isEmpty()) { result.error = error; return result; }
+    int status = 0;
+    const QByteArray raw = performGet(url, error, nullptr, &status);
+    if (!error.isEmpty()) {
+        // The route says why in its `detail` ("SIMBAD (CDS) is not reachable right
+        // now…"); Qt's own text is "Error transferring http://…: Internal Server
+        // Error". A body that is not a JSON object (a proxy's page) is not shown.
+        const bool jsonBody = QJsonDocument::fromJson(raw).isObject();
+        result.error = jsonBody ? visivo::refusalText(status, raw, error) : error;
+        return result;
+    }
     const QJsonObject obj = QJsonDocument::fromJson(raw).object();
     result.valid           = obj.value(QStringLiteral("valid")).toBool();
     result.error           = obj.value(QStringLiteral("error")).toString();

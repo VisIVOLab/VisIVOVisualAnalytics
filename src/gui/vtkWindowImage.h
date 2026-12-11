@@ -2,6 +2,7 @@
 #define vtkWindowImage_h
 
 #include "CatalogueOverlayUtils.h"
+#include "CommandGate.h"
 #include "ToolSettingsStack.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
@@ -903,6 +904,10 @@ private:
     void setupPathProfile();
     /// What the page says about the selected path, and whether Measure may run.
     void refreshPathProfile();
+    /// The "PV in linked cube" button: needs a cube in the Link Views group (#858).
+    void refreshPathProfilePv();
+    /// Whether a PV can be cut in the linked cubes now, and why not.
+    CommandGate::Gate pvInLinkedCubeGate() const;
     QPointer<PathProfileTool> m_pathProfile;
     int m_noiseGeneration{ 0 };   ///< supersedes an estimate still running
     /// Tools > Regions > Estimate Noise: the RMS of the image over its source-free
@@ -1738,6 +1743,9 @@ public:
 
 private:
     QHash<int, StokesRole> m_stokesRoles;  ///< layer index → Stokes role
+    /// Grey the polarisation tools that lack their layers, and say what they need
+    /// (issue #858). Called wherever a layer or a Stokes role comes or goes.
+    void refreshPolarisationActions();
     double m_beamMajorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double m_beamMinorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double m_beamPaDeg{ std::numeric_limits<double>::quiet_NaN() };
@@ -1790,7 +1798,14 @@ private:
     QStringList layerCardsForPath(const QString &path);
     /// A layer's wavelength in metres from its header (WAVELENG…, or a FREQ/WAVE
     /// axis), NaN when it gives none: orders the RGB composite's channels.
-    double layerWavelengthMetres(int row);
+    /// With @p fetch false only the header cards already read are used (NaN until
+    /// then): nothing goes to the backend on the calling, GUI, thread.
+    double layerWavelengthMetres(int row, bool fetch = true);
+    /// Read a layer file's header cards on a worker thread, once per file, and
+    /// cache them; the polarisation gate is refreshed on the GUI thread when they are
+    /// in. A header already cached or already being read is not asked for again.
+    void readLayerCardsAsync(const QString &path);
+    QSet<QString> m_layerCardsPending;
     /// The Dataset card's two fields that follow the selected layer.
     QPointer<QLabel> m_activeLayerValueLabel;
     QPointer<QLabel> m_layerCountValueLabel;

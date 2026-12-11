@@ -183,6 +183,14 @@ peer in it. Turn *Link Views* off in either window to leave the group.
 | Regions | *Send Selected Region to Linked Cube* and *Send All Regions to Linked Cube* in the image viewer (*… to Linked Image* in the cube viewer) copy regions to the windows in the group, placed on the same sky. |
 | PV path | In the image viewer, select a line region and use *Extract PV in Linked Cube*: the cube cuts a PV diagram along its vertices. |
 
+The commands that send regions or a PV path to the group (*Send Selected Region
+to Linked Cube*, *Send All Regions to Linked Cube*, *Extract PV in Linked Cube*,
+and the *PV in linked cube* button of *Profile Along Path*) are greyed until both
+ends are in the group: a cube window with *Linked* on and this image with *Link
+Views* on. They grey again when either leaves it. Their tooltip says what is
+missing: the cube's *Linked*, this window's *Link Views*, a selected region, or
+a selected line.
+
 Both datasets need a celestial WCS; a window whose dataset has none does not
 follow, and regions cannot be sent to it. The view and the cursor are those of the
 cube's 2-D slice, so the slice must be on screen. A region sent across keeps its shape and its sky

@@ -693,6 +693,139 @@ class TestCrossmatchEndpoint:
             )
         assert resp.status_code == 503
 
+    @pytest.mark.parametrize("catalogue,service", [
+        ("simbad", "SIMBAD (CDS)"), ("2MASS", "VizieR (CDS)")])
+    async def test_service_outage_is_a_readable_503(
+        self, client, auth_headers, synthetic_fits_image, catalogue, service
+    ):
+        """CDS down (connection refused, timeout, DNS): 503 with words, not a 500
+        carrying the library's message."""
+        import requests  # noqa: PLC0415
+        from astroquery import exceptions as aq_exceptions  # noqa: PLC0415
+
+        dataset_id, full_headers = await self._open_image(
+            client, auth_headers, synthetic_fits_image
+        )
+        for failure in (requests.exceptions.ConnectionError("Max retries exceeded"),
+                        requests.exceptions.ReadTimeout("read timed out"),
+                        TimeoutError("timed out"),
+                        aq_exceptions.TimeoutError("SIMBAD timed out"),
+                        ConnectionRefusedError(61, "Connection refused")):
+            with patch("app.compute.worker_crossmatch", side_effect=failure):
+                resp = await client.get(
+                    f"/v1/astrometry/crossmatch/{dataset_id}?catalogue={catalogue}",
+                    headers=full_headers,
+                )
+            assert resp.status_code == 503, type(failure)
+            assert resp.json()["detail"] == (
+                f"{service} is not reachable right now; try again later.")
+
+    async def test_pyvo_connection_failure_is_a_503(
+        self, client, auth_headers, synthetic_fits_image
+    ):
+        """pyvo wraps a failed connection in a DALServiceError; the outage text of
+        the backend log ("Unable to access the capabilities endpoint ... Connection
+        failed") must still read as "not reachable"."""
+        import requests  # noqa: PLC0415
+        from pyvo.dal.exceptions import DALServiceError  # noqa: PLC0415
+
+        dataset_id, full_headers = await self._open_image(
+            client, auth_headers, synthetic_fits_image
+        )
+        url = "https://simbad.cds.unistra.fr/simbad/sim-tap"
+        text = f"Unable to access the capabilities endpoint at: {url}. Connection failed"
+        failures = (
+            # carrying the requests error that caused it, as from_except builds it
+            DALServiceError.from_except(requests.exceptions.ConnectTimeout("timed out"), url),
+            DALServiceError(text, cause=requests.exceptions.ConnectionError("refused"), url=url),
+            # with no cause and no HTTP status: only the words say the connection failed
+            DALServiceError(text, url=url),
+        )
+        for failure in failures:
+            with patch("app.compute.worker_crossmatch", side_effect=failure):
+                resp = await client.get(
+                    f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",
+                    headers=full_headers,
+                )
+            assert resp.status_code == 503, repr(failure)
+            assert resp.json()["detail"] == (
+                "SIMBAD (CDS) is not reachable right now; try again later.")
+        # An HTTP status means the service answered: a 502, whatever the text.
+        answered = DALServiceError("Connection failed upstream", code=500, url=url)
+        with patch("app.compute.worker_crossmatch", side_effect=answered):
+            resp = await client.get(
+                f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",
+                headers=full_headers,
+            )
+        assert resp.status_code == 502
+
+    async def test_service_error_reply_is_a_502(
+        self, client, auth_headers, synthetic_fits_image
+    ):
+        """The service answered, with an HTTP error or a reply that is no table."""
+        import urllib.error  # noqa: PLC0415
+
+        import requests  # noqa: PLC0415
+        from pyvo.dal.exceptions import DALServiceError  # noqa: PLC0415
+
+        dataset_id, full_headers = await self._open_image(
+            client, auth_headers, synthetic_fits_image
+        )
+        http_error = requests.exceptions.HTTPError("503 Server Error: Service Unavailable")
+        http_error.response = MagicMock(status_code=503)
+        wrapped = RuntimeError("query failed")   # a library re-raising: judged by its cause
+        wrapped.__cause__ = urllib.error.HTTPError(
+            "https://simbad.cds.unistra.fr/tap", 503, "Service Unavailable", {}, None)
+        # A page that does not parse is a ValueError in requests, yet the service's doing.
+        html_reply = requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+        for failure in (http_error, wrapped, DALServiceError("TAP service error"), html_reply):
+            with patch("app.compute.worker_crossmatch", side_effect=failure):
+                resp = await client.get(
+                    f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",
+                    headers=full_headers,
+                )
+            assert resp.status_code == 502
+            assert resp.json()["detail"] == "SIMBAD (CDS) answered with an error; try again later."
+
+    async def test_a_real_bug_stays_a_500(
+        self, client, auth_headers, synthetic_fits_image
+    ):
+        dataset_id, full_headers = await self._open_image(
+            client, auth_headers, synthetic_fits_image
+        )
+        # A local file problem is ours, not the service's: OSError alone is no outage.
+        # Nor is a 4xx (our request refused) or a bug raised while handling a network error.
+        import requests  # noqa: PLC0415
+
+        refused = requests.exceptions.HTTPError("404 Client Error: Not Found")
+        refused.response = MagicMock(status_code=404)
+        from pyvo.dal.exceptions import DALServiceError as _Dal  # noqa: PLC0415
+
+        rejected_query = _Dal.from_except(refused)   # pyvo wraps a 4xx like this
+        try:
+            try:
+                raise ConnectionError("dropped")
+            except ConnectionError:
+                raise RuntimeError("our own bug") from None
+        except RuntimeError as handled:
+            suppressed = handled
+        try:
+            try:
+                raise ConnectionError("dropped")
+            except ConnectionError:
+                raise RuntimeError("our own bug")   # implicit context only, no `from`
+        except RuntimeError as handled:
+            implicit = handled
+        for bug in (KeyError("ra_deg"), FileNotFoundError("image.fits"), refused, suppressed,
+                    implicit, rejected_query):
+            with patch("app.compute.worker_crossmatch", side_effect=bug):
+                resp = await client.get(
+                    f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",
+                    headers=full_headers,
+                )
+            assert resp.status_code == 500, repr(bug)
+            assert "not reachable" not in resp.json()["detail"]
+
     async def test_unknown_catalogue_returns_422(
         self, client, auth_headers, synthetic_fits_image
     ):

@@ -81,6 +81,9 @@ void vtkWindowCube::setLinkViews(bool on)
 void vtkWindowCube::applyLinkViews(bool on, bool broadcast)
 {
     this->m_linkViews = on;
+    // The image windows' linked-cube commands are greyed until a cube is in the
+    // group (#858): they follow it in and out.
+    vtkWindowImage::refreshLinkTargets();
     this->m_linkNoReceiverHintShown = false;   // §5.5: toggling the master re-arms the hint
     this->refreshLinkedFacetChips();           // §5.5: grey/enable the per-facet toggles
     if (this->m_actLinkViews && this->m_actLinkViews->isChecked() != on) {

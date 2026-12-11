@@ -188,6 +188,9 @@ private:
     QPointer<QCheckBox> m_collapseBranches;
     QPointer<QDoubleSpinBox> m_fitMinWavelength;
     QPointer<QCheckBox> m_scaleTo250;
+    QString m_scaleTo250Tip;   ///< what the box does; the gate adds why it is greyed
+    /// Enable the box only when the source has the bands to scale (issue #858).
+    void refreshScaleTo250();
 
     QPointer<QDoubleSpinBox> m_massMin, m_massMax;
     QPointer<QSpinBox> m_massSteps;

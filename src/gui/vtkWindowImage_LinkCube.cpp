@@ -25,6 +25,8 @@
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
 
+#include "CommandGate.h"
+
 #include <QAction>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
@@ -99,6 +101,8 @@ void vtkWindowImage::setLinkViews(bool on)
         this->m_actLinkViews->setChecked(on);
     }
     this->m_linkCameraTracker.reset();
+    // The linked-cube commands need this window in the group too (#858).
+    this->refreshLinkCubeActions();
     if (!on) {
         // The crosshairs of this window's cursor in the linked cubes, and theirs here.
         this->hideLinkedCursor();
@@ -362,9 +366,30 @@ void vtkWindowImage::refreshLinkCubeActions()
     // Linking needs something to link to, as a cube's does: an open cube window.
     const bool haveCube = vtkWindowCube::openCount() > 0;
     m_actLinkViews->setEnabled(haveCube || m_linkViews);
-    m_actSendSelectedRegion->setEnabled(this->m_regions.selected() != nullptr);
-    m_actSendAllRegions->setEnabled(!this->m_regions.isEmpty());
+    // A command that cannot run is greyed, and its tooltip says what it needs
+    // (issue #858): with no cube in the group, a click only printed a line in the
+    // status bar and looked dead.
+    const bool cubeLinked = !vtkWindowCube::linkedPeers().isEmpty();
+    const bool imageLinked = this->m_linkViews;
     const Region *selected = this->m_regions.selected();
-    m_actExtractPvInCube->setEnabled(selected && selected->shape == Shape::Line
-                                     && selected->points.size() >= 2);
+    const int regionCount = static_cast<int>(this->m_regions.regions().size());
+    CommandGate::applyGate(m_actSendSelectedRegion.data(),
+                           CommandGate::sendRegionsToLinkedCube(cubeLinked, imageLinked,
+                                                                /*selectedOnly=*/true, regionCount,
+                                                                selected != nullptr));
+    CommandGate::applyGate(m_actSendAllRegions.data(),
+                           CommandGate::sendRegionsToLinkedCube(cubeLinked, imageLinked,
+                                                                /*selectedOnly=*/false, regionCount,
+                                                                selected != nullptr));
+    CommandGate::applyGate(m_actExtractPvInCube.data(), this->pvInLinkedCubeGate());
+    // The PV button of Profile Along Path says the same.
+    this->refreshPathProfilePv();
+}
+
+CommandGate::Gate vtkWindowImage::pvInLinkedCubeGate() const
+{
+    const Region *selected = this->m_regions.selected();
+    return CommandGate::pvInLinkedCube(
+            !vtkWindowCube::linkedPeers().isEmpty(), this->m_linkViews,
+            selected && selected->shape == Shape::Line && selected->points.size() >= 2);
 }
