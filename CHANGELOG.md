@@ -22,7 +22,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   and unlink); the polarisation tools (*Show Polarization Vectors*, *Compute
   Pol. Intensity / Angle / Frac. Pol. / Debiased P / Faraday RM*) until the
   Stokes layers they read are loaded, and *Compute Spectral Index* until there
-  is a second layer. The SED window greys *Scale 350/500 µm to the 250 µm source
+  are two layers at different frequencies. The SED window greys *Scale 350/500 µm to the 250 µm source
   size* on a source without the SPIRE bands and says why the scaling exists.
   Cross-match with the catalogue service down answers 503/502 with "SIMBAD
   (CDS) is not reachable right now; try again later." (or "answered with an error" when it replied with one) and the client shows that

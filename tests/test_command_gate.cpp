@@ -11,6 +11,8 @@
 #include <QTest>
 #include <QVariant>
 
+#include <limits>
+
 using namespace CommandGate;
 
 namespace {
@@ -41,38 +43,43 @@ void TestCommandGate::sendingRegionsNeedsACubeInTheGroup()
     // No cube linked: both commands are greyed, even with regions and a selection,
     // and the tooltip says how to link one.
     for (const bool selectedOnly : { true, false }) {
-        const Gate none = sendRegionsToLinkedCube(/*cubeLinked=*/false, selectedOnly, 3, true);
+        const Gate none = sendRegionsToLinkedCube(/*cubeLinked=*/false, /*imageLinked=*/true,
+                                                  selectedOnly, 3, true);
         QVERIFY(!none.enabled);
-        QVERIFY(none.reason.contains(QStringLiteral("Linked on")));
-        QVERIFY(none.reason.contains(QStringLiteral("Linked")));
-        // With a cube in the group they run.
-        QVERIFY(sendRegionsToLinkedCube(true, selectedOnly, 3, true).enabled);
+        QVERIFY(none.reason.contains(QStringLiteral("cube window with Linked on")));
+        // A cube in the group, but this window not: the tooltip says that instead.
+        const Gate notHere = sendRegionsToLinkedCube(true, /*imageLinked=*/false, selectedOnly, 3, true);
+        QVERIFY(!notHere.enabled);
+        QVERIFY(notHere.reason.contains(QStringLiteral("Link Views on in this window")));
+        // With both ends in the group they run.
+        QVERIFY(sendRegionsToLinkedCube(true, true, selectedOnly, 3, true).enabled);
     }
 }
 
 void TestCommandGate::sendAllIsGreyWithoutRegionsAndSelectedWithoutSelection()
 {
-    const Gate noRegions = sendRegionsToLinkedCube(true, /*selectedOnly=*/false, 0, false);
+    const Gate noRegions = sendRegionsToLinkedCube(true, true, /*selectedOnly=*/false, 0, false);
     QVERIFY(!noRegions.enabled);
     QVERIFY(noRegions.reason.contains(QStringLiteral("no regions")));
     // Send All does not need a selection.
-    QVERIFY(sendRegionsToLinkedCube(true, false, 2, /*haveSelection=*/false).enabled);
+    QVERIFY(sendRegionsToLinkedCube(true, true, false, 2, /*haveSelection=*/false).enabled);
 
-    const Gate noSelection = sendRegionsToLinkedCube(true, /*selectedOnly=*/true, 2, false);
+    const Gate noSelection = sendRegionsToLinkedCube(true, true, /*selectedOnly=*/true, 2, false);
     QVERIFY(!noSelection.enabled);
     QVERIFY(noSelection.reason.contains(QStringLiteral("Select a region")));
 }
 
 void TestCommandGate::pvInLinkedCubeNeedsACubeAndALine()
 {
-    QVERIFY(!pvInLinkedCube(false, true).enabled);
-    QVERIFY(pvInLinkedCube(false, true).reason.contains(QStringLiteral("Linked on")));
-    const Gate noLine = pvInLinkedCube(true, false);
+    QVERIFY(!pvInLinkedCube(false, true, true).enabled);
+    QVERIFY(pvInLinkedCube(false, true, true).reason.contains(QStringLiteral("Linked on")));
+    QVERIFY(!pvInLinkedCube(true, false, true).enabled);
+    const Gate noLine = pvInLinkedCube(true, true, false);
     QVERIFY(!noLine.enabled);
     QVERIFY(noLine.reason.contains(QStringLiteral("line")));
-    QVERIFY(pvInLinkedCube(true, true).enabled);
+    QVERIFY(pvInLinkedCube(true, true, true).enabled);
     // Both missing: the way to get a cube is the first thing said.
-    QVERIFY(pvInLinkedCube(false, false).reason.contains(QStringLiteral("Linked on")));
+    QVERIFY(pvInLinkedCube(false, false, false).reason.contains(QStringLiteral("Linked on")));
 }
 
 void TestCommandGate::polarisationToolsNeedQAndU()
@@ -110,11 +117,23 @@ void TestCommandGate::faradayRmNeedsThreePairs()
     QVERIFY(faradayRm(kFaradayMinLayers).enabled);
 }
 
-void TestCommandGate::spectralIndexNeedsASecondLayer()
+void TestCommandGate::spectralIndexNeedsTwoFrequencies()
 {
-    QVERIFY(!spectralIndex(1).enabled);
-    QVERIFY(spectralIndex(1).reason.contains(QStringLiteral("second layer")));
-    QVERIFY(spectralIndex(2).enabled);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    // One layer, or none with a known frequency.
+    QVERIFY(!spectralIndex({}).enabled);
+    QVERIFY(!spectralIndex({ 0.21 }).enabled);
+    QVERIFY(!spectralIndex({ nan, nan }).enabled);
+    // I, Q, U at one frequency (the Stokes companions): not a spectral index.
+    const Gate stokes = spectralIndex({ 0.21, 0.21, 0.21 });
+    QVERIFY(!stokes.enabled);
+    QVERIFY(stokes.reason.contains(QStringLiteral("different frequencies")));
+    QVERIFY(stokes.reason.contains(QStringLiteral("3 with a known frequency")));
+    // A second layer without a header frequency does not count either.
+    QVERIFY(!spectralIndex({ 0.21, nan }).enabled);
+    // Two layers at different frequencies, wherever they are in the list.
+    QVERIFY(spectralIndex({ 0.21, 0.30 }).enabled);
+    QVERIFY(spectralIndex({ nan, 0.21, 0.21, 0.30 }).enabled);
 }
 
 void TestCommandGate::applyingAGateKeepsTheOwnTooltip()

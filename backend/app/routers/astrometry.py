@@ -7,6 +7,7 @@ compute (``app.compute.worker_crossmatch``) was never removed.
 import asyncio
 import http.client
 import logging
+import re
 import socket
 import ssl
 import urllib.error
@@ -52,16 +53,25 @@ _UNREACHABLE_NAMES = {
 }
 
 
+def _cause(exc: BaseException) -> BaseException | None:
+    """What ``exc`` was explicitly raised from: ``raise ... from``, or the ``cause``
+    a pyvo DALServiceError carries (it wraps the requests error that way)."""
+    if exc.__cause__ is not None:
+        return exc.__cause__
+    cause = getattr(exc, "cause", None)
+    return cause if isinstance(cause, BaseException) else None
+
+
 def _chain(exc: BaseException):
-    """The exception and what it was explicitly raised from (``raise ... from``).
-    The implicit context is not followed: a bug of ours raised while handling a
-    network error must not pass as the service being down."""
+    """The exception and what it was explicitly raised from. The implicit context
+    is not followed: a bug of ours raised while handling a network error must not
+    pass as the service being down."""
     seen: set[int] = set()
     cur: BaseException | None = exc
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
         yield cur
-        cur = cur.__cause__
+        cur = _cause(cur)
 
 
 def _named(exc: BaseException, table: dict[str, set[str]]) -> bool:
@@ -92,13 +102,27 @@ def _is_service_error(exc: BaseException) -> bool:
     return isinstance(exc, urllib.error.URLError)
 
 
+# What a service error says when the connection itself failed.
+_CONNECTION_TEXT = re.compile(
+    r"connection|timed? ?out|refused|unreachable|name or service|resolve|no route",
+    re.IGNORECASE)
+
+
 def _is_unreachable(exc: BaseException) -> bool:
     """No answer at all (refused, DNS, timeout), as against an answer that is an error."""
     if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout, socket.gaierror)):
         return True
     if isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError):
         return True
-    return _named(exc, _UNREACHABLE_NAMES)
+    if _named(exc, _UNREACHABLE_NAMES):
+        return True
+    # pyvo raises a DALServiceError of its own for a capabilities or query endpoint
+    # it could not reach ("Unable to access the capabilities endpoint ... Connection
+    # failed"), sometimes without the requests error that caused it: no HTTP status
+    # and the text of a connection failure.
+    return (_named(exc, {"pyvo": {"DALServiceError"}})
+            and not getattr(exc, "code", None)
+            and bool(_CONNECTION_TEXT.search(str(exc))))
 
 
 def external_service_status(exc: BaseException) -> int | None:

@@ -226,7 +226,13 @@ void vtkWindowImage::refreshPolarisationActions()
                            CommandGate::needsStokesIQU(haveI, haveQ, haveU));
     CommandGate::applyGate(m_actComputeFaradayRM.data(),
                            CommandGate::faradayRm(layerCount));
-    CommandGate::applyGate(m_actComputeSpectralIndex.data(), CommandGate::spectralIndex(layerCount));
+    // Two layers at different frequencies, read from their headers; a header is
+    // fetched once per layer file and remembered (layerCardsForPath).
+    std::vector<double> wavelengths;
+    if (layerCount >= 2)
+        for (int row = 0; row < layerCount; ++row)
+            wavelengths.push_back(this->layerWavelengthMetres(row));
+    CommandGate::applyGate(m_actComputeSpectralIndex.data(), CommandGate::spectralIndex(wavelengths));
     // A vector overlay that is on stays clickable, to be turned off.
     CommandGate::applyGate(m_actTogglePolVecs.data(), qu, /*keepOn=*/true);
 }

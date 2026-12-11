@@ -16,7 +16,7 @@ private slots:
     void polarisationToolsNeedQAndU();
     void fractionalPolarisationAlsoNeedsI();
     void faradayRmNeedsThreePairs();
-    void spectralIndexNeedsASecondLayer();
+    void spectralIndexNeedsTwoFrequencies();
     void applyingAGateKeepsTheOwnTooltip();
     void aToggleThatIsOnStaysClickable();
 };

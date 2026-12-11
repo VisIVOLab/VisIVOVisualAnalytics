@@ -18,6 +18,9 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <cmath>
+#include <vector>
+
 namespace CommandGate {
 
 /// The answer for one command: may it run, and if not, the sentence that goes on
@@ -43,7 +46,9 @@ inline Gate deny(const QString &reason)
 
 // ── Linked cube ─────────────────────────────────────────────────────────────
 
-/// How to get a cube into the group: the words on the tooltip of every linked-cube command.
+/// The words on the tooltip of every linked-cube command: what is missing from the
+/// Link Views group, which is a cube window with Linked on AND this image with Link
+/// Views on, as the Link Views reference describes it.
 inline QString needLinkedCube()
 {
     return QStringLiteral(
@@ -51,13 +56,31 @@ inline QString needLinkedCube()
             "window (cube window \u25b8 Linked).");
 }
 
-/// Send Selected Region / Send All Regions to Linked Cube.
-/// @p regionCount counts the regions of the list; @p haveSelection says one is selected.
-inline Gate sendRegionsToLinkedCube(bool cubeLinked, bool selectedOnly, int regionCount,
-                                    bool haveSelection)
+inline QString needImageLinkViews()
+{
+    return QStringLiteral(
+            "Needs Link Views on in this window too (Tools \u25b8 Views \u25b8 Link Views), "
+            "to join the cube's Link Views group.");
+}
+
+/// @p cubeLinked: a cube window has Linked on. @p imageLinked: this window has Link Views on.
+inline Gate linkedGroup(bool cubeLinked, bool imageLinked)
 {
     if (!cubeLinked)
         return deny(needLinkedCube());
+    if (!imageLinked)
+        return deny(needImageLinkViews());
+    return allow();
+}
+
+/// Send Selected Region / Send All Regions to Linked Cube.
+/// @p regionCount counts the regions of the list; @p haveSelection says one is selected.
+inline Gate sendRegionsToLinkedCube(bool cubeLinked, bool imageLinked, bool selectedOnly,
+                                    int regionCount, bool haveSelection)
+{
+    const Gate group = linkedGroup(cubeLinked, imageLinked);
+    if (!group.enabled)
+        return group;
     if (selectedOnly)
         return haveSelection ? allow()
                              : deny(QStringLiteral("Select a region first (click it on the image)."));
@@ -66,10 +89,11 @@ inline Gate sendRegionsToLinkedCube(bool cubeLinked, bool selectedOnly, int regi
 
 /// Extract PV in Linked Cube, and the "PV in linked cube" button of Profile Along Path:
 /// both cut along the selected line, in the cubes of the group.
-inline Gate pvInLinkedCube(bool cubeLinked, bool lineSelected)
+inline Gate pvInLinkedCube(bool cubeLinked, bool imageLinked, bool lineSelected)
 {
-    if (!cubeLinked)
-        return deny(needLinkedCube());
+    const Gate group = linkedGroup(cubeLinked, imageLinked);
+    if (!group.enabled)
+        return group;
     return lineSelected ? allow()
                         : deny(QStringLiteral("Select a line or polyline region first: its vertices "
                                               "are the path of the PV cut."));
@@ -129,12 +153,31 @@ inline Gate faradayRm(int layerCount)
                         .arg(layerCount));
 }
 
-/// The spectral index compares two layers at different frequencies.
-inline Gate spectralIndex(int layerCount)
+/// The spectral index compares two layers at different frequencies. @p wavelengthsMetres
+/// has one entry per layer, NaN where the layer's header gives no wavelength or
+/// frequency (WAVELENG, or a FREQ/WAVE spectral axis). Stokes companions share the
+/// base's frequency, so they do not count as a second one.
+inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres)
 {
-    if (layerCount >= 2)
+    int known = 0;
+    bool distinct = false;
+    double first = 0.0;
+    for (const double w : wavelengthsMetres) {
+        if (!std::isfinite(w) || w <= 0.0)
+            continue;
+        if (known++ == 0)
+            first = w;
+        else if (std::abs(w - first) > 1e-6 * first)
+            distinct = true;
+    }
+    if (distinct)
         return allow();
-    return deny(QStringLiteral("Needs a second layer at another frequency: add one with \"Add layer\" in the left dock."));
+    return deny(QStringLiteral(
+                        "Needs two layers at different frequencies (a WAVELENG header or a "
+                        "frequency axis): this window has %1 with a known frequency, and the "
+                        "Stokes companions share the base image's. Add a layer of the same "
+                        "field at another frequency with \"Add layer\" in the left dock.")
+                        .arg(known));
 }
 
 // ── Applying a gate ─────────────────────────────────────────────────────────

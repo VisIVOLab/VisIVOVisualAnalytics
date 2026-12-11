@@ -720,6 +720,45 @@ class TestCrossmatchEndpoint:
             assert resp.json()["detail"] == (
                 f"{service} is not reachable right now; try again later.")
 
+    async def test_pyvo_connection_failure_is_a_503(
+        self, client, auth_headers, synthetic_fits_image
+    ):
+        """pyvo wraps a failed connection in a DALServiceError; the outage text of
+        the backend log ("Unable to access the capabilities endpoint ... Connection
+        failed") must still read as "not reachable"."""
+        import requests  # noqa: PLC0415
+        from pyvo.dal.exceptions import DALServiceError  # noqa: PLC0415
+
+        dataset_id, full_headers = await self._open_image(
+            client, auth_headers, synthetic_fits_image
+        )
+        url = "https://simbad.cds.unistra.fr/simbad/sim-tap"
+        text = f"Unable to access the capabilities endpoint at: {url}. Connection failed"
+        failures = (
+            # carrying the requests error that caused it, as from_except builds it
+            DALServiceError.from_except(requests.exceptions.ConnectTimeout("timed out"), url),
+            DALServiceError(text, cause=requests.exceptions.ConnectionError("refused"), url=url),
+            # with no cause and no HTTP status: only the words say the connection failed
+            DALServiceError(text, url=url),
+        )
+        for failure in failures:
+            with patch("app.compute.worker_crossmatch", side_effect=failure):
+                resp = await client.get(
+                    f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",
+                    headers=full_headers,
+                )
+            assert resp.status_code == 503, repr(failure)
+            assert resp.json()["detail"] == (
+                "SIMBAD (CDS) is not reachable right now; try again later.")
+        # An HTTP status means the service answered: a 502, whatever the text.
+        answered = DALServiceError("Connection failed upstream", code=500, url=url)
+        with patch("app.compute.worker_crossmatch", side_effect=answered):
+            resp = await client.get(
+                f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=simbad",
+                headers=full_headers,
+            )
+        assert resp.status_code == 502
+
     async def test_service_error_reply_is_a_502(
         self, client, auth_headers, synthetic_fits_image
     ):
