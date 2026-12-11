@@ -138,6 +138,7 @@ struct Catalogue3DFilterTaskResult
     int returnedRows{ 0 };
     int step{ 1 };   ///< number of disjoint sample phases
     int limit{ 0 };  ///< the page size that step was taken for
+    QMap<QString, int> skippedByReason;   ///< rows left out of the page, and why (issue #864)
 };
 
 // Result struct for the background cosmology recalculation task
@@ -418,6 +419,14 @@ private:
     /// failed, issue #723) with a Retry, or hides it again.
     void showTableNotice(const QString &text);
     void hideTableNotice();
+    /// What the user should know about the rows that came in: what the backend
+    /// did to the table (repeated rows merged) and the rows left out, with the
+    /// reason. Shown above the table and in the status line's tooltip.
+    QString loadNoteText() const;
+    void refreshLoadNote();
+    /// A table whose positions are Galactic l/b (the VLKB's): opens in that
+    /// frame, and has no redshift for the cosmology controls to act on.
+    void applyGalacticLayout();
     void refreshCatalogueTable();
     void populateMappingControls();
     void updateDockSelectionDetails();
@@ -944,6 +953,9 @@ private:
     /// there with an empty table, a notice and a Retry (issue #723).
     bool m_firstQueryFailed{ false };
     QPointer<QWidget> m_tableNotice;
+    QPointer<QLabel> m_loadNoteLabel;
+    QStringList m_openNotes;                ///< the backend's notes on the table it opened
+    QMap<QString, int> m_skippedByReason;   ///< rows left out so far, and why
     QPointer<QLabel> m_tableNoticeText;
     QPointer<QPushButton> m_tableRetry;
     qint64 m_byteOrderPromptMs{ 0 };

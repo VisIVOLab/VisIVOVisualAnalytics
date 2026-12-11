@@ -89,3 +89,32 @@ def test_a_file_without_markers_reads_as_before(tmp_path):
     frame = _catalogue_load_dataframe(path, "csv")
     assert frame["v"].dtype.kind == "i"   # untouched: no marker, no conversion
     assert frame["v"].tolist() == [4, 8]
+
+
+# -- One row per source (issue #864) ------------------------------------------
+
+# The band-merged view lists a source once per band detection: S1 twice (70 um on
+# one row, 160 um on the other), S2 once, an unnamed row twice (never merged).
+REPEATED = """\
+designationft,glonft,glatft,flux70,flux160
+S1,10.0,0.1,1.5,-9999
+S2,10.5,0.2,2.0,3.0
+S1,10.0,0.1,-9999,4.5
+missing,11.0,0.3,1.0,1.0
+missing,11.0,0.3,1.0,1.0
+"""
+
+
+def test_repeated_designations_become_one_row_per_source(tmp_path):
+    frame = _catalogue_load_dataframe(_write(tmp_path, REPEATED), "csv")
+    assert list(frame["designationft"].iloc[:2]) == ["S1", "S2"]       # first appearance orders
+    assert len(frame) == 4                                             # S1, S2, two unnamed
+    s1 = frame.iloc[0]
+    assert s1["flux70"] == 1.5 and s1["flux160"] == 4.5                 # each band kept
+    assert frame["designationft"].isna().sum() == 2                     # unnamed never merged
+
+
+def test_the_merge_is_reported_and_absent_when_nothing_repeats(tmp_path):
+    notes = _catalogue_csv_metadata(_write(tmp_path, REPEATED))["notes"]
+    assert len(notes) == 1 and "2 rows repeat 1 sources" in notes[0]
+    assert _catalogue_csv_metadata(_write(tmp_path, GALACTIC))["notes"] == []

@@ -319,3 +319,80 @@ void TestVlkbFixes::aSkyTableKeepsItsPosition()
     QCOMPARE(parsed.entries[0].decDeg, -20.0);
     QCOMPARE(parsed.skippedEntries, 1);   // the row whose RA is "missing"
 }
+
+namespace {
+
+Catalogue3DSchema galacticSchema()
+{
+    Catalogue3DSchema s;
+    for (const QString &n : { u"designationft"_s, u"glonft"_s, u"glatft"_s, u"flux70"_s }) {
+        s.fields.push_back({ n, n == u"designationft"_s ? u"string"_s : u"float"_s });
+        s.headers.append(n);
+    }
+    s.glonFieldName = u"glonft"_s;
+    s.glatFieldName = u"glatft"_s;
+    return s;
+}
+
+QVariantMap galacticRow(const QString &name, const QVariant &l, const QVariant &b)
+{
+    return { { u"designationft"_s, name }, { u"glonft"_s, l }, { u"glatft"_s, b },
+             { u"flux70"_s, 1.0 } };
+}
+
+}   // namespace
+
+void TestVlkbFixes::aGalacticTableIsReadInItsOwnFrame()
+{
+    const auto s = galacticSchema();
+    QVERIFY(s.isGalactic());
+    QVERIFY(!s.isCartesian());
+    // The Galactic centre is at RA 266.405, Dec -28.936 (J2000); l = 90, b = 0 at
+    // RA 318.0, Dec +48.3; the north Galactic pole is the IAU pole itself.
+    const auto parsed = Catalogue3DParser::parseBackendSubset(
+            s, { galacticRow(u"G000.000+0.000"_s, 0.0, 0.0), galacticRow(u"b"_s, 90.0, 0.0),
+                 galacticRow(u"c"_s, 10.0, 90.0) });
+    QVERIFY(parsed.valid);
+    QCOMPARE(parsed.entries.size(), std::size_t(3));
+    QVERIFY(std::abs(parsed.entries[0].raDeg - 266.405) < 0.01);
+    QVERIFY(std::abs(parsed.entries[0].decDeg + 28.936) < 0.01);
+    QVERIFY(std::abs(parsed.entries[1].raDeg - 318.0) < 0.1);
+    QVERIFY(std::abs(parsed.entries[1].decDeg - 48.33) < 0.1);
+    QVERIFY(std::abs(parsed.entries[2].raDeg - 192.859) < 0.01);
+    QVERIFY(std::abs(parsed.entries[2].decDeg - 27.128) < 0.01);
+    // A positions-only table sits on the celestial sphere: there is no distance.
+    QVERIFY(parsed.unplaced.empty());
+}
+
+void TestVlkbFixes::aGalacticTableNamesASourceByItsDesignation()
+{
+    const auto s = galacticSchema();
+    QCOMPARE(Catalogue3DParser::detail::detectedNameField(s), u"designationft"_s);
+    const auto parsed = Catalogue3DParser::parseBackendSubset(
+            s, { galacticRow(u"HIGALBM12.3456+0.1234"_s, 12.3456, 0.1234) });
+    QCOMPARE(Catalogue3DParser::detail::entryDisplayName(parsed.entries[0], s),
+             u"HIGALBM12.3456+0.1234"_s);
+}
+
+void TestVlkbFixes::theRowsLeftOutAreCountedWithTheirReason()
+{
+    const auto s = galacticSchema();
+    const auto parsed = Catalogue3DParser::parseBackendSubset(
+            s, { galacticRow(u"a"_s, 10.0, 0.1),
+                 galacticRow(u"b"_s, 10.0, -9999.0),            // no latitude on the archive
+                 galacticRow(u"c"_s, -9999.0, 0.2),             // no longitude
+                 galacticRow(u"d"_s, u"missing"_s, 0.3),        // not a number
+                 galacticRow(u"e"_s, 11.0, 0.4) });
+    QVERIFY(parsed.valid);
+    QCOMPARE(parsed.entries.size(), std::size_t(2));
+    QCOMPARE(parsed.skippedEntries, 3);
+    int counted = 0;
+    for (auto it = parsed.skippedByReason.cbegin(); it != parsed.skippedByReason.cend(); ++it)
+        counted += it.value();
+    QCOMPARE(counted, parsed.skippedEntries);          // every excluded row has a reason
+    QCOMPARE(parsed.skippedByReason.size(), 2);        // off the sky, and no value
+    const QString text = parsed.skippedText();
+    QVERIFY(text.contains(u"-9999"_s));
+    QVERIFY(text.contains(u"glatft"_s));
+    QVERIFY(text.contains(u"2 rows"_s) || text.contains(u"1 row"_s));
+}

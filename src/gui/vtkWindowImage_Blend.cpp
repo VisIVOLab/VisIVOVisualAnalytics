@@ -7,6 +7,9 @@
 #include "LayerBlend.h"
 #include "LayerBlendLut.h"
 #include "LayerListModel.h"
+#include "LutColourBar.h"
+#include "ColourBarColumn.h"
+#include "PublicationFigureSpec.h"
 #include "RgbToolBlock.h"
 #include "ToolRowText.h"
 #include "WorkspaceChrome.h"
@@ -17,11 +20,13 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QBuffer>
 #include <QImage>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrent>
 
@@ -104,6 +109,8 @@ struct Part
     vtkSmartPointer<vtkLookupTable> lut;
     Affine2D toBase;        ///< its pixel indices -> the base image's
     double weight{ 1.0 };   ///< the layer's opacity
+    QString name;           ///< what the layer list calls it (the figure's legend)
+    int row{ -1 };          ///< its row in the layer list
 };
 
 /// The base image's grid and the layers that go into the sum, in stack order.
@@ -154,6 +161,8 @@ bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Part
         p.lut = lut;
         p.toBase = worldToBase.after(vtkWindowImage::layerDataToWorld(data, actor));
         p.weight = layers.getLayerOpacity(row);
+        p.name = layers.data(layers.index(row), Qt::DisplayRole).toString();
+        p.row = row;
         out.parts.push_back(std::move(p));
     }
     return !out.parts.empty();
@@ -185,16 +194,24 @@ void blendBand(const std::vector<const float *> &values, const std::vector<vtkLo
         out[p] = finish(acc[p]);
 }
 
-/// The full-size composite, written to \a path. Runs on a worker thread with
-/// its own copies of the lookup tables; returns an error text, empty on success.
-QString writeBlendPng(std::vector<Part> parts, int width, int height, QString path)
+/// The composite of \a parts on the base grid of \a width x \a height pixels, seen
+/// decimated by \a step (1: every pixel). Runs on a worker thread with its own
+/// copies of the lookup tables. A null image comes back with \a error set.
+QImage composeBlend(const std::vector<Part> &parts, int width, int height, int step,
+                    QString *error)
 {
-    if (static_cast<long long>(width) * height > kMaxSavePixels)
-        return u"The image is too large to save in one piece (%1 x %2 pixels)."_s.arg(width).arg(
+    const int outW = (width + step - 1) / step;
+    const int outH = (height + step - 1) / step;
+    if (static_cast<long long>(outW) * outH > kMaxSavePixels) {
+        *error = u"The image is too large to save in one piece (%1 x %2 pixels)."_s.arg(width).arg(
                 height);
-    QImage image(width, height, QImage::Format_RGBA8888);
-    if (image.isNull())
-        return u"There is not enough memory for a %1 x %2 image."_s.arg(width).arg(height);
+        return {};
+    }
+    QImage image(outW, outH, QImage::Format_RGBA8888);
+    if (image.isNull()) {
+        *error = u"There is not enough memory for a %1 x %2 image."_s.arg(outW).arg(outH);
+        return {};
+    }
 
     std::vector<std::vector<float>> owned(parts.size());
     std::vector<FloatImage> views;
@@ -210,26 +227,47 @@ QString writeBlendPng(std::vector<Part> parts, int width, int height, QString pa
     std::vector<Rgba8> out;
     std::vector<Accum> acc;
     std::vector<unsigned char> rgba;
-    for (int row0 = 0; row0 < height; row0 += kBandRows) {
-        const int row1 = std::min(height, row0 + kBandRows);
-        const std::size_t pixels = static_cast<std::size_t>(row1 - row0) * static_cast<std::size_t>(width);
+    for (int row0 = 0; row0 < outH; row0 += kBandRows) {
+        const int row1 = std::min(outH, row0 + kBandRows);
+        const std::size_t pixels = static_cast<std::size_t>(row1 - row0) * static_cast<std::size_t>(outW);
         std::vector<const float *> ptrs;
         for (std::size_t k = 0; k < parts.size(); ++k) {
             band[k].resize(pixels);
-            resampleRows(views[k], parts[k].toBase, 1, width, row0, row1, band[k].data());
+            resampleRows(views[k], parts[k].toBase, step, outW, row0, row1, band[k].data());
             ptrs.push_back(band[k].data());
         }
         out.resize(pixels);
         blendBand(ptrs, luts, weights, pixels, out.data(), acc, rgba);
         // The data's row 0 is the bottom of the sky; a picture starts at the top.
         for (int y = row0; y < row1; ++y)
-            std::memcpy(image.scanLine(height - 1 - y),
-                        out.data() + static_cast<std::size_t>(y - row0) * static_cast<std::size_t>(width),
-                        static_cast<std::size_t>(width) * sizeof(Rgba8));
+            std::memcpy(image.scanLine(outH - 1 - y),
+                        out.data() + static_cast<std::size_t>(y - row0) * static_cast<std::size_t>(outW),
+                        static_cast<std::size_t>(outW) * sizeof(Rgba8));
     }
+    return image;
+}
+
+/// The full-size composite, written to \a path; returns an error text, empty on success.
+QString writeBlendPng(std::vector<Part> parts, int width, int height, QString path)
+{
+    QString error;
+    const QImage image = composeBlend(parts, width, height, 1, &error);
+    if (image.isNull())
+        return error;
     if (!image.save(path, "PNG"))
         return u"Could not write %1."_s.arg(path);
     return {};
+}
+
+QString hexColour(vtkLookupTable *lut, vtkIdType entry)
+{
+    double rgba[4]{ 0.0, 0.0, 0.0, 1.0 };
+    lut->GetTableValue(entry, rgba);
+    const auto byte = [](double v) { return std::clamp(static_cast<int>(std::lround(v * 255.0)), 0, 255); };
+    return QStringLiteral("#%1%2%3")
+            .arg(byte(rgba[0]), 2, 16, QLatin1Char('0'))
+            .arg(byte(rgba[1]), 2, 16, QLatin1Char('0'))
+            .arg(byte(rgba[2]), 2, 16, QLatin1Char('0'));
 }
 
 }   // namespace
@@ -392,12 +430,53 @@ void vtkWindowImage::setBlendAdditive(bool on)
         this->onBlendRenderStart();
     else
         this->releaseLayersUnderBlend();
+    this->syncRgbBars();
     this->vtkRender();
     this->statusBar()->showMessage(
             on ? u"Additive blend: the colours of the ticked layers (the visible ones when none is "
                  u"ticked) are summed."_s
                : u"Normal blend: each layer is drawn over the one below."_s,
             4000);
+}
+
+void vtkWindowImage::syncRgbBars()
+{
+    // One bar for each layer of the blend, in the strip beside the image (never over
+    // the data), in place of the master layer's single bar, which would describe one
+    // channel only. Without a blend (or with one layer) the single bar is back.
+    Parts src;
+    const bool want = this->m_blendAdditive && this->layers && this->barColumn
+            && collectParts(*this->layers, this->userLayerVisibility(), src)
+            && src.parts.size() >= 2;
+    const std::size_t count = want ? src.parts.size() : 0;
+    while (this->m_rgbBars.size() < count) {
+        auto *bar = new LutColourBar(this->barColumn, this);
+        bar->setShown(false);
+        this->m_rgbBars.push_back(bar);
+    }
+    for (std::size_t i = 0; i < this->m_rgbBars.size(); ++i) {
+        LutColourBar *bar = this->m_rgbBars[i];
+        if (i >= count) {
+            bar->setShown(false);
+            bar->setLookupTable(nullptr);
+            continue;
+        }
+        const Part &p = src.parts[i];
+        const int row = p.row;
+        bar->setScale([this, row]() {
+            return row >= 0 && row < this->layers->rowCount()
+                    ? std::make_pair(this->layers->scaleMode(row), this->layers->scaleGamma(row))
+                    : std::make_pair(LutScale::Mode::Linear, 2.0);
+        });
+        bar->setLookupTable(p.lut);
+        bar->setTitle(p.name);
+        bar->setNote(this->layerValueUnit(row));
+        bar->setShown(true);
+    }
+    // The bars stand side by side by themselves while the channels have their own.
+    this->barColumn->setAutoStack(count > 0);
+    if (this->colourBar)
+        this->colourBar->setShown(count == 0);
 }
 
 void vtkWindowImage::hideLayersUnderBlend(bool onlyJoined)
@@ -481,11 +560,20 @@ void vtkWindowImage::onBlendRenderStart()
     if (!this->m_blend || !this->layers)
         return;
     BlendState &b = *this->m_blend;
+    // The bars of the channels follow the blend set. They are made once the render is
+    // over: widgets are not built inside a VTK render callback.
+    const auto followBars = [this](std::vector<const void *> key) {
+        if (key == this->m_rgbBarKey)
+            return;
+        this->m_rgbBarKey = std::move(key);
+        QTimer::singleShot(0, this, [this]() { this->syncRgbBars(); });
+    };
     // No composite on screen: the layers are what is drawn.
-    const auto hide = [this, &b]() {
+    const auto hide = [this, &b, followBars]() {
         if (b.actor)
             b.actor->SetVisibility(false);
         this->releaseLayersUnderBlend();
+        followBars({});
     };
     if (!this->m_blendAdditive) {
         hide();
@@ -497,6 +585,12 @@ void vtkWindowImage::onBlendRenderStart()
         return;
     }
 
+    {
+        std::vector<const void *> key;
+        for (const Part &p : src.parts)
+            key.push_back(p.lut.Get());
+        followBars(std::move(key));
+    }
     const int step = displayStep(src.width, src.height, kDisplayPixels);
     const int outW = (src.width + step - 1) / step;
     const int outH = (src.height + step - 1) / step;
@@ -712,6 +806,50 @@ void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std
     // The settings panel reads the selected layer when it is selected, not when its opacity
     // or colour map is set from here: it would keep showing the old values (#855).
     this->showCurrentLayerSettings();
+}
+
+std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFigure()
+{
+    if (!this->m_blendAdditive || !this->layers)
+        return nullptr;
+    Parts src;
+    if (!collectParts(*this->layers, this->userLayerVisibility(), src))
+        return nullptr;
+    auto composite = std::make_shared<visivo::figure::RgbComposite>();
+    const QString unit = this->shownBunit();
+    // The worker gets its own copies of the tables: the window's go on changing.
+    for (Part &p : src.parts) {
+        auto copy = vtkSmartPointer<vtkLookupTable>::New();
+        copy->DeepCopy(p.lut);
+        p.lut = copy;
+        visivo::figure::RgbChannel channel;
+        channel.name = p.name;
+        const double *range = p.lut->GetTableRange();
+        channel.lo = range[0];
+        channel.hi = range[1];
+        channel.unit = unit;
+        const vtkIdType last = p.lut->GetNumberOfTableValues() - 1;
+        channel.lowColour = hexColour(p.lut, 0);
+        channel.highColour = hexColour(p.lut, std::max<vtkIdType>(last, 0));
+        composite->channels.push_back(channel);
+    }
+    composite->makePng = [parts = std::move(src.parts), width = src.width,
+                          height = src.height](int maxSide) -> QByteArray {
+        // A preview takes the decimation that brings the longest side under maxSide.
+        int step = 1;
+        while (maxSide > 0 && std::max(width, height) / step > maxSide)
+            ++step;
+        QString error;
+        const QImage image = composeBlend(parts, width, height, step, &error);
+        if (image.isNull())
+            return {};
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        return bytes;
+    };
+    return composite;
 }
 
 void vtkWindowImage::saveBlendPng()

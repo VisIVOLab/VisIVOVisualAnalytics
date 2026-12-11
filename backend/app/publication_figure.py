@@ -332,6 +332,51 @@ def colorbar_text(req, header) -> str:
     return shown or str(header.get("BUNIT", "")).strip() or "value"
 
 
+def decode_rgb(req) -> np.ndarray | None:
+    """The composite the window sent, as an H x W x 4 uint8 array in the image's own
+    orientation (row 0 at the bottom, as ``origin="lower"`` draws it), or None."""
+    text = getattr(req, "rgb_png_base64", "") or ""
+    if not text:
+        return None
+    from PIL import Image  # noqa: PLC0415
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(text))) as picture:
+            rgba = np.asarray(picture.convert("RGBA"))
+    except Exception as exc:  # noqa: BLE001 - a bad picture is the caller's to hear about
+        raise ValueError(f"The RGB composite could not be read: {exc}") from exc
+    return np.ascontiguousarray(rgba[::-1])   # the PNG starts at the top; the image at the bottom
+
+
+def _channel_bars(fig, ax, channels, req, family: str) -> None:
+    """One small colour bar per channel, side by side to the right of the plot (or on
+    the side the figure's colour bar is set to), outside the axes: never over the data."""
+    from matplotlib.cm import ScalarMappable  # noqa: PLC0415
+    from matplotlib.colors import LinearSegmentedColormap, Normalize  # noqa: PLC0415
+
+    side = req.colorbar_position
+    for index, channel in enumerate(channels):
+        lo, hi = float(channel.vmin), float(channel.vmax)
+        if not (np.isfinite(lo) and np.isfinite(hi)) or lo == hi:
+            lo, hi = 0.0, 1.0
+        cmap = LinearSegmentedColormap.from_list(
+            f"rgb_channel_{index}", [channel.low_color, channel.high_color])
+        mappable = ScalarMappable(norm=Normalize(lo, hi), cmap=cmap)
+        # The first bar leaves the room the axes' labels take; the next ones stand
+        # close to it, so the three read as one legend.
+        pad = ({"right": 0.04, "left": 0.16, "bottom": 0.14, "top": 0.04}[side]
+               if index == 0 else 0.03)
+        cbar = fig.colorbar(mappable, ax=ax, location=side, fraction=0.04, pad=pad)
+        label = channel.name or f"Channel {index + 1}"
+        if channel.unit:
+            label = f"{label} ({channel.unit})"
+        cbar.set_label(label, fontsize=req.colorbar_label_size, fontfamily=family)
+        cbar.ax.tick_params(labelsize=req.tick_size)
+        if side in ("bottom", "top"):
+            _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
+        for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
+            lab.set_fontfamily(family)
+
+
 def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
            preview: bool) -> dict[str, Any]:
     """Draw the figure of ``req`` for ``data``. With ``output_path`` it is written
@@ -350,7 +395,15 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
                          "close to but not the same as the window's map.")
     cmap = _with_blank_colour(base)
     family = check_font(req.font_family)
-    color = _overlay_color(cmap, req.overlay_color)
+    rgb = decode_rgb(req)
+    # Over a composite the marks are white, as over any dark picture; the dialog's
+    # colour map and stretch do not apply to it.
+    color = "white" if (rgb is not None and req.overlay_color == "auto") \
+        else _overlay_color(cmap, req.overlay_color)
+    if rgb is not None:
+        notes.append("The figure shows the window's RGB composite of "
+                     f"{len(req.rgb_channels) or 'its'} layers; the colour map, stretch and range "
+                     "of the dialog do not apply to it.")
     height, width = data.shape
     # A very large image is decimated for a preview before anything is measured on
     # it: the layout is what a preview shows, and percentiles of 400 Mpixel cost
@@ -363,8 +416,11 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
     # not the file's when Units > Show as is set (issue #856); the range (vmin/vmax)
     # the client sends is in that unit too. Only what is drawn is scaled, after the
     # preview's decimation.
-    shown = scaled_values(shown, req)
-    norm = _norm(shown, req)
+    if rgb is None:
+        shown = scaled_values(shown, req)
+        norm = _norm(shown, req)
+    else:
+        norm = None
 
     dpi = float(req.dpi)
     if preview:
@@ -435,8 +491,13 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
             for lab in (*ax.get_xticklabels(), *ax.get_yticklabels()):
                 lab.set_fontfamily(family)
 
-        im = ax.imshow(_masked(shown, norm), origin="lower", cmap=cmap, norm=norm,
-                       extent=extent)
+        if rgb is not None:
+            # The composite is on the same sky as the image, whatever its pixel count
+            # (a preview is decimated): the extent puts it on the image's own pixels.
+            im = ax.imshow(rgb, origin="lower", extent=(-0.5, width - 0.5, -0.5, height - 0.5))
+        else:
+            im = ax.imshow(_masked(shown, norm), origin="lower", cmap=cmap, norm=norm,
+                           extent=extent)
         # The limits are the image's from here on: overlays that leave it (a contour
         # of a larger map) must not widen them, and the corners the beam, scale bar
         # and compass are put in are the image's.
@@ -458,7 +519,14 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
         if req.compass:
             ov.draw_compass(ax, wcs, overlay_frame, req.compass_position, color, req.label_size, notes)
 
-        if req.add_colorbar:
+        if req.add_colorbar and rgb is not None:
+            # One bar per channel instead of the single bar of a colour map.
+            _channel_bars(fig, ax, req.rgb_channels, req, family)
+            if req.colorbar_position == "top" and req.title:
+                ax.set_title(req.title, fontsize=req.title_size, fontfamily=family,
+                             pad=0.046 * req.height_in * 72
+                             + 2.4 * (req.tick_size + req.colorbar_label_size) + 8)
+        elif req.add_colorbar:
             # The gap to the axes holds that side's tick labels and axis label.
             pad = {"right": 0.04 if has_celestial and not overlay_frame else 0.07,
                    "left": 0.16, "bottom": 0.14, "top": 0.04}[req.colorbar_position]

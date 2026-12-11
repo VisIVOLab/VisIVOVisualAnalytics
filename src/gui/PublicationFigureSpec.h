@@ -20,6 +20,7 @@
 
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -311,6 +312,45 @@ private:
     mutable QJsonArray m_contours;
 };
 
+/// One channel of an RGB composite, as the figure's legend shows it: the layer's
+/// name and the colours of its table (lowest value, highest value) over the range
+/// the window maps (in the unit the window shows).
+struct RgbChannel
+{
+    QString name;
+    QString lowColour{ QStringLiteral("#000000") };    ///< "#rrggbb" at the range's start
+    QString highColour{ QStringLiteral("#ffffff") };   ///< "#rrggbb" at its end
+    double lo{ 0.0 };
+    double hi{ 1.0 };
+    QString unit;
+};
+
+/// The composite the window shows when its layers are blended (Make RGB Composite,
+/// Additive): the figure draws that picture instead of one image's colour map, and
+/// one small bar per channel beside it instead of the single colour bar. The picture
+/// is made when first asked for, off the GUI thread, once per size.
+struct RgbComposite
+{
+    std::vector<RgbChannel> channels;
+    /// The composite as PNG bytes, its longest side at most @p maxSide pixels
+    /// (0: full size); empty when it cannot be made.
+    std::function<QByteArray(int maxSide)> makePng;
+
+    QByteArray pngBase64(int maxSide) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_cache.find(maxSide);
+        if (it == m_cache.end())
+            it = m_cache.emplace(maxSide, makePng ? makePng(maxSide).toBase64() : QByteArray())
+                         .first;
+        return it->second;
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    mutable std::map<int, QByteArray> m_cache;
+};
+
 /// The output name for @p stem in @p format ("field" + "pdf" = "field.pdf").
 inline QString outputName(const QString &stem, const QString &format)
 {
@@ -322,7 +362,7 @@ inline QString outputName(const QString &stem, const QString &format)
 /// asks for; the backend's defaults are the options' defaults.
 inline QJsonObject requestBody(const QString &datasetId, const Options &o, const Overlays &ov,
                                bool preview, const QString &outputStem = QString(),
-                               int previewPx = 800)
+                               int previewPx = 800, const RgbComposite *rgb = nullptr)
 {
     QJsonObject b{
         { "dataset_id", datasetId },
@@ -366,6 +406,19 @@ inline QJsonObject requestBody(const QString &datasetId, const Options &o, const
     if (o.annotations)
         add(ov.annotations);
     b["regions"] = regions;
+    if (rgb && rgb->makePng && !rgb->channels.empty()) {
+        // A preview needs no more pixels than it draws; the file gets the full picture.
+        const QByteArray png = rgb->pngBase64(preview ? 2 * previewPx : 0);
+        if (!png.isEmpty()) {
+            b["rgb_png_base64"] = QString::fromLatin1(png);
+            QJsonArray channels;
+            for (const RgbChannel &c : rgb->channels)
+                channels.append(QJsonObject{ { "name", c.name }, { "low_color", c.lowColour },
+                                             { "high_color", c.highColour }, { "vmin", c.lo },
+                                             { "vmax", c.hi }, { "unit", c.unit } });
+            b["rgb_channels"] = channels;
+        }
+    }
     if (!preview)
         b["output_basename"] = outputName(outputStem, o.format);
     return b;

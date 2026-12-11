@@ -195,6 +195,65 @@ async def preview_file(request: FilePreviewRequest, _: None = _auth) -> FilePrev
     return FilePreviewResponse(path=request.path, **result)
 
 
+#: Largest text file /v1/files/read_text hands back whole. It is for what a client
+#: parses itself (a region file, a catalogue overlay), not for data products.
+MAX_READ_TEXT_BYTES = int(os.environ.get("VISIVO_READ_TEXT_MAX_BYTES", str(32 * 1024**2)))
+
+
+class FileReadTextRequest(BaseModel):
+    path: str = Field(min_length=1)
+
+
+class FileReadTextResponse(BaseModel):
+    path: str
+    size_bytes: int
+    text: str
+
+
+@router.post("/v1/files/read_text", response_model=FileReadTextResponse, tags=["files"])
+async def read_text_file(request: FileReadTextRequest, _: None = _auth) -> FileReadTextResponse:
+    """The whole of a small text file, for the client to parse (a ds9/CRTF region
+    file or a catalogue table that lives on this backend's side).
+
+    The same path rules as the preview: 403 outside the allowed roots, 404 for a
+    missing file. 413 past the size cap and 415 for a binary file, so a wrong pick
+    is refused with a reason rather than answered with megabytes of noise.
+    """
+    if "\x00" in request.path:
+        raise HTTPException(status_code=422, detail="The path contains a null byte.")
+    try:
+        path = _normalize_path(request.path)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="This path is not accessible.")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="This path is not valid.")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="File not found.")
+
+    def _read() -> tuple[int, bytes]:
+        size = path.stat().st_size
+        if size > MAX_READ_TEXT_BYTES:
+            return size, b""
+        return size, path.read_bytes()
+
+    try:
+        size, raw = await asyncio.to_thread(_read)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="The file cannot be read.")
+    except OSError as exc:
+        logger.warning("[read_text] %s: %s", path, exc)
+        raise HTTPException(status_code=500, detail=f"The file cannot be read: {exc.strerror or exc}")
+    if size > MAX_READ_TEXT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"The file is {size / 1024**2:.0f} MB; text files are read up to "
+                   f"{MAX_READ_TEXT_BYTES / 1024**2:.0f} MB.")
+    if b"\x00" in raw[:8192]:
+        raise HTTPException(status_code=415, detail="This is a binary file, not text.")
+    return FileReadTextResponse(path=request.path, size_bytes=size,
+                                text=raw.decode("utf-8", errors="replace"))
+
+
 @router.post("/v1/files/classify", response_model=FileClassifyResponse, tags=["files"])
 async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileClassifyResponse:
     """What is this file? — so the client can offer one *Open…* instead of three.

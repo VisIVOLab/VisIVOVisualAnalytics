@@ -206,6 +206,8 @@ add_executable(VisIVOTests
     test_vlkb_pos_string.cpp
     TestVlkbFixes.h
     test_vlkb_fixes.cpp
+    TestRecipeReplay.h
+    test_recipe_replay.cpp
     TestSkyOverlap.h
     test_sky_overlap.cpp
     TestCatalogueCosmology.h

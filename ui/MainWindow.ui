@@ -272,6 +272,7 @@
      <string>File</string>
     </property>
     <addaction name="actionOpenFile"/>
+    <addaction name="actionReplayRecipe"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
@@ -313,6 +314,14 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+O</string>
+   </property>
+  </action>
+  <action name="actionReplayRecipe">
+   <property name="text">
+    <string>Replay Recipe…</string>
+   </property>
+   <property name="toolTip">
+    <string>Replay the service calls recorded in a visivo-recipe/1 file (Inspector › Provenance › Export recipe) on the dataset it names.</string>
    </property>
   </action>
   <action name="actionOpenCatalogue3D">

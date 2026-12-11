@@ -887,3 +887,70 @@ def test_scaling_in_row_blocks_gives_the_same_values_as_one_pass():
     ints = np.arange(12, dtype=np.int16).reshape(3, 4)
     assert np.array_equal(scaled_values(ints, SimpleNamespace(value_scale=0.5)), ints * 0.5)
     assert scaled_values(data, SimpleNamespace(value_scale=1.0)) is data
+
+
+# -- An RGB composite in the figure (issue #864) ------------------------------
+
+
+def _composite_png(width: int, height: int) -> str:
+    """A picture of pure red on its left half and pure blue on its right, top row first."""
+    from PIL import Image  # noqa: PLC0415
+    array = np.zeros((height, width, 4), dtype=np.uint8)
+    array[:, : width // 2, 0] = 255
+    array[:, width // 2:, 2] = 255
+    array[..., 3] = 255
+    buffer = io.BytesIO()
+    Image.fromarray(array, "RGBA").save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+CHANNELS = [
+    {"name": "Layer R", "low_color": "#000000", "high_color": "#ff0000", "vmin": 0.0, "vmax": 2.0,
+     "unit": "Jy/beam"},
+    {"name": "Layer B", "low_color": "#000000", "high_color": "#0000ff", "vmin": -1.0, "vmax": 1.0,
+     "unit": "Jy/beam"},
+]
+
+
+@pytest.mark.asyncio
+async def test_the_figure_draws_the_composite_and_a_bar_per_channel(client, ds):
+    plain, plain_px = await _preview(client, ds, add_colorbar=False)
+    body, picture = await _preview(client, ds, add_colorbar=False,
+                                   rgb_png_base64=_composite_png(100, 80), rgb_channels=CHANNELS)
+    # The colours are the composite's, not the colour map's: red is on the left, blue on the right.
+    h, w, _ = picture.shape
+    assert not np.allclose(picture, plain_px)
+    red = (picture[..., 0] > 0.9) & (picture[..., 1] < 0.2) & (picture[..., 2] < 0.2)
+    blue = (picture[..., 2] > 0.9) & (picture[..., 0] < 0.2) & (picture[..., 1] < 0.2)
+    ys, xs = np.nonzero(red)
+    yb, xb = np.nonzero(blue)
+    assert red.sum() > 200 and blue.sum() > 200
+    assert xs.mean() < xb.mean()
+    assert any("RGB composite" in n for n in body["notes"])
+
+
+@pytest.mark.asyncio
+async def test_the_channel_bars_stand_beside_the_data_not_over_it(client, ds):
+    # Two bars add width to the right of the plot, outside the axes; with them the
+    # picture holds more non-picture pixels than without, and the data are not covered.
+    _, without = await _preview(client, ds, add_colorbar=False,
+                                rgb_png_base64=_composite_png(100, 80), rgb_channels=CHANNELS)
+    _, bars = await _preview(client, ds, add_colorbar=True,
+                             rgb_png_base64=_composite_png(100, 80), rgb_channels=CHANNELS)
+    assert without.shape == bars.shape
+    red = lambda p: ((p[..., 0] > 0.9) & (p[..., 1] < 0.2) & (p[..., 2] < 0.2)).sum()  # noqa: E731
+    # The plot shrinks to make room (fewer picture pixels), it is not painted over...
+    assert red(bars) < red(without)
+    # ...and the bars carry the channels' colours: some red and some blue right of the plot.
+    right = bars[:, bars.shape[1] * 3 // 4:]
+    assert ((right[..., 0] > 0.8) & (right[..., 2] < 0.2)).any()
+    assert ((right[..., 2] > 0.8) & (right[..., 0] < 0.2)).any()
+
+
+@pytest.mark.asyncio
+async def test_a_broken_composite_is_reported(client, ds):
+    r = await client.post(ROUTE, headers=ds["headers"], json={
+        "dataset_id": ds["id"], "preview": True, "rgb_png_base64": "bm90IGEgcG5n",
+        "rgb_channels": CHANNELS})
+    body = r.json()
+    assert not body["valid"] and "RGB composite" in body["error"]

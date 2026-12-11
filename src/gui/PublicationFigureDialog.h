@@ -50,6 +50,9 @@ struct Context
     /// table to send. With it the figure draws the window's map exactly, whatever it is.
     QJsonArray windowLut;
     std::shared_ptr<Overlays> overlays;  ///< a null one is taken as no overlays
+    /// The window's RGB composite, when its layers are blended: drawn in place of the
+    /// dataset's single colour map. Null for an ordinary window.
+    std::shared_ptr<RgbComposite> rgb;
 };
 
 class PublicationFigureDialog : public QDialog

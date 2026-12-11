@@ -53,7 +53,7 @@
 #include <memory>
 #include <vector>
 
-namespace visivo::figure { struct Context; }
+namespace visivo::figure { struct Context; struct RgbComposite; }
 class WorkspaceChrome;
 class RegionSessionController;
 class ImageLayerController;
@@ -152,6 +152,12 @@ public:
     /// (its contours, the image's own and the external ones, its regions and its
     /// annotations). The backend, session and dataset are filled in by the caller.
     visivo::figure::Context publicationFigureContext();
+    /// The composite of the blended layers as the Publication Figure draws it, or null
+    /// when the window is not showing one (Additive off, nothing in the blend set).
+    std::shared_ptr<visivo::figure::RgbComposite> rgbCompositeForFigure();
+    /// Shows one colour bar per layer of the blend beside the image while it is
+    /// additive with two layers or more, and the master layer's single bar otherwise.
+    void syncRgbBars();
     /// Record the Image Quality numbers as a measurement row and show them in a
     /// non-modal result window.
     void recordImageQuality(const QVariantMap &metrics);
@@ -1652,6 +1658,8 @@ protected:
     visivo::panels::Assignment m_panelRows;               ///< the layer row of each panel
     std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
     std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
+    std::vector<LutColourBar *> m_rgbBars;                ///< one colour bar per blended layer
+    std::vector<const void *> m_rgbBarKey;                ///< the tables they were made for
     std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
     std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
     std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for

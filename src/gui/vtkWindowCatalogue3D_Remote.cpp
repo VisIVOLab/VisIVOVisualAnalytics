@@ -706,6 +706,23 @@ void vtkWindowCatalogue3D::applyPointTableLayout()
     }
 }
 
+void vtkWindowCatalogue3D::applyGalacticLayout()
+{
+    if (!this->schema.isGalactic())
+        return;
+    // The window opens in the frame the file is in; the choice stays the user's.
+    if (this->comboFrame) {
+        const QSignalBlocker blocked(this->comboFrame);
+        this->comboFrame->setCurrentIndex(1);
+    }
+    // A Galactic table (the VLKB's) has no redshift: the cosmology model and the
+    // distance convention have nothing to act on, and no shells to draw.
+    if (this->m_cosmoCard)
+        this->m_cosmoCard->hide();
+    if (this->chkShowShells)
+        this->chkShowShells->hide();
+}
+
 void vtkWindowCatalogue3D::choosePointTableDefaults()
 {
     if (!this->m_cartesian
