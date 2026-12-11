@@ -102,9 +102,6 @@ public:
     /// Re-decide beside / over and the aside position (a camera or the answer of keepBesideOn
     /// changed).
     void refreshMode();
-    /// followCamera for the page that draws with the client's own camera.
-    void followLocalCamera(QStackedWidget *stack, QWidget *localPage, QWidget *view,
-                           std::function<std::optional<double>(int widthPx, int heightPx)> dataRight);
     /// Keeps the plate in the colour of the page on screen: `backgroundOf(page)` is asked now and
     /// whenever the stack changes page.
     void followPageBackground(QStackedWidget *stack, std::function<QColor(QWidget *page)> backgroundOf);
@@ -187,7 +184,9 @@ private:
     bool m_stacking{ false };
     bool m_overlay{ false };
     bool m_aside{ false };
-    bool m_beside{ false };         ///< what stands now (by room, or for want of a camera)
+    /// An overlay column that stands beside the view for now: for lack of room, or for want of a
+    /// camera to read.
+    bool m_beside{ false };
     bool m_besideByRoom{ false };   ///< the room's own verdict, with its hysteresis
     struct CameraPage
     {
@@ -202,7 +201,7 @@ private:
     QTimer *m_poll{ nullptr };       ///< looks at the camera now and then (setDataRightProvider)
     QElapsedTimer m_logClock;
     bool m_lastNone{ false };
-    double m_lastRight{ 0.0 };   ///< an overlay column that stands beside the view for lack of room
+    double m_lastRight{ 0.0 };   ///< the data's right edge as last logged (log throttle)
     std::function<std::optional<double>()> m_dataRight;
     void placeOverlay();
     /// Overlay or beside the view, by the host's shape (visivo::colourbar::bar3dBesideView).

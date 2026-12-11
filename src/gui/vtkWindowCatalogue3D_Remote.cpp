@@ -111,7 +111,7 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     this->m_renderHost = this->m_barColumn->parentWidget();
     {
         auto cache = std::make_shared<CubeGeom::DataRightCache>();
-        this->m_barColumn->followLocalCamera(
+        this->m_barColumn->followCamera(
                 this->m_renderStack, ui->vtk, ui->vtk,
                 [this, cache](int width, int height) -> std::optional<double> {
                     // The particles' own box next to the props': the splat and glyph mappers
@@ -143,7 +143,7 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
             if (this->m_layersView && page == this->m_layersView.data())
                 return true;
             return this->m_remoteWidget && page == this->m_remoteWidget.data()
-                    && this->m_streamHealth.blind(QDateTime::currentMSecsSinceEpoch());
+                    && this->m_streamHealth.blind();
         });
     }
     QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this,
@@ -396,8 +396,14 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                          });
         QObject::connect(this->m_remoteView, &RemotePointView::cameraUnavailable, this,
                          [this]() { this->noteStreamCameraFailure(); });
+        // The stream stopped or came back: what the failed reads of the one before said means
+        // nothing now (a verdict kept would flip the bars twice around a reconnect).
         QObject::connect(this->m_remoteView, &RemotePointView::liveChanged, this,
-                         [view = QPointer<RemotePointView>(this->m_remoteView)](bool live) {
+                         [this, view = QPointer<RemotePointView>(this->m_remoteView)](bool live) {
+                             const bool wasBlind = this->m_streamHealth.blind();
+                             this->m_streamHealth.reset();
+                             if (wasBlind && this->m_barColumn)
+                                 this->m_barColumn->refreshMode();
                              if (live && view)
                                  view->requestCameraSnapshot();
                          });
@@ -427,7 +433,7 @@ void vtkWindowCatalogue3D::noteStreamCameraFailure()
     // stays blind (StreamCameraHealth) puts them beside the view. Asked again meanwhile, so a
     // stray error is gone before it counts.
     this->m_streamHealth.noteFailure(QDateTime::currentMSecsSinceEpoch());
-    const bool blind = this->m_streamHealth.blind(QDateTime::currentMSecsSinceEpoch());
+    const bool blind = this->m_streamHealth.blind();
     if (!blind && this->m_remoteView)
         this->m_remoteView->requestCameraSnapshot();
     if (blind && this->m_barColumn)

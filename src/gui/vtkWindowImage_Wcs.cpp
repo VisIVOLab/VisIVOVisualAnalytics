@@ -203,9 +203,11 @@ CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
 
 void vtkWindowImage::noteWcsDrawn(double left, double bottom, double top)
 {
-    // A pixel either way is not worth moving the plots for. Anything more is: the block's
-    // margins differ by as much as the figure kept (a slack of 4 left a panel 4 pt off centre).
-    constexpr double kSlack = 1.0;
+    // Two pixels either way (the label positions are truncated to whole pixels) are not worth
+    // moving the plots for, and a tighter limit lets a relayout and a re-measure chase each other
+    // by a pixel. The block's margins differ by as much as the figure kept: a slack of 4 left a
+    // panel 4 px off centre, 2 leaves at most 2.
+    constexpr double kSlack = 2.0;
     if (std::abs(left - m_wcsDrawn.left) <= kSlack && std::abs(bottom - m_wcsDrawn.bottom) <= kSlack
         && std::abs(top - m_wcsDrawn.top) <= kSlack)
         return;

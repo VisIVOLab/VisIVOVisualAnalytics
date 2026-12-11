@@ -827,36 +827,47 @@ void TestColourBarLayout::aStrayFailedCameraReadDoesNotMoveTheBars()
 {
     cb::StreamCameraHealth health;
     // Before any read nothing is known and nothing is forced: the pane's room decides.
-    QVERIFY(!health.blind(0));
-    QVERIFY(!health.blind(60000));
+    QVERIFY(!health.blind());
     // One or two failed reads in a row, soon after one another: not blind.
     health.noteFailure(1000);
-    QVERIFY(!health.blind(1100));
+    QVERIFY(!health.blind());
     health.noteFailure(1300);
-    QVERIFY(!health.blind(1600));
+    QVERIFY(!health.blind());
     // A good read forgets them, so failures far apart never add up.
     health.noteRead();
-    QVERIFY(!health.blind(60000));
     health.noteFailure(10000);
-    QVERIFY(!health.blind(10500));
+    QVERIFY(!health.blind());
     health.noteRead();
     health.noteFailure(20000);
     health.noteFailure(20300);
-    QVERIFY(!health.blind(20400));
-    // The third in a row: blind.
+    QVERIFY(!health.blind());
+    // The third in a row: blind, and it stays so until a read or a reset.
     health.noteFailure(20500);
-    QVERIFY(health.blind(20500));
-    // Blind by time: one failure, then no good read for more than two seconds.
+    QVERIFY(health.blind());
+    // Blind by time: a failed read more than two seconds after the first of the run.
     cb::StreamCameraHealth slow;
     slow.noteFailure(5000);
-    QVERIFY(!slow.blind(5000 + cb::StreamCameraHealth::kMaxBlindMs));
-    QVERIFY(slow.blind(5000 + cb::StreamCameraHealth::kMaxBlindMs + 1));
+    QVERIFY(!slow.blind());
+    slow.noteFailure(5000 + cb::StreamCameraHealth::kMaxBlindMs);
+    QVERIFY(!slow.blind());
+    slow.noteFailure(5000 + cb::StreamCameraHealth::kMaxBlindMs + 1);
+    QVERIFY(slow.blind());
     // And back: one good read and the page is trusted again.
     slow.noteRead();
-    QVERIFY(!slow.blind(9000));
+    QVERIFY(!slow.blind());
+    // Leftovers of a stream that dropped never trip the verdict later: one failure, then no
+    // retries, and the verdict stays what it was; a reset (the stream stopped or came back)
+    // clears a run in progress, so the next failures start a new run rather than add to it.
+    cb::StreamCameraHealth dropped;
+    dropped.noteFailure(100);
+    QVERIFY(!dropped.blind());
+    dropped.reset();
+    dropped.noteFailure(90000);
+    dropped.noteFailure(90200);
+    QVERIFY(!dropped.blind());
     // A new session starts clean.
     health.reset();
-    QVERIFY(!health.blind(30000));
+    QVERIFY(!health.blind());
 }
 
 void TestColourBarLayout::thePlateIsTheGroundOfThePageOnScreen()

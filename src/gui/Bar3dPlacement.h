@@ -163,7 +163,10 @@ inline std::optional<double> streamedDataRightPx(const visivo::framing::Camera &
 /// switch between beside and over changes the view's width, and on a streamed page that is a
 /// resize sent to the backend (an encoder re-open and a reframe), so a flaky link must not make
 /// the pane flip. Only a page that has gone blind for good stands beside the view: `kMaxFailures`
-/// failed reads in a row, or no good read for more than `kMaxBlindMs` since the first failure.
+/// failed reads in a row, or a failed read more than `kMaxBlindMs` after the first of the run
+/// (the reads are retried while the run lasts). The verdict is taken when a read fails and
+/// kept, not re-derived from the clock, so counters left over from a stream that has since
+/// dropped cannot trip it later; the window resets it when the stream stops or goes live.
 /// Before the first read nothing is known and nothing is forced (the pane's room decides).
 struct StreamCameraHealth
 {
@@ -172,19 +175,23 @@ struct StreamCameraHealth
 
     int failures = 0;
     long long firstFailureMs = 0;
+    bool gone = false;
 
-    void noteRead() { failures = 0; }
+    void noteRead() { reset(); }
     void noteFailure(long long nowMs)
     {
         if (failures == 0)
             firstFailureMs = nowMs;
         ++failures;
+        if (failures >= kMaxFailures || (failures >= 2 && nowMs - firstFailureMs > kMaxBlindMs))
+            gone = true;
     }
-    void reset() { failures = 0; }
-    bool blind(long long nowMs) const
+    void reset()
     {
-        return failures >= kMaxFailures || (failures > 0 && nowMs - firstFailureMs > kMaxBlindMs);
+        failures = 0;
+        gone = false;
     }
+    bool blind() const { return gone; }
 };
 
 }   // namespace visivo::colourbar

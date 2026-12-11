@@ -476,14 +476,6 @@ inline PlotRect fitInGutter(double paneW, double paneH, const PlotGutter &g, dou
     return r;
 }
 
-/// `g` moved so that the picture it frames stands at the centre of the plot block. `barsPart` is
-/// what the bars take right of the picture (the gap and their stack, not the column's right
-/// margin; 0 for none). The picture was centred between the axis column and the whole right
-/// strip, and the strip's margin and any room beyond the bars are empty: the box between the
-/// gutters keeps its size and moves by half of that, towards the bars, and by half of the top
-/// margin down, so the block [axis labels + picture + bars] and [picture + bottom labels] have
-/// equal margins on opposite sides. The room is not taken from the bars (a pane too narrow for
-/// them keeps its gutter).
 /// What is drawn beyond the picture's own edges, in the gutter's pixels: the axis column to the
 /// left (labels and rotated title, as far as they are drawn), the labels and title below, and
 /// half a label above (the top tick's text is centred on the picture's top edge). The gutter only
@@ -495,9 +487,9 @@ struct BlockReach
     double top = 0.0;
 };
 
-/// `centredPlotBlock` for a block whose labels reach less (or more) than the gutter reserves.
-/// Its two shifts are also used on their own (`blockAlongShift`, `blockDownShift`): the image
-/// window's panels move the plot across by the first and the gutter down by the second.
+/// The shift across (right is positive) that centres the block of a gutter whose labels reach
+/// less (or more) than it reserves. Used on its own by the image window's panels (they move the
+/// plot across by it and the gutter down by `blockDownShift`) and by `centredPlotBlock`.
 /// The block is [left reach + picture + bars] across and [picture + bottom reach] down, with
 /// `bottomReserve` (a control along the pane's bottom, counted in `g.bottom`) left out. The
 /// shift that equalises the margins does not depend on the picture's size:
@@ -524,6 +516,15 @@ inline double blockDownShift(const PlotGutter &g, double bottomReach, double top
     return low <= high ? std::clamp(down, low, high) : 0.0;
 }
 
+/// `g` moved so that the picture it frames stands at the centre of the plot block. `barsPart` is
+/// what the bars take right of the picture (the gap and their stack, not the column's right
+/// margin; 0 for none). The picture was centred between the axis column and the whole right
+/// strip, and the strip's margin and any room beyond the bars are empty: the box between the
+/// gutters keeps its size and moves by half of that, towards the bars, and by half of the top
+/// margin down, so the block [axis labels + picture + bars] and [picture + bottom labels] have
+/// equal margins on opposite sides. The room is not taken from the bars (a pane too narrow for
+/// them keeps its gutter). `reach` is what is drawn beyond the picture (BlockReach) and
+/// `bottomReserve` a control along the pane's bottom, counted in `g.bottom`, left out.
 inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart, const BlockReach &reach,
                                    double bottomReserve = 0.0)
 {

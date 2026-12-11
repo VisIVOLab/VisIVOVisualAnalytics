@@ -66,6 +66,9 @@ public:
     void setState(const QVariantMap &command);
     /// A one-off command (a camera reset): sent only when live.
     void send(const QVariantMap &command);
+    /// Read the session's camera a moment from now (a burst of calls is one read): kept for a
+    /// replacement session and published with cameraRead() or cameraUnavailable().
+    void requestCameraSnapshot() { scheduleCameraSnapshot(); }
 
 signals:
     void started();
@@ -111,13 +114,6 @@ private:
     void checkSession();
     void onReconnectTimer();
     void say(const QString &status);
-
-public:
-    /// Read the session's camera a moment from now (a burst of calls is one read): kept for a
-    /// replacement session and published with cameraRead().
-    void requestCameraSnapshot() { scheduleCameraSnapshot(); }
-
-private:
     /// Keep the session's camera a moment after the user turned the view.
     void scheduleCameraSnapshot();
 

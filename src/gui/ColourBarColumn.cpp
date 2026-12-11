@@ -77,7 +77,9 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
     if (m_overlay && obj == parentWidget() && event->type() == QEvent::Resize) {
         this->updateMode();
         this->placeOverlay();
-        this->updateAside();
+        // The layout has not resized the view inside the host yet: the camera is read for the
+        // size it has a turn of the loop from now.
+        QTimer::singleShot(0, this, [this]() { this->updateAside(); });
     }
     switch (event->type()) {
     case QEvent::ShowToParent:   // delivered also while the column itself is hidden
@@ -180,6 +182,8 @@ constexpr const char *kSpanProperty = "colourBarSpan";
 constexpr const char *kBottomReserveProperty = "colourBarBottomReserve";
 constexpr const char *kRightInsetProperty = "colourBarRightInset";
 constexpr const char *kHintName = "colourBarHint";
+/// How far the plate under the 3-D bars reaches past them, on every side (px).
+constexpr int kPlatePad = 4;
 
 /// The small note in a pane's top right corner when its bars gave way.
 void showHiddenHint(QWidget *host, bool show)
@@ -372,13 +376,6 @@ void ColourBarColumn::setDataRightProvider(std::function<std::optional<double>()
     this->updateAside();
 }
 
-void ColourBarColumn::followLocalCamera(
-        QStackedWidget *stack, QWidget *localPage, QWidget *view,
-        std::function<std::optional<double>(int, int)> dataRight)
-{
-    this->followCamera(stack, localPage, view, std::move(dataRight));
-}
-
 void ColourBarColumn::followCamera(QStackedWidget *stack, QWidget *page, QWidget *view,
                                    std::function<std::optional<double>(int, int)> dataRight)
 {
@@ -443,7 +440,7 @@ void ColourBarColumn::updateMode()
         return;
     m_beside = beside;
     m_aside = false;
-    qInfo().noquote() << u"[colourbar] 3-D bars %1 (pane %2x%3, column %4, room to move aside %5)"_s
+    qDebug().noquote() << u"[colourbar] 3-D bars %1 (pane %2x%3, column %4, room to move aside %5)"_s
                                  .arg(beside ? (forced ? u"BESIDE the view (no camera to read on this page)"_s
                                                        : u"BESIDE the view (no room to move aside)"_s)
                                              : u"OVER the view (room to move aside)"_s)
@@ -493,7 +490,7 @@ void ColourBarColumn::updateAside()
             m_logClock.restart();
             m_lastNone = none;
             m_lastRight = right.value_or(0.0);
-            qInfo().noquote() << u"[colourbar] 3-D bars: data reaches %1 (pane %2x%3, framed column x=%4, edge x=%5, %6)"_s
+            qDebug().noquote() << u"[colourbar] 3-D bars: data reaches %1 (pane %2x%3, framed column x=%4, edge x=%5, %6)"_s
                                          .arg(right ? QString::number(*right, 'f', 0) : u"unknown (no camera read)"_s)
                                          .arg(host->width())
                                          .arg(host->height())
@@ -512,7 +509,7 @@ void ColourBarColumn::updateAside()
     m_aside = aside;
     // How far the bars move: none in a pane that is not much wider than tall, where the framed
     // spot already is the edge (the data then runs under the plate however far it is zoomed).
-    qInfo().noquote() << u"[colourbar] 3-D bars %1: data reaches x=%2, framed column x=%3, edge x=%4"_s
+    qDebug().noquote() << u"[colourbar] 3-D bars %1: data reaches x=%2, framed column x=%3, edge x=%4"_s
                                  .arg(aside ? u"aside"_s : u"back beside the box"_s)
                                  .arg(*right, 0, 'f', 0)
                                  .arg(framed)
@@ -628,5 +625,5 @@ void ColourBarColumn::paintEvent(QPaintEvent *)
     QRect limit = rect();
     limit.setHeight(std::max(0, limit.height() - bottomReserveOf(this)));
     if (plate.isValid())
-        painter.fillRect(plate.adjusted(-4, -4, 4, 4).intersected(limit), m_background);
+        painter.fillRect(plate.adjusted(-kPlatePad, -kPlatePad, kPlatePad, kPlatePad).intersected(limit), m_background);
 }

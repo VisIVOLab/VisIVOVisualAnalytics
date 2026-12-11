@@ -820,7 +820,7 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
                     // stays blind puts them beside the view (StreamCameraHealth).
                     const long long now = QDateTime::currentMSecsSinceEpoch();
                     this->m_remoteStreamHealth.noteFailure(now);
-                    if (!this->m_remoteStreamHealth.blind(now)) {
+                    if (!this->m_remoteStreamHealth.blind()) {
                         this->scheduleRemoteCameraSnapshot();
                         return;
                     }
@@ -887,6 +887,14 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
 {
     // The stream takes input from here on: settle whether its pane is the
     // active one now, not at whatever focus or layout change came last.
+    // The stream stopped or came back: what the failed camera reads of the one before said means
+    // nothing now (a verdict kept would flip the bars twice around a reconnect).
+    {
+        const bool wasBlind = this->m_remoteStreamHealth.blind();
+        this->m_remoteStreamHealth.reset();
+        if (wasBlind && this->m_barColumn3d)
+            this->m_barColumn3d->refreshMode();
+    }
     if (state == QLatin1String("Live")) {
         this->refreshPaneInteractors();
         // Where the data stands in this picture, for the colour bars.

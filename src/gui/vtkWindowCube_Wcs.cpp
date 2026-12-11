@@ -931,7 +931,10 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
     // the reserved strip's bottom.
     const double reserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::sliderTopHeight() * dpr : 0.;
     const bool yTitle = !slice || g.left >= 0.8 * CubeGeom::ImageGutter{}.left * dpr;
-    const bool xTitle = !slice || !(reserve > 0. && g.bottom - reserve < 46. * dpr);
+    // Whether the x title is drawn goes by the whole reserved strip, as the overlay and the
+    // map panes decide it; the margin below is measured to the slider's top edge.
+    const double titleReserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::reservedHeight() * dpr : 0.;
+    const bool xTitle = !slice || !(titleReserve > 0. && g.bottom - titleReserve < 46. * dpr);
     // What the overlay measured on its actors; until it has, the estimate from the offsets it uses.
     const visivo::AxisReach &seen = slice ? m_slice2dReach : m_moment2dReach;
     const visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}

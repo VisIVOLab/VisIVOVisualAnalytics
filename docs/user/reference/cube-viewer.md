@@ -457,7 +457,7 @@ always stand beside the view, which stops at them, so they never cover data. In 
 that is not much wider than tall there is no room to slide to, so there the bars stand
 beside the view instead, on every page, as in earlier versions; widening the pane brings the overlay back (the switch has
 a margin so a resize near the line does not flip it). A saved picture, the movie frames and Save View As still carry the
-strip beside the picture. The bars never cover the axes.
+strip beside the picture. The bars never cover the axes. The plate takes no clicks: a click, a drag or the wheel on it goes to the data under it.
 
 A bar keeps its width while the channels play: it reserves room for the widest
 label the whole cube can need, so only the numbers and the colours change, and the

@@ -674,7 +674,7 @@ void TestColourBarLook::theOverlayFollowsThePageOnScreen()
     bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
     // The data reach is far right in this fake camera, whatever the page.
     int asked = 0;
-    column->followLocalCamera(stack, local, render, [&asked](int, int) -> std::optional<double> {
+    column->followCamera(stack, local, render, [&asked](int, int) -> std::optional<double> {
         ++asked;
         return 5000.0;
     });

@@ -838,7 +838,7 @@ void vtkWindowCube::setupWorkspaceDocks()
     // stack shows).
     {
         auto cache = std::make_shared<CubeGeom::DataRightCache>();
-        this->m_barColumn3d->followLocalCamera(
+        this->m_barColumn3d->followCamera(
                 this->m_renderStack, this->m_renderStack->widget(0), ui->vtkCube,
                 [this, cache](int width, int height) -> std::optional<double> {
                     auto *rw = ui->vtkCube->renderWindow();
@@ -872,7 +872,7 @@ void vtkWindowCube::setupWorkspaceDocks()
             return true;
         return page == this->m_remoteRenderContainer && !this->m_renderSessionId.isEmpty()
                 && this->m_remoteStreamCameraSid == this->m_renderSessionId
-                && this->m_remoteStreamHealth.blind(QDateTime::currentMSecsSinceEpoch());
+                && this->m_remoteStreamHealth.blind();
     });
     QObject::connect(ui->vtkCube, &QOpenGLWidget::frameSwapped, this, [column = QPointer(this->m_barColumn3d)]() {
         if (column)
