@@ -15,6 +15,16 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **Image window: every export and tool follows the unit shown (#856).**
+  *Publication Figure…* no longer comes out black when *Units ▸ Show as*
+  differs from the file's unit: the window sends the factor and the unit, and
+  the backend draws, ranges and labels the figure in the unit the window shows
+  (new `value_scale` and `value_unit` fields of the figure route). *Image
+  Quality / Artifacts* reports its brightness metrics in that unit and names
+  it. *Export Contours…* writes the unit of the levels, the *Pixel Histogram*
+  axis names it, the model and residual maps of *Fit Image* are in it, and a
+  threshold or pruning level typed for *Skeleton / Voids* is read in it (the
+  recorded recipe keeps the file's unit).
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
   unit, while the 3-D view is drawn on the backend left the threshold in one

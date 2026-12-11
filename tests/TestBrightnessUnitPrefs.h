@@ -21,4 +21,5 @@ private slots:
     void theFilesOwnScaleTouchesNothing();
     void oneRoundingInDoubleForAnExtremeScale();
     void theDisplayUnitLabelFollowsTheDataset();
+    void imageQualityBrightnessesFollowTheScale();
 };

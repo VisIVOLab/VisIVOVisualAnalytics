@@ -340,6 +340,10 @@ void vtkWindowImage::exportContours()
         bool big = false;
         vc::LineSource source = layer->lineSource(
                 [](double x, double y) { return std::array<double, 2>{ x, y }; }, room, &big);
+        // The image's own levels are in the unit the window shows (#856); another file's
+        // are in its own, which is not known here, so the file says nothing of them.
+        if (layer == m_contourLayer.get())
+            source.unit = this->shownBunit();
         if (big) {
             tooMany = true;
             return;

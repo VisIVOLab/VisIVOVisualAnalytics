@@ -199,6 +199,28 @@ void TestPublicationFigure::theWindowsRangeIsSentOnlyWhenUsed()
     QVERIFY(!body(o).contains(u"vmax"_s));
 }
 
+void TestPublicationFigure::theRangeTravelsWithTheUnitItIsIn()
+{
+    // A map of MJy/sr shown as Jy/sr: the window's range is 6.96e8..2.2e9, which the
+    // backend reads in the unit it is told (issue #856), not in the file's.
+    vf::Options o;
+    o.useRange = true;
+    o.vmin = 6.96e8;
+    o.vmax = 2.2e9;
+    QVERIFY(!body(o).contains(u"value_scale"_s));   // the file's own unit: nothing to say
+    o.valueScale = 1e6;
+    o.valueUnit = u"Jy/sr"_s;
+    const QJsonObject b = body(o);
+    QCOMPARE(b.value(u"value_scale"_s).toDouble(), 1e6);
+    QCOMPARE(b.value(u"value_unit"_s).toString(), u"Jy/sr"_s);
+    QCOMPARE(b.value(u"vmin"_s).toDouble(), 6.96e8);   // still the window's, in that unit
+    // the range in the file's unit, as the backend takes it back
+    QVERIFY(std::abs(b.value(u"vmin"_s).toDouble() / b.value(u"value_scale"_s).toDouble() - 696.0)
+            < 1e-9);
+    o.valueScale = 0.0;   // a scale that is no scale is not sent
+    QVERIFY(!body(o).contains(u"value_scale"_s));
+}
+
 void TestPublicationFigure::aPreviewHasNoFileAndAFigureHasItsFormat()
 {
     vf::Options o;

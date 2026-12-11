@@ -92,10 +92,14 @@ void vtkWindowImage::setupImageFit()
             self->onRegionListChanged();
     };
     host.scopedId = [self](const QString &stem) { return self ? self->scopedProductId(stem) : stem; };
-    host.showMap = [self](const QString &label, const QByteArray &data, int x0, int y0, int w, int h,
-                          bool residual, const QString &, const QVariantMap &) {
+    host.showMap = [self](const QString &label, const QByteArray &fitted, int x0, int y0, int w,
+                          int h, bool residual, const QString &, const QVariantMap &) {
         if (!self)
             return;
+        // The fit answers in the file's unit; the layer's bar says the unit the window shows
+        // (#856), so the map is brought into it like the image routes' pixels.
+        QByteArray data = fitted;
+        visivo::units::scaleFloat32Pixels(data, BackendClient::displayValueScale(self->remoteDatasetId));
         auto img = imf::mapImage(data, x0, y0, w, h);
         double lo = 0.0, hi = 1.0;
         if (!img || !imf::mapRange(data, &lo, &hi))

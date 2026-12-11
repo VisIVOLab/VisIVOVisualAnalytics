@@ -301,6 +301,29 @@ def _set_ticks(coords, native: str, req) -> None:
         c.set_major_formatter(f)
 
 
+def scaled_values(data: np.ndarray, req) -> np.ndarray:
+    """``data`` in the unit the window shows: the file's values times the request's
+    ``value_scale`` (1 draws them as they are, without a copy)."""
+    scale = float(getattr(req, "value_scale", 1.0) or 1.0)
+    if scale == 1.0:
+        return data
+    scaled = data.astype(np.float64) * scale   # one rounding, in double
+    return scaled.astype(data.dtype) if data.dtype.kind == "f" else scaled
+
+
+def colorbar_text(req, header) -> str:
+    """The colour bar's label: the one typed, else the unit the window shows (when it
+    is not the file's), else BUNIT."""
+    if req.colorbar_label:
+        return req.colorbar_label
+    scale = float(getattr(req, "value_scale", 1.0) or 1.0)
+    shown = str(getattr(req, "value_unit", "") or "").strip()
+    if scale != 1.0:
+        # Never name the file's unit over values in another one.
+        return shown or "value"
+    return shown or str(header.get("BUNIT", "")).strip() or "value"
+
+
 def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
            preview: bool) -> dict[str, Any]:
     """Draw the figure of ``req`` for ``data``. With ``output_path`` it is written
@@ -320,6 +343,10 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
     cmap = _with_blank_colour(base)
     family = check_font(req.font_family)
     color = _overlay_color(cmap, req.overlay_color)
+    # The values as the window shows them: in the unit it was asked to show, which
+    # is not the file's when Units > Show as is set (issue #856). The range
+    # (vmin/vmax) the client sends is in that unit too.
+    data = scaled_values(data, req)
     height, width = data.shape
     # A very large image is decimated for a preview before anything is measured on
     # it: the layout is what a preview shows, and percentiles of 400 Mpixel cost
@@ -432,7 +459,7 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
                 ax.set_title(req.title, fontsize=req.title_size, fontfamily=family,
                              pad=0.046 * req.height_in * 72
                              + 2.4 * (req.tick_size + req.colorbar_label_size) + 8)
-            cbar.set_label(req.colorbar_label or str(header.get("BUNIT", "")).strip() or "value",
+            cbar.set_label(colorbar_text(req, header),
                            fontsize=req.colorbar_label_size, fontfamily=family)
             cbar.ax.tick_params(labelsize=req.tick_size)
             if req.colorbar_position in ("bottom", "top"):
