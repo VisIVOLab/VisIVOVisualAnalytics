@@ -18,6 +18,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -340,10 +341,12 @@ struct RgbComposite
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         auto it = m_cache.find(maxSide);
-        if (it == m_cache.end())
-            it = m_cache.emplace(maxSide, makePng ? makePng(maxSide).toBase64() : QByteArray())
-                         .first;
-        return it->second;
+        if (it != m_cache.end())
+            return it->second;
+        const QByteArray png = makePng ? makePng(maxSide).toBase64() : QByteArray();
+        if (!png.isEmpty())   // a failure is not kept: the next ask tries again
+            m_cache.emplace(maxSide, png);
+        return png;
     }
 
 private:
@@ -407,8 +410,14 @@ inline QJsonObject requestBody(const QString &datasetId, const Options &o, const
         add(ov.annotations);
     b["regions"] = regions;
     if (rgb && rgb->makePng && !rgb->channels.empty()) {
-        // A preview needs no more pixels than it draws; the file gets the full picture.
-        const QByteArray png = rgb->pngBase64(preview ? 2 * previewPx : 0);
+        // A preview needs no more pixels than it draws, and a file no more than the
+        // figure's size at its resolution (twice that for a vector format's picture
+        // is of no use): the whole composite is never sent for a small figure.
+        constexpr int kMaxSide = 12000;
+        const int figureSide = static_cast<int>(
+                std::lround(std::max(o.widthIn, o.heightIn) * std::max(o.dpi, 72)));
+        const QByteArray png = rgb->pngBase64(
+                preview ? 2 * previewPx : std::clamp(figureSide, 800, kMaxSide));
         if (!png.isEmpty()) {
             b["rgb_png_base64"] = QString::fromLatin1(png);
             QJsonArray channels;

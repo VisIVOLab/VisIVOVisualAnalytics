@@ -118,3 +118,11 @@ def test_the_merge_is_reported_and_absent_when_nothing_repeats(tmp_path):
     notes = _catalogue_csv_metadata(_write(tmp_path, REPEATED))["notes"]
     assert len(notes) == 1 and "2 rows repeat 1 sources" in notes[0]
     assert _catalogue_csv_metadata(_write(tmp_path, GALACTIC))["notes"] == []
+
+
+def test_a_repeated_name_in_another_table_is_not_merged(tmp_path):
+    # Epochs, lines or components of one object are separate rows, not duplicates.
+    text = "designation,ra,dec,flux\nA,10,1,1.0\nA,10,1,2.0\nB,11,2,3.0\n"
+    frame = _catalogue_load_dataframe(_write(tmp_path, text), "csv")
+    assert len(frame) == 3
+    assert _catalogue_csv_metadata(_write(tmp_path, text))["notes"] == []

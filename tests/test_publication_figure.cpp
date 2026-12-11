@@ -559,12 +559,13 @@ void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
         return QByteArray("PNG") + QByteArray::number(maxSide);
     };
 
-    // The figure of the file: the full picture, made once however often it is asked.
+    // The figure of the file: a picture the size of the figure (8 in at 200 dpi),
+    // made once however often it is asked.
     const QJsonObject file = vf::requestBody(u"ds1"_s, o, ov, false, u"f"_s, 800, &rgb);
     vf::requestBody(u"ds1"_s, o, ov, false, u"f"_s, 800, &rgb);
-    QCOMPARE(sizesAsked, QList<int>{ 0 });
+    QCOMPARE(sizesAsked, QList<int>{ 1600 });
     QCOMPARE(QByteArray::fromBase64(file.value("rgb_png_base64").toString().toLatin1()),
-             QByteArray("PNG0"));
+             QByteArray("PNG1600"));
     const QJsonArray channels = file.value("rgb_channels").toArray();
     QCOMPARE(channels.size(), 2);
     QCOMPARE(channels.at(0).toObject().value("name").toString(), u"Hi-GAL 70"_s);
@@ -573,7 +574,7 @@ void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
 
     // The preview needs no more than its own pixels: a reduced picture.
     const QJsonObject preview = vf::requestBody(u"ds1"_s, o, ov, true, {}, 800, &rgb);
-    QCOMPARE(sizesAsked, (QList<int>{ 0, 1600 }));
+    QCOMPARE(sizesAsked, (QList<int>{ 1600 }));
     QVERIFY(preview.contains("rgb_png_base64"));
 
     // A window with no composite sends none: the dataset's colour map is the figure.

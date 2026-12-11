@@ -354,6 +354,7 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
     from matplotlib.colors import LinearSegmentedColormap, Normalize  # noqa: PLC0415
 
     side = req.colorbar_position
+    parents = [ax]   # each bar is placed beyond the plot and the bars already there
     for index, channel in enumerate(channels):
         lo, hi = float(channel.vmin), float(channel.vmax)
         if not (np.isfinite(lo) and np.isfinite(hi)) or lo == hi:
@@ -361,11 +362,12 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
         cmap = LinearSegmentedColormap.from_list(
             f"rgb_channel_{index}", [channel.low_color, channel.high_color])
         mappable = ScalarMappable(norm=Normalize(lo, hi), cmap=cmap)
-        # The first bar leaves the room the axes' labels take; the next ones stand
-        # close to it, so the three read as one legend.
+        # The first bar leaves the room the axes' labels take; the next ones leave the
+        # room of the previous bar's tick labels and title.
         pad = ({"right": 0.04, "left": 0.16, "bottom": 0.14, "top": 0.04}[side]
-               if index == 0 else 0.03)
-        cbar = fig.colorbar(mappable, ax=ax, location=side, fraction=0.04, pad=pad)
+               if index == 0 else {"right": 0.16, "left": 0.16, "bottom": 0.2, "top": 0.14}[side])
+        cbar = fig.colorbar(mappable, ax=parents, location=side, fraction=0.04, pad=pad)
+        parents.append(cbar.ax)
         label = channel.name or f"Channel {index + 1}"
         if channel.unit:
             label = f"{label} ({channel.unit})"

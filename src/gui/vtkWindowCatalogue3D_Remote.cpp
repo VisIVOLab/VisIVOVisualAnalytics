@@ -715,8 +715,12 @@ void vtkWindowCatalogue3D::applyGalacticLayout()
         const QSignalBlocker blocked(this->comboFrame);
         this->comboFrame->setCurrentIndex(1);
     }
-    // A Galactic table (the VLKB's) has no redshift: the cosmology model and the
-    // distance convention have nothing to act on, and no shells to draw.
+    // A Galactic table with no redshift or distance column (the VLKB's) gives the
+    // cosmology model and the distance convention nothing to act on, and no shells
+    // to draw. One that carries a redshift keeps both.
+    const Catalogue3DParser::detail::DistanceFields distanceFields(this->schema);
+    if (!distanceFields.redshift.isEmpty() || !distanceFields.distance.isEmpty())
+        return;
     if (this->m_cosmoCard)
         this->m_cosmoCard->hide();
     if (this->chkShowShells)

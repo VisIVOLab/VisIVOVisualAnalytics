@@ -1627,6 +1627,9 @@ void vtkWindowCatalogue3D::showCatalogueFieldsDialog()
     const auto coordinateLine = [this]() -> QString {
         if (!this->schema.raFieldName.isEmpty() || !this->schema.decFieldName.isEmpty())
             return u"Sky: %1 / %2"_s.arg(this->schema.raFieldName, this->schema.decFieldName);
+        if (this->schema.isGalactic())
+            return u"Galactic: %1 / %2"_s.arg(this->schema.glonFieldName,
+                                              this->schema.glatFieldName);
         if (!this->schema.xFieldName.isEmpty())
             return u"Cartesian: %1 / %2 / %3"_s.arg(this->schema.xFieldName,
                                                     this->schema.yFieldName,

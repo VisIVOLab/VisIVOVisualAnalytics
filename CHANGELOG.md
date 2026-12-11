@@ -31,7 +31,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Galactic `GLON`/`GLAT` opens in the Galactic frame, with the cosmology
   controls hidden; the designation is the source name; a note above the table
   says how many rows were left out and why. The backend reads one row per
-  source (duplicate designations are merged, and a note says so).
+  source (repeated `DESIGNATIONFT` values are merged, and a note says so); other tables are never merged.
 - **RGB composite: one colour bar per channel, and in the figure (#864).** The
   strip beside the image shows a bar for each blended layer, and the
   Publication Figure draws the composite itself, with a bar per channel beside

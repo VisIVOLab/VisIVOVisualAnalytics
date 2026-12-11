@@ -434,7 +434,7 @@ Open a catalogue file on the backend.
 ```json
 { "path": "/data/catalogue.csv", "format": "csv" }
 ```
-A CSV with `DESIGNATIONFT` or `DESIGNATION` is read as one row per source:
+A CSV with a `DESIGNATIONFT` column (the VLKB band-merged view) is read as one row per source:
 rows with the same designation are merged and the response's `notes` says so
 (`notes` is a list of strings, empty otherwise). A table with `GLON`/`GLAT`
 reports them in `coordinate_fields` with `system: "galactic"`.

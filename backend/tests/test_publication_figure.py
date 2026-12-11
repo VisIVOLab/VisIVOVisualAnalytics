@@ -941,8 +941,8 @@ async def test_the_channel_bars_stand_beside_the_data_not_over_it(client, ds):
     red = lambda p: ((p[..., 0] > 0.9) & (p[..., 1] < 0.2) & (p[..., 2] < 0.2)).sum()  # noqa: E731
     # The plot shrinks to make room (fewer picture pixels), it is not painted over...
     assert red(bars) < red(without)
-    # ...and the bars carry the channels' colours: some red and some blue right of the plot.
-    right = bars[:, bars.shape[1] * 3 // 4:]
+    # ...and the bars carry the channels' colours: some red and some blue in the right half.
+    right = bars[:, bars.shape[1] // 2:]
     assert ((right[..., 0] > 0.8) & (right[..., 2] < 0.2)).any()
     assert ((right[..., 2] > 0.8) & (right[..., 0] < 0.2)).any()
 
@@ -954,3 +954,32 @@ async def test_a_broken_composite_is_reported(client, ds):
         "rgb_channels": CHANNELS})
     body = r.json()
     assert not body["valid"] and "RGB composite" in body["error"]
+
+
+def test_channel_bars_do_not_overlap_each_other():
+    # Each bar stands beyond the previous one, with its labels in the room between.
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from app.publication_figure import _channel_bars
+    from app.routers.products import RgbChannelLegend
+
+    channels = [RgbChannelLegend(name=f"Channel {i}", high_color=c, vmin=0, vmax=1.5,
+                                 unit="Jy/beam")
+                for i, c in enumerate(("#ff0000", "#00ff00", "#0000ff"), 1)]
+    for side in ("right", "left", "bottom", "top"):
+        class Req:
+            colorbar_position = side
+            colorbar_label_size = 10
+            tick_size = 9
+        fig = Figure(figsize=(6, 5))
+        ax = fig.add_subplot(111)
+        ax.imshow(np.zeros((10, 10)))
+        _channel_bars(fig, ax, channels, Req(), "sans-serif")
+        FigureCanvasAgg(fig).draw()
+        renderer = fig.canvas.get_renderer()
+        boxes = [a.get_tightbbox(renderer) for a in fig.axes[1:]]
+        assert len(boxes) == 3
+        for i, one in enumerate(boxes):
+            for other in boxes[i + 1:]:
+                assert not one.overlaps(other), side

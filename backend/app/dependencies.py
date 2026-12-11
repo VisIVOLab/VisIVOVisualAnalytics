@@ -1220,10 +1220,10 @@ def _mask_no_value(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
-#: Columns that name a source, in the order tried, for a table in which one source
-#: can span several rows (the VLKB's band-merged view lists a source once per band
-#: detection).
-_SOURCE_KEY_COLUMNS = ("DESIGNATIONFT", "DESIGNATION")
+#: The column that names a source in the VLKB's band-merged view, which lists a
+#: source once per band detection. Only that table is merged: in any other catalogue
+#: a repeated name can be a separate measurement (epochs, lines, components).
+_SOURCE_KEY_COLUMNS = ("DESIGNATIONFT",)
 
 
 def _one_row_per_source(frame: pd.DataFrame) -> pd.DataFrame:
