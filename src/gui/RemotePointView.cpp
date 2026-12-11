@@ -417,7 +417,7 @@ void RemotePointView::scheduleCameraSnapshot()
     if (!m_cameraTimer) {
         m_cameraTimer = new QTimer(this);
         m_cameraTimer->setSingleShot(true);
-        m_cameraTimer->setInterval(700);
+        m_cameraTimer->setInterval(250);
         QObject::connect(m_cameraTimer, &QTimer::timeout, this, [this]() {
             if (!m_live || m_renderSessionId.isEmpty())
                 return;
@@ -430,11 +430,19 @@ void RemotePointView::scheduleCameraSnapshot()
             const QString sid = m_renderSessionId;
             QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, sid]() {
                 reply->deleteLater();
-                if (reply->error() != QNetworkReply::NoError || sid != m_renderSessionId)
+                if (sid != m_renderSessionId)
                     return;
+                if (reply->error() != QNetworkReply::NoError) {
+                    emit cameraUnavailable();
+                    return;
+                }
                 const QJsonObject camera = QJsonDocument::fromJson(reply->readAll()).object();
-                if (!visivo::remote::setCameraCommand(camera).isEmpty())
-                    m_camera = camera;
+                if (visivo::remote::setCameraCommand(camera).isEmpty()) {
+                    emit cameraUnavailable();
+                    return;
+                }
+                m_camera = camera;
+                emit cameraRead(camera);
             });
         });
     }

@@ -123,6 +123,48 @@ void thinXTickLabels(vtkRenderer *renderer,
     }
 }
 
+visivo::AxisReach measureAxesReach(vtkRenderer *renderer,
+                                   const std::vector<vtkSmartPointer<vtkTextActor>> &xTicks,
+                                   const std::vector<vtkSmartPointer<vtkTextActor>> &yTicks,
+                                   vtkTextActor *xTitle, vtkTextActor *yTitle, double axisX,
+                                   double bottomMargin, double yTop)
+{
+    visivo::AxisReach r;
+    if (!renderer)
+        return r;
+    // A text actor's box is relative to its own position.
+    const auto box = [renderer](vtkTextActor *a, double out[4]) {
+        if (!a || !a->GetVisibility())
+            return false;
+        a->GetBoundingBox(renderer, out);
+        if (!(out[1] > out[0]) || !(out[3] > out[2]))
+            return false;
+        const double *p = a->GetPositionCoordinate()->GetValue();
+        out[0] += p[0];
+        out[1] += p[0];
+        out[2] += p[1];
+        out[3] += p[1];
+        return true;
+    };
+    double b[4];
+    const auto leftOf = [&](vtkTextActor *a) {
+        if (box(a, b))
+            r.left = std::max(r.left, axisX - b[0]);
+    };
+    for (const auto &tick : yTicks) {
+        leftOf(tick);
+        if (box(tick, b))
+            r.top = std::max(r.top, b[3] - yTop);
+    }
+    leftOf(yTitle);
+    for (const auto &tick : xTicks)
+        if (box(tick, b))
+            r.bottom = std::max(r.bottom, bottomMargin - b[2]);
+    if (box(xTitle, b))
+        r.bottom = std::max(r.bottom, bottomMargin - b[2]);
+    return r;
+}
+
 void configureTickLabelActor(vtkTextActor *actor, bool rightAligned)
 {
     actor->GetTextProperty()->SetColor(1., 1., 1.);

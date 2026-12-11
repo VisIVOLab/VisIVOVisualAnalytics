@@ -808,6 +808,16 @@ private:
     /// the x labels and titles, the margins): the one the axes are laid along, so what is
     /// fitted inside it stays inside them.
     CubeGeom::ImageGutter wcsGutter(const int size[2]) const;
+    /// What the axes draw beyond the picture (device px), as the overlay last placed it: the plot
+    /// block of a panel is centred on this, not on the room the gutter keeps (#846).
+    struct WcsDrawn
+    {
+        double left{ 0.0 };
+        double bottom{ 0.0 };
+        double top{ 0.0 };
+    };
+    WcsDrawn m_wcsDrawn;
+    void noteWcsDrawn(double left, double bottom, double top);
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };

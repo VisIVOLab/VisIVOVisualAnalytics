@@ -1,16 +1,21 @@
 #pragma once
 
 #include <QColor>
+#include <QPointer>
+#include <QElapsedTimer>
 #include <QPair>
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 
 #include "ColourBarLayout.h"
 #include "VolumeColorbar.h"
 
 class QPainter;
+class QStackedWidget;
+class QTimer;
 
 /// The strip beside a view that holds its colour bars (issue #682): the bars
 /// are never drawn over the data. The view and the column sit side by side in
@@ -46,6 +51,63 @@ public:
     /// The background of the view the column stands beside.
     void setBackground(const QColor &colour);
     QColor background() const { return m_background; }
+
+    /// The furthest reach of the bars shown on `host` from the stack's right edge (their widths
+    /// and gaps); 0 with none.
+    static int stackReach(const QWidget *host);
+    /// The same reach from what the bars' looks take (VolumeColorbar::widthFor), the figure the
+    /// 2-D gutter is made of, not from their geometry, which lags a bar not placed yet.
+    static int plotReach(const QWidget *host);
+    /// What the bars draw right of the picture in a 2-D pane: the gap to the colour strip and the
+    /// stack up to where its labels end (the padding inside the first and the last widget is not
+    /// drawn), the pane's right margin not counted; 0 with none. The figure the plot block's
+    /// margins are made of.
+    static int plotSideExtent(const QWidget *host);
+    /// Where the stack's right edge stands in a 2-D `host`, as its distance from the host's right
+    /// edge (logical pixels); none puts it back at the column margin. The pane sets it so the
+    /// bars stand a fixed gap from the picture, the plot block being centred (#846).
+    static void setRightInset(QWidget *host, std::optional<int> pixels);
+    static std::optional<int> rightInsetOf(const QWidget *host);
+    /// Stands the bars of a 2-D `host` `paneWidth` wide (logical pixels) the gap right of its
+    /// picture, which ends at `imageRight`, measured to the colour strip as drawn (the widget
+    /// starts a padding earlier): sets the right inset (none for no bars).
+    static void standBesidePicture(QWidget *host, double paneWidth, double imageRight);
+
+    /// Like wrap(), but the column is an overlay on `content`, which keeps the host's whole
+    /// width and the mouse (#846): the column lets every mouse event through and paints an
+    /// opaque plate, in its background colour, only under its bars. It stands right of the box's
+    /// framed area (visivo::colourbar::bar3dColumnX) and moves to the pane's edge when the data
+    /// reaches it (setDataRightProvider). For the 3-D views.
+    static ColourBarColumn *wrapOverlay(QWidget *content);
+    bool isOverlay() const { return m_overlay; }
+    /// An overlay whose bars stand beside the view for now (no room to move aside, or a page with
+    /// no camera to read), not over it.
+    bool isBeside() const { return m_beside; }
+    /// The projected right edge of the data in the host's pixels (nothing when the view's camera
+    /// is not known: the bars then keep the position they have). Asked by updateAside().
+    void setDataRightProvider(std::function<std::optional<double>()> provider);
+    /// Reads the camera of one page for setDataRightProvider: `stack` holds the pages of the 3-D
+    /// view, `page` is the stack's widget (not necessarily the render widget inside it) whose
+    /// camera `dataRight` knows, `view` the widget whose size the projection is made for, and
+    /// `dataRight` the data's projected right edge in a view of that size. Called once per page
+    /// that has a readable camera (the local one, the streamed one); the page on show answers.
+    /// Any other page: the bars keep the position they have.
+    void followCamera(QStackedWidget *stack, QWidget *page, QWidget *view,
+                      std::function<std::optional<double>(int, int)> dataRight);
+    /// Pages of `stack` that have no camera the client can read (a ray-traced picture, a
+    /// streamed page whose camera cannot be had): the bars stand BESIDE the view there, so they
+    /// never cover data that cannot be seen to move. `noCamera` is asked with the page on show;
+    /// refreshMode() says it may answer differently now.
+    void keepBesideOn(QStackedWidget *stack, std::function<bool(QWidget *)> noCamera);
+    /// Re-decide beside / over and the aside position (a camera or the answer of keepBesideOn
+    /// changed).
+    void refreshMode();
+    /// Keeps the plate in the colour of the page on screen: `backgroundOf(page)` is asked now and
+    /// whenever the stack changes page.
+    void followPageBackground(QStackedWidget *stack, std::function<QColor(QWidget *page)> backgroundOf);
+    /// Decides again whether the bars stand aside (with hysteresis) and places them; a window
+    /// calls it after each frame of the 3-D view.
+    void updateAside();
 
     /// The width the colour bars shown on `host` need beside the data: their
     /// furthest reach from the right edge, the gap to the data and the margin; 0
@@ -120,4 +182,28 @@ private:
     int m_width{ 0 };
     bool m_autoStack{ false };
     bool m_stacking{ false };
+    bool m_overlay{ false };
+    bool m_aside{ false };
+    /// An overlay column that stands beside the view for now: for lack of room, or for want of a
+    /// camera to read.
+    bool m_beside{ false };
+    bool m_besideByRoom{ false };   ///< the room's own verdict, with its hysteresis
+    struct CameraPage
+    {
+        QPointer<QWidget> page;
+        QPointer<QWidget> view;
+        std::function<std::optional<double>(int, int)> dataRight;
+    };
+    QVector<CameraPage> m_cameraPages;
+    QPointer<QStackedWidget> m_cameraStack;
+    QPointer<QStackedWidget> m_noCameraStack;
+    std::function<bool(QWidget *)> m_noCamera;
+    QTimer *m_poll{ nullptr };       ///< looks at the camera now and then (setDataRightProvider)
+    QElapsedTimer m_logClock;
+    bool m_lastNone{ false };
+    double m_lastRight{ 0.0 };   ///< the data's right edge as last logged (log throttle)
+    std::function<std::optional<double>()> m_dataRight;
+    void placeOverlay();
+    /// Overlay or beside the view, by the host's shape (visivo::colourbar::bar3dBesideView).
+    void updateMode();
 };

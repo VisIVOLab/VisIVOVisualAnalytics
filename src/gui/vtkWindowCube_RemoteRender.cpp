@@ -134,6 +134,7 @@
 #include <QMetaObject>
 #include <QMenu>
 #include <QMessageBox>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -778,7 +779,7 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
     if (!this->m_remoteCameraTimer) {
         this->m_remoteCameraTimer = new QTimer(this);
         this->m_remoteCameraTimer->setSingleShot(true);
-        this->m_remoteCameraTimer->setInterval(700);
+        this->m_remoteCameraTimer->setInterval(250);
         QObject::connect(this->m_remoteCameraTimer, &QTimer::timeout, this, [this]() {
             const QString sid = this->m_renderSessionId;
             if (sid.isEmpty() || !this->m_remoteRenderWidget
@@ -795,11 +796,37 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
             QNetworkReply *reply = this->m_renderNam->get(req);
             QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, sid]() {
                 reply->deleteLater();
-                if (reply->error() != QNetworkReply::NoError || sid != this->m_renderSessionId)
-                    return;   // an older backend without the route, or another session by now
+                if (sid != this->m_renderSessionId)
+                    return;   // another session by now
                 const QJsonObject camera = QJsonDocument::fromJson(reply->readAll()).object();
-                if (!visivo::remote::setCameraCommand(camera).isEmpty())
+                const bool usable = reply->error() == QNetworkReply::NoError
+                        && !visivo::remote::setCameraCommand(camera).isEmpty();
+                // What is known of the camera belongs to one session.
+                if (this->m_remoteStreamCameraSid != sid) {
+                    this->m_remoteStreamCamera.reset();
+                    this->m_remoteStreamHealth.reset();
+                    this->m_remoteStreamCameraSid = sid;
+                }
+                const auto parsed = usable ? visivo::framing::cameraFromJson(camera)
+                                           : std::optional<visivo::framing::Camera>();
+                if (usable)
                     this->m_remoteCamera = camera;
+                if (parsed) {
+                    this->m_remoteStreamCamera = parsed;
+                    this->m_remoteStreamHealth.noteRead();
+                } else {
+                    // A failed read keeps the camera, the mode and the position the bars have
+                    // (a switch resizes the stream); asked again meanwhile, and only a page that
+                    // stays blind puts them beside the view (StreamCameraHealth).
+                    const long long now = QDateTime::currentMSecsSinceEpoch();
+                    this->m_remoteStreamHealth.noteFailure(now);
+                    if (!this->m_remoteStreamHealth.blind()) {
+                        this->scheduleRemoteCameraSnapshot();
+                        return;
+                    }
+                }
+                if (this->m_barColumn3d)
+                    this->m_barColumn3d->refreshMode();
             });
         });
     }
@@ -860,8 +887,19 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
 {
     // The stream takes input from here on: settle whether its pane is the
     // active one now, not at whatever focus or layout change came last.
-    if (state == QLatin1String("Live"))
+    // The stream stopped or came back: what the failed camera reads of the one before said means
+    // nothing now (a verdict kept would flip the bars twice around a reconnect).
+    {
+        const bool wasBlind = this->m_remoteStreamHealth.blind();
+        this->m_remoteStreamHealth.reset();
+        if (wasBlind && this->m_barColumn3d)
+            this->m_barColumn3d->refreshMode();
+    }
+    if (state == QLatin1String("Live")) {
         this->refreshPaneInteractors();
+        // Where the data stands in this picture, for the colour bars.
+        this->scheduleRemoteCameraSnapshot();
+    }
     if (state == QLatin1String("Live")) {
         // Streaming: the header's Remote switch says so, the chip has nothing to add.
         this->clearRenderHint();

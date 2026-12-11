@@ -39,6 +39,9 @@
 #include <functional>
 #include <optional>
 
+#include "Bar3dPlacement.h"
+#include "SubfindTargetFraming.h"
+
 #include <vector>
 
 class ObjectPropertiesDialog;
@@ -1345,6 +1348,11 @@ private:
     QPointer<ColourBarColumn> m_barColumn;
     QPointer<RemoteRenderWidget> m_remoteWidget;
     QPointer<RemotePointView> m_remoteView;
+    /// The streamed session's camera as the backend last reported it (RemotePointView::cameraRead),
+    /// kept through a failed read, and how its reads have gone: the colour bars follow the camera,
+    /// and stand beside the view on the streamed page only once it is blind for good (#846).
+    std::optional<visivo::framing::Camera> m_streamCamera;
+    visivo::colourbar::StreamCameraHealth m_streamHealth;
     QPointer<QAction> m_actRenderRemote;
     QPointer<QAction> m_actLoadAllRows;   ///< View > Rendering > Load all rows here...
     QPointer<QLabel> m_renderBadge;
@@ -1416,6 +1424,8 @@ private:
     void showLutEditor();
     /// @p chosen: from View > Rendering (a refusal says why), not a reload of the rows.
     void applyRenderMode(RenderMode mode, bool chosen = false);
+    /// A read of the streamed camera failed (or gave none): see m_streamHealth.
+    void noteStreamCameraFailure();
     void updateRenderBadge();
     /// The view's state as commands for the backend (sent when changed).
     void pushRemoteState();

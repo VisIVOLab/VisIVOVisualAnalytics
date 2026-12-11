@@ -105,6 +105,9 @@ class vtkCallbackCommand;
 
 #include <QFutureWatcher>
 #include <optional>
+
+#include "Bar3dPlacement.h"
+#include "SubfindTargetFraming.h"
 #include <QCloseEvent>
 #include <QElapsedTimer>
 #include <QHash>
@@ -3185,6 +3188,11 @@ protected:
     /// the LUT's actual extremes (§3.0b) so the labels never clip. Shared by the fit,
     /// the colorbar and the WCS overlay so all three agree on where the data ends.
     CubeGeom::ImageGutter gutter2dFor(bool slice) const;
+    /// The room the bars and axes keep, before the plot block is centred (#846): what the
+    /// overlay reads to tell a squeezed axis column from a roomy one.
+    CubeGeom::ImageGutter rawGutter2dFor(bool slice) const;
+    /// The overlay measured what a 2-D view's axes draw: the layout follows when it changed.
+    void noteAxesReach(bool slice, const visivo::AxisReach &measured);
     /// Device-pixel ratio of the host widget for a 2-D view — the gutter and
     /// colorbar live in device px, so every authored (logical) number scales by it.
     double dprFor(bool slice) const;
@@ -4375,6 +4383,11 @@ protected:
     /// left and top of those fits: the gutter's whole shape, to read the zoom back against it
     double m_slice2dFitLeft{ -1. }, m_slice2dFitTop{ -1. };
     double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
+    /// What each 2-D view's axes draw beyond the picture, measured from the text actors as the
+    /// overlay placed them (device px; bottom 0 until measured): the plot block is centred on it
+    /// (#846).
+    visivo::AxisReach m_slice2dReach;
+    visivo::AxisReach m_moment2dReach;
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
     QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
@@ -5094,6 +5107,12 @@ protected:
     QJsonObject           m_remoteCamera;
     QTimer               *m_remoteCameraTimer{ nullptr };
     bool                  m_remoteCameraRestore{ false };
+    /// The camera above, parsed (kept through a failed read), the session it was read from (it
+    /// means nothing for another) and how its reads have gone: the colour bars place themselves
+    /// by it on the Remote page, and stand beside the view only once it is blind for good (#846).
+    std::optional<visivo::framing::Camera> m_remoteStreamCamera;
+    QString               m_remoteStreamCameraSid;
+    visivo::colourbar::StreamCameraHealth m_remoteStreamHealth;
     // The session asked for now replaces one that dropped (automatically or
     // by Retry): its failure is a failed replacement, answered with Retry on
     // the remote page, not a fall back to Local.

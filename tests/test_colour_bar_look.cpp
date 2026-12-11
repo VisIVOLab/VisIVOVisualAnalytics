@@ -3,6 +3,7 @@
 // offscreen; needs QtWidgets, QtPrintSupport (QCustomPlot) and VTK (the 3-D
 // views' export, RenderExport.cpp), so it is a process of its own.
 
+#include "Bar3dPlacement.h"
 #include "ColourBarColumn.h"
 #include "PlotColourBar.h"
 #include "VolumeColorbar.h"
@@ -15,6 +16,7 @@
 #include <QEvent>
 #include <QImage>
 #include <QTemporaryDir>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QtTest>
 
@@ -106,6 +108,13 @@ private slots:
     void aSavedPlotCarriesTheBarBesideTheData();
     void a3dExportKeepsTheBarOutsideTheData();
     void theBarFontIsTheScreensAndNotMonospace();
+    void aLongDescriptionDoesNotWidenTheBar();
+    void the3dBarsOverlayAFullWidthViewAndSlideAside();
+    void theOverlayFollowsThePageOnScreen();
+    void aPaneWithNoRoomKeepsItsBarsBesideTheView();
+    void theBarsLookAtTheCameraOnATimerToo();
+    void aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside();
+    void a2dPaneStandsItsBarsBesideThePicture();
 };
 
 void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
@@ -548,6 +557,334 @@ void TestColourBarLook::theBarFontIsTheScreensAndNotMonospace()
         ColourBarColumn::paint(painter, file.size(), column.snapshot());
     }
     QCOMPARE(file, screen);
+}
+
+void TestColourBarLook::aLongDescriptionDoesNotWidenTheBar()
+{
+    // The particle window's bar: "LogMass" over "visual smoothing (Gaussian, uniform width)".
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const QString sentence = u"visual smoothing (Gaussian, uniform width)"_s;
+    const VolumeColorbar::Look plain = makeLook(u"LogMass"_s, QString(), QString(), std::nullopt);
+    const VolumeColorbar::Look noted = makeLook(u"LogMass"_s, sentence, QString(), std::nullopt);
+    const int wide = VolumeColorbar::widthFor(fm, noted);
+    // Far narrower than the sentence on one row, and no wider than the wrap limit allows.
+    QVERIFY(wide < visivo::colourbar::kPad + fm.horizontalAdvance(sentence) + visivo::colourbar::kPad);
+    const int limit = visivo::colourbar::textLimitPx(VolumeColorbar::labelsWidth(fm, noted));
+    QVERIFY(wide <= std::max(VolumeColorbar::widthFor(fm, plain),
+                             visivo::colourbar::kPad + limit + visivo::colourbar::kPad));
+    for (const QString &row : VolumeColorbar::noteLines(fm, noted))
+        QVERIFY(fm.horizontalAdvance(row) <= limit);
+    QVERIFY(VolumeColorbar::noteLines(fm, noted).size() > 1);
+    // A long title wraps the same way.
+    VolumeColorbar::Look titled = plain;
+    titled.title = u"Gas density in M_sun per kpc cubed, smoothed"_s;
+    QVERIFY(VolumeColorbar::titleLines(fm, titled).size() > 1);
+    QVERIFY(VolumeColorbar::widthFor(fm, titled)
+            <= std::max(VolumeColorbar::widthFor(fm, plain),
+                        visivo::colourbar::kPad + limit + visivo::colourbar::kPad));
+    // A bar with a threshold keeps the same width and rows as the caption changes.
+    VolumeColorbar::Look cut = makeLook(u"rho"_s, QString(), u"threshold 0.1"_s, 0.4);
+    VolumeColorbar::Look cutOut = cut;
+    cutOut.thresholdCaption = u"threshold -8.88e-88 < Min"_s;
+    QCOMPARE(VolumeColorbar::widthFor(fm, cut), VolumeColorbar::widthFor(fm, cutOut));
+    QCOMPARE(VolumeColorbar::thresholdLines(fm, cut).size(),
+             VolumeColorbar::thresholdLines(fm, cutOut).size());
+}
+
+void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
+{
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    column->setBackground(QColor(0, 0, 4));
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);   // follows the column's resizes, as in the windows
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    std::optional<double> dataRight;
+    column->setDataRightProvider([&dataRight]() { return dataRight; });
+    parent.resize(1100, 500);
+    parent.show();
+    QCoreApplication::processEvents();
+    namespace cb = visivo::colourbar;
+    QVERIFY(column->isOverlay());
+    QVERIFY(column->reservedWidth() > 0);
+    // The view keeps the whole host, and the mouse goes through the column to it.
+    QCOMPARE(view->geometry(), host->rect());
+    QVERIFY(column->testAttribute(Qt::WA_TransparentForMouseEvents));
+    // No camera known (a streamed page): the framed position, a gap right of the box's area.
+    const int framed = cb::bar3dFramedX(host->width(), host->height(), column->width());
+    QCOMPARE(column->x(), framed);
+    QVERIFY(framed < cb::bar3dEdgeX(host->width(), column->width()));
+    QCOMPARE(column->height(), host->height());
+    // Data left of the plate: it stays. Data reaching the plate: it slides to the edge.
+    dataRight = framed - 200.0;
+    column->updateAside();
+    QCOMPARE(column->x(), framed);
+    dataRight = framed + cb::kDataGap;
+    column->updateAside();
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    // It stays aside while the data is inside the hysteresis band, and returns once clear.
+    dataRight = framed + cb::kDataGap - cb::kAsideGap - cb::kAsideHysteresis / 2.0;
+    column->updateAside();
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    dataRight = framed - 200.0;
+    column->updateAside();
+    QCOMPARE(column->x(), framed);
+    // The plate is painted explicitly in the background colour (not the style's), under the bars.
+    QImage shot(column->size(), QImage::Format_ARGB32_Premultiplied);
+    shot.fill(Qt::transparent);
+    column->render(&shot, QPoint(), QRegion(), QWidget::RenderFlags());
+    const QRect barRect = bar->geometry();
+    QCOMPARE(shot.pixelColor(barRect.left() - 2, barRect.top() - 2), QColor(0, 0, 4));
+    // Outside the plate the column is transparent: nothing is painted there.
+    QCOMPARE(shot.pixelColor(1, host->height() / 2).alpha(), 0);
+}
+
+
+void TestColourBarLook::theOverlayFollowsThePageOnScreen()
+{
+    namespace cb = visivo::colourbar;
+    // The 3-D windows' arrangement: a stack whose page 0 is a CONTAINER holding the render
+    // widget (the cube window), page 1 another page (streamed), page 2 a third (ray-traced).
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *stack = new QStackedWidget(&parent);
+    layout->addWidget(stack);
+    auto *local = new QWidget(stack);
+    auto *localLayout = new QVBoxLayout(local);
+    localLayout->setContentsMargins(0, 0, 0, 0);
+    auto *render = new QWidget(local);
+    localLayout->addWidget(render);
+    auto *streamed = new QWidget(stack);
+    auto *traced = new QWidget(stack);
+    stack->addWidget(local);
+    stack->addWidget(streamed);
+    stack->addWidget(traced);
+
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(stack);
+    ColourBarColumn::setBottomReserve(column, 300);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    // The data reach is far right in this fake camera, whatever the page.
+    int asked = 0;
+    column->followCamera(stack, local, render, [&asked](int, int) -> std::optional<double> {
+        ++asked;
+        return 5000.0;
+    });
+    column->followPageBackground(stack, [&](QWidget *page) {
+        return page == traced ? QColor(0, 0, 0) : page == streamed ? QColor(15, 15, 25) : QColor(0, 0, 4);
+    });
+    parent.resize(1100, 500);
+    parent.show();
+    QCoreApplication::processEvents();
+
+    // The local page is on screen: its camera is read through the container's page and the bars
+    // move aside.
+    column->updateAside();
+    QVERIFY(asked > 0);
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+
+    // Another page: no camera is read and the bars keep their place; the plate colour follows.
+    stack->setCurrentWidget(streamed);
+    const int before = asked;
+    column->updateAside();
+    QCOMPARE(asked, before);
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    QCOMPARE(column->background(), QColor(15, 15, 25));
+    stack->setCurrentWidget(traced);
+    QCOMPARE(column->background(), QColor(0, 0, 0));
+    stack->setCurrentWidget(local);
+    QCOMPARE(column->background(), QColor(0, 0, 4));
+
+    // The plate never reaches into the strip a control keeps along the bottom: below the
+    // reserve the column is transparent, although the plate is padded past the bars.
+    QImage shot(column->size(), QImage::Format_ARGB32_Premultiplied);
+    shot.fill(Qt::transparent);
+    column->render(&shot, QPoint(), QRegion(), QWidget::RenderFlags());
+    const int floor = column->height() - 300;
+    QVERIFY(floor > 0);
+    const int x = bar->geometry().left() - 2;
+    QCOMPARE(shot.pixelColor(x, floor + 2).alpha(), 0);
+}
+
+void TestColourBarLook::theBarsLookAtTheCameraOnATimerToo()
+{
+    // A camera that moves while no frame is swapped (nothing calls updateAside): the column
+    // still sees it within a fraction of a second.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    std::optional<double> dataRight = 100.0;
+    column->setDataRightProvider([&dataRight]() { return dataRight; });
+    parent.resize(1000, 500);
+    parent.show();
+    QCoreApplication::processEvents();
+    namespace cb = visivo::colourbar;
+    const int colW = column->reservedWidth();
+    const int framed = cb::bar3dFramedX(host->width(), host->height(), colW);
+    QCOMPARE(column->x(), framed);
+    dataRight = 5000.0;
+    QTRY_COMPARE_WITH_TIMEOUT(column->x(), cb::bar3dEdgeX(host->width(), colW), 1000);
+    dataRight = 100.0;
+    QTRY_COMPARE_WITH_TIMEOUT(column->x(), framed, 1000);
+}
+
+void TestColourBarLook::aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside()
+{
+    namespace cb = visivo::colourbar;
+    // The particle window's stack: the local page, the streamed one and a ray-traced one.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *stack = new QStackedWidget(&parent);
+    layout->addWidget(stack);
+    auto *local = new QWidget(stack);
+    auto *streamed = new QWidget(stack);
+    auto *traced = new QWidget(stack);
+    stack->addWidget(local);
+    stack->addWidget(streamed);
+    stack->addWidget(traced);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(stack);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    // Each camera answers for its own page only: the page on show is the one asked.
+    std::optional<double> localRight = 100.0, streamedRight;
+    int askedLocal = 0, askedStreamed = 0;
+    column->followCamera(stack, local, local, [&](int, int) {
+        ++askedLocal;
+        return localRight;
+    });
+    column->followCamera(stack, streamed, streamed, [&](int, int) {
+        ++askedStreamed;
+        return streamedRight;
+    });
+    bool streamedBlind = false;
+    column->keepBesideOn(stack, [&](QWidget *page) {
+        return page == traced || (page == streamed && streamedBlind);
+    });
+    parent.resize(1200, 300);   // wide and short: room to move aside
+    parent.show();
+    QCoreApplication::processEvents();
+    const int colW = column->reservedWidth();
+    QVERIFY(!column->isBeside());
+    const int framed = cb::bar3dFramedX(host->width(), host->height(), colW);
+    const int edge = cb::bar3dEdgeX(host->width(), colW);
+
+    // The streamed page, its camera not read yet: the local camera is not asked, the bars
+    // keep their place; then the backend's camera puts the data against them and they slide.
+    stack->setCurrentWidget(streamed);
+    askedLocal = 0;
+    column->updateAside();
+    QCOMPARE(askedLocal, 0);
+    QVERIFY(askedStreamed > 0);
+    QCOMPARE(column->x(), framed);
+    streamedRight = 5000.0;
+    column->updateAside();
+    QCOMPARE(column->x(), edge);
+    streamedRight = 100.0;
+    column->updateAside();
+    QCOMPARE(column->x(), framed);
+
+    // The backend gives no camera: the bars stand beside the view, with the room there is.
+    streamedBlind = true;
+    column->refreshMode();
+    QVERIFY(column->isBeside());
+    streamedBlind = false;
+    column->refreshMode();
+    QVERIFY(!column->isBeside());
+
+    // A ray-traced page has no camera at all: beside, and back over the view on another page.
+    stack->setCurrentWidget(traced);
+    QVERIFY(column->isBeside());
+    stack->setCurrentWidget(local);
+    QVERIFY(!column->isBeside());
+}
+
+void TestColourBarLook::aPaneWithNoRoomKeepsItsBarsBesideTheView()
+{
+    namespace cb = visivo::colourbar;
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    // A camera that always reaches far right: in an overlay the bars would go aside.
+    column->setDataRightProvider([]() -> std::optional<double> { return 5000.0; });
+    parent.resize(1000, 600);
+    parent.show();
+    QCoreApplication::processEvents();
+    const int colW = column->reservedWidth();
+    QVERIFY(colW > 0);
+    // Room to move aside: over the view, which keeps the whole host.
+    QVERIFY(cb::bar3dAsideRoom(host->width(), host->height(), colW) >= cb::kMinAsideRoom);
+    QCOMPARE(view->width(), host->width());
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));   // data reaches the plate: aside
+    // About as wide as tall: no room. The view stops at the bars and the bars stand beside it,
+    // wherever the data is, and the view's own resize carries the narrower width.
+    parent.resize(780, 600);
+    QCoreApplication::processEvents();
+    QCOMPARE(cb::bar3dAsideRoom(host->width(), host->height(), colW), 0);
+    QCOMPARE(view->width(), host->width() - colW);
+    QCOMPARE(column->x(), view->width());
+    QCOMPARE(view->geometry().right() + 1, column->x());
+    // Widening a little keeps it beside (the hysteresis); widening a lot takes the overlay back.
+    parent.resize(780 + cb::kMinAsideRoom + 8, 600);
+    QCoreApplication::processEvents();
+    QCOMPARE(view->width(), host->width() - colW);
+    parent.resize(1000, 600);
+    QCoreApplication::processEvents();
+    QCOMPARE(view->width(), host->width());
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));
+}
+
+void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
+{
+    QWidget host;
+    host.resize(900, 400);
+    auto *bar = new VolumeColorbar(&host);
+    bar->setLook(makeLook(u"K"_s, QString(), QString(), std::nullopt));
+    bar->attachTo(&host);   // follows its host's resizes
+    host.show();
+    bar->show();
+    const int reach = ColourBarColumn::stackReach(&host);
+    QVERIFY(reach > 0);
+    // Default: against the column margin at the host's right edge.
+    QCOMPARE(bar->geometry().right() + 1 + visivo::colourbar::kColumnMargin, host.width());
+    // The picture ends at x = 400: the bar's colour strip starts a gap right of it (the widget
+    // starts a padding earlier), whatever the host's width.
+    namespace cb = visivo::colourbar;
+    ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
+    QCOMPARE(bar->geometry().left() + cb::kPad, 400 + cb::kDataGap);
+    host.resize(1000, 400);
+    QCOMPARE(bar->geometry().left() + cb::kPad, 400 + cb::kDataGap + 100);
+    // What the block counts is what is drawn: the gap, the strip and its labels, not the padding
+    // inside the widget at both ends.
+    QCOMPARE(ColourBarColumn::plotSideExtent(&host), cb::kDataGap + reach - 2 * cb::kPad);
+    // No bars shown: the default is back.
+    bar->hide();
+    ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
+    QVERIFY(!ColourBarColumn::rightInsetOf(&host).has_value());
 }
 
 QTEST_MAIN(TestColourBarLook)

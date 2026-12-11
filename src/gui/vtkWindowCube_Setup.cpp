@@ -1,6 +1,12 @@
 #include "vtkWindowCube.h"
+#include <QOpenGLWidget>
+#include <QPointer>
+#include <memory>
 
 #include "ColourBarColumn.h"
+#include "Bar3dPlacement.h"
+#include "RaytraceViewport.h"
+#include "RenderBackground.h"
 #include "LutColourBar.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
@@ -142,6 +148,7 @@
 #include <QResizeEvent>
 #include <QStackedWidget>
 #include <QSplitter>
+#include <QDateTime>
 #include <QTimer>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -819,13 +826,67 @@ void vtkWindowCube::setupWorkspaceDocks()
     this->m_paneSplitter = new QSplitter(Qt::Horizontal, ui->centralwidget);
     this->m_paneSplitter->setObjectName(u"paneSplitter"_s);
     this->m_paneSplitter->setChildrenCollapsible(false);
-    // The 3-D view with the strip of its colour bars beside it: the bars are not
-    // drawn over the data (#682).
-    this->m_barColumn3d = ColourBarColumn::wrap(this->m_renderStack);
+    // The 3-D view keeps the whole pane; its colour bars stand on an opaque plate over the view,
+    // right of the box's framed area and clear of the data (#682, #846). They slide to the pane's
+    // edge when a zoom or a pan brings the data up to them (the local view's camera is read
+    // after each frame; a streamed or ray-traced page keeps the framed position).
+    this->m_barColumn3d = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn3d->parentWidget();
     // The channel slider spans the view and its strip (see channelOverlay): the
     // bars stand clear of it.
     ColourBarColumn::setBottomReserve(this->m_barColumn3d, ChannelOverlay::reservedHeight());
+    // Page 0 of the stack is the local container that holds ui->vtkCube: that is the page whose
+    // camera the client knows (the container, not the render widget inside it, is what the
+    // stack shows).
+    {
+        auto cache = std::make_shared<CubeGeom::DataRightCache>();
+        this->m_barColumn3d->followCamera(
+                this->m_renderStack, this->m_renderStack->widget(0), ui->vtkCube,
+                [this, cache](int width, int height) -> std::optional<double> {
+                    auto *rw = ui->vtkCube->renderWindow();
+                    auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
+                    return cache->get(ren, width, height);
+                });
+    }
+    // The Remote page: the camera the backend draws with (scheduleRemoteCameraSnapshot), over the
+    // cube's box in voxel coordinates: the session's world is the cube's voxels (pixel i centred
+    // on i, x < remoteDatasetWidth), independent of any preview the local page shows; the plane
+    // pick (handleRemotePlanePick) reads the same camera in the same frame and only afterwards
+    // maps the hit to the local display world (cubeToDisplay). Read
+    // after a turn, a wheel, a resize and when the stream goes live, not during a drag.
+    this->m_barColumn3d->followCamera(
+            this->m_renderStack, this->m_remoteRenderContainer, this->m_remoteRenderWidget,
+            [this](int, int) -> std::optional<double> {
+                if (!this->m_remoteStreamCamera || !this->m_remoteRenderWidget
+                    || this->m_remoteStreamCameraSid != this->m_renderSessionId)
+                    return std::nullopt;
+                const std::array<double, 6> box = { -0.5, this->remoteDatasetWidth - 0.5,
+                                                    -0.5, this->remoteDatasetHeight - 0.5,
+                                                    -0.5, this->remoteDatasetDepth - 0.5 };
+                const QRect frame = this->m_remoteRenderWidget->frameRect();
+                return visivo::colourbar::streamedDataRightPx(*this->m_remoteStreamCamera, box, frame.x(),
+                                                              frame.width(), frame.height());
+            });
+    // The ray-traced picture has no camera to read, and a streamed page the backend gave none
+    // for is as blind: the bars stand beside the view there, never over data they cannot see.
+    this->m_barColumn3d->keepBesideOn(this->m_renderStack, [this](QWidget *page) {
+        if (this->m_rtView && page == this->m_rtView.data())
+            return true;
+        return page == this->m_remoteRenderContainer && !this->m_renderSessionId.isEmpty()
+                && this->m_remoteStreamCameraSid == this->m_renderSessionId
+                && this->m_remoteStreamHealth.blind();
+    });
+    QObject::connect(ui->vtkCube, &QOpenGLWidget::frameSwapped, this, [column = QPointer(this->m_barColumn3d)]() {
+        if (column)
+            column->updateAside();
+    });
+    // The plate is the ground of the page on screen (visivo::renderbg), not a copy of it.
+    this->m_barColumn3d->followPageBackground(this->m_renderStack, [this](QWidget *page) {
+        const auto rgb = visivo::renderbg::cube(page == this->m_rtView.data()
+                                                        ? visivo::renderbg::Page::Raytraced
+                                                        : visivo::renderbg::Page::Local);
+        return QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
+    });
     this->m_paneSplitter->addWidget(this->m_renderHost);    // 3D pane
     this->m_paneSplitter->addWidget(ui->vtkImage);          // 2D pane
     this->m_paneSplitter->setStretchFactor(0, 1);
@@ -1050,7 +1111,7 @@ void vtkWindowCube::setupRenderModeUi()
 void vtkWindowCube::setupCubeRenderer()
 {
     vtkNew<vtkRenderer> ren;
-    ren->SetBackground(0.0, 0.0, 0.0157);   // #000004 — scientific colormaps need black (VisivoTheme.h)
+    ren->SetBackground(visivo::renderbg::kCube[0], visivo::renderbg::kCube[1], visivo::renderbg::kCube[2]);   // #000004 — scientific colormaps need black (VisivoTheme.h)
 
     vtkNew<vtkGenericOpenGLRenderWindow> win;
     win->AddRenderer(ren);

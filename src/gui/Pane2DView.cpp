@@ -1,5 +1,6 @@
 #include "Pane2DView.h"
 
+#include "ChannelOverlay.h"
 #include "ColorMaps.h"
 #include "ColourBarColumn.h"
 #include "CubeViewportGeometry.h"
@@ -817,7 +818,7 @@ int Pane2DView::barRoom() const
     return ColourBarColumn::roomIfFull(m_widget);
 }
 
-CubeGeom::ImageGutter Pane2DView::gutter() const
+CubeGeom::ImageGutter Pane2DView::rawGutter() const
 {
     const double d = dpr();
     CubeGeom::ImageGutter g = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
@@ -835,14 +836,42 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
     return g;
 }
 
+CubeGeom::ImageGutter Pane2DView::gutter() const
+{
+    const double d = dpr();
+    const CubeGeom::ImageGutter g = this->rawGutter();
+    // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
+    // fixed gap from the image instead of at the pane's edge (#846). Its edges are what the
+    // overlay draws (visivo::axisReach, the numbers it places the labels and titles with), not the
+    // room the gutter keeps for them; the channel bar's strip is left out.
+    const bool yTitle = !this->yTitleHidden(g);
+    const bool xTitle = !(m_bottomReserve > 0 && g.bottom - m_bottomReserve * d < 46. * d);
+    // Measured on the overlay's actors once they have drawn; the estimate stands until then.
+    const visivo::AxisReach reach = !m_showWcsAxes ? visivo::AxisReach{}
+            : m_reach.bottom > 0.0 ? m_reach : visivo::axisReach(true, 0, yTitle, xTitle, d);
+    // The margin to the channel slider is measured to its top edge.
+    const double sliderTop = m_bottomReserve > 0
+            ? std::max(0, m_bottomReserve - (ChannelOverlay::reservedHeight() - ChannelOverlay::sliderTopHeight()))
+            : 0;
+    return CubeGeom::centredOnBlock(g, ColourBarColumn::plotSideExtent(m_widget) * d, reach.left,
+                                    reach.bottom, reach.top, sliderTop * d);
+}
+
+bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const
+{
+    // A narrow pane squeezes the axis column (fitGutterToViewport): the numbers stay, the
+    // rotated title would sit on top of them. Read from the gutter before centring moves it.
+    return raw.left < 0.8 * CubeGeom::ImageGutter{}.left * dpr();
+}
+
 void Pane2DView::refitForLut()
 {
     // A colour map, stretch, range or window/level change: the colour bar's label may have
     // changed width, which moves the gutter, and then only the frame moves: the zoom and pan
     // stay (fit with force would frame the whole image again). Drawn either way, for the colours.
-    const auto before = std::make_tuple(m_fitSize, m_fitRight, m_fitBottom);
+    const auto before = std::make_tuple(m_fitSize, m_fitLeft, m_fitRight, m_fitBottom);
     this->fit(false);
-    if (before == std::make_tuple(m_fitSize, m_fitRight, m_fitBottom) && m_window)
+    if (before == std::make_tuple(m_fitSize, m_fitLeft, m_fitRight, m_fitBottom) && m_window)
         m_window->Render();
 }
 
@@ -860,7 +889,7 @@ void Pane2DView::fit(bool force)
     const auto gutter = this->gutter();
     const std::array<int, 2> viewport = { size[0], size[1] };
     if (!force && viewport == m_fitSize && gutter.right == m_fitRight
-        && gutter.bottom == m_fitBottom)
+        && gutter.bottom == m_fitBottom && gutter.left == m_fitLeft)
         return;   // same geometry — do NOT touch the camera (the user may have zoomed)
 
     auto *image = this->frameImage();
@@ -878,6 +907,7 @@ void Pane2DView::fit(bool force)
             : CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
     if (didFit) {
         ColourBarColumn::setSpanOnAll(m_widget, CubeGeom::colourbarSpan(size, dataArea, d));
+        ColourBarColumn::standBesidePicture(m_widget, size[0] / d, (dataArea.x + dataArea.width) / d);
         m_fitSize = viewport;
         m_fitRight = gutter.right;
         m_fitBottom = gutter.bottom;
@@ -973,10 +1003,10 @@ void Pane2DView::updateWcsOverlay()
     // Titles travel with their axis (§2.7).
     m_overlayXTitle->SetDisplayPosition(
             static_cast<int>((axisX + xRight) / 2.),
-            static_cast<int>(std::max(bottomMargin - 38. * d, 10. * d)));
+            static_cast<int>(std::max(bottomMargin - visivo::kXTitleOffset * d, 10. * d)));
     m_overlayYAxis->SetTitle("");
     m_overlayYTitle->SetInput(m_wcs.axisTitle(1).toStdString().c_str());
-    m_overlayYTitle->SetDisplayPosition(static_cast<int>(std::max(axisX - 74. * d, 12. * d)),
+    m_overlayYTitle->SetDisplayPosition(static_cast<int>(std::max(axisX - visivo::kYTitleOffset * d, 12. * d)),
                                         static_cast<int>((bottomMargin + yTop) / 2.));
 
     // The frame's ends carry the image coordinates under them, panned, zoomed or fitted.
@@ -998,7 +1028,7 @@ void Pane2DView::updateWcsOverlay()
     m_overlayYAxis->VisibilityOn();
     // A narrow pane squeezes the axis column (fitGutterToViewport): the numbers
     // stay, the rotated title would sit on top of them.
-    const bool narrowAxis = gutter.left < 0.8 * CubeGeom::ImageGutter{}.left * d;
+    const bool narrowAxis = this->yTitleHidden(this->rawGutter());
     // A short pane above a channel bar: the title would land on the bar.
     const bool shortAxis = m_bottomReserve > 0 && bottomMargin - m_bottomReserve * d < 46. * d;
     m_overlayXTitle->SetVisibility(!shortAxis);
@@ -1066,12 +1096,12 @@ void Pane2DView::updateWcsOverlay()
         // tick) (b).
         m_overlayXTicks[x]->SetInput(m_wcs.formatCoord(0, frameX, spanX).toStdString().c_str());
         m_overlayXTicks[x]->SetDisplayPosition(static_cast<int>(axisX + t * (xRight - axisX)),
-                                               static_cast<int>(bottomMargin - 18. * d));
+                                               static_cast<int>(bottomMargin - visivo::kXTickOffset * d));
         const QString yLabel = m_wcs.formatCoord(1, frameY, spanY);
         yLabelChars = std::max(yLabelChars, int(yLabel.size()));
         m_overlayYTicks[x]->SetInput(yLabel.toStdString().c_str());
         m_overlayYTicks[x]->SetDisplayPosition(
-                static_cast<int>(axisX - 10. * d),
+                static_cast<int>(axisX - visivo::kYTickGap * d),
                 static_cast<int>(bottomMargin + t * (yTop - bottomMargin)));
         m_overlayYTicks[x]->VisibilityOn();
     }
@@ -1080,9 +1110,18 @@ void Pane2DView::updateWcsOverlay()
     CubeWcs::thinXTickLabels(m_renderer, m_overlayXTicks, xRight - axisX, d, /*skipFirst=*/true);
     // The y title clears the tick labels, whatever their precision.
     m_overlayYTitle->SetDisplayPosition(
-            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - 74. * d, 12. * d, yLabelChars,
-                                                 7.5 * d, 10. * d)),
+            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * d, 12. * d, yLabelChars,
+                                                 visivo::kYLabelCharWidth * d, visivo::kYTickGap * d)),
             static_cast<int>((bottomMargin + yTop) / 2.));
+    // What the axes now draw beyond the picture, read from the actors: the plot block is
+    // centred on it (#846). The layout follows once it changed, not from inside this render.
+    const visivo::AxisReach reach = CubeWcs::measureAxesReach(
+            m_renderer, m_overlayXTicks, m_overlayYTicks, m_overlayXTitle, m_overlayYTitle, axisX,
+            bottomMargin, yTop);
+    if (visivo::axisReachMoved(m_reach, reach)) {
+        m_reach = reach;
+        QMetaObject::invokeMethod(this, &Pane2DView::refitForLut, Qt::QueuedConnection);
+    }
 }
 
 void Pane2DView::setOverlayPath(const std::vector<std::array<double, 2>> &pixels)

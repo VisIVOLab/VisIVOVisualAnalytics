@@ -377,6 +377,59 @@ inline WcsGutterStep wcsGutterStep(double usedLeft, double yLabelWidth, double t
     return step;
 }
 
+// ---- where the 2-D views of the cube window draw their axes (logical px from the picture) ----
+// One set of numbers for the drawing (updateSliceWcsOverlay, updateMomentWcsOverlay,
+// Pane2DView::updateOverlay) and for the plot block the layout centres (#846).
+inline constexpr double kYTickGap = 10.0;        ///< y labels end this far left of the axis
+inline constexpr double kYTitleOffset = 74.0;    ///< the rotated y title's centre, left of the axis
+inline constexpr double kYLabelCharWidth = 7.5;  ///< what a y label's character is taken to be
+inline constexpr double kYTitleHalf = 9.0;       ///< half the rotated title's thickness
+inline constexpr double kXTickOffset = 18.0;     ///< x labels stand this far under the axis
+inline constexpr double kXTitleOffset = 38.0;    ///< the x title's centre, under the axis
+inline constexpr double kLabelHalfHeight = 9.0;  ///< half a tick label's height
+
+/// What the axes draw beyond the picture's edges, in device pixels (@p dpr scales the logical
+/// offsets above, as the overlays scale them), from the longest y label (@p yLabelChars, 0 when
+/// not measured yet). The overlays measure the actors as placed once they have drawn
+/// (CubeWcs::measureAxesReach); this estimate stands until then.
+struct AxisReach
+{
+    double left{ 0.0 };
+    double bottom{ 0.0 };
+    double top{ 0.0 };
+};
+
+/// The reach of the axes drawn as the overlays above do: the y title where yAxisTitleX puts it
+/// (it moves left for long labels; its clearance is in device pixels there, as here), or the
+/// labels alone when the title is hidden (a squeezed axis column); the x title under its labels,
+/// or the labels alone when it is hidden (a short pane above the channel bar); half a label
+/// above the picture. No axes: nothing.
+inline AxisReach axisReach(bool axesShown, int yLabelChars, bool yTitleShown, bool xTitleShown,
+                           double dpr)
+{
+    AxisReach r;
+    if (!axesShown)
+        return r;
+    const double labels = (kYTickGap + yLabelChars * kYLabelCharWidth) * dpr;
+    if (yTitleShown) {
+        const double titleCentre = std::max(kYTitleOffset * dpr, labels + 6.0 + 9.0);
+        r.left = titleCentre + kYTitleHalf * dpr;
+    } else {
+        r.left = labels;
+    }
+    r.bottom = ((xTitleShown ? kXTitleOffset : kXTickOffset) + kLabelHalfHeight) * dpr;
+    r.top = kLabelHalfHeight * dpr;
+    return r;
+}
+
+/// Whether a newly measured reach differs from the kept one by more than a few pixels: a label
+/// that lost a digit is not worth refitting the picture for.
+inline bool axisReachMoved(const AxisReach &kept, const AxisReach &now, double slack = 3.0)
+{
+    return std::abs(now.left - kept.left) > slack || std::abs(now.bottom - kept.bottom) > slack
+            || std::abs(now.top - kept.top) > slack;
+}
+
 }   // namespace visivo
 
 #endif   // WCS_AXIS_TICKS_H

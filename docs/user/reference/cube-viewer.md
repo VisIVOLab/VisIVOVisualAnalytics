@@ -401,7 +401,7 @@ keeps the switch where it is, and a threshold or range you typed with it.
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
   first colour, above Max the last. It is independent of the threshold.
-- Colour bar (a strip right of the 3-D view, never over the data): spans Min
+- Colour bar (a strip of bars right of the box, on a plate over the 3-D view): spans Min
   to Max, titled with `BUNIT`, with a notch at the threshold and the part below
   it dimmed. In Isosurface mode the surface is one colour, so the bar shows the
   cutting plane instead (*Cutting plane* under the title: the slice's colour map
@@ -410,7 +410,7 @@ keeps the switch where it is, and a threshold or range you typed with it.
   have their own legend, in the same strip. *View ▸ Colour Bars* hides the 3-D
   view's bars with the others. With several fields added, their bars stand side
   by side in the strip, each titled with its field and unit. The 3-D view
-  gets narrower by the strip; with no bar shown it has the whole width.
+  keeps the whole pane; the bars stand over it on a plate (see below).
 
 ### The colour bar, everywhere
 
@@ -429,6 +429,41 @@ the colours to a dash; the labels thin out to the ends and the middle, and none
 overprints another. *Save View As*, the PDF and SVG forms and
 the movie frames add the same strip beside the picture, in the same font, so a
 saved image reads like the screen.
+
+A bar is as wide as its colour strip and labels need. A long title, note or
+threshold caption (for instance "visual smoothing (Gaussian, uniform width)" under
+"LogMass") breaks into short rows at that width instead of widening the column, so
+the data beside it keeps the room. Only a single word wider than that widens the bar.
+
+The bars stand next to what they belong to, not at the pane's edge, in every pane
+width. In the 2-D Slice, the moment map, the Product panes and the image viewer's
+panels the block made of the axis labels, the image, a fixed gap and the bars is
+centred in the pane, and the image with its bottom axis labels is centred
+vertically, so the margins on opposite sides are equal and the bar is always the
+same distance from the image: ten points from the image to the colour strip. The
+margins are measured to what is drawn: the left one to the y-axis title (it moves
+left for long coordinate labels), the bottom one to the x-axis title, the top one to
+the half-height of the top label, and the right one to the end of the bar's labels.
+With the channel bar shown, the block is centred in the pane above it. (The image
+viewer's single view and the map windows
+keep their strip beside the view: their axes run along the whole view, or they have
+none.)
+
+In the 3-D view of the cube and of the particle window the view keeps the whole
+pane and the mouse works everywhere on it. The bars stand on a plate in the colour
+of the view's background, over the view, a moderate distance right of the box's
+framed area: in a wide pane they are near the box, not against the pane's edge. When
+a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
+and come back once the box has moved clear. On the local page the client reads its own
+camera; on a streamed (Remote) page it asks the backend for the camera the picture is
+drawn with after you let go of a turn, a zoom or a pan, and after a resize, so the bars
+slide a moment after the gesture, not during a drag. A ray-traced page has no camera to
+read, and neither does a streamed page whose backend cannot give one: there the bars
+always stand beside the view, which stops at them, so they never cover data. In a pane
+that is not much wider than tall there is no room to slide to, so there the bars stand
+beside the view instead, on every page, as in earlier versions; widening the pane brings the overlay back (the switch has
+a margin so a resize near the line does not flip it). A saved picture, the movie frames and Save View As still carry the
+strip beside the picture. The bars never cover the axes. The plate takes no clicks: a click, a drag or the wheel on it goes to the data under it.
 
 A bar keeps its width while the channels play: it reserves room for the widest
 label the whole cube can need, so only the numbers and the colours change, and the

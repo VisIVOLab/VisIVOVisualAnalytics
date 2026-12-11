@@ -34,20 +34,24 @@ VolumeColorbar::VolumeColorbar(QWidget *parent)
 void VolumeColorbar::shareRows(const QVector<Look *> &looks, const QFontMetrics &fm)
 {
     bool title = false, note = false, caption = false;
-    int noteRows = 0;
+    int titleRows = 0, noteRows = 0, captionRows = 0;
     for (const Look *l : looks) {
         if (l->slim)
             continue;
         title = title || !l->title.isEmpty();
         note = note || !l->note.isEmpty();
+        titleRows = std::max<int>(titleRows, titleLines(fm, *l).size());
         noteRows = std::max<int>(noteRows, noteLines(fm, *l).size());
         caption = caption || !l->thresholdCaption.isEmpty();
+        captionRows = std::max<int>(captionRows, thresholdLines(fm, *l).size());
     }
     for (Look *l : looks) {
         l->reserveTitle = title;
         l->reserveNote = note;
-        l->reserveNoteRows = noteRows;
         l->reserveCaption = caption;
+        l->reserveTitleRows = titleRows;
+        l->reserveNoteRows = noteRows;
+        l->reserveCaptionRows = captionRows;
     }
 }
 
@@ -194,51 +198,95 @@ void VolumeColorbar::setRightOffset(int pixels)
     reposition();
 }
 
-int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
+int VolumeColorbar::labelsWidth(const QFontMetrics &fm, const Look &look)
 {
-    if (look.captionOnly()) {
-        int widest = 0;
-        for (const QString &row : captionLines(fm, look))
-            widest = std::max(widest, fm.horizontalAdvance(row));
-        return ::kPad + widest + ::kPad;
-    }
     int labels = look.labelReserve.isEmpty() ? 0 : fm.horizontalAdvance(look.labelReserve);
     if (look.slim) {
         for (const int i : visivo::colourbar::slimTickIndices(look.ticks.size()))
             labels = std::max(labels, fm.horizontalAdvance(look.ticks[i].second));
-        return visivo::colourbar::slimBarWidth(labels);
+        return labels;
     }
     for (const auto &tick : look.ticks)
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
-    int note = 0;
-    for (const QString &row : noteLines(fm, look))
-        note = std::max(note, fm.horizontalAdvance(row));
+    return labels;
+}
+
+namespace {
+int widestRow(const QFontMetrics &fm, const QStringList &rows)
+{
+    int widest = 0;
+    for (const QString &row : rows)
+        widest = std::max(widest, fm.horizontalAdvance(row));
+    return widest;
+}
+}   // namespace
+
+int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
+{
+    if (look.captionOnly())
+        return ::kPad + widestRow(fm, captionLines(fm, look)) + ::kPad;
+    const int labels = labelsWidth(fm, look);
+    if (look.slim)
+        return visivo::colourbar::slimBarWidth(labels);
+    // The text rows wrap at the bar's own width (#846), so the column is as wide as the strip
+    // and its labels need unless a single word is wider.
+    const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
+    const int captionReserve = look.threshold
+            ? widestRow(fm, visivo::colourbar::wrapRows({ visivo::colourbar::widestThresholdCaption() },
+                                                        visivo::colourbar::textLimitPx(labels), advance))
+            : 0;
     return visivo::colourbar::barWidth(
-            labels, fm.horizontalAdvance(look.title), note,
-            fm.horizontalAdvance(look.thresholdCaption),
+            labels, widestRow(fm, titleLines(fm, look)), widestRow(fm, noteLines(fm, look)),
+            widestRow(fm, thresholdLines(fm, look)),
             // Room for any caption only where a threshold is marked, so that bar
             // keeps its width as the value moves; the others are as wide as their text.
-            look.threshold ? fm.horizontalAdvance(visivo::colourbar::widestThresholdCaption()) : 0);
+            captionReserve);
 }
 
 QStringList VolumeColorbar::captionLines(const QFontMetrics &fm, const Look &look)
 {
-    const QStringList rows = visivo::colourbar::captionRows(look.note);
-    if (!look.slim)
-        return rows;
-    return visivo::colourbar::wrapRows(rows, visivo::colourbar::kSlimCaptionPx,
-                                       [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+    return visivo::colourbar::wrapRows(
+            visivo::colourbar::captionRows(look.note),
+            look.slim ? visivo::colourbar::kSlimCaptionPx : visivo::colourbar::kCaptionWrapPx,
+            [&fm](const QString &text) { return fm.horizontalAdvance(text); });
 }
 
 QStringList VolumeColorbar::noteLines(const QFontMetrics &fm, const Look &look)
 {
     if (look.note.isEmpty())
         return {};
-    if (!look.noteWrapped)
-        return { look.note };
-    return visivo::colourbar::wrapRows(visivo::colourbar::captionRows(look.note),
-                                       visivo::colourbar::kSlimCaptionPx,
+    int limit = visivo::colourbar::textLimitPx(labelsWidth(fm, look));
+    if (look.noteWrapped)
+        limit = std::min(limit, visivo::colourbar::kSlimCaptionPx);
+    return visivo::colourbar::wrapRows(visivo::colourbar::captionRows(look.note), limit,
                                        [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+}
+
+QStringList VolumeColorbar::titleLines(const QFontMetrics &fm, const Look &look)
+{
+    if (look.title.isEmpty())
+        return {};
+    return visivo::colourbar::wrapRows({ look.title },
+                                       visivo::colourbar::textLimitPx(labelsWidth(fm, look)),
+                                       [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+}
+
+QStringList VolumeColorbar::thresholdLines(const QFontMetrics &fm, const Look &look)
+{
+    if (look.thresholdCaption.isEmpty())
+        return {};
+    // A bar with a threshold keeps the rows of the widest caption, so it does not change height
+    // as the value moves.
+    const QString widest = visivo::colourbar::widestThresholdCaption();
+    const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
+    const int limit = visivo::colourbar::textLimitPx(labelsWidth(fm, look));
+    QStringList rows = visivo::colourbar::wrapRows({ look.thresholdCaption }, limit, advance);
+    if (look.threshold) {
+        const QStringList reserve = visivo::colourbar::wrapRows({ widest }, limit, advance);
+        while (rows.size() < reserve.size())
+            rows << QString();
+    }
+    return rows;
 }
 
 VolumeColorbar::Look VolumeColorbar::inForm(Look look, visivo::colourbar::StripForm form)
@@ -266,10 +314,11 @@ visivo::colourbar::StripForm VolumeColorbar::stripFormFor(const QFontMetrics &fm
 
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
                                 int rightOffset, std::optional<QPair<int, int>> span,
-                                int bottomReserve)
+                                int bottomReserve, std::optional<int> rightInset)
 {
     const int w = widthFor(fm, look);
-    const int margin = look.slim ? visivo::colourbar::kSlimMargin : kMargin;
+    const int margin = rightInset ? *rightInset
+                                  : (look.slim ? visivo::colourbar::kSlimMargin : kMargin);
     const auto [top, height] = visivo::colourbar::verticalExtent(host.height(), span, kTop, bottomReserve);
     return { host.width() - w - margin - rightOffset, top, w, height };
 }
@@ -355,7 +404,7 @@ void VolumeColorbar::reposition()
     if (!span)
         span = ColourBarColumn::spanOf(p);
     setGeometry(placement(p->size(), QFontMetrics(barFont()), m_look, m_rightOffset, span,
-                          ColourBarColumn::bottomReserveOf(p)));
+                          ColourBarColumn::bottomReserveOf(p), ColourBarColumn::rightInsetOf(p)));
     raise();   // above the render surface
     // In a column the strip is as wide as its bars.
     if (auto *column = qobject_cast<ColourBarColumn *>(p))
@@ -429,27 +478,32 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     // The slim bar keeps the strip and three ticks only.
     const bool slim = look.slim;
     const int kPad = slim ? visivo::colourbar::kSlimPad : ::kPad;
-    const QString title = slim ? QString() : look.title;
+    const QStringList titleRows = slim ? QStringList() : titleLines(fm, look);
     const QStringList noteRows = slim ? QStringList() : noteLines(fm, look);
-    const QString caption = slim ? QString() : look.thresholdCaption;
-    bool titleRow = !slim && (!title.isEmpty() || look.reserveTitle);
+    const QStringList captionRows = slim ? QStringList() : thresholdLines(fm, look);
+    bool titleRow = !slim && (!titleRows.isEmpty() || look.reserveTitle);
     bool noteRow = !slim && (!noteRows.isEmpty() || look.reserveNote);
-    bool captionRow = !slim && (!caption.isEmpty() || look.reserveCaption);
+    bool captionRow = !slim && (!captionRows.isEmpty() || look.reserveCaption);
     // A bar in a short host (a small pane, three fields) sheds its rows rather than
     // shrink the colours to a dash and print its labels over each other. Rows are
     // shared by every bar of a strip, so they all shed the same ones and stay level.
-    const int fullNoteCount = noteRow ? std::max<int>({ 1, int(noteRows.size()), look.reserveNoteRows }) : 0;
     const int lineHeight = fm.height() + 2;
+    const int fullTitleCount = titleRow ? std::max<int>({ 1, int(titleRows.size()), look.reserveTitleRows }) : 0;
+    const int fullNoteCount = noteRow ? std::max<int>({ 1, int(noteRows.size()), look.reserveNoteRows }) : 0;
+    const int fullCaptionCount = captionRow ? std::max<int>({ 1, int(captionRows.size()), look.reserveCaptionRows }) : 0;
+    // A block of n rows is n - 1 line steps and the last row's own height.
+    const auto blockPx = [&](int rows) { return rows > 0 ? (rows - 1) * lineHeight + fm.height() + 4 : 0; };
     const auto kept = visivo::colourbar::rowsThatKeepSwatch(
-            height, 2 * kPad + 2 * (fm.ascent() / 2), titleRow ? fm.height() + 4 : 0,
-            fullNoteCount * lineHeight, captionRow ? fm.height() + 4 : 0,
-            kMinSwatchLines * lineHeight);
+            height, 2 * kPad + 2 * (fm.ascent() / 2), blockPx(fullTitleCount),
+            fullNoteCount * lineHeight, blockPx(fullCaptionCount), kMinSwatchLines * lineHeight);
     titleRow = titleRow && kept.title;
     noteRow = noteRow && kept.note;
     captionRow = captionRow && kept.caption;
+    const int titleCount = titleRow ? fullTitleCount : 0;
     const int noteCount = noteRow ? fullNoteCount : 0;
-    const int titleHeight = (titleRow ? fm.height() + 4 : 0) + noteCount * lineHeight;
-    const int captionHeight = captionRow ? fm.height() + 4 : 0;
+    const int captionCount = captionRow ? fullCaptionCount : 0;
+    const int titleHeight = blockPx(titleCount) + noteCount * lineHeight;
+    const int captionHeight = blockPx(captionCount);
     const int top = kPad + titleHeight + fm.ascent() / 2;
     const int bottom = height - kPad - captionHeight - fm.ascent() / 2;
     const int span = std::max(1, bottom - top);
@@ -470,12 +524,16 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(kPad, top, kSwatchWidth, span);
 
-    if (titleRow && !title.isEmpty())
-        label(kPad, kPad + fm.ascent(), title);
+    for (int i = 0; titleRow && i < titleRows.size(); ++i)
+        label(kPad, kPad + fm.ascent() + i * lineHeight, titleRows[i]);
     for (int i = 0; noteRow && i < noteRows.size(); ++i)
-        label(kPad, kPad + fm.ascent() + ((titleRow ? 1 : 0) + i) * (fm.height() + 2), noteRows[i]);
-    if (captionRow && !caption.isEmpty())
-        label(kPad, height - kPad - fm.descent(), caption);
+        label(kPad, kPad + fm.ascent() + (titleCount + i) * lineHeight, noteRows[i]);
+    // The caption sits at the foot of the bar, its last row on the bottom line: the blank rows
+    // that only reserve room (thresholdLines) are above it, not under it.
+    QStringList written = captionRows;
+    written.removeAll(QString());
+    for (int i = 0; captionRow && i < written.size(); ++i)
+        label(kPad, height - kPad - fm.descent() - (written.size() - 1 - i) * lineHeight, written[i]);
     const int tickX = kPad + kSwatchWidth;
     // The ticks that fit the bar's height without their labels overprinting: a bar
     // in a small pane is short. A slim bar keeps three at most.

@@ -888,7 +888,7 @@ bool vtkWindowCube::sliceChannelBarShown() const
             && m_sliceBackdropProductId.isEmpty();
 }
 
-CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
+CubeGeom::ImageGutter vtkWindowCube::rawGutter2dFor(bool slice) const
 {
     // The gutter lives in RENDER-WINDOW (device) pixels — that is what
     // renderer->GetSize() reports; the bars are Qt widgets in logical pixels, so
@@ -920,6 +920,44 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
         }
     }
     return g;
+}
+
+CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
+{
+    const double dpr = this->dprFor(slice);
+    const CubeGeom::ImageGutter g = this->rawGutter2dFor(slice);
+    QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
+                             : static_cast<QWidget *>(this->m_vtkMoment);
+    // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
+    // fixed gap from the image instead of at the pane's edge (#846). Its edges are what the
+    // overlay draws (visivo::axisReach: the numbers it places the labels and titles with), not
+    // the room the gutter keeps for them; the channel bar's strip is left out. The slice view
+    // drops the y title in a squeezed axis column and the x title above a short pane; the moment
+    // view always draws both.
+    // The margin to the channel slider is measured to its top edge, which stands a margin above
+    // the reserved strip's bottom.
+    const double reserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::sliderTopHeight() * dpr : 0.;
+    const bool yTitle = !slice || g.left >= 0.8 * CubeGeom::ImageGutter{}.left * dpr;
+    // Whether the x title is drawn goes by the whole reserved strip, as the overlay and the
+    // map panes decide it; the margin below is measured to the slider's top edge.
+    const double titleReserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::reservedHeight() * dpr : 0.;
+    const bool xTitle = !slice || !(titleReserve > 0. && g.bottom - titleReserve < 46. * dpr);
+    // What the overlay measured on its actors; until it has, the estimate from the offsets it uses.
+    const visivo::AxisReach &seen = slice ? m_slice2dReach : m_moment2dReach;
+    const visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
+            : seen.bottom > 0.0 ? seen : visivo::axisReach(true, 0, yTitle, xTitle, dpr);
+    return CubeGeom::centredOnBlock(g, barHost ? ColourBarColumn::plotSideExtent(barHost) * dpr : 0.,
+                                    reach.left, reach.bottom, reach.top, reserve);
+}
+
+void vtkWindowCube::noteAxesReach(bool slice, const visivo::AxisReach &measured)
+{
+    visivo::AxisReach &kept = slice ? m_slice2dReach : m_moment2dReach;
+    if (!visivo::axisReachMoved(kept, measured))
+        return;
+    kept = measured;
+    // Not from inside this frame's render: the layout (and with it the picture's place) follows.
+    QTimer::singleShot(0, this, [this, slice]() { this->layout2dPaneFor(slice, /*force=*/false); });
 }
 
 void vtkWindowCube::layout2dPane(bool force)
@@ -954,7 +992,8 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto &lastBottom = slice ? this->m_slice2dFitBottom : this->m_moment2dFitBottom;
     auto &lastLeft = slice ? this->m_slice2dFitLeft : this->m_moment2dFitLeft;
     auto &lastTop = slice ? this->m_slice2dFitTop : this->m_moment2dFitTop;
-    if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom) {
+    if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom
+        && gutter.left == lastLeft) {
         return false;   // same geometry — do NOT touch the camera, the user may have zoomed
     }
 
@@ -985,8 +1024,10 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         if (QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
                                      : static_cast<QWidget *>(this->m_vtkMoment))
         {
-            ColourBarColumn::setSpanOnAll(barHost,
-                                          CubeGeom::colourbarSpan(size, dataArea, this->dprFor(slice)));
+            const double dpr = this->dprFor(slice);
+            ColourBarColumn::setSpanOnAll(barHost, CubeGeom::colourbarSpan(size, dataArea, dpr));
+            ColourBarColumn::standBesidePicture(barHost, size[0] / dpr,
+                                                (dataArea.x + dataArea.width) / dpr);
         }
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;
@@ -1127,10 +1168,10 @@ void vtkWindowCube::updateSliceWcsOverlay()
     // Titles travel with their axis (§2.7): centred under the tick row (data.y-18),
     // and left of the tick column (data.x-10); floored so they stay on screen.
     this->sliceOverlayXTitleActor->SetDisplayPosition(static_cast<int>((axisX + xRight) / 2.),
-                                                      static_cast<int>(std::max(bottomMargin - 38. * dpr, 10. * dpr)));
+                                                      static_cast<int>(std::max(bottomMargin - visivo::kXTitleOffset * dpr, 10. * dpr)));
     this->sliceOverlayYAxis->SetTitle("");
     this->sliceOverlayYTitleActor->SetInput(this->remoteOverlayAxisTitle(pa[1]).toStdString().c_str());
-    this->sliceOverlayYTitleActor->SetDisplayPosition(static_cast<int>(std::max(axisX - 74. * dpr, 12. * dpr)),
+    this->sliceOverlayYTitleActor->SetDisplayPosition(static_cast<int>(std::max(axisX - visivo::kYTitleOffset * dpr, 12. * dpr)),
                                                       static_cast<int>((bottomMargin + yTop) / 2.));
 
     // The axes run along the image as it is on screen (CubeGeom::axisFrameFor): the
@@ -1153,7 +1194,7 @@ void vtkWindowCube::updateSliceWcsOverlay()
     this->sliceOverlayYAxis->VisibilityOn();
     // A narrow pane squeezes the axis column (fitGutterToViewport): the numbers
     // stay, the rotated title would sit on top of them.
-    const bool narrowAxis = gutter.left < 0.8 * CubeGeom::ImageGutter{}.left * dpr;
+    const bool narrowAxis = this->rawGutter2dFor(/*slice=*/true).left < 0.8 * CubeGeom::ImageGutter{}.left * dpr;
     // A short pane above the channel bar: the title would land on the bar.
     const double barRoom = this->sliceChannelBarShown() ? ChannelOverlay::reservedHeight() * dpr : 0.;
     const bool shortAxis = barRoom > 0. && bottomMargin - barRoom < 46. * dpr;
@@ -1181,13 +1222,13 @@ void vtkWindowCube::updateSliceWcsOverlay()
                 this->formatRemoteOverlayCoordinate(0, frameX, sliceSpanX).toStdString().c_str());
         this->sliceOverlayXTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
                 static_cast<int>(axisX + t * (xRight - axisX)),
-                static_cast<int>(bottomMargin - 18. * dpr));
+                static_cast<int>(bottomMargin - visivo::kXTickOffset * dpr));
         const QString yLabel = this->formatRemoteOverlayCoordinate(1, frameY, sliceSpanY);
         sliceYLabelChars = std::max(sliceYLabelChars, int(yLabel.size()));
         this->sliceOverlayYTickActors[static_cast<std::size_t>(i)]->SetInput(
                 yLabel.toStdString().c_str());
         this->sliceOverlayYTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
-                static_cast<int>(axisX - 10. * dpr),
+                static_cast<int>(axisX - visivo::kYTickGap * dpr),
                 static_cast<int>(bottomMargin + t * (yTop - bottomMargin)));
         this->sliceOverlayYTickActors[static_cast<std::size_t>(i)]->VisibilityOn();
     }
@@ -1198,9 +1239,16 @@ void vtkWindowCube::updateSliceWcsOverlay()
                              /*skipFirst=*/true);
     // The y title clears the tick labels, whatever their precision.
     this->sliceOverlayYTitleActor->SetDisplayPosition(
-            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - 74. * dpr, 12. * dpr,
-                                                 sliceYLabelChars, 7.5 * dpr, 10. * dpr)),
+            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * dpr, 12. * dpr,
+                                                 sliceYLabelChars, visivo::kYLabelCharWidth * dpr, visivo::kYTickGap * dpr)),
             static_cast<int>((bottomMargin + yTop) / 2.));
+    // What the axes now draw beyond the picture, read from the actors: the plot block is
+    // centred on it (#846).
+    this->noteAxesReach(/*slice=*/true,
+                        CubeWcs::measureAxesReach(renderer, this->sliceOverlayXTickActors,
+                                                  this->sliceOverlayYTickActors,
+                                                  this->sliceOverlayXTitleActor, this->sliceOverlayYTitleActor,
+                                                  axisX, bottomMargin, yTop));
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks for slice x=%1..%2 y=%3..%4 size=%5x%6 actor=%7 endpoints=(%8,%9)->(%10,%11) outer=%12")
                        .arg(visible.xmin, 0, 'g', 12)
@@ -1317,10 +1365,10 @@ void vtkWindowCube::updateMomentWcsOverlay()
     this->momentOverlayXTitleActor->SetInput(this->remoteOverlayAxisTitle(0).toStdString().c_str());
     // Titles travel with their axis (§2.7).
     this->momentOverlayXTitleActor->SetDisplayPosition(static_cast<int>((axisX + xRight) / 2.),
-                                                       static_cast<int>(std::max(bottomMargin - 38. * dpr, 10. * dpr)));
+                                                       static_cast<int>(std::max(bottomMargin - visivo::kXTitleOffset * dpr, 10. * dpr)));
     this->momentOverlayYAxis->SetTitle("");
     this->momentOverlayYTitleActor->SetInput(this->remoteOverlayAxisTitle(1).toStdString().c_str());
-    this->momentOverlayYTitleActor->SetDisplayPosition(static_cast<int>(std::max(axisX - 74. * dpr, 12. * dpr)),
+    this->momentOverlayYTitleActor->SetDisplayPosition(static_cast<int>(std::max(axisX - visivo::kYTitleOffset * dpr, 12. * dpr)),
                                                        static_cast<int>((bottomMargin + yTop) / 2.));
 
     // Range and ticks from the frame's ends (see updateSliceWcsOverlay).
@@ -1360,13 +1408,13 @@ void vtkWindowCube::updateMomentWcsOverlay()
                 this->formatRemoteOverlayCoordinate(0, frameX, momentSpanX).toStdString().c_str());
         this->momentOverlayXTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
                 static_cast<int>(axisX + t * (xRight - axisX)),
-                static_cast<int>(bottomMargin - 18. * dpr));
+                static_cast<int>(bottomMargin - visivo::kXTickOffset * dpr));
         const QString yLabel = this->formatRemoteOverlayCoordinate(1, frameY, momentSpanY);
         momentYLabelChars = std::max(momentYLabelChars, int(yLabel.size()));
         this->momentOverlayYTickActors[static_cast<std::size_t>(i)]->SetInput(
                 yLabel.toStdString().c_str());
         this->momentOverlayYTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
-                static_cast<int>(axisX - 10. * dpr),
+                static_cast<int>(axisX - visivo::kYTickGap * dpr),
                 static_cast<int>(bottomMargin + t * (yTop - bottomMargin)));
         this->momentOverlayYTickActors[static_cast<std::size_t>(i)]->VisibilityOn();
     }
@@ -1374,9 +1422,14 @@ void vtkWindowCube::updateMomentWcsOverlay()
     CubeWcs::thinXTickLabels(renderer, this->momentOverlayXTickActors, xRight - axisX, dpr,
                              /*skipFirst=*/true);
     this->momentOverlayYTitleActor->SetDisplayPosition(
-            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - 74. * dpr, 12. * dpr,
-                                                 momentYLabelChars, 7.5 * dpr, 10. * dpr)),
+            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * dpr, 12. * dpr,
+                                                 momentYLabelChars, visivo::kYLabelCharWidth * dpr, visivo::kYTickGap * dpr)),
             static_cast<int>((bottomMargin + yTop) / 2.));
+    this->noteAxesReach(/*slice=*/false,
+                        CubeWcs::measureAxesReach(renderer, this->momentOverlayXTickActors,
+                                                  this->momentOverlayYTickActors,
+                                                  this->momentOverlayXTitleActor, this->momentOverlayYTitleActor,
+                                                  axisX, bottomMargin, yTop));
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks for moment x=%1..%2 y=%3..%4 size=%5x%6 actor=%7 endpoints=(%8,%9)->(%10,%11) outer=%12")
                        .arg(visible.xmin, 0, 'g', 12)

@@ -1,6 +1,9 @@
 #include "TestColourBarLayout.h"
 
+#include "gui/Bar3dPlacement.h"
+#include "gui/RenderBackground.h"
 #include "gui/ColourBarLayout.h"
+#include "gui/WcsAxisTicks.h"
 
 #include <QtTest>
 
@@ -430,4 +433,453 @@ void TestColourBarLayout::widerLabelOnlyGrows()
     // The widest it has had stays, whatever channel is on screen now.
     QCOMPARE(kept, u"-0.988"_s);
     QCOMPARE(cb::widerLabel(kept, u"-9.88e-05"_s, px), u"-9.88e-05"_s);
+}
+
+// ---- #846: no wasted space beside the data ---------------------------------------------------
+
+void TestColourBarLayout::longTextWrapsToTheBarsOwnWidth()
+{
+    // 6 px per character. The particle window's bar: "LogMass" over a long description.
+    const auto advance = [](const QString &text) { return int(text.size()) * 6; };
+    const int labelsPx = 40;
+    const int limit = cb::textLimitPx(labelsPx);
+    // The limit is the bar's own strip and labels, never less than kTextWrapPx.
+    QCOMPARE(limit, std::max(cb::kTextWrapPx, cb::kSwatchWidth + cb::kTickLength + 4 + labelsPx));
+    QCOMPARE(cb::textLimitPx(0), cb::kTextWrapPx);
+
+    const QStringList note = cb::wrapRows(
+            cb::captionRows(QStringLiteral("visual smoothing (Gaussian, uniform width)")), limit, advance);
+    QVERIFY(note.size() > 1);
+    int widest = 0;
+    for (const QString &row : note) {
+        QVERIFY(advance(row) <= limit);
+        widest = std::max(widest, advance(row));
+    }
+    // The bar is as wide as its strip and labels need, not as wide as the whole sentence.
+    const int wrapped = cb::barWidth(labelsPx, advance(QStringLiteral("LogMass")), widest, 0, 0);
+    const int unwrapped = cb::barWidth(
+            labelsPx, advance(QStringLiteral("LogMass")),
+            advance(QStringLiteral("visual smoothing (Gaussian, uniform width)")), 0, 0);
+    QVERIFY(wrapped < unwrapped);
+    QVERIFY(wrapped <= cb::kPad + limit + cb::kPad);
+    // A short title and ordinary labels leave the bar at the width of the strip and labels.
+    QCOMPARE(cb::barWidth(labelsPx, advance(QStringLiteral("LogMass")), 0, 0, 0),
+             cb::kPad + cb::kSwatchWidth + cb::kTickLength + 4 + labelsPx + cb::kPad);
+
+    // The widest threshold caption wraps too, so a bar with a threshold is not 160 px wide.
+    const QStringList caption = cb::wrapRows({ cb::widestThresholdCaption() }, limit, advance);
+    for (const QString &row : caption)
+        QVERIFY(advance(row) <= limit);
+}
+
+void TestColourBarLayout::aWordWiderThanTheLimitStaysWhole()
+{
+    const auto advance = [](const QString &text) { return int(text.size()) * 6; };
+    const QString word = QStringLiteral("Mpc/h/(km/s)/solarMass");   // 22 chars, 132 px
+    const QStringList rows = cb::wrapRows({ word + u" x"_s }, cb::textLimitPx(40), advance);
+    QCOMPARE(rows.first(), word);   // the column grows to it rather than cutting it
+}
+
+namespace {
+/// The block of a 2-D pane the way the app lays it (CubeGeom::imageGutter, then centring).
+struct Block
+{
+    cb::PlotRect image;
+    double leftMargin = 0, rightMargin = 0, bottomMargin = 0, topMargin = 0;
+};
+
+Block blockOf(double paneW, double paneH, double imageW, double imageH, cb::PlotGutter g,
+              double barsPart)
+{
+    Block b;
+    b.image = cb::fitInGutter(paneW, paneH, cb::centredPlotBlock(g, barsPart), imageW, imageH);
+    // The block: the axis labels (the gutter's left and bottom, bottom incl. any reserve) +
+    // image + bars. The margins are what is left outside it.
+    b.leftMargin = b.image.x - g.left;
+    b.rightMargin = paneW - (b.image.x + b.image.width + barsPart);
+    b.bottomMargin = b.image.y - g.bottom;
+    b.topMargin = paneH - (b.image.y + b.image.height);
+    return b;
+}
+}   // namespace
+
+void TestColourBarLayout::plotBlockIsCentredWithEqualMargins()
+{
+    const cb::PlotGutter g{ 136, 116, 58, 28 };
+    const double barsPart = g.right - cb::kColumnMargin;
+    // Wide pane (the issue's stacked layout), tall pane, square pane; a square, a wide and a
+    // tall picture in each.
+    const double panes[][2] = { { 1888, 700 }, { 500, 900 }, { 800, 800 }, { 2300, 1000 } };
+    const double images[][2] = { { 700, 700 }, { 1000, 300 }, { 300, 1000 } };
+    for (const auto &pane : panes) {
+        for (const auto &image : images) {
+            const Block b = blockOf(pane[0], pane[1], image[0], image[1], g, barsPart);
+            QVERIFY2(b.image.valid, "the picture fits");
+            QVERIFY(std::abs(b.leftMargin - b.rightMargin) < 1.0);
+            QVERIFY(std::abs(b.bottomMargin - b.topMargin) < 1.0);
+            // The block lies within the pane.
+            QVERIFY(b.leftMargin >= 0.0 && b.bottomMargin >= 0.0);
+        }
+    }
+}
+
+void TestColourBarLayout::plotBlockKeepsEqualMarginsWithABottomReserve()
+{
+    // The channel bar covers the pane's bottom 40 px: the axis labels stand above it and the
+    // block is centred in what is left.
+    const double reserve = 40;
+    const cb::PlotGutter g{ 136, 116, 58 + reserve, 28 };
+    const double barsPart = g.right - cb::kColumnMargin;
+    const Block b = blockOf(1600, 800, 700, 700, g, barsPart);
+    QVERIFY(b.image.valid);
+    QVERIFY(std::abs(b.bottomMargin - b.topMargin) < 1.0);
+    QVERIFY(std::abs(b.leftMargin - b.rightMargin) < 1.0);
+    // The labels (58) sit between the image and the reserve.
+    QVERIFY(b.image.y - 58 - reserve >= 0.0);
+}
+
+void TestColourBarLayout::plotBlockKeepsTheZoomBoxItsSize()
+{
+    // Moving the box does not resize it: the zoom area and the picture's size are unchanged.
+    const cb::PlotGutter g{ 136, 116, 58, 28 };
+    const cb::PlotGutter c = cb::centredPlotBlock(g, g.right - cb::kColumnMargin);
+    QCOMPARE(c.left + c.right, g.left + g.right);
+    QCOMPARE(c.bottom + c.top, g.bottom + g.top);
+    const cb::PlotRect before = cb::fitInGutter(1888, 700, g, 700, 700);
+    const cb::PlotRect after = cb::fitInGutter(1888, 700, c, 700, 700);
+    QCOMPARE(after.width, before.width);
+    QCOMPARE(after.height, before.height);
+}
+
+void TestColourBarLayout::barsStandAFixedGapFromThePicture()
+{
+    const cb::PlotGutter g{ 136, 116, 58, 28 };
+    const double reach = 94;   // one bar
+    const double barsPart = cb::kDataGap + reach;
+    for (const double paneW : { 900.0, 1888.0, 2300.0 }) {
+        const cb::PlotRect image =
+                cb::fitInGutter(paneW, 700, cb::centredPlotBlock(g, barsPart), 700, 700);
+        const double inset = cb::barRightInset(paneW, image.x + image.width, cb::kDataGap, reach);
+        // The stack's left edge is a gap right of the picture, in a narrow pane as in a wide one.
+        const double barLeft = paneW - inset - reach;
+        QCOMPARE(barLeft - (image.x + image.width), double(cb::kDataGap));
+        QVERIFY(inset >= 0.0);
+    }
+    // A pane that cannot hold the stack keeps it inside: the inset does not go negative.
+    QCOMPARE(cb::barRightInset(100, 90, cb::kDataGap, 94), 0.0);
+}
+
+void TestColourBarLayout::aPaneTooNarrowForItsBarsIsNotShifted()
+{
+    // Bars given way (the gutter is only the margin): no negative shift that would push the
+    // picture into the axis labels.
+    const cb::PlotGutter g{ 100, 4, 58, 28 };
+    const cb::PlotGutter c = cb::centredPlotBlock(g, 90.0);
+    QCOMPARE(c.left, g.left);
+    QCOMPARE(c.right, g.right);
+    // No bars at all: the room kept for them is empty and the picture centres without it.
+    const cb::PlotGutter none = cb::centredPlotBlock({ 136, 96, 58, 28 }, 0.0);
+    QCOMPARE(none.left, 136.0 + 48.0);
+}
+
+void TestColourBarLayout::theAxisReachFollowsTheLabelsAsDrawn()
+{
+    // Short labels: the y title stands where the overlay puts it by default (74 px from the axis,
+    // 9 px half-thickness); long ones push it left (yAxisTitleX), and the block follows.
+    const visivo::AxisReach shortLabels = visivo::axisReach(true, 5, true, true, 1.0);
+    QCOMPARE(shortLabels.left, visivo::kYTitleOffset + visivo::kYTitleHalf);
+    const visivo::AxisReach longLabels = visivo::axisReach(true, 11, true, true, 1.0);
+    const double centre = visivo::yAxisTitleX(0.0, -visivo::kYTitleOffset, -1e9, 11,
+                                              visivo::kYLabelCharWidth, visivo::kYTickGap);
+    QCOMPARE(longLabels.left, -centre + visivo::kYTitleHalf);
+    QVERIFY(longLabels.left > shortLabels.left);
+    // The labels alone when the title is hidden; the x title adds its row.
+    QCOMPARE(visivo::axisReach(true, 11, false, true, 1.0).left,
+             visivo::kYTickGap + 11 * visivo::kYLabelCharWidth);
+    QVERIFY(visivo::axisReach(true, 11, true, true, 1.0).bottom
+            > visivo::axisReach(true, 11, true, false, 1.0).bottom);
+    // Everything scales with the device pixel ratio, except the title's clearance, which the
+    // overlay keeps in device pixels.
+    QVERIFY(visivo::axisReach(true, 11, true, true, 2.0).bottom
+            == 2.0 * visivo::axisReach(true, 11, true, true, 1.0).bottom);
+    // No axes, nothing drawn beyond the picture.
+    const visivo::AxisReach none = visivo::axisReach(false, 11, true, true, 1.0);
+    QCOMPARE(none.left + none.bottom + none.top, 0.0);
+    // A measured reach replaces the kept one only when it moved by more than a few pixels.
+    const visivo::AxisReach kept{ 100, 47, 9 };
+    QVERIFY(!visivo::axisReachMoved(kept, { 102, 46, 10 }));
+    QVERIFY(visivo::axisReachMoved(kept, { 108, 47, 9 }));
+    QVERIFY(visivo::axisReachMoved(kept, { 100, 47, 14 }));
+}
+
+void TestColourBarLayout::theBlockIsCentredOnWhatTheOverlayDraws()
+{
+    // The block's margins are measured to what is drawn: the y title (and labels) on the left,
+    // the x title under the picture, half a label above it, and the bars' strip and labels on
+    // the right, the strip a fixed gap from the picture. The cube window's stacked and side by
+    // side panes, as the real app lays them (logical px, dpr 1; the gutter as imageGutter gives it).
+    const double reach = 94;   // one bar's widget
+    const int pad = cb::kPad;
+    const double barsPart = cb::barsPartDrawn(cb::kDataGap, reach, pad);
+    QCOMPARE(barsPart, double(cb::kDataGap + reach - 2 * pad));
+    struct Pane
+    {
+        double w, h, reserve;
+        int labelChars;
+    };
+    const Pane panes[] = { { 1280, 600, 0, 11 },  { 1280, 600, 40, 11 }, { 640, 600, 0, 11 },
+                           { 640, 640, 40, 8 },   { 1000, 500, 0, 5 },   { 2400, 1000, 0, 11 } };
+    for (const Pane &pane : panes) {
+        const cb::PlotGutter g{ 136, 116, 58 + pane.reserve, 28 };
+        const visivo::AxisReach r = visivo::axisReach(true, pane.labelChars, true, true, 1.0);
+        const cb::PlotGutter c = cb::centredPlotBlock(g, barsPart, { r.left, r.bottom, r.top }, pane.reserve);
+        const cb::PlotRect image = cb::fitInGutter(pane.w, pane.h, c, 700, 700);
+        QVERIFY(image.valid);
+        const double right = image.x + image.width;
+        // The margins to what is drawn: the y title, the bars' labels, the x title (above the
+        // reserve), and the top label.
+        const double left = image.x - r.left;
+        const double rightMargin = pane.w - (right + barsPart);
+        const double bottom = image.y - r.bottom - pane.reserve;
+        const double top = pane.h - (image.y + image.height) - r.top;
+        QVERIFY2(std::abs(left - rightMargin) < 1.0, qPrintable(u"w=%1 left %2 right %3"_s.arg(pane.w).arg(left).arg(rightMargin)));
+        QVERIFY2(std::abs(bottom - top) < 1.0, qPrintable(u"h=%1 bottom %2 top %3"_s.arg(pane.h).arg(bottom).arg(top)));
+        QVERIFY(left >= 0.0 && bottom >= 0.0);
+        // The bars' colour strip is the gap from the picture, not the widget's edge.
+        const double inset = cb::barRightInset(pane.w, right, cb::kDataGap, reach, pad);
+        const double stripLeft = pane.w - inset - reach + pad;
+        QCOMPARE(stripLeft - right, double(cb::kDataGap));
+        // The box keeps its size: the zoom area does not change.
+        QCOMPARE(c.left + c.right, g.left + g.right);
+        QCOMPARE(c.bottom + c.top, g.bottom + g.top);
+    }
+    // The image window's panels take the two shifts on their own: across (the plot moves right
+    // by it) and down (the gutters move by it), on the drawn extents.
+    const cb::PlotGutter g{ 136, 60, 58, 28 };
+    QCOMPARE(cb::blockAlongShift(g, 50.0, 136.0), 5.0);               // labels fill the gutter
+    QCOMPARE(cb::blockAlongShift(g, 50.0, 100.0), 5.0 - 18.0);        // 36 px of it unused: left
+    QCOMPARE(cb::blockDownShift(g, 58.0, 0.0, 0.0), 14.0);            // the old half-top rule
+    QCOMPARE(cb::blockDownShift(g, 47.0, 9.0, 0.0), 4.0);             // drawn: 47 below, 9 above
+}
+
+// ---- #846: the 3-D view's bars over the view ------------------------------------------------
+
+void TestColourBarLayout::aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView()
+{
+    const int colW = 90, h = 600;
+    // A wide pane has room: the bars are over the view and can step aside.
+    QVERIFY(!cb::bar3dBesideView(false, 1600, h, colW));
+    QVERIFY(cb::bar3dAsideRoom(1600, h, colW) >= cb::kMinAsideRoom);
+    // About as wide as tall: no room, the bars stand beside the view.
+    QVERIFY(cb::bar3dBesideView(false, 780, h, colW));
+    QCOMPARE(cb::bar3dAsideRoom(780, h, colW), 0);
+    // A pane widening past the line takes the overlay back only after the hysteresis, and one
+    // narrowing gives it up only below the line: no flip back and forth around it.
+    int up = -1, down = -1;
+    bool beside = true;
+    for (int w = 700; w <= 1400; ++w) {
+        beside = cb::bar3dBesideView(beside, w, h, colW);
+        if (!beside) {
+            up = w;
+            break;
+        }
+    }
+    beside = false;
+    for (int w = 1400; w >= 700; --w) {
+        beside = cb::bar3dBesideView(beside, w, h, colW);
+        if (beside) {
+            down = w;
+            break;
+        }
+    }
+    QVERIFY(up > 0 && down > 0);
+    QVERIFY(up - down >= cb::kAsideRoomHysteresis);   // room grows by half a pixel per pixel of width
+    // Inside the band whichever it was stays.
+    for (int w = down + 1; w < up; ++w) {
+        QVERIFY(cb::bar3dBesideView(true, w, h, colW));
+        QVERIFY(!cb::bar3dBesideView(false, w, h, colW));
+    }
+    // Nothing to judge by (a host still being laid out, a column with nothing in it): unchanged.
+    QVERIFY(cb::bar3dBesideView(true, 1600, 4, colW));
+    QVERIFY(!cb::bar3dBesideView(false, 780, 4, colW));
+    QVERIFY(cb::bar3dBesideView(true, 780, h, 0));
+    QVERIFY(!cb::bar3dBesideView(false, 780, h, 0));
+}
+
+void TestColourBarLayout::aPaneNotMuchWiderThanTallHasNoRoomToMoveAside()
+{
+    // The framed spot is half the pane's height right of its centre: in a pane wider than tall by
+    // less than about two column widths that already is the edge, so "aside" moves the bars by
+    // nothing and a zoomed box runs under the plate. (A 1280 pt window with both docks open leaves
+    // a particle pane of about this shape.)
+    const int colW = 70;
+    for (const auto &pane : { std::pair{ 780, 650 }, std::pair{ 760, 700 }, std::pair{ 850, 720 } }) {
+        const int framed = cb::bar3dFramedX(pane.first, pane.second, colW);
+        QCOMPARE(framed, cb::bar3dEdgeX(pane.first, colW));
+        QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, true), framed);
+    }
+    // A wide pane has room: the aside position is right of the framed one.
+    QVERIFY(cb::bar3dColumnX(1600, 650, colW, true) > cb::bar3dColumnX(1600, 650, colW, false));
+}
+
+void TestColourBarLayout::the3dBarsStandBesideTheFramedBoxInAWidePane()
+{
+    const int colW = 110, h = 700;
+    // A wide pane: the plate begins a gap right of centre + half the height, not at the edge.
+    const int x = cb::bar3dFramedX(2000, h, colW);
+    QCOMPARE(x + cb::kDataGap, 2000 / 2 + h / 2 + cb::kBoxGap);
+    QVERIFY(x < cb::bar3dEdgeX(2000, colW));
+    // The same distance from the centre for any wide pane: the box is centred, the bar follows.
+    QCOMPARE(cb::bar3dFramedX(1600, h, colW) - 1600 / 2, x - 2000 / 2);
+    // A pane about as wide as tall: the framed spot would lie past the edge, so it is the edge.
+    QCOMPARE(cb::bar3dFramedX(800, h, colW), cb::bar3dEdgeX(800, colW));
+    QCOMPARE(cb::bar3dFramedX(300, h, colW), cb::bar3dEdgeX(300, colW));
+    // Never left of the pane's start, and never outside it.
+    QVERIFY(cb::bar3dFramedX(120, h, colW) >= 0);
+    QVERIFY(cb::bar3dFramedX(2000, h, colW) + colW <= 2000);
+}
+
+void TestColourBarLayout::the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort()
+{
+    QCOMPARE(cb::bar3dColumnX(2000, 700, 110, true), cb::bar3dEdgeX(2000, 110));
+    QCOMPARE(cb::bar3dColumnX(2000, 700, 110, false), cb::bar3dFramedX(2000, 700, 110));
+    // A host still being laid out (under 16 px tall) is not placed against its height.
+    QCOMPARE(cb::bar3dColumnX(2000, cb::kMinPlacementPx - 1, 110, false), cb::bar3dEdgeX(2000, 110));
+}
+
+void TestColourBarLayout::the3dBarsMoveAsideWithHysteresis()
+{
+    const double plateLeft = 1000;
+    // Data well left: the bars stay beside the box.
+    QVERIFY(!cb::bar3dMovesAside(false, 600, plateLeft));
+    // Data comes within the gap of the plate: they move aside.
+    QVERIFY(!cb::bar3dMovesAside(false, plateLeft - cb::kAsideGap - 1, plateLeft));
+    QVERIFY(cb::bar3dMovesAside(false, plateLeft - cb::kAsideGap + 1, plateLeft));
+    // Once aside they stay aside until the data is a hysteresis clear: no flicker at the threshold.
+    const double edge = plateLeft - cb::kAsideGap;
+    QVERIFY(cb::bar3dMovesAside(true, edge - 1, plateLeft));
+    QVERIFY(cb::bar3dMovesAside(true, edge - cb::kAsideHysteresis + 1, plateLeft));
+    QVERIFY(!cb::bar3dMovesAside(true, edge - cb::kAsideHysteresis - 1, plateLeft));
+    // A value between the two thresholds keeps whichever state it was in.
+    const double between = edge - cb::kAsideHysteresis / 2.0;
+    QVERIFY(!cb::bar3dMovesAside(false, between, plateLeft));
+    QVERIFY(cb::bar3dMovesAside(true, between, plateLeft));
+}
+
+void TestColourBarLayout::theProjectedDataRightFollowsTheCamera()
+{
+    // A cube of half-size 1 about the origin seen along -z from 10 units, 30 degrees.
+    visivo::framing::Camera cam;
+    cam.position = { 0, 0, 10 };
+    cam.focal = { 0, 0, 0 };
+    cam.viewUp = { 0, 1, 0 };
+    cam.viewAngle = 30.0;
+    const std::array<double, 6> box{ -1, 1, -1, 1, -1, 1 };
+    const auto right = cb::projectedRightPx(cam, box, 1000, 500);
+    QVERIFY(right.has_value());
+    // The nearest face is the widest: x = 1 at depth 9, so right of the middle by its half width.
+    const double expected = 500 + 500 * (1.0 / (9.0 * std::tan(15.0 * 3.14159265358979323846 / 180.0) * 2.0));
+    QVERIFY(std::abs(*right - expected) < 1e-6);
+    // Zooming in (the camera closer) pushes it right; panning the focal point right pulls it left.
+    visivo::framing::Camera closer = cam;
+    closer.position = { 0, 0, 4 };
+    QVERIFY(*cb::projectedRightPx(closer, box, 1000, 500) > *right);
+    visivo::framing::Camera panned = cam;
+    panned.focal = { 3, 0, 0 };
+    panned.position = { 3, 0, 10 };
+    QVERIFY(*cb::projectedRightPx(panned, box, 1000, 500) < *right);
+    // A parallel camera: the scale is half the vertical extent.
+    visivo::framing::Camera par = cam;
+    par.parallel = true;
+    par.parallelScale = 2.0;
+    const auto parRight = cb::projectedRightPx(par, box, 1000, 500);
+    QVERIFY(std::abs(*parRight - (500 + 500 * (1.0 / (2.0 * 2.0)))) < 1e-6);
+    // Behind the camera, or a degenerate view or camera: reaching the whole view / nothing.
+    visivo::framing::Camera behind = cam;
+    behind.position = { 0, 0, 0.5 };
+    QCOMPARE(*cb::projectedRightPx(behind, box, 1000, 500), 1000.0);
+    QVERIFY(!cb::projectedRightPx(cam, box, 0, 500).has_value());
+    visivo::framing::Camera flat = cam;
+    flat.focal = flat.position;
+    QVERIFY(!cb::projectedRightPx(flat, box, 1000, 500).has_value());
+}
+
+void TestColourBarLayout::aStreamedPictureIsProjectedFromWhereItIsDrawn()
+{
+    // The same cube and camera as above, in a picture of 1000 x 500 drawn 120 px in from the
+    // widget's left edge (a letterboxed frame): the data's right edge moves by the offset and
+    // nothing else.
+    visivo::framing::Camera cam;
+    cam.position = { 0, 0, 10 };
+    cam.focal = { 0, 0, 0 };
+    cam.viewUp = { 0, 1, 0 };
+    cam.viewAngle = 30.0;
+    const std::array<double, 6> box{ -1, 1, -1, 1, -1, 1 };
+    const auto inPicture = cb::projectedRightPx(cam, box, 1000, 500);
+    const auto inWidget = cb::streamedDataRightPx(cam, box, 120, 1000, 500);
+    QVERIFY(inPicture && inWidget);
+    QVERIFY(std::abs(*inWidget - (*inPicture + 120.0)) < 1e-9);
+    // No picture yet: nothing to say.
+    QVERIFY(!cb::streamedDataRightPx(cam, box, 0, 0, 0).has_value());
+}
+
+void TestColourBarLayout::aStrayFailedCameraReadDoesNotMoveTheBars()
+{
+    cb::StreamCameraHealth health;
+    // Before any read nothing is known and nothing is forced: the pane's room decides.
+    QVERIFY(!health.blind());
+    // One or two failed reads in a row, soon after one another: not blind.
+    health.noteFailure(1000);
+    QVERIFY(!health.blind());
+    health.noteFailure(1300);
+    QVERIFY(!health.blind());
+    // A good read forgets them, so failures far apart never add up.
+    health.noteRead();
+    health.noteFailure(10000);
+    QVERIFY(!health.blind());
+    health.noteRead();
+    health.noteFailure(20000);
+    health.noteFailure(20300);
+    QVERIFY(!health.blind());
+    // The third in a row: blind, and it stays so until a read or a reset.
+    health.noteFailure(20500);
+    QVERIFY(health.blind());
+    // Blind by time: a failed read more than two seconds after the first of the run.
+    cb::StreamCameraHealth slow;
+    slow.noteFailure(5000);
+    QVERIFY(!slow.blind());
+    slow.noteFailure(5000 + cb::StreamCameraHealth::kMaxBlindMs);
+    QVERIFY(!slow.blind());
+    slow.noteFailure(5000 + cb::StreamCameraHealth::kMaxBlindMs + 1);
+    QVERIFY(slow.blind());
+    // And back: one good read and the page is trusted again.
+    slow.noteRead();
+    QVERIFY(!slow.blind());
+    // Leftovers of a stream that dropped never trip the verdict later: one failure, then no
+    // retries, and the verdict stays what it was; a reset (the stream stopped or came back)
+    // clears a run in progress, so the next failures start a new run rather than add to it.
+    cb::StreamCameraHealth dropped;
+    dropped.noteFailure(100);
+    QVERIFY(!dropped.blind());
+    dropped.reset();
+    dropped.noteFailure(90000);
+    dropped.noteFailure(90200);
+    QVERIFY(!dropped.blind());
+    // A new session starts clean.
+    health.reset();
+    QVERIFY(!health.blind());
+}
+
+void TestColourBarLayout::thePlateIsTheGroundOfThePageOnScreen()
+{
+    namespace rb = visivo::renderbg;
+    // The cube window: one ground on the local and streamed pages, black on the ray-traced one.
+    QCOMPARE(rb::cube(rb::Page::Local), rb::kCube);
+    QCOMPARE(rb::cube(rb::Page::Streamed), rb::kCube);
+    QCOMPARE(rb::cube(rb::Page::Raytraced), rb::kRaytraced);
+    // The particle window: three different grounds, so the plate must follow the page.
+    QCOMPARE(rb::particle(rb::Page::Local), rb::kParticleLocal);
+    QCOMPARE(rb::particle(rb::Page::Streamed), rb::kParticleStreamed);
+    QCOMPARE(rb::particle(rb::Page::Raytraced), rb::kRaytraced);
+    QVERIFY(rb::kParticleLocal != rb::kParticleStreamed);
 }

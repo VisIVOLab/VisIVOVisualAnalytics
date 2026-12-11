@@ -6,6 +6,7 @@
 #include "app/SessionRemoval.h"
 #include <QMenu>
 #include "vtkWindowCatalogue3D.h"
+#include "RenderBackground.h"
 #include "theme/DockWidgets.h"
 #include "BackendLocality.h"
 #include "CatalogueFormat.h"
@@ -719,7 +720,8 @@ void vtkWindowCatalogue3D::setupRenderer()
     qInfo() << "[catalogue3d] widget type:" << ui->vtk->metaObject()->className()
             << "touch-processing disabled to match vtkWindowCube";
 
-    renderer->SetBackground(0.06, 0.06, 0.12);
+    renderer->SetBackground(visivo::renderbg::kParticleLocal[0], visivo::renderbg::kParticleLocal[1],
+                            visivo::renderbg::kParticleLocal[2]);
     renderWindow->AddRenderer(renderer);
 
     // Trackball camera – standard 3D navigation, matching the cube viewer approach:

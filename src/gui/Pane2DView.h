@@ -26,6 +26,7 @@
 #include "LinkedCameraSync.h"
 #include "ViewportRefitGate.h"
 #include "LutScale.h"
+#include "WcsAxisTicks.h"
 
 class QTimer;
 class QWidget;
@@ -167,7 +168,9 @@ signals:
 
 private:
     int barRoom() const;                                    // logical px the colour bars need (#682)
-    CubeGeom::ImageGutter gutter() const;                   // the pane's gutter, narrow panes fitted
+    CubeGeom::ImageGutter rawGutter() const;                // the room the bars and axes keep, narrow panes fitted
+    CubeGeom::ImageGutter gutter() const;                   // rawGutter() moved to centre the plot block (#846)
+    bool yTitleHidden(const CubeGeom::ImageGutter &raw) const;
     void updateWcsOverlay();                             // EndEvent target; uses m_wcs
     void onCameraFrame();                                   // EndEvent target; Linked-2D send
     LinkedCameraSync::Pose cameraPose() const;
@@ -247,6 +250,7 @@ private:
     double m_fitBottom{ -1. };
     double m_fitLeft{ -1. };   ///< left and top of the last fit's gutter (to read the zoom back)
     double m_fitTop{ -1. };
+    visivo::AxisReach m_reach;   ///< what the axes draw beyond the picture, measured (device px; bottom 0: not yet)
     int m_bottomReserve{ 0 };   ///< logical px kept free at the bottom (channel bar)
 
     // overlay cache (see vtkWindowCube::updateMomentWcsOverlay)

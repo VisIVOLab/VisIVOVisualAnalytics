@@ -4,6 +4,10 @@
 // view's state sent to the backend's point session (app/render_session/points.py).
 
 #include "vtkWindowCatalogue3D.h"
+#include "Bar3dPlacement.h"
+#include "CubeViewportGeometry.h"
+#include "RenderBackground.h"
+#include <QOpenGLWidget>
 #include "theme/DockWidgets.h"
 #include "WorkspaceChrome.h"
 #include "ParticleSplatDefaults.h"
@@ -32,6 +36,7 @@
 #include "LutScale.h"
 
 #include <QActionGroup>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QFontInfo>
@@ -97,9 +102,67 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
 
     // The strip beside whichever view shows holds the colour bar, as in the cube
     // viewer: the bar is never over the data (#682).
-    this->m_barColumn = ColourBarColumn::wrap(this->m_renderStack);
+    // The view keeps the whole pane; the bars stand on an opaque plate over it, right of the
+    // box's framed area, and slide to the pane's edge when a zoom or a pan brings the data up
+    // to them (#846). The local page's camera is read from the client's renderer, the streamed
+    // page's from the backend (RemotePointView::cameraRead); a ray-traced page, or a streamed
+    // one the backend gave no camera for, keeps the bars beside the view.
+    this->m_barColumn = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn->parentWidget();
-    this->m_barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.12));   // the renderer's
+    {
+        auto cache = std::make_shared<CubeGeom::DataRightCache>();
+        this->m_barColumn->followCamera(
+                this->m_renderStack, ui->vtk, ui->vtk,
+                [this, cache](int width, int height) -> std::optional<double> {
+                    // The particles' own box next to the props': the splat and glyph mappers
+                    // can report no bounds while the small helper props do, and the data would
+                    // then look as if it stopped near the middle of the view.
+                    std::optional<CubeGeom::Bounds6> own;
+                    if (this->sourcePoints && this->sourcePoints->GetNumberOfPoints() > 0) {
+                        CubeGeom::Bounds6 b{};
+                        this->sourcePoints->GetBounds(b.data());
+                        own = b;
+                    }
+                    return cache->get(this->renderer.Get(), width, height, own);
+                });
+        this->m_barColumn->followCamera(
+                this->m_renderStack, this->m_remoteWidget, this->m_remoteWidget,
+                [this](int, int) -> std::optional<double> {
+                    if (!this->m_streamCamera || !this->m_remoteWidget || !this->sourcePoints
+                        || this->sourcePoints->GetNumberOfPoints() <= 0)
+                        return std::nullopt;
+                    std::array<double, 6> box{};
+                    this->sourcePoints->GetBounds(box.data());
+                    const QRect frame = this->m_remoteWidget->frameRect();
+                    return visivo::colourbar::streamedDataRightPx(*this->m_streamCamera, box, frame.x(),
+                                                                  frame.width(), frame.height());
+                });
+        this->m_barColumn->keepBesideOn(this->m_renderStack, [this](QWidget *page) {
+            if (this->m_rtView && page == this->m_rtView.data())
+                return true;
+            if (this->m_layersView && page == this->m_layersView.data())
+                return true;
+            return this->m_remoteWidget && page == this->m_remoteWidget.data()
+                    && this->m_streamHealth.blind();
+        });
+    }
+    QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this,
+                     [column = QPointer<ColourBarColumn>(this->m_barColumn)]() {
+                         if (column)
+                             column->updateAside();
+                     });
+    // The plate is the ground of the page on screen: the local renderer's, the streamed
+    // session's (the backend's default, as the client sends none) or the ray-traced black.
+    this->m_barColumn->followPageBackground(this->m_renderStack, [this](QWidget *page) {
+        using visivo::renderbg::Page;
+        const bool traced = (this->m_rtView && page == this->m_rtView.data())
+                || (this->m_layersView && page == this->m_layersView.data());
+        const Page kind = traced ? Page::Raytraced
+                                 : (this->m_remoteWidget && page == this->m_remoteWidget.data() ? Page::Streamed
+                                                                                               : Page::Local);
+        const auto rgb = visivo::renderbg::particle(kind);
+        return QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
+    });
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
     this->m_colorbar->attachTo(this->m_barColumn);
@@ -200,6 +263,8 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
         if (RemotePointView *view = this->m_remoteView) {
             this->m_remoteView = nullptr;
             this->m_remoteDrawnRows = -1;
+            this->m_streamCamera.reset();
+            this->m_streamHealth.reset();
             const bool wasWaiting = !view->isActive();
             view->stop();   // gives up a place in the backend's queue too
             view->deleteLater();
@@ -241,6 +306,8 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                              if (RemotePointView *view = this->m_remoteView) {
                                  this->m_remoteView = nullptr;
                                  this->m_remoteDrawnRows = -1;
+                                 this->m_streamCamera.reset();
+                                 this->m_streamHealth.reset();
                                  view->deleteLater();
                              }
                              // The rows loaded here, coloured over their range.
@@ -314,6 +381,32 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                              if (live)
                                  this->statusBar()->clearMessage();
                          });
+        // The camera the backend draws with: where the points end on screen, for the bars.
+        QObject::connect(this->m_remoteView, &RemotePointView::cameraRead, this,
+                         [this](const QJsonObject &camera) {
+                             const auto parsed = visivo::framing::cameraFromJson(camera);
+                             if (!parsed) {
+                                 this->noteStreamCameraFailure();
+                                 return;
+                             }
+                             this->m_streamCamera = parsed;
+                             this->m_streamHealth.noteRead();
+                             if (this->m_barColumn)
+                                 this->m_barColumn->refreshMode();
+                         });
+        QObject::connect(this->m_remoteView, &RemotePointView::cameraUnavailable, this,
+                         [this]() { this->noteStreamCameraFailure(); });
+        // The stream stopped or came back: what the failed reads of the one before said means
+        // nothing now (a verdict kept would flip the bars twice around a reconnect).
+        QObject::connect(this->m_remoteView, &RemotePointView::liveChanged, this,
+                         [this, view = QPointer<RemotePointView>(this->m_remoteView)](bool live) {
+                             const bool wasBlind = this->m_streamHealth.blind();
+                             this->m_streamHealth.reset();
+                             if (wasBlind && this->m_barColumn)
+                                 this->m_barColumn->refreshMode();
+                             if (live && view)
+                                 view->requestCameraSnapshot();
+                         });
         QObject::connect(this->m_remoteView, &RemotePointView::started, this, [this]() {
             this->statusBar()->clearMessage();
             if (this->m_renderStack)
@@ -332,6 +425,19 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
             this->onRenderStackVisibility(this->m_renderStack->isVisible());
     }
     this->updateRenderBadge();
+}
+
+void vtkWindowCatalogue3D::noteStreamCameraFailure()
+{
+    // A failed read keeps the camera, the mode and the position the bars have: only a page that
+    // stays blind (StreamCameraHealth) puts them beside the view. Asked again meanwhile, so a
+    // stray error is gone before it counts.
+    this->m_streamHealth.noteFailure(QDateTime::currentMSecsSinceEpoch());
+    const bool blind = this->m_streamHealth.blind();
+    if (!blind && this->m_remoteView)
+        this->m_remoteView->requestCameraSnapshot();
+    if (blind && this->m_barColumn)
+        this->m_barColumn->refreshMode();
 }
 
 void vtkWindowCatalogue3D::updateRenderBadge()

@@ -1679,6 +1679,11 @@ bool vtkWindowCatalogue3D::eventFilter(QObject *watched, QEvent *event)
         this->onRenderStackVisibility(event->type() == QEvent::Show);
     if (this->m_renderHost && watched == this->m_renderHost && event->type() == QEvent::Resize)
         this->queueRaytraceBarFit();
+    // The streamed picture is drawn for the new size a moment later: the camera is read again,
+    // which is what the colour bars place themselves by.
+    if (this->m_remoteView && this->m_remoteWidget && watched == this->m_remoteWidget
+        && event->type() == QEvent::Resize)
+        this->m_remoteView->requestCameraSnapshot();
     // The local camera keeps a vertical view angle: a tall pane cuts the scene at the sides.
     // Reframe by the change of shape, from the size the event carries (the render window has
     // not adopted it yet); the widget's own handler renders right after.
