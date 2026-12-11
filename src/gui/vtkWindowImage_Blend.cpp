@@ -819,9 +819,7 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
     const QString unit = this->shownBunit();
     // The worker gets its own copies of the tables: the window's go on changing.
     for (Part &p : src.parts) {
-        auto copy = vtkSmartPointer<vtkLookupTable>::New();
-        copy->DeepCopy(p.lut);
-        p.lut = copy;
+        p.lut = visivo::blend::copyTableForWorker(p.lut);
         visivo::figure::RgbChannel channel;
         channel.name = p.name;
         const double *range = p.lut->GetTableRange();
@@ -870,9 +868,7 @@ void vtkWindowImage::saveBlendPng()
 
     // The worker gets its own copies of the tables: the window's go on changing.
     for (Part &p : src.parts) {
-        auto copy = vtkSmartPointer<vtkLookupTable>::New();
-        copy->DeepCopy(p.lut);
-        p.lut = copy;
+        p.lut = visivo::blend::copyTableForWorker(p.lut);
     }
     this->showPersistentStatusMessage(u"Saving %1..."_s.arg(QFileInfo(path).fileName()));
     auto *watcher = new QFutureWatcher<QString>(this);

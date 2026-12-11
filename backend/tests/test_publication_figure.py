@@ -994,3 +994,27 @@ def test_a_composite_larger_than_the_figure_is_reduced_before_use():
     assert small.shape[2] == 4 and max(small.shape[:2]) == 300
     whole = decode_rgb(req, 5000)
     assert whole.shape[:2] == (800, 1000)
+
+
+@pytest.mark.asyncio
+async def test_the_figure_keeps_the_composites_colours_pixel_for_pixel(client, ds):
+    # The figure draws the window's composite as it is: a pixel the window shows cyan
+    # (green and blue saturated) is cyan in the figure, a magenta one stays magenta.
+    from PIL import Image
+    picture = np.zeros((80, 100, 4), dtype=np.uint8)
+    picture[..., 3] = 255
+    picture[:40, :50] = (0, 255, 255, 255)      # top left of the picture: cyan
+    picture[40:, 50:] = (255, 0, 255, 255)      # bottom right: magenta
+    buffer = io.BytesIO()
+    Image.fromarray(picture).save(buffer, "PNG")
+    _, shown = await _preview(client, ds, add_colorbar=False, add_grid=False,
+                              rgb_png_base64=base64.b64encode(buffer.getvalue()).decode(),
+                              rgb_channels=CHANNELS)
+
+    def count(rgb):
+        want = np.array(rgb) / 255.0
+        return int((np.abs(shown[..., :3] - want).max(axis=-1) < 0.02).sum())
+    assert count((0, 255, 255)) > 200 and count((255, 0, 255)) > 200
+    ys, xs = np.nonzero(np.abs(shown[..., :3] - np.array([0.0, 1.0, 1.0])).max(axis=-1) < 0.02)
+    ym, xm = np.nonzero(np.abs(shown[..., :3] - np.array([1.0, 0.0, 1.0])).max(axis=-1) < 0.02)
+    assert ys.mean() < ym.mean() and xs.mean() < xm.mean()   # same places, same orientation
