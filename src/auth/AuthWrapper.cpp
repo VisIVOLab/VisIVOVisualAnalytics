@@ -58,7 +58,7 @@ void AuthWrapper::grant(AuthService service)
     DiagnosticsManager::instance()->publish(
             DiagnosticsLevel::Info, DiagnosticsCategory::Remote,
             QStringLiteral("AuthWrapper/OIDC"),
-            QStringLiteral("%1: OIDC grant requested (opening browser-based PKCE flow).")
+            QStringLiteral("%1: OIDC grant requested (in-app login window).")
                     .arg(QString::fromLatin1(serviceName(service))));
     this->authObject(service)->grant();
 }

@@ -72,6 +72,11 @@ or the render process crashed or was killed). On a build made from source this
 usually points to a Qt WebEngine that is missing or not runnable. Esc closes the
 login window at any time.
 
+The login window is a window of its own that opens above Settings and does not
+depend on it: if Settings closes while you sign in, the sign-in carries on, and
+if the window is lost before it finishes, the same message appears and
+Diagnostics says so.
+
 ## Opening files
 
 ### "The file … is truncated"

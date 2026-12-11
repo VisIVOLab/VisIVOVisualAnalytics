@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
@@ -17,6 +18,7 @@
 #include <QNetworkRequest>
 #include <QOAuth2AuthorizationCodeFlow>
 #include <QPointer>
+#include <QScreen>
 #include <QShortcut>
 #include <QThreadPool>
 #include <QTimer>
@@ -222,6 +224,10 @@ void OIDCAuthorizationCodeFlow::grant()
 {
     if (!this->isConfigured()) {
         qWarning() << "OIDC sign-in requested but this build has no endpoints/client id configured.";
+        // The log is not where a user looks: say it in Diagnostics too.
+        DiagnosticsManager::instance()->publish(DiagnosticsLevel::Warning,
+                                                DiagnosticsCategory::Remote, u"AuthWrapper/OIDC"_s,
+                                                OidcLoginFailure::notConfiguredLine(this->displayName));
         return;
     }
     this->auth->grant();
@@ -271,21 +277,28 @@ void OIDCAuthorizationCodeFlow::authorizeWithWebView(const QUrl &url)
     auto profile = new QWebEngineProfile;
     profile->installUrlSchemeHandler("vlva"_ba, this->urlSchemeHandler);
 
-    // The sign-in is started from the Settings dialog, which is modal: a
-    // parentless window opened under it is blocked by that modality, stacks
-    // behind it and can never take focus. Parent the login page to whatever
-    // modal window is open and make it modal itself, so it opens on top and is
-    // the window that receives input until the user signs in or closes it.
-    QWidget *modal = QApplication::activeModalWidget();
-    auto view = new QWebEngineView(profile, modal);
-    view->setWindowFlag(Qt::Window);
-    // Application-modal, not window-modal: on macOS a window-modal child becomes
-    // a sheet glued to the dialog, too small for a login page.
-    view->setWindowModality(modal ? Qt::ApplicationModal : Qt::NonModal);
+    // The sign-in is started from the Settings dialog, which is modal and lives
+    // on the caller's stack: it can end its exec() at any moment. The login
+    // window therefore has no parent and so no tie to the dialog's lifetime (a
+    // child of the dialog was destroyed with it, taking the watchdog with it,
+    // and nothing was reported). A parentless window that is not modal is
+    // blocked by the dialog's modality and stacks behind it; an application-
+    // modal one is put on top of the modal stack and is the window that takes
+    // input until the user signs in or closes it.
+    const QPointer<QWidget> dialog = QApplication::activeModalWidget();
+    auto view = new QWebEngineView(profile);
+    // Application-modal, not window-modal: on macOS a window-modal window
+    // becomes a sheet glued to its parent, too small for a login page.
+    view->setWindowModality(Qt::ApplicationModal);
     view->setWindowTitle(u"Sign in to %1"_s.arg(this->displayName));
     view->setAttribute(Qt::WA_DeleteOnClose);
     view->setContextMenuPolicy(Qt::NoContextMenu);
-    view->resize(1024, 768);
+    {
+        QScreen *screen = dialog ? dialog->screen() : QGuiApplication::primaryScreen();
+        const QRect available = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
+        view->setGeometry(OidcLoginFailure::windowGeometry(
+                QSize(1024, 768), available, dialog ? dialog->frameGeometry() : QRect()));
+    }
     // Esc always closes the window: it is application-modal, so a page that
     // paints nothing must not be able to hold the application hostage.
     new QShortcut(QKeySequence(Qt::Key_Escape), view, view, &QWidget::close);
@@ -302,25 +315,31 @@ void OIDCAuthorizationCodeFlow::authorizeWithWebView(const QUrl &url)
     };
     auto state = std::make_shared<LoginState>();
     const QString requestState = this->auth->state();
-    const QPointer<QWidget> parentForMessage = modal;
+    const QPointer<QWidget> parentForMessage = dialog;
     const QPointer<QWebEngineView> guarded = view;
 
-    auto fail = [this, state, guarded, parentForMessage, requestState](const QString &line) {
-        if (state->finished)
-            return;
-        state->finished = true;
+    // Say once that the attempt ended without an answer: Diagnostics, drop the
+    // verifier (the attempt cannot be answered any more) and tell the user.
+    auto report = [this, parentForMessage, requestState](const QString &line) {
         DiagnosticsManager::instance()->publish(DiagnosticsLevel::Error, DiagnosticsCategory::Remote,
                                                 u"AuthWrapper/OIDC"_s, line);
-        // The attempt cannot be answered any more: do not keep its verifier.
         this->pkceVerifiers.remove(requestState);
-        if (guarded)
-            guarded->close();
-        // After the failing signal has returned: a message box runs its own
-        // event loop, which must not sit inside the web engine's callback.
+        // Queued, and parented to the flow: a message box runs its own event
+        // loop, which must not sit inside the web engine's callback nor in the
+        // destructor of the window that is going away. The dialog that started
+        // the sign-in may be gone by then, hence the guarded parent.
         QTimer::singleShot(0, this, [this, parentForMessage]() {
             QMessageBox::warning(parentForMessage, u"Sign-in"_s,
                                  OidcLoginFailure::userMessage(this->displayName));
         });
+    };
+    auto fail = [state, guarded, report](const QString &line) {
+        if (state->finished)
+            return;
+        state->finished = true;
+        report(line);
+        if (guarded)
+            guarded->close();
     };
 
     // The callback is the success path: from then on a load error of the
@@ -382,7 +401,24 @@ void OIDCAuthorizationCodeFlow::authorizeWithWebView(const QUrl &url)
 
     QObject::connect(this->urlSchemeHandler, &VisIVOUrlSchemeHandler::callbackReceived, view,
                      &QWebEngineView::close);
+    // The profile goes after the view that uses it.
     QObject::connect(view, &QWebEngineView::destroyed, profile, &QWebEngineProfile::deleteLater);
+    // A window deleted before the attempt had an answer (not closed by the
+    // user, not a failure it noticed) would otherwise leave no trace. This runs
+    // from the destructor: it only reports, and the message box is queued.
+    QObject::connect(view, &QObject::destroyed, this, [state, report, url, this]() {
+        if (state->finished)
+            return;
+        state->finished = true;
+        report(OidcLoginFailure::windowLostLine(this->displayName, url));
+    });
+    // The login window is not a child of anything, so the flow going away (the
+    // application quitting) has to close it. It is not an error then.
+    QObject::connect(this, &QObject::destroyed, view, [state, guarded]() {
+        state->finished = true;
+        if (guarded)
+            guarded->close();
+    });
 }
 
 void OIDCAuthorizationCodeFlow::authorizationCallbackReceived(const QVariantMap &data)

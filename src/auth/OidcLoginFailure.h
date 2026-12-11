@@ -8,6 +8,7 @@
 // authorization code, the state or a client credential: those are dropped when
 // the URL is reduced to its host.
 
+#include <QRect>
 #include <QString>
 #include <QUrl>
 
@@ -67,6 +68,39 @@ inline QString neverStartedLine(const QString &service, const QUrl &url)
                           "the web engine's helper process may not be running.")
             .arg(service, hostOnly(url))
             .arg(kLoadStartTimeoutMs / 1000);
+}
+
+/// A sign-in was asked for on a build that carries no client configuration.
+inline QString notConfiguredLine(const QString &service)
+{
+    return QStringLiteral("Sign-in to %1 was requested, but this build has no endpoints or client "
+                          "id configured (VISIVO_VLKB_* at build time): no login window can open.")
+            .arg(service);
+}
+
+/// The login window was deleted before the attempt had an answer (not by the
+/// user closing it, not by a failure it noticed): the sign-in just stopped.
+inline QString windowLostLine(const QString &service, const QUrl &url)
+{
+    return QStringLiteral("Sign-in to %1: the login window (%2) was destroyed before the sign-in "
+                          "finished.")
+            .arg(service, hostOnly(url));
+}
+
+/// Where the login window opens: `want` bounded to the screen's free area,
+/// centred on `anchor` (the window it was started from) when there is one, and
+/// moved back inside the free area if centring pushed it out. The login window
+/// is a top-level window with no parent, so it is placed explicitly.
+inline QRect windowGeometry(const QSize &want, const QRect &available, const QRect &anchor)
+{
+    constexpr int kMargin = 40;
+    const QSize room(qMax(1, available.width() - kMargin), qMax(1, available.height() - kMargin));
+    const QSize size = want.boundedTo(room);
+    QRect r(QPoint(0, 0), size);
+    r.moveCenter(anchor.isValid() ? anchor.center() : available.center());
+    r.moveLeft(qBound(available.left(), r.left(), available.right() - size.width() + 1));
+    r.moveTop(qBound(available.top(), r.top(), available.bottom() - size.height() + 1));
+    return r;
 }
 
 /// The message the user sees, once, when the login window is closed for failing.
