@@ -532,7 +532,7 @@ class PublicationFigureRequest(BaseModel):
     # The window's RGB composite (blended layers), as a PNG on the dataset's pixel grid, or
     # decimated for a preview: it is drawn in place of the dataset's one colour map, and
     # ``rgb_channels`` describe the small bar of each channel, drawn beside it.
-    rgb_png_base64: str = Field("", max_length=400_000_000)
+    rgb_png_base64: str = Field("", max_length=160_000_000)   # ~120 MB of PNG
     rgb_channels: list[RgbChannelLegend] = Field(default_factory=list, max_length=16)
     preview: bool = False           # a small PNG in the response, no file written
     preview_px: int = Field(800, ge=100, le=2400)   # longest side of the preview

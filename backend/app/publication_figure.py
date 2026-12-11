@@ -332,19 +332,34 @@ def colorbar_text(req, header) -> str:
     return shown or str(header.get("BUNIT", "")).strip() or "value"
 
 
-def decode_rgb(req) -> np.ndarray | None:
+#: The most pixels a composite may have before it is read (a PNG that large would
+#: cost more memory than the figure can use).
+MAX_RGB_PIXELS = 150_000_000
+
+
+def decode_rgb(req, drawn_side: int) -> np.ndarray | None:
     """The composite the window sent, as an H x W x 4 uint8 array in the image's own
-    orientation (row 0 at the bottom, as ``origin="lower"`` draws it), or None."""
+    orientation (row 0 at the bottom, for ``origin="lower"``), or None.
+
+    A picture larger than the figure draws it (``drawn_side`` pixels on the longest
+    side) is reduced before it is converted, so a big composite costs no more than
+    the figure needs.
+    """
     text = getattr(req, "rgb_png_base64", "") or ""
     if not text:
         return None
     from PIL import Image  # noqa: PLC0415
     try:
         with Image.open(io.BytesIO(base64.b64decode(text))) as picture:
-            rgba = np.asarray(picture.convert("RGBA"))
+            if picture.width * picture.height > MAX_RGB_PIXELS:
+                raise ValueError(f"the picture has {picture.width} x {picture.height} pixels, "
+                                 f"more than {MAX_RGB_PIXELS // 10**6} million")
+            side = max(int(drawn_side), 200)
+            if max(picture.size) > side:
+                picture.thumbnail((side, side), Image.Resampling.BILINEAR)
+            return np.asarray(picture.convert("RGBA"))[::-1]   # a view: the PNG starts at the top
     except Exception as exc:  # noqa: BLE001 - a bad picture is the caller's to hear about
         raise ValueError(f"The RGB composite could not be read: {exc}") from exc
-    return np.ascontiguousarray(rgba[::-1])   # the PNG starts at the top; the image at the bottom
 
 
 def _channel_bars(fig, ax, channels, req, family: str) -> None:
@@ -397,7 +412,12 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
                          "close to but not the same as the window's map.")
     cmap = _with_blank_colour(base)
     family = check_font(req.font_family)
-    rgb = decode_rgb(req)
+    # The raster's pixels along its longest side, for reducing a composite to what
+    # the figure can show.
+    figure_dpi = float(req.dpi)
+    if preview:
+        figure_dpi = max(20.0, min(figure_dpi, req.preview_px / max(req.width_in, req.height_in)))
+    rgb = decode_rgb(req, int(max(req.width_in, req.height_in) * figure_dpi))
     # Over a composite the marks are white, as over any dark picture; the dialog's
     # colour map and stretch do not apply to it.
     color = "white" if (rgb is not None and req.overlay_color == "auto") \
@@ -424,9 +444,7 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
     else:
         norm = None
 
-    dpi = float(req.dpi)
-    if preview:
-        dpi = max(20.0, min(dpi, req.preview_px / max(req.width_in, req.height_in)))
+    dpi = figure_dpi
     # The cap is on the raster that is held in memory; a vector file is as large as
     # its content, not its size.
     if fmt == "png" and req.width_in * req.height_in * dpi * dpi > MAX_FIGURE_PIXELS:

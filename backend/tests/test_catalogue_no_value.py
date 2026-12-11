@@ -126,3 +126,13 @@ def test_a_repeated_name_in_another_table_is_not_merged(tmp_path):
     frame = _catalogue_load_dataframe(_write(tmp_path, text), "csv")
     assert len(frame) == 3
     assert _catalogue_csv_metadata(_write(tmp_path, text))["notes"] == []
+
+
+def test_disagreeing_values_of_a_merged_source_are_named_in_the_note(tmp_path):
+    text = ("designationft,glonft,glatft,flux70,flux160\n"
+            "S1,10.0,0.1,1.5,-9999\nS1,10.2,0.1,-9999,4.5\nS2,10.5,0.2,2.0,3.0\n")
+    notes = _catalogue_csv_metadata(_write(tmp_path, text))["notes"]
+    assert len(notes) == 1 and "1 column had different values" in notes[0] and "glonft" in notes[0]
+    # Band columns that only one row fills, and positions that agree, are not conflicts.
+    clean = _catalogue_csv_metadata(_write(tmp_path, REPEATED))["notes"]
+    assert "different values" not in clean[0]

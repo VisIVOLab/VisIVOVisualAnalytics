@@ -983,3 +983,14 @@ def test_channel_bars_do_not_overlap_each_other():
         for i, one in enumerate(boxes):
             for other in boxes[i + 1:]:
                 assert not one.overlaps(other), side
+
+
+def test_a_composite_larger_than_the_figure_is_reduced_before_use():
+    import types
+
+    from app.publication_figure import decode_rgb
+    req = types.SimpleNamespace(rgb_png_base64=_composite_png(1000, 800))
+    small = decode_rgb(req, 300)
+    assert small.shape[2] == 4 and max(small.shape[:2]) == 300
+    whole = decode_rgb(req, 5000)
+    assert whole.shape[:2] == (800, 1000)

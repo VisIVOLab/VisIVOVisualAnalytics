@@ -231,10 +231,11 @@ async def read_text_file(request: FileReadTextRequest, _: None = _auth) -> FileR
         raise HTTPException(status_code=404, detail="File not found.")
 
     def _read() -> tuple[int, bytes]:
-        size = path.stat().st_size
-        if size > MAX_READ_TEXT_BYTES:
-            return size, b""
-        return size, path.read_bytes()
+        # One more byte than the cap: a file that grows between a size check and the
+        # read cannot slip past, and the size reported is what was read.
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_READ_TEXT_BYTES + 1)
+        return len(raw), raw
 
     try:
         size, raw = await asyncio.to_thread(_read)
@@ -246,8 +247,8 @@ async def read_text_file(request: FileReadTextRequest, _: None = _auth) -> FileR
     if size > MAX_READ_TEXT_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=f"The file is {size / 1024**2:.0f} MB; text files are read up to "
-                   f"{MAX_READ_TEXT_BYTES / 1024**2:.0f} MB.")
+            detail=f"The file is larger than {MAX_READ_TEXT_BYTES / 1024**2:.0f} MB, "
+                   "the most that is read as text.")
     if b"\x00" in raw[:8192]:
         raise HTTPException(status_code=415, detail="This is a binary file, not text.")
     return FileReadTextResponse(path=request.path, size_bytes=size,

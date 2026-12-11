@@ -1245,7 +1245,13 @@ def _one_row_per_source(frame: pd.DataFrame) -> pd.DataFrame:
     if not repeated.any():
         return frame
     order = pd.Series(np.arange(len(frame)), index=frame.index)
-    merged = frame[repeated].groupby(names[repeated], sort=False).first()
+    grouped = frame[repeated].groupby(names[repeated], sort=False)
+    merged = grouped.first()
+    # A column whose rows of one source disagree (two different non-null values)
+    # keeps the first, and that is said: the band columns never disagree, a position
+    # or a distance can.
+    conflicts = [str(c) for c, differs in (grouped.nunique(dropna=True) > 1).any().items()
+                 if differs and c != key]
     merged.index = order[repeated].groupby(names[repeated], sort=False).min().to_numpy()
     rest = frame[~repeated]
     rest.index = order[~repeated].to_numpy()
@@ -1254,7 +1260,10 @@ def _one_row_per_source(frame: pd.DataFrame) -> pd.DataFrame:
     out.attrs.update(frame.attrs)
     out.attrs.setdefault("notes", []).append(
         f"{int(repeated.sum())} rows repeat {len(merged)} sources ({key}): they are "
-        f"merged into one row per source, each column keeping its first value present.")
+        f"merged into one row per source, each column keeping its first value present."
+        + (f" {len(conflicts)} column{'s' if len(conflicts) > 1 else ''} had different values "
+           f"in the merged rows (the first was kept): {', '.join(conflicts[:5])}"
+           f"{', ...' if len(conflicts) > 5 else ''}." if conflicts else ""))
     return out
 
 

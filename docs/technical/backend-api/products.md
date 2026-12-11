@@ -231,7 +231,7 @@ value the one-click figure always had.
 An RGB composite is sent as `rgb_png_base64` (the picture the window shows)
 with `rgb_channels` (`[{name, low_color, high_color, vmin, vmax, unit}]`, one per layer). The
 figure then draws that picture instead of the dataset, with one colour bar per
-channel beside the plot, and ignores the dataset's colour map and stretch.
+channel beside the plot, and ignores the dataset's colour map and stretch. The picture is reduced to the figure's pixel size before it is drawn; one of more than 150 million pixels, or a request body over 160 MB of base64, is refused.
 
 | Group | Fields |
 |---|---|
