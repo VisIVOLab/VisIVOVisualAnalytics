@@ -647,7 +647,11 @@ bool vtkWindowCatalogue3D::rawFieldValue(const Catalogue3DEntry &entry, int fiel
     if (fieldIndex < 0 || fieldIndex >= entry.fields.size()) {
         return false;
     }
-    return Catalogue3DParser::detail::maybeNumeric(entry.fields.at(fieldIndex), value);
+    // -9999 is "no value" in a value column, a coordinate in a position one.
+    const bool sentinel = fieldIndex >= this->schema.headers.size()
+            || !Catalogue3DParser::detail::isPositionField(this->schema,
+                                                           this->schema.headers.at(fieldIndex));
+    return Catalogue3DParser::detail::maybeNumeric(entry.fields.at(fieldIndex), value, sentinel);
 }
 
 double vtkWindowCatalogue3D::mappedAxisValue(const Catalogue3DEntry &entry, const QString &mappingKey) const

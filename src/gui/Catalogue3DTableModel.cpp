@@ -1,5 +1,7 @@
 #include "Catalogue3DTableModel.h"
 
+#include <cmath>
+
 Catalogue3DTableModel::Catalogue3DTableModel(QObject *parent) : QAbstractTableModel(parent) {}
 
 void Catalogue3DTableModel::setCatalogue(const SharedRows<Catalogue3DEntry> *newEntries,
@@ -66,9 +68,12 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
         return Catalogue3DParser::detail::entryMorphology(entry, *this->schema,
                                                           this->detected().morphology);
     case RaColumn:
-        return QString::number(entry.raDeg, 'f', 4);
+        // A catalogue given as X/Y/Z has no sky position: nothing, not 0.0000.
+        return std::isfinite(entry.raDeg) ? QVariant(QString::number(entry.raDeg, 'f', 4))
+                                          : QVariant(QStringLiteral("—"));
     case DecColumn:
-        return QString::number(entry.decDeg, 'f', 4);
+        return std::isfinite(entry.decDeg) ? QVariant(QString::number(entry.decDeg, 'f', 4))
+                                           : QVariant(QStringLiteral("—"));
     case DistanceColumn: {
         // On the sky sphere (a catalogue of positions only) the radius is not
         // a distance (issue #265): none is shown.
@@ -93,7 +98,26 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
         return {};
     }
     if (rawColumn >= 0 && rawColumn < entry.fields.size()) {
-        return entry.fields.at(rawColumn);
+        const QVariant &value = entry.fields.at(rawColumn);
+        // "Missing" and -9999 are the archive's way of saying there is no value:
+        // shown as such, not as a number that looks like one. The schema's types
+        // are "int", "float", "string" and "bool" (backend field typing). In a
+        // text column only the archive's own word is masked ("NA" can be a
+        // name), and -9999 in a position column is a position.
+        const QString &type = this->schema->fields[static_cast<std::size_t>(rawColumn)].type;
+        const bool numeric = type == QLatin1String("float") || type == QLatin1String("int");
+        bool missing = Catalogue3DParser::detail::isMissingValue(value);
+        if (missing && numeric && !value.isNull()) {
+            // A -9999 only: NaN is a gap wherever it is.
+            missing = !(value.toDouble() == -9999.0
+                        && Catalogue3DParser::detail::isPositionField(
+                                *this->schema, this->schema->headers.at(rawColumn)));
+        } else if (missing && !numeric) {
+            missing = value.metaType().id() == QMetaType::QString
+                    && QStringView(value.toString()).trimmed().compare(
+                               u"missing", Qt::CaseInsensitive) == 0;
+        }
+        return missing ? QVariant(QStringLiteral("—")) : value;
     }
     return {};
 }

@@ -254,7 +254,9 @@ image footprint, or over a rectangle you drag, and overlay the result:
 - Compact sources: the Hi-GAL band-merged catalogue. Every band comes back;
   each band's ellipse is centred on its own peak, and band toggles show one
   wavelength at a time.
-- Filaments and bubbles: drawn as contours.
+- Filaments and bubbles: drawn as contours. The archive gives only the
+  outline, so the table's GLON/GLAT columns hold the centroid of each outline,
+  and a filament also has a *Length (arcmin)* column, measured along it.
 
 They are disabled, with the reason in the tooltip, on an image without a
 celestial WCS. The whole row is returned, so every band's flux is available

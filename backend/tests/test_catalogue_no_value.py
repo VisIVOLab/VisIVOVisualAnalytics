@@ -1,0 +1,91 @@
+"""The archive's "no value" markers in a catalogue CSV (issue #857).
+
+A VLKB band-merged table writes -9999 where a numeric cell has no value and the
+word "missing" where a text one has none. Neither may reach a range, a colour
+scale or a position; but -9999 in a POSITION column is a coordinate, not a gap.
+Synthetic data only.
+"""
+import numpy as np
+import pytest
+
+from app.dependencies import (
+    _catalogue_csv_metadata,
+    _catalogue_load_dataframe,
+)
+from app.point_sample import sample_points
+from app.point_table import table_from_frame
+
+
+def _write(tmp_path, text):
+    path = tmp_path / "bandmerged.csv"
+    path.write_text(text)
+    return path
+
+
+# l/b are the positions; flux70 carries -9999; mass is numbers + "missing".
+GALACTIC = """\
+glonft,glatft,flux70,mass,name
+10.0,0.1,1.5,3.0,a
+10.1,0.2,-9999,missing,b
+10.2,0.3,2.5,5.0,c
+10.3,0.4,-9999.0,missing,missing
+"""
+
+# X/Y/Z cartesian: a source genuinely at x = -9999 must be kept.
+CARTESIAN = """\
+x,y,z,flux
+-9999,1.0,2.0,4.0
+3.0,4.0,5.0,-9999
+6.0,7.0,8.0,6.0
+"""
+
+
+def test_minus_9999_in_a_value_column_is_nan(tmp_path):
+    frame = _catalogue_load_dataframe(_write(tmp_path, GALACTIC), "csv")
+    flux = frame["flux70"].to_numpy(dtype=float)
+    assert np.isnan(flux[1]) and np.isnan(flux[3])
+    assert flux[0] == 1.5 and flux[2] == 2.5
+
+
+def test_a_column_of_numbers_and_missing_is_numeric(tmp_path):
+    path = _write(tmp_path, GALACTIC)
+    frame = _catalogue_load_dataframe(path, "csv")
+    assert frame["mass"].dtype.kind == "f"
+    assert np.isnan(frame["mass"].iloc[1])
+    # ... and the metadata the desktop reads says so, so it can be coloured by.
+    types = {f["name"]: f["type"] for f in _catalogue_csv_metadata(path)["fields"]}
+    assert types["mass"] == "float"
+    assert types["name"] == "string"
+    # A text column keeps its text; only the word itself is dropped.
+    assert frame["name"].iloc[0] == "a"
+    assert frame["name"].isna().iloc[3]
+
+
+def test_a_position_column_keeps_minus_9999(tmp_path):
+    frame = _catalogue_load_dataframe(_write(tmp_path, CARTESIAN), "csv")
+    assert frame["x"].iloc[0] == -9999          # a coordinate, kept
+    assert np.isnan(frame["flux"].iloc[1])      # a value, masked
+
+
+def test_the_colour_range_and_the_positions_ignore_the_markers(tmp_path):
+    frame = _catalogue_load_dataframe(_write(tmp_path, CARTESIAN), "csv")
+    table = table_from_frame(frame, {"system": "cartesian", "x": "x", "y": "y", "z": "z"})
+    sample = sample_points(table, 100, colour_field="flux")
+    # Without the mask the range would start at -9999.
+    assert sample.data_range == (4.0, 6.0)
+    # The row at x = -9999 is a real position and is drawn.
+    assert sample.positions.shape[0] == 3
+
+    frame = _catalogue_load_dataframe(_write(tmp_path, GALACTIC), "csv")
+    table = table_from_frame(frame, {"system": "cartesian", "x": "glonft", "y": "glatft",
+                                     "z": "flux70"})
+    # flux70 used as a position: its two gaps are NaN, so those rows are not drawn.
+    sample = sample_points(table, 100)
+    assert sample.positions.shape[0] == 2
+
+
+def test_a_file_without_markers_reads_as_before(tmp_path):
+    path = _write(tmp_path, "x,y,z,v\n1,2,3,4\n5,6,7,8\n")
+    frame = _catalogue_load_dataframe(path, "csv")
+    assert frame["v"].dtype.kind == "i"   # untouched: no marker, no conversion
+    assert frame["v"].tolist() == [4, 8]

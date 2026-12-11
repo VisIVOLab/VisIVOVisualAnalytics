@@ -67,6 +67,29 @@ QList<QPair<QString, QString>> VLKBInventoryTree::takePendingLayers()
     return std::exchange(m_pendingLayers, {});
 }
 
+QPair<QString, QString> VLKBInventoryTree::takeFirstPendingLayer()
+{
+    return m_pendingLayers.isEmpty() ? QPair<QString, QString>{} : m_pendingLayers.takeFirst();
+}
+
+int VLKBInventoryTree::reserveLayerSlot()
+{
+    return m_layerOrder.reserve();
+}
+
+void VLKBInventoryTree::completeLayerSlot(int slot, const QString &backendPath,
+                                          const QString &displayName)
+{
+    for (const auto &layer : m_layerOrder.complete(slot, backendPath, displayName))
+        queuePendingLayer(layer.path, layer.name);
+}
+
+void VLKBInventoryTree::failLayerSlot(int slot)
+{
+    for (const auto &layer : m_layerOrder.fail(slot))
+        queuePendingLayer(layer.path, layer.name);
+}
+
 // ── Constructor ───────────────────────────────────────────────────────────────
 
 VLKBInventoryTree::VLKBInventoryTree(const QByteArray &votable,

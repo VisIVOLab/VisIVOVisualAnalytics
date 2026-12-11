@@ -6,6 +6,8 @@
 #include <QUuid>
 #include <QWidget>
 
+#include "VlkbLayerOrder.h"
+
 class vtkWindowImage;
 
 // ---------------------------------------------------------------------------
@@ -87,6 +89,18 @@ public:
     void queuePendingLayer(const QString &backendPath, const QString &displayName);
     /// Hand over everything parked, and stop parking.
     QList<QPair<QString, QString>> takePendingLayers();
+    /// The oldest parked layer, which opens the viewer; the claim stays.
+    QPair<QString, QString> takeFirstPendingLayer();
+    bool hasPendingLayers() const { return !m_pendingLayers.isEmpty(); }
+
+    // The cutouts of one inventory finish in whatever order the archive
+    // answers; the layers are parked in the order the rows were SELECTED.
+    // A slot is reserved when the request goes out, and settled when it ends:
+    // what that releases joins the parked layers, in selection order.
+    int reserveLayerSlot();
+    void completeLayerSlot(int slot, const QString &backendPath, const QString &displayName);
+    /// A request that produced no layer (its error has been shown).
+    void failLayerSlot(int slot);
 
 public slots:
     /// Called by whoever performs the fetch, so the dialog can stop saying it
@@ -174,6 +188,7 @@ private:
     bool                m_busyCursorSet { false };
     bool                m_imageWindowPending{ false };
     QList<QPair<QString, QString>> m_pendingLayers;   ///< (backend path, label)
+    visivo::VlkbLayerOrder m_layerOrder;              ///< selection order of the layers
     QString             m_lastRequested;
     QString             m_lastFailed;
     QList<WavelengthGroup>       m_groups;

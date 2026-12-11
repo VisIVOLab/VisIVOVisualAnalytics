@@ -669,7 +669,11 @@ void vtkWindowCatalogue3D::pushRemoteState()
 
 void vtkWindowCatalogue3D::applyPointTableLayout()
 {
-    if (!this->m_cartesian)
+    // The schema decides as well as the backend's system label: a table that
+    // also carries l/b next to its X/Y/Z columns (a VLKB export) is labelled
+    // Galactic, yet its positions are the X/Y/Z columns, and the RA/Dec columns
+    // have nothing to show.
+    if (!this->m_cartesian && !this->schema.isCartesian())
         return;
     // Positions are columns (a VBT, a simulation's CSV, a .speck): no frame to
     // rotate them into, no redshift to place them by, no shells around an

@@ -44,8 +44,10 @@ with a count.
 - Double-click a dataset, or select several (⌘/Ctrl-click, Shift-click) and
   press *Download & Open*. Each dataset is cut to the region by the archive,
   downloaded to the backend and opened: images as layers of the viewer this
-  inventory session opened, cubes in a cube viewer. Layers load one after
-  another; a failed download does not stop the rest.
+  inventory session opened, cubes in a cube viewer. The first image you
+  selected is the viewer's main image and the others follow as layers in
+  selection order, whichever the archive answers first. Layers load one after
+  another; a failed download shows its error and does not stop the rest.
 - Right-click a dataset: *Open as a Layer* (*Open* for a cube), *Open in a
   New Window* (an image in its own viewer) and *Save File…* (download without
   opening).

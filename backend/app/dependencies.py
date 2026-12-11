@@ -1170,11 +1170,62 @@ def _catalogue_metadata_from_dataframe(frame: pd.DataFrame, fmt: str) -> dict[st
     }
 
 
-def _catalogue_csv_metadata(path: Path) -> dict[str, Any]:
+#: The word an archive writes where a text cell has no value (the VLKB's).
+_NO_VALUE_WORDS = frozenset({"missing"})
+#: The number it writes where a numeric cell has none.
+_NO_VALUE_NUMBER = -9999
+
+
+def _mask_no_value(frame: pd.DataFrame) -> pd.DataFrame:
+    """The archive's "no value" markers as NaN (issue #857), so that a range, a
+    colour scale or a statistic never takes them for measurements.
+
+    * the word ``missing`` in any column; a column of numbers and that word is
+      a numeric column, not text;
+    * ``-9999`` in a numeric column, except in a POSITION column (RA/Dec, l/b,
+      X/Y/Z): there it is a coordinate like any other, and a row is not
+      dropped for sitting at -9999 Mpc.
+
+    The desktop applies the same rule to what it reads (Catalogue3DParser.h).
+    """
+    for name in frame.columns:
+        column = frame[name]
+        if not (column.dtype == object or pd.api.types.is_string_dtype(column)):
+            continue
+        text = column.astype("string").str.strip()
+        gone = text.str.lower().isin(_NO_VALUE_WORDS).fillna(False).astype(bool)
+        if not gone.any():
+            continue
+        kept = text.where(~gone)
+        numeric = pd.to_numeric(kept, errors="coerce")
+        if int(numeric.notna().sum()) == int(kept.notna().sum()):
+            frame[name] = numeric.astype(float)   # numbers and "missing" only
+        else:
+            frame[name] = column.where(~gone)
+    try:
+        coords = _catalogue_metadata_from_dataframe(frame, "csv")["coordinate_fields"]
+    except ValueError:
+        coords = {}   # no recognised position columns: every column is a value
+    positions = {coords.get(k) for k in ("ra", "dec", "glon", "glat", "x", "y", "z")} - {"", None}
+    for name in frame.columns:
+        column = frame[name]
+        if name in positions or pd.api.types.is_bool_dtype(column) \
+                or not pd.api.types.is_numeric_dtype(column):
+            continue
+        marked = column == _NO_VALUE_NUMBER
+        if marked.any():
+            frame[name] = column.astype(float).where(~marked)
+    return frame
+
+
+def _read_catalogue_csv(path: Path) -> pd.DataFrame:
     # Comma, tab or semicolon, as the classifier saw it (issue #155); an empty
     # file or one that is not a table is reported by the reader.
-    frame = read_delimited_table(path)
-    return _catalogue_metadata_from_dataframe(frame, "csv")
+    return _mask_no_value(read_delimited_table(path))
+
+
+def _catalogue_csv_metadata(path: Path) -> dict[str, Any]:
+    return _catalogue_metadata_from_dataframe(_read_catalogue_csv(path), "csv")
 
 
 def _read_speck(path: Path) -> pd.DataFrame:
@@ -1360,7 +1411,7 @@ def _catalogue_load_dataframe(path: Path, fmt: str) -> pd.DataFrame:
     fmt_lower = fmt.strip().lower()
     if fmt_lower == "csv":
         # "csv" is any delimited text: comma, tab or semicolon (issue #155).
-        return read_delimited_table(path)
+        return _read_catalogue_csv(path)
     if fmt_lower in {"votable", "vot", "xml"}:
         return _with_units(Table.read(path, format="votable"))
     if fmt_lower in {"fits", "fit", "fits-table"}:
