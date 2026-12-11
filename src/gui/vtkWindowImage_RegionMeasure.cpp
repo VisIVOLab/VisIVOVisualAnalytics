@@ -116,8 +116,12 @@ void vtkWindowImage::syncProfileTool()
     // line or polyline tool is the armed one; any other mode ends it.
     if (m_profileArming || !m_actPathProfile || !m_actPathProfile->isChecked())
         return;
-    if (this->regionMode == RegionMode::Line || this->regionMode == RegionMode::Polyline)
+    if (this->regionMode == RegionMode::Line || this->regionMode == RegionMode::Polyline) {
+        // The line and the polyline are Profile's own drawing tools: reaching the other one
+        // from the mode strip changes what Profile draws, it does not end it.
+        m_pathProfile->settings()->setDrawsPolyline(this->regionMode == RegionMode::Polyline);
         return;
+    }
     const QScopeGuard done([this]() { m_profileEndedByMode = false; });
     m_profileEndedByMode = true;
     m_actPathProfile->setChecked(false);

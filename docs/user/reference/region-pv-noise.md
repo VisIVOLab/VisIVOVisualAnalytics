@@ -23,8 +23,8 @@ and a press on empty image draws a new one.
 - *Annulus Region Analysis*: drag the outer radius, then type the inner one
   (drawn in amber as you type). Use it for the local background around a
   source.
-- *Point Region* and *Line Region* (image viewer): click a pixel, or drag a
-  line, for the value at a pixel or the profile along a line; see the
+- *Point Region* (image viewer): click a pixel for its value; a line is drawn with
+  *Tools ▸ Measure ▸ Profile* (*Draw ▸ Line*), or from the shape strip above the image; see the
   [Image viewer](image-viewer.md#tools--regions).
 - *Polyline Region* (cube viewer) and *Profile* (image viewer, *Draw ▸ Polyline*):
   click each vertex of a path, double-click to finish; see *Profile Along Path* below.
@@ -350,8 +350,8 @@ Overlay…* is read the same way.
 ### Profile along a path
 
 A *polyline* region is a path of two or more vertices: a jet, a filament, a
-ridge. *Tools ▸ Regions ▸ Polyline Region* arms it in the image viewer and in the
-cube viewer (on the slice or on a sky map in a pane): click each vertex and
+ridge. *Tools ▸ Regions ▸ Polyline Region* arms it in the cube viewer (on the slice or on a sky map in a
+pane), and *Tools ▸ Measure ▸ Profile* with *Draw ▸ Polyline* in the image viewer: click each vertex and
 double-click (or right-click) to finish. It joins the region list as *Polyline n*,
 is moved, reshaped and exported like the other regions, and is written as a ds9
 `segment` and a CRTF `polyline`. Drag a vertex to move it; right-click the path

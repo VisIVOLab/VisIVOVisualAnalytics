@@ -1715,8 +1715,8 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(this->actionPolygonRegion,  card));
         cl->addWidget(makeToolBtn(this->actionAnnulusRegion,  card));
         cl->addWidget(makeToolBtn(this->actionPointRegion,    card));
-        cl->addWidget(makeToolBtn(this->actionLineRegion,     card));
-        cl->addWidget(makeToolBtn(this->actionPolylineRegion, card));
+        // One Profile entry for the line, the polyline and the profile along it (#860): the
+        // shape is its Draw setting, and stays reachable from the mode strip.
         cl->addWidget(makeToolBtn(this->m_actPathProfile,     card));
         cl->addWidget(makeToolBtn(this->m_actEstimateNoise,   card));
         toolsLayout->addWidget(card);

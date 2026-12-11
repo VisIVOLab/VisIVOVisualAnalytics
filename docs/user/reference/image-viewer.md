@@ -296,7 +296,7 @@ its layers' state.
 By default a layer is painted over the ones below it, weighted by its
 opacity. A red, a green and a blue layer drawn that way wash each other out,
 and where all three are bright the result is never white. With *Additive* on
-(the box above the layer list, or *View ▸ Additive Blend*) the colours of the
+(the *Additive* segment of the *Compare* control above the layer list, or *View ▸ Additive Blend*) the colours of the
 layers ticked *blend*, or the visible layers when none is ticked, are added per
 pixel and clipped at full brightness, and a
 layer's opacity is its weight in the sum. Layers keep their own colour map,
@@ -315,7 +315,7 @@ where no visible layer has data stay transparent. A base image of more than
 about 2.5 million pixels is blended at a reduced size for display; the saved
 PNG is always at the base image's full size.
 
-*Make RGB Composite…* (*View* menu, *Tools ▸ Layers*, or the *RGB…* button)
+*Make RGB Composite…* (*View* menu, or the *RGB…* button)
 shows the layers in the Inspector's *Parameters* tab; tick the ones to combine
 (the layers already ticked *blend* start ticked) and drag them into order.
 When every layer's header gives a wavelength the list starts with the longest
@@ -339,7 +339,8 @@ stretch on its card (select the layer, then *Edit* or drag on the image); you
 can change a map by hand at any time, for example to use a different hue for
 one band.
 
-*Tools ▸ Layers ▸ Save Blended Image as PNG…* writes the blend at full
+*File ▸ Export ▸ Save Blended Image as PNG…* (or the *Save PNG…* button beside *RGB…*)
+writes the blend at full
 resolution, with transparency where there is no data. The publication figure
 does not include the blend: it is rendered by the backend from one image.
 
@@ -696,12 +697,6 @@ Multi-channel Stokes cubes must first be reduced to 2-D maps in the cube
 viewer (a single channel, or a moment 0 over a channel range); the procedure
 is on [Polarimetry](polarimetry.md).
 
-### Tools ▸ Layers
-
-*Make RGB Composite…*, *Additive Blend* and *Save Blended Image as PNG…*
-(enabled while *Additive* is on); see *RGB composite and additive blend*
-above.
-
 ### Tools ▸ Products
 
 - *Publication Figure…*: renders the map as a PNG on the backend, with a
@@ -730,7 +725,8 @@ Both use only the first plane of data with more than two axes.
 Writes a layer of the window as a FITS file where you choose. With several layers it asks
 which one. When the window shows another brightness unit than the file carries, a note says
 that the base image is written in the unit shown (values and `BUNIT`), or that a layer is
-written as read (the unit applies to the base image only). A copy stays in Workspace
+written as read (the unit applies to the base image only). A name without `.fits` gets it, and
+an existing file of that name asks before it is replaced. A copy stays in Workspace
 Exports, where the Data Hub's *Workspace Exports* panel can download, reopen or delete it.
 *File ▸ Export ▸ Save Blended Image as PNG…* writes the additive blend (also *Save PNG…*
 beside *RGB…* above the layer list).

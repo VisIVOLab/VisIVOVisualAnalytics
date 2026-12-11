@@ -110,6 +110,16 @@ void vtkWindowImage::saveFitsAs()
     if (chosen.isEmpty())
         return;
     const QString localPath = visivo::savefits::withFitsSuffix(chosen);
+    // The sheet only confirmed an overwrite of the name as typed: "cube" became "cube.fits"
+    // after that, so a file of that name is asked about here instead of being replaced.
+    if (localPath != chosen && QFileInfo::exists(localPath)) {
+        const auto answer = QMessageBox::question(
+                this, u"Save FITS As"_s,
+                u"%1 already exists. Replace it?"_s.arg(QFileInfo(localPath).fileName()),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Yes)
+            return;
+    }
 
     const QString url = this->remoteBackendUrl;
     const QString token = this->remoteBackendToken;
@@ -161,6 +171,8 @@ void vtkWindowImage::saveFitsAs()
             id = o.datasetId;
             opened = true;
         }
+        // The backend gives a name already taken in Workspace Exports a numeric suffix
+        // (cube_1.fits) and returns the name it used, so the copy never replaces another.
         const auto copied = c.copyDatasetToWorkspace(id, basename, unit);
         if (opened) {
             QString ignored;
