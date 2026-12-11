@@ -26,8 +26,8 @@ and a press on empty image draws a new one.
 - *Point Region* and *Line Region* (image viewer): click a pixel, or drag a
   line, for the value at a pixel or the profile along a line; see the
   [Image viewer](image-viewer.md#tools--regions).
-- *Polyline Region* (both viewers): click each vertex of a path, double-click to
-  finish; see *Profile Along Path* below.
+- *Polyline Region* (cube viewer) and *Profile* (image viewer, *Draw ▸ Polyline*):
+  click each vertex of a path, double-click to finish; see *Profile Along Path* below.
 
 Releasing the shape adds it to the window's region list. In the image viewer
 it is measured at once (see [Region spectrum and statistics](#region-spectrum-and-statistics)).
@@ -357,7 +357,7 @@ is moved, reshaped and exported like the other regions, and is written as a ds9
 `segment` and a CRTF `polyline`. Drag a vertex to move it; right-click the path
 for *Add Vertex Here*, or a vertex for *Remove This Vertex*.
 
-*Tools ▸ Regions ▸ Profile Along Path* plots the values along the selected line or
+*Tools ▸ Regions ▸ Profile Along Path* (cube viewer) and *Tools ▸ Measure ▸ Profile* (image viewer) plot the values along the selected line or
 polyline against the distance along it, in arcsec on the sky (pixels when there
 are no sky coordinates). Its settings are in *Inspector ▸ Parameters*:
 

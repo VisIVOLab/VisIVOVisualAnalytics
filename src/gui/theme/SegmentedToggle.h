@@ -45,6 +45,12 @@ public:
     /// Replace a segment's icon (e.g. rotate the "2" glyph rows↔cols).
     void setItemIcon(int index, const QIcon &icon);
 
+    /// Grey a segment that cannot be chosen now, with the tooltip saying what it needs
+    /// (the app's rule: a command that cannot run is disabled and explains why). An
+    /// enabled segment gets @p enabledToolTip back.
+    void setItemEnabled(int index, bool enabled, const QString &disabledToolTip = {},
+                        const QString &enabledToolTip = {});
+
     /// Select segment `index`. Out-of-range values are clamped/ignored.
     /// Emits `currentIndexChanged` when the selection actually changes.
     void setCurrentIndex(int index);

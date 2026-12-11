@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "CommandGate.h"
 #include "ColourBarColumn.h"
 #include "ContourSettingsPanel.h"
 #include "LutColourBar.h"
@@ -116,6 +117,7 @@
 #include <QDialog>
 #include <QSlider>
 #include <QStringList>
+#include <QShortcut>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTableView>
@@ -342,6 +344,21 @@ void vtkWindowImage::setupRenderer()
         this->m_measLabelActor->GetTextProperty()->SetShadow(true);
         this->m_measLabelActor->VisibilityOff();
         ren->AddViewProp(this->m_measLabelActor);
+
+        // What the next click does, at the top of the view while a ruler, an angle or an
+        // annotation waits for it (issue #860): the status bar, bottom-left, was easy to miss.
+        this->m_viewHintActor = vtkSmartPointer<vtkTextActor>::New();
+        auto *hintProperty = this->m_viewHintActor->GetTextProperty();
+        hintProperty->SetColor(1.0, 0.85, 0.1);
+        hintProperty->SetFontSize(14);
+        hintProperty->SetBold(true);
+        hintProperty->SetShadow(true);
+        hintProperty->SetJustificationToCentered();
+        hintProperty->SetVerticalJustificationToTop();
+        this->m_viewHintActor->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
+        this->m_viewHintActor->SetPosition(0.5, 0.97);
+        this->m_viewHintActor->VisibilityOff();
+        ren->AddViewProp(this->m_viewHintActor);
     }
 
     // ── Polarization vector overlay actor ─────────────────────────────────
@@ -753,6 +770,12 @@ void vtkWindowImage::setupModeStrip()
                          this->applyViewerMode(ViewerMode::Region);
                      });
 
+    m_escapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    m_escapeShortcut->setContext(Qt::WindowShortcut);
+    m_escapeShortcut->setEnabled(false);
+    QObject::connect(m_escapeShortcut, &QShortcut::activated, this,
+                     [this]() { this->cancelPendingPlacement(); });
+
     this->syncModeStrip();
 }
 
@@ -870,6 +893,12 @@ void vtkWindowImage::applyViewerMode(ViewerMode mode)
 
 void vtkWindowImage::syncModeStrip()
 {
+    this->syncProfileTool();
+    this->updateViewHint();
+    // Esc ends a placement or a measurement; off otherwise so it keeps its other uses.
+    if (m_escapeShortcut)
+        m_escapeShortcut->setEnabled(this->m_annotPlaceMode != AnnotPlaceMode::None
+                                     || this->m_measMode != MeasurementMode::None);
     if (!m_modeStrip)
         return;
     const ViewerMode mode = this->currentViewerMode();
@@ -920,10 +949,11 @@ void vtkWindowImage::syncModeStrip()
                          : u"drag on the image"_s);
         break;
     case ViewerMode::Ruler:
-        showHint(u"click the two ends"_s);
+        // Ruler and Angle share the segment; the hint names the point that is next.
+        showHint(this->placementHint() + u" · Esc cancels"_s);
         break;
     case ViewerMode::Annotate:
-        showHint(u"click to place"_s);
+        showHint(this->placementHint() + u" · Esc cancels"_s);
         break;
     }
 }
@@ -1070,12 +1100,11 @@ void vtkWindowImage::styleLayerDock()
     ui->labelLayerListHdr->hide();   // the section's header says it
     page->removeItem(ui->hboxLayerListHdr);
     layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
-    // Step through the layers one at a time (#577), under the list's header.
-    if (QWidget *stepRow = this->buildStepRow(layers))
-        layers->contentLayout()->addWidget(stepRow);
-    // Swipe between two of them (#48): its two layers are picked here.
-    if (QWidget *swipeRow = this->buildSwipeRow(layers))
-        layers->contentLayout()->addWidget(swipeRow);
+    // How the layers are compared (#577, #48, #860): Overlay, Additive, Swipe or Step in
+    // one control, with the controls of the mode that is on under it. Swipe's two layers
+    // are picked on their cards.
+    if (QWidget *compareRow = this->buildCompareRow(layers))
+        layers->contentLayout()->addWidget(compareRow);
     // Panels (#48): the window cut into a grid, one layer in each. Chosen in the strip above
     // the image (and the View / Tools menus), not here: like the cube's panes.
     this->setupLayerPanels();
@@ -1322,6 +1351,7 @@ void vtkWindowImage::setupInspector()
 
     // …and the menu itself, regrouped from that table.
     regroupImageToolsMenu();
+    this->refreshDataNeedGates();
 
 
     // Single-view window: no pane grid / Linked (those live in the cube's centre
@@ -1467,15 +1497,11 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Regions"_s, self->actionPolygonRegion);
     add(u"Regions"_s, self->actionAnnulusRegion);
     add(u"Regions"_s, self->actionPointRegion);
-    add(u"Regions"_s, self->actionLineRegion);
-    add(u"Regions"_s, self->actionPolylineRegion);
-    add(u"Regions"_s, self->m_actPathProfile);
+    // Line, polyline and the path profile are ONE tool, Profile, under Measure (#860).
     add(u"Regions"_s, self->m_actEstimateNoise);
     add(u"Regions"_s, self->m_actRegionProperties);
-    add(u"Regions"_s, self->m_actAnalyseRegion);
-    add(u"Regions"_s, self->m_actDeleteRegion);
-    add(u"Regions"_s, self->m_actUndoRegion);
-    add(u"Regions"_s, self->m_actRedoRegion);
+    // Undo, Redo and Delete are in the Edit menu; Analyse is the region's right-click menu
+    // (#860): they edit the regions, they are not analysis tools.
     add(u"Regions"_s, self->m_actHiDistance);
     add(u"Regions"_s, self->m_actImportRegions);
     add(u"Regions"_s, self->m_actExportRegions);
@@ -1485,8 +1511,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Regions"_s, self->m_actSendAllRegions);
     add(u"Regions"_s, self->m_actExtractPvInCube);
 
-    // The cube viewers' Link Views group, joined as an image.
-    add(u"Views"_s, self->m_actLinkViews);
+    // Link Views is the Linked button of the image toolbar, as in the cube window (#860).
 
     add(u"Catalogue"_s, self->actionLoadCatalogueOverlay);
     add(u"Catalogue"_s, self->actionCrossmatch);
@@ -1508,6 +1533,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     // regroup - only on the Tools page the Analysis tab superseded, which is
     // never shown - so the tool existed with no way to reach it.
     add(u"Measure"_s, self->ui->actionProfile);
+    add(u"Measure"_s, self->m_actPathProfile);
     add(u"Measure"_s, self->m_actRuler);
     add(u"Measure"_s, self->m_actAngle);
     add(u"Measure"_s, self->m_actClearMeas);
@@ -1536,18 +1562,36 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Polarisation"_s, self->m_actComputeFaradayRM);
     add(u"Polarisation"_s, self->m_actTogglePolVecs);
 
-    add(u"Layers"_s, self->m_actStepLayers);
-    add(u"Layers"_s, self->m_actSwipe);
-    add(u"Layers"_s, self->m_actPanels);
-    add(u"Layers"_s, self->m_actMakeRgb);
-    add(u"Layers"_s, self->m_actSaveBlend);
+    // No Layers group (#860): Step, Swipe and Compare in Panels are in the left dock and the
+    // View menu (display, not analysis), Make RGB is beside the layer list, and Save Blended
+    // PNG is beside it and in File > Export.
 
     add(u"Products"_s, self->m_actPublicationFigure);
     add(u"Products"_s, self->m_actImageQuality);
 
     add(u"Export"_s, self->m_actFilterFits);
-    add(u"Export"_s, self->m_actExportToWorkspace);
     return t;
+}
+
+void vtkWindowImage::refreshDataNeedGates()
+{
+    // A time x frequency plane has its own set of tools (setDynamicSpectrumMode).
+    if (m_dynamicSpectrumMode)
+        return;
+    // Tools that place things by sky position need celestial axes in the header; the
+    // ones that read the file need it open on a backend. Greyed with the reason, as the
+    // linked-cube and polarisation tools are (#858): not a message box after the click.
+    const CommandGate::Gate sky = CommandGate::needsSkyAxes(this->remoteHasCelestialAxes());
+    for (QAction *a : { this->actionLoadCatalogueOverlay.data(), this->actionCrossmatch.data(),
+                        this->m_actVlkbSources.data(), this->m_actVlkbFilaments.data(),
+                        this->m_actVlkbBubbles.data(), this->m_actVlkbQuery.data() })
+        CommandGate::applyGate(a, sky);
+    const CommandGate::Gate backend =
+            CommandGate::needsBackendDataset(!this->remoteDatasetId.isEmpty());
+    for (QAction *a : { this->m_actEstimateNoise.data(), this->m_actLteCo.data(),
+                        this->m_actImageFit.data() })
+        CommandGate::applyGate(a, backend, /*keepOn=*/true);
+    CommandGate::applyGate(this->m_actPathProfile.data(), backend, /*keepOn=*/true);
 }
 
 void vtkWindowImage::regroupImageToolsMenu()

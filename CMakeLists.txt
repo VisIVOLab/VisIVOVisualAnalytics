@@ -941,6 +941,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Products.cpp
         src/gui/vtkWindowImage_SessionRemoval.cpp
         src/gui/vtkWindowImage_LayerModes.cpp
+        src/gui/vtkWindowImage_SaveFits.cpp
         src/gui/vtkWindowImage_Swipe.cpp
         src/gui/LayerSwipe.h
         src/gui/vtkWindowImage_Panels.cpp

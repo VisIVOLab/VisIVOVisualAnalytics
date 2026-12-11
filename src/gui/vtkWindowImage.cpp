@@ -1374,12 +1374,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionPolygonRegion = ui->menuTools->addAction(u"Polygon Region Analysis"_s);
     this->actionAnnulusRegion = ui->menuTools->addAction(u"Annulus Region Analysis"_s);
     this->actionPointRegion = ui->menuTools->addAction(u"Point Region (value at a pixel)"_s);
-    this->actionLineRegion = ui->menuTools->addAction(u"Line Region (profile along it)"_s);
-    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region (path of vertices)"_s);
+    this->actionLineRegion = ui->menuTools->addAction(u"Line Region"_s);
+    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region"_s);
     this->actionPolylineRegion->setToolTip(
             u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
             u"kept as a line region of the list, with vertices to drag. Its values along the "
-            u"path: Tools ▸ Regions ▸ Profile Along Path."_s);
+            u"path: Tools ▸ Measure ▸ Profile."_s);
     this->actionPointRegion->setToolTip(
             u"Click a pixel: its value and its position, kept as a point region of the list."_s);
     this->actionLineRegion->setToolTip(
@@ -1476,63 +1476,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(m_actFilterFits, &QAction::triggered, this,
                      &vtkWindowImage::openFilterFitsDialog);
 
-    // FITS export → Workspace
-    ui->menuTools->addSeparator();
-    m_actExportToWorkspace = ui->menuTools->addAction(u"Export to Workspace as FITS…"_s);
-    m_actExportToWorkspace->setToolTip(
-            u"Copy this dataset's FITS file into the Workspace Exports "
-            u"directory for later download / re-open. A brightness unit chosen "
-            u"under UNITS is written into the copy (values and BUNIT)."_s);
-    QObject::connect(m_actExportToWorkspace, &QAction::triggered, this, [this]() {
-        bool ok = false;
-        const QString basename = QInputDialog::getText(
-                this, u"Export to Workspace"_s,
-                u"Save in Workspace Exports as:"_s,
-                QLineEdit::Normal,
-                QFileInfo(this->filepath).fileName(), &ok);
-        if (!ok || basename.trimmed().isEmpty()) return;
-        const QString url   = this->remoteBackendUrl;
-        const QString token = this->remoteBackendToken;
-        const QString dsId  = this->remoteDatasetId;
-        const QString bn    = basename.trimmed();
-        const QString unit  = this->brightnessDisplayUnit();   // written as shown (#582)
-        this->statusBar()->showMessage(u"Exporting to workspace…"_s, 0);
-        QPointer<vtkWindowImage> self(this);
-        auto *watcher = new QFutureWatcher<QPair<bool,QString>>(this);
-        QObject::connect(watcher, &QFutureWatcher<QPair<bool,QString>>::finished,
-                         this, [self, watcher]() {
-                             const auto r = watcher->result();
-                             watcher->deleteLater();
-                             if (!self) return;
-                             self->statusBar()->clearMessage();
-                             if (r.first) {
-                                 // A file product, so the export is findable
-                                 // afterwards from this window rather than only
-                                 // from the Data Hub's exports panel.
-                                 QVariantMap params;
-                                 params.insert(u"Workspace filename"_s, r.second);
-                                 params.insert(u"Storage"_s, u"Workspace Exports"_s);
-                                 params.insert(u"Contents"_s,
-                                         u"the source dataset of this window, not its "
-                                         u"derived layers"_s);
-                                 self->registerAnalysisProduct(
-                                         u"export"_s,
-                                         u"Workspace export: %1"_s.arg(r.second),
-                                         params, self->scopedProductId(u"wsexport"_s));
-                                 QMessageBox::information(self, u"Export"_s,
-                                         u"Saved to Workspace Exports:\n%1"_s.arg(r.second));
-                             } else {
-                                 QMessageBox::warning(self, u"Export"_s,
-                                         u"Export failed:\n%1"_s.arg(r.second));
-                             }
-                         });
-        watcher->setFuture(QtConcurrent::run([url, token, dsId, bn, unit]() -> QPair<bool,QString> {
-            BackendClient c(url, token);
-            auto r = c.copyDatasetToWorkspace(dsId, bn, unit);
-            if (!r.valid) return { false, r.error };
-            return { true, r.deletedFilename };
-        }));
-    });
+    // File > Save FITS As… (issue #860)
+    this->setupSaveFitsAs();
 
     // Region files (issue #342): read by the backend with the image's WCS into
     // the region list, and the list written back for CASA/CARTA/ds9.

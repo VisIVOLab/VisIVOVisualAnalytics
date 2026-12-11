@@ -170,6 +170,12 @@ public:
     void setBlendTicked(int row, bool ticked);
     void clearBlendTicks();
 
+    /// The two layers of a Swipe, shown as L / R (or T / B) chips on their cards
+    /// (issue #860). @p names is two letters. A click on a chip is not applied here:
+    /// the model says so with compareSideRequested() and the window moves the layer.
+    void setCompareSides(int firstRow, int secondRow, const QString &names);
+    void clearCompareSides();
+
     /// Which layers are on, one entry per row.
     QList<bool> visibility() const;
     /// Show exactly these layers (one entry per row) and tell the views once:
@@ -202,12 +208,21 @@ public:
     bool dropMimeData(const QMimeData *data, Qt::DropAction action, int row, int column,
                       const QModelIndex &parent) override;
 
+signals:
+    /// A side chip of a layer card was clicked: @p side 1 is the first layer of the
+    /// pair (L or T), 2 the second (R or B).
+    void compareSideRequested(int row, int side);
+
 private:
     std::unique_ptr<ImageLayerSet> layerSet;
     QString layerMimeType;
     QHash<int, QString> m_displayNameOverrides; ///< row → human-readable label
     ShownVisibility m_shownVisibility;
     QSet<int> m_blendTicks;                     ///< rows ticked for Blend
+    bool m_compareSides{ false };               ///< a Swipe is on: the cards show side chips
+    int m_sideFirstRow{ -1 };
+    int m_sideSecondRow{ -1 };
+    QString m_sideNames;
 };
 
 #endif

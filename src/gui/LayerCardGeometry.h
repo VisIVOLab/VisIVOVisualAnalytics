@@ -13,6 +13,7 @@
 #include <QRect>
 
 #include <algorithm>
+#include <utility>
 
 namespace visivo {
 
@@ -79,6 +80,21 @@ inline QRect layerBlendRect(const QRect &card, int reservedRight, int labelWidth
     const int width = m.boxSide + m.gap / 2 + labelWidth;
     const int right = card.right() - m.paddingX - reservedRight;
     return QRect(right - width + 1, card.top() + m.paddingY + 1, width, m.boxSide);
+}
+
+/// The two side chips of a Swipe on the first row, in the place the Blend tick has
+/// (they replace it while the swipe is on). Each is a little wider than the box so a
+/// letter fits; @p reservedRight is the width the tag and the remove button take.
+inline std::pair<QRect, QRect> layerSideChipRects(const QRect &card, int reservedRight,
+                                                  const LayerCardMetrics &m = {})
+{
+    const int chipWidth = m.boxSide + 4;
+    const int gap = 3;
+    const int right = card.right() - m.paddingX - reservedRight;
+    const int top = card.top() + m.paddingY + 1;
+    const QRect second(right - chipWidth + 1, top, chipWidth, m.boxSide);
+    const QRect first(second.left() - gap - chipWidth, top, chipWidth, m.boxSide);
+    return { first, second };
 }
 
 inline QRect layerBlendBoxRect(const QRect &blend, const LayerCardMetrics &m = {})

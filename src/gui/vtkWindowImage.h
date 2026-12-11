@@ -23,6 +23,7 @@
 #include "StokesUnits.h"
 #include "AstroUtils.h"
 #include "app/DatasetUsers.h"
+#include "app/LayerSelection.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
 #include "RegionImport.h"
@@ -103,6 +104,7 @@ class LutColourBar;
 class vtkInteractorObserver;
 class QComboBox;
 class QPushButton;
+class QShortcut;
 class vtkTransform;
 class ContourSettingsPanel;
 class LteParamBlock;
@@ -436,7 +438,16 @@ private:
     QPointer<QAction> actionPointRegion;
     QPointer<QAction> actionLineRegion;
     QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
-    QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Measure > Profile: line, polyline and path profile in one (#494, #860)
+    bool m_profileArming{ false };            ///< Profile is arming its own drawing tool
+    bool m_profileEndedByMode{ false };       ///< Profile went off because another mode started
+    /// Tools that need sky axes or a backend copy of the file, greyed with the reason (#860).
+    void refreshDataNeedGates();
+    void setupSaveFitsAs();
+    void saveFitsAs();
+    void armProfileDrawing();
+    void disarmProfileDrawing();
+    void syncProfileTool();
     QPointer<QAction> m_actEstimateNoise;   ///< Tools > Regions > Estimate Noise: the image's RMS (issue #503)
     QPointer<QAction> actionLoadCatalogueOverlay;
     QPointer<QAction> actionCrossmatch;
@@ -1018,6 +1029,9 @@ private:
     QElapsedTimer m_linkCursorClock;
     LinkedCameraSync::Tracker m_linkCameraTracker;
     QPointer<QAction> m_actLinkViews;
+    bool m_linkedButtonBound{ false };
+    /// The Linked button of the pane toolbar follows Link Views (issue #860).
+    void bindLinkedButton();
     QPointer<QAction> m_actSendSelectedRegion;
     QPointer<QAction> m_actSendAllRegions;
     QPointer<QAction> m_actExtractPvInCube;
@@ -1262,6 +1276,20 @@ protected:
     vtkNew<vtkActor> m_measLineActor1;
     vtkNew<vtkActor> m_measLineActor2;
     vtkSmartPointer<vtkTextActor> m_measLabelActor;
+    /// Where the pointer is over the image (world), while a measurement waits for its next
+    /// point: the rubber band runs from the last point to it. Empty when it is not over the image.
+    std::optional<std::array<double, 2>> m_measHover;
+    /// What the next click of a ruler, an angle or an annotation does, for the line at
+    /// the top of the view and the mode strip's hint; empty when nothing waits for a click.
+    QString placementHint() const;
+    /// The hint at the top of the image (a text actor): the placementHint(), with "Esc cancels".
+    vtkSmartPointer<vtkTextActor> m_viewHintActor;
+    void updateViewHint();
+    /// The rubber band of a measurement, from the pointer's world position.
+    void updateMeasurementPreview(double worldX, double worldY);
+    /// Esc: the placement or measurement in progress ends (a second Esc leaves the tool).
+    void cancelPendingPlacement();
+    QPointer<QShortcut> m_escapeShortcut;
     QPointer<QAction> m_actRuler;
     /// Moved off the Data Hub's Science menu: single-map tools, resolved by the
     /// host against this window's own dataset.
@@ -1494,9 +1522,11 @@ protected:
     QPointer<QAction> m_actMakeRgb;
     QPointer<RgbToolBlock> m_rgbBlock;
     QPointer<QAction> m_actSaveBlend;
-    QPointer<QCheckBox> m_blendCheck;
+    QPointer<QPushButton> m_saveBlendButton;   ///< "Save PNG…" beside RGB… in the layer list header
     void setupLayerBlend();
     void setBlendAdditive(bool on);
+    /// Save Blended PNG: grey, with its reason, until a blend is on.
+    void applySaveBlendGate(bool blendOn);
     /// The render window's StartEvent: brings the blend image up to date before
     /// a frame is drawn, so every way a layer can change (the cards, a
     /// window-level drag, a reload) is covered without hooking each one.
@@ -1558,11 +1588,20 @@ protected:
     QPointer<QAction> m_actStepPrev;
     QPointer<QAction> m_actStepNext;
     QPointer<QLabel> m_stepLabel;
-    QPointer<QCheckBox> m_stepCheck;
     /// The actions, the row of controls for the layer dock, and the signals
     /// that keep both true to the layer list.
     void setupLayerSteps();
     QWidget *buildStepRow(QWidget *parent);
+    // "Compare [Overlay | Additive | Swipe | Step]" (issue #860): one control for the
+    // three modes that show several layers at once, over their own switches.
+    QPointer<SegmentedToggle> m_compareStrip;
+    QPointer<QWidget> m_compareStepRow;
+    bool m_syncingCompare{ false };
+    QWidget *buildCompareRow(QWidget *parent);
+    void requestCompareMode(visivo::layersel::CompareMode mode);
+    /// Show the mode that is on, grey the ones that need two layers, show the
+    /// controls of the active one.
+    void syncCompareStrip();
     void setStepMode(bool on);
     void stepLayer(int delta);
     /// Resolve the shown layer again (rows moved, one went, one came) and put
@@ -1598,13 +1637,9 @@ protected:
     vtkSmartPointer<vtkCallbackCommand> m_swipeCommand;
     vtkSmartPointer<vtkActor2D> m_swipeLine;
     QPointer<QAction> m_actSwipe;
-    QPointer<QCheckBox> m_swipeCheck;
-    QPointer<QComboBox> m_swipeFirstBox;
-    QPointer<QComboBox> m_swipeSecondBox;
-    QPointer<QComboBox> m_swipeOrientationBox;
-    QPointer<QWidget> m_swipePairRow;
-    QPointer<QLabel> m_swipeFirstLabel;
-    QPointer<QLabel> m_swipeSecondLabel;
+    QPointer<SegmentedToggle> m_swipeOrientationStrip;   ///< vertical / horizontal divider, as icons
+    QPointer<QWidget> m_swipeRow;                        ///< the Swipe controls, shown while it is on
+    QPointer<QLabel> m_swipeHint;
     void setupLayerSwipe();
     QWidget *buildSwipeRow(QWidget *parent);
     void setSwipeMode(bool on);
@@ -1628,7 +1663,8 @@ protected:
     /// The plane the two layers cover along the divider's axis.
     bool swipeSpan(double *lo, double *hi) const;
     void updateSwipeLine();
-    void fillSwipeBoxes();
+    /// Tell the layer cards which two layers are the sides (their L / R chips).
+    void syncSwipeSides();
     void updateSwipeRow();
     static void swipeCallback(vtkObject *caller, unsigned long eventId, void *clientData,
                               void *callData);
