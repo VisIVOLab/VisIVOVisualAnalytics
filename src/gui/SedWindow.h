@@ -62,9 +62,12 @@ private slots:
     void showPointTooltip(QMouseEvent *event);
     /// Sum the branches at each wavelength into one point, and back again.
     void setBranchesCollapsed(bool collapsed);
-    /// Tick the bands from the "Fit λ ≥" field up, untick the rest. Runs as
-    /// soon as the field changes.
+    /// Tick the bands from the "Fit λ ≥" field up, untick the rest. Runs when
+    /// a changed value is committed (Enter, or leaving the field).
     void applyFitRange();
+    /// Give each wrapped note row of the results table the height its sentence needs
+    /// at the table's width.
+    void fitNoteRows();
     /// Scale the 350 and 500 µm fluxes to the 250 µm source size, and back.
     void setScaledTo250(bool scaled);
     /// The distance typed in the Fit tab, in pc. False, with the field marked

@@ -57,6 +57,9 @@ enum BandColumn {
     BandColumnCount,
 };
 
+/// Marks a results-table item that is a wrapped note row.
+constexpr int kNoteRole = Qt::UserRole + 1;
+
 QColor curveColour(visivo::SedPlot::Curve curve)
 {
     const visivo::SedPlot::Rgb rgb = visivo::SedPlot::curveColour(curve, VisivoTheme::isDark());
@@ -398,6 +401,10 @@ void SedWindow::buildUi()
             { u"Model"_s, u"Parameter"_s, u"Value"_s, u"± (Δχ²=1)"_s });
     m_resultTable->horizontalHeader()->setStretchLastSection(true);
     m_resultTable->verticalHeader()->setVisible(false);
+    // A note row is one wrapped sentence across the table: its height follows the
+    // width, so a resize (the last column stretches) fits it again.
+    connect(m_resultTable->horizontalHeader(), &QHeaderView::sectionResized, this,
+            [this]() { fitNoteRows(); });
     resultLayout->addWidget(m_resultTable, 2);
     m_log = new QTextBrowser(resultPage);
     m_log->setMinimumHeight(110);
@@ -1915,6 +1922,8 @@ void SedWindow::plotModel(const BackendSedModel &model, const QColor &colour)
 void SedWindow::showFitResults()
 {
     m_resultTable->setRowCount(0);
+    struct Note { int row; QString shown; QString full; };
+    QVector<Note> notes;
     for (const BackendSedFit &fit : m_fits) {
         const QString modelName = fit.model == u"thick"_s ? u"Thick"_s : u"Thin"_s;
         for (const QString &key : parameterOrder(fit.parameters)) {
@@ -1972,16 +1981,15 @@ void SedWindow::showFitResults()
                                                             .arg(fit.bandsUsed)
                                                             .arg(fit.bandsUpperLimit)));
         // Notes that belong to the result, not to the log scrolling past below it.
+        // The sentence is filled in after the columns are sized, so that its length
+        // does not widen them; it spans the table and wraps.
         const auto addNote = [&](const QString &title, const QString &text) {
             const int noteRow = m_resultTable->rowCount();
             m_resultTable->insertRow(noteRow);
             m_resultTable->setItem(noteRow, 0, readOnlyItem(modelName));
-            m_resultTable->setItem(noteRow, 1, readOnlyItem(title));
-            auto *item = readOnlyItem(text);
-            item->setForeground(QColor(0xd9, 0x53, 0x4f));
-            item->setToolTip(text);
-            m_resultTable->setItem(noteRow, 2, item);
-            m_resultTable->setSpan(noteRow, 2, 1, 2);
+            m_resultTable->setItem(noteRow, 1, readOnlyItem(QString()));
+            m_resultTable->setSpan(noteRow, 1, 1, 3);
+            notes.append({ noteRow, u"%1: %2"_s.arg(title, text), text });
         };
         // The backend words these, once: the same sentence is its warning.
         if (!fit.poorFitNote.isEmpty())
@@ -1990,6 +1998,15 @@ void SedWindow::showFitResults()
             addNote(u"Range edge"_s, fit.rangeEdgeNote);
     }
     m_resultTable->resizeColumnsToContents();
+    for (const Note &note : notes) {
+        auto *item = readOnlyItem(note.shown);
+        item->setForeground(QColor(0xd9, 0x53, 0x4f));
+        item->setToolTip(note.full);
+        item->setData(kNoteRole, true);
+        item->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        m_resultTable->setItem(note.row, 1, item);
+    }
+    fitNoteRows();
 
     for (const BackendSedFit &fit : m_fits) {
         for (const QString &warning : fit.warnings) {
@@ -1998,6 +2015,25 @@ void SedWindow::showFitResults()
                 continue;
             m_log->append(u"<b>%1:</b> %2"_s.arg(fit.model, warning.toHtmlEscaped()));
         }
+    }
+}
+
+void SedWindow::fitNoteRows()
+{
+    if (!m_resultTable)
+        return;
+    int width = 0;
+    for (int column = 1; column < m_resultTable->columnCount(); ++column)
+        width += m_resultTable->columnWidth(column);
+    const QFontMetrics metrics(m_resultTable->font());
+    for (int row = 0; row < m_resultTable->rowCount(); ++row) {
+        const QTableWidgetItem *item = m_resultTable->item(row, 1);
+        if (!item || !item->data(kNoteRole).toBool())
+            continue;
+        // A little less than the cells' width: their own padding.
+        const QRect text = metrics.boundingRect(QRect(0, 0, std::max(40, width - 16), 100000),
+                                                Qt::TextWordWrap, item->text());
+        m_resultTable->setRowHeight(row, text.height() + 10);
     }
 }
 
