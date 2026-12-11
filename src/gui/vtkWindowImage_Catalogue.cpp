@@ -1731,6 +1731,7 @@ VlkbCatalogueRaw fetchVlkbContours(const QString &base, const QString &adql,
         if (n < 2) continue;
         VlkbCatalogueRaw::Polyline poly;
         poly.label = QStringLiteral("%1 %2").arg(noun.chopped(1), id);
+        poly.closed = closed;
         poly.pts.reserve(n);
         for (int k = 0; k < n; ++k) {
             bool a = false, b = false;
@@ -2182,6 +2183,21 @@ void vtkWindowImage::onVlkbCatalogueReady()
         ce.frame = CatalogueOverlayEntry::Frame::Image;
         ce.shape = CatalogueOverlayEntry::Shape::Polyline;
         ce.label = p.label;
+        // The outline is all the archive gives, so the sky position the table
+        // and the export need is worked out from it: the centroid, and for a
+        // spine its length. (A bubble's rim has a centre, not a length.)
+        const auto summary = CatalogueOverlayUtils::summariseSkyPolyline(p.pts);
+        if (summary.valid) {
+            ce.raDeg = summary.lonDeg;
+            ce.decDeg = summary.latDeg;
+            ce.hasSkyPosition = true;
+            if (!p.closed && summary.lengthDeg > 0.0) {
+                const QString lengthField = u"Length (arcmin)"_s;
+                ce.extra.append({ lengthField, QString::number(summary.lengthDeg * 60.0, 'f', 2) });
+                if (!parsed.extraFields.contains(lengthField))
+                    parsed.extraFields.append(lengthField);
+            }
+        }
         ce.polyline.reserve(p.pts.size());
         for (const auto &g : p.pts) {
             std::array<double, 2> px{ 0.0, 0.0 };

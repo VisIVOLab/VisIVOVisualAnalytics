@@ -1,5 +1,7 @@
 #include "Catalogue3DTableModel.h"
 
+#include <cmath>
+
 Catalogue3DTableModel::Catalogue3DTableModel(QObject *parent) : QAbstractTableModel(parent) {}
 
 void Catalogue3DTableModel::setCatalogue(const SharedRows<Catalogue3DEntry> *newEntries,
@@ -66,9 +68,12 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
         return Catalogue3DParser::detail::entryMorphology(entry, *this->schema,
                                                           this->detected().morphology);
     case RaColumn:
-        return QString::number(entry.raDeg, 'f', 4);
+        // A catalogue given as X/Y/Z has no sky position: nothing, not 0.0000.
+        return std::isfinite(entry.raDeg) ? QVariant(QString::number(entry.raDeg, 'f', 4))
+                                          : QVariant(QStringLiteral("—"));
     case DecColumn:
-        return QString::number(entry.decDeg, 'f', 4);
+        return std::isfinite(entry.decDeg) ? QVariant(QString::number(entry.decDeg, 'f', 4))
+                                           : QVariant(QStringLiteral("—"));
     case DistanceColumn: {
         // On the sky sphere (a catalogue of positions only) the radius is not
         // a distance (issue #265): none is shown.
@@ -93,7 +98,20 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
         return {};
     }
     if (rawColumn >= 0 && rawColumn < entry.fields.size()) {
-        return entry.fields.at(rawColumn);
+        const QVariant &value = entry.fields.at(rawColumn);
+        // "Missing" and -9999 are the archive's way of saying there is no value:
+        // shown as such, not as a number that looks like one.
+        // In a text column only the archive's own word is masked: "NA" or
+        // "None" there can be a name.
+        const QString type = rawColumn < static_cast<int>(this->schema->fields.size())
+                ? this->schema->fields[static_cast<std::size_t>(rawColumn)].type.toLower()
+                : QString();
+        const bool numeric = type == QStringLiteral("float") || type == QStringLiteral("int");
+        const bool missing = numeric
+                ? Catalogue3DParser::detail::isMissingValue(value)
+                : value.toString().trimmed().compare(QStringLiteral("missing"),
+                                                     Qt::CaseInsensitive) == 0;
+        return missing ? QVariant(QStringLiteral("—")) : value;
     }
     return {};
 }

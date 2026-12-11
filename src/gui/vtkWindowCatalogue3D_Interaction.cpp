@@ -514,8 +514,11 @@ void vtkWindowCatalogue3D::updateInfoPanel()
                     e, this->schema, Catalogue3DParser::detail::detectedNameField(this->schema))
                     .isEmpty())
         html += QStringLiteral("<br>Row: %1").arg(e.sourceRow + 1);
-    html += QStringLiteral("<br>RA: %1°").arg(e.raDeg, 0, 'f', 4);
-    html += QStringLiteral("<br>Dec: %1°").arg(e.decDeg, 0, 'f', 4);
+    // A table of X/Y/Z positions has no sky position to report.
+    if (std::isfinite(e.raDeg) && std::isfinite(e.decDeg)) {
+        html += QStringLiteral("<br>RA: %1°").arg(e.raDeg, 0, 'f', 4);
+        html += QStringLiteral("<br>Dec: %1°").arg(e.decDeg, 0, 'f', 4);
+    }
     if (redshift > 0.0)
         html += QStringLiteral("<br>z: %1").arg(redshift, 0, 'f', 4);
     // Where the distance came from, and the uncertain flag (issue #265).
@@ -881,8 +884,10 @@ void vtkWindowCatalogue3D::updateDockSelectionDetails()
     QString details;
     details += QStringLiteral("Name: %1\n")
                        .arg(Catalogue3DParser::detail::entryDisplayName(entry, this->schema));
-    details += QStringLiteral("RA: %1\n").arg(entry.raDeg, 0, 'f', 6);
-    details += QStringLiteral("Dec: %1\n").arg(entry.decDeg, 0, 'f', 6);
+    if (std::isfinite(entry.raDeg) && std::isfinite(entry.decDeg)) {
+        details += QStringLiteral("RA: %1\n").arg(entry.raDeg, 0, 'f', 6);
+        details += QStringLiteral("Dec: %1\n").arg(entry.decDeg, 0, 'f', 6);
+    }
     for (const QString &line : this->pickDistanceLines(entry))
         details += line + u'\n';
     details += QStringLiteral("Morphology: %1\n")

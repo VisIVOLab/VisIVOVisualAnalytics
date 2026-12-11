@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 struct CatalogueOverlayEntry
@@ -100,12 +101,72 @@ struct VlkbCatalogueRaw
         QString groupKey;   ///< band-merged designation: one source, several bands
         std::vector<int> rows;   ///< response rows (tree branches) carrying this detection
     };
-    struct Polyline { std::vector<std::array<double, 2>> pts; QString label; };  // (glon,glat)
+    struct Polyline {
+        std::vector<std::array<double, 2>> pts;   ///< (glon, glat), degrees
+        QString label;
+        bool closed{ false };   ///< a rim (bubble) rather than a spine (filament)
+    };
     std::vector<Ellipse> ellipses;
     std::vector<Polyline> polylines;
 };
 
 namespace CatalogueOverlayUtils {
+
+/// Where a polyline of sky positions (lon, lat in degrees) is, and how long it
+/// is. A filament is stored as its outline only, so without this its table
+/// row has no position at all.
+struct SkyPolylineSummary
+{
+    bool valid{ false };
+    double lonDeg{ 0.0 };     ///< centroid longitude, 0..360
+    double latDeg{ 0.0 };     ///< centroid latitude
+    double lengthDeg{ 0.0 };  ///< along the vertices, great-circle segments
+};
+
+/// The centroid is the mean of the vertices as unit vectors, brought back to
+/// the sphere: a plain mean of longitudes puts a filament that crosses l = 0
+/// on the far side of the sky.
+inline SkyPolylineSummary summariseSkyPolyline(const std::vector<std::array<double, 2>> &pts)
+{
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    SkyPolylineSummary out;
+    double sx = 0.0, sy = 0.0, sz = 0.0;
+    int n = 0;
+    bool havePrev = false;
+    double px = 0.0, py = 0.0, pz = 0.0;
+    for (const auto &p : pts) {
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]))
+            continue;
+        const double cb = std::cos(p[1] * kDeg);
+        const double x = cb * std::cos(p[0] * kDeg);
+        const double y = cb * std::sin(p[0] * kDeg);
+        const double z = std::sin(p[1] * kDeg);
+        sx += x; sy += y; sz += z;
+        ++n;
+        if (havePrev) {
+            // atan2 of |cross| and dot keeps short segments accurate, which
+            // acos of the dot product does not.
+            const double cx = py * z - pz * y;
+            const double cy = pz * x - px * z;
+            const double cz = px * y - py * x;
+            const double dot = px * x + py * y + pz * z;
+            out.lengthDeg += std::atan2(std::sqrt(cx * cx + cy * cy + cz * cz), dot) / kDeg;
+        }
+        px = x; py = y; pz = z;
+        havePrev = true;
+    }
+    const double norm = std::sqrt(sx * sx + sy * sy + sz * sz);
+    if (n == 0 || norm < 1e-12)
+        return out;
+    out.lonDeg = std::atan2(sy, sx) / kDeg;
+    if (out.lonDeg < 0.0)
+        out.lonDeg += 360.0;
+    if (out.lonDeg >= 360.0)   // -1e-17 + 360 rounds to 360
+        out.lonDeg = 0.0;
+    out.latDeg = std::asin(std::clamp(sz / norm, -1.0, 1.0)) / kDeg;
+    out.valid = true;
+    return out;
+}
 
 /// Split one CSV record, honouring quotes. `split(',')` was enough while the only
 /// columns read were numbers; now that whole catalogues come through - a VLKB

@@ -141,9 +141,33 @@ inline QString normalizeColName(const QString &raw)
     return s;
 }
 
+/// The VLKB writes "no value" as -9999 in a number column and as the word
+/// "missing" in a text one; other archives use "nan", "null" or leave the cell
+/// empty. None of these is a measurement, so none may reach a colour scale, a
+/// range or a position. (-9999 is the one sentinel taken as a number: it is
+/// the archive's own and is no value any catalogue column legitimately holds.)
+inline bool isMissingValue(const QVariant &raw)
+{
+    if (!raw.isValid() || raw.isNull())
+        return true;
+    if (raw.metaType().id() == QMetaType::QString || raw.metaType().id() == QMetaType::QByteArray) {
+        const QString text = raw.toString().trimmed();
+        if (text.isEmpty())
+            return true;
+        static const QStringList words{ QStringLiteral("missing"), QStringLiteral("nan"),
+                                        QStringLiteral("null"),    QStringLiteral("none"),
+                                        QStringLiteral("n/a"),     QStringLiteral("na") };
+        if (words.contains(text, Qt::CaseInsensitive))
+            return true;
+    }
+    bool ok = false;
+    const double number = raw.toDouble(&ok);
+    return ok && (std::isnan(number) || number == -9999.0);
+}
+
 inline bool maybeNumeric(const QVariant &raw, double &value)
 {
-    if (!raw.isValid() || raw.isNull()) {
+    if (isMissingValue(raw)) {
         return false;
     }
     bool ok = false;
@@ -727,24 +751,28 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
         entry.sourceRow = haveRowIndex ? rowIndex.at(rowPos) : -1;
 
         if (cartesian) {
-            bool okX = false, okY = false, okZ = false;
-            const double x = row.value(schema.xFieldName).toDouble(&okX);
-            const double y = row.value(schema.yFieldName).toDouble(&okY);
-            const double z = row.value(schema.zFieldName).toDouble(&okZ);
-            if (!okX || !okY || !okZ || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+            double x = 0.0, y = 0.0, z = 0.0;
+            // A missing coordinate (-9999, "missing") is no position: the row
+            // is skipped rather than drawn at -9999.
+            if (!detail::maybeNumeric(row.value(schema.xFieldName), x)
+                || !detail::maybeNumeric(row.value(schema.yFieldName), y)
+                || !detail::maybeNumeric(row.value(schema.zFieldName), z)) {
                 ++result.skippedEntries;
                 continue;
             }
+            // Positions are columns here, so there is no sky position to show:
+            // NaN says "none" where 0.0 read as RA = Dec = 0 on every row.
+            entry.raDeg = std::numeric_limits<double>::quiet_NaN();
+            entry.decDeg = std::numeric_limits<double>::quiet_NaN();
             // Positions ARE the X/Y/Z fields — feed them straight into the scene
             // so the default "computed:x/y/z" axis mapping renders them directly.
             entry.sceneX = x;
             entry.sceneY = y;
             entry.sceneZ = z;
         } else {
-            bool okRa = false, okDec = false;
-            const double raDeg = row.value(schema.raFieldName).toDouble(&okRa);
-            const double decDeg = row.value(schema.decFieldName).toDouble(&okDec);
-            if (!okRa || !okDec || !std::isfinite(raDeg) || !std::isfinite(decDeg)) {
+            double raDeg = 0.0, decDeg = 0.0;
+            if (!detail::maybeNumeric(row.value(schema.raFieldName), raDeg)
+                || !detail::maybeNumeric(row.value(schema.decFieldName), decDeg)) {
                 ++result.skippedEntries;
                 continue;
             }

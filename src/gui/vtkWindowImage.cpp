@@ -1230,6 +1230,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                                                     ? u"Could not load full-resolution remote image."_s
                                                                     : QString::fromStdString(result.errorMessage),
                                                             4000);
+                             // Layers asked for while this loaded are waiting in
+                             // the queue; with the master settled (the preview is
+                             // on screen) nothing else would start them.
+                             this->pumpLayerQueue();
                              return;
                          }
 
@@ -2479,11 +2483,12 @@ void vtkWindowImage::openFilterFitsDialog()
 void vtkWindowImage::showLayerLoadFailure(const ImageLayerLoadResult &result,
                                           const QString &displayName, bool partOfSet)
 {
-    if (result.errorMessage.empty())
-        return;
-
     const QString path = QString::fromStdString(result.filepath);
-    const QString detail = QString::fromStdString(result.errorMessage);
+    // A load that failed always says so: a layer that vanishes without a word
+    // is worse than a generic sentence.
+    const QString detail = result.errorMessage.empty()
+            ? u"The layer could not be loaded."_s
+            : QString::fromStdString(result.errorMessage);
 
     // Six VLKB cutouts that all fail are six failures, not six dialogs stacked
     // over the window. The first one speaks; the rest are counted in the status
@@ -2905,7 +2910,16 @@ bool vtkWindowImage::isBusy() const
     // import starting on top of it replaces the single layer watcher's future
     // and overwrites m_pendingVlkbDisplayName - layers silently lost or
     // mislabelled.
-    return this->layerLoadWatcher.isRunning() || this->remoteImageWatcher.isRunning()
+    //
+    // m_layerLoadInFlight first: a QFutureWatcher stops reporting isRunning()
+    // the moment its future FINISHES, which is before its finished() slot has
+    // run. A layer asked for in that gap looked like an idle window, started
+    // its own load, and setFuture() on the watcher threw away the pending
+    // finished() of the layer before it - that layer was never applied. Three
+    // VLKB cutouts finishing together lost one this way. The flag stays up
+    // until the slot has run.
+    return m_layerLoadInFlight || this->layerLoadWatcher.isRunning()
+            || this->remoteImageWatcher.isRunning()
             || this->remoteFullImageWatcher.isRunning()
             || this->m_stokesListingWatcher.isRunning()
             // The source of a handover keeps its datasets and layers until the

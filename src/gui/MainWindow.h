@@ -474,6 +474,11 @@ private:
                          const QString &displayName, const QString &type,
                          QPointer<VLKBInventoryTree> tree, VlkbCutoutMode mode);
 
+    /// Put the layers a VLKB inventory has released (in selection order) into
+    /// its shared viewer: the first one opens it, the rest follow, and a
+    /// window that cannot be opened is reported, not forgotten.
+    void drainVlkbLayers(QPointer<VLKBInventoryTree> tree);
+
     /// Keep a fetched cutout as a file, without opening it. The cutout lives on
     /// the BACKEND, which may be another machine, so it travels: workspace copy,
     /// then download to the path the user picked.

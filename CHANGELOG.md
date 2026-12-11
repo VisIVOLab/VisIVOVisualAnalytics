@@ -90,6 +90,19 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Archives and formats
 
+- **VLKB: Download & Open keeps every cutout; filaments and band-merged
+  catalogues read right (#857).** Selecting several images in the inventory
+  and pressing *Download & Open* could open one layer fewer than selected,
+  with no message. A layer asked for in the instant the previous one had
+  finished was started on top of it and the first one was discarded; the
+  window now counts a load as running until its result has been taken, a
+  cutout that fails reports its error and no longer holds the others back,
+  and the layers are added in the order the rows were selected, not the order
+  the archive answered. VLKB filaments in the catalogue table get GLON/GLAT
+  from the centroid of their outline and a *Length (arcmin)* column. In a 3-D
+  catalogue, the archive's `-9999` and `missing` are no values: they are not
+  drawn, not coloured, not part of a range and are shown as "—", and a table
+  of X/Y/Z positions shows no RA/Dec instead of `0.0000` on every row.
 - **ALMA Science Archive (#497).** Search the archive (*Data* menu, Data Hub,
   command palette) by target, position, band and frequency, and open its
   images and cubes on the backend without saving them on this computer first.

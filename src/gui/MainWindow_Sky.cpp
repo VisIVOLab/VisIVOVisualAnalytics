@@ -636,9 +636,15 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
             + u"&POSSYS=GALACTIC"_s;
     const QString bearer = this->auth->bearerToken(AuthService::VLKB);
 
+    // A 2-D cutout bound for the inventory's shared viewer takes its place in
+    // line NOW, in the order the rows were selected: the fetches finish in
+    // whatever order the archive answers, and the layers must not.
+    const bool sharedLayer = tree && mode == VlkbCutoutMode::Layer && type == u"image"_s;
+    const int slot = sharedLayer ? tree->reserveLayerSlot() : -1;
+
     auto *watcher = new QFutureWatcher<BackendVlkbFetchResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendVlkbFetchResult>::finished, this,
-                     [this, tree, displayName, type, mode, watcher]() {
+                     [this, tree, displayName, type, mode, watcher, slot]() {
                          watcher->deleteLater();
                          const auto res = watcher->result();
                          // Tell the inventory the wait is over whichever way it
@@ -653,6 +659,12 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
                                              res.error, QMessageBox::Ok, this);
                              box.setTextFormat(Qt::PlainText);
                              box.exec();
+                             // The user has been told; the cutouts after this one
+                             // must not wait for it any longer.
+                             if (slot >= 0 && tree) {
+                                 tree->failLayerSlot(slot);
+                                 this->drainVlkbLayers(tree);
+                             }
                              return;
                          }
 
@@ -676,29 +688,15 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
                              return;
                          }
 
-                         if (tree && tree->linkedImageWindow()) {
-                             tree->linkedImageWindow()->addLayerFromBackendPath(res.path,
-                                                                               displayName);
+                         if (slot >= 0 && tree) {
+                             tree->completeLayerSlot(slot, res.path, displayName);
+                             this->drainVlkbLayers(tree);
                              return;
                          }
-                         if (tree && !tree->claimImageWindow()) {
-                             // Another completion is already opening the shared
-                             // viewer. Park this layer for it: openVlkbImageLayer
-                             // blocks on the backend, and the nested event loop
-                             // delivers the rest of a multi-selection meanwhile —
-                             // which is how six downloads used to give six
-                             // windows.
-                             tree->queuePendingLayer(res.path, displayName);
-                             return;
-                         }
-                         this->openVlkbImageLayer(res.path, displayName, tree);
-                         if (tree) {
-                             auto *win = tree->linkedImageWindow();
-                             for (const auto &parked : tree->takePendingLayers()) {
-                                 if (win)
-                                     win->addLayerFromBackendPath(parked.first, parked.second);
-                             }
-                         }
+                         // The inventory was closed while this was in flight: no
+                         // shared viewer to wait for, so it gets one of its own
+                         // rather than being dropped.
+                         this->openVlkbImageLayer(res.path, displayName, {});
                      });
 
     const QString backendUrl = this->settings->getBackendUrl();
@@ -707,6 +705,46 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
         BackendClient bc(backendUrl, backendToken);
         return bc.vlkbFetchCutout(sodaUrl, bearer);
     }));
+}
+
+// The shared viewer of an inventory. Layers arrive here already in selection
+// order; the first one opens the window (a chain of BLOCKING backend calls
+// that spins a nested event loop, which delivers further completions), and
+// anything that arrives meanwhile is parked behind it. The nested call finds
+// the window claimed and returns, so the outer one is the only drainer and the
+// order is kept.
+void MainWindow::drainVlkbLayers(QPointer<VLKBInventoryTree> tree)
+{
+    if (!tree || tree->imageWindowPending() || !tree->hasPendingLayers())
+        return;
+
+    vtkWindowImage *win = tree->linkedImageWindow();
+    if (!win) {
+        if (!tree->claimImageWindow())
+            return;
+        const auto first = tree->takeFirstPendingLayer();
+        this->openVlkbImageLayer(first.first, first.second, tree);
+        // The inventory may have been closed while the window opened.
+        if (!tree)
+            return;
+        win = tree->linkedImageWindow();
+        if (!win) {
+            // openVlkbImageViewer has said why. Whatever was waiting for this
+            // window has nowhere to go: say so instead of dropping it.
+            QStringList lost{ first.second };
+            for (const auto &parked : tree->takePendingLayers())
+                lost << parked.second;
+            QMessageBox box(QMessageBox::Warning, u"VLKB cutouts not opened"_s,
+                            u"No viewer could be opened, so these cutouts could not be added:\n\n%1"_s
+                                    .arg(lost.join(u'\n')),
+                            QMessageBox::Ok, this);
+            box.setTextFormat(Qt::PlainText);
+            box.exec();
+            return;
+        }
+    }
+    for (const auto &layer : tree->takePendingLayers())
+        win->addLayerFromBackendPath(layer.first, layer.second);
 }
 
 // ── "Save File…": the file, not the picture ─────────────────────────────────
