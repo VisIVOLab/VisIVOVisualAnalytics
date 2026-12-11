@@ -11807,6 +11807,10 @@ void vtkWindowCube::changeEvent(QEvent *event)
 bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
 {
     const QEvent::Type et = event->type();
+    // The streamed picture is drawn for the new size a moment later: the camera is read again,
+    // which is what the colour bars place themselves by.
+    if (et == QEvent::Resize && m_remoteRenderWidget && watched == m_remoteRenderWidget)
+        this->scheduleRemoteCameraSnapshot();
     // Cmd+Z / Shift+Cmd+Z on a 2-D view undo the region list while it has a
     // change to undo. The window-wide copilot undo holds the same key, so the
     // view claims it (ShortcutOverride) and handles the key press itself.

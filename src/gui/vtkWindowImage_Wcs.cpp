@@ -203,8 +203,9 @@ CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
 
 void vtkWindowImage::noteWcsDrawn(double left, double bottom, double top)
 {
-    // A few pixels either way is a label that lost a digit: not worth moving the plots for.
-    constexpr double kSlack = 4.0;
+    // A pixel either way is not worth moving the plots for. Anything more is: the block's
+    // margins differ by as much as the figure kept (a slack of 4 left a panel 4 pt off centre).
+    constexpr double kSlack = 1.0;
     if (std::abs(left - m_wcsDrawn.left) <= kSlack && std::abs(bottom - m_wcsDrawn.bottom) <= kSlack
         && std::abs(top - m_wcsDrawn.top) <= kSlack)
         return;

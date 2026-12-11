@@ -113,6 +113,7 @@ private slots:
     void theOverlayFollowsThePageOnScreen();
     void aPaneWithNoRoomKeepsItsBarsBesideTheView();
     void theBarsLookAtTheCameraOnATimerToo();
+    void aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside();
     void a2dPaneStandsItsBarsBesideThePicture();
 };
 
@@ -740,6 +741,79 @@ void TestColourBarLook::theBarsLookAtTheCameraOnATimerToo()
     QTRY_COMPARE_WITH_TIMEOUT(column->x(), cb::bar3dEdgeX(host->width(), colW), 1000);
     dataRight = 100.0;
     QTRY_COMPARE_WITH_TIMEOUT(column->x(), framed, 1000);
+}
+
+void TestColourBarLook::aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside()
+{
+    namespace cb = visivo::colourbar;
+    // The particle window's stack: the local page, the streamed one and a ray-traced one.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *stack = new QStackedWidget(&parent);
+    layout->addWidget(stack);
+    auto *local = new QWidget(stack);
+    auto *streamed = new QWidget(stack);
+    auto *traced = new QWidget(stack);
+    stack->addWidget(local);
+    stack->addWidget(streamed);
+    stack->addWidget(traced);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(stack);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    // Each camera answers for its own page only: the page on show is the one asked.
+    std::optional<double> localRight = 100.0, streamedRight;
+    int askedLocal = 0, askedStreamed = 0;
+    column->followCamera(stack, local, local, [&](int, int) {
+        ++askedLocal;
+        return localRight;
+    });
+    column->followCamera(stack, streamed, streamed, [&](int, int) {
+        ++askedStreamed;
+        return streamedRight;
+    });
+    bool streamedBlind = false;
+    column->keepBesideOn(stack, [&](QWidget *page) {
+        return page == traced || (page == streamed && streamedBlind);
+    });
+    parent.resize(1200, 300);   // wide and short: room to move aside
+    parent.show();
+    QCoreApplication::processEvents();
+    const int colW = column->reservedWidth();
+    QVERIFY(!column->isBeside());
+    const int framed = cb::bar3dFramedX(host->width(), host->height(), colW);
+    const int edge = cb::bar3dEdgeX(host->width(), colW);
+
+    // The streamed page, its camera not read yet: the local camera is not asked, the bars
+    // keep their place; then the backend's camera puts the data against them and they slide.
+    stack->setCurrentWidget(streamed);
+    askedLocal = 0;
+    column->updateAside();
+    QCOMPARE(askedLocal, 0);
+    QVERIFY(askedStreamed > 0);
+    QCOMPARE(column->x(), framed);
+    streamedRight = 5000.0;
+    column->updateAside();
+    QCOMPARE(column->x(), edge);
+    streamedRight = 100.0;
+    column->updateAside();
+    QCOMPARE(column->x(), framed);
+
+    // The backend gives no camera: the bars stand beside the view, with the room there is.
+    streamedBlind = true;
+    column->refreshMode();
+    QVERIFY(column->isBeside());
+    streamedBlind = false;
+    column->refreshMode();
+    QVERIFY(!column->isBeside());
+
+    // A ray-traced page has no camera at all: beside, and back over the view on another page.
+    stack->setCurrentWidget(traced);
+    QVERIFY(column->isBeside());
+    stack->setCurrentWidget(local);
+    QVERIFY(!column->isBeside());
 }
 
 void TestColourBarLook::aPaneWithNoRoomKeepsItsBarsBesideTheView()

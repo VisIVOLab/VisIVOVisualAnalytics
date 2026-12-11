@@ -39,6 +39,8 @@
 #include <functional>
 #include <optional>
 
+#include "SubfindTargetFraming.h"
+
 #include <vector>
 
 class ObjectPropertiesDialog;
@@ -1345,6 +1347,11 @@ private:
     QPointer<ColourBarColumn> m_barColumn;
     QPointer<RemoteRenderWidget> m_remoteWidget;
     QPointer<RemotePointView> m_remoteView;
+    /// The streamed session's camera as the backend last reported it (RemotePointView::cameraRead),
+    /// and whether it cannot be had: the colour bars follow the first, and stand beside the view
+    /// on the streamed page for the second (#846).
+    std::optional<visivo::framing::Camera> m_streamCamera;
+    bool m_streamCameraMissing{ false };
     QPointer<QAction> m_actRenderRemote;
     QPointer<QAction> m_actLoadAllRows;   ///< View > Rendering > Load all rows here...
     QPointer<QLabel> m_renderBadge;

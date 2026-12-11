@@ -53,5 +53,6 @@ private slots:
     void aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView();
     void the3dBarsMoveAsideWithHysteresis();
     void theProjectedDataRightFollowsTheCamera();
+    void aStreamedPictureIsProjectedFromWhereItIsDrawn();
     void thePlateIsTheGroundOfThePageOnScreen();
 };

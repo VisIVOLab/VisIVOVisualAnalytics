@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QPointer>
 #include <QElapsedTimer>
 #include <QPair>
 #include <QVector>
@@ -79,16 +80,29 @@ public:
     /// reaches it (setDataRightProvider). For the 3-D views.
     static ColourBarColumn *wrapOverlay(QWidget *content);
     bool isOverlay() const { return m_overlay; }
+    /// An overlay whose bars stand beside the view for now (no room to move aside, or a page with
+    /// no camera to read), not over it.
+    bool isBeside() const { return m_beside; }
     /// The projected right edge of the data in the host's pixels (nothing when the view's camera
-    /// is not known, a streamed page: the bars then keep the position they have). Asked by
-    /// updateAside().
+    /// is not known: the bars then keep the position they have). Asked by updateAside().
     void setDataRightProvider(std::function<std::optional<double>()> provider);
-    /// Reads the camera of the LOCAL page for setDataRightProvider: `stack` holds the pages of the
-    /// 3-D view, `localPage` is the page (the stack's widget, not necessarily the render widget
-    /// inside it) that draws with the client's own camera, `view` the widget whose size the
-    /// projection is made for, and `dataRight` the data's projected right edge in a view of that
-    /// size. On any other page the bars keep the position they have. Both 3-D windows use this,
-    /// so the page they test is the one the stack really shows.
+    /// Reads the camera of one page for setDataRightProvider: `stack` holds the pages of the 3-D
+    /// view, `page` is the stack's widget (not necessarily the render widget inside it) whose
+    /// camera `dataRight` knows, `view` the widget whose size the projection is made for, and
+    /// `dataRight` the data's projected right edge in a view of that size. Called once per page
+    /// that has a readable camera (the local one, the streamed one); the page on show answers.
+    /// Any other page: the bars keep the position they have.
+    void followCamera(QStackedWidget *stack, QWidget *page, QWidget *view,
+                      std::function<std::optional<double>(int, int)> dataRight);
+    /// Pages of `stack` that have no camera the client can read (a ray-traced picture, a
+    /// streamed page whose camera cannot be had): the bars stand BESIDE the view there, so they
+    /// never cover data that cannot be seen to move. `noCamera` is asked with the page on show;
+    /// refreshMode() says it may answer differently now.
+    void keepBesideOn(QStackedWidget *stack, std::function<bool(QWidget *)> noCamera);
+    /// Re-decide beside / over and the aside position (a camera or the answer of keepBesideOn
+    /// changed).
+    void refreshMode();
+    /// followCamera for the page that draws with the client's own camera.
     void followLocalCamera(QStackedWidget *stack, QWidget *localPage, QWidget *view,
                            std::function<std::optional<double>(int widthPx, int heightPx)> dataRight);
     /// Keeps the plate in the colour of the page on screen: `backgroundOf(page)` is asked now and
@@ -173,7 +187,18 @@ private:
     bool m_stacking{ false };
     bool m_overlay{ false };
     bool m_aside{ false };
-    bool m_beside{ false };
+    bool m_beside{ false };         ///< what stands now (by room, or for want of a camera)
+    bool m_besideByRoom{ false };   ///< the room's own verdict, with its hysteresis
+    struct CameraPage
+    {
+        QPointer<QWidget> page;
+        QPointer<QWidget> view;
+        std::function<std::optional<double>(int, int)> dataRight;
+    };
+    QVector<CameraPage> m_cameraPages;
+    QPointer<QStackedWidget> m_cameraStack;
+    QPointer<QStackedWidget> m_noCameraStack;
+    std::function<bool(QWidget *)> m_noCamera;
     QTimer *m_poll{ nullptr };       ///< looks at the camera now and then (setDataRightProvider)
     QElapsedTimer m_logClock;
     bool m_lastNone{ false };

@@ -103,6 +103,8 @@ class vtkCallbackCommand;
 
 #include <QFutureWatcher>
 #include <optional>
+
+#include "SubfindTargetFraming.h"
 #include <QCloseEvent>
 #include <QElapsedTimer>
 #include <QHash>
@@ -4985,6 +4987,12 @@ protected:
     QJsonObject           m_remoteCamera;
     QTimer               *m_remoteCameraTimer{ nullptr };
     bool                  m_remoteCameraRestore{ false };
+    /// The camera above, parsed, and the session it was read from (it means nothing for another):
+    /// the colour bars place themselves by it on the Remote page (#846). The second says the
+    /// backend gave no camera for that session, and the bars then stand beside the view.
+    std::optional<visivo::framing::Camera> m_remoteStreamCamera;
+    QString               m_remoteStreamCameraSid;
+    QString               m_remoteNoCameraSid;
     // The session asked for now replaces one that dropped (automatically or
     // by Retry): its failure is a failed replacement, answered with Retry on
     // the remote page, not a fall back to Local.

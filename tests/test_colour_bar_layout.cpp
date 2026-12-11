@@ -804,6 +804,25 @@ void TestColourBarLayout::theProjectedDataRightFollowsTheCamera()
     QVERIFY(!cb::projectedRightPx(flat, box, 1000, 500).has_value());
 }
 
+void TestColourBarLayout::aStreamedPictureIsProjectedFromWhereItIsDrawn()
+{
+    // The same cube and camera as above, in a picture of 1000 x 500 drawn 120 px in from the
+    // widget's left edge (a letterboxed frame): the data's right edge moves by the offset and
+    // nothing else.
+    visivo::framing::Camera cam;
+    cam.position = { 0, 0, 10 };
+    cam.focal = { 0, 0, 0 };
+    cam.viewUp = { 0, 1, 0 };
+    cam.viewAngle = 30.0;
+    const std::array<double, 6> box{ -1, 1, -1, 1, -1, 1 };
+    const auto inPicture = cb::projectedRightPx(cam, box, 1000, 500);
+    const auto inWidget = cb::streamedDataRightPx(cam, box, 120, 1000, 500);
+    QVERIFY(inPicture && inWidget);
+    QVERIFY(std::abs(*inWidget - (*inPicture + 120.0)) < 1e-9);
+    // No picture yet: nothing to say.
+    QVERIFY(!cb::streamedDataRightPx(cam, box, 0, 0, 0).has_value());
+}
+
 void TestColourBarLayout::thePlateIsTheGroundOfThePageOnScreen()
 {
     namespace rb = visivo::renderbg;

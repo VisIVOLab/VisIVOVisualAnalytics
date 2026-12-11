@@ -448,11 +448,14 @@ pane and the mouse works everywhere on it. The bars stand on a plate in the colo
 of the view's background, over the view, a moderate distance right of the box's
 framed area: in a wide pane they are near the box, not against the pane's edge. When
 a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
-and come back once the box has moved clear. (Only the local 3-D view reports its
-camera to the client; the streamed and the ray-traced pages keep the bars beside
-the framed area.) In a pane that is not much wider than tall there is no room to slide
-to, so there the bars stand beside the view instead, which stops at them, on every
-page, as in earlier versions; widening the pane brings the overlay back (the switch has
+and come back once the box has moved clear. On the local page the client reads its own
+camera; on a streamed (Remote) page it asks the backend for the camera the picture is
+drawn with after you let go of a turn, a zoom or a pan, and after a resize, so the bars
+slide a moment after the gesture, not during a drag. A ray-traced page has no camera to
+read, and neither does a streamed page whose backend cannot give one: there the bars
+always stand beside the view, which stops at them, so they never cover data. In a pane
+that is not much wider than tall there is no room to slide to, so there the bars stand
+beside the view instead, on every page, as in earlier versions; widening the pane brings the overlay back (the switch has
 a margin so a resize near the line does not flip it). A saved picture, the movie frames and Save View As still carry the
 strip beside the picture. The bars never cover the axes.
 

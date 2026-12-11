@@ -376,13 +376,42 @@ void ColourBarColumn::followLocalCamera(
         QStackedWidget *stack, QWidget *localPage, QWidget *view,
         std::function<std::optional<double>(int, int)> dataRight)
 {
-    this->setDataRightProvider([stack = QPointer<QStackedWidget>(stack), page = QPointer<QWidget>(localPage),
-                                view = QPointer<QWidget>(view),
-                                dataRight = std::move(dataRight)]() -> std::optional<double> {
-        if (!stack || !page || !view || stack->currentWidget() != page)
-            return std::nullopt;
-        return dataRight(view->width(), view->height());
+    this->followCamera(stack, localPage, view, std::move(dataRight));
+}
+
+void ColourBarColumn::followCamera(QStackedWidget *stack, QWidget *page, QWidget *view,
+                                   std::function<std::optional<double>(int, int)> dataRight)
+{
+    if (!stack || !page || !view)
+        return;
+    m_cameraPages.push_back({ page, view, std::move(dataRight) });
+    if (m_cameraStack)
+        return;   // the provider is there: one answer per page on show
+    m_cameraStack = stack;
+    this->setDataRightProvider([this]() -> std::optional<double> {
+        QWidget *shown = m_cameraStack ? m_cameraStack->currentWidget() : nullptr;
+        for (const CameraPage &entry : std::as_const(m_cameraPages))
+            if (entry.page && entry.view && entry.page == shown)
+                return entry.dataRight(entry.view->width(), entry.view->height());
+        return std::nullopt;
     });
+}
+
+void ColourBarColumn::keepBesideOn(QStackedWidget *stack, std::function<bool(QWidget *)> noCamera)
+{
+    if (!stack || !noCamera)
+        return;
+    m_noCameraStack = stack;
+    m_noCamera = std::move(noCamera);
+    QObject::connect(stack, &QStackedWidget::currentChanged, this, [this]() { this->refreshMode(); });
+    this->refreshMode();
+}
+
+void ColourBarColumn::refreshMode()
+{
+    this->updateMode();
+    this->placeOverlay();
+    this->updateAside();
 }
 
 void ColourBarColumn::followPageBackground(QStackedWidget *stack,
@@ -404,13 +433,19 @@ void ColourBarColumn::updateMode()
     auto *row = host ? qobject_cast<QHBoxLayout *>(host->layout()) : nullptr;
     if (!m_overlay || !row)
         return;
-    const bool beside = visivo::colourbar::bar3dBesideView(m_beside, host->width(), host->height(), m_width);
+    // Over a picture whose camera cannot be read the bars cannot step aside from data they cannot
+    // see: beside, whatever the room.
+    QWidget *shown = m_noCameraStack ? m_noCameraStack->currentWidget() : nullptr;
+    const bool forced = shown && m_noCamera && m_noCamera(shown);
+    m_besideByRoom = visivo::colourbar::bar3dBesideView(m_besideByRoom, host->width(), host->height(), m_width);
+    const bool beside = m_besideByRoom || forced;
     if (beside == m_beside)
         return;
     m_beside = beside;
     m_aside = false;
     qInfo().noquote() << u"[colourbar] 3-D bars %1 (pane %2x%3, column %4, room to move aside %5)"_s
-                                 .arg(beside ? u"BESIDE the view (no room to move aside)"_s
+                                 .arg(beside ? (forced ? u"BESIDE the view (no camera to read on this page)"_s
+                                                       : u"BESIDE the view (no room to move aside)"_s)
                                              : u"OVER the view (room to move aside)"_s)
                                  .arg(host->width())
                                  .arg(host->height())

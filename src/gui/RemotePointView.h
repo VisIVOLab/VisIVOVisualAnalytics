@@ -87,6 +87,13 @@ signals:
     /// The stream dropped and the view is being reconnected (issue #411): the
     /// sentence says which attempt; started() or failed() ends it.
     void reconnecting(const QString &status);
+    /// The session's camera, read from the backend after the view was turned, resized or
+    /// reframed (requestCameraSnapshot()): the window projects the data's box with it to keep
+    /// the colour bars clear of the points.
+    void cameraRead(const QJsonObject &camera);
+    /// The backend gave no camera for this session (an older backend, a failed read): the
+    /// window cannot tell where the points end and keeps the bars beside the view.
+    void cameraUnavailable();
 
 private:
     /// Asks create_session (again, with the place in the queue if any).
@@ -104,6 +111,13 @@ private:
     void checkSession();
     void onReconnectTimer();
     void say(const QString &status);
+
+public:
+    /// Read the session's camera a moment from now (a burst of calls is one read): kept for a
+    /// replacement session and published with cameraRead().
+    void requestCameraSnapshot() { scheduleCameraSnapshot(); }
+
+private:
     /// Keep the session's camera a moment after the user turned the view.
     void scheduleCameraSnapshot();
 

@@ -778,7 +778,7 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
     if (!this->m_remoteCameraTimer) {
         this->m_remoteCameraTimer = new QTimer(this);
         this->m_remoteCameraTimer->setSingleShot(true);
-        this->m_remoteCameraTimer->setInterval(700);
+        this->m_remoteCameraTimer->setInterval(250);
         QObject::connect(this->m_remoteCameraTimer, &QTimer::timeout, this, [this]() {
             const QString sid = this->m_renderSessionId;
             if (sid.isEmpty() || !this->m_remoteRenderWidget
@@ -795,11 +795,25 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
             QNetworkReply *reply = this->m_renderNam->get(req);
             QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, sid]() {
                 reply->deleteLater();
-                if (reply->error() != QNetworkReply::NoError || sid != this->m_renderSessionId)
-                    return;   // an older backend without the route, or another session by now
+                if (sid != this->m_renderSessionId)
+                    return;   // another session by now
                 const QJsonObject camera = QJsonDocument::fromJson(reply->readAll()).object();
-                if (!visivo::remote::setCameraCommand(camera).isEmpty())
+                const bool usable = reply->error() == QNetworkReply::NoError
+                        && !visivo::remote::setCameraCommand(camera).isEmpty();
+                if (usable) {
                     this->m_remoteCamera = camera;
+                    this->m_remoteStreamCamera = visivo::framing::cameraFromJson(camera);
+                    this->m_remoteStreamCameraSid = sid;
+                    this->m_remoteNoCameraSid.clear();
+                }
+                if (!usable || !this->m_remoteStreamCamera) {
+                    // An older backend without the route: the bars cannot tell where the data
+                    // ends on this page and stand beside the view.
+                    this->m_remoteStreamCamera.reset();
+                    this->m_remoteNoCameraSid = sid;
+                }
+                if (this->m_barColumn3d)
+                    this->m_barColumn3d->refreshMode();
             });
         });
     }
@@ -860,8 +874,11 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
 {
     // The stream takes input from here on: settle whether its pane is the
     // active one now, not at whatever focus or layout change came last.
-    if (state == QLatin1String("Live"))
+    if (state == QLatin1String("Live")) {
         this->refreshPaneInteractors();
+        // Where the data stands in this picture, for the colour bars.
+        this->scheduleRemoteCameraSnapshot();
+    }
     if (state == QLatin1String("Live")) {
         // Streaming: the header's Remote switch says so, the chip has nothing to add.
         this->clearRenderHint();

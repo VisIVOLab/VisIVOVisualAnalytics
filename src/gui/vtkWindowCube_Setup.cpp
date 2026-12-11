@@ -845,6 +845,30 @@ void vtkWindowCube::setupWorkspaceDocks()
                     return cache->get(ren, width, height);
                 });
     }
+    // The Remote page: the camera the backend draws with (scheduleRemoteCameraSnapshot), over the
+    // cube's box in voxel coordinates (pixel i centred on i, as the plane pick has it). Read
+    // after a turn, a wheel, a resize and when the stream goes live, not during a drag.
+    this->m_barColumn3d->followCamera(
+            this->m_renderStack, this->m_remoteRenderContainer, this->m_remoteRenderWidget,
+            [this](int, int) -> std::optional<double> {
+                if (!this->m_remoteStreamCamera || !this->m_remoteRenderWidget
+                    || this->m_remoteStreamCameraSid != this->m_renderSessionId)
+                    return std::nullopt;
+                const std::array<double, 6> box = { -0.5, this->remoteDatasetWidth - 0.5,
+                                                    -0.5, this->remoteDatasetHeight - 0.5,
+                                                    -0.5, this->remoteDatasetDepth - 0.5 };
+                const QRect frame = this->m_remoteRenderWidget->frameRect();
+                return visivo::colourbar::streamedDataRightPx(*this->m_remoteStreamCamera, box, frame.x(),
+                                                              frame.width(), frame.height());
+            });
+    // The ray-traced picture has no camera to read, and a streamed page the backend gave none
+    // for is as blind: the bars stand beside the view there, never over data they cannot see.
+    this->m_barColumn3d->keepBesideOn(this->m_renderStack, [this](QWidget *page) {
+        if (this->m_rtView && page == this->m_rtView.data())
+            return true;
+        return page == this->m_remoteRenderContainer && !this->m_renderSessionId.isEmpty()
+                && this->m_remoteNoCameraSid == this->m_renderSessionId;
+    });
     QObject::connect(ui->vtkCube, &QOpenGLWidget::frameSwapped, this, [column = QPointer(this->m_barColumn3d)]() {
         if (column)
             column->updateAside();

@@ -143,4 +143,19 @@ inline std::optional<double> projectedRightPx(const visivo::framing::Camera &cam
     return best;
 }
 
+/// projectedRightPx for a streamed page: the backend's picture is drawn scaled and centred in
+/// the widget (`frameX`, `frameW`, `frameH`: RemoteRenderWidget::frameRect()), so the camera the
+/// backend reports is projected for the picture's own size and the result moved by where the
+/// picture starts, into the widget's pixels.
+inline std::optional<double> streamedDataRightPx(const visivo::framing::Camera &camera,
+                                                 const std::array<double, 6> &bounds, double frameX,
+                                                 double frameW, double frameH,
+                                                 double windowCentreX = 0.0)
+{
+    const std::optional<double> right = projectedRightPx(camera, bounds, frameW, frameH, windowCentreX);
+    if (!right)
+        return std::nullopt;
+    return frameX + *right;
+}
+
 }   // namespace visivo::colourbar
