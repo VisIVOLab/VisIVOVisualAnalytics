@@ -28,7 +28,6 @@ public:
     /// What the user is signing in to ("the VLKB", "SKAVA"): the login
     /// window's title and the messages name it.
     void setDisplayName(const QString &name) { this->displayName = name; }
-    QString getDisplayName() const { return this->displayName; }
     void putAuthorizationHeader(QNetworkRequest &req);
     /// Returns the raw bearer token, or an empty string if not authenticated.
     QString getAccessToken() const { return this->accessToken; }

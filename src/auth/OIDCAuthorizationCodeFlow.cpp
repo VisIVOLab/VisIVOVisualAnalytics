@@ -1,6 +1,6 @@
 #include "OIDCAuthorizationCodeFlow.h"
 
-#include "HttpServerReplyHandler.h"
+#include "SchemeReplyHandler.h"
 #include "OidcLoginFailure.h"
 #include "OidcPkce.h"
 #include "SecureStore.h"
@@ -45,7 +45,7 @@ OIDCAuthorizationCodeFlow::OIDCAuthorizationCodeFlow(const QString &authUrl,
 
     this->nam = new QNetworkAccessManager(this);
     this->auth = new QOAuth2AuthorizationCodeFlow(this->nam, this);
-    this->auth->setReplyHandler(new HttpServerReplyHandler(this));
+    this->auth->setReplyHandler(new SchemeReplyHandler(this));
     this->auth->setAuthorizationUrl(QUrl(authUrl));
     this->auth->setTokenUrl(QUrl(tokenUrl));
     this->auth->setRequestedScopeTokens(scopes);

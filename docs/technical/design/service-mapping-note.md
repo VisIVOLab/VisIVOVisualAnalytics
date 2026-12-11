@@ -209,9 +209,7 @@ needed, serves the tile bytes, and proxies the CDS survey registry.
 Managed by `BackendClient`. Token is read from `~/.visivo_token` or set explicitly from `SettingsDialog`. **No service boundary gap** — token handling is complete.
 
 ### VLKB OIDC
-Managed by `AuthWrapper` + `OIDCAuthorizationCodeFlow`. Flow: browser-based PKCE → `localhost` redirect → `HttpServerReplyHandler`. Custom `visivo://` scheme handled by `VisIVOUrlSchemeHandler`.
-
-Gap: tokens are in-process only; no keychain integration.
+Managed by `AuthWrapper` + `OIDCAuthorizationCodeFlow`. Flow: PKCE in an in-app login window → `vlva://callback` redirect answered by `VisIVOUrlSchemeHandler` inside that window (no local port; `SchemeReplyHandler` only gives Qt the redirect URI). The refresh token is kept in the platform's secure store (`SecureStore`), so the next start signs in without the login page.
 
 ---
 
