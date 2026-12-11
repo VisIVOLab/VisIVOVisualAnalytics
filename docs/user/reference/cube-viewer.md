@@ -24,6 +24,9 @@ for regions, [Regions](../use-cases/04-regions.md).
   A window opens with one pane, the 3-D view. When you open the same file
   again it comes back with the panes you left it with; another file starts
   with the one pane again (the widths of the docks are kept for every file).
+- *Spectrum row*: spectra open in a full-width row under the panes, not in more
+  panes (see [Spectrum row](#spectrum-row)). The panes above keep their layout
+  and widths; they only give the row its height.
 - *Left dock*: *Session Data* (the cube's views and the products made from it)
   above the display controls: *DISPLAY* (titled after the active pane, for
   example *DISPLAY, 3D*), *LAYERS*, *SLICE ANIMATION*. A
@@ -57,10 +60,12 @@ for regions, [Regions](../use-cases/04-regions.md).
 
 - Click a row to inspect it: the Inspector follows it, and if a pane already
   shows it that pane becomes active. Nothing changes on screen.
-- Double-click a row to show it in a pane (a free one, or the layout grows).
-  A product with no pane view (a baseline-subtracted cube, a noise estimate)
+- Double-click a row to show it in a pane (a free one, or the layout grows). A
+  spectrum goes to the [spectrum row](#spectrum-row) instead. A product with no pane view (a baseline-subtracted cube, a noise estimate)
   opens its own window.
 - *Right-click ▸ Show in ▸* chooses the pane; each entry says what it replaces.
+  A spectrum also lists *Spectrum row*; the pane entries put it in an ordinary
+  pane, as before.
 - The pane-number badge on a row says which pane shows it; click it to make
   that pane active.
 - The *Regions* node lists the window's regions, grouped by the file they
@@ -509,8 +514,8 @@ Rules that decide availability:
 
 ### Spectral
 
-- *Extract Spectrum*: the spectrum of the pixel under the cursor, in a
-  *Spectrum (live)* pane. Hover to follow the cursor; click to freeze it, click
+- *Extract Spectrum*: the spectrum of the pixel under the cursor, as
+  *Spectrum (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
@@ -524,7 +529,8 @@ Rules that decide availability:
   In the *Remote* 3-D view only the cutting plane can be picked (the picture
   is the backend's, with no volume of its own to read): show the plane, click
   on it, and the spectrum is that of the voxel under the click, as in Local.
-- *Pin Spectrum*: saves the current probed spectrum as a product.
+- *Pin Spectrum*: saves the current probed spectrum as a product, in the
+  spectrum row beside the live one.
 - *Extract PV Diagram…*: position-velocity diagram along a path. See
   [Regions, PV diagrams, noise](region-pv-noise.md).
 - *Line-width Map*, *Baseline Subtraction*, *Stack Cubes to a Spectrum*,
@@ -715,9 +721,55 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 - *Refine Selected Box…*, *Clear Refined Box*: see
   [Preview and full resolution](#preview-and-full-resolution).
 
-## Spectrum panes
+## Spectrum row
 
-Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
+The live spectrum, the spectra you keep (pinned pixel, region, stack, headset)
+and a spectrum picked in Session Data share one full-width row at the bottom of
+the pane grid. A click on the slice does not add a pane or change the size of
+the panes above: they keep their layout (one, two side by side or stacked,
+four) and their widths, and give up only the row's height, the same amount
+whatever the layout.
+
+- The row is a pane of the grid: the same header with the active border, the
+  *Spectra ▾* menu (tick the spectra it shows; they stay in Session Data when
+  unticked), *⤢* to maximise it and *✕* to close it. Closing the row gives the
+  panes their height back exactly as they were; the spectra stay in Session
+  Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
+  its last spectrum leaves it.
+- It opens at about a quarter of the grid's height. Drag the divider above it to
+  change that; the height is remembered with the layout of the file.
+- *Layered* (default) draws every spectrum in one plot, each in its own colour
+  with a legend. *Split* draws one plot per spectrum, stacked, sharing the
+  spectral axis (zoom or drag one and the others follow) and the channel cursor,
+  each with its own value axis, so spectra of very different amplitude stay
+  readable. Only the bottom plot shows the spectral-axis labels and title; the
+  plots above it are tight, and none is shorter than about 85 px. When the plots
+  do not fit the row it scrolls: use the scroll bar, or hold *Shift* and turn
+  the wheel over a plot (the wheel alone never scrolls the row: it zooms the plot, also over its margin or title). A zoom or drag is kept while the live curve of the same pixel is replaced; another pixel starts from the full range. The plot areas
+  are lined up, so the shared axis and the cursor stay vertical. Spectra in another unit (one
+  saved before the display unit was switched) or on another spectral axis (a
+  stack over channels) are never drawn on one axis: they are split even in
+  *Layered*, and the header says *split by unit*.
+- Switching the spectral axis (*WCS ▸ Spectral Axis*) draws the live spectrum
+  again on the new axis, with its channel cursor. Spectra you kept are records:
+  they keep the axis they were measured on, so they are not drawn on the same
+  axis as the live one. Their cursor stands where the slice's channel is on
+  their own axis, and a click on them still moves the slice.
+- The dashed line is the channel of the slice, and a click on a plot (without
+  dragging) moves the slice to that channel. Both stay linked while the slice
+  is in view.
+- Click the row or a plot to make it the selected pane: Session Data selects
+  that plot's spectrum (in *Split*, the one you clicked) and *Inspector ▸ Analysis ▸
+  SPECTRUM* then acts on that plot's main curve (the live spectrum when the
+  plot has one, else the first added), and *File ▸ Export Selected View* saves
+  its CSV. To fit or smooth one spectrum of several, split them or put it in a
+  pane.
+- A spectrum can still be put in an ordinary pane on purpose from the pane's ▾
+  menu or *Show in ▸ Pane N*.
+
+## Spectrum controls
+
+The controls of a spectrum, in the row or in a pane, are in
 *Inspector ▸ Analysis ▸ SPECTRUM*.
 
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and

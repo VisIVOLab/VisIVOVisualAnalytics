@@ -204,15 +204,9 @@ vtkWindowCube::LineFitSource vtkWindowCube::lineFitSourceOfFit(ProfileWidget *ta
 vtkWindowCube::LineFitSource vtkWindowCube::lineFitSource(ProfileWidget *target) const
 {
     LineFitSource s;
-    int slot = -1;
-    for (int i = 0; i < 4; ++i)
-        if (m_paneSpectra[i] == target) {
-            slot = i;
-            break;
-        }
-    if (slot < 0)
+    s.productId = this->spectrumProductOf(target);   // a pane's spectrum or a plot of the row
+    if (s.productId.isEmpty())
         return s;
-    s.productId = m_slots[slot].view.productId;
     const auto spec = m_products1d.constFind(s.productId);
     if (spec != m_products1d.cend())
         s.label = spec->label;

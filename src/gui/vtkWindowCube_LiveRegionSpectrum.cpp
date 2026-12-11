@@ -358,7 +358,7 @@ void vtkWindowCube::ensureLiveRegionProduct(bool reshow)
         // a drag does not (the user may have closed it on purpose).
         if (reshow) {
             this->keepSourcePaneActive();
-            this->acquirePaneForProduct(m_regionLiveId, /*mayBorrow=*/true);
+            this->addSpectrumToRow(m_regionLiveId);
             refreshPaneChrome();
         }
         return;
@@ -376,15 +376,9 @@ void vtkWindowCube::ensureLiveRegionProduct(bool reshow)
     ProductRegistry::instance().setStatus(m_regionLiveId, u"live"_s);   // italic/muted in the tree
     // The pane the region is being edited in must not be the one lent out.
     this->keepSourcePaneActive();
-    // It may borrow a pane, like the probe's live spectrum, and gives it back
-    // when it ends (the setting switched off, the region deleted): the live
-    // spectrum has to be visible, and a full layout must not hide it.
-    const int target = acquirePaneForProduct(m_regionLiveId, /*mayBorrow=*/true);
-    if (target < 0)
-        this->statusBar()->showMessage(
-                u"Live region spectrum: no pane could be freed - close a pane's view, or pick "
-                u"“Region spectrum (live)” from a pane's ▾ menu."_s,
-                6000);
+    // It opens in the spectrum row (#843), like the probe's live spectrum, and leaves it when it
+    // ends (the setting switched off, the region deleted): no pane is taken or added.
+    this->addSpectrumToRow(m_regionLiveId);
     refreshPaneChrome();
 }
 
@@ -414,13 +408,23 @@ void vtkWindowCube::applyLiveRegionSpectrum(const Region &region, const QVector<
     this->updateSpectrumInspectorControls();
 }
 
+QString vtkWindowCube::liveRegionQualifier() const
+{
+    // The region and whether its spectrum is the file's or the 3-D preview's: the qualifier of a
+    // pane and of the spectrum row.
+    const Region *r = this->m_regions.find(m_regionLiveRegionId);
+    const QString name = r ? r->name : u"Region"_s;
+    const QString state = m_regionLiveFullRes ? u"● full resolution"_s : u"○ preview"_s;
+    return u"%1  ·  %2"_s.arg(name, state);
+}
+
 void vtkWindowCube::updateLiveRegionHeader()
 {
     if (m_regionLiveId.isEmpty())
         return;
+    this->syncRowChrome();
     const Region *r = this->m_regions.find(m_regionLiveRegionId);
     const QString name = r ? r->name : u"Region"_s;
-    const QString state = m_regionLiveFullRes ? u"● full resolution"_s : u"○ preview"_s;
     const QString hint = u"%1  ·  Analyse Region (or Keep in the Inspector) saves it in "
                          u"Session Data"_s.arg(m_regionLiveMeta);
     for (int i = 0; i < 4; ++i)
@@ -431,7 +435,7 @@ void vtkWindowCube::updateLiveRegionHeader()
             m_paneSpectra[i]->setSpectrumMeta(u"%1 (live)  ·  %2"_s.arg(name, m_regionLiveMeta),
                                               hint);
             if (m_slots[i].qualifier)
-                m_slots[i].qualifier->setText(u"%1  ·  %2"_s.arg(name, state));
+                m_slots[i].qualifier->setText(this->liveRegionQualifier());
         }
 }
 
@@ -452,6 +456,7 @@ void vtkWindowCube::stopLiveRegionSpectrum()
         return;
     const QString id = m_regionLiveId;
     m_regionLiveId.clear();
+    this->removeSpectrumFromRow(id);
     m_products1d.remove(id);
     ProductRegistry::instance().removeProduct(id);
     // A borrowed pane goes back to what it was showing; any other pane that
@@ -472,12 +477,26 @@ void vtkWindowCube::applyLiveRegionOverlay(ProfileWidget *plot)
 {
     if (!plot)
         return;
-    const Region *sel = this->m_regions.find(m_regionLiveRegionId);
-    if (!m_liveRegionOverlayAll || !sel) {
+    QVector<ProfileWidget::OverlayCurve> curves;
+    QString name;
+    QColor colour;
+    if (!this->liveRegionOverlayCurves(&curves, &name, &colour)) {
         if (plot->overlaySpectrumCount() > 0)
             plot->setOverlaySpectra({});
         return;
     }
+    plot->setOverlaySpectra(curves, name, colour);
+}
+
+bool vtkWindowCube::liveRegionOverlayCurves(QVector<ProfileWidget::OverlayCurve> *out,
+                                            QString *primaryName, QColor *primaryColour)
+{
+    // The other regions' live spectra, each in its region's colour and under its name, and the
+    // name and colour of the selected region's own curve. Shared by the pane that shows the
+    // live region spectrum and by the spectrum row (#843), which adds them to its own curves.
+    const Region *sel = this->m_regions.find(m_regionLiveRegionId);
+    if (!m_liveRegionOverlayAll || !sel)
+        return false;
     const QString cubeKey = this->liveRegionCubeKey();
     QVector<ProfileWidget::OverlayCurve> curves;
     QHash<int, LiveOverlayMemo> memo;
@@ -514,7 +533,10 @@ void vtkWindowCube::applyLiveRegionOverlay(ProfileWidget *plot)
             curves.push_back(std::move(c));
     }
     m_regionOverlayMemo = std::move(memo);   // regions that went away drop out
-    plot->setOverlaySpectra(curves, sel->name, QColor(colours.at(sel->id)));
+    *out = std::move(curves);
+    *primaryName = sel->name;
+    *primaryColour = QColor(colours.at(sel->id));
+    return true;
 }
 
 void vtkWindowCube::pushLiveRegionOverlay()
@@ -525,6 +547,8 @@ void vtkWindowCube::pushLiveRegionOverlay()
         if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_regionLiveId
             && m_paneSpectra[i])
             this->applyLiveRegionOverlay(m_paneSpectra[i]);
+    // …and the row, when the live region spectrum is a curve of it.
+    this->refreshSpectrumRowCurve(m_regionLiveId);
 }
 
 // ── Settings and Keep ────────────────────────────────────────────────────────

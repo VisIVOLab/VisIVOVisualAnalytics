@@ -120,6 +120,27 @@ public:
     /// Show the frames of @p visible and the columns that hold any.
     void applyVisibility(const std::array<bool, visivo::panes::kSlots> &visible);
 
+    // ── The spectrum row (#843) ────────────────────────────────────────────────
+    // One more pane of the grid, full width under the columns, with the chrome of a slot
+    // (active border and dot, a title dropdown, a qualifier, a control slot, maximise) and a
+    // close button instead of the pop-out. It is NOT one of the 1 / 2 / 4 slots: opening or
+    // closing it never changes the layout above it. It sits in @p outer, a vertical splitter
+    // whose first widget is the main splitter, so its height is the splitter's.
+
+    /// Build the row's frame, header and view host into @p outer (hidden). Once.
+    void buildRow(QSplitter *outer);
+    /// The row's chrome, as a slot's (no pop-out: detachBtn stays null).
+    const Slot &row() const { return m_row; }
+    QToolButton *rowCloseButton() const { return m_rowClose; }
+    void setRowVisible(bool visible);
+    bool rowVisible() const { return m_row.frame && !m_row.frame->isHidden(); }
+    /// The look of the row: like styleSlot, for the row's own frame and header.
+    void styleRow(bool active);
+    /// Fill the workspace with the row (the grid above it is hidden) or give it back; the
+    /// button turns into "restore". Pure visibility, like showOnly.
+    void setRowMaximised(bool on);
+    bool rowMaximised() const { return m_rowMaximised; }
+
     /// Pixel-equal halves for a fresh 2- or 4-pane arrangement.
     void equaliseSplits(int panes, bool stacked);
 
@@ -139,6 +160,12 @@ signals:
     void maximiseToggled(int slot);
     void paneDetached(int slot);
     void paneDocked(int slot);
+    /// A press on the spectrum row's header: the window makes the row the selected pane.
+    void rowPressed();
+    /// The row's maximise / restore button.
+    void rowMaximiseToggled();
+    /// The row's close button.
+    void rowCloseRequested();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -151,6 +178,9 @@ private:
     QPointer<QSplitter> m_left;     ///< slot 0 (top) + slot 2 (bottom)
     QPointer<QSplitter> m_right;    ///< slot 1 (top) + slot 3 (bottom)
     std::array<Slot, visivo::panes::kSlots> m_slots;
+    Slot m_row;                          ///< the spectrum row's chrome
+    QPointer<QToolButton> m_rowClose;
+    bool m_rowMaximised{ false };
     std::function<QString(int)> m_title;
     visivo::panes::GridState m_state;
     bool m_pressActivates{ false };

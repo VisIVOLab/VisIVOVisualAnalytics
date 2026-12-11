@@ -1303,11 +1303,98 @@ tool doing nothing. One helper now owns placement:
    between slots, so a slot key goes stale), and `releaseBorrowedPane()` hands it
    back when the tool ends.
 
-Permanent products (pinned/kept spectra, region spectra) may grow but never
-borrow. The live probe spectrum is the transient case: `startLiveSpectrum()`
-borrows, `stopLiveSpectrum()` releases and — when the probe was **frozen** on a
+Permanent image products (moment maps, line-width maps) may grow but never
+borrow. **Spectra no longer go through this helper** (#843): they open in the
+spectrum row below, so a click on the slice never grows the grid. The live
+probe spectrum is still the transient case: `startLiveSpectrum()` adds it to the
+row, `stopLiveSpectrum()` removes it and — when the probe was **frozen** on a
 deliberately clicked pixel and not already saved (`m_lastProbeSpectrumPinned`)
-— promotes the curve to a permanent SPEC product before dropping the live one.
+— promotes the curve to a permanent SPEC product before dropping the live one
+(the row stays open at its height for the swap: `removeSpectrumFromRow(id,
+closeIfEmpty=false)`).
+
+### The spectrum row (#843)
+
+`src/gui/vtkWindowCube_SpectrumRow.cpp`, with the pure rules in
+`SpectrumRowModel.h` (unit-tested in `TestSpectrumRow`). The row is a full-width
+pane under the 1 / 2 / 4 grid:
+
+- **Placement.** The centre column holds a vertical `QSplitter` (`m_gridSplitter`)
+  with the main pane splitter first and the row second. `PaneGrid::buildRow()`
+  builds the row's chrome (frame, header with title menu, control slot, maximise
+  and a close button, no pop-out), the same `makeHeader()` and `styleChrome()` as
+  a slot. Opening or closing the row only changes this outer splitter: the pane
+  count, direction, slot arrays, columns and their sizes are untouched, so
+  closing it restores the panes exactly. The 3-D view and the slice see an
+  ordinary resize (the 3-D refit on resize covers the first).
+- **Why not a fifth slot.** The pane arrays (`m_slots`, `m_paneSpectra`,
+  `m_paneViews`, the field and look tables) and about 190 slot loops are
+  4-wide, and the layout rules, `slotsForLayout()` and the saved arrangement
+  describe a 1 / 2 / 4 grid. A row that is not a slot leaves all of that as it
+  was; what it shares with a pane is the chrome, the active-pane style,
+  maximise, export and the saved layout, not the index space. `m_activePane`
+  stays 0–3; `m_rowSelected` says the row, not a pane, is where the
+  Inspector's controls act.
+- **Content.** `m_rowSpectra` is the ordered list of spectrum product ids
+  (`m_products1d`). `SpectrumRowModel.h::plotGroups()` turns them into plots:
+  Layered puts curves that share the spectral axis and the unit of the value
+  axis in one plot, Split gives each its own. `Curve.y` is the unit parsed from
+  the value-axis title (`unitOfAxisTitle`; a title with no unit, such as a
+  region's "Mean value", is the cube's), so a spectrum recorded in another unit
+  is split even in Layered. Each plot is a `ProfileWidget` from
+  `createSpectrumView()`, the factory a pane's spectrum view also comes from;
+  `loadSpectrumView()` (factored out of `mountView()`) puts a product's curve,
+  axes, spectral-axis context, CSV provenance and export gate in it. The main
+  curve of a plot is the live preview if it has one, else the first added; the
+  others are laid over it with `setOverlaySpectra()`. The live region spectrum's
+  "overlay all regions" curves (`liveRegionOverlayCurves()`, shared with the
+  pane path) are added when that plot's main curve is the live region.
+- **Live updates** go through `refreshSpectrumRowCurve(id)`: it relays out
+  (`rebuildSpectrumRow()`) only when the layout changed (`plotSignatures()` /
+  `layoutMatches()`: the products of each plot, its main curve and its x key, so
+  a live curve drawn again on another spectral axis counts), else pushes that
+  curve's data into its plot. A spectral-axis switch re-derives the live probe
+  curve's x values first (`remapLiveProbeSpectrum()`); kept spectra stay
+  records on their own axis.
+- **Stacking.** The plots are in a `QScrollArea`, each at least
+  `kMinPlotHeight` tall (the one showing the x axis `kXAxisAllowance` more).
+  `showXAxis()` says which plots keep the x tick labels and title (the bottom of
+  a run on one axis); `ProfileWidget::setStackedStyle()` hides them on the
+  others and tightens fonts and margins.
+- **Alignment.** `QCPMarginGroup` cannot span separate plots, so
+  `alignRowPlots()` (debounced) reads each plot's natural left and right margin
+  (`ProfileWidget::naturalPlotAreaMargins()`) and gives all of them the widest
+  as their minimum, keeping the shared x axis and cursor at one x. Shift+wheel
+  over a plot scrolls the row (`eventFilter`); the wheel alone zooms.
+- **Selection.** `selectSpectrumRow()` also selects the plot's spectrum in
+  Session Data (`syncSessionTreeToActivePane()` has a row branch), so the tree
+  and Inspector Provenance follow. Closing or maximising the row re-runs
+  `applyMomentToolGate()` (a maximised row counts as zoomed, like a maximised
+  pane).
+- **Channel cursor.** Plots whose x axis is the cube's own show the slice's
+  channel as a dashed line (`updateRowChannelCursor()` on `spinSlice`), and a
+  click that did not drag (`ProfileWidget::channelPicked`, enabled by
+  `setLinkedAxisSignals`) moves the slice to the nearest channel. The x range of
+  plots on one axis is shared through `xRangeChanged` / `setSpectrumXRange`,
+  with `m_rowSyncingX` as the echo guard.
+- **Height.** `rowHeightFor(grid height, share)`: a quarter by default, never
+  under 150 px nor over 60 % of the grid; a drag of the divider is remembered as
+  a share (`fractionAfterDrag`), and a resize of the window re-applies it
+  (`applyRowHeight()`, queued from the splitter's resize event).
+- **Saved layout.** `PaneLayoutState::spectrumRow` holds
+  `open|share|mode` (`encodeState`; empty for the default, so a layout saved
+  before the row reads as closed, a quarter, Layered) under the per-file settings
+  key `spectrumRow`. The spectra are session products and are not saved, so a
+  restore sets the share and the mode and the row opens when the first spectrum
+  arrives.
+- **Memory.** Leaving the row (`removeSpectrumFromRow`, closing, a product
+  removed in `removeProduct`) empties and deletes the plots it no longer needs
+  and drops the curve from `m_rowSpectra`; the product's own data is released by
+  the existing removal path.
+- **Inspector.** `updateSpectrumInspectorControls()` targets the row's focused
+  plot when the row is selected, else the active pane's spectrum, else the plot
+  that draws a running tool's live spectrum; `spectrumProductOf()` maps a
+  `ProfileWidget` back to its product for the line fit.
 
 ### Spectral-axis context for the line overlay
 

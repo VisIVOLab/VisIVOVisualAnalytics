@@ -176,6 +176,83 @@ void PaneGrid::installColumns()
     m_main->setStretchFactor(1, 1);
 }
 
+void PaneGrid::buildRow(QSplitter *outer)
+{
+    if (!outer || m_row.frame)
+        return;
+    auto *frame = new QFrame();
+    frame->setObjectName(u"paneFrame"_s);
+    auto *v = new QVBoxLayout(frame);
+    v->setContentsMargins(1, 1, 1, 1);
+    v->setSpacing(0);
+
+    const HeaderParts parts = makeHeader(frame, /*withDetach=*/false);
+    QObject::connect(parts.maxBtn, &QToolButton::clicked, this, [this]() { emit rowMaximiseToggled(); });
+    // A row is shut with its own button: it has no slot to be emptied from.
+    auto *close = new QToolButton(parts.header);
+    close->setText(u"✕"_s);
+    close->setCursor(Qt::PointingHandCursor);
+    close->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    close->setToolTip(u"Close the spectrum row (the spectra stay in Session Data)"_s);
+    close->setStyleSheet(parts.maxBtn->styleSheet());
+    parts.header->layout()->addWidget(close);
+    QObject::connect(close, &QToolButton::clicked, this, [this]() { emit rowCloseRequested(); });
+    v->addWidget(parts.header);
+
+    auto *viewHost = new QWidget(frame);
+    auto *vhl = new QHBoxLayout(viewHost);
+    vhl->setContentsMargins(0, 0, 0, 0);
+    vhl->setSpacing(0);
+    v->addWidget(viewHost, 1);
+    parts.header->installEventFilter(this);
+
+    m_row.frame = frame;
+    m_row.header = parts.header;
+    m_row.dot = parts.dot;
+    m_row.titleBtn = parts.titleBtn;
+    m_row.qualifier = parts.qualifier;
+    m_row.viewHost = viewHost;
+    m_row.viewHostLayout = vhl;
+    m_row.controls = parts.controls;
+    m_row.maxBtn = parts.maxBtn;
+    m_rowClose = close;
+
+    outer->addWidget(frame);
+    // The row does not stretch with the window (the panes take the difference); the window
+    // re-applies the share the user left it at.
+    outer->setStretchFactor(outer->indexOf(frame), 0);
+    outer->setCollapsible(outer->indexOf(frame), false);
+    frame->hide();
+    styleRow(false);
+}
+
+void PaneGrid::setRowVisible(bool visible)
+{
+    if (!m_row.frame)
+        return;
+    if (!visible && m_rowMaximised)
+        setRowMaximised(false);
+    m_row.frame->setVisible(visible);
+}
+
+void PaneGrid::styleRow(bool active)
+{
+    styleChrome(m_row.frame, m_row.dot, m_row.header, active);
+}
+
+void PaneGrid::setRowMaximised(bool on)
+{
+    if (!m_row.frame || on == m_rowMaximised)
+        return;
+    m_rowMaximised = on;
+    if (m_main)
+        m_main->setVisible(!on);
+    if (m_row.maxBtn) {
+        m_row.maxBtn->setText(on ? u"⤡"_s : u"⤢"_s);
+        m_row.maxBtn->setToolTip(on ? u"Restore layout"_s : u"Maximize pane"_s);
+    }
+}
+
 void PaneGrid::addHeaderWidget(int slot, QWidget *w)
 {
     if (slot < 0 || slot >= visivo::panes::kSlots || !w || !m_slots[slot].header)
@@ -493,6 +570,10 @@ bool PaneGrid::eventFilter(QObject *watched, QEvent *event)
                 dock(i);
                 return true;   // handled: the frame was reparented out first
             }
+    }
+    if (et == QEvent::MouseButtonPress && m_row.header && watched == m_row.header) {
+        emit rowPressed();
+        return QObject::eventFilter(watched, event);
     }
     if (et == QEvent::MouseButtonPress && !m_pressActivates) {
         for (int i = 0; i < visivo::panes::kSlots; ++i)

@@ -1,7 +1,7 @@
 # Spectral analysis tools
 
 Tools that work along the spectral axis of a cube in the
-[cube viewer](cube-viewer.md). Two act on a spectrum already in a pane (line
+[cube viewer](cube-viewer.md). Two act on a spectrum already in the spectrum row or a pane (line
 identification, Gaussian fit and the fit of several lines), from *Inspector ▸
 Analysis ▸ SPECTRUM*. Four
 compute over the cube, from *Tools ▸ Spectral*: line-width map, baseline
@@ -78,7 +78,7 @@ integral and the residual rms. *Clear Fit* removes it.
 *Fit Lines…* in the SPECTRUM panel, or *Tools ▸ Spectral ▸ Spectral Line Fit*,
 fits 1 to 8 lines together, each a Gaussian or a Lorentzian, with no baseline,
 a constant or a linear one. The settings are in *Inspector ▸ Parameters*; the
-tool fits the spectrum in the active pane, and the fit range is the one chosen
+tool fits the spectrum of the selected pane (or of the spectrum row when that is selected), and the fit range is the one chosen
 in the *Fit* menu of the SPECTRUM panel.
 
 - *Components* sets how many lines. Each *Line* has a shape and three boxes,

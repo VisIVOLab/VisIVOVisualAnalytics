@@ -7,6 +7,8 @@
 #include <vtkSmartPointer.h>
 
 #include <QColor>
+#include <QList>
+#include <QPoint>
 #include <QWidget>
 #include <QVector>
 
@@ -108,6 +110,34 @@ public:
     /// displaying). Drawn as a vertical reference line on the spectrum.
     /// Pass spectralValueAtChannel = NaN to clear the marker.
     void setSpectrumCurrentChannel(double spectralValueAtChannel);
+
+    /// For a plot that is one of several stacked in the cube window's spectrum row (#843): while
+    /// on, a change of the x range is reported (xRangeChanged) and a click that does not drag
+    /// reports the spectral value under it (channelPicked). Off by default.
+    void setLinkedAxisSignals(bool on);
+    /// Set the x range. A change emits xRangeChanged like a drag does, so the one that links
+    /// the plots guards against the echo.
+    void setSpectrumXRange(double lower, double upper);
+    /// For a plot stacked with others in the spectrum row (#843): they share one x axis, so only
+    /// the bottom plot of a run (@p showXAxis) keeps the x tick labels and title; the others
+    /// drop them, take smaller fonts, a short value-axis title and tight margins, so a short plot
+    /// stays readable. @p stacked false gives the plot back its usual look.
+    void setStackedStyle(bool stacked, bool showXAxis);
+    /// The room the plot area would take left and right of itself on its own (the width of its
+    /// value tick labels and title, the overhang of the last x label), for lining up stacked
+    /// plots: each is told the widest of them (setPlotAreaMargins) so their areas, and the shared
+    /// x axis and channel cursor, are at the same x. (QCPMarginGroup cannot span separate plots.)
+    QMargins naturalPlotAreaMargins();
+    /// A wheel step at @p globalPos that landed on the widget but not on the plot's axis area
+    /// (its own margin, the room around the plot): zoom the plot as if it had landed on the
+    /// nearest point of the area, so a wheel over a stacked plot always zooms it.
+    /// For a plot that a live curve keeps replacing (the spectrum row): after the user zooms or
+    /// drags, the next curve for the same pixel is drawn in that range instead of rescaling it.
+    /// Another pixel (setSpectrumContext) starts from the full range again.
+    void setKeepZoomOnUpdate(bool on);
+    void forgetUserZoom() { m_userZoomed = false; }
+    void zoomWheelAt(const QPoint &globalPos, const QPoint &angleDelta, Qt::KeyboardModifiers mods);
+    void setPlotAreaMargins(int left, int right);
 
     /// Give the widget the backend coordinates so the "Fit Gaussian" button can
     /// call POST /v1/spectral/linefit on the current spectrum. Without this the
@@ -220,6 +250,14 @@ public:
     QString statsToolTip() const;                 ///< its tooltip: fit warnings and caveats
 
 signals:
+    /// The x range of the spectrum plot changed (only while setLinkedAxisSignals is on).
+    void xRangeChanged(double lower, double upper);
+    /// The value axis range changed (only while setLinkedAxisSignals is on): its tick labels,
+    /// and so the width of the plot's left margin, may have.
+    void yRangeChanged();
+    /// The user clicked the plot at this spectral value (only while setLinkedAxisSignals is on).
+    void channelPicked(double spectralValue);
+
     /// Emitted whenever the displayed spectrum / its stats / pin set changes, so an external
     /// (Inspector) controls panel can refresh its stats readout + enabled/pin state.
     void spectrumChanged();
@@ -266,6 +304,20 @@ private:
     QCPItemLine *refLineX;
     QCPItemLine *refLineY;
     QCPItemLine *m_channelMarker{ nullptr };
+    QList<QMetaObject::Connection> m_linkConnections;   ///< setLinkedAxisSignals(true)
+    QString m_xLabelText, m_yLabelText;   ///< the axis titles as set (the plot shows less when stacked)
+    bool m_stacked{ false };
+    bool m_stackShowsX{ true };
+    bool m_baseStyleSaved{ false };       ///< the look before setStackedStyle changed it
+    QFont m_baseTickFont, m_baseLabelFont, m_baseTitleFont;
+    QMargins m_baseLayoutMargins, m_baseTitleMargins, m_baseContentsMargins;
+    void applyAxisTitles();
+    void rescaleToData();   ///< rescaleAxes() of the spectrum, keeping the user's zoom when asked to
+    bool m_keepZoom{ false };
+    bool m_userZoomed{ false };
+    bool m_rescaling{ false };
+    bool m_wheelRouted{ false };
+    QPoint m_clickPress;                                 ///< where the last left press landed
     UsageMode usageMode{ UsageMode::ProbeLive };
 
     QPushButton *m_btnSavePlot1 { nullptr };

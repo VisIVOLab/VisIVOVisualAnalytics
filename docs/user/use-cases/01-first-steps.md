@@ -66,10 +66,11 @@ read the spectrum of any pixel.
    slider under *Cutting plane* in the *LAYERS* section, or turn the plane off
    with the *Cutting plane* check box.
 
-8. Read a spectrum. Choose *Tools ▸ Spectral ▸ Extract Spectrum*. A spectrum
-   pane opens next to the slice and the cursor on the slice becomes a cross.
-   Move over the galaxy: the spectrum follows the cursor, and the pane header
-   shows the pixel and *live*.
+8. Read a spectrum. Choose *Tools ▸ Spectral ▸ Extract Spectrum*. A
+   spectrum row opens under the panes (they keep their size) and the cursor on
+   the slice becomes a cross. Move over the galaxy: the spectrum follows the
+   cursor, and the row header shows the pixel and *live*. The dashed line on the
+   plot is the channel of the slice; click the plot to move the slice there.
 
    ```{figure} img/01-first-steps-3.png
    :alt: The 2-D slice with the probe cross-hair on the galaxy and the live spectrum in the next pane.
@@ -84,7 +85,9 @@ read the spectrum of any pixel.
 10. Keep the spectrum. Choose *Tools ▸ Spectral ▸ Pin Spectrum*, or switch
     *Extract Spectrum* off (or press Esc) while a spectrum is frozen. It is
     saved as a spectrum product in *Session Data*, with its pixel recorded in
-    the Inspector's *Parameters* tab.
+    the Inspector's *Parameters* tab. It stays in the row, so the next spectrum
+    you keep is drawn beside it; *Split* in the row header gives each its own
+    plot.
 
 11. You can also pick a spectrum from the 3-D view. Choose *Tools ▸ Spectral
     ▸ Pick Spectrum on Plane Click* (also in *Inspector ▸ Analysis*), then click the rendered emission. The 3-D
@@ -92,7 +95,7 @@ read the spectrum of any pixel.
 
 ## What you get
 
-The spectrum pane shows the flux density in the cube's unit (Jy/beam here)
+The spectrum row shows the flux density in the cube's unit (Jy/beam here)
 against velocity, for one line of sight. A galaxy seen at an angle gives a
 double-horned profile; the velocity of each horn tells you how fast the two
 sides of the disc move towards or away from you. The stats bar under the plot

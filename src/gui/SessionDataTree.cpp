@@ -503,7 +503,9 @@ void SessionDataTree::selectProduct(const QString &productId)
                 // registration must never mount/steal a pane.
                 // Passive: a product registering itself must not steal a pane.
                 QScopedValueRollback<bool> guard(m_selectingProgrammatically, true);
-                m_tree->setCurrentIndex(child->index());   // → currentChanged → productSelected
+                m_tree->selectionModel()->setCurrentIndex(
+                        child->index(),   // → currentChanged → productSelected
+                        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 return;
             }
         }
@@ -764,7 +766,11 @@ void SessionDataTree::selectForView(const QString &viewTag, const QString &produ
     // Passive: this is the pane→tree direction, so it must not emit rowSelected and
     // bounce straight back as tree→pane.
     QScopedValueRollback<bool> guard(m_selectingProgrammatically, true);
-    m_tree->setCurrentIndex(match->index());   // passive: selection no longer mounts
+    // Only this row, whatever keys are held: QAbstractItemView::setCurrentIndex follows the
+    // keyboard modifiers (Shift extends, Cmd/Ctrl toggles), which left the row the focus came from
+    // highlighted next to the new one.
+    m_tree->selectionModel()->setCurrentIndex(
+            match->index(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 }
 
 int SessionDataTree::visibleRowHeight(const QModelIndex &parent) const

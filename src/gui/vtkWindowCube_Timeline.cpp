@@ -730,6 +730,7 @@ void vtkWindowCube::goToSlicePlane(int index)
         ui->spinSlice->setValue(plane + 1);
     }
     this->currentRequestedRemoteSliceIndex = plane;
+    this->updateChannelCursors(plane);   // the spin box above was written under a blocker
     this->syncSliceAxisUi();
 }
 

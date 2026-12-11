@@ -171,6 +171,9 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     // residual maps are products of their own, dropped by their own rows).
     if (m_imageFit)
         m_imageFit->forgetRun(id);
+    // A spectrum leaves the row first (its plot lets go of the curve; the row closes if it was the
+    // last one), then the product itself goes.
+    this->removeSpectrumFromRow(id);
     m_products2d.remove(id);
     m_products1d.remove(id);
     // Its contours go with it (and the "Contours of" box forgets it).

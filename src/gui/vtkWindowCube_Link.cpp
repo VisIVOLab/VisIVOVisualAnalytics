@@ -367,6 +367,7 @@ void vtkWindowCube::applyLinkedChannel(int channel0, double fraction, double spe
         QSignalBlocker b(ui->spinSlice);
         ui->spinSlice->setValue(target + 1);
     }
+    this->updateChannelCursors(target);   // the spectra's cursor, with the widgets above
     if (this->channelOverlay) {   // the floating scrubber too (immediate feedback)
         for (ChannelOverlay *co : this->channelOverlays()) {
             co->setChannel(target + 1);

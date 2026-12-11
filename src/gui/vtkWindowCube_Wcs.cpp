@@ -426,6 +426,7 @@ void vtkWindowCube::setRestFrequency(double restFreqHz)
         else
             this->m_paneSpectra[i]->setSpectralAxisContext(QString(), QString(), 0.0);
     }
+    this->repushRowSpectralContext();   // the spectrum row's plots (#843)
     // The region spectrum is always on the cube's own axis.
     this->pushSpectralAxisContext(this->probePlotWidget);
 }
@@ -470,6 +471,12 @@ void vtkWindowCube::refreshSpectralAxisUi()
                                     : descriptor.sourceLabel);
     this->updateDataStatePanel();
     this->updateSanityPanel();
+    // The spectrum row's plots were grouped by the axis they were on: lay them out again for the
+    // axis shown now (a switch from velocity to frequency changes which curves share a plot).
+    // Only when it IS another axis: this runs on every slice shown.
+    if (this->spectrumRowOpen()
+        && visivo::spectrumrow::regroupNeeded(m_rowAxisKey, this->currentRowAxisKey()))
+        this->rebuildSpectrumRow();
 }
 
 bool vtkWindowCube::remoteHasWcsAxis(int axis) const
@@ -1600,6 +1607,9 @@ void vtkWindowCube::applySpectralAxisChange()
     // The channel scrubber(s) at the bottom of the views name the channel by it too.
     for (ChannelOverlay *co : this->channelOverlays())
         co->setSpectralLabel(ui->lineSpectral->text());
+    // The live probe spectrum first, so the plots that draw it (a pane, the spectrum row) are
+    // laid out for the axis once, with its curve already on it.
+    this->remapLiveProbeSpectrum();
     this->refreshSpectralAxisUi();
     this->pushSpectralAxisContext(this->probePlotWidget);
     this->refresh3dWcsAxesIfShown();

@@ -8,6 +8,7 @@
 
 #include "AnalysisParamStore.h"
 #include "SpectralUnitConvert.h"
+#include "SpectrumRowModel.h"
 
 #include <QApplication>
 #include <QColor>
@@ -32,6 +33,8 @@
 #include <QSignalBlocker>
 #include <QSet>
 #include <QTimer>
+#include <QWheelEvent>
+#include <QCoreApplication>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QToolButton>
@@ -307,6 +310,8 @@ void ProfileWidget::setupSpectrumPlot()
             new QCPTextElement(ui->plot1, u"Spectral Profile"_s));
     ui->plot1->xAxis->setLabel(xLabel);
     ui->plot1->yAxis->setLabel(yLabel);
+    m_xLabelText = xLabel;
+    m_yLabelText = yLabel;
 }
 
 void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLabel)
@@ -341,8 +346,9 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     ui->plot1->plotLayout()->insertRow(0);
     auto *titleEl = new QCPTextElement(ui->plot1, u"Spectral Profile"_s);
     ui->plot1->plotLayout()->addElement(0, 0, titleEl);
-    ui->plot1->xAxis->setLabel(xLabel.isEmpty() ? u"Spectral axis"_s : xLabel);
-    ui->plot1->yAxis->setLabel(yLabel.isEmpty() ? u"Intensity"_s : yLabel);
+    m_xLabelText = xLabel.isEmpty() ? u"Spectral axis"_s : xLabel;
+    m_yLabelText = yLabel.isEmpty() ? u"Intensity"_s : yLabel;
+    this->applyAxisTitles();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -653,7 +659,7 @@ void ProfileWidget::applySmoothAndReplot()
     // the next smooth-change and for CSV export.
     if (ui->plot1->graphCount() > 0) {
         ui->plot1->graph(0)->setData(m_lastSpectrumKey, smoothed);
-        ui->plot1->rescaleAxes();
+        this->rescaleToData();
         ui->plot1->replot();
     }
     refreshSpectrumStats(m_lastSpectrumKey, smoothed);
@@ -712,7 +718,7 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
     // stored as coordinates ON THAT AXIS (rest frequency + redshift + unit have
     // already been folded in), so a slot reused for a channel-axis product would
     // keep drawing them at meaningless positions. Drop them rather than lie.
-    const QString prevX = ui->plot1->xAxis->label();
+    const QString prevX = m_xLabelText;
     const QString newX = xLabel.isEmpty() ? u"Spectral axis"_s : xLabel;
     if (!prevX.isEmpty() && prevX != newX) {
         clearLineIdOverlay();
@@ -726,13 +732,85 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
         m_axisUnit.clear();
         m_axisRestFreqHz = 0.0;
     }
-    ui->plot1->xAxis->setLabel(newX);
-    ui->plot1->yAxis->setLabel(yLabel.isEmpty() ? u"Intensity"_s : yLabel);
+    m_xLabelText = newX;
+    m_yLabelText = yLabel.isEmpty() ? u"Intensity"_s : yLabel;
+    this->applyAxisTitles();
     // Mirror setupSpectrumPlot's CSV-header cache so a reused slot exports the CURRENT product's
     // axis names, not the first product's.
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
     m_lastSpectrumYLabel = yLabel.isEmpty() ? u"intensity"_s     : yLabel;
     ui->plot1->replot();
+}
+
+void ProfileWidget::applyAxisTitles()
+{
+    if (!ui->plot1)
+        return;
+    const bool showX = !m_stacked || m_stackShowsX;
+    ui->plot1->xAxis->setLabel(showX ? m_xLabelText : QString());
+    ui->plot1->yAxis->setLabel(m_stacked ? visivo::spectrumrow::shortYLabel(m_yLabelText)
+                                         : m_yLabelText);
+}
+
+void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
+{
+    if (!ui->plot1)
+        return;
+    if (!m_baseStyleSaved) {
+        m_baseStyleSaved = true;
+        m_baseTickFont = ui->plot1->xAxis->tickLabelFont();
+        m_baseLabelFont = ui->plot1->xAxis->labelFont();
+        m_baseLayoutMargins = ui->plot1->plotLayout()->margins();
+        if (this->layout())
+            m_baseContentsMargins = this->layout()->contentsMargins();
+        if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
+            m_baseTitleFont = te->font();
+            m_baseTitleMargins = te->margins();
+        }
+    }
+    if (m_stacked == stacked && m_stackShowsX == showXAxis)
+        return;
+    m_stacked = stacked;
+    m_stackShowsX = showXAxis;
+    const bool showX = !stacked || showXAxis;
+    QFont tick = m_baseTickFont, label = m_baseLabelFont;
+    // A font set in pixels has no point size to shrink: it keeps its size.
+    if (stacked && tick.pointSizeF() > 0)
+        tick.setPointSizeF(std::max(6.0, tick.pointSizeF() - 1.5));
+    if (stacked && label.pointSizeF() > 0)
+        label.setPointSizeF(std::max(6.0, label.pointSizeF() - 1.5));
+    for (QCPAxis *axis : { ui->plot1->xAxis, ui->plot1->yAxis }) {
+        axis->setTickLabelFont(tick);
+        axis->setLabelFont(label);
+        axis->setLabelPadding(stacked ? 1 : 0);
+        axis->setPadding(0);
+    }
+    // The tick labels of the shared x axis only where it is drawn: the plots above it sit tight.
+    ui->plot1->xAxis->setTickLabels(showX);
+    if (!stacked)
+        ui->plot1->axisRect()->setMinimumMargins(QMargins());   // no longer lined up with others
+    ui->plot1->plotLayout()->setMargins(stacked ? QMargins(3, 1, 3, 1) : m_baseLayoutMargins);
+    // The widget's own margin around the plot is dead room (the style gives a layout 10 to 20 px):
+    // a stacked plot has none, so it is all plot, and a wheel over it zooms it.
+    if (this->layout())
+        this->layout()->setContentsMargins(stacked ? QMargins() : m_baseContentsMargins);
+    if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
+        QFont f = m_baseTitleFont;
+        if (stacked && f.pointSizeF() > 0)
+            f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
+        te->setFont(f);
+        te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+    }
+    this->applyAxisTitles();
+    ui->plot1->replot();
+    if (stacked && !m_wheelRouted) {
+        // A wheel over the plot's title (outside its axis area) zooms it too.
+        m_wheelRouted = true;
+        QObject::connect(ui->plot1, &QCustomPlot::mouseWheel, this, [this](QWheelEvent *e) {
+            if (m_stacked && !ui->plot1->axisRect()->outerRect().contains(e->position().toPoint()))
+                this->zoomWheelAt(e->globalPosition().toPoint(), e->angleDelta(), e->modifiers());
+        });
+    }
 }
 
 // ── Pane migration: hide inline chrome + public action wrappers ───────────────
@@ -893,11 +971,49 @@ void ProfileWidget::refreshSpectrumStats(const QVector<double> &spectralKey,
     emit spectrumChanged();
 }
 
+void ProfileWidget::setKeepZoomOnUpdate(bool on)
+{
+    if (!ui->plot1 || m_keepZoom == on)
+        return;
+    m_keepZoom = on;
+    m_userZoomed = false;
+    if (!on)
+        return;
+    // A range that moves other than by our own rescale is the user's (wheel, drag, or the x range
+    // of a linked plot): it is kept while the curve is replaced by the next live update.
+    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
+    QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged), this,
+                     [this](const QCPRange &) {
+                         if (!m_rescaling)
+                             m_userZoomed = true;
+                     });
+}
+
+void ProfileWidget::rescaleToData()
+{
+    const bool keep = m_keepZoom && m_userZoomed;
+    QCPRange x, y;
+    if (keep) {
+        x = ui->plot1->xAxis->range();
+        y = ui->plot1->yAxis->range();
+    }
+    m_rescaling = true;
+    ui->plot1->rescaleAxes();
+    if (keep) {
+        ui->plot1->xAxis->setRange(x);
+        ui->plot1->yAxis->setRange(y);
+    }
+    m_rescaling = false;
+}
+
 void ProfileWidget::setSpectrumContext(const QString &fileLabel,
                                         int pixelX, int pixelY,
                                         const QString &wcsLabel)
 {
     if (m_dialogInProgress) return;   // suppress label mutations while saving
+    // Another line of sight is another curve: its own range, not the zoom of the last one.
+    if (pixelX != m_pixelX || pixelY != m_pixelY)
+        m_userZoomed = false;
     m_fileLabel = fileLabel;
     m_pixelX    = pixelX;
     m_pixelY    = pixelY;
@@ -932,12 +1048,107 @@ void ProfileWidget::setSpectrumCurrentChannel(double spectralValueAtChannel)
     if (!m_channelMarker) {
         m_channelMarker = new QCPItemLine(ui->plot1);
         m_channelMarker->setPen(QPen(QColor(tPrimary()), 1.0, Qt::DashLine));
+        // From the bottom to the top of the plot whatever the value axis does: the cursor
+        // lives on in a row whose plots rescale at every update.
+        m_channelMarker->start->setTypeY(QCPItemPosition::ptAxisRectRatio);
+        m_channelMarker->end->setTypeY(QCPItemPosition::ptAxisRectRatio);
     }
-    m_channelMarker->start->setCoords(spectralValueAtChannel,
-                                      ui->plot1->yAxis->range().lower);
-    m_channelMarker->end->setCoords(spectralValueAtChannel,
-                                    ui->plot1->yAxis->range().upper);
+    m_channelMarker->start->setCoords(spectralValueAtChannel, 0.0);
+    m_channelMarker->end->setCoords(spectralValueAtChannel, 1.0);
     ui->plot1->replot();
+}
+
+void ProfileWidget::zoomWheelAt(const QPoint &globalPos, const QPoint &angleDelta,
+                                Qt::KeyboardModifiers mods)
+{
+    if (!ui->plot1 || !ui->plot1->isVisible())
+        return;
+    QPoint at = ui->plot1->mapFromGlobal(globalPos);
+    const QRect area = ui->plot1->axisRect()->rect();
+    at.setX(std::clamp(at.x(), area.left(), area.right()));
+    at.setY(std::clamp(at.y(), area.top(), area.bottom()));
+    QWheelEvent wheel(QPointF(at), QPointF(ui->plot1->mapToGlobal(at)), QPoint(), angleDelta,
+                      Qt::NoButton, mods, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(ui->plot1, &wheel);
+}
+
+QMargins ProfileWidget::naturalPlotAreaMargins()
+{
+    if (!ui->plot1)
+        return {};
+    // Laid out without drawing (no flash of the unaligned plot), then put back as it was.
+    QCPAxisRect *rect = ui->plot1->axisRect();
+    QCPLayout *layout = ui->plot1->plotLayout();
+    const QMargins keep = rect->minimumMargins();
+    rect->setMinimumMargins(QMargins());
+    layout->update(QCPLayoutElement::upPreparation);
+    layout->update(QCPLayoutElement::upMargins);
+    const QMargins natural = rect->margins();
+    rect->setMinimumMargins(keep);
+    layout->update(QCPLayoutElement::upMargins);
+    layout->update(QCPLayoutElement::upLayout);
+    return natural;
+}
+
+void ProfileWidget::setPlotAreaMargins(int left, int right)
+{
+    if (!ui->plot1)
+        return;
+    QCPAxisRect *rect = ui->plot1->axisRect();
+    const QMargins want(left, 0, right, 0);
+    if (rect->minimumMargins() == want)
+        return;
+    rect->setMinimumMargins(want);
+    ui->plot1->replot();
+}
+
+void ProfileWidget::setLinkedAxisSignals(bool on)
+{
+    if (!ui->plot1)
+        return;
+    for (const QMetaObject::Connection &c : std::as_const(m_linkConnections))
+        QObject::disconnect(c);
+    m_linkConnections.clear();
+    if (!on)
+        return;
+    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
+    QPointer<ProfileWidget> self(this);
+    m_linkConnections << QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged),
+                                          this, [self](const QCPRange &r) {
+                                              if (self)
+                                                  emit self->xRangeChanged(r.lower, r.upper);
+                                          });
+    m_linkConnections << QObject::connect(ui->plot1->yAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged),
+                                          this, [self](const QCPRange &) {
+                                              if (self)
+                                                  emit self->yRangeChanged();
+                                          });
+    // A click that did not drag picks the channel under it; a drag pans, a wheel zooms.
+    m_linkConnections << QObject::connect(ui->plot1, &QCustomPlot::mousePress, this,
+                                          [self](QMouseEvent *e) {
+                                              if (self && e->button() == Qt::LeftButton)
+                                                  self->m_clickPress = e->pos();
+                                          });
+    m_linkConnections << QObject::connect(
+            ui->plot1, &QCustomPlot::mouseRelease, this, [self](QMouseEvent *e) {
+                if (!self || e->button() != Qt::LeftButton || self->m_pickComponent >= 0
+                    || (e->pos() - self->m_clickPress).manhattanLength() > 3)
+                    return;
+                if (!self->ui->plot1->axisRect()->rect().contains(e->pos()))
+                    return;
+                emit self->channelPicked(self->ui->plot1->xAxis->pixelToCoord(e->pos().x()));
+            });
+}
+
+void ProfileWidget::setSpectrumXRange(double lower, double upper)
+{
+    if (!ui->plot1 || m_dialogInProgress || !(upper > lower))
+        return;
+    const QCPRange now = ui->plot1->xAxis->range();
+    if (now.lower == lower && now.upper == upper)
+        return;
+    ui->plot1->xAxis->setRange(lower, upper);
+    ui->plot1->replot(QCustomPlot::rpQueuedReplot);
 }
 
 // ── Gaussian line fit (backend /v1/spectral/linefit) ─────────────────────────
@@ -1602,7 +1813,7 @@ void ProfileWidget::updateSpectrumPlot(const QVector<double> &key, const QVector
                                : havePins ? u"Current"_s : QString());
     ui->plot1->legend->setVisible(havePins || haveOverlay);
     if (havePins || haveOverlay) applyPinnedLegendTheme();
-    ui->plot1->rescaleAxes();
+    this->rescaleToData();
     if (auto *titleElement = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
         titleElement->setText(title);
     }
@@ -1754,7 +1965,7 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
                                : m_pinnedGraphs.isEmpty() ? QString() : u"Current"_s);
     ui->plot1->legend->setVisible(haveOverlay || !m_pinnedGraphs.isEmpty());
     if (ui->plot1->legend->visible()) applyPinnedLegendTheme();
-    ui->plot1->rescaleAxes();
+    this->rescaleToData();
     ui->plot1->replot();
 }
 

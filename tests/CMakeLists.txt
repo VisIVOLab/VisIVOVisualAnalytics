@@ -124,6 +124,8 @@ add_executable(VisIVOTests
     test_pane_variables.cpp
     TestPaneFields.h
     test_pane_fields.cpp
+    TestSpectrumRow.h
+    test_spectrum_row.cpp
     TestPaneDebug.h
     test_pane_debug.cpp
     TestWindowGeometry.h

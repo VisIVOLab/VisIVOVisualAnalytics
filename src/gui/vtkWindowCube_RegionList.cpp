@@ -1414,18 +1414,22 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         sp.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s
                                                         : this->spectralAxisTitle();
         sp.yLabel = u"Mean value"_s;
+        sp.unit = visivo::spectrumrow::unitOfAxisTitle(this->intensityAxisLabel());
         sp.label = productLabel;
         this->m_products1d.insert(pid, sp);
         params.insert(u"Spectrum from"_s, spectrumScope.mid(QStringLiteral("spectrum: ").size()));
         this->registerAnalysisProduct(u"spectrum"_s, productLabel, params, this, pid,
                                       u"spectrum1d"_s, /*revealProvenance=*/show, origin,
                                       /*selectInSession=*/show);
-        // SHOW it: free pane → grow the layout → else it waits in Session Data.
-        // Never borrowed: a region spectrum is a permanent product. A batch
-        // (Keep all) shows none: a pane per region would take the screen.
-        const int pane = show ? this->acquirePaneForProduct(pid, /*mayBorrow=*/false) : -1;
-        if (show)
+        // SHOW it, in the spectrum row (#843) next to the live region spectrum and the other
+        // kept ones; no pane of the grid is added. A batch (Keep all) shows none: a plot per
+        // region would take the row.
+        const int pane = (show && this->addSpectrumToRow(pid)) ? kSpectrumRowSlot : -1;
+        if (show) {
+            if (pane >= 0)
+                this->selectSpectrumInRow(pid);
             this->refreshPaneChrome();
+        }
         // The shared region plot (the Spectrum view's widget) follows every
         // region analysis, as it always has. With no pane free the spectrum
         // would only be a row in Session Data: then, and only then, the plot

@@ -216,7 +216,9 @@
 #include <QTimer>
 #include <QAbstractButton>
 #include <QCoreApplication>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QGroupBox>
@@ -3361,18 +3363,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 co->setChannel(v);
                 co->setSpectralLabel(ui->lineSpectral->text());
             }
-            // Keep the spectrum window's channel marker in sync with the
-            // slice the user is looking at: a dashed vertical line at the
-            // spectral coordinate of the current channel makes it obvious
-            // which sample of the profile corresponds to the slice on screen.
-            if (this->probePlotWidget) {
-                bool ok = false;
-                // v is 1-based in the spin box; spectralAxisValue expects a
-                // dataset voxel index (0-based).
-                const double sp = this->spectralAxisValue(v - 1, &ok);
-                this->probePlotWidget->setSpectrumCurrentChannel(
-                        ok ? sp : std::numeric_limits<double>::quiet_NaN());
-            }
+            // The spectrum plots' channel marker follows the slice: updateChannelCursors().
+            this->updateChannelCursors(v - 1);
         });
         QObject::connect(ui->sliderSlice, &QSlider::rangeChanged, this,
                          [this](int lo, int hi) {
@@ -4939,6 +4931,8 @@ void vtkWindowCube::refreshProbeSpectrumUnit()
         if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_spectrumLiveId
             && m_paneSpectra[i])
             m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
+    // The row groups by unit: the live curve may now belong to another plot.
+    this->refreshSpectrumRowCurve(m_spectrumLiveId);
 }
 
 void vtkWindowCube::setBeamSource(const QString &source)
@@ -6053,8 +6047,11 @@ void vtkWindowCube::updateExportSelectedAction()
 {
     if (!m_actExportSelected)
         return;
-    const PaneView pv = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view
-                                                                : PaneView{};
+    PaneView pv = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view
+                                                          : PaneView{};
+    // The spectrum row, when it is the selected pane, exports its plot's spectrum (#843).
+    if (QString rowProduct; m_rowSelected && this->rowInspectorTarget(&rowProduct, true))
+        pv = PaneView{ ViewId::Product, rowProduct };
     QString label, why;
     switch (pv.kind) {
     case ViewId::View3D:
@@ -6105,6 +6102,12 @@ void vtkWindowCube::updateExportSelectedAction()
 
 void vtkWindowCube::exportSelectedView()
 {
+    if (QString rowProduct; m_rowSelected) {
+        if (ProfileWidget *plot = this->rowInspectorTarget(&rowProduct, true)) {
+            plot->saveSpectrumCsvNow();
+            return;
+        }
+    }
     const PaneView pv = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view
                                                                 : PaneView{};
     switch (pv.kind) {
@@ -7872,6 +7875,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     this->refreshCubeStatRows();
     ui->lineSpectral->setText(this->formatSpectralAxisValue(clampedSlice));
     this->refreshSpectralAxisUi();
+    this->updateChannelCursors(clampedSlice);   // the spin box above was written under a blocker
     qDebug().noquote()
             << QStringLiteral("[perf][cube] apply cube UI fields: %1 ms").arg(
                        cubeFieldsTimer.elapsed());
@@ -11352,9 +11356,20 @@ void vtkWindowCube::setActivePane(int pane)
     // its controls — used to stop the tool and delete the preview the user had
     // just made. The amber border says where it is listening; Esc ends it.
     m_activePane = pane;
+    // A pane takes the focus back from the spectrum row. Two selections, on purpose: the DISPLAY
+    // dock follows the PANE (m_activePane), while the Inspector's spectrum controls follow the
+    // ROW while it is selected (m_rowSelected). Every direct write to m_activePane clears the
+    // latter too.
+    const bool rowWasSelected = m_rowSelected;
+    m_rowSelected = false;
     refreshPaneActiveStyles();   // also re-gates interactors (§5.1)
     if (changed)
         emit activePaneChanged(pane);   // §5.2: DISPLAY dock follows the active pane
+    else if (rowWasSelected) {
+        // The same pane, taken back from the row: the tree leaves the row's spectrum too.
+        this->syncSessionTreeToActivePane();
+        this->updateSpectrumInspectorControls();
+    }
 }
 
 void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QString &productId)
@@ -11415,6 +11430,9 @@ void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QStr
             return;
         }
     }
+    // A spectrum in the row (#843): the row is the pane that shows it.
+    if (target.kind == ViewId::Product)
+        this->selectSpectrumInRow(target.productId);
 }
 
 void vtkWindowCube::activateSessionView(const QString &viewTag, const QString &productId)
@@ -11469,6 +11487,14 @@ void vtkWindowCube::activateSessionView(const QString &viewTag, const QString &p
             setActivePane(i);
             return;
         }
+
+    // A spectrum that is not on a pane opens in the spectrum row (#843), not in a pane (a pane's
+    // view menu still puts one there on purpose).
+    if (target.kind == ViewId::Product && m_products1d.contains(target.productId)
+        && this->addSpectrumToRow(target.productId)) {
+        this->selectSpectrumInRow(target.productId);
+        return;
+    }
 
     // Not shown → mount it in the active pane (fall back to pane 0 if that's hidden).
     int slot = (m_activePane >= 0 && m_activePane < 4 && m_slots[m_activePane].frame
@@ -11584,6 +11610,18 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
     }
 
     QMenu *showIn = menu.addMenu(u"Show in"_s);
+    // A spectrum has its own row under the grid (#843); the panes below are the deliberate way.
+    if (target.kind == ViewId::Product && m_products1d.contains(target.productId)) {
+        const bool inRow = this->spectrumInRow(target.productId);
+        QAction *a = showIn->addAction(inRow ? u"Spectrum row  \u2713"_s : u"Spectrum row"_s);
+        a->setEnabled(!inRow);
+        const QString id = target.productId;
+        QObject::connect(a, &QAction::triggered, this, [this, id]() {
+            if (this->addSpectrumToRow(id))
+                this->selectSpectrumInRow(id);
+        });
+        showIn->addSeparator();
+    }
     // One entry per VISIBLE pane (numbered), marking where it already shows.
     for (int i = 0; i < 4; ++i) {
         if (!m_slots[i].frame || !m_slots[i].frame->isVisible())
@@ -11677,13 +11715,26 @@ void vtkWindowCube::pushProductPaneBadges()
     m_workspaceChrome->setSessionProductPaneAssignments(assignments);
 }
 
+void vtkWindowCube::selectSessionSpectrum(const QString &productId)
+{
+    if (m_workspaceChrome)
+        m_workspaceChrome->selectSessionRowForView(QString(), productId);
+}
+
 void vtkWindowCube::syncSessionTreeToActivePane()
 {
     // Highlight the Session-tree row matching whatever the active pane now shows. Called
     // both on activePaneChanged (index change) AND from refreshPaneChrome, since a view
     // swap / 3D⇄2D toggle mutates m_slots[active].view WITHOUT changing the index — the
     // tree highlight would otherwise stay on the previous row.
-    if (!m_workspaceChrome || m_activePane < 0 || m_activePane > 3)
+    if (!m_workspaceChrome)
+        return;
+    // While the spectrum row is the selected pane (#843) the tree is left as it is: selecting the
+    // row put it on the plot's spectrum (selectSpectrumRow), and whatever the user clicked since
+    // (a dataset root, say) is theirs. Chrome refreshes must not pull it back to the row.
+    if (m_rowSelected && spectrumRowOpen())
+        return;
+    if (m_activePane < 0 || m_activePane > 3)
         return;
     const PaneView &v = m_slots[m_activePane].view;
     QString tag, pid;
@@ -11747,14 +11798,16 @@ void vtkWindowCube::refreshPaneActiveStyles()
     // shortcut is otherwise the maximized-pane restore, and stays disabled while
     // neither applies so an idle Esc never steals the key from a focused child.
     if (m_escRestoreShortcut)
-        m_escRestoreShortcut->setEnabled(armed2d || armed3d || m_maximizedPane >= 0);
+        m_escRestoreShortcut->setEnabled(armed2d || armed3d || m_maximizedPane >= 0
+                                         || m_paneGrid->rowMaximised());
     for (int i = 0; i < 4; ++i) {
-        const bool active = (m_activePane == i);
+        const bool active = (m_activePane == i) && !m_rowSelected;
         const bool armedHere = (armed3d && m_slots[i].view.kind == ViewId::View3D)
                 || (armed2d && m_slots[i].view.kind == ViewId::Slice2D)
                 || (m_slots[i].view.kind == ViewId::Product && paneIsArmedTarget(i));
         m_paneGrid->styleSlot(i, active, armedHere);   // border, dot and header wash
     }
+    m_paneGrid->styleRow(m_rowSelected && spectrumRowOpen());
     refreshPaneCursors();
     refreshPaneInteractors();   // §5.1: keep the live interactor in step with the active pane
 }
@@ -11834,6 +11887,47 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
     }
+    // The spectrum row (#843): a press on one of its plots makes the row the selected pane, and a
+    // resize of the grid keeps the row at its remembered share of the height.
+    if (m_gridSplitter && watched == m_gridSplitter.data() && et == QEvent::Resize) {
+        QTimer::singleShot(0, this, [this]() { this->applyRowHeight(); });
+    } else if (et == QEvent::MouseButtonPress && !m_rowPlots.isEmpty()) {
+        if (const auto *w = qobject_cast<QWidget *>(watched)) {
+            for (int i = 0; i < m_rowPlots.size(); ++i) {
+                const QPointer<ProfileWidget> &view = m_rowPlots[i].view;
+                if (view && (w == view.data() || view->isAncestorOf(w))) {
+                    this->selectSpectrumRow(i);
+                    break;   // the press goes on to the plot: a click still picks the channel
+                }
+            }
+        }
+    }
+    // The wheel over a plot zooms it; with Shift held it scrolls the row instead, when its plots
+    // overflow (the scroll bar is the other way). macOS turns Shift+wheel into a horizontal delta.
+    if (et == QEvent::Wheel && m_rowScroll && !m_rowPlots.isEmpty()) {
+        auto *wheel = static_cast<QWheelEvent *>(event);
+        QScrollBar *bar = m_rowScroll->verticalScrollBar();
+        const auto *w = qobject_cast<QWidget *>(watched);
+        const bool inRow = w && (w == m_rowScroll.data() || m_rowScroll->isAncestorOf(w));
+        if (inRow && (wheel->modifiers() & Qt::ShiftModifier) && bar && bar->maximum() > 0) {
+            const QPoint d = wheel->angleDelta();
+            bar->setValue(bar->value() - (d.y() != 0 ? d.y() : d.x()));
+            return true;
+        }
+        // Not Shift: the wheel is for the plots, never for the scroll area. One that reaches a
+        // plot's widget (its margin) or the area (a gap) rather than the plot itself zooms the plot
+        // under it, or the nearest.
+        const bool onPlotWidget = [&] {
+            for (const RowPlot &p : std::as_const(m_rowPlots))
+                if (p.view && watched == p.view.data())
+                    return true;
+            return false;
+        }();
+        if (onPlotWidget || watched == m_rowScroll.data() || watched == m_rowScroll->viewport()) {
+            this->zoomRowPlotUnder(wheel);
+            return true;
+        }
+    }
     // Header presses, a double-click on a header (pop-out) and the close of a pop-out window
     // are the PaneGrid's: it emits headerPressed / docks the pane itself.
     // §5.1: ONE activation + idle-input rule for every render pane (2D Slice, local 3D,
@@ -11883,7 +11977,9 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
         // reach its controls in the Inspector, say — made the armed tool inert
         // with no sign of it: the amber border still said "listening here" while
         // every hover and click was being swallowed.
-        bool nonActive = (m_activePane != renderSlot) && !paneIsArmedTarget(renderSlot);
+        // The spectrum row being the selected pane makes this one idle too: a press here takes the
+        // focus back from it (m_activePane alone would not change).
+        bool nonActive = (m_activePane != renderSlot || m_rowSelected) && !paneIsArmedTarget(renderSlot);
         // A CONTROL inside a pane (the PV diagram's Save as FITS…, its width box, a
         // spectrum's buttons) works on the first click: it activates the pane and the
         // click goes through. Swallowing it made every button need two clicks.
@@ -11913,6 +12009,10 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
             m_paneActivationGesture = nullptr;  // fresh gesture on the active pane
+            // A pane an armed tool listens to is never idle, so the press above passes through to
+            // it: it still takes the focus back from the spectrum row.
+            if (m_rowSelected && !onControl)
+                setActivePane(renderSlot);
         } else if (et == QEvent::MouseMove) {
             if (nonActive)
                 return true;                    // no hover interaction on an idle pane
@@ -11979,7 +12079,16 @@ ProfileWidget *vtkWindowCube::ensureSlotSpectrumView(int slot, const QString &xL
     // re-running it per mount would accumulate rows).
     if (slot < 0 || slot > 3)
         return nullptr;
-    if (!m_paneSpectra[slot]) {
+    if (!m_paneSpectra[slot])
+        m_paneSpectra[slot] = this->createSpectrumView(xLabel, yLabel);
+    return m_paneSpectra[slot];
+}
+
+ProfileWidget *vtkWindowCube::createSpectrumView(const QString &xLabel, const QString &yLabel)
+{
+    // The one way a spectrum plot is built for this window: a pane's (ensureSlotSpectrumView) and
+    // each plot of the spectrum row (#843) come from here, so they behave alike.
+    {
         auto *sp = new ProfileWidget(m_viewParkingLot);
         // The ProfileWidget ctor sets Qt::Window + WA_DeleteOnClose (standalone dialog). For
         // an EMBEDDED pane widget clear both, so it never pops a transient top-level window
@@ -12010,9 +12119,8 @@ ProfileWidget *vtkWindowCube::ensureSlotSpectrumView(int slot, const QString &xL
             if (m_specInspTarget == sp)
                 updateSpectrumInspectorControls();
         });
-        m_paneSpectra[slot] = sp;
+        return sp;
     }
-    return m_paneSpectra[slot];
 }
 
 Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
@@ -12302,8 +12410,8 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
 void vtkWindowCube::pinCurrentSpectrum()
 {
     // #5: promote the current probe spectrum to a first-class 1-D product — it appears in the
-    // Session tree (SPEC), is offered in every pane dropdown, is duplicable, and lands in a
-    // free pane if one is open (else waits in the tree for manual activation).
+    // Session tree (SPEC), is offered in every pane dropdown, is duplicable, and joins the
+    // spectrum row.
     if (m_lastProbeValues.isEmpty()) {
         this->statusBar()->showMessage(
                 u"Pin Spectrum: probe a pixel in the 2D view first."_s, 3000);
@@ -12337,20 +12445,17 @@ void vtkWindowCube::pinCurrentSpectrum()
     this->registerAnalysisProduct(u"spectrum"_s, label, params, this, productId,
                                   u"spectrum1d"_s, /*revealProvenance=*/true, origin);
 
-    // A pin is PERMANENT, so it may grow the layout but never borrow: a borrowed
-    // pane is given back when a tool ends, and this product has no end.
-    const int target = acquirePaneForProduct(productId, /*mayBorrow=*/false,
-                                             /*avoidActivePane=*/false);
-    if (target >= 0)
-        setActivePane(target);
+    // A pin is PERMANENT: it joins the spectrum row (#843), beside the live spectrum if that
+    // is still there, and never takes or adds a pane.
+    const bool inRow = this->addSpectrumToRow(productId);
+    if (inRow)
+        this->selectSpectrumInRow(productId);   // its fit / export controls are one click away
     refreshPaneChrome();
-    // Where it went, always — a pinned spectrum that lands in no pane used to be
-    // announced as "Pinned Spectrum 1." with nothing visibly happening.
+    // Where it went, always.
     this->statusBar()->showMessage(
-            target >= 0
-                    ? QStringLiteral("Pinned %1 into pane %2.").arg(label).arg(target + 1)
-                    : QStringLiteral("Pinned %1 - no free pane: pick it from a pane's "
-                                     "\u25BE menu or from Session Data.").arg(label),
+            inRow ? QStringLiteral("Pinned %1 into the spectrum row.").arg(label)
+                  : QStringLiteral("Pinned %1 - pick it from a pane's \u25BE menu or from "
+                                   "Session Data.").arg(label),
             6000);
 }
 
@@ -12380,24 +12485,23 @@ QString vtkWindowCube::addSpectrumProduct(const QString &kind, const QString &st
     auto visible = [&](int i) { return m_slots[i].frame && m_slots[i].frame->isVisible(); };
     int target = -1;
     if (recompute) {
-        // Refresh EVERY visible pane already showing it (spectra re-load on every mount).
+        // Refresh EVERY visible pane already showing it (spectra re-load on every mount), and the
+        // spectrum row when it holds it.
         for (int i = 0; i < 4; ++i)
             if (visible(i) && m_slots[i].view == PaneView{ ViewId::Product, productId }) {
                 mountView(i);
                 if (target < 0)
                     target = i;
             }
+        if (spectrumInRow(productId))
+            this->rebuildSpectrumRow();
     }
-    if (target < 0)   // first run (or no visible copy): drop into the first free pane, no-steal
-        for (int i = 0; i < 4; ++i)
-            if (visible(i) && m_slots[i].view.isNone()) {
-                m_slots[i].view = PaneView{ ViewId::Product, productId };
-                mountView(i);
-                target = i;
-                break;
-            }
+    // First run (or no copy on screen): into the spectrum row (#843), never a new pane of the grid.
+    const bool inRow = this->spectrumInRow(productId) || (target < 0 && this->addSpectrumToRow(productId));
     if (target >= 0)
         setActivePane(target);
+    else if (inRow)
+        this->selectSpectrumInRow(productId);
     refreshPaneChrome();
     this->statusBar()->showMessage(QStringLiteral("%1 ready.").arg(label), 4000);
     return productId;
@@ -12597,9 +12701,8 @@ void vtkWindowCube::releaseBorrowedPane(const QString &productId)
 
 void vtkWindowCube::startLiveSpectrum()
 {
-    // #5b: the live probe preview lives in a PANE, not a floating window. Create a transitory
-    // "Spectrum (live)" product and place it in the FIRST free pane; if none, the active pane
-    // UNLESS it's the source 2D Slice (never steal what the user is hovering) — then hint.
+    // #5b: the live probe preview is a transitory "Spectrum (live)" product, shown in the spectrum
+    // row (#843) rather than a floating window or a pane of the grid.
     if (!m_spectrumLiveId.isEmpty())
         return;
     m_spectrumLiveId = this->scopedProductId(u"spectrumlive"_s);
@@ -12615,19 +12718,10 @@ void vtkWindowCube::startLiveSpectrum()
                                   u"spectrum1d"_s, /*revealProvenance=*/false);
     ProductRegistry::instance().setStatus(m_spectrumLiveId, u"live"_s);   // italic/muted in tree
 
-    // The live preview is transient, so it MAY borrow a pane and give it back when
-    // the tool ends — the one placement that is allowed to displace something.
-    const int target = acquirePaneForProduct(m_spectrumLiveId, /*mayBorrow=*/true);
-    if (target >= 0) {
-        // NOT setActivePane — the source pane keeps focus for hover.
-        this->updateLiveSpectrumHeader();   // mountView writes the product label; this the state
-    } else {
-        this->statusBar()->showMessage(
-                u"Extract Spectrum: no pane could be freed for the live spectrum - "
-                u"close a pane's view, or pick \u201CSpectrum (live)\u201D from a pane's "
-                u"\u25BE menu."_s,
-                6000);
-    }
+    // The live preview opens in the spectrum row (#843): no pane is taken or added, so the slice
+    // being hovered keeps its size. NOT selected — the source pane keeps focus for hover.
+    this->addSpectrumToRow(m_spectrumLiveId);
+    this->updateLiveSpectrumHeader();
     refreshPaneChrome();
 }
 
@@ -12644,6 +12738,9 @@ void vtkWindowCube::stopLiveSpectrum()
     // would leave a row nobody asked for.
     const bool promote = this->probeFrozen && !m_lastProbeValues.isEmpty()
             && !m_lastProbeSpectrumPinned;
+    // Out of the row first, but a row about to take the pinned spectrum in its place stays open at
+    // its height instead of closing and opening again.
+    this->removeSpectrumFromRow(id, /*closeIfEmpty=*/!promote);
     m_products1d.remove(id);
     ProductRegistry::instance().removeProduct(id);   // drops the transitory tree entry
     // A borrowed pane goes back to what it was showing (this also un-mounts the
@@ -12661,6 +12758,7 @@ void vtkWindowCube::stopLiveSpectrum()
     // m_lastProbe*, with the pixel in its Provenance, and places it).
     if (promote)
         this->pinCurrentSpectrum();
+    this->closeSpectrumRowIfEmpty();
     refreshPaneChrome();
 }
 
@@ -12690,14 +12788,27 @@ void vtkWindowCube::updateLiveSpectrumPane(const QVector<double> &key,
             m_paneSpectra[i]->updateSpectrumPlot(key, values, u"Spectrum (live)"_s, /*live=*/true);
             m_paneSpectra[i]->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
         }
+    this->refreshSpectrumRowCurve(m_spectrumLiveId);   // …and the row, when it draws it
     Q_UNUSED(pixelLabel);   // the pane header owns the pixel line (updateLiveSpectrumHeader)
     this->updateLiveSpectrumHeader();
+}
+
+QString vtkWindowCube::liveSpectrumQualifier() const
+{
+    // The pixel and the state of the live spectrum, for the header of whatever shows it: a pane's
+    // qualifier and the spectrum row's. Three states, each with its own next step.
+    const QString px = u"pixel (%1, %2)"_s.arg(this->probeVoxel[0]).arg(this->probeVoxel[1]);
+    return !this->probeFrozen ? px + u"  \u00B7  \U0001F7E2 live"_s
+            : m_lastProbeSpectrumPinned
+            ? px + u"  \u00B7  \U0001F4BE saved as %1"_s.arg(m_lastProbeSpectrumProduct)
+            : px + u"  \u00B7  \U0001F512 pinned, click again to resume"_s;
 }
 
 void vtkWindowCube::updateLiveSpectrumHeader()
 {
     if (m_spectrumLiveId.isEmpty())
         return;
+    this->syncRowChrome();   // the row's qualifier carries the same state
     const QString px = u"pixel (%1, %2)"_s.arg(this->probeVoxel[0]).arg(this->probeVoxel[1]);
     QStringList parts{ u"Spectrum (live)"_s, px };
     if (!m_lastProbeContext.isEmpty())
@@ -12728,13 +12839,7 @@ void vtkWindowCube::updateLiveSpectrumHeader()
             // the status bar, where there is room for them).
             m_paneSpectra[i]->setSpectrumMeta(parts.join(u"  \u00B7  "_s), hint);
             if (m_slots[i].qualifier)
-                m_slots[i].qualifier->setText(
-                        !this->probeFrozen
-                                ? px + u"  \u00B7  \U0001F7E2 live"_s
-                                : m_lastProbeSpectrumPinned
-                                ? px + u"  \u00B7  \U0001F4BE saved as %1"_s
-                                          .arg(m_lastProbeSpectrumProduct)
-                                : px + u"  \u00B7  \U0001F512 pinned, click again to resume"_s);
+                m_slots[i].qualifier->setText(this->liveSpectrumQualifier());
         }
 }
 
@@ -13018,6 +13123,10 @@ void vtkWindowCube::buildPaneSlots()
             return;
         if (m_maximizedPane >= 0)
             restorePaneMaximize();
+        else if (m_paneGrid->rowMaximised()) {
+            this->setSpectrumRowMaximised(false);
+            refreshPaneActiveStyles();   // an idle Esc is free again
+        }
     });
 
     // Park the raw views FIRST — setupWorkspaceDocks() put m_renderStack + ui->vtkImage
@@ -13054,6 +13163,51 @@ void vtkWindowCube::buildPaneSlots()
     m_paneGrid->installColumns();
     m_leftColumn = m_paneGrid->leftColumn();
     m_rightColumn = m_paneGrid->rightColumn();
+}
+
+void vtkWindowCube::loadSpectrumView(ProfileWidget *sp, const QString &productId)
+{
+    // Everything a spectrum plot needs to show @p productId, whoever hosts it: a pane (mountView)
+    // or a plot of the spectrum row (#843). The curve, its axes, the spectral-axis context, the
+    // provenance of the CSV export and the export gate of the live region spectrum.
+    const auto it = m_products1d.constFind(productId);
+    if (!sp || it == m_products1d.constEnd())
+        return;
+    const Spectrum1D &s = *it;
+    // A slot's ProfileWidget is created ONCE (with the first product's axes/header). When it
+    // is reused for a DIFFERENT product, refresh the axis titles + header so a channel-axis
+    // stack after a velocity-axis pin doesn't keep stale labels / "Region spectrum".
+    sp->setSpectrumAxisLabels(s.xLabel, s.yLabel);
+    // The spectral-axis context follows the PRODUCT's axis, and is set both
+    // ways on every mount: supplied for a product on the cube's own axis
+    // (probe / region / live spectrum), explicitly cleared for one on another
+    // axis (a channel-axis stack), so a line list is refused there instead of
+    // being placed with the cube's velocity numbers. Setting it only one way
+    // left a re-mount of the same channel product carrying stale context
+    // (setSpectrumAxisLabels sees no label change, so it clears nothing).
+    if (s.xLabel.isEmpty() || s.xLabel == spectralAxisTitle())
+        pushSpectralAxisContext(sp);
+    else
+        sp->setSpectralAxisContext(QString(), QString(), 0.0);
+    sp->setSpectrumMeta(s.label.isEmpty() ? QString() : s.label);
+    // What the CSV export writes as provenance: the dataset, and the line of
+    // sight when there is one (a region or a stack has none).
+    sp->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
+    // Call unconditionally: an EMPTY live product clears the plot (so a slot reused from a
+    // previous spectrum doesn't show stale data until the first hover).
+    sp->updateSpectrumPlot(s.key, s.values, s.label, /*live=*/false);
+    // The overlay of the live region spectrum belongs to that product only:
+    // a slot reused for another spectrum must not keep the curves.
+    const bool isLiveRegion = !m_regionLiveId.isEmpty() && productId == m_regionLiveId;
+    // Exporting the live spectrum keeps it first, at full resolution (#521).
+    if (isLiveRegion)
+        sp->setExportGate([this](std::function<void()> proceed) {
+            this->keepLiveRegionForExport(std::move(proceed));
+        });
+    else
+        sp->setExportGate({});
+    if (!isLiveRegion && sp->overlaySpectrumCount() > 0)
+        sp->setOverlaySpectra({});
 }
 
 void vtkWindowCube::mountView(int slot)
@@ -13095,45 +13249,12 @@ void vtkWindowCube::mountView(int slot)
         // one, independently. Spectra are small → just re-load on every mount.
         const Spectrum1D &s = m_products1d[v.productId];
         ProfileWidget *sp = ensureSlotSpectrumView(slot, s.xLabel, s.yLabel);
-        // A slot's ProfileWidget is created ONCE (with the first product's axes/header). When it
-        // is reused for a DIFFERENT product, refresh the axis titles + header so a channel-axis
-        // stack after a velocity-axis pin doesn't keep stale labels / "Region spectrum".
-        sp->setSpectrumAxisLabels(s.xLabel, s.yLabel);
-        // The spectral-axis context follows the PRODUCT's axis, and is set both
-        // ways on every mount: supplied for a product on the cube's own axis
-        // (probe / region / live spectrum), explicitly cleared for one on another
-        // axis (a channel-axis stack), so a line list is refused there instead of
-        // being placed with the cube's velocity numbers. Setting it only one way
-        // left a re-mount of the same channel product carrying stale context
-        // (setSpectrumAxisLabels sees no label change, so it clears nothing).
-        if (s.xLabel.isEmpty() || s.xLabel == spectralAxisTitle())
-            pushSpectralAxisContext(sp);
-        else
-            sp->setSpectralAxisContext(QString(), QString(), 0.0);
-        sp->setSpectrumMeta(s.label.isEmpty() ? QString() : s.label);
-        // What the CSV export writes as provenance: the dataset, and the line of
-        // sight when there is one (a region or a stack has none).
-        sp->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
-        // …except for the LIVE product, whose header carries the tool's state and
-        // the ways out of it. Every remount (a pane swap, a layout change, a
-        // 4→1 collapse) would otherwise reduce it back to "Spectrum (live)" —
-        // and while the probe is frozen no hover comes to write it again.
+        this->loadSpectrumView(sp, v.productId);
+        // The live product's header carries the tool's state and the ways out of it (below);
+        // the live region's overlay belongs to that product only (loadSpectrumView clears it
+        // from any other).
         const bool isLiveProduct = !m_spectrumLiveId.isEmpty() && v.productId == m_spectrumLiveId;
-        // Call unconditionally: an EMPTY live product clears the plot (so a slot reused from a
-        // previous spectrum doesn't show stale data until the first hover).
-        sp->updateSpectrumPlot(s.key, s.values, s.label, /*live=*/false);
-        // The overlay of the live region spectrum belongs to that product only:
-        // a slot reused for another spectrum must not keep the curves.
         const bool isLiveRegion = !m_regionLiveId.isEmpty() && v.productId == m_regionLiveId;
-        // Exporting the live spectrum keeps it first, at full resolution (#521).
-        if (isLiveRegion)
-            sp->setExportGate([this](std::function<void()> proceed) {
-                this->keepLiveRegionForExport(std::move(proceed));
-            });
-        else
-            sp->setExportGate({});
-        if (!isLiveRegion && sp->overlaySpectrumCount() > 0)
-            sp->setOverlaySpectra({});
         m_paneProductId[slot] = v.productId;
         w = sp;
         if (isLiveRegion) {
@@ -13677,7 +13798,15 @@ void vtkWindowCube::setupPaneChrome()
     cv->setContentsMargins(0, 0, 0, 0);
     cv->setSpacing(8);
     cv->addWidget(toolbar);
-    cv->addWidget(m_paneSplitter, 1);
+    // The pane splitter and, under it, the spectrum row (#843): a vertical splitter so the row's
+    // height is the user's, and opening or closing it never touches the panes' own splitters.
+    auto *gridSplitter = new QSplitter(Qt::Vertical, centreCol);
+    gridSplitter->setObjectName(u"gridSplitter"_s);
+    gridSplitter->setChildrenCollapsible(false);
+    gridSplitter->addWidget(m_paneSplitter);
+    gridSplitter->setStretchFactor(0, 1);
+    this->buildSpectrumRow(gridSplitter);
+    cv->addWidget(gridSplitter, 1);
     if (centralLayout)
         centralLayout->addWidget(centreCol);
 
@@ -14342,8 +14471,19 @@ void vtkWindowCube::updateSpectrumInspectorControls()
                     return i;
         return -1;
     };
-    const int slot = spectrumSlot();
-    ProfileWidget *sp = (slot >= 0) ? m_paneSpectra[slot] : nullptr;
+    // The spectrum row (#843) comes first when it is the selected pane, and after the panes when a
+    // tool's live spectrum is drawn in it (the slice is the active pane while that tool runs).
+    QString pid;
+    ProfileWidget *sp = m_rowSelected ? this->rowInspectorTarget(&pid, /*selected=*/true) : nullptr;
+    if (!sp) {
+        const int slot = spectrumSlot();
+        if (slot >= 0) {
+            sp = m_paneSpectra[slot];
+            pid = m_slots[slot].view.productId;
+        }
+    }
+    if (!sp)
+        sp = this->rowInspectorTarget(&pid, /*selected=*/false);
     m_specInspTarget = sp;
     if (!sp) {
         m_spectrumInspector->setVisible(false);
@@ -14352,10 +14492,9 @@ void vtkWindowCube::updateSpectrumInspectorControls()
         return;
     }
     m_spectrumInspector->setVisible(true);
-    m_specInspTitle->setText(m_products1d[m_slots[slot].view.productId].label);
+    m_specInspTitle->setText(m_products1d.value(pid).label);
     if (m_specInspLiveRegion) {
-        const bool liveRegion = !m_regionLiveId.isEmpty()
-                && m_slots[slot].view.productId == m_regionLiveId;
+        const bool liveRegion = !m_regionLiveId.isEmpty() && pid == m_regionLiveId;
         m_specInspLiveRegion->setVisible(liveRegion);
         if (liveRegion && m_specInspOverlayAll) {
             const QSignalBlocker b(m_specInspOverlayAll);
@@ -14539,6 +14678,7 @@ void vtkWindowCube::maximizePane(int slot)
     m_preMaxActive = m_activePane;
     m_maximizedPane = slot;
     m_activePane = slot;
+    m_rowSelected = false;   // a pane filling the workspace is the one in focus
 
     m_paneGrid->showOnly(slot);   // pure visibility toggle: no view is parked or re-rendered
     if (m_escRestoreShortcut)
@@ -14559,6 +14699,7 @@ void vtkWindowCube::restorePaneMaximize()
     m_paneGrid->resetMaximiseButtons();     // every ⤢ glyph (only one was ⤡)
     m_maximizedPane = -1;
     m_activePane = wasActive;
+    m_rowSelected = false;
     if (m_escRestoreShortcut)
         m_escRestoreShortcut->setEnabled(anyTool2dArmed() || anyTool3dArmed());
     applyPaneLayout(m_preMaxPaneCount);     // re-applies frame/column visibility + fits
@@ -14582,6 +14723,8 @@ void vtkWindowCube::applyPaneLayout(int panes)
         if (m_escRestoreShortcut)
             m_escRestoreShortcut->setEnabled(false);
     }
+    if (m_paneGrid->rowMaximised())
+        this->setSpectrumRowMaximised(false);   // a layout change gives the grid back
     panes = visivo::panes::normalisedCount(panes);
 
     // 4 → 1 survivor rule (spec §3.4): the ACTIVE pane's view moves into slot 0
@@ -14601,13 +14744,16 @@ void vtkWindowCube::applyPaneLayout(int panes)
         std::swap(m_slots[0].view, m_slots[m_survivorSwap.slot].view);
         swapPaneFields(0, m_survivorSwap.slot);
         m_activePane = m_survivorSwap.slot;
+        m_rowSelected = false;
     }
     if (panes > 1)
         m_survivorSwap = {};
 
     m_paneCount = panes;
-    if (panes == 1)
+    if (panes == 1) {
         m_activePane = 0;
+        m_rowSelected = false;
+    }
 
     // 2-pane direction: explicit override or width-derived (paneStacked()).
     const bool stacked = (panes == 2 && paneStacked());
@@ -14695,6 +14841,7 @@ vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirectio
     st.mainFields = this->mainFieldToken();    // the window's own view: its added fields (#837)
     st.mainLooks = this->mainLookToken();      // and the looks of its slice and of those fields
     st.activePane = m_activePane;
+    st.spectrumRow = visivo::spectrumrow::encodeState(this->spectrumRowState());
     if (m_paneSplitter)
         st.splitterState = m_paneSplitter->saveState();
     if (m_leftColumn)
@@ -14739,6 +14886,7 @@ void vtkWindowCube::saveLayoutSettings()
     s.setValue(u"mainFields"_s, st.mainFields);
     s.setValue(u"mainLooks"_s, st.mainLooks);
     s.setValue(u"activePane"_s, st.activePane);
+    s.setValue(u"spectrumRow"_s, st.spectrumRow);
     if (m_paneSplitter)
         s.setValue(u"splitterState"_s, st.splitterState);
     s.endGroup();
@@ -14765,6 +14913,7 @@ void vtkWindowCube::restoreLayoutSettings()
             st.mainFields = s.value(u"mainFields"_s).toString();     // nor the window's own view's,
             st.mainLooks = s.value(u"mainLooks"_s).toString();       // before #837
             st.activePane = s.value(u"activePane"_s, 0).toInt();
+            st.spectrumRow = s.value(u"spectrumRow"_s).toString();   // none in a layout saved before #843
             st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
             st.paneCount = s.value(u"paneCount"_s, 1).toInt();
             st.splitterState = s.value(u"splitterState"_s).toByteArray();
@@ -14816,6 +14965,7 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
     this->applyPaneFieldTokens(st.viewFields);
     this->applyPaneLookTokens(st.viewLooks, st.viewVariables);
     m_activePane = std::clamp(st.activePane, 0, 3);
+    m_rowSelected = false;
     m_paneDirection = static_cast<PaneDirection>(std::clamp(st.paneDirection, 0, 2));
     m_restoringLayout = true;   // applyPaneLayout must not re-save (would clobber states)
     applyPaneLayout(st.paneCount);     // re-mounts, re-fits, re-chromes
@@ -14827,6 +14977,7 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
     if (m_rightColumn && !st.rightColumnState.isEmpty())
         m_rightColumn->restoreState(st.rightColumnState);
     applyDockState(st);
+    this->applySpectrumRowState(visivo::spectrumrow::decodeState(st.spectrumRow));
     layout2dPane(/*force=*/true);
     // The window's own view: the slice's colours now, its added fields once the run's list is here.
     this->applyMainViewTokens(st.mainFields, st.mainLooks);
@@ -15662,7 +15813,8 @@ void vtkWindowCube::applyMomentToolGate()
     // their views are still assigned, so a tool already armed on one of them
     // survives the zoom untouched — its pane comes back on Esc. Nothing new may
     // arm against a view that cannot be seen.
-    const bool zoomed = (m_maximizedPane >= 0);
+    // (The spectrum row maximised hides the panes the same way: #843.)
+    const bool zoomed = (m_maximizedPane >= 0) || (m_paneGrid && m_paneGrid->rowMaximised());
     const bool keepArmedSlice = !d.slice2dTools && zoomed && viewAssigned(ViewId::Slice2D);
     const bool keepArmed3d = !d.view3dTools && zoomed && viewAssigned(ViewId::View3D);
 
@@ -16197,8 +16349,16 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
                     if (fitSlot < 0)
                         for (int i = 0; i < 4; ++i)
                             if (paneShowsPid(i)) { fitSlot = i; break; }
-                    if (fitSlot >= 0)
+                    if (fitSlot >= 0) {
                         m_paneSpectra[fitSlot]->fitGaussianNow();
+                    } else {
+                        // …or the plot of the spectrum row that draws it as its main curve.
+                        for (const RowPlot &rp : std::as_const(m_rowPlots))
+                            if (rp.view && rp.primary == pid) {
+                                rp.view->fitGaussianNow();
+                                break;
+                            }
+                    }
                 }
             }
         } else if (type == u"compute_moment"_s && this->momentController) {

@@ -448,6 +448,7 @@ set(PROJECT_SOURCES
         src/gui/RenderHintChip.h
         src/gui/CubeRenderHint.h
         src/gui/PaneLayoutModel.h
+        src/gui/SpectrumRowModel.h
         src/gui/ViewportRefitGate.h
         src/gui/WindowPlacement.h
         src/gui/WindowSwap.h
@@ -805,6 +806,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_DisplayUnits.cpp
         src/gui/vtkWindowCube_Amr.cpp
         src/gui/vtkWindowCube_Probe.cpp
+        src/gui/vtkWindowCube_SpectrumRow.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
         src/gui/vtkWindowCube_SpectralTools.cpp

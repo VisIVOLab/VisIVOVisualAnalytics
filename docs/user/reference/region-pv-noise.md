@@ -31,7 +31,7 @@ and a press on empty image draws a new one.
 
 Releasing the shape adds it to the window's region list. In the image viewer
 it is measured at once (see [Region spectrum and statistics](#region-spectrum-and-statistics)).
-In the cube viewer its spectrum appears in the live pane (see
+In the cube viewer its spectrum appears in the live row under the panes (see
 [Live region spectrum](#live-region-spectrum)) and nothing is added to Session
 Data until you keep it; with *Live Region Spectrum* off, the cube viewer
 measures every released shape as a product, as the image viewer does.
@@ -157,7 +157,7 @@ now on. Regions already in the list, or read from a file, keep their own.
 
 ### Live region spectrum
 
-In the cube viewer the spectrum of the selected region is shown in one pane
+In the cube viewer the spectrum of the selected region is shown in the spectrum row
 (*Region spectrum (live)*) and follows the region:
 
 - While you move or resize the region, the spectrum updates about six times a
@@ -187,8 +187,8 @@ In the cube viewer the spectrum of the selected region is shown in one pane
   the region's outline in the views keeps its own colour). The other curves
   come from the 3-D view's samples, or from the file if that region was
   already shown at full resolution.
-- Exporting from the live pane (*Save spectrum as CSV*, *Save as PNG*, in the
-  pane or the Inspector, or *File ▸ Export*) first keeps the region as a SPEC
+- Exporting from the live spectrum (*Save spectrum as CSV*, *Save as PNG*, in the
+  row or the Inspector, or *File ▸ Export*) first keeps the region as a SPEC
   product, with its statistics and the region in its Provenance, so that what
   you export can be found again and replayed. The product is made from the
   region's full-resolution spectrum, never from the drag preview or the 3-D
@@ -209,10 +209,10 @@ borrows one that is not the slice, and gives it back when the spectrum ends.
 ### Region spectrum and statistics
 
 *Analyse Region* (or *Keep as product* on the live spectrum) produces a SPEC
-product (*Box 1 spectrum*) in Session Data, shown in a pane: the mean per channel over the
+product (*Box 1 spectrum*) in Session Data, shown in the spectrum row: the mean per channel over the
 region, over all channels. On a preview it is the mean of the preview's
 samples inside the region; the provenance's *Spectrum from* line says which.
-The spectrum pane works as for a probed pixel (stats bar, smoothing,
+The spectrum works as for a probed pixel (stats bar, smoothing,
 *Compare*, *Load Lines…*, *Fit Gaussian*, CSV export; see
 [Cube viewer](cube-viewer.md)).
 

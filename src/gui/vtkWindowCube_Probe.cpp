@@ -590,6 +590,42 @@ void vtkWindowCube::updateProbePlot()
     this->applyProbeSpectrum(spectral, values, this->probeVoxel);
 }
 
+void vtkWindowCube::remapLiveProbeSpectrum()
+{
+    if (m_spectrumLiveId.isEmpty() || m_lastProbeValues.isEmpty())
+        return;
+    // Which channels the values are: the window's own cube (a cut of the dataset starts at its
+    // origin and steps by its spacing, as updateProbePlot() places them) or else the dataset's, from
+    // its first (a reply of the backend, startProbeSpectrumFetch()).
+    const int n = int(m_lastProbeValues.size());
+    double origin = 0.0, spacing = 1.0;
+    if (auto *cube = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0))) {
+        int ext[6];
+        double o[3], s[3];
+        cube->GetExtent(ext);
+        cube->GetOrigin(o);
+        cube->GetSpacing(s);
+        if (ext[5] - ext[4] + 1 == n) {
+            origin = o[2];
+            spacing = s[2];
+        }
+    }
+    QVector<double> key(n);
+    const QVector<double> at = visivo::spectrumrow::channelPositions(n, origin, spacing);
+    for (int i = 0; i < n; ++i) {
+        bool ok = false;
+        key[i] = this->spectralAxisValue(at[i], &ok);
+        if (!ok)
+            key[i] = at[i];
+    }
+    // The values, the pixel and what was saved of it are untouched: only the axis moved. It is
+    // shown even when the probe is frozen.
+    m_lastProbeKey = key;
+    m_lastProbeXLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s
+                                                            : this->spectralAxisTitle();
+    this->updateLiveSpectrumPane(key, m_lastProbeValues, QString(), /*evenIfFrozen=*/true);
+}
+
 void vtkWindowCube::requestProbeSpectrumFromBackend()
 {
     if (this->remoteDatasetId.isEmpty() || this->remoteBackendUrl.isEmpty())
