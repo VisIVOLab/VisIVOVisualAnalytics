@@ -11924,24 +11924,7 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             return false;
         }();
         if (onPlotWidget || watched == m_rowScroll.data() || watched == m_rowScroll->viewport()) {
-            const QPoint global = wheel->globalPosition().toPoint();
-            ProfileWidget *target = nullptr;
-            int nearest = std::numeric_limits<int>::max();
-            for (const RowPlot &p : std::as_const(m_rowPlots)) {
-                if (!p.view)
-                    continue;
-                const QPoint local = p.view->mapFromGlobal(global);
-                const int away = p.view->rect().contains(local)
-                        ? 0
-                        : std::min(std::abs(local.y() - p.view->rect().top()),
-                                   std::abs(local.y() - p.view->rect().bottom()));
-                if (away < nearest) {
-                    nearest = away;
-                    target = p.view;
-                }
-            }
-            if (target)
-                target->zoomWheelAt(global, wheel->angleDelta(), wheel->modifiers());
+            this->zoomRowPlotUnder(wheel);
             return true;
         }
     }

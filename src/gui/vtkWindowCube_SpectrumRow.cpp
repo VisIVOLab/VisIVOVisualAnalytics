@@ -30,6 +30,7 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QScrollArea>
+#include <QWheelEvent>
 #include <QPair>
 #include <QShortcut>
 #include <QSplitter>
@@ -49,6 +50,44 @@ bool vtkWindowCube::spectrumRowOpen() const
     return m_rowBuilt && m_paneGrid && m_paneGrid->rowVisible();
 }
 
+namespace {
+
+/// The scroll area of the spectrum row. Only Shift+wheel scrolls it (the window's event filter
+/// does that); a plain wheel, from whatever widget it comes up through, is handed to the plots
+/// and never moves the row, whatever the platform's scrolling (phases, momentum) does with it.
+class RowScrollArea : public QScrollArea
+{
+public:
+    using QScrollArea::QScrollArea;
+    std::function<void(const QWheelEvent *)> plainWheel;
+
+protected:
+    bool viewportEvent(QEvent *e) override
+    {
+        if (e->type() == QEvent::Wheel && this->swallow(static_cast<QWheelEvent *>(e)))
+            return true;
+        return QScrollArea::viewportEvent(e);
+    }
+    void wheelEvent(QWheelEvent *e) override
+    {
+        if (!this->swallow(e))
+            QScrollArea::wheelEvent(e);
+    }
+
+private:
+    bool swallow(QWheelEvent *e)
+    {
+        if (e->modifiers() & Qt::ShiftModifier)
+            return false;
+        if (plainWheel)
+            plainWheel(e);
+        e->accept();
+        return true;
+    }
+};
+
+}   // namespace
+
 void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
 {
     if (m_rowBuilt || !m_paneGrid || !outer)
@@ -62,7 +101,9 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
 
     // The row's plots: one, or several stacked. They share the height the row has, but never get
     // shorter than kMinPlotHeight: when they do not fit, the row scrolls instead of squashing them.
-    m_rowScroll = new QScrollArea(row.viewHost);
+    auto *scroll = new RowScrollArea(row.viewHost);
+    scroll->plainWheel = [this](const QWheelEvent *e) { this->zoomRowPlotUnder(e); };
+    m_rowScroll = scroll;
     m_rowScroll->setWidgetResizable(true);
     m_rowScroll->setFrameShape(QFrame::NoFrame);
     m_rowScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -312,6 +353,7 @@ void vtkWindowCube::rebuildSpectrumRow()
     while (m_rowPlots.size() < groups.size()) {
         ProfileWidget *v = this->createSpectrumView(QString(), QString());
         v->setLinkedAxisSignals(true);
+        v->setKeepZoomOnUpdate(true);   // a live curve replaces its data, not the user's zoom
         // One spectral axis: dragging or zooming a plot moves the others on the same axis.
         QObject::connect(v, &ProfileWidget::xRangeChanged, this,
                          [this, view = QPointer<ProfileWidget>(v)](double lo, double hi) {
@@ -350,6 +392,9 @@ void vtkWindowCube::rebuildSpectrumRow()
     for (int g = 0; g < groups.size(); ++g) {
         RowPlot &p = m_rowPlots[g];
         const int primaryAt = sr::primaryOfGroup(curves, groups[g]);
+        const QStringList previousIds = p.ids;
+        const QString previousPrimary = p.primary;
+        const QString previousX = p.xKey;
         p.primary = curves[groups[g][primaryAt]].id;
         p.xKey = curves[groups[g][primaryAt]].x;
         // The main curve first, then the ones laid over it in the order they were added.
@@ -359,6 +404,12 @@ void vtkWindowCube::rebuildSpectrumRow()
                 p.ids << curves[groups[g][k]].id;
         if (!p.view)
             continue;
+        // Other curves in the plot: the zoom of the old set does not fit them.
+        QStringList was = previousIds, now = p.ids;
+        was.sort();
+        now.sort();
+        if (was != now || previousPrimary != p.primary || previousX != p.xKey)
+            p.view->forgetUserZoom();   // (another x axis: the old range is in other units)
         this->loadSpectrumView(p.view, p.primary);
         this->applyRowOverlays(p);
     }
@@ -367,6 +418,31 @@ void vtkWindowCube::rebuildSpectrumRow()
     this->syncRowChrome();
     this->updateChannelCursors();
     this->updateSpectrumInspectorControls();
+}
+
+void vtkWindowCube::zoomRowPlotUnder(const QWheelEvent *wheel)
+{
+    // A plain wheel step that reached the row but not a plot's axis area (its margin, a gap, the
+    // scroll area): zoom the plot under the pointer, or the nearest one. The row itself is never
+    // scrolled by it.
+    const QPoint global = wheel->globalPosition().toPoint();
+    ProfileWidget *target = nullptr;
+    int nearest = std::numeric_limits<int>::max();
+    for (const RowPlot &p : std::as_const(m_rowPlots)) {
+        if (!p.view)
+            continue;
+        const QPoint local = p.view->mapFromGlobal(global);
+        const int away = p.view->rect().contains(local)
+                ? 0
+                : std::min(std::abs(local.y() - p.view->rect().top()),
+                           std::abs(local.y() - p.view->rect().bottom()));
+        if (away < nearest) {
+            nearest = away;
+            target = p.view;
+        }
+    }
+    if (target)
+        target->zoomWheelAt(global, wheel->angleDelta(), wheel->modifiers());
 }
 
 void vtkWindowCube::applyRowPlotStyles()
@@ -491,8 +567,10 @@ void vtkWindowCube::refreshSpectrumRowCurve(const QString &id)
             continue;
         if (p.primary == id) {
             p.view->setSpectrumAxisLabels(it->xLabel, it->yLabel);
-            p.view->updateSpectrumPlot(it->key, it->values, it->label, /*live=*/true);
+            // The pixel first: another line of sight starts from the full range, the same one
+            // keeps the user's zoom while its curve is replaced.
             p.view->setSpectrumContext(this->filepath, it->pixelX, it->pixelY, it->position);
+            p.view->updateSpectrumPlot(it->key, it->values, it->label, /*live=*/true);
         }
         this->applyRowOverlays(p);
     }

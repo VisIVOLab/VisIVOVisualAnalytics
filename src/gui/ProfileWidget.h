@@ -131,6 +131,11 @@ public:
     /// A wheel step at @p globalPos that landed on the widget but not on the plot's axis area
     /// (its own margin, the room around the plot): zoom the plot as if it had landed on the
     /// nearest point of the area, so a wheel over a stacked plot always zooms it.
+    /// For a plot that a live curve keeps replacing (the spectrum row): after the user zooms or
+    /// drags, the next curve for the same pixel is drawn in that range instead of rescaling it.
+    /// Another pixel (setSpectrumContext) starts from the full range again.
+    void setKeepZoomOnUpdate(bool on);
+    void forgetUserZoom() { m_userZoomed = false; }
     void zoomWheelAt(const QPoint &globalPos, const QPoint &angleDelta, Qt::KeyboardModifiers mods);
     void setPlotAreaMargins(int left, int right);
 
@@ -307,6 +312,11 @@ private:
     QFont m_baseTickFont, m_baseLabelFont, m_baseTitleFont;
     QMargins m_baseLayoutMargins, m_baseTitleMargins, m_baseContentsMargins;
     void applyAxisTitles();
+    void rescaleToData();   ///< rescaleAxes() of the spectrum, keeping the user's zoom when asked to
+    bool m_keepZoom{ false };
+    bool m_userZoomed{ false };
+    bool m_rescaling{ false };
+    bool m_wheelRouted{ false };
     QPoint m_clickPress;                                 ///< where the last left press landed
     UsageMode usageMode{ UsageMode::ProbeLive };
 

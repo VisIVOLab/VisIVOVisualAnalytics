@@ -659,7 +659,7 @@ void ProfileWidget::applySmoothAndReplot()
     // the next smooth-change and for CSV export.
     if (ui->plot1->graphCount() > 0) {
         ui->plot1->graph(0)->setData(m_lastSpectrumKey, smoothed);
-        ui->plot1->rescaleAxes();
+        this->rescaleToData();
         ui->plot1->replot();
     }
     refreshSpectrumStats(m_lastSpectrumKey, smoothed);
@@ -803,6 +803,14 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
     }
     this->applyAxisTitles();
     ui->plot1->replot();
+    if (stacked && !m_wheelRouted) {
+        // A wheel over the plot's title (outside its axis area) zooms it too.
+        m_wheelRouted = true;
+        QObject::connect(ui->plot1, &QCustomPlot::mouseWheel, this, [this](QWheelEvent *e) {
+            if (m_stacked && !ui->plot1->axisRect()->outerRect().contains(e->position().toPoint()))
+                this->zoomWheelAt(e->globalPosition().toPoint(), e->angleDelta(), e->modifiers());
+        });
+    }
 }
 
 // ── Pane migration: hide inline chrome + public action wrappers ───────────────
@@ -963,11 +971,49 @@ void ProfileWidget::refreshSpectrumStats(const QVector<double> &spectralKey,
     emit spectrumChanged();
 }
 
+void ProfileWidget::setKeepZoomOnUpdate(bool on)
+{
+    if (!ui->plot1 || m_keepZoom == on)
+        return;
+    m_keepZoom = on;
+    m_userZoomed = false;
+    if (!on)
+        return;
+    // A range that moves other than by our own rescale is the user's (wheel, drag, or the x range
+    // of a linked plot): it is kept while the curve is replaced by the next live update.
+    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
+    QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged), this,
+                     [this](const QCPRange &) {
+                         if (!m_rescaling)
+                             m_userZoomed = true;
+                     });
+}
+
+void ProfileWidget::rescaleToData()
+{
+    const bool keep = m_keepZoom && m_userZoomed;
+    QCPRange x, y;
+    if (keep) {
+        x = ui->plot1->xAxis->range();
+        y = ui->plot1->yAxis->range();
+    }
+    m_rescaling = true;
+    ui->plot1->rescaleAxes();
+    if (keep) {
+        ui->plot1->xAxis->setRange(x);
+        ui->plot1->yAxis->setRange(y);
+    }
+    m_rescaling = false;
+}
+
 void ProfileWidget::setSpectrumContext(const QString &fileLabel,
                                         int pixelX, int pixelY,
                                         const QString &wcsLabel)
 {
     if (m_dialogInProgress) return;   // suppress label mutations while saving
+    // Another line of sight is another curve: its own range, not the zoom of the last one.
+    if (pixelX != m_pixelX || pixelY != m_pixelY)
+        m_userZoomed = false;
     m_fileLabel = fileLabel;
     m_pixelX    = pixelX;
     m_pixelY    = pixelY;
@@ -1767,7 +1813,7 @@ void ProfileWidget::updateSpectrumPlot(const QVector<double> &key, const QVector
                                : havePins ? u"Current"_s : QString());
     ui->plot1->legend->setVisible(havePins || haveOverlay);
     if (havePins || haveOverlay) applyPinnedLegendTheme();
-    ui->plot1->rescaleAxes();
+    this->rescaleToData();
     if (auto *titleElement = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
         titleElement->setText(title);
     }
@@ -1919,7 +1965,7 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
                                : m_pinnedGraphs.isEmpty() ? QString() : u"Current"_s);
     ui->plot1->legend->setVisible(haveOverlay || !m_pinnedGraphs.isEmpty());
     if (ui->plot1->legend->visible()) applyPinnedLegendTheme();
-    ui->plot1->rescaleAxes();
+    this->rescaleToData();
     ui->plot1->replot();
 }
 

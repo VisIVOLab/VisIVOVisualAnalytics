@@ -744,7 +744,7 @@ whatever the layout.
   readable. Only the bottom plot shows the spectral-axis labels and title; the
   plots above it are tight, and none is shorter than about 85 px. When the plots
   do not fit the row it scrolls: use the scroll bar, or hold *Shift* and turn
-  the wheel over a plot (the wheel alone still zooms the plot). The plot areas
+  the wheel over a plot (the wheel alone never scrolls the row: it zooms the plot, also over its margin or title). A zoom or drag is kept while the live curve of the same pixel is replaced; another pixel starts from the full range. The plot areas
   are lined up, so the shared axis and the cursor stay vertical. Spectra in another unit (one
   saved before the display unit was switched) or on another spectral axis (a
   stack over channels) are never drawn on one axis: they are split even in

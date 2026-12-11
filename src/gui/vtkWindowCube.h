@@ -856,6 +856,7 @@ private:
     void setSpectrumRowMaximised(bool on);
     QPointer<class QTimer> m_rowAlignTimer;   ///< lines the stacked plots' areas up once things rest
     void requestRowAlignment();
+    void zoomRowPlotUnder(const class QWheelEvent *wheel);   ///< a plain wheel beside a plot
     void selectSessionSpectrum(const QString &productId);   ///< passive: the tree row of a spectrum
     void alignRowPlots();
     QPointer<class QTimer> m_rowSaveTimer;    ///< saves the layout once a drag of the divider rests
