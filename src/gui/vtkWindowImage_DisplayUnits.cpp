@@ -102,6 +102,8 @@ void vtkWindowImage::refreshShownUnit()
     // An open profile is plotted in the unit shown: its value axis says so.
     if (this->profileWidget && !this->shownBunit().isEmpty())
         this->profileWidget->setValueAxisLabel(this->shownBunit());
+    // An open histogram counted the values in the old unit: count them again.
+    this->syncHistogramPanel(/*resample=*/true);
     this->refreshUnitAndBeamRows();
 }
 

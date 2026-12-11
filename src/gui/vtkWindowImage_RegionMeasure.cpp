@@ -48,6 +48,10 @@ void vtkWindowImage::setupPathProfile()
     m_pathProfile = new PathProfileTool(/*cube=*/false, this);
     // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
     m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
+    // The profile opens as a tab of the row under the image (#862).
+    m_pathProfile->setPlotHost([this](QWidget *plot, const QString &title, const QString &key) {
+        this->addResultPlot(plot, title, key);
+    });
     m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(

@@ -15,6 +15,7 @@
 #include "TestPaneLayout.h"
 #include "TestPaneVariables.h"
 #include "TestPaneFields.h"
+#include "TestResultPlots.h"
 #include "TestSpectrumRow.h"
 #include "TestPaneDebug.h"
 #include "TestWindowGeometry.h"
@@ -198,6 +199,7 @@ int main(int argc, char *argv[])
     { TestPaneVariables t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneFields t; status |= QTest::qExec(&t, argc, argv); }
     { TestSpectrumRow t; status |= QTest::qExec(&t, argc, argv); }
+    { TestResultPlots t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneDebug t; status |= QTest::qExec(&t, argc, argv); }
     { TestWindowGeometry t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedRows t; status |= QTest::qExec(&t, argc, argv); }

@@ -614,15 +614,46 @@ cut there.
 
 ### Tools ▸ Statistics
 
-- *Pixel Histogram*: 256-bin histogram of the base layer, with two cursors
-  (red low, green high) that set the display range as you drag them.
-  `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log counts* uses a
-  logarithmic count axis.
+- *Pixel Histogram*: 256-bin histogram of the base layer, in the unit the
+  window shows (the horizontal axis names it), with two markers, Low (red) and
+  High (green), that are the colour range. Drag a marker on the plot and the
+  image follows while you move; a marker stops at the other one, and the labels
+  stay inside the plot whatever the range. Changing the range in the colour-map
+  editor moves the markers, and changing the display unit counts the pixels
+  again. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
+  counts* uses a logarithmic count axis. It opens in the result row (below).
 - *Gaussian Components*: fits elliptical Gaussians to the selected region
   (position, size, position angle and flux with errors, sizes with the beam
   taken out), draws them as ellipse regions and opens the model and residual
   as layers. See [Gaussian components of a
   region](region-pv-noise.md#gaussian-components-of-a-region).
+
+### Result plots
+
+Every plot a tool of the image window draws opens as a tab in one row under the
+image, the row the cube window uses for its spectra: the row / column profile of
+the pixel probe, the profile along a path, the pixel histogram, an extracted
+spectrum, the angular power spectrum and a pulse profile. The row stays hidden
+until the first plot, takes about a quarter of the window and keeps the height
+you drag it to.
+
+- A tab is switched to with a click. Its **✕** closes it, and a closed plot is
+  deleted with the curves it held; its Session Data row stays. Removing the
+  row of a spectrum or a path profile closes its tab too.
+- **Pop out** (the button on the right of the row's title, the tab's
+  right-click menu or a double-click on the tab) moves the plot into a window of
+  its own, for a second screen. *Dock in the window* in that window, or the row's
+  title menu, puts it back as a tab. Closing the window closes the plot.
+- One plot per subject: asking again for the histogram, or for the profile of
+  the same path, replaces the tab. Two different paths give two tabs.
+- The row's title menu lists the open plots and has *Close all plots*.
+
+**Row / column profile.** The probe (*Tools ▸ Measure ▸ Profile*) plots the
+pixel values along the row and along the column through the pointer, side by
+side. With a celestial WCS the horizontal axes are in the sky, in the frame and
+as the readout (the title names the other coordinate: *Row profile · Galactic
+Latitude = 0.12*), and an axis whose coordinate falls with the pixel runs
+backwards so the plot reads like the image; without one they are in pixels.
 
 ### Tools ▸ Structure
 

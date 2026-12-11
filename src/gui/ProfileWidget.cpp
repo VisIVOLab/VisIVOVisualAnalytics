@@ -8,6 +8,7 @@
 
 #include "AnalysisParamStore.h"
 #include "SpectralUnitConvert.h"
+#include "ResultPlotRow.h"
 #include "SpectrumRowModel.h"
 
 #include <QApplication>
@@ -16,6 +17,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleValidator>
+#include <QDynamicPropertyChangeEvent>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QDir>
@@ -2060,8 +2062,11 @@ void ProfileWidget::updateImageProfiles(const QVector<double> &keyX, const QVect
         this->refLineX->end->setCoords(probeX, ui->plot1->yAxis->range().upper);
     }
     if (auto *titleX = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
-        titleX->setText(u"X Profile"_s);
+        titleX->setText(m_imageAxes.xTitle.isEmpty() ? u"X Profile"_s : m_imageAxes.xTitle);
     }
+    if (!m_imageAxes.xLabel.isEmpty())
+        ui->plot1->xAxis->setLabel(m_imageAxes.xLabel);
+    ui->plot1->xAxis->setRangeReversed(m_imageAxes.xReversed);
     ui->plot1->replot();
 
     ui->plot2->graph()->setData(keyY, valuesY);
@@ -2072,11 +2077,56 @@ void ProfileWidget::updateImageProfiles(const QVector<double> &keyX, const QVect
         this->refLineY->end->setCoords(probeY, ui->plot2->yAxis->range().upper);
     }
     if (auto *titleY = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0))) {
-        titleY->setText(u"Y Profile"_s);
+        titleY->setText(m_imageAxes.yTitle.isEmpty() ? u"Y Profile"_s : m_imageAxes.yTitle);
     }
+    if (!m_imageAxes.yLabel.isEmpty())
+        ui->plot2->xAxis->setLabel(m_imageAxes.yLabel);
+    ui->plot2->xAxis->setRangeReversed(m_imageAxes.yReversed);
     ui->plot2->replot();
 
     showAndRaiseFirstTime();
+}
+
+void ProfileWidget::setImageAxes(const ImageAxes &axes)
+{
+    m_imageAxes = axes;
+}
+
+bool ProfileWidget::hostedInRow() const
+{
+    return property(ResultPlotRow::kHostedProperty).toBool();
+}
+
+bool ProfileWidget::event(QEvent *e)
+{
+    if (e->type() == QEvent::DynamicPropertyChange) {
+        auto *change = static_cast<QDynamicPropertyChangeEvent *>(e);
+        if (change->propertyName() == ResultPlotRow::kHostedProperty && hostedInRow())
+            this->applyHostedLayout();
+    }
+    return QWidget::event(e);
+}
+
+void ProfileWidget::applyHostedLayout()
+{
+    if (m_hostedLayoutApplied)
+        return;
+    m_hostedLayoutApplied = true;
+    // A row is short and wide: the two profiles of an image go side by side, and the save
+    // buttons take a slim strip instead of a band of their own.
+    if (auto *v = qobject_cast<QVBoxLayout *>(this->layout()); v && ui->plot1 && ui->plot2) {
+        auto *host = new QWidget(this);
+        auto *h = new QHBoxLayout(host);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(4);
+        v->removeWidget(ui->plot1);
+        v->removeWidget(ui->plot2);
+        h->addWidget(ui->plot1, 1);
+        h->addWidget(ui->plot2, 1);
+        v->insertWidget(1, host, 1);
+    }
+    if (m_specFooter && m_specFooter->layout())
+        m_specFooter->layout()->setContentsMargins(8, 2, 8, 2);
 }
 
 void ProfileWidget::applyPlotTheme(bool dark)
@@ -2226,6 +2276,9 @@ void ProfileWidget::savePlot2Png()
 
 void ProfileWidget::showAndRaiseFirstTime()
 {
+    // A tab is shown by its row (a hidden tab must stay hidden under the one on top).
+    if (hostedInRow())
+        return;
     // On the very first call we make sure the window is visible AND in
     // front (so the user actually notices it appeared). On every subsequent
     // call we only call show(), which is a no-op if we're already visible

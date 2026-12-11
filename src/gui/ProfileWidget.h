@@ -71,6 +71,18 @@ public:
     void updateImageProfiles(const QVector<double> &keyX, const QVector<double> &valuesX,
                              const QVector<double> &keyY, const QVector<double> &valuesY,
                              double probeX, double probeY, bool live);
+    /// What the two image profiles plot against, set before each update: the title and the
+    /// horizontal-axis label of the row profile (@p xTitle, @p xLabel) and of the column
+    /// profile, and whether each axis runs backwards (a longitude that falls with the pixel).
+    /// Keys are then whatever the caller passes (pixels, or degrees of the sky). Empty
+    /// strings keep the defaults.
+    struct ImageAxes
+    {
+        QString xTitle, xLabel, yTitle, yLabel;
+        bool xReversed{ false };
+        bool yReversed{ false };
+    };
+    void setImageAxes(const ImageAxes &axes);
 
     /// Apply dark (true) or light (false) plot theme to all active plots.
     void applyPlotTheme(bool dark);
@@ -275,6 +287,10 @@ signals:
     /// The drag mode ended, picked or not.
     void rangePickEnded();
 
+protected:
+    /// Sees ResultPlotRow::kHostedProperty set: the plot is now a tab (or its window).
+    bool event(QEvent *e) override;
+
 private slots:
     void savePlot1Png();
     void savePlot2Png();
@@ -353,6 +369,13 @@ private:
     // mutation of the parent window can dismiss an NSSavePanel sheet.
     bool m_dialogInProgress{ false };
     void showAndRaiseFirstTime();
+    /// In a result row (ResultPlotRow::kHostedProperty): the row shows this plot, so it never
+    /// shows or raises itself, and it is laid out for a short, wide place (the two image
+    /// profiles side by side, a slim footer).
+    bool hostedInRow() const;
+    void applyHostedLayout();
+    ImageAxes m_imageAxes;
+    bool m_hostedLayoutApplied{ false };
 
     // Cached current spectrum (last data passed to updateSpectrumPlot /
     // plotSpectrum), used for CSV export. Two parallel vectors of the same

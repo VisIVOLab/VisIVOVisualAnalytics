@@ -85,4 +85,5 @@ void vtkWindowImage::applyLutEditorEdit(LUTCustomizerWidget *editor)
     }
     this->markDisplayStateAdjusted("lut editor");
     this->showCurrentLayerSettings();
+    this->syncHistogramPanel(/*resample=*/false);   // an open histogram's markers follow
 }

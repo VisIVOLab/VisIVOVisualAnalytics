@@ -1,0 +1,243 @@
+// test_result_plots.cpp
+// Unit tests for the pure rules of the image window's result plots (#862): ResultPlotRowModel.h,
+// ProfileSkyAxis.h, HistogramModel.h.
+
+#include "TestResultPlots.h"
+
+#include "HistogramModel.h"
+#include "ProfileSkyAxis.h"
+#include "ResultPlotRowModel.h"
+
+#include <QTest>
+
+#include <limits>
+
+using namespace Qt::StringLiterals;
+namespace rr = visivo::resultrow;
+namespace pa = visivo::profileaxis;
+namespace hist = visivo::histogram;
+
+void TestResultPlots::title_isKeptWhenFree()
+{
+    QCOMPARE(rr::uniqueTitle({ u"Histogram"_s }, u"Row / column profile"_s), u"Row / column profile"_s);
+}
+
+void TestResultPlots::title_isNumberedWhenTaken()
+{
+    QCOMPARE(rr::uniqueTitle({ u"Profile"_s }, u"Profile"_s), u"Profile (2)"_s);
+    QCOMPARE(rr::uniqueTitle({ u"Profile"_s, u"Profile (2)"_s }, u"Profile"_s), u"Profile (3)"_s);
+}
+
+void TestResultPlots::title_emptyBecomesPlot()
+{
+    QCOMPARE(rr::uniqueTitle({}, u"  "_s), u"Plot"_s);
+}
+
+void TestResultPlots::sample_smallRowIsTakenWhole()
+{
+    const QVector<int> at = pa::sampleIndices(10);
+    QCOMPARE(at.size(), 10);
+    QCOMPARE(at.first(), 0);
+    QCOMPARE(at.last(), 9);
+    QVERIFY(pa::sampleIndices(0).isEmpty());
+}
+
+void TestResultPlots::sample_longRowKeepsBothEnds()
+{
+    const QVector<int> at = pa::sampleIndices(4000, 65);
+    QCOMPARE(at.size(), 65);
+    QCOMPARE(at.first(), 0);
+    QCOMPARE(at.last(), 3999);
+    for (int i = 1; i < at.size(); ++i)
+        QVERIFY(at[i] > at[i - 1]);
+}
+
+void TestResultPlots::unwrap_acrossZeroIsContinuous()
+{
+    QVector<double> lon{ 359.0, 359.5, 0.5, 1.0 };
+    pa::unwrapDegrees(lon);
+    QCOMPARE(lon, (QVector<double>{ 359.0, 359.5, 360.5, 361.0 }));
+}
+
+void TestResultPlots::unwrap_otherDirection()
+{
+    QVector<double> lon{ 1.0, 0.5, 359.5, 359.0 };
+    pa::unwrapDegrees(lon);
+    QCOMPARE(lon, (QVector<double>{ 1.0, 0.5, -0.5, -1.0 }));
+}
+
+void TestResultPlots::centre_rowAcrossZeroReadsNegativeToPositive()
+{
+    QVector<double> lon{ 358.0, 359.0, 360.0, 361.0, 362.0 };
+    const double shift = pa::centreOnFirstTurn(lon);
+    QCOMPARE(shift, -360.0);
+    QCOMPARE(lon.first(), -2.0);
+    QCOMPARE(lon.last(), 2.0);
+}
+
+void TestResultPlots::centre_rowAwayFromZeroIsUntouched()
+{
+    QVector<double> lon{ 120.2, 120.1, 120.0 };
+    QCOMPARE(pa::centreOnFirstTurn(lon), 0.0);
+    QCOMPARE(lon.first(), 120.2);
+}
+
+void TestResultPlots::turn_probeLongitudeJoinsTheRow()
+{
+    // The row reads -2..2; the probe, as the WCS says it, is 359.5.
+    const QVector<double> keys{ -2.0, 0.0, 2.0 };
+    QVERIFY(qFuzzyCompare(pa::onTurnOf(359.5, keys) + 1.0, -0.5 + 1.0));
+    // A row at 120: a probe at 120.5 stays.
+    const QVector<double> far{ 121.0, 120.0 };
+    QCOMPARE(pa::onTurnOf(120.5, far), 120.5);
+}
+
+void TestResultPlots::interpolate_isLinearBetweenSamples()
+{
+    const QVector<int> at{ 0, 4, 8 };
+    const QVector<double> v{ 10.0, 14.0, 10.0 };
+    const QVector<double> out = pa::interpolate(9, at, v);
+    QCOMPARE(out.size(), 9);
+    QCOMPARE(out[0], 10.0);
+    QCOMPARE(out[2], 12.0);
+    QCOMPARE(out[4], 14.0);
+    QCOMPARE(out[6], 12.0);
+    QCOMPARE(out[8], 10.0);
+}
+
+void TestResultPlots::interpolate_noSamplesNoKeys()
+{
+    QVERIFY(pa::interpolate(5, {}, {}).isEmpty());
+    QVERIFY(pa::interpolate(0, { 0 }, { 1.0 }).isEmpty());
+    QVERIFY(pa::interpolate(3, { 0, 2 }, { 1.0 }).isEmpty());   // mismatched
+}
+
+void TestResultPlots::backwards_whenTheCoordinateFalls()
+{
+    QVERIFY(pa::runsBackwards({ 2.0, 1.0, 0.0 }));
+    QVERIFY(!pa::runsBackwards({ 0.0, 1.0 }));
+    QVERIFY(!pa::runsBackwards({ 1.0 }));
+}
+
+void TestResultPlots::bins_everyValueCountedOnce()
+{
+    const std::vector<double> v{ 0.0, 0.1, 0.5, 0.9, 1.0 };
+    const hist::Bins b = hist::binValues(v, 0.0, 1.0, 4);
+    QCOMPARE(b.counts.size(), 4);
+    double total = 0.0;
+    for (double c : b.counts)
+        total += c;
+    QCOMPARE(total, 5.0);
+    QCOMPARE(b.binWidth, 0.25);
+    QCOMPARE(b.centers[0], 0.125);
+}
+
+void TestResultPlots::bins_outliersGoToTheEndBins()
+{
+    const std::vector<double> v{ -100.0, 0.5, 100.0 };
+    const hist::Bins b = hist::binValues(v, 0.0, 1.0, 4);
+    QCOMPARE(b.counts.first(), 1.0);
+    QCOMPARE(b.counts.last(), 1.0);
+}
+
+void TestResultPlots::bins_hugeOutlierDoesNotOverflow()
+{
+    const std::vector<double> v{ 1e300, -1e300, std::numeric_limits<double>::max() };
+    const hist::Bins b = hist::binValues(v, 0.0, 1.0, 8);
+    QCOMPARE(b.counts.last(), 2.0);
+    QCOMPARE(b.counts.first(), 1.0);
+}
+
+void TestResultPlots::percentile_picksTheRank()
+{
+    std::vector<double> v;
+    for (int i = 0; i <= 100; ++i)
+        v.push_back(i);
+    QCOMPARE(hist::percentile(v, 0.0), 0.0);
+    QCOMPARE(hist::percentile(v, 0.5), 50.0);
+    QCOMPARE(hist::percentile(v, 1.0), 100.0);
+    QCOMPARE(hist::percentile({}, 0.5), 0.0);
+}
+
+void TestResultPlots::marker_nearestWithinReachIsPicked()
+{
+    QCOMPARE(hist::markerAt(1.1, 1.0, 9.0, 0.5), hist::Marker::Low);
+    QCOMPARE(hist::markerAt(8.8, 1.0, 9.0, 0.5), hist::Marker::High);
+}
+
+void TestResultPlots::marker_nothingOutsideReach()
+{
+    QCOMPARE(hist::markerAt(5.0, 1.0, 9.0, 0.5), hist::Marker::None);
+    QVERIFY(hist::pickTolerance(0.0) > 0.0);
+}
+
+void TestResultPlots::marker_markersOnEachOtherSplitByThePress()
+{
+    // Both in reach and equally near: the side of the press says which to take, so either
+    // can be pulled away from the other.
+    QCOMPARE(hist::markerAt(4.9, 5.0, 5.0, 0.5), hist::Marker::Low);
+    QCOMPARE(hist::markerAt(5.1, 5.0, 5.0, 0.5), hist::Marker::High);
+    // Not equally near: the nearer.
+    QCOMPARE(hist::markerAt(5.2, 5.0, 5.3, 0.5), hist::Marker::High);
+}
+
+void TestResultPlots::drag_staysInsideTheData()
+{
+    const hist::Range now{ 2.0, 8.0 };
+    QCOMPARE(hist::draggedRange(hist::Marker::Low, -50.0, now, 0.0, 10.0, 0.01).low, 0.0);
+    QCOMPARE(hist::draggedRange(hist::Marker::High, 50.0, now, 0.0, 10.0, 0.01).high, 10.0);
+}
+
+void TestResultPlots::drag_neverCrossesTheOtherMarker()
+{
+    const hist::Range now{ 2.0, 8.0 };
+    const hist::Range low = hist::draggedRange(hist::Marker::Low, 9.0, now, 0.0, 10.0, 0.5);
+    QCOMPARE(low.low, 7.5);
+    QCOMPARE(low.high, 8.0);
+    const hist::Range high = hist::draggedRange(hist::Marker::High, 1.0, now, 0.0, 10.0, 0.5);
+    QCOMPARE(high.high, 2.5);
+    QCOMPARE(high.low, 2.0);
+    QVERIFY(low.high > low.low && high.high > high.low);
+}
+
+void TestResultPlots::drag_ignoresNonFinite()
+{
+    const hist::Range now{ 2.0, 8.0 };
+    const hist::Range r = hist::draggedRange(hist::Marker::Low,
+                                             std::numeric_limits<double>::quiet_NaN(), now, 0.0,
+                                             10.0, 0.1);
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(hist::draggedRange(hist::Marker::None, 5.0, now, 0.0, 10.0, 0.1).low, 2.0);
+}
+
+void TestResultPlots::label_runsInwardFromBothEdges()
+{
+    // The "High:" of the old window sat at the right edge and was cut; the low label at the
+    // left edge likewise.
+    QCOMPARE(hist::labelSide(0.0, 0.0, 10.0), hist::LabelSide::RunsRight);
+    QCOMPARE(hist::labelSide(10.0, 0.0, 10.0), hist::LabelSide::RunsLeft);
+    QCOMPARE(hist::labelSide(4.9, 0.0, 10.0), hist::LabelSide::RunsRight);
+    QCOMPARE(hist::labelSide(5.1, 0.0, 10.0), hist::LabelSide::RunsLeft);
+}
+
+void TestResultPlots::label_closeMarkersGetTwoRows()
+{
+    // Both in the left half and close: the second label goes under the first.
+    QCOMPARE(hist::labelRows(1.0, 1.5, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // Far apart: one row each.
+    QCOMPARE(hist::labelRows(1.0, 9.0, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+    // Close but running opposite ways (one each side of the middle): they do not meet.
+    QCOMPARE(hist::labelRows(4.9, 5.1, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+}
+
+void TestResultPlots::label_text()
+{
+    QCOMPARE(hist::markerLabel(hist::Marker::High, 12.5), u"High: 12.5"_s);
+    QCOMPARE(hist::markerLabel(hist::Marker::Low, 0.0012345678), u"Low: 0.0012346"_s);
+}
+
+void TestResultPlots::axis_titleNamesTheUnit()
+{
+    QCOMPARE(hist::axisTitle(u"Jy/beam"_s), u"Pixel value (Jy/beam)"_s);
+    QCOMPARE(hist::axisTitle(u"  "_s), u"Pixel value"_s);
+}

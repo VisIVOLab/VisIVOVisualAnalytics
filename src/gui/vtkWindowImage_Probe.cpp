@@ -14,7 +14,9 @@
 #include "ImageLayerLoadTask.h"
 #include "LUTCustomizerDialog.h"
 #include "LayerListModel.h"
+#include "ProfileSkyAxis.h"
 #include "ProfileWidget.h"
+#include "ResultPlotRow.h"
 #include "RemoteFileBrowserDialog.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
@@ -490,7 +492,8 @@ void vtkWindowImage::setProbeModeActive(bool active)
 
     if (!this->profileWidget) {
         this->profileWidget = new ProfileWidget(this);
-        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive, u"Profile"_s);
+        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive,
+                                          u"Row / column profile"_s);
         // Label the profile value axis with the physical unit (BUNIT) when known.
         this->profileWidget->setupImagePlots(
                 u"Pixel"_s,
@@ -501,8 +504,11 @@ void vtkWindowImage::setProbeModeActive(bool active)
                 ui->actionProfile->setChecked(false);
             }
         });
+        // A tab of the row under the image (#862); closing the tab ends the probe profile.
+        this->addResultPlot(this->profileWidget, u"Row / column profile"_s, u"probe-profile"_s);
     } else {
-        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive, u"Profile"_s);
+        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive,
+                                          u"Row / column profile"_s);
     }
 
     if (!this->probeValid) {
@@ -516,8 +522,12 @@ void vtkWindowImage::setProbeModeActive(bool active)
     }
     this->refreshProbeOverlay();
     this->updateProbeProfile();
-    this->profileWidget->show();
-    this->profileWidget->raise();
+    if (this->m_plotRow && this->m_plotRow->contains(this->profileWidget)) {
+        this->m_plotRow->raisePlot(this->profileWidget);
+    } else {
+        this->profileWidget->show();
+        this->profileWidget->raise();
+    }
     this->vtkRender();
 }
 
@@ -558,7 +568,63 @@ void vtkWindowImage::updateProbeProfile()
         keyY[idx] = origin[1] + (y - extent[2]) * spacing[1];
         valuesY[idx] = this->layers->getPixelValue(this->layers->getMasterIndex(), this->probeVoxel[0], y);
     }
-    this->profileWidget->updateImageProfiles(keyX, valuesX, keyY, valuesY,
-                                             this->m_probeFullPixel[0], this->m_probeFullPixel[1],
+    // The horizontal axes: the sky along the row and the column when the image has a
+    // celestial WCS, pixels otherwise (#862).
+    const double probeX = this->m_probeFullPixel[0];
+    const double probeY = this->m_probeFullPixel[1];
+    ProfileWidget::ImageAxes axes;
+    axes.xTitle = u"Row profile  ·  Y=%1"_s.arg(this->m_probeFullPixel[1]);
+    axes.yTitle = u"Column profile  ·  X=%1"_s.arg(this->m_probeFullPixel[0]);
+    axes.xLabel = u"X pixel"_s;
+    axes.yLabel = u"Y pixel"_s;
+    double markX = probeX, markY = probeY;
+    if (this->remoteHasCelestialAxes()) {
+        // The frame and projection of the readout (remoteNativeSkyAt + the chosen frame).
+        const auto skyAt = [this](double px, double py, double &lon, double &lat) {
+            double nativeX = 0.0, nativeY = 0.0;
+            return this->remoteNativeSkyAt(px, py, nativeX, nativeY)
+                    && this->convertRemoteCelestialCoordinates(nativeX, nativeY, lon, lat);
+        };
+        // One coordinate along a run of pixels: looked up at a few and interpolated.
+        const auto along = [&skyAt](const QVector<double> &pixels, bool alongX, double fixed,
+                                    int axis, QVector<double> &out) {
+            const QVector<int> at = visivo::profileaxis::sampleIndices(pixels.size());
+            QVector<double> sampled;
+            sampled.reserve(at.size());
+            for (const int i : at) {
+                double lon = 0.0, lat = 0.0;
+                const bool ok = alongX ? skyAt(pixels[i], fixed, lon, lat)
+                                       : skyAt(fixed, pixels[i], lon, lat);
+                if (!ok)
+                    return false;
+                sampled.push_back(axis == 0 ? lon : lat);
+            }
+            if (axis == 0) {
+                visivo::profileaxis::unwrapDegrees(sampled);
+                visivo::profileaxis::centreOnFirstTurn(sampled);
+            }
+            out = visivo::profileaxis::interpolate(pixels.size(), at, sampled);
+            return !out.isEmpty();
+        };
+        QVector<double> skyX, skyY;
+        double lon = 0.0, lat = 0.0;
+        if (skyAt(probeX, probeY, lon, lat) && along(keyX, true, probeY, 0, skyX)
+            && along(keyY, false, probeX, 1, skyY)) {
+            markX = visivo::profileaxis::onTurnOf(lon, skyX);
+            markY = lat;
+            axes.xLabel = u"%1 (deg)"_s.arg(this->selectedFrameAxisTitle(0));
+            axes.yLabel = u"%1 (deg)"_s.arg(this->selectedFrameAxisTitle(1));
+            axes.xTitle = u"Row profile  ·  %1 = %2"_s.arg(
+                    this->selectedFrameAxisTitle(1), this->formatRemoteOverlayCoordinate(1, lat));
+            axes.yTitle = u"Column profile  ·  %1 = %2"_s.arg(
+                    this->selectedFrameAxisTitle(0), this->formatRemoteOverlayCoordinate(0, lon));
+            axes.xReversed = visivo::profileaxis::runsBackwards(skyX);
+            axes.yReversed = visivo::profileaxis::runsBackwards(skyY);
+            keyX = skyX;
+            keyY = skyY;
+        }
+    }
+    this->profileWidget->setImageAxes(axes);
+    this->profileWidget->updateImageProfiles(keyX, valuesX, keyY, valuesY, markX, markY,
                                              !this->probeFrozen);
 }

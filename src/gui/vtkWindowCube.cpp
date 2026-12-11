@@ -16,6 +16,7 @@
 #include "LUTCustomizerWidget.h"
 #include "LutPanelDock.h"
 #include "PaneToolbar.h"
+#include "PixelHistogramWidget.h"
 #include "CubeStatsUtil.h"
 #include "CubeStatRows.h"
 #include "ContourSettingsPanel.h"
@@ -5869,16 +5870,6 @@ void vtkWindowCube::showSliceHistogramPanel()
         return;
     }
 
-    constexpr int nBins = 256;
-    const double binWidth = (vmax - vmin) / nBins;
-    QVector<double> binCenters(nBins), counts(nBins, 0.0);
-    for (int i = 0; i < nBins; ++i) binCenters[i] = vmin + (i + 0.5) * binWidth;
-    for (const double v : values) {
-        int bin = static_cast<int>((v - vmin) / binWidth);
-        if (bin >= nBins) bin = nBins - 1;
-        counts[bin] += 1.0;
-    }
-
     auto *win = new QWidget(nullptr, Qt::Window);
     win->setAttribute(Qt::WA_DeleteOnClose);
     win->setWindowTitle(QStringLiteral("Pixel Histogram, CH %1").arg(
@@ -5899,127 +5890,35 @@ void vtkWindowCube::showSliceHistogramPanel()
                       + u"  ·  sampled every %1 px"_s.arg(this->m_displayedSliceGrid[2] * stride));
     layout->addWidget(info);
 
-    auto *plot = new QCustomPlot(win);
-    layout->addWidget(plot);
-
-    auto *bars = new QCPBars(plot->xAxis, plot->yAxis);
-    bars->setWidth(binWidth * 0.92);
-    bars->setData(binCenters, counts);
-    bars->setPen(QPen(QColor(70, 130, 180)));
-    bars->setBrush(QColor(70, 130, 180, 120));
-
-    plot->xAxis->setLabel(u"Pixel Value"_s);
-    plot->yAxis->setLabel(u"Count"_s);
-    plot->xAxis->setRange(vmin, vmax);
-    const double maxCount = *std::max_element(counts.begin(), counts.end()) * 1.05;
-    plot->yAxis->setRange(0, maxCount);
-
+    // The same widget as the image window's (PixelHistogramWidget): bars, the two markers that
+    // are the colour range, dragged on the plot.
     const double *lutRange = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
-    const double clipLow  = lutRange ? lutRange[0] : vmin;
-    const double clipHigh = lutRange ? lutRange[1] : vmax;
-
-    auto *lowLine = new QCPItemLine(plot);
-    lowLine->setPen(QPen(QColor(220, 50, 50), 2, Qt::DashLine));
-    lowLine->start->setType(QCPItemPosition::ptPlotCoords);
-    lowLine->end->setType(QCPItemPosition::ptPlotCoords);
-    lowLine->start->setCoords(clipLow, 0);
-    lowLine->end->setCoords(clipLow, maxCount);
-
-    auto *highLine = new QCPItemLine(plot);
-    highLine->setPen(QPen(QColor(50, 180, 50), 2, Qt::DashLine));
-    highLine->start->setType(QCPItemPosition::ptPlotCoords);
-    highLine->end->setType(QCPItemPosition::ptPlotCoords);
-    highLine->start->setCoords(clipHigh, 0);
-    highLine->end->setCoords(clipHigh, maxCount);
-
-    auto *lowLabel = new QCPItemText(plot);
-    lowLabel->setPositionAlignment(Qt::AlignBottom | Qt::AlignHCenter);
-    lowLabel->position->setType(QCPItemPosition::ptPlotCoords);
-    lowLabel->position->setCoords(clipLow, maxCount * 0.98);
-    lowLabel->setText(QStringLiteral("Low: %1").arg(clipLow, 0, 'g', 5));
-    lowLabel->setColor(QColor(220, 50, 50));
-
-    auto *highLabel = new QCPItemText(plot);
-    highLabel->setPositionAlignment(Qt::AlignBottom | Qt::AlignHCenter);
-    highLabel->position->setType(QCPItemPosition::ptPlotCoords);
-    highLabel->position->setCoords(clipHigh, maxCount * 0.98);
-    highLabel->setText(QStringLiteral("High: %1").arg(clipHigh, 0, 'g', 5));
-    highLabel->setColor(QColor(50, 180, 50));
-
+    const double clipLow = lutRange && lutRange[1] > lutRange[0] ? lutRange[0] : vmin;
+    const double clipHigh = lutRange && lutRange[1] > lutRange[0] ? lutRange[1] : vmax;
+    auto *panel = new PixelHistogramWidget(std::move(values), this->brightnessDisplayUnit(),
+                                           clipLow, clipHigh, win);
+    layout->addWidget(panel, 1);
     QPointer<vtkWindowCube> self(this);
-    QPointer<QCPItemLine> lowLinePtr(lowLine);
-    QPointer<QCPItemLine> highLinePtr(highLine);
-    QPointer<QCPItemText> lowLabelPtr(lowLabel);
-    QPointer<QCPItemText> highLabelPtr(highLabel);
-
-    bool *draggingLow  = new bool(false);
-    bool *draggingHigh = new bool(false);
-
-    QObject::connect(plot, &QCustomPlot::mousePress, win,
-                     [plot, lowLinePtr, highLinePtr, draggingLow, draggingHigh](QMouseEvent *event) {
-        const double x = plot->xAxis->pixelToCoord(event->pos().x());
-        if (lowLinePtr && std::abs(x - lowLinePtr->start->coords().x())
-                < (plot->xAxis->range().size() * 0.015))
-            *draggingLow = true;
-        else if (highLinePtr && std::abs(x - highLinePtr->start->coords().x())
-                < (plot->xAxis->range().size() * 0.015))
-            *draggingHigh = true;
-    });
-
-    QObject::connect(plot, &QCustomPlot::mouseMove, win,
-                     [plot, lowLinePtr, highLinePtr, lowLabelPtr, highLabelPtr,
-                      draggingLow, draggingHigh, maxCount](QMouseEvent *event) {
-        if (!*draggingLow && !*draggingHigh) return;
-        const double x = plot->xAxis->pixelToCoord(event->pos().x());
-        if (*draggingLow && lowLinePtr) {
-            lowLinePtr->start->setCoords(x, 0);
-            lowLinePtr->end->setCoords(x, maxCount);
-            if (lowLabelPtr) {
-                lowLabelPtr->position->setCoords(x, maxCount * 0.98);
-                lowLabelPtr->setText(QStringLiteral("Low: %1").arg(x, 0, 'g', 5));
-            }
-            plot->replot();
-        } else if (*draggingHigh && highLinePtr) {
-            highLinePtr->start->setCoords(x, 0);
-            highLinePtr->end->setCoords(x, maxCount);
-            if (highLabelPtr) {
-                highLabelPtr->position->setCoords(x, maxCount * 0.98);
-                highLabelPtr->setText(QStringLiteral("High: %1").arg(x, 0, 'g', 5));
-            }
-            plot->replot();
+    QObject::connect(panel, &PixelHistogramWidget::rangeEdited, win,
+                     [self](double lo, double hi, bool finished) {
+        if (!self || !self->lutSlice || !(hi > lo))
+            return;
+        LutScale::setRange(self->lutSlice, self->m_sliceScaleMode, lo, hi);
+        self->lutSlice->Build();
+        if (!finished) {
+            if (self->sliceWin)
+                self->sliceWin->Render();
+            return;
         }
+        self->setSliceRangeLocked(true);   // survives the next channel
+        // A range change can widen the colorbar labels → re-fit only if the gutter width
+        // actually changed (else the zoom is preserved).
+        self->layout2dPaneFor(/*slice=*/true, /*force=*/false);
+        // Always repaint the new LUT: layout2dPaneFor() early-returns (no render) when the
+        // gutter did not change.
+        if (self->sliceWin)
+            self->sliceWin->Render();
     });
-
-    QObject::connect(plot, &QCustomPlot::mouseRelease, win,
-                     [self, lowLinePtr, highLinePtr, draggingLow, draggingHigh](QMouseEvent *) {
-        if (*draggingLow || *draggingHigh) {
-            if (self && lowLinePtr && highLinePtr) {
-                double lo = lowLinePtr->start->coords().x();
-                double hi = highLinePtr->start->coords().x();
-                if (lo > hi) std::swap(lo, hi);
-                if (hi > lo && self->lutSlice) {
-                    LutScale::setRange(self->lutSlice, self->m_sliceScaleMode, lo, hi);
-                    self->lutSlice->Build();
-                    self->setSliceRangeLocked(true);   // survives the next channel
-                    // A range change can widen the colorbar labels → re-fit only if
-                    // the gutter width actually changed (else the zoom is preserved).
-                    self->layout2dPaneFor(/*slice=*/true, /*force=*/false);
-                    // Always repaint the new LUT — layout2dPaneFor() early-returns
-                    // (no render) when the gutter did not change.
-                    if (self->sliceWin) self->sliceWin->Render();
-                }
-            }
-        }
-        *draggingLow = false;
-        *draggingHigh = false;
-    });
-
-    QObject::connect(win, &QObject::destroyed, win, [draggingLow, draggingHigh]() {
-        delete draggingLow;
-        delete draggingHigh;
-    });
-
-    plot->replot();
     m_histogramWindow = win;
     win->show();
 }

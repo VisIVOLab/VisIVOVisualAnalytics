@@ -1395,6 +1395,47 @@ pane under the 1 / 2 / 4 grid:
   that draws a running tool's live spectrum; `spectrumProductOf()` maps a
   `ProfileWidget` back to its product for the line fit.
 
+### The result-plot row of the image window (#862)
+
+`src/gui/ResultPlotRow.{h,cpp}`, rules in `ResultPlotRowModel.h`
+(`TestResultPlots`, and `VisIVOResultPlotRowTest` for the widget). Every plot an
+image-window tool draws is a tab of one row under the view, in the vertical
+`viewSplitter` that `setupRenderer()` puts the render view in (the colour-bar
+strip wraps the view inside it). It is the cube window's spectrum row in
+different content: the chrome is `PaneGrid::makeHeader` / `styleChrome`, the
+height rule is `SpectrumRowModel.h` (`rowHeightFor`, `fractionAfterDrag`).
+
+- **Hosting.** `ResultPlotRow::addPlot(plot, title, key)` clears the plot's
+  window flag, sets `WA_DeleteOnClose` and the `resultRowHosted` property, and
+  adds the tab. A plot that is hosted never `show()`s or `raise()`s itself
+  (`ProfileWidget::showAndRaiseFirstTime`) and lays itself out for a short, wide
+  place (`applyHostedLayout`: the two image profiles side by side, a slim footer).
+  A tool keeps closing its plot with `close()`, as before: the page deletes
+  itself, the tab goes with it and the row hides when it is empty.
+- **One plot per subject.** A non-empty key (`probe-profile`, `path-profile:<id>`,
+  `spectrum:<product>`, `power-spectrum:<product>`, `histogram`, `pulse-profile`)
+  closes the plot already open under it. `forgetResultProduct()` closes the keys
+  of a removed product.
+- **Pop-out.** `detach()` moves the page into a `FloatingPlotWindow` (a slim bar
+  with *Dock in the window*, `WA_DeleteOnClose`, child of the image window);
+  `dock()` takes it back. Closing the window deletes the plot (a child) with it.
+- **Memory.** Closing a tab or a window deletes the plot; the plot owns what it
+  plotted (QCustomPlot graphs, the histogram's sorted sample), so nothing is kept
+  by the row. `VisIVOResultPlotRowTest` pins that with `QPointer`s.
+- **Path profile.** `PathProfileTool::setPlotHost()` gives the tool the window's
+  `addResultPlot`; without one (the cube window) the plot opens as a window.
+- **Row / column profile axes.** `ProfileSkyAxis.h`: the sky is looked up at up to
+  65 pixels of the row (`remoteNativeSkyAt` + `convertRemoteCelestialCoordinates`,
+  the readout's own path) and interpolated; longitudes are unwrapped and put on
+  the turn of the row; an axis whose coordinate falls with the pixel is drawn
+  reversed. Off the projection, or without a celestial WCS, the keys stay pixels.
+- **Histogram.** `PixelHistogramWidget` (rules in `HistogramModel.h`) is the one
+  histogram of the image window and the cube's slice. Markers are items placed
+  by value (x) and share of the plot height (y), so they span the plot on a log
+  count axis; a label starts at its line and runs toward the middle of the plot,
+  so no edge cuts it. `rangeEdited(low, high, finished)` is throttled while
+  dragging; the window applies it through `LutScale::setRange`.
+
 ### Spectral-axis context for the line overlay
 
 `rest_freq_hz` (header `RESTFRQ`/`RESTFREQ`) travels
