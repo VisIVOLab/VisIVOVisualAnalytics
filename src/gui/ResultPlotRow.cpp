@@ -414,7 +414,10 @@ bool ResultPlotRow::eventFilter(QObject *watched, QEvent *event)
     } else if (m_tabs && watched == m_tabs->tabBar() && event->type() == QEvent::MouseButtonDblClick) {
         auto *me = static_cast<QMouseEvent *>(event);
         const int i = m_tabs->tabBar()->tabAt(me->pos());
-        if (i >= 0) {
+        // A double-click on a tab's close button is two clicks on it, not a pop-out.
+        const QWidget *closeButton = i >= 0 ? m_tabs->tabBar()->tabButton(i, QTabBar::RightSide)
+                                            : nullptr;
+        if (i >= 0 && !(closeButton && closeButton->geometry().contains(me->pos()))) {
             if (QWidget *plot = m_tabs->widget(i)) {
                 QTimer::singleShot(0, this, [this, plot = QPointer<QWidget>(plot)]() {
                     if (plot)

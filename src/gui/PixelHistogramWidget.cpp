@@ -113,8 +113,10 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
 
     // Press on a marker to take it; drag; the colour range follows.
     QObject::connect(m_plot, &QCustomPlot::mousePress, this, [this](QMouseEvent *event) {
-        if (!sampleUsable() || !m_plot->axisRect()->rect().contains(event->pos()))
+        if (event->button() != Qt::LeftButton || !sampleUsable()
+            || !m_plot->axisRect()->rect().contains(event->pos()))
             return;
+        m_moved = false;
         const QCPRange axis = m_plot->xAxis->range();
         m_dragging = hist::markerAt(m_plot->xAxis->pixelToCoord(event->pos().x()), m_range.low,
                                     m_range.high, hist::pickTolerance(axis.size()));
@@ -132,8 +134,10 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
             m_plot->setCursor(over ? Qt::SplitHCursor : Qt::ArrowCursor);
             return;
         }
+        const hist::Range before = m_range;
         m_range = hist::draggedRange(m_dragging, x, m_range, m_dataMin, m_dataMax,
                                      hist::minMarkerGap(m_dataMin, m_dataMax));
+        m_moved = m_moved || m_range.low != before.low || m_range.high != before.high;
         this->placeMarkers();
         m_plot->replot(QCustomPlot::rpQueuedReplot);
         this->emitRange(false);
@@ -142,7 +146,10 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
         if (m_dragging == hist::Marker::None)
             return;
         m_dragging = hist::Marker::None;
-        this->emitRange(true);
+        // A press and release on a marker that did not move changes nothing.
+        if (m_moved)
+            this->emitRange(true);
+        m_moved = false;
     });
 
     // The range the colour map has: the robust range is the starting view unless a marker
@@ -191,6 +198,17 @@ void PixelHistogramWidget::setMarkers(double low, double high)
     if (dragging() || !(high > low))
         return;
     m_range = { low, high };
+    // A range outside the clipped view would leave the markers off the plot with nothing to
+    // grab: show the whole range then.
+    const QCPRange view = m_plot->xAxis->range();
+    if ((low < view.lower || high > view.upper) && m_robust->isChecked()) {
+        {
+            const QSignalBlocker block(m_robust);
+            m_robust->setChecked(false);
+        }
+        this->rebin();
+        return;
+    }
     this->placeMarkers();
     m_plot->replot();
 }

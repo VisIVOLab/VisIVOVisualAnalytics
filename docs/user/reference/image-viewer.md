@@ -619,8 +619,8 @@ cut there.
   High (green), that are the colour range. Drag a marker on the plot and the
   image follows while you move; a marker stops at the other one, and the labels
   stay inside the plot whatever the range. Changing the range in the colour-map
-  editor moves the markers, and changing the display unit counts the pixels
-  again. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
+  editor moves the markers (a range set by other means shows after you close and reopen
+  the histogram), and changing the display unit counts the pixels again. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
   counts* uses a logarithmic count axis. It opens in the result row (below).
 - *Gaussian Components*: fits elliptical Gaussians to the selected region
   (position, size, position angle and flux with errors, sizes with the beam
