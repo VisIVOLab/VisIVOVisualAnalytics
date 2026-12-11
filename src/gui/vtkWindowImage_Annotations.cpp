@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "FileSheet.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeViewportGeometry.h"
 
@@ -335,8 +336,8 @@ void vtkWindowImage::saveAnnotationsJson()
     }
 
     const QString defaultPath = annotationsJsonPath();
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save Annotations"_s,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Save Annotations"_s,
             defaultPath.isEmpty() ? QDir::homePath() : defaultPath,
             u"JSON files (*.json);;All files (*)"_s);
     if (path.isEmpty()) return;
@@ -374,8 +375,8 @@ void vtkWindowImage::loadAnnotationsJson()
     const QString defaultDir = filepath.isEmpty()
             ? QDir::homePath()
             : QFileInfo(filepath).absolutePath();
-    const QString path = QFileDialog::getOpenFileName(
-            this, u"Load Annotations"_s, defaultDir,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::OpenFile,
+            u"Load Annotations"_s, defaultDir,
             u"JSON files (*.json);;All files (*)"_s);
     if (path.isEmpty()) return;
 

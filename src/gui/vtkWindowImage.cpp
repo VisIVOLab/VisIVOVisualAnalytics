@@ -2944,6 +2944,21 @@ LinkedCameraSync::Pose vtkWindowImage::imageCameraPose() const
     return pose;
 }
 
+bool vtkWindowImage::restoreImageCameraPose(const LinkedCameraSync::Pose &pose)
+{
+    auto *renderWindow = ui && ui->vtk ? ui->vtk->renderWindow() : nullptr;
+    auto *renderer = renderWindow ? renderWindow->GetRenderers()->GetFirstRenderer() : nullptr;
+    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
+    if (!camera || !(pose.parallelScale > 0.0) || this->imageCameraPose() == pose)
+        return false;
+    camera->SetPosition(pose.position.data());
+    camera->SetFocalPoint(pose.focalPoint.data());
+    camera->SetViewUp(pose.viewUp.data());
+    camera->SetParallelScale(pose.parallelScale);
+    renderer->ResetCameraClippingRange();
+    return true;
+}
+
 void vtkWindowImage::onImageCameraFrame()
 {
     const LinkedCameraSync::Pose pose = this->imageCameraPose();

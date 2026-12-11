@@ -385,6 +385,15 @@ inline int columnWidth(const QVector<int> &widths)
     return kDataGap + total + kColumnMargin;
 }
 
+/// The width a column that keeps its widest form takes (#855): `needed` is what its bars need
+/// now, `widest` what it had, and it does not shrink while a bar is shown, so a picture beside
+/// it does not move when the labels of a layer are narrower than the layer before (`704` after
+/// `2.20e+09`). With no bar the column is empty and the next bar starts afresh.
+inline int steadyColumnWidth(int needed, int widest)
+{
+    return needed <= 0 ? 0 : std::max(needed, widest);
+}
+
 /// The bar's ticks over `valueAt` (position 0 bottom, 1 top to value): five
 /// labelled values at the quarters, in the one notation of tickLabels().
 inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(double)> &valueAt)

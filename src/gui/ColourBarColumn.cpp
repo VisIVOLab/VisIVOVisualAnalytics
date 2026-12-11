@@ -585,7 +585,9 @@ void ColourBarColumn::refit()
         }
         m_stacking = false;
     }
-    const int needed = widthNeeded(this);
+    int needed = widthNeeded(this);
+    if (m_keepWidest)
+        needed = visivo::colourbar::steadyColumnWidth(needed, m_width);
     if (m_overlay)
         update();   // the plate follows the bars, whatever their width
     if (needed == m_width)

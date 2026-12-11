@@ -14,10 +14,20 @@ vtkStandardNewMacro(LutWindowLevelStyle);
 // the image-property window/level this style exists to replace. (The macOS
 // trackpad's phantom presses are dealt with by the widget, which turns touch
 // processing off, so a drag here is a deliberate one.)
+//
+// Shift+left-drag pans (the base class's shift-drag), for a trackpad or a Magic
+// Mouse that has no middle button. Only the plain shift counts: ctrl and
+// ctrl+shift would be the base class's spin and dolly, which an image has no use for.
 void LutWindowLevelStyle::OnLeftButtonDown()
 {
     if (!setRange || !this->GetInteractor())
         return;
+    m_panning = false;   // a pan whose release was never seen must not swallow this press's
+    if (this->GetInteractor()->GetShiftKey() && !this->GetInteractor()->GetControlKey()) {
+        m_panning = true;
+        Superclass::OnLeftButtonDown();
+        return;
+    }
     const int *p = this->GetInteractor()->GetEventPosition();
     m_x0 = p[0];
     m_y0 = p[1];
@@ -29,6 +39,12 @@ void LutWindowLevelStyle::OnLeftButtonDown()
 
 void LutWindowLevelStyle::OnLeftButtonUp()
 {
+    if (m_panning) {
+        // The release ends the base class's pan whatever the keys are by now.
+        m_panning = false;
+        Superclass::OnLeftButtonUp();
+        return;
+    }
     const bool changed = m_dragging && m_moved;
     m_dragging = false;
     m_moved = false;

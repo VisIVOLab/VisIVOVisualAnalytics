@@ -469,6 +469,8 @@ private:
     // old region. A fresh load's reset is adopted (that view is the one just loaded).
     void onImageCameraFrame();            ///< EndEvent → arm the debounce if the camera moved
     LinkedCameraSync::Pose imageCameraPose() const;
+    /// Puts the camera back at a pose read earlier with imageCameraPose(); true when it moved.
+    bool restoreImageCameraPose(const LinkedCameraSync::Pose &pose);
     LinkedCameraSync::Watch m_lodCameraWatch;
     // Issue #362: the WCS axis and catalogue labels are recomputed by EndEvent observers, after
     // the frame is drawn, so a frame that moved the camera (Shift+R, a zoom to a source, ...) is

@@ -124,6 +124,27 @@ void TestColourBarLayout::columnHoldsBarsSideBySide()
              cb::kDataGap + 270 + 2 * cb::kBarGap + cb::kColumnMargin);
 }
 
+void TestColourBarLayout::aSteadyColumnNeverShrinksWhileABarShows()
+{
+    namespace cb = visivo::colourbar;
+    // Stepping from a layer whose labels read 2.20e+09 to one that reads 704: the strip stays.
+    const int wide = cb::columnWidth({ 70 });
+    const int narrow = cb::columnWidth({ 40 });
+    QVERIFY(narrow < wide);
+    int held = cb::steadyColumnWidth(wide, 0);
+    QCOMPARE(held, wide);
+    held = cb::steadyColumnWidth(narrow, held);
+    QCOMPARE(held, wide);
+    // A wider one than ever seen grows it.
+    const int wider = cb::columnWidth({ 90 });
+    held = cb::steadyColumnWidth(wider, held);
+    QCOMPARE(held, wider);
+    // Without a bar the strip is gone, and the next bar starts afresh.
+    held = cb::steadyColumnWidth(0, held);
+    QCOMPARE(held, 0);
+    QCOMPARE(cb::steadyColumnWidth(narrow, held), narrow);
+}
+
 void TestColourBarLayout::offsetsStartAtTheEdge()
 {
     const QVector<int> widths{ 90, 110, 80 };

@@ -15,6 +15,17 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **Image window: five viewer fixes (#855).** The picture no longer jumps by a
+  few pixels when stepping between layers: the strip that holds the colour bar
+  keeps the widest form its labels have taken while the window lives. In *Pan*
+  mode Shift+left-drag pans (a trackpad or a Magic Mouse has no middle
+  button), in the image window, the cube's 2-D panes and the compare panes; the
+  mode line says so. Loading a catalogue or VLKB overlay leaves the camera
+  where it was, and the overlay no longer counts in the bounds a camera reset
+  frames. Every viewer's file picker, the open ones too, is a sheet of the
+  viewer and hands the focus back to it, not to the Data Hub. *Make RGB
+  Composite* › *Apply* refreshes the *Layer settings* opacity slider and colour
+  map of the selected layer.
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
   unit, while the 3-D view is drawn on the backend left the threshold in one

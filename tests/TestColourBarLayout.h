@@ -19,6 +19,7 @@ private slots:
     void barWithACaptionGivesWayInANarrowView();
     void columnIsEmptyWithoutBars();
     void columnHoldsBarsSideBySide();
+    void aSteadyColumnNeverShrinksWhileABarShows();
     void offsetsStartAtTheEdge();
     void ticksAreFiveLabelledQuarters();
     void ticksFollowTheScale();

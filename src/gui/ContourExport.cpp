@@ -1,5 +1,6 @@
 #include "ContourExport.h"
 
+#include "FileSheet.h"
 #include "app/BackendClient.h"
 
 #include <QFile>
@@ -89,8 +90,8 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     const QString toFrame = frameKeys.value(frames.indexOf(frameChoice));
 
     const QString suffix = isCsv ? u".csv"_s : u".reg"_s;
-    QString path = QFileDialog::getSaveFileName(
-            window, u"Export Contours"_s,
+    QString path = visivo::runFileSheet(window, visivo::FileSheetKind::SaveFile,
+            u"Export Contours"_s,
             QFileInfo(ctx.filePath).baseName() + u"_contours"_s + suffix,
             isCsv ? u"CSV table (*.csv)"_s : u"DS9 region (*.reg)"_s);
     if (path.isEmpty() || !guard)

@@ -2,6 +2,7 @@
 // See ImageFitWidgets.h.
 
 #include "ImageFitWidgets.h"
+#include "FileSheet.h"
 
 #include "theme/VisivoTheme.h"
 
@@ -722,7 +723,8 @@ ImageFitResultsWindow::ImageFitResultsWindow(const imf::Result &result, const QS
 
 void ImageFitResultsWindow::exportCsv()
 {
-    const QString path = QFileDialog::getSaveFileName(this, u"Export the fit as CSV"_s,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
+            u"Export the fit as CSV"_s,
                                                       u"image_fit.csv"_s, u"CSV (*.csv)"_s);
     if (path.isEmpty())
         return;

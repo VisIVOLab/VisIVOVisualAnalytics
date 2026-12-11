@@ -275,6 +275,9 @@ void vtkWindowImage::setupRenderer()
     // Colour bar: in a strip beside the image, never over it (#682).
     this->barColumn = ColourBarColumn::wrap(ui->vtk);
     this->barColumn->setBackground(QColor::fromRgbF(0.21, 0.23, 0.25));   // the renderer's
+    // Stepping through layers changes the labels' width (2.20e+09, 704): the picture must stay
+    // where it is, so the strip keeps the widest it has had (#855).
+    this->barColumn->setKeepWidest(true);
     this->colourBar = new LutColourBar(this->barColumn, this);
     this->colourBar->setLookupTable(this->layers->getLookupTable(this->layers->getMasterIndex()));
     this->colourBar->setTitle(this->shownBunit());
@@ -427,6 +430,10 @@ void vtkWindowImage::setupRenderer()
     this->catalogueOverlayActor->GetProperty()->SetColor(1.0, 0.45, 0.15);
     this->catalogueOverlayActor->GetProperty()->SetLineWidth(1.5);
     this->catalogueOverlayActor->VisibilityOff();
+    // An overlay is drawn on the image, it does not frame it: filaments or sources reach
+    // well past the picture, and a camera reset taking them into its bounds left the image
+    // small in the middle of the view (#855).
+    this->catalogueOverlayActor->UseBoundsOff();
     ren->AddActor(this->catalogueOverlayActor);
     this->catalogueHoverOverlayData->SetPoints(this->catalogueHoverOverlayPoints);
     this->catalogueHoverOverlayData->SetLines(this->catalogueHoverOverlayCells);
@@ -436,6 +443,7 @@ void vtkWindowImage::setupRenderer()
     this->catalogueHoverOverlayActor->GetProperty()->SetColor(1.0, 0.95, 0.45);
     this->catalogueHoverOverlayActor->GetProperty()->SetLineWidth(2.5);
     this->catalogueHoverOverlayActor->VisibilityOff();
+    this->catalogueHoverOverlayActor->UseBoundsOff();
     ren->AddActor(this->catalogueHoverOverlayActor);
     this->catalogueSelectionOverlayData->SetPoints(this->catalogueSelectionOverlayPoints);
     this->catalogueSelectionOverlayData->SetLines(this->catalogueSelectionOverlayCells);
@@ -445,6 +453,7 @@ void vtkWindowImage::setupRenderer()
     this->catalogueSelectionOverlayActor->GetProperty()->SetColor(0.15, 0.95, 1.0);
     this->catalogueSelectionOverlayActor->GetProperty()->SetLineWidth(3.2);
     this->catalogueSelectionOverlayActor->VisibilityOff();
+    this->catalogueSelectionOverlayActor->UseBoundsOff();
     ren->AddActor(this->catalogueSelectionOverlayActor);
     this->overlayXAxis->GetTitleTextProperty()->SetFontSize(16);
     this->overlayXAxis->GetTitleTextProperty()->SetBold(false);
@@ -679,7 +688,7 @@ void vtkWindowImage::setupModeStrip()
     m_modeStrip = new SegmentedToggle(row);
     m_modeStrip->addItem(u"Pan"_s,
                          u"No tool armed: drag with the left button to set the colour range, "
-                         u"with the middle button to pan; wheel to zoom."_s);
+                         u"with Shift held or the middle button to pan; wheel to zoom."_s);
     m_modeStrip->addItem(u"Probe"_s, u"Read pixel values and the profile under the cursor."_s);
     m_modeStrip->addItem(u"Region"_s, u"Drag a region and measure inside it."_s);
     m_modeStrip->addItem(u"Ruler"_s, u"Measure a distance on the sky."_s);
@@ -854,7 +863,7 @@ void vtkWindowImage::syncModeStrip()
     };
     switch (mode) {
     case ViewerMode::Pan:
-        showHint(u"drag: colour range · middle-drag: pan · wheel: zoom"_s);
+        showHint(u"drag: colour range · shift-drag / middle-drag: pan · wheel: zoom"_s);
         break;
     case ViewerMode::Probe:
         showHint(u"move over the image · click to freeze"_s);
