@@ -48,6 +48,7 @@ private slots:
     void offProjectionIsNotAConversionFailure();
     void treeFollowsTheList();
     void aRowCarriesWhatWasMeasuredOnItsRegion();
+    void aMovedRegionMarksItsMeasurementStale();
     void aLineGetsAndLosesVertices();
     void aPolylineIsDrawnAndNamedAsAPath();
     void theNearestVertexIsTheOneUnderTheClick();

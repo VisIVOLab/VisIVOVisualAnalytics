@@ -18,6 +18,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **One row per region.** The statistics of a region are no longer a second
   `REGI` row: the region's row carries the sum and mean, a double-click opens the
   statistics (measuring first when needed), and removing the region removes them.
+  A region moved or resized since shows `(region changed)` and is measured again
+  on a double-click; *Clear Measurement* in its menu forgets the numbers alone.
 - **Catalogue and contours are rows.** An *Overlays* node lists the catalogue
   overlay and each set of contours (the image's, a layer's, a file's), each with
   a check box, a colour and *Remove*, which frees the sources, lines and pixels

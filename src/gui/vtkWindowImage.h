@@ -573,7 +573,7 @@ private:
     /// The contour set a row stands for; a target with no set when it is gone.
     visivo::contours::Target contourTargetOfKey(const QString &key) const;
     /// Take a set of contours away and free what it holds (the box and the rows).
-    void removeContourSet(const visivo::contours::Target &target);
+    void removeContourSet(const visivo::contours::Target target);
     /// Colour the catalogue overlay (one colour for all its sources and labels).
     void setCatalogueOverlayColour(const QColor &colour);
     /// Show or hide the annotation actors (the toggle that was missing).

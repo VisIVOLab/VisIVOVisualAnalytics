@@ -89,7 +89,7 @@ Shift click selects several rows.
 
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
-| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties) | *Properties…*, *Analyse*, *Rename…*, *Hide*, *Delete*, *Export…* |
+| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Measurement* (forgets the numbers, keeps the region), *Rename…*, *Hide*, *Delete*, *Export…* |
 | *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
 | *QUAL*, *FIGU*, *SED* rows | Image Quality, a publication figure, a SED fit | *Image Quality*: the result window again. *FIGU*: the Publication Figure dialog with the options the figure was made with (*Open the File* is in the menu). *SED*: the SED window with its photometry and fits | *Remove from Session* and the entries above |

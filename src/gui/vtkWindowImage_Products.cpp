@@ -128,7 +128,7 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
         int mine = 0;
         for (const AnalysisProduct &ap :
              ProductRegistry::instance().productsFor(this->filepath))
-            if (ap.ownerId == this->m_windowScope)
+            if (ap.ownerId == this->m_windowScope && ap.regionId < 0)   // a region's measurement has no row
                 ++mine;
         this->m_workspaceChrome->setSessionRailCount(mine);
     }

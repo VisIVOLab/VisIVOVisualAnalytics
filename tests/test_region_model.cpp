@@ -1061,6 +1061,37 @@ void TestRegionModel::aRowCarriesWhatWasMeasuredOnItsRegion()
     QCOMPARE(view.signature(), buildRegionTree(list).signature());
 }
 
+void TestRegionModel::aMovedRegionMarksItsMeasurementStale()
+{
+    RegionList list;
+    const int id = list.add(box(10, 10, 4, 4));
+    const QVariantMap measured = toCanonical(*list.find(id), 0.0).toVariantMap();
+    QVERIFY(!geometryChangedSince(*list.find(id), measured));
+    QVERIFY(!geometryChangedSince(*list.find(id), {}));   // no recorded shape: nothing to compare
+
+    Region moved = *list.find(id);
+    moved.center = { 11.0, 10.0 };
+    QVERIFY(geometryChangedSince(moved, measured));
+    Region renamed = *list.find(id);
+    renamed.name = u"other"_s;
+    renamed.color = u"#ff0000"_s;
+    QVERIFY(!geometryChangedSince(renamed, measured));   // style is not geometry
+
+    // The row says so, keeps the numbers, and offers to measure again.
+    const auto view = buildRegionTree(
+            list, [](int) { return u"Σ 1  μ 2"_s; }, [](int) { return true; });
+    const RegionTreeRow &row = view.entries[0].rows.front();
+    QVERIFY(row.stale);
+    QVERIFY(row.summary.startsWith(u"Σ 1  μ 2"_s));
+    QVERIFY(row.summary.endsWith(staleNote()));
+    QVERIFY(row.tooltip.contains(u"measure it again"_s));
+
+    // Without the measuring hooks (the cube viewer) a double-click opens the properties.
+    const RegionTreeRow plain = buildRegionTree(list).entries[0].rows.front();
+    QVERIFY(plain.tooltip.contains(u"properties"_s));
+    QVERIFY(!plain.tooltip.contains(u"measure"_s));
+}
+
 void TestRegionModel::treeFollowsTheList()
 {
     RegionList list;

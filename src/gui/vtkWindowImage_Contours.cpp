@@ -564,7 +564,9 @@ void vtkWindowImage::deleteEditedContourSet()
     this->removeContourSet(*picked);
 }
 
-void vtkWindowImage::removeContourSet(const vc::Target &t)
+// By value: refreshContourTargets() below reassigns the list the caller may have
+// read the target from.
+void vtkWindowImage::removeContourSet(const vc::Target t)
 {
     if (t.master) {
         // The image's own set goes back to what it was before it was first

@@ -39,7 +39,7 @@ RegionSessionController::RegionSessionController(QMainWindow *window, SessionDat
 void RegionSessionController::refresh()
 {
     if (m_tree)
-        m_tree->setRegions(visivo::regions::buildRegionTree(*m_list, m_hooks.summary));
+        m_tree->setRegions(visivo::regions::buildRegionTree(*m_list, m_hooks.summary, m_hooks.measurementStale));
 }
 
 void RegionSessionController::analyse(int id)
@@ -61,7 +61,9 @@ void RegionSessionController::onActivated(int id)
         return;
     // What was measured on it, if anything (the statistics of #861); else measure it
     // when it can be; else its properties, as before.
-    if (m_hooks.openMeasurement && m_hooks.openMeasurement(id))
+    // A measurement of a shape the region no longer has is not opened: it is made again.
+    const bool stale = m_hooks.measurementStale && m_hooks.measurementStale(id);
+    if (!stale && m_hooks.openMeasurement && m_hooks.openMeasurement(id))
         return;
     const bool canAnalyse = m_hooks.canAnalyse ? m_hooks.canAnalyse(*r)
                                                : visivo::regions::hasArea(r->shape);
@@ -149,6 +151,9 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
     QAction *analyse = menu.addAction(u"Analyse"_s);
     analyse->setEnabled(m_hooks.canAnalyse ? m_hooks.canAnalyse(*r)
                                            : visivo::regions::hasArea(r->shape));
+    QAction *clearMeasure = nullptr;
+    if (m_hooks.clearMeasurement && m_hooks.hasMeasurement && m_hooks.hasMeasurement(id))
+        clearMeasure = menu.addAction(u"Clear Measurement"_s);
     menu.addSeparator();
     QAction *rename = menu.addAction(u"Rename…"_s);
     QAction *toggle = menu.addAction(visible ? u"Hide"_s : u"Show"_s);
@@ -178,6 +183,8 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
             m_hooks.style(still);
     } else if (chosen == analyse) {
         this->analyse(id);
+    } else if (clearMeasure && chosen == clearMeasure) {
+        m_hooks.clearMeasurement(id);
     } else if (chosen == rename) {
         this->rename(id);
     } else if (chosen == toggle) {

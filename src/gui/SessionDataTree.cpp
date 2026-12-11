@@ -636,25 +636,22 @@ bool SessionDataTree::eventFilter(QObject *watched, QEvent *event)
     // (#580) Delete or Backspace on the selected product rows. Region rows keep
     // the region list's own Delete (#388); a selection with no product in it
     // does nothing here.
-    // (#861) The same keys on the rows of overlays (a catalogue, a set of contours).
+    // (#861) The same keys on the rows of overlays (a catalogue, a set of contours);
+    // a selection of both removes both.
     if (m_tree && watched == m_tree && event->type() == QEvent::KeyPress) {
         const auto *ke = static_cast<QKeyEvent *>(event);
         if (ke->key() == Qt::Key_Delete || ke->key() == Qt::Key_Backspace) {
             const QStringList keys = selectedOverlayKeys();
-            if (!keys.isEmpty()) {
-                QTimer::singleShot(0, this, [this, keys]() { emit overlayRemoveRequested(keys); });
-                return true;
-            }
-        }
-    }
-    if (m_tree && watched == m_tree && event->type() == QEvent::KeyPress && m_removal.remove) {
-        const auto *ke = static_cast<QKeyEvent *>(event);
-        if (ke->key() == Qt::Key_Delete || ke->key() == Qt::Key_Backspace) {
-            const QStringList ids = selectedProductIds();
-            if (!ids.isEmpty()) {
+            const QStringList ids = m_removal.remove ? selectedProductIds() : QStringList();
+            if (!keys.isEmpty() || !ids.isEmpty()) {
                 // After the key event: the removal changes the selection and may
                 // open a question, neither of which belongs inside this handler.
-                QTimer::singleShot(0, this, [this, ids]() { requestRemoval(ids); });
+                QTimer::singleShot(0, this, [this, keys, ids]() {
+                    if (!keys.isEmpty())
+                        emit overlayRemoveRequested(keys);
+                    if (!ids.isEmpty())
+                        requestRemoval(ids);
+                });
                 return true;
             }
         }
@@ -1145,7 +1142,10 @@ void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)
     const bool selectionMoved = view.selectedId != m_lastRegionSelected;
     m_lastRegionSelected = view.selectedId;
     // Provenance follows the region selected on the image too (#861).
-    if (m_regionProvenance && selectionMoved && view.selectedId >= 0)
+    // Let go of on the image while its row was the current one: nothing is selected
+    // any more, and the panel must not keep showing the region it was.
+    if (m_regionProvenance && selectionMoved
+        && (view.selectedId >= 0 || currentKind != NotRegion))
         emit productSelected(m_regionProducts.value(view.selectedId));
     updateHeightToContents();
 }

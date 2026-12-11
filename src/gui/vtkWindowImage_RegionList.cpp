@@ -4,6 +4,7 @@
 #include "ImageFitController.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "ProductOrigin.h"
 #include "ProductRegistry.h"
 #include "RegionFlux.h"
 #include "RegionFluxUi.h"
@@ -14,6 +15,7 @@
 #include "RegionPropertiesBlock.h"
 #include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
+#include "RegionTreeRows.h"
 #include "WorkspaceChrome.h"
 
 #include <vtkCallbackCommand.h>
@@ -292,6 +294,22 @@ void vtkWindowImage::refreshRegionSession()
             const AnalysisProduct p = ProductRegistry::instance().product(
                     this->scopedProductId(u"region-%1"_s.arg(id)));
             return visivo::measure::regionSummary(p.params);
+        };
+        // A moved or resized region keeps the numbers it was measured with, marked.
+        hooks.measurementStale = [this](int id) {
+            const Region *now = this->m_regions.find(id);
+            const AnalysisProduct p = ProductRegistry::instance().product(
+                    this->scopedProductId(u"region-%1"_s.arg(id)));
+            return now && !p.productId.isEmpty()
+                    && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
+        };
+        hooks.hasMeasurement = [this](int id) {
+            return !ProductRegistry::instance()
+                            .product(this->scopedProductId(u"region-%1"_s.arg(id)))
+                            .productId.isEmpty();
+        };
+        hooks.clearMeasurement = [this](int id) {
+            this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
         };
         hooks.openMeasurement = [this](int id) {
             const QString productId = this->scopedProductId(u"region-%1"_s.arg(id));

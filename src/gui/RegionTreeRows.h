@@ -17,9 +17,12 @@
 
 #include "RegionModel.h"
 
+#include <QJsonObject>
 #include <QString>
+#include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <vector>
 
@@ -34,6 +37,9 @@ struct RegionTreeRow
     /// "Σ 12.3 Jy  μ 0.04": what was measured on the region, shown after the text
     /// (empty when nothing was). The statistics themselves open with a double-click.
     QString summary;
+    /// The region was moved or resized after it was measured: the summary is of
+    /// the old shape, greyed in the tree, and a double-click measures again.
+    bool stale{ false };
     QString tooltip;
     QString color;     ///< as in the region; empty: the viewer's default cyan
     bool visible{ true };
@@ -100,9 +106,45 @@ inline TreeCheck checkOf(int shown, int count)
                       : shown == count ? TreeCheck::Checked : TreeCheck::Partial;
 }
 
+/// The words that follow a summary of numbers measured on a region that is no
+/// longer the shape it was measured on.
+inline QString staleNote()
+{
+    return QStringLiteral("(region changed)");
+}
+
+/// Whether @p now is no longer the shape of @p measured, the canonical
+/// full-resolution region a measurement recorded as its origin (what
+/// encodeListRegionOrigin stores). A measurement with no recorded shape cannot
+/// be told apart, so it is not called stale.
+inline bool geometryChangedSince(const Region &now, const QVariantMap &measured)
+{
+    if (measured.isEmpty())
+        return false;
+    Region then;
+    if (!fromCanonical(QJsonObject::fromVariantMap(measured), 0.0, &then))
+        return false;
+    constexpr double kTol = 1e-6;
+    const auto close = [](double a, double b) { return std::abs(a - b) <= kTol * (1.0 + std::abs(b)); };
+    const auto close2 = [&close](const Vec2 &a, const Vec2 &b) { return close(a[0], b[0]) && close(a[1], b[1]); };
+    if (now.shape != then.shape || now.points.size() != then.points.size())
+        return true;
+    for (size_t i = 0; i < now.points.size(); ++i)
+        if (!close2(now.points[i], then.points[i]))
+            return true;
+    return !(close2(now.center, then.center) && close(now.radius, then.radius)
+             && close2(now.semiAxes, then.semiAxes) && close2(now.size, then.size)
+             && close2(now.radii, then.radii) && close(now.angleDeg, then.angleDeg)
+             && close(now.length, then.length) && close2(now.inner, then.inner)
+             && close2(now.outer, then.outer));
+}
+
 /// The row of one region: its name, its shape when the name does not say it
-/// already, and a tooltip with where it came from.
-inline RegionTreeRow regionTreeRow(const Region &r, const QString &summary = {})
+/// already, and a tooltip with where it came from. @p measures: the window
+/// measures a region on a double-click (the image viewer); without it a
+/// double-click opens the properties, as the tooltip then says.
+inline RegionTreeRow regionTreeRow(const Region &r, const QString &summary = {},
+                                   bool stale = false, bool measures = false)
 {
     RegionTreeRow row;
     row.id = r.id;
@@ -124,23 +166,38 @@ inline RegionTreeRow regionTreeRow(const Region &r, const QString &summary = {})
                                 : QStringLiteral(", from %1").arg(r.sourceFile);
     if (!r.visible)
         tip += QStringLiteral(" (hidden)");
-    row.summary = summary;
-    if (!summary.isEmpty()) {
+    row.stale = stale && !summary.isEmpty();
+    row.summary = row.stale ? summary + QLatin1Char(' ') + staleNote() : summary;
+    if (row.stale) {
+        row.tooltip = tip + QStringLiteral(". Measured before it changed: %1. Double-click to "
+                                           "measure it again, right-click for more.").arg(summary);
+    } else if (!summary.isEmpty()) {
         row.tooltip = tip + QStringLiteral(". Measured: %1. Double-click for its statistics, "
                                            "right-click for more.").arg(summary);
-    } else {
+    } else if (measures) {
         row.tooltip = tip + QStringLiteral(". Double-click to measure it (or for its properties "
                                            "when it has no area), right-click for more.");
+    } else {
+        row.tooltip = tip + QStringLiteral(". Double-click for its properties, right-click for more.");
     }
     return row;
 }
 
 /// The Regions node of Session Data for @p list.
+///
+/// @p summaryOf: what was measured on a region (empty: nothing), given by the
+/// viewers that measure on a double-click; absent in the cube viewer.
+/// @p staleOf: whether that measurement is of a shape the region no longer has.
 inline RegionTreeView buildRegionTree(const RegionList &list,
-                                      const std::function<QString(int regionId)> &summaryOf = {})
+                                      const std::function<QString(int regionId)> &summaryOf = {},
+                                      const std::function<bool(int regionId)> &staleOf = {})
 {
     RegionTreeView view;
     view.selectedId = list.selectedId();
+    const auto rowOf = [&](const Region &r) {
+        return regionTreeRow(r, summaryOf ? summaryOf(r.id) : QString(),
+                             staleOf && staleOf(r.id), /*measures=*/bool(summaryOf));
+    };
     for (const Region &r : list.regions()) {
         ++view.total;
         if (!r.visible)
@@ -157,11 +214,11 @@ inline RegionTreeView buildRegionTree(const RegionList &list,
                 view.entries.push_back(group);
                 it = view.entries.end() - 1;
             }
-            it->rows.push_back(regionTreeRow(r, summaryOf ? summaryOf(r.id) : QString()));
+            it->rows.push_back(rowOf(r));
             continue;
         }
         RegionTreeEntry single;
-        single.rows.push_back(regionTreeRow(r, summaryOf ? summaryOf(r.id) : QString()));
+        single.rows.push_back(rowOf(r));
         single.check = r.visible ? TreeCheck::Checked : TreeCheck::Unchecked;
         view.entries.push_back(single);
     }
