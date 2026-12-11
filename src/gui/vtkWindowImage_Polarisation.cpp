@@ -226,13 +226,23 @@ void vtkWindowImage::refreshPolarisationActions()
                            CommandGate::needsStokesIQU(haveI, haveQ, haveU));
     CommandGate::applyGate(m_actComputeFaradayRM.data(),
                            CommandGate::faradayRm(layerCount));
-    // Two layers at different frequencies, read from their headers; a header is
-    // fetched once per layer file and remembered (layerCardsForPath).
+    // Two layers at different frequencies, from their headers. Only the headers
+    // already read are used: a layer's is asked for on a worker thread, and this
+    // runs again when it arrives (a slow backend must not stall a layer change).
     std::vector<double> wavelengths;
-    if (layerCount >= 2)
-        for (int row = 0; row < layerCount; ++row)
-            wavelengths.push_back(this->layerWavelengthMetres(row));
-    CommandGate::applyGate(m_actComputeSpectralIndex.data(), CommandGate::spectralIndex(wavelengths));
+    int unread = 0;
+    if (layerCount >= 2) {
+        for (int row = 0; row < layerCount; ++row) {
+            const QString path = this->layers->layerFilepath(row);
+            if (!path.isEmpty() && !m_layerCards.contains(path)) {
+                ++unread;
+                this->readLayerCardsAsync(path);
+            }
+            wavelengths.push_back(this->layerWavelengthMetres(row, /*fetch=*/false));
+        }
+    }
+    CommandGate::applyGate(m_actComputeSpectralIndex.data(),
+                           CommandGate::spectralIndex(wavelengths, unread));
     // A vector overlay that is on stays clickable, to be turned off.
     CommandGate::applyGate(m_actTogglePolVecs.data(), qu, /*keepOn=*/true);
 }

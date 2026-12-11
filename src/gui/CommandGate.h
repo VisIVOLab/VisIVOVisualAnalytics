@@ -156,8 +156,10 @@ inline Gate faradayRm(int layerCount)
 /// The spectral index compares two layers at different frequencies. @p wavelengthsMetres
 /// has one entry per layer, NaN where the layer's header gives no wavelength or
 /// frequency (WAVELENG, or a FREQ/WAVE spectral axis). Stokes companions share the
-/// base's frequency, so they do not count as a second one.
-inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres)
+/// base's frequency, so they do not count as a second one. @p unreadHeaders counts
+/// the layers whose header has not arrived yet (read on a worker thread): they are
+/// "frequency unknown" for now, and the tooltip says the frequencies are being read.
+inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres, int unreadHeaders = 0)
 {
     int known = 0;
     bool distinct = false;
@@ -172,6 +174,9 @@ inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres)
     }
     if (distinct)
         return allow();
+    // Headers still on their way: the answer is not known yet, so say so.
+    if (unreadHeaders > 0)
+        return deny(QStringLiteral("Reading layer frequencies\u2026"));
     return deny(QStringLiteral(
                         "Needs two layers at different frequencies (a WAVELENG header or a "
                         "frequency axis): this window has %1 with a known frequency, and the "

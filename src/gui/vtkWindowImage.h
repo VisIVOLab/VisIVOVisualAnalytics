@@ -1789,7 +1789,14 @@ private:
     QStringList layerCardsForPath(const QString &path);
     /// A layer's wavelength in metres from its header (WAVELENG…, or a FREQ/WAVE
     /// axis), NaN when it gives none: orders the RGB composite's channels.
-    double layerWavelengthMetres(int row);
+    /// With @p fetch false only the header cards already read are used (NaN until
+    /// then): nothing goes to the backend on the calling, GUI, thread.
+    double layerWavelengthMetres(int row, bool fetch = true);
+    /// Read a layer file's header cards on a worker thread, once per file, and
+    /// cache them; the polarisation gate is refreshed on the GUI thread when they are
+    /// in. A header already cached or already being read is not asked for again.
+    void readLayerCardsAsync(const QString &path);
+    QSet<QString> m_layerCardsPending;
     /// The Dataset card's two fields that follow the selected layer.
     QPointer<QLabel> m_activeLayerValueLabel;
     QPointer<QLabel> m_layerCountValueLabel;

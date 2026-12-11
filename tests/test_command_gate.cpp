@@ -131,6 +131,12 @@ void TestCommandGate::spectralIndexNeedsTwoFrequencies()
     QVERIFY(stokes.reason.contains(QStringLiteral("3 with a known frequency")));
     // A second layer without a header frequency does not count either.
     QVERIFY(!spectralIndex({ 0.21, nan }).enabled);
+    // Headers still being read: unknown for now, and the tooltip says so.
+    const Gate reading = spectralIndex({ 0.21, nan }, /*unreadHeaders=*/1);
+    QVERIFY(!reading.enabled);
+    QVERIFY(reading.reason.contains(QStringLiteral("Reading layer frequencies")));
+    // Once two known frequencies differ it runs, whatever is still being read.
+    QVERIFY(spectralIndex({ 0.21, 0.30, nan }, 1).enabled);
     // Two layers at different frequencies, wherever they are in the list.
     QVERIFY(spectralIndex({ 0.21, 0.30 }).enabled);
     QVERIFY(spectralIndex({ nan, 0.21, 0.21, 0.30 }).enabled);

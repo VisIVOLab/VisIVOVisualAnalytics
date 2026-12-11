@@ -3783,6 +3783,28 @@ QStringList vtkWindowImage::layerCardsForPath(const QString &path)
     return cards;
 }
 
+void vtkWindowImage::readLayerCardsAsync(const QString &path)
+{
+    if (path.isEmpty() || m_layerCards.contains(path) || m_layerCardsPending.contains(path))
+        return;
+    m_layerCardsPending.insert(path);
+    const QString url = this->remoteBackendUrl;
+    const QString token = this->remoteBackendToken;
+    auto *watcher = new QFutureWatcher<QStringList>(this);
+    QObject::connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, path]() {
+        // Remembered even when the read failed, as layerCardsForPath does.
+        m_layerCards.insert(path, watcher->result());
+        m_layerCardsPending.remove(path);
+        watcher->deleteLater();
+        this->refreshPolarisationActions();
+    });
+    watcher->setFuture(QtConcurrent::run([url, token, path]() -> QStringList {
+        BackendClient client(url, token);
+        const auto header = client.fileHeader(path);
+        return header.valid ? header.cards : QStringList();
+    }));
+}
+
 void vtkWindowImage::refreshUnitAndBeamRows()
 {
     if (m_unitValueLabel) {
