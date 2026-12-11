@@ -2,6 +2,7 @@
 #define vtkWindowImage_h
 
 #include "CatalogueOverlayUtils.h"
+#include "CommandGate.h"
 #include "ToolSettingsStack.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
@@ -894,6 +895,10 @@ private:
     void setupPathProfile();
     /// What the page says about the selected path, and whether Measure may run.
     void refreshPathProfile();
+    /// The "PV in linked cube" button: needs a cube in the Link Views group (#858).
+    void refreshPathProfilePv();
+    /// Whether a PV can be cut in the linked cubes now, and why not.
+    CommandGate::Gate pvInLinkedCubeGate() const;
     QPointer<PathProfileTool> m_pathProfile;
     int m_noiseGeneration{ 0 };   ///< supersedes an estimate still running
     /// Tools > Regions > Estimate Noise: the RMS of the image over its source-free
@@ -1729,6 +1734,9 @@ public:
 
 private:
     QHash<int, StokesRole> m_stokesRoles;  ///< layer index → Stokes role
+    /// Grey the polarisation tools that lack their layers, and say what they need
+    /// (issue #858). Called wherever a layer or a Stokes role comes or goes.
+    void refreshPolarisationActions();
     double m_beamMajorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double m_beamMinorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double m_beamPaDeg{ std::numeric_limits<double>::quiet_NaN() };

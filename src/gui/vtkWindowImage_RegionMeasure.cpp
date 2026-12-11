@@ -85,7 +85,7 @@ void vtkWindowImage::refreshPathProfile()
                        path ? u"This image is not open on a backend: the profile is read from "
                               u"the file there."_s
                             : u"Select a line or polyline region first."_s);
-    page->setPvAvailable(path, u"Select a line or polyline region first."_s);
+    this->refreshPathProfilePv();
     // A path that is gone takes its plot with it.
     std::set<int> live;
     for (const visivo::regions::Region &region : this->m_regions.regions())
@@ -95,6 +95,14 @@ void vtkWindowImage::refreshPathProfile()
     if (!m_regionDrag.active)
         m_pathProfile->remeasureMoved(
                 [this](int id) { return this->m_regions.find(id); });
+}
+
+void vtkWindowImage::refreshPathProfilePv()
+{
+    if (!m_pathProfile)
+        return;
+    const CommandGate::Gate gate = this->pvInLinkedCubeGate();
+    m_pathProfile->settings()->setPvAvailable(gate.enabled, gate.reason);
 }
 
 void vtkWindowImage::analyzeLineRegion(const visivo::regions::Region &line)

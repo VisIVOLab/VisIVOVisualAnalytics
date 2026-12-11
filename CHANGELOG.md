@@ -15,6 +15,18 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **Commands that cannot run are greyed, with the reason (#858).** *Send
+  Selected Region*, *Send All Regions* and *Extract PV in Linked Cube* of the
+  image window, and the *PV in linked cube* button of *Profile Along Path*, are
+  disabled until a cube is in the Link Views group (and follow it as cubes link
+  and unlink); the polarisation tools (*Show Polarization Vectors*, *Compute
+  Pol. Intensity / Angle / Frac. Pol. / Debiased P / Faraday RM*) until the
+  Stokes layers they read are loaded, and *Compute Spectral Index* until there
+  is a second layer. The SED window greys *Scale 350/500 µm to the 250 µm source
+  size* on a source without the SPIRE bands and says why the scaling exists.
+  Cross-match with the catalogue service down answers 503/502 with "SIMBAD
+  (CDS) is not reachable right now; try again later." and the client shows that
+  sentence instead of "Error transferring http://… Internal Server Error".
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
   unit, while the 3-D view is drawn on the backend left the threshold in one

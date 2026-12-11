@@ -37,6 +37,7 @@ private slots:
     void theCatalogueDistanceIsReadButInParsecs();
     void scalingTo250ReproducesTheCatalogueFluxes();
     void scalingTo250NeedsA250Size();
+    void scalingTo250IsGreyedWithItsReason();
     void scalingTo250NeverMixesDeconvolvedAndObservedSizes();
     void observedPlusGreybodyLuminosityFollowsTheCatalogueRecipe();
 };

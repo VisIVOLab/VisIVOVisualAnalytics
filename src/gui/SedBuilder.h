@@ -698,6 +698,41 @@ inline SizeScaling sizeScalingTo250(const std::vector<SedPoint> &points)
     return out;
 }
 
+/// Whether "Scale 350/500 µm to the 250 µm source size" can run on these points,
+/// and the sentence for its tooltip when it cannot (issue #858): the source needs
+/// a 250 µm detection with a size and a 350 or 500 µm band with a size. @p scaled
+/// is whether the points are scaled already; the box then stays clickable, so the
+/// scaling can always be undone.
+struct ScalingAvailability
+{
+    bool enabled{ false };
+    QString reason;   ///< empty when enabled
+};
+
+inline ScalingAvailability sizeScalingAvailability(const std::vector<SedPoint> &points, bool scaled)
+{
+    ScalingAvailability out;
+    if (scaled) {
+        out.enabled = true;
+        return out;
+    }
+    const SizeScaling scaling = sizeScalingTo250(points);
+    out.enabled = scaling.valid;
+    if (!scaling.valid)
+        out.reason = scaling.errorMessage
+                + QStringLiteral(" The scaling needs the SPIRE bands with their sizes, as the "
+                                 "Hi-GAL clump catalogue gives them.");
+    return out;
+}
+
+/// Why the scaling exists, for the tooltip of its box.
+inline QString sizeScalingWhy()
+{
+    return QStringLiteral(
+            "Why: the SPIRE beam grows with wavelength, so the longer bands see a larger area "
+            "of the clump than 250 µm does (Elia et al. 2017, 2021).");
+}
+
 /// The observed points the Elia et al. (2017) bolometric luminosity of a
 /// protostellar clump integrates: one flux per wavelength from 20 to 160 µm
 /// (MSX 21, WISE 22, MIPSGAL 24, PACS 70 and 160), the ticked branch where one

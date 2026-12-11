@@ -75,4 +75,8 @@ private slots:
     void parsePointSeries_readsNumberedSnapshots();
     void parsePointSeries_rejectsMalformedPositions();
     void parsePointSeries_readsWhichOutputsOpen();
+
+    // ── Cross-match when the catalogue service is down (issue #858) ───────────
+    void crossmatchOutage_showsTheBackendsDetail();
+    void crossmatchError_withoutJsonKeepsTheTransportText();
 };

@@ -6,6 +6,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 
 #include <cmath>
@@ -883,4 +885,65 @@ void TestBackendClient::parsePointSeries_readsWhichOutputsOpen()
             { u"available"_s, QJsonArray{ true } }, { u"index"_s, 1 }, { u"count"_s, 2 },
     });
     QVERIFY(!shortMarks.valid);
+}
+
+// ── Cross-match when the catalogue service is down (issue #858) ───────────────
+
+namespace {
+
+/// A backend that has no session route (an older one: the client then runs
+/// without) and answers the cross-match route with @p status and @p body.
+struct CrossmatchBackend
+{
+    QTcpServer server;
+    bool listening{ false };
+    CrossmatchBackend(int status, const QByteArray &body, const QByteArray &type)
+    {
+        listening = server.listen(QHostAddress::LocalHost);
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this, status, body, type]() {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, status, body, type]() {
+                const QByteArray request = socket->readAll();
+                const bool crossmatch = request.contains("/v1/astrometry/crossmatch/");
+                const int code = crossmatch ? status : 404;
+                const QByteArray payload =
+                        crossmatch ? body : QByteArray("{\"detail\":\"Not Found\"}");
+                socket->write("HTTP/1.1 " + QByteArray::number(code) + " Reason\r\nContent-Type: "
+                              + (crossmatch ? type : QByteArray("application/json"))
+                              + "\r\nConnection: close\r\nContent-Length: "
+                              + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+                socket->disconnectFromHost();
+            });
+        });
+    }
+};
+
+}   // namespace
+
+void TestBackendClient::crossmatchOutage_showsTheBackendsDetail()
+{
+    using namespace Qt::StringLiterals;
+    // CDS down: the route answers 503 with a sentence. The user reads that, not
+    // Qt's "Error transferring http://…: Service Unavailable".
+    const QByteArray body =
+            R"({"detail":"SIMBAD (CDS) is not reachable right now; try again later."})";
+    CrossmatchBackend backend(503, body, "application/json");
+    QVERIFY(backend.listening);
+    BackendClient client(u"http://127.0.0.1:%1"_s.arg(backend.server.serverPort()));
+    const BackendCrossmatchResult r = client.requestCrossmatch(u"ds1"_s, 60.0, u"simbad"_s);
+    QVERIFY(!r.valid);
+    QCOMPARE(r.error, u"SIMBAD (CDS) is not reachable right now; try again later."_s);
+}
+
+void TestBackendClient::crossmatchError_withoutJsonKeepsTheTransportText()
+{
+    using namespace Qt::StringLiterals;
+    // A proxy's HTML error page is not shown to the user: Qt's text stays.
+    CrossmatchBackend backend(502, "<html><body>Bad gateway</body></html>", "text/html");
+    QVERIFY(backend.listening);
+    BackendClient client(u"http://127.0.0.1:%1"_s.arg(backend.server.serverPort()));
+    const BackendCrossmatchResult r = client.requestCrossmatch(u"ds1"_s, 60.0, u"simbad"_s);
+    QVERIFY(!r.valid);
+    QVERIFY(r.error.contains(u"Bad Gateway"_s) || r.error.contains(u"server replied"_s));
+    QVERIFY(!r.error.contains(u"<html>"_s));
 }

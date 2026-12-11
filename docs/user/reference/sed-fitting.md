@@ -59,7 +59,10 @@ The plot is on the left, four tabs on the right.
   catalogue's. *Scale 350/500 µm to the 250 µm source size* multiplies those
   two bands by θ₂₅₀/θ_λ, the ratio of the deconvolved sizes (beams 17.8, 25.0
   and 35.7″, Giannini et al. 2012), as the Hi-GAL clump catalogue does; the
-  VLKB rows carry the unscaled fluxes. With it, two of the three m030039
+  VLKB rows carry the unscaled fluxes. The box is greyed, with the reason in its
+  tooltip, when the source has no 250 µm band with a size or no 350/500 µm band
+  with one (a source without SPIRE bands); the tooltip also says why the scaling
+  exists: the SPIRE beam grows with wavelength (Elia et al. 2017, 2021). With it, two of the three m030039
   clumps of use case 12 come out within 0.1 K and 2 % of the catalogue T and
   M; the smallest, barely larger than the beam, within 0.2 K and 4 %.
 - *Fit*: the model (*Optically thin*, *Optically thick*, *Both (compare)*), the
