@@ -42,7 +42,8 @@ HiMassBlock::HiMassBlock(QWidget *parent) : ToolParamBlock(parent)
 void HiMassBlock::setMapState(bool applies, const QString &reason)
 {
     if (m_mapNote) {
-        m_mapNote->setText(applies ? u"The map shown is an HI flux: a region of it gets a mass."_s
+        m_mapNote->setText(applies ? u"The map shown is an HI flux: a region of it gets a mass. "
+                                     u"The mass assumes the HI 21-cm line."_s
                                    : reason);
         m_mapNote->setStyleSheet(applies ? QString() : u"QLabel { color: #d9534f; }"_s);
     }

@@ -293,8 +293,10 @@ central channel of its range.
 Parameters*, with the formula M_HI = 2.356 × 10⁵ D² S under it (D in Mpc, S in
 Jy km/s). It takes a distance in Mpc (`25`) or a redshift (`z=0.0046`), and the
 setting is kept. The tool is offered only while the map shown is an HI flux (a
-moment 0 in Jy/beam km/s, Jy km/s and the like, of the 21-cm line); on any other
-map it is greyed and its tooltip names the unit shown. In a cube window it
+moment 0 in Jy/beam km/s, Jy km/s and the like, a middle dot is read as a
+product); the mass assumes the HI 21-cm line. A per-beam map also needs the beam
+(BMAJ/BMIN) in its header, or the tool is greyed with "needs the beam". On any
+other map it is greyed and its tooltip names the unit shown. In a cube window it
 follows the moment maps held. A redshift gives the luminosity distance
 D_L in Planck18 and the mass M_HI = 2.356 × 10⁵ D_L² S / (1 + z) M☉, the flux
 being measured in the observed frame (Meyer et al. 2017, PASA 34, 52). Below

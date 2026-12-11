@@ -676,12 +676,15 @@ void TestSedBuilder::observedPlusGreybodyLuminosityFollowsTheCatalogueRecipe()
 void TestSedBuilder::theResultSaysWhichBandsAndSettingsItUsed()
 {
     // Issue #863: next to the result, the bands that entered the fit and the Fit-tab settings.
-    const std::vector<std::pair<double, bool>> bands{ { 500.0, false }, { 160.0, false },
-                                                      { 250.0, false }, { 250.0, false },
-                                                      { 70.0, true } };
+    const std::vector<SedBuilder::SentBand> bands{ { 500.0, false, 1.0 }, { 160.0, false, 2.0 },
+                                                   { 250.0, false, 3.0 }, { 250.0, false, 4.0 },
+                                                   { 70.0, true, 5.0 },
+                                                   { 350.0, false, 0.0 } };   // ticked, zero flux
     const QString text = SedBuilder::bandsUsedText(bands);
     QVERIFY2(text.contains(u"3 band(s) fitted: 160, 250 (2 points), 500 µm"), qPrintable(text));
-    QVERIFY2(text.contains(u"upper limits (not in the χ²): 70 µm"), qPrintable(text));
+    QVERIFY2(!text.contains(u"350"), qPrintable(text));   // a zero flux is not fitted
+    QVERIFY2(text.contains(u"upper limits at 70 µm (a hard cut: a model above one is rejected"),
+             qPrintable(text));
     QVERIFY(SedBuilder::bandsUsedText({}).startsWith(u"No detection"));
 
     const QString params =

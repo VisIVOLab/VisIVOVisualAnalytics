@@ -872,16 +872,31 @@ inline double observedPlusGreybodyLuminosityLsun(
     return 4.0 * kPi * distanceM * distanceM * fluxWm2 / kSolarLuminosityW;
 }
 
+/// One photometric point as sent to the fit.
+struct SentBand
+{
+    double wavelengthUm{ 0.0 };
+    bool upperLimit{ false };
+    double fluxJy{ 0.0 };
+};
+
 /// Which bands a fit used, said next to its result (issue #863): the wavelengths of the
-/// ticked detections, then the ticked upper limits, from (wavelength in µm, upper limit)
-/// pairs as sent. Branches of one band that were not collapsed count as "(2 points)".
-inline QString bandsUsedText(const std::vector<std::pair<double, bool>> &bands)
+/// ticked detections, then the ticked upper limits. A detection is counted as the backend
+/// counts it (_fit_mask): a finite, non-zero flux that is not an upper limit; a zero flux
+/// is ticked but not fitted. An upper limit is not in the χ²: it is a hard cut, a model
+/// above it is rejected. Branches of one band that were not collapsed count as
+/// "(2 points)".
+inline QString bandsUsedText(const std::vector<SentBand> &bands)
 {
     const auto list = [&bands](bool upperLimits) {
         std::map<double, int> counts;
-        for (const auto &b : bands)
-            if (b.second == upperLimits)
-                ++counts[b.first];
+        for (const SentBand &b : bands) {
+            if (b.upperLimit != upperLimits)
+                continue;
+            if (!upperLimits && (b.fluxJy == 0.0 || !std::isfinite(b.fluxJy)))
+                continue;
+            ++counts[b.wavelengthUm];
+        }
         QStringList parts;
         for (const auto &[wavelength, count] : counts) {
             QString text = QString::number(wavelength, 'g', 5);
@@ -897,7 +912,9 @@ inline QString bandsUsedText(const std::vector<std::pair<double, bool>> &bands)
             ? QStringLiteral("No detection in the fit")
             : QStringLiteral("%1 band(s) fitted: %2 µm").arg(detections.size()).arg(detections.join(QStringLiteral(", ")));
     if (!limits.isEmpty())
-        text += QStringLiteral("; upper limits (not in the χ²): %1 µm").arg(limits.join(QStringLiteral(", ")));
+        text += QStringLiteral("; upper limits at %1 µm (a hard cut: a model above one is "
+                               "rejected; not in the χ²)")
+                        .arg(limits.join(QStringLiteral(", ")));
     return text + QLatin1Char('.');
 }
 

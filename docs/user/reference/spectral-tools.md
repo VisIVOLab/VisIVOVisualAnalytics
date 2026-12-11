@@ -256,12 +256,17 @@ three parts:
 - the maps written: ratio, τ(¹³CO), τ(C¹⁸O), T_ex, N(¹³CO), N(C¹⁸O), N(H₂)
   and a flag map (0 ok, 1 optically thin, 2 no LTE solution, 3 below S/N).
   Double-click a map, or select it and click *Open Map*, to open it in a viewer.
-  Each map's FITS header records the assumptions. A pixel that is flagged (below
-  S/N, no LTE solution, no data) is NaN in every map but the flag map (a no-solution
-  pixel keeps its ratio). A region's row keeps its ratio and carries its flag. When no
-  pixel at all is solved, for instance because the velocity window misses the
-  line, the status line under *Run*, the result's warnings and the backend log
-  say so, with the counts and the window, instead of leaving empty maps;
+  Each map's FITS header records the assumptions. A pixel that is flagged
+  is NaN in every map but the flag map. Below S/N the ratio is NaN too: it is
+  not reliable there, not even as a limit. A pixel with no LTE solution keeps its
+  ratio, which is what says there is none. A region's row keeps its ratio and
+  carries its flag. When no pixel at all is solved, for instance because the
+  velocity window misses the line, the status line under *Run*, the result's
+  warnings and the backend log say so, with the counts and the window, instead
+  of leaving the maps silently empty (when some pixels have no LTE solution, the
+  sentence says that only the τ, T_ex and N maps are empty). The pickers list
+  cubes and maps that can hold a line; moment 1 and 2 maps (km/s alone) and
+  flux densities per Hz are left out;
 - the assumptions, with where each number came from, the pixel counts per
   flag, and any warnings.
 

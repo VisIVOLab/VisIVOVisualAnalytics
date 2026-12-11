@@ -409,18 +409,20 @@ void LteParamBlock::run()
     in.datasetC18o = d18.id;
     in.dataset12co = d12.id;
 
-    struct Field { QLineEdit *edit; std::optional<double> *target; QString name; };
+    // @p key names the field to validateAll() when its text does not parse, so that the
+    // checks that depend on it do not also call it missing.
+    struct Field { QLineEdit *edit; std::optional<double> *target; QString name; QString key; };
     const Field fields[] = {
-        { m_vMin, &in.vMinKms, u"the velocity window"_s },
-        { m_vMax, &in.vMaxKms, u"the velocity window"_s },
-        { m_eta13, &in.eta13co, u"η_mb ¹³CO"_s },
-        { m_eta18, &in.etaC18o, u"η_mb C¹⁸O"_s },
-        { m_eta12, &in.eta12co, u"η_mb ¹²CO"_s },
-        { m_xRatio, &in.xRatio, u"X(¹³CO)/X(C¹⁸O)"_s },
-        { m_rGc, &in.rGcKpc, u"R_GC"_s },
-        { m_distance, &in.distanceKpc, u"the distance"_s },
-        { m_tEx, &in.tExK, u"T_ex"_s },
-        { m_x12co, &in.x12co, u"X(¹²CO)"_s },
+        { m_vMin, &in.vMinKms, u"the velocity window"_s, u"window"_s },
+        { m_vMax, &in.vMaxKms, u"the velocity window"_s, u"window"_s },
+        { m_eta13, &in.eta13co, u"η_mb ¹³CO"_s, u"eta"_s },
+        { m_eta18, &in.etaC18o, u"η_mb C¹⁸O"_s, u"eta"_s },
+        { m_eta12, &in.eta12co, u"η_mb ¹²CO"_s, u"eta"_s },
+        { m_xRatio, &in.xRatio, u"X(¹³CO)/X(C¹⁸O)"_s, u"xRatio"_s },
+        { m_rGc, &in.rGcKpc, u"R_GC"_s, u"rGc"_s },
+        { m_distance, &in.distanceKpc, u"the distance"_s, u"distance"_s },
+        { m_tEx, &in.tExK, u"T_ex"_s, u"tEx"_s },
+        { m_x12co, &in.x12co, u"X(¹²CO)"_s, u"x12co"_s },
     };
     // Every problem is collected and shown together (issue #863), not one per press.
     QStringList problems;
@@ -431,6 +433,7 @@ void LteParamBlock::run()
             const QString text = u"%1 is not a number."_s.arg(f.name);
             if (!problems.contains(text))
                 problems << text;
+            in.unparsed << f.key;
             if (!firstBad)
                 firstBad = f.edit;
         }

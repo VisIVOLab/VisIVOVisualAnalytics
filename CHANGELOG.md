@@ -25,15 +25,19 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **HI Mass is a tool with a distance field.** *Tools ▸ Regions ▸ HI Mass*
   replaces the *HI Mass Distance…* input dialog: the distance is typed in
   *Inspector ▸ Parameters*, under the line M_HI = 2.356×10⁵ D² S, and the tool
-  is greyed unless the map shown is an HI flux (Jy/beam km/s, Jy km/s...).
+  is greyed unless the map shown is an HI flux (Jy/beam km/s, Jy km/s...) and,
+  for a per-beam unit, the header gives the beam. The mass assumes the 21-cm line.
 - **CO isotopologue LTE says what it needs.** The line pickers leave out
-  continuum maps; the required fields are listed above them; *Run* reports every
-  missing field at once; a run that solves no pixel says so (status line, result
-  warnings, backend log) and its maps are NaN where flagged, the ratio map
-  included. The session dataset listing now carries each dataset's `bunit` and
+  continuum maps (flux densities per Hz, moment 1 and 2 in km/s); the required
+  fields are listed above them; *Run* reports every missing field at once, and a
+  field that did not parse is not also reported missing; a run that solves no
+  pixel says so (status line, result warnings, backend log) and its maps are NaN
+  where flagged, the ratio map included (below S/N it is not reliable, not even
+  as a limit). The session dataset listing now carries each dataset's `bunit` and
   spectral axis.
-- **A SED result says what it was fitted with.** The bands that entered the fit,
-  the upper limits apart, and the Fit-tab settings it used, above the Results
+- **A SED result says what it was fitted with.** The bands that entered the fit
+  (a ticked point with zero flux is not one), the upper limits apart (a hard cut
+  on the models), and the Fit-tab settings it used, above the Results
   table, so *Fit greybody* from the *Photometry* tab no longer hides its
   parameters.
 

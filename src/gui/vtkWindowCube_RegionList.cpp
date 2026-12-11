@@ -540,7 +540,8 @@ void vtkWindowCube::setupRegionListActions()
     m_actHiDistance = new QAction(u"HI Mass"_s, this);
     m_actHiDistance->setToolTip(
             u"The distance (Mpc, or a redshift) at which Analyse gives the HI mass of a region "
-            u"on a moment-0 map, M_HI = 2.356e5 D^2 S. Set in Inspector > Parameters."_s);
+            u"on a moment-0 map, M_HI = 2.356e5 D^2 S, assuming the HI 21-cm line. Set in Inspector > "
+            u"Parameters."_s);
     m_actHiDistance->setStatusTip(m_actHiDistance->toolTip());
     m_actHiDistance->setCheckable(true);
     ToolRowText::markPanelTool(m_actHiDistance);
@@ -1210,16 +1211,29 @@ void vtkWindowCube::openRegionStyles(const std::vector<int> &ids)
     this->showRegionPropertiesBlock();
 }
 
-bool vtkWindowCube::haveHiFluxMap() const
+bool vtkWindowCube::haveHiFluxMap(bool *beamMissing) const
 {
+    if (beamMissing)
+        *beamMissing = false;
+    const bool haveBeam = std::isfinite(m_beamMajorDeg) && std::isfinite(m_beamMinorDeg)
+            && m_beamMajorDeg > 0.0 && m_beamMinorDeg > 0.0;
     // The test Analyse Region applies to the map it measures, on every moment map held.
     for (auto it = m_products2d.cbegin(); it != m_products2d.cend(); ++it) {
         if (!it.key().startsWith(u"moment"_s) || it->unit == u"-"_s)
             continue;
         const visivo::flux::FluxUnit unit = visivo::flux::withRestFrequency(
                 visivo::flux::parseFluxUnit(it->unit), this->m_restFreqHz);
-        if (visivo::flux::hiMassApplies(unit, this->m_restFreqHz))
-            return true;
+        if (!visivo::flux::hiMassApplies(unit, this->m_restFreqHz))
+            continue;
+        // A per-beam flux needs the beam to have a scale (#863).
+        if (unit.perBeam && !haveBeam) {
+            if (beamMissing)
+                *beamMissing = true;
+            continue;
+        }
+        if (beamMissing)
+            *beamMissing = false;
+        return true;
     }
     return false;
 }
@@ -1236,8 +1250,10 @@ void vtkWindowCube::setHiMassToolOn(bool on)
         m_hiMassBlock = new HiMassBlock(this);
         m_hiMassBlock->hide();   // mounted below
     }
-    const bool have = this->haveHiFluxMap();
-    m_hiMassBlock->setMapState(have, CommandGate::needHiFluxMap());
+    bool beamMissing = false;
+    const bool have = this->haveHiFluxMap(&beamMissing);
+    m_hiMassBlock->setMapState(
+            have, CommandGate::hiMass(false, QString(), beamMissing).reason);
     this->mountToolBlock(kTool, m_hiMassBlock);
 }
 

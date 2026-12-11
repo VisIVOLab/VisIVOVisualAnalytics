@@ -71,7 +71,9 @@ The plot is on the left, four tabs on the right.
   *Apply PACS colour corrections*, and a *min / max / steps* row per fitted
   parameter.
 - *Results*: above the table, which bands entered the fit (the ticked
-  detections, and the ticked upper limits apart, which are not in the χ²) and
+  detections with a flux, and the ticked upper limits apart: a limit is not in
+  the χ² but a hard cut, any model above one is rejected; a ticked point with
+  zero flux is not listed because it is not fitted) and
   the Fit-tab settings it took (model, distance, κ, source size, colour
   correction), read from what was sent, so a *Fit greybody* pressed from the
   *Photometry* tab shows its parameters even when the *Fit* tab was never

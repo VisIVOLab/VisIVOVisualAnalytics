@@ -395,7 +395,12 @@ def test_the_no_signal_note_names_what_the_pixels_were():
     note = no_signal_note(counts, 100, 3.0, (10.0, 20.0), 8)
     assert "90 of 100 pixels have a line below 3 sigma" in note
     assert "8 have no data" in note and "2 have no LTE solution" in note
-    assert "10 to 20 km/s" in note and "NaN" in note
+    assert "10 to 20 km/s" in note
+    # Some pixels have no solution: they keep their ratio, so only the physical maps are empty.
+    assert "The tau, T_ex and N maps are empty (NaN)" in note
+    assert "Every map is empty" not in note
+    none_solved = {"ok": 0, "thin": 0, "no_solution": 0, "below_snr": 100, "no_tex": 0}
+    assert "Every map is empty (NaN)" in no_signal_note(none_solved, 100, 3.0, (10.0, 20.0), 0)
     # A map has no window; a run that solved a pixel has nothing to warn about.
     assert "velocity window" not in no_signal_note(counts, 100, 3.0, (None, None), 8)
     assert no_signal_note({**counts, "ok": 1}, 100, 3.0, (10.0, 20.0), 8) is None

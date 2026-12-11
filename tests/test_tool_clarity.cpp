@@ -47,6 +47,13 @@ void TestToolClarity::hiMassNeedsAnHiFluxMap()
     QVERIFY(no.reason.contains(u"The map shown is in Jy/beam."_s));
     // An unknown unit adds nothing to the sentence.
     QCOMPARE(hiMass(false, QString()).reason, needHiFluxMap());
+    // The line is assumed, and the tooltip says so.
+    QVERIFY(needHiFluxMap().contains(u"assumes the HI 21-cm line"_s));
+    // A per-beam map without a beam has no flux scale: greyed, and the beam is named.
+    const Gate noBeam = hiMass(true, u"Jy/beam km/s"_s, /*beamMissing=*/true);
+    QVERIFY(!noBeam.enabled);
+    QVERIFY(noBeam.reason.contains(u"BMAJ/BMIN"_s));
+    QVERIFY(hiMass(true, u"Jy/beam km/s"_s, false).enabled);
 }
 
 void TestToolClarity::hiMassIsOfferedForTheUnitsAnHiMapHas()
@@ -56,6 +63,12 @@ void TestToolClarity::hiMassIsOfferedForTheUnitsAnHiMapHas()
     for (const QString &unit : { u"Jy/beam km/s"_s, u"Jy/beam.km/s"_s, u"Jy/beam m/s"_s,
                                  u"mJy/beam km/s"_s, u"Jy/pixel km/s"_s })
         QVERIFY2(hiMassApplies(parseFluxUnit(unit), 0.0), qPrintable(unit));
+    // The middle dot (U+00B7) some pipelines write between the parts.
+    for (const QString &unit : { u"Jy/beam·km/s"_s, u"Jy·km/s/beam"_s,
+                                 u"Jy/beam·m/s"_s }) {
+        QVERIFY2(hiMassApplies(parseFluxUnit(unit), 0.0), qPrintable(unit));
+        QVERIFY2(parseFluxUnit(unit).perBeam, qPrintable(unit));
+    }
     // A channel map, a continuum map and a temperature map have no HI mass.
     for (const QString &unit : { u"Jy/beam"_s, u"mJy/beam"_s, u"K"_s, u"K km/s"_s, QString() })
         QVERIFY2(!hiMassApplies(parseFluxUnit(unit), 0.0), qPrintable(unit));

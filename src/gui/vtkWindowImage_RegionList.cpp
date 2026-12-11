@@ -208,7 +208,8 @@ void vtkWindowImage::setupRegionListActions()
     // Inspector > Parameters, offered only while the map shown is an HI flux.
     m_actHiDistance = make(u"HI Mass"_s,
             u"The distance (Mpc, or a redshift) at which Analyse gives the HI mass of a region "
-            u"on a moment-0 map, M_HI = 2.356e5 D^2 S. Set in Inspector > Parameters."_s);
+            u"on a moment-0 map, M_HI = 2.356e5 D^2 S, assuming the HI 21-cm line. Set in Inspector > "
+            u"Parameters."_s);
     m_actHiDistance->setCheckable(true);
     ToolRowText::markPanelTool(m_actHiDistance);
     QObject::connect(m_actHiDistance, &QAction::toggled, this,
@@ -630,8 +631,11 @@ void vtkWindowImage::refreshHiMassGate()
         return;
     // The unit of the map shown, as Analyse reads it (a display scale such as mJy included).
     const QString unit = this->shownBunit();
-    const bool applies = visivo::flux::hiMassApplies(visivo::flux::parseFluxUnit(unit), 0.0);
-    const CommandGate::Gate gate = CommandGate::hiMass(applies, unit);
+    const visivo::flux::FluxUnit parsed = visivo::flux::parseFluxUnit(unit);
+    const bool applies = visivo::flux::hiMassApplies(parsed, 0.0);
+    // A per-beam flux has no scale without the beam (#863).
+    const CommandGate::Gate gate =
+            CommandGate::hiMass(applies, unit, parsed.perBeam && !this->hasBeamInfo());
     CommandGate::applyGate(m_actHiDistance, gate, /*keepOn=*/true);
     if (m_hiMassBlock)
         m_hiMassBlock->setMapState(gate.enabled, gate.reason);

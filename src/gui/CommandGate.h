@@ -231,11 +231,16 @@ inline Gate imageFitRun(bool haveMap, const QString &noMapReason, bool haveAreaR
 inline QString needHiFluxMap()
 {
     return QStringLiteral("Needs a map of HI flux integrated over velocity (a moment 0 in "
-                          "Jy/beam km/s or Jy km/s, of the 21-cm line).");
+                          "Jy/beam km/s or Jy km/s). The mass assumes the HI 21-cm line.");
 }
 
-inline Gate hiMass(bool applies, const QString &shownUnit)
+/// @p beamMissing: the unit is per beam and the header gives no beam (BMAJ/BMIN), so the
+/// flux, and the mass with it, cannot be computed.
+inline Gate hiMass(bool applies, const QString &shownUnit, bool beamMissing = false)
 {
+    if (applies && beamMissing)
+        return deny(QStringLiteral("Needs the beam (BMAJ/BMIN): the map is per beam and its "
+                                   "header gives none, so the flux has no scale."));
     if (applies)
         return allow();
     const QString unit = shownUnit.trimmed();

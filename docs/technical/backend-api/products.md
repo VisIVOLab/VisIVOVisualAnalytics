@@ -331,9 +331,9 @@ Each pixel gets a flag:
 - 0: ok.
 - 1: optically thin (R ≥ X). τ = 0 and the columns carry no opacity correction.
 - 2: no LTE solution (R ≤ 1). τ, T_ex and the columns are NaN; the `ratio` map keeps R.
-- 3: below `snr_min`. τ, T_ex, the columns and the `ratio` map are NaN (the ratio of two values under the noise says nothing).
+- 3: below `snr_min`. τ, T_ex, the columns and the `ratio` map are NaN: below the S/N cut the ratio is not reliable, not even as a limit.
 
-Pixels without data are NaN in every map. When no pixel is solved (`pixel_flags.ok` and `thin` both 0) the first entry of `warnings` begins "No pixel was solved", with the velocity window and what the pixels were instead (below S/N, no data, no LTE solution), and the same sentence goes to the backend log; every map is then all NaN. Columns are also NaN wherever T_ex is unknown; `pixel_flags.no_tex` counts those pixels.
+Pixels without data are NaN in every map. When no pixel is solved (`pixel_flags.ok` and `thin` both 0) the first entry of `warnings` begins "No pixel was solved", with the velocity window and what the pixels were instead (below S/N, no data, no LTE solution), and the same sentence goes to the backend log. Every map is then all NaN, except when some pixels have no LTE solution (flag 2): they keep their ratio, and the sentence says only the τ, T_ex and N maps are empty. Columns are also NaN wherever T_ex is unknown; `pixel_flags.no_tex` counts those pixels.
 
 Response (values illustrative):
 ```json

@@ -53,6 +53,10 @@ struct Inputs
     double snrMin{ 3.0 };
     QJsonArray regions;   ///< canonical image-frame regions on the 13CO grid
     QString outputBasename;
+    /// Fields whose text did not parse (a stray word), by key: window, xRatio, rGc,
+    /// distance, tEx. validateAll() does not also call them missing (issue #863): the
+    /// user typed something, and the "not a number" line already says so.
+    QStringList unparsed;
 };
 
 /// A number typed in a field, in the C locale or the user's; empty is unset.
@@ -98,9 +102,10 @@ inline QStringList validateAll(const Inputs &in, const QString &kind13, const QS
         && (in.dataset12co == in.dataset13co || in.dataset12co == in.datasetC18o))
         problems << QStringLiteral("The ¹²CO dataset is also chosen as ¹³CO or C¹⁸O.");
     if (cubeInputs) {
-        if (!in.vMinKms || !in.vMaxKms)
-            problems << QStringLiteral("A cube needs the line's velocity window (km/s).");
-        else if (!(*in.vMinKms < *in.vMaxKms))
+        if (!in.vMinKms || !in.vMaxKms) {
+            if (!in.unparsed.contains(QStringLiteral("window")))
+                problems << QStringLiteral("A cube needs the line's velocity window (km/s).");
+        } else if (!(*in.vMinKms < *in.vMaxKms))
             problems << QStringLiteral("The velocity window's start must be below its end.");
     }
     const auto badEta = [](const std::optional<double> &e) {
@@ -109,10 +114,15 @@ inline QStringList validateAll(const Inputs &in, const QString &kind13, const QS
     if (badEta(in.eta13co) || badEta(in.etaC18o)
         || (!in.dataset12co.isEmpty() && badEta(in.eta12co)))
         problems << QStringLiteral("η_mb must be above 0 and at most 1.");
-    if (!in.xRatio && !in.rGcKpc && !in.distanceKpc)
+    // A field that did not parse is not "missing": the checks that depend on it wait.
+    const bool abundanceTyped = in.unparsed.contains(QStringLiteral("xRatio"))
+            || in.unparsed.contains(QStringLiteral("rGc"))
+            || in.unparsed.contains(QStringLiteral("distance"));
+    if (!in.xRatio && !in.rGcKpc && !in.distanceKpc && !abundanceTyped)
         problems << QStringLiteral("Give X(¹³CO)/X(C¹⁸O), R_GC or the distance: X comes from "
                                    "the galactocentric gradients at R_GC.");
-    if (!in.tExK && in.dataset12co.isEmpty() && !kind13.isEmpty() && !kind18.isEmpty()
+    if (!in.tExK && !in.unparsed.contains(QStringLiteral("tEx")) && in.dataset12co.isEmpty()
+        && !kind13.isEmpty() && !kind18.isEmpty()
         && (kind13 != cube || kind18 != cube))
         problems << QStringLiteral("T_ex needs the line peaks, which a 2-D map does not have: "
                                    "type a fixed T_ex, add ¹²CO, or use ¹³CO and C¹⁸O cubes.");
@@ -152,19 +162,33 @@ inline QString requiredFieldsText()
 /// (issue #863). A cube has a spectral axis, so it can. A 2-D map is an integrated or a
 /// peak map: its unit has a spectral part (K km/s, Jy/beam m/s) or is a temperature (the
 /// peak of ¹²CO, in K). A flux density with no spectral part (Jy/beam, MJy/sr) is a
-/// continuum map. An empty unit says nothing, so that map stays on the list.
+/// continuum map. A pure velocity (km/s, m/s: a moment 1 or 2) is a map of the line's
+/// kinematics, not of its brightness, and a spectral flux density per Hz (Jy/beam/Hz,
+/// W/m2/Hz/sr, erg/s/cm2/Hz) is a continuum map too. An empty unit says nothing, so that
+/// map stays on the list.
 inline bool canHoldLine(const QString &kind, const QString &bunit)
 {
     if (kind == QLatin1String("cube"))
         return true;
+    // Separators between the parts of a unit: space, dot, star, and the middle dot.
+    static const QRegularExpression pureVelocity(
+            QStringLiteral("^\\s*\\(?\\s*k?m\\s*(?:/\\s*s|[\\s.*\\x{00B7}]*s[\\s.*\\x{00B7}^]*-\\s*1)"
+                           "\\s*\\)?\\s*$"),
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression perHz(QStringLiteral("/\\s*[kMG]?Hz(?![A-Za-z])"),
+                                          QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression spectral(
-            QStringLiteral("(?:^|[\\s./*(])(?:k?m\\s*/\\s*s|k?m[\\s.*]*s[\\s.*^]*-\\s*1"
-                           "|[kMG]?Hz)(?![A-Za-z])"),
+            QStringLiteral("(?:^|[\\s./*(\\x{00B7}])(?:k?m\\s*/\\s*s"
+                           "|k?m[\\s.*\\x{00B7}]*s[\\s.*\\x{00B7}^]*-\\s*1|[kMG]?Hz)(?![A-Za-z])"),
             QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression fluxDensity(QStringLiteral("^\\s*[mMuµμkG]?Jy(?![A-Za-z])"),
                                                 QRegularExpression::CaseInsensitiveOption);
     const QString unit = bunit.trimmed();
-    if (unit.isEmpty() || spectral.match(unit).hasMatch())
+    if (unit.isEmpty())
+        return true;
+    if (pureVelocity.match(unit).hasMatch() || perHz.match(unit).hasMatch())
+        return false;
+    if (spectral.match(unit).hasMatch())
         return true;
     return !fluxDensity.match(unit).hasMatch();
 }

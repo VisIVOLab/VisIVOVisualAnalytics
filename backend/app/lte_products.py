@@ -586,8 +586,9 @@ def compute_lte(req: dict[str, Any], *, path13: str | None = None, path18: str |
                    for i, spec in enumerate(req.get("regions") or [])]
 
     flag_map = np.where(flag == FLAG_NO_DATA, np.nan, flag).astype(np.float32)
-    # A flagged pixel is NaN in every map but the flag itself, the ratio included: the
-    # ratio of two values under the noise says nothing.
+    # A flagged pixel is NaN in every map but the flag itself, the ratio included: below the
+    # S/N cut the ratio is not reliable, not even as a limit. A pixel with no LTE solution
+    # (R <= 1) keeps its ratio, which is what says there is none.
     unsolved = (flag == FLAG_NO_DATA) | (flag == L.FLAG_LOW_SNR)
     maps = {"ratio": np.where(unsolved, np.nan, r), "tau_13co": tau13,
             "tau_c18o": tau18, "tex": tex_map, "n_13co": n13, "n_c18o": n18, "flag": flag_map}
@@ -607,7 +608,9 @@ def compute_lte(req: dict[str, Any], *, path13: str | None = None, path18: str |
         warnings_out.insert(0, note)
     # The reason a pixel is NaN, in the log as well as in the answer (#863).
     logger.log(logging.WARNING if note else logging.INFO,
-               "[lte_co] %d pixels: %s; flagged pixels are NaN in the maps%s",
+               "[lte_co] %d pixels: %s; pixels below the S/N cut or without data are NaN in every "
+               "map, the ratio included (not reliable there, not even as a limit); pixels with no "
+               "LTE solution keep their ratio%s",
                int(flag.size), ", ".join(f"{k} {v}" for k, v in counts.items()),
                f"; {note}" if note else "")
     return _json_safe({"assumptions": assumptions, "warnings": warnings_out,
@@ -635,8 +638,11 @@ def no_signal_note(counts: dict[str, int], n_pixels: int, snr_min: float,
     where = ""
     if window[0] is not None and window[1] is not None:
         where = f" in the velocity window {float(window[0]):g} to {float(window[1]):g} km/s"
+    # A pixel with no LTE solution keeps its ratio, so that map is not empty then.
+    empty = ("The tau, T_ex and N maps are empty (NaN)" if counts.get("no_solution", 0)
+             else "Every map is empty (NaN)")
     return (f"No pixel was solved{where}: " + "; ".join(parts or ["none has signal"])
-            + ". Every map is empty (NaN). Put the window on the line, check the noise "
+            + f". {empty}. Put the window on the line, check the noise "
               "level, or lower the S/N threshold.")
 
 

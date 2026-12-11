@@ -27,6 +27,7 @@ private slots:
     void theClientPostsTheRequestAndReadsTheAnswer();
     void theClientReportsARefusal();
     void everyMissingFieldIsListedAtOnce();
+    void aFieldThatDidNotParseIsNotAlsoMissing();
     void continuumMapsAreNotOfferedAsLines();
     void aRunThatSolvedNothingIsWarnedAbout();
 };

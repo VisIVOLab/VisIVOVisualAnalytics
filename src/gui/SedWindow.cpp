@@ -2028,9 +2028,9 @@ void SedWindow::showFitResults()
     m_resultTable->resizeColumnsToContents();
     // The inputs of this result, from what was sent (m_provenance), not from the fields,
     // which the user may have edited since.
-    std::vector<std::pair<double, bool>> bands;
+    std::vector<visivo::SedBuilder::SentBand> bands;
     for (const BackendSedPoint &p : m_provenance.points)
-        bands.emplace_back(p.wavelengthUm, p.upperLimit);
+        bands.push_back({ p.wavelengthUm, p.upperLimit, p.fluxJy });
     m_fitUsed->setText(
             visivo::SedBuilder::bandsUsedText(bands) + u"\n"_s
             + visivo::SedBuilder::parametersUsedText(

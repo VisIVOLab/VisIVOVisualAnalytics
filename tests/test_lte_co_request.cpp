@@ -386,8 +386,39 @@ void TestLteCoRequest::everyMissingFieldIsListedAtOnce()
         QVERIFY2(lte::requiredFieldsText().contains(word), qPrintable(word));
 }
 
+void TestLteCoRequest::aFieldThatDidNotParseIsNotAlsoMissing()
+{
+    // "abc" typed in X: the block says it is not a number; validateAll() must not add
+    // "Give X, R_GC or the distance" for the same field.
+    lte::Inputs in = chimps();
+    in.xRatio.reset();
+    QVERIFY(!lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).isEmpty());   // missing
+    in.unparsed << u"xRatio"_s;
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).isEmpty());
+    // Likewise a window and T_ex (two maps need a fixed T_ex or the peaks of cubes).
+    in = chimps();
+    in.vMinKms.reset();
+    in.unparsed << u"window"_s;
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).isEmpty());
+    in = chimps();
+    QVERIFY(!lte::validateAll(in, u"image"_s, u"image"_s, QString()).isEmpty());   // no T_ex
+    in.unparsed << u"tEx"_s;
+    for (const QString &p : lte::validateAll(in, u"image"_s, u"image"_s, QString()))
+        QVERIFY2(!p.contains(u"T_ex"_s), qPrintable(p));
+}
+
 void TestLteCoRequest::continuumMapsAreNotOfferedAsLines()
 {
+    // Moment 1 and 2 maps (pure velocity) and spectral flux densities per Hz are not
+    // maps of a line's brightness.
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"km/s"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"m/s"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"m s-1"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"W/m2/Hz/sr"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"erg/s/cm2/Hz"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"Jy/beam/Hz"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"K·km/s"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam·km/s"_s));
     QVERIFY(lte::canHoldLine(u"cube"_s, u"Jy/beam"_s));   // a cube has a spectral axis
     // Integrated and peak maps of a line.
     QVERIFY(lte::canHoldLine(u"image"_s, u"K km/s"_s));

@@ -3848,6 +3848,7 @@ void vtkWindowImage::readLayerCardsAsync(const QString &path)
 
 void vtkWindowImage::refreshUnitAndBeamRows()
 {
+    this->refreshHiMassGate();   // the HI mass needs the beam of a per-beam map (#863)
     if (m_unitValueLabel) {
         // The note says how the BASE image's unit was inferred; it is not true of
         // another layer's, which shows its own BUNIT as the header gives it.
