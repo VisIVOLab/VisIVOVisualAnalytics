@@ -657,20 +657,37 @@ void TestContourSettings::theEvenFallbackSpansTheDisplayRangeWhenThereIsOne()
     QVERIFY(note.contains(QStringLiteral("-2")));
 }
 
-void TestContourSettings::aSlicesContoursStartFromTheCubeRangeUnlessItsRangeIsLocked()
+void TestContourSettings::aSlicesContoursStartInSigmaUnlessItsRangeIsLocked()
 {
-    // On a noise channel the slice's own range is a few sigma wide.
-    const std::pair<double, double> noiseChannel{ -0.004, 0.005 };
-    const std::pair<double, double> cube{ -0.02, 0.4 };
-    QCOMPARE(vc::sliceDisplayRange(false, noiseChannel, cube), cube);
-    QCOMPARE(vc::sliceDisplayRange(true, noiseChannel, cube), noiseChannel);
-    // Then the levels span the cube range, not those few sigma.
-    const auto bounds = vc::startingBounds(cube.first, cube.second, 0.0, 1.0);
-    QCOMPARE(bounds, cube);
-    // A cube range not yet known (the 0..0 placeholder) falls back to the data's.
-    const auto unknown = vc::sliceDisplayRange(false, noiseChannel, { 0.0, 0.0 });
-    QCOMPARE(vc::startingBounds(unknown.first, unknown.second, -1.0, 2.0),
-             std::make_pair(-1.0, 2.0));
+    vc::Settings stock;
+    stock.lower = -0.02;
+    stock.upper = 0.4;   // the cube's extremes: set by one bright voxel
+    const std::pair<double, double> channelRange{ -0.004, 0.005 };
+
+    // Not locked: multiples of the noise, in the unit on display; the bounds are
+    // not what the levels come from.
+    const vc::Settings sigma = vc::sliceStartSettings(stock, false, channelRange, 0.0012);
+    QCOMPARE(sigma.levelMode, vc::LevelMode::Sigma);
+    QCOMPARE(sigma.sigma, 0.0012);
+    const std::vector<double> lv = vc::levels(sigma);
+    QCOMPARE(lv.size(), std::size_t(4));
+    QCOMPARE(lv.front(), 3.0 * 0.0012);
+    QCOMPARE(lv.back(), 20.0 * 0.0012);
+
+    // No noise to hand: the settings are left alone.
+    const vc::Settings none = vc::sliceStartSettings(stock, false, channelRange, 0.0);
+    QCOMPARE(none.levelMode, vc::LevelMode::Count);
+    QCOMPARE(none.lower, -0.02);
+
+    // Locked: the user's own scale, as Count levels over the slice range.
+    const vc::Settings locked = vc::sliceStartSettings(stock, true, channelRange, 0.0012);
+    QCOMPARE(locked.levelMode, vc::LevelMode::Count);
+    QCOMPARE(locked.lower, channelRange.first);
+    QCOMPARE(locked.upper, channelRange.second);
+    // A locked range that is not usable (the 0..0 placeholder) keeps the bounds.
+    const vc::Settings empty = vc::sliceStartSettings(stock, true, { 0.0, 0.0 }, 0.0012);
+    QCOMPARE(empty.lower, -0.02);
+    QCOMPARE(empty.upper, 0.4);
 }
 
 void TestContourSettings::theLevelsInUseAreDescribed()

@@ -45,7 +45,7 @@ private slots:
     void aSimulationFieldFallsBackToLogLevels();
     void startingBoundsFollowTheDisplayRangeNotTheDataExtremes();
     void theEvenFallbackSpansTheDisplayRangeWhenThereIsOne();
-    void aSlicesContoursStartFromTheCubeRangeUnlessItsRangeIsLocked();
+    void aSlicesContoursStartInSigmaUnlessItsRangeIsLocked();
     void theLevelsInUseAreDescribed();
     void rescalingKeepsEveryLevelsPhysicalValue();
 };

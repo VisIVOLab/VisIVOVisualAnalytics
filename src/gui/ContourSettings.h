@@ -280,15 +280,25 @@ inline std::pair<double, double> startingBounds(double displayLo, double display
     return { dataLo, dataHi };
 }
 
-/// The display range a cube slice's contours start from. The slice's own colour
-/// range follows each channel unless the user locked it, so a set started on a
-/// noise channel would freeze its levels at a few sigma: unlocked, the cube-wide
-/// display range is used; locked, the slice's, which is then the user's scale.
-inline std::pair<double, double> sliceDisplayRange(bool sliceRangeLocked,
-                                                   std::pair<double, double> slice,
-                                                   std::pair<double, double> cubeWide)
+/// What a cube slice's contours start with. The slice's own colour range
+/// follows each channel unless the user locked it, and the cube's data range is
+/// set by its brightest voxel, so neither is a good default for a spectral-line
+/// cube. Locked: the levels span the slice's range, the user's own scale. Not
+/// locked: multiples of the noise (3, 5, 10, 20 sigma), the usual practice for
+/// line cubes; with no noise to hand the settings are left as they are.
+/// @p noise is in the unit on display, like the levels.
+inline Settings sliceStartSettings(Settings s, bool sliceRangeLocked,
+                                   std::pair<double, double> sliceRange, double noise)
 {
-    return sliceRangeLocked ? slice : cubeWide;
+    if (sliceRangeLocked) {
+        const auto bounds = startingBounds(sliceRange.first, sliceRange.second, s.lower, s.upper);
+        s.lower = bounds.first;
+        s.upper = bounds.second;
+    } else if (noise > 0.0 && std::isfinite(noise)) {
+        s.levelMode = LevelMode::Sigma;
+        s.sigma = noise;
+    }
+    return s;
 }
 
 /// The levels a file's contours start with (Load Contour from FITS): 3, 5, 10

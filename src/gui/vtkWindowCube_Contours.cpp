@@ -392,33 +392,32 @@ void vtkWindowCube::startSliceContours()
 {
     if (!m_contourLayer)
         return;
+    // Only the first time (a set the user hid and shows again keeps what it had),
+    // and only while the levels are still the stock Count ones and no bound was
+    // typed: whatever the user chose or typed wins.
+    const bool first = !m_sliceContoursStarted;
     m_sliceContoursStarted = true;
     // The sigma of the slice on screen and the pixel scale are looked at now:
     // the levels may be in sigma.
     vc::Settings s = m_contourLayer->settings();
-    if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0))
-        if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer()))
-            s.sigma = ContourLayer::noiseOf(image);
-    // Until the user types bounds, the levels span a display range, not the
-    // cube's data extremes. Which one: the slice's colour range when it is
-    // locked (the user's own scale, one for every channel); otherwise the
-    // cube-wide display range (the volume's colour range), because the slice's
-    // own range follows each channel, and one started on a noise channel would
-    // freeze its levels at a few sigma. Both are in the unit on display.
-    if (!m_contourBoundsTyped) {
+    vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer());
+    if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0) && image)
+        s.sigma = ContourLayer::noiseOf(image);
+    if (first && !m_contourBoundsTyped && s.levelMode == vc::LevelMode::Count) {
+        // The noise is the cube's when Estimate Noise measured it (median over
+        // channels), else this channel's own; both in the unit on display.
+        double noise = m_noiseSigma;
+        if (!(noise > 0.0) && image)
+            noise = ContourLayer::noiseOf(image);
         double slice[2] = { 0.0, 0.0 };
         if (this->lutSlice)
             this->lutSlice->GetTableRange(slice);
-        const auto display = vc::sliceDisplayRange(
-                m_sliceRangeLocked, { slice[0], slice[1] },
-                { this->currentCubeVisibleRange[0], this->currentCubeVisibleRange[1] });
-        const auto bounds = vc::startingBounds(display.first, display.second, s.lower, s.upper);
-        // The panel shows nine digits: the two bounds must stay two numbers.
-        if (QString::number(bounds.first, 'g', 9).toDouble()
-            < QString::number(bounds.second, 'g', 9).toDouble()) {
-            s.lower = bounds.first;
-            s.upper = bounds.second;
-        }
+        const vc::Settings start =
+                vc::sliceStartSettings(s, m_sliceRangeLocked, { slice[0], slice[1] }, noise);
+        // The panel shows nine digits: two bounds must stay two numbers.
+        if (QString::number(start.lower, 'g', 9).toDouble()
+            < QString::number(start.upper, 'g', 9).toDouble())
+            s = start;
     }
     this->applyContourPixelScale();
     m_contourLayer->setSettings(s);

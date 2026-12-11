@@ -34,11 +34,12 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Contours start at a display range (#859).** The image's own contours and a
   cube's slice contours used the data's minimum and maximum as *Lower* and
   *Upper*, so one compact peak far above the rest left a single tiny contour.
-  They now start at the colour bar's range (a cube slice: the cube-wide display
-  range, or its own when locked) and follow it until you type a bound; the
-  contours of a cube pane use the pane's range for their fallback levels.
-  *n × σ of the noise* (3, 5, 10, 20 σ, with the existing noise estimate) and
-  logarithmic levels stay one choice away in the same panel.
+  The image's now start at the colour bar's range and follow it until you type a
+  bound; a cube slice starts in multiples of the noise (3, 5, 10, 20 σ), or at
+  its own colour range when you locked it; the contours of a cube pane use the
+  pane's range for their fallback levels. Logarithmic levels and *n × σ of the
+  noise* (with the existing noise estimate) stay one choice away in the same
+  panel.
 
 ### Cubes and images
 
