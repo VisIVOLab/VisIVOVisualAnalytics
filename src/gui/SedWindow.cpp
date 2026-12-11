@@ -4,6 +4,7 @@
 #include "WindowCloseShortcut.h"
 
 #include "SedPlotStyle.h"
+#include "app/LteCoRequest.h"
 #include "app/ThemeManager.h"
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
@@ -20,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QSignalBlocker>
 #include <QMessageBox>
@@ -344,11 +346,17 @@ void SedWindow::buildUi()
     m_fitMinWavelength->setSuffix(u" µm"_s);
     m_fitMinWavelength->setToolTip(rangeWhy);
     rangeLayout->addWidget(m_fitMinWavelength);
-    auto *rangeButton = new QPushButton(u"Tick these bands"_s, rangeRow);
-    rangeButton->setToolTip(u"Tick one branch of every band from this wavelength up and "
-                            u"untick the rest. 0 ticks every band."_s);
-    connect(rangeButton, &QPushButton::clicked, this, &SedWindow::applyFitRange);
-    rangeLayout->addWidget(rangeButton);
+    // Applies as soon as the value is committed: the bands ticked below follow
+    // the number shown, with no second button to press. 0 ticks every band.
+    m_fitMinWavelength->setKeyboardTracking(false);
+    // Each step re-ticks the bands: a coarse step, so a click is a decision.
+    m_fitMinWavelength->setSingleStep(10.0);
+    connect(m_fitMinWavelength, &QDoubleSpinBox::valueChanged, this,
+            [this]() { applyFitRange(); });
+    auto *rangeNote = new QLabel(u"ticks one branch of every band from here up; 0 ticks all"_s,
+                                 rangeRow);
+    rangeNote->setToolTip(rangeWhy);
+    rangeLayout->addWidget(rangeNote);
     rangeLayout->addStretch(1);
     bandsLayout->addWidget(rangeRow);
 
@@ -561,11 +569,14 @@ void SedWindow::buildParameterPanel(QWidget *page)
     m_modelCombo->addItem(u"Both (compare)"_s, u"both"_s);
     commonForm->addRow(u"Model"_s, m_modelCombo);
 
-    m_distance = new QDoubleSpinBox(common);
-    m_distance->setRange(1.0, 1.0e7);
-    m_distance->setDecimals(1);
-    m_distance->setValue(1000.0);
-    m_distance->setSuffix(u" pc"_s);
+    // No default: the mass scales with D², so a distance nobody typed is a mass
+    // nobody should trust. Empty until the user types one (as η_mb is, in the
+    // CO isotopologue tool).
+    m_distance = new QLineEdit(common);
+    m_distance->setPlaceholderText(u"required, in pc"_s);
+    m_distance->setClearButtonEnabled(true);
+    m_distance->setToolTip(u"Distance to the source, in parsecs. Required: the fitted mass "
+                           u"scales with the distance squared."_s);
     if (m_sed.catalogueDistancePc > 0.0) {
         auto *distanceRow = new QWidget(common);
         auto *distanceLayout = new QHBoxLayout(distanceRow);
@@ -583,12 +594,12 @@ void SedWindow::buildParameterPanel(QWidget *page)
         const double catalogueDistance = m_sed.catalogueDistancePc;
         connect(useCatalogue, &QPushButton::clicked, this, [this, catalogueDistance]() {
             if (m_distance)
-                m_distance->setValue(catalogueDistance);
+                m_distance->setText(QString::number(catalogueDistance, 'g', 10));
         });
         distanceLayout->addWidget(useCatalogue);
-        commonForm->addRow(u"Distance"_s, distanceRow);
+        commonForm->addRow(u"Distance (pc)"_s, distanceRow);
     } else {
-        commonForm->addRow(u"Distance"_s, m_distance);
+        commonForm->addRow(u"Distance (pc)"_s, m_distance);
     }
 
     m_kappaRef = new QDoubleSpinBox(common);
@@ -679,7 +690,13 @@ void SedWindow::buildParameterPanel(QWidget *page)
         m_parametersTouched = true;
         markResultsStale();
     };
-    for (QDoubleSpinBox *box : { m_distance.data(), m_kappaRef.data(), m_lambdaRef.data(),
+    if (m_distance) {
+        connect(m_distance, &QLineEdit::textChanged, this, [this, touched]() {
+            m_distance->setStyleSheet(QString());
+            touched();
+        });
+    }
+    for (QDoubleSpinBox *box : { m_kappaRef.data(), m_lambdaRef.data(),
                                  m_sizeArcsec.data(), m_massMin.data(), m_massMax.data(),
                                  m_tempMin.data(), m_tempMax.data(), m_betaMin.data(),
                                  m_betaMax.data(), m_lambda0Min.data(), m_lambda0Max.data(),
@@ -960,8 +977,7 @@ void SedWindow::applyDefaults(const BackendSedDefaults &defaults)
         m_kappaRef->setValue(defaults.kappaRef);
     if (m_lambdaRef && defaults.lambdaRefUm > 0.0)
         m_lambdaRef->setValue(defaults.lambdaRefUm);
-    if (m_distance && defaults.distancePc > 0.0)
-        m_distance->setValue(defaults.distancePc);
+    // defaults.distancePc is deliberately not applied: the distance is required.
     m_modelsServiceUrl = defaults.modelsServiceUrl;
 }
 
@@ -1104,6 +1120,12 @@ void SedWindow::runGreybodyFit()
 {
     if (m_fitWatcher.isRunning())
         return;
+    double distancePc = 0.0;
+    if (!requireDistance(&distancePc, u"SED fit"_s))
+        return;
+    // Before the bands are read: unticking changes which ones are fitted.
+    if (!confirmColdDustBands())
+        return;
     const QVector<BackendSedPoint> points = selectedPoints();
     if (distinctDetectionWavelengths(points) < 2) {
         QMessageBox::warning(this, u"SED fit"_s,
@@ -1117,7 +1139,7 @@ void SedWindow::runGreybodyFit()
     BackendSedFitRequest request;
     request.model = m_modelCombo->currentData().toString();
     request.points = points;
-    request.distancePc = m_distance->value();
+    request.distancePc = distancePc;
     request.kappaRef = m_kappaRef->value();
     request.lambdaRefUm = m_lambdaRef->value();
     request.colourCorrection = m_colourCorrection->isChecked();
@@ -1189,9 +1211,80 @@ void SedWindow::onGreybodyFitFinished()
         announceProduct(fit);
 }
 
+bool SedWindow::requireDistance(double *distancePc, const QString &title)
+{
+    const std::optional<double> value = visivo::lte::optionalNumber(m_distance->text());
+    if (value && std::isfinite(*value) && *value > 0.0) {
+        *distancePc = *value;
+        return true;
+    }
+    m_distance->setStyleSheet(u"QLineEdit { border: 1px solid #d9534f; }"_s);
+    m_tabs->setCurrentIndex(1);   // the Fit tab, where the field is
+    m_distance->setFocus();
+    QMessageBox::warning(this, title,
+                         m_distance->text().trimmed().isEmpty()
+                                 ? u"Type the distance to the source, in parsecs (Fit tab). The "
+                                   u"mass scales with the distance squared, so there is no "
+                                   u"default."_s
+                                 : u"The distance is not a positive number of parsecs."_s);
+    return false;
+}
+
+bool SedWindow::confirmColdDustBands()
+{
+    if (m_coldDustAccepted)
+        return true;
+    propagateEditsToRawPoints();
+    const std::vector<double> shortBands = visivo::SedBuilder::tickedBandsShorterThan(
+            m_rawPoints, visivo::SedBuilder::kColdDustMinWavelengthUm);
+    if (shortBands.empty())
+        return true;
+    QStringList names;
+    for (double wavelength : shortBands)
+        names << QString::number(wavelength, 'g', 4);
+    QMessageBox box(QMessageBox::Warning, u"SED fit"_s,
+                    u"Bands shorter than %1 µm are ticked (%2 µm)."_s
+                            .arg(visivo::SedBuilder::kColdDustMinWavelengthUm, 0, 'g', 4)
+                            .arg(names.join(u", "_s)),
+                    QMessageBox::NoButton, this);
+    box.setInformativeText(
+            u"A greybody describes cold dust. Emission at these wavelengths comes from warmer "
+            u"material, and fitting it with the rest usually pulls the temperature up and "
+            u"leaves a poor fit."_s);
+    QPushButton *exclude = box.addButton(u"Exclude them"_s, QMessageBox::AcceptRole);
+    QPushButton *keep = box.addButton(u"Fit anyway"_s, QMessageBox::ActionRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(exclude);
+    box.exec();
+    if (box.clickedButton() == keep) {
+        // The user knows their SED: asked once per window, not once per fit.
+        m_coldDustAccepted = true;
+        return true;
+    }
+    if (box.clickedButton() != exclude)
+        return false;
+    if (!visivo::SedBuilder::untickBandsShorterThan(
+                m_rawPoints, visivo::SedBuilder::kColdDustMinWavelengthUm)) {
+        QMessageBox::information(
+                this, u"SED fit"_s,
+                u"Fewer than two bands remain above %1 µm, so the short ones stay in the fit."_s
+                        .arg(visivo::SedBuilder::kColdDustMinWavelengthUm, 0, 'g', 4));
+        return true;
+    }
+    m_log->append(u"Unticked the bands shorter than %1 µm: %2 µm."_s
+                          .arg(visivo::SedBuilder::kColdDustMinWavelengthUm, 0, 'g', 4)
+                          .arg(names.join(u", "_s)));
+    rebuildDisplayedPoints();
+    photometryChanged();
+    return true;
+}
+
 void SedWindow::runModelFit()
 {
     if (m_modelWatcher.isRunning())
+        return;
+    double distancePc = 0.0;
+    if (!requireDistance(&distancePc, u"Theoretical models"_s))
         return;
     const QVector<BackendSedPoint> points = selectedPoints();
     if (distinctDetectionWavelengths(points) < 2) {
@@ -1205,7 +1298,7 @@ void SedWindow::runModelFit()
     const QString token = m_backendToken;
     const QString service = m_modelsServiceUrl;
     const QString label = m_sed.sourceLabel;
-    const double distance = m_distance->value();
+    const double distance = distancePc;
     const double prefilter = m_prefilter->value();
     const double midIr = m_weightMidIr->value();
     const double farIr = m_weightFarIr->value();
@@ -1871,6 +1964,36 @@ void SedWindow::showFitResults()
         m_resultTable->setItem(row, 3, readOnlyItem(u"%1 band(s), %2 UL"_s
                                                             .arg(fit.bandsUsed)
                                                             .arg(fit.bandsUpperLimit)));
+        // Notes that belong to the result, not to the log scrolling past below it.
+        const auto addNote = [&](const QString &title, const QString &text) {
+            const int noteRow = m_resultTable->rowCount();
+            m_resultTable->insertRow(noteRow);
+            m_resultTable->setItem(noteRow, 0, readOnlyItem(modelName));
+            m_resultTable->setItem(noteRow, 1, readOnlyItem(title));
+            auto *item = readOnlyItem(text);
+            item->setForeground(QColor(0xd9, 0x53, 0x4f));
+            item->setToolTip(text);
+            m_resultTable->setItem(noteRow, 2, item);
+            m_resultTable->setSpan(noteRow, 2, 1, 2);
+        };
+        if (visivo::SedBuilder::isPoorFit(fit.chi2Reduced)) {
+            addNote(u"Poor fit"_s,
+                    u"χ²ᵣ = %1: the model does not describe these bands. Check the errors, "
+                    u"the bands below %2 µm and the ranges."_s
+                            .arg(formatValue(fit.chi2Reduced))
+                            .arg(visivo::SedBuilder::kColdDustMinWavelengthUm, 0, 'g', 4));
+        }
+        if (!fit.atRangeEdge.isEmpty()) {
+            QStringList labels;
+            for (const QString &key : fit.atRangeEdge)
+                labels << parameterLabel(key);
+            const bool shortBands = std::any_of(
+                    m_provenance.points.cbegin(), m_provenance.points.cend(),
+                    [](const BackendSedPoint &p) {
+                        return p.wavelengthUm < visivo::SedBuilder::kColdDustMinWavelengthUm;
+                    });
+            addNote(u"Range edge"_s, visivo::SedBuilder::rangeEdgeNote(labels, shortBands));
+        }
     }
     m_resultTable->resizeColumnsToContents();
 

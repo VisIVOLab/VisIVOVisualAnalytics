@@ -1839,6 +1839,9 @@ struct BackendSedFit
     QStringList unbounded;
     /// Parameters whose best value sits on the edge of the search range.
     QStringList atBoundary;
+    /// Parameters whose best value sits on an end of the range the user typed
+    /// (the fit never leaves that range): widen it, or the data want more.
+    QStringList atRangeEdge;
     QStringList warnings;
     double chi2{ 0. };
     /// NaN when @ref dof is not positive: an under-determined fit has no

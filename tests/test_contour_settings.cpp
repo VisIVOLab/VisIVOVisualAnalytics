@@ -609,6 +609,54 @@ void TestContourSettings::aSimulationFieldFallsBackToLogLevels()
     QVERIFY(note.contains(QStringLiteral("evenly")));
 }
 
+void TestContourSettings::startingBoundsFollowTheDisplayRangeNotTheDataExtremes()
+{
+    // A map with one compact peak 250 times the rest (a Hi-GAL field, in MJy/sr):
+    // the colour bar shows the body of the map, the data reach the peak.
+    const auto bounds = vc::startingBounds(121.0, 704.0, -355.0, 1.85e5);
+    QCOMPARE(bounds.first, 121.0);
+    QCOMPARE(bounds.second, 704.0);
+
+    // Fifteen linear levels over it are all inside the map; over the data's own
+    // extremes only the first two or three would be.
+    vc::Settings s;
+    s.count = 15;
+    s.lower = bounds.first;
+    s.upper = bounds.second;
+    const std::vector<double> shown = vc::levels(s);
+    QCOMPARE(int(shown.size()), 15);
+    QVERIFY(shown.back() < 1000.0);
+    s.lower = -355.0;
+    s.upper = 1.85e5;
+    const std::vector<double> spread = vc::levels(s);
+    const auto insideBody = std::count_if(spread.begin(), spread.end(),
+                                          [](double v) { return v < 704.0; });
+    QVERIFY(insideBody <= 2);
+
+    // No usable display range (unset, empty, inverted): the data's own.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(vc::startingBounds(nan, nan, 1.0, 2.0), std::make_pair(1.0, 2.0));
+    QCOMPARE(vc::startingBounds(5.0, 5.0, 1.0, 2.0), std::make_pair(1.0, 2.0));
+    QCOMPARE(vc::startingBounds(9.0, 5.0, 1.0, 2.0), std::make_pair(1.0, 2.0));
+    QCOMPARE(vc::startingBounds(0.0, 0.0, -3.0, 4.0), std::make_pair(-3.0, 4.0));
+}
+
+void TestContourSettings::theEvenFallbackSpansTheDisplayRangeWhenThereIsOne()
+{
+    // Negative and zero only: no sigma, no log levels, so an even spread.
+    const vc::DataStats st = vc::dataStats({ -3.0, -2.0, -1.0, 0.0 });
+    QString note;
+    const vc::Settings data = vc::defaultSettings(st, false, &note);
+    QCOMPARE(data.levelMode, vc::LevelMode::Count);
+    QCOMPARE(data.lower, -3.0);
+    QCOMPARE(data.upper, 0.0);
+    const vc::Settings shown = vc::defaultSettings(st, false, &note, -2.0, -0.5);
+    QCOMPARE(shown.levelMode, vc::LevelMode::Count);
+    QCOMPARE(shown.lower, -2.0);
+    QCOMPARE(shown.upper, -0.5);
+    QVERIFY(note.contains(QStringLiteral("-2")));
+}
+
 void TestContourSettings::theLevelsInUseAreDescribed()
 {
     vc::Settings s;

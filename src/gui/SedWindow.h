@@ -19,6 +19,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <optional>
 #include <vector>
 
 class QCheckBox;
@@ -27,6 +28,7 @@ class QCustomPlot;
 class QCPGraph;
 class QDoubleSpinBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
@@ -60,10 +62,17 @@ private slots:
     void showPointTooltip(QMouseEvent *event);
     /// Sum the branches at each wavelength into one point, and back again.
     void setBranchesCollapsed(bool collapsed);
-    /// Tick the bands from the "Fit λ ≥" field up, untick the rest.
+    /// Tick the bands from the "Fit λ ≥" field up, untick the rest. Runs as
+    /// soon as the field changes.
     void applyFitRange();
     /// Scale the 350 and 500 µm fluxes to the 250 µm source size, and back.
     void setScaledTo250(bool scaled);
+    /// The distance typed in the Fit tab, in pc. False, with the field marked
+    /// and a message shown, when it is empty or not a positive number.
+    bool requireDistance(double *distancePc, const QString &title);
+    /// Before a greybody fit: warn when bands shorter than 70 µm are ticked and
+    /// offer to untick them. False when the user cancels.
+    bool confirmColdDustBands();
     void runModelFit();
     void onGreybodyFitFinished();
     void onModelFitFinished();
@@ -163,6 +172,8 @@ private:
     /// The user typed in the parameter panel before the backend's defaults
     /// arrived; the late answer must not overwrite their numbers.
     bool m_parametersTouched{ false };
+    /// The user chose "Fit anyway" with bands shorter than 70 µm ticked: not asked again.
+    bool m_coldDustAccepted{ false };
     /// Bumped by every change to the photometry or the fit parameters.
     quint64 m_inputRevision{ 0 };
 
@@ -178,7 +189,9 @@ private:
     QPointer<QLabel> m_statusLabel;
 
     QPointer<QComboBox> m_modelCombo;
-    QPointer<QDoubleSpinBox> m_distance;
+    /// A line edit, not a spin box: the distance is required and has no
+    /// default, and a spin box cannot be empty.
+    QPointer<QLineEdit> m_distance;
     QPointer<QDoubleSpinBox> m_kappaRef;
     QPointer<QDoubleSpinBox> m_lambdaRef;
     QPointer<QDoubleSpinBox> m_sizeArcsec;

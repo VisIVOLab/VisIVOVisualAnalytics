@@ -599,6 +599,70 @@ inline bool applyDefaultFitRange(std::vector<SedPoint> &points, double minWavele
     return applied;
 }
 
+/// Bands shorter than this are warm emission a cold greybody does not describe.
+/// The fit warns before it runs with such a band ticked.
+constexpr double kColdDustMinWavelengthUm = 70.0;
+
+/// Distinct wavelengths (µm, ascending) of the ticked bands shorter than
+/// @p minWavelengthUm, upper limits included: a limit at 24 µm is still a
+/// constraint the cold-dust model has to meet.
+inline std::vector<double> tickedBandsShorterThan(const std::vector<SedPoint> &points,
+                                                  double minWavelengthUm)
+{
+    std::vector<double> out;
+    for (const SedPoint &point : points) {
+        if (point.use && point.wavelengthUm < minWavelengthUm)
+            out.push_back(point.wavelengthUm);
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+/// Untick every band shorter than @p minWavelengthUm. Leaves the SED alone and
+/// returns false when that would leave fewer than two detected bands, since a
+/// fit needs two.
+inline bool untickBandsShorterThan(std::vector<SedPoint> &points, double minWavelengthUm)
+{
+    std::vector<double> kept;
+    for (const SedPoint &point : points) {
+        if (point.use && !point.upperLimit && point.wavelengthUm >= minWavelengthUm
+            && std::find(kept.begin(), kept.end(), point.wavelengthUm) == kept.end()) {
+            kept.push_back(point.wavelengthUm);
+        }
+    }
+    if (kept.size() < 2)
+        return false;
+    for (SedPoint &point : points) {
+        if (point.wavelengthUm < minWavelengthUm)
+            point.use = false;
+    }
+    return true;
+}
+
+/// A reduced χ² this far above 1 means the model does not describe the bands,
+/// whatever the error bars say. Not a statistical test: a flag for the reader.
+constexpr double kPoorFitChi2Reduced = 10.0;
+
+inline bool isPoorFit(double chi2Reduced)
+{
+    return std::isfinite(chi2Reduced) && chi2Reduced > kPoorFitChi2Reduced;
+}
+
+/// What to tell the user when the best fit lies on the edge of a range they
+/// typed. @p parameters are display names; @p shortBands is true when a band
+/// shorter than @ref kColdDustMinWavelengthUm is in the fit, the usual reason.
+inline QString rangeEdgeNote(const QStringList &parameters, bool shortBands)
+{
+    QString text = QStringLiteral("%1 at the edge of the range: widen it")
+                           .arg(parameters.join(QStringLiteral(", ")));
+    if (shortBands) {
+        text += QStringLiteral(", or remove the bands < %1 µm")
+                        .arg(kColdDustMinWavelengthUm, 0, 'g', 4);
+    }
+    return text;
+}
+
 /// SPIRE beams (HPBW, arcsec) used to deconvolve Hi-GAL source sizes, from
 /// Giannini et al. (2012), whose method Elia et al. (2017, 2021) follow. 0 for
 /// a wavelength without one.

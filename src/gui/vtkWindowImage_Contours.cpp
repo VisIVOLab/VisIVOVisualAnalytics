@@ -197,15 +197,27 @@ void vtkWindowImage::setupContourPipeline()
     ContourLayer *layer = ownContourLayer();
     vc::Settings s = layer->settings();
 
-    // The bounds follow the data until the user overrides them: setContoursVisible()
-    // rebuilds this pipeline after every preview -> full swap, and re-reading the
-    // range then would silently discard the numbers typed in the panel.
+    // The bounds follow what the window displays (the colour bar's range, the
+    // data's min..max only when there is none) until the user overrides them:
+    // setContoursVisible() rebuilds this pipeline after every preview -> full
+    // swap, and re-reading the range then would silently discard the numbers
+    // typed in the panel. Data min..max is the wrong default: one compact peak
+    // far above the rest leaves a single tiny contour.
     double range[2];
     imageData->GetScalarRange(range);
-    if (!m_contourBoundsUserSet && std::isfinite(range[0]) && std::isfinite(range[1])
-        && range[0] < range[1]) {
-        s.lower = range[0];
-        s.upper = range[1];
+    double display[2] = { std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::quiet_NaN() };
+    if (this->layers) {
+        if (vtkLookupTable *lut = this->layers->getLookupTable(this->layers->getMasterIndex()))
+            lut->GetTableRange(display);
+    }
+    if (!m_contourBoundsUserSet) {
+        const auto bounds = vc::startingBounds(display[0], display[1], range[0], range[1]);
+        if (std::isfinite(bounds.first) && std::isfinite(bounds.second)
+            && bounds.first < bounds.second) {
+            s.lower = bounds.first;
+            s.upper = bounds.second;
+        }
     }
     // Levels in sigma need a noise: start from the pixels' own.
     if (!(s.sigma > 0.0))

@@ -13,6 +13,28 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### SED fitting and contour levels
+
+- **The SED fit stays inside the ranges you set (#859).** The grid refinement
+  pushed a range outward whenever the best value sat on its wall, so a λ₀ range
+  of 10 to 300 µm could return 4.4 µm. Each refinement step is now clamped to
+  the range typed in the Fit tab. A best fit on an end of a range is reported
+  in the Results table and the log ("at the edge of the range: widen it, or
+  remove the bands < 70 µm").
+- **SED inputs (#859).** *Fit greybody* warns when bands shorter than 70 µm are
+  ticked (a greybody describes cold dust) and offers to untick them. The
+  distance has no default any more: the field is empty until you type one, and
+  both fits ask for it. *Fit λ ≥* ticks the bands as soon as it changes, and the
+  *Tick these bands* button is gone. A reduced χ² above 10 adds a *Poor fit*
+  row next to the result.
+- **Contours start at the colour bar's range (#859).** The image's own contours
+  and a cube's slice contours used the data's minimum and maximum as *Lower* and
+  *Upper*, so one compact peak far above the rest left a single tiny contour.
+  They now start at the range of the colour bar (and follow it until you type a
+  bound); the contours of a cube pane use the pane's range for their fallback
+  levels. *n × σ of the noise* (3, 5, 10, 20 σ, with the existing noise
+  estimate) and logarithmic levels stay one choice away in the same panel.
+
 ### Cubes and images
 
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a

@@ -61,6 +61,7 @@ BackendSedFit parseFit(const QJsonObject &object)
     fit.uncertainties = toDoubleMap(object.value(QStringLiteral("uncertainties")).toObject());
     fit.unbounded = toStringList(object.value(QStringLiteral("unbounded")).toArray());
     fit.atBoundary = toStringList(object.value(QStringLiteral("at_boundary")).toArray());
+    fit.atRangeEdge = toStringList(object.value(QStringLiteral("at_range_edge")).toArray());
     fit.warnings = toStringList(object.value(QStringLiteral("warnings")).toArray());
     fit.chi2 = object.value(QStringLiteral("chi2")).toDouble();
     // dof ≤ 0 means there IS no reduced χ², and the backend sends null. Reading

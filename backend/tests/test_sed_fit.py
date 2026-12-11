@@ -137,9 +137,9 @@ def test_thin_fit_flags_a_solution_pinned_to_the_range_edge():
                       # The true temperature is above this ceiling.
                       temp_range=[5.0, 12.0, 8], beta_range=[2.0, 2.0, 1],
                       colour_correction=False)
-    # The refinement is allowed to push the ceiling out, so either it escaped
-    # (and found ~35 K) or it reports the edge — never a silent 12 K.
-    assert result.parameters["temperature_k"] > 12.0 or "temperature" in result.at_boundary
+    # The refinement stays inside the range the user typed and says so.
+    assert result.parameters["temperature_k"] <= 12.0
+    assert "temperature_k" in result.at_range_edge
 
 
 def test_upper_limits_are_excluded_from_chi2_but_still_reject_models():
@@ -530,16 +530,17 @@ def test_thick_fit_with_every_axis_free():
         <= result.parameter_bounds["mass_msun"][1]
 
 
-def test_thick_scale_can_escape_the_range_it_was_given():
-    # True size 40″ with the range topping out at 1×25″: the refinement must be
-    # able to push the ceiling out, or flag that it stopped at the wall.
+def test_thick_scale_stops_at_the_wall_of_the_range_it_was_given():
+    # True size 40″ with the range topping out at 1×25″: the refinement must
+    # stop at the wall and flag it, not push the ceiling out.
     lam = [24.0, 70.0, 160.0, 250.0, 350.0]
     flux = greybody_thick(lam, size_arcsec=40.0, temperature=25.0, beta=2.0, lambda0_um=100.0)
     result = fit_thick(lam, flux, distance_pc=2000.0, kappa_ref=0.1, lambda_ref_um=300.0,
                        size_arcsec=25.0, temp_range=[25.0, 25.0, 1], beta_range=[2.0, 2.0, 1],
                        lambda0_range=[100.0, 100.0, 1], scale_range=[0.5, 1.0, 10],
                        errors_jy=[0.02 * f for f in flux], colour_correction=False)
-    assert result.parameters["size_arcsec"] > 25.0 or "scale" in result.at_boundary
+    assert result.parameters["scale"] <= 1.0
+    assert "scale" in result.at_range_edge
 
 
 def test_degrees_of_freedom_count_free_parameters_not_grid_steps():
@@ -759,3 +760,70 @@ def test_a_side_the_search_never_explored_is_reported_as_open():
     # lower bound to quote.
     if result.parameters["mass_msun"] <= 250.0:
         assert "mass_msun" in result.unbounded
+
+
+# ── refinement stays inside the user's ranges (#859) ──────────────────────────
+
+_WIDE_BANDS = [8.0, 12.0, 24.0, 70.0, 160.0, 250.0, 350.0, 500.0, 870.0]
+
+
+def _noisy(flux, seed, rel=0.05):
+    rng = np.random.default_rng(seed)
+    flux = np.asarray(flux) * (1.0 + rel * rng.standard_normal(len(flux)))
+    return flux, list(0.1 * flux)
+
+
+def test_thick_lambda0_never_leaves_the_range_the_user_set():
+    # A source that is optically thick out to the far infrared (true λ₀ = 4 µm)
+    # fitted with λ₀ limited to 10-300 µm: the old refinement walked the wall
+    # out to 3.9 µm. The answer must stay in range and say it is on the wall.
+    flux = greybody_thick(_WIDE_BANDS, size_arcsec=25.0, temperature=22.0, beta=2.0,
+                          lambda0_um=4.0)
+    flux, errors = _noisy(flux, 3)
+    result = fit_thick(_WIDE_BANDS, flux, distance_pc=2000.0, kappa_ref=0.1,
+                       lambda_ref_um=300.0, size_arcsec=25.0, temp_range=[10.0, 60.0, 20],
+                       beta_range=[2.0, 2.0, 1], lambda0_range=[10.0, 300.0, 20],
+                       scale_range=[1.0, 1.0, 1], errors_jy=errors, colour_correction=False)
+    assert 10.0 <= result.parameters["lambda0_um"] <= 300.0
+    assert "lambda0_um" in result.at_range_edge
+    message = next(w for w in result.warnings if w.startswith("λ₀ is at the edge"))
+    assert "widen the range" in message and "remove the bands < 70" in message
+
+
+def test_every_axis_stays_inside_its_range_when_the_data_ask_for_more():
+    flux = np.asarray(greybody_thick(_WIDE_BANDS, size_arcsec=25.0, temperature=22.0,
+                                     beta=2.0, lambda0_um=150.0))
+    flux[:3] *= [40.0, 25.0, 8.0]          # warm excess no cold greybody can follow
+    flux, errors = _noisy(flux, 3)
+    ranges = {"temp_range": [10.0, 60.0, 20], "beta_range": [1.5, 2.5, 6],
+              "lambda0_range": [10.0, 300.0, 20], "scale_range": [0.5, 2.0, 10]}
+    result = fit_thick(_WIDE_BANDS, flux, distance_pc=2000.0, kappa_ref=0.1,
+                       lambda_ref_um=300.0, size_arcsec=25.0, errors_jy=errors,
+                       colour_correction=False, **ranges)
+    for name, key in (("temperature_k", "temp_range"), ("beta", "beta_range"),
+                      ("lambda0_um", "lambda0_range"), ("scale", "scale_range")):
+        lo, hi = ranges[key][:2]
+        assert lo <= result.parameters[name] <= hi, name
+        blo, bhi = result.parameter_bounds[name]
+        assert lo <= blo and bhi <= hi, name
+
+
+def test_an_interior_solution_is_not_flagged_as_on_the_edge():
+    flux = greybody_thin(HIGAL_BANDS, 250.0, 22.0, 2.0, 1500.0, 0.1, 300.0)
+    result = fit_thin(HIGAL_BANDS, flux, distance_pc=1500.0, kappa_ref=0.1,
+                      lambda_ref_um=300.0, mass_range=[10.0, 3000.0, 15],
+                      temp_range=[8.0, 40.0, 15], beta_range=[2.0, 2.0, 1],
+                      colour_correction=False)
+    assert result.at_range_edge == []
+    assert not any("edge of the range" in w for w in result.warnings)
+
+
+def test_a_low_mass_interior_solution_is_not_an_edge_on_the_log_mass_axis():
+    # Mass is stepped in M^0.2; a linear tolerance on 1-5000 would flag M = 3.
+    flux = greybody_thin(HIGAL_BANDS, 3.0, 15.0, 2.0, 1500.0, 0.1, 300.0)
+    result = fit_thin(HIGAL_BANDS, flux, distance_pc=1500.0, kappa_ref=0.1,
+                      lambda_ref_um=300.0, mass_range=[1.0, 5000.0, 30],
+                      temp_range=[8.0, 40.0, 15], beta_range=[2.0, 2.0, 1],
+                      colour_correction=False)
+    assert 1.0 < result.parameters["mass_msun"] < 10.0
+    assert "mass_msun" not in result.at_range_edge

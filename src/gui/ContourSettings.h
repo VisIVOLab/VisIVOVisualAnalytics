@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace visivo::contours {
@@ -266,6 +267,19 @@ inline bool isRadioUnit(const QString &bunit)
     return u.contains(QLatin1String("jy")) || u.contains(QLatin1String("beam"));
 }
 
+/// The bounds a set of contours between two limits starts with: the range the
+/// window displays (its colour bar) when it has one, else the data's own. The
+/// data's min..max is the wrong default: on a map with one compact peak far
+/// above the rest, fifteen levels over it leave a single small contour, while
+/// the colour bar is already the range the user chose to look at.
+inline std::pair<double, double> startingBounds(double displayLo, double displayHi,
+                                                double dataLo, double dataHi)
+{
+    if (std::isfinite(displayLo) && std::isfinite(displayHi) && displayLo < displayHi)
+        return { displayLo, displayHi };
+    return { dataLo, dataHi };
+}
+
 /// The levels a file's contours start with (Load Contour from FITS): 3, 5, 10
 /// and 20 sigma of its noise, and -3 sigma, dashed, when @p radio (a radio
 /// image has a negative side that is noise or a sidelobe worth seeing). When
@@ -275,7 +289,11 @@ inline bool isRadioUnit(const QString &bunit)
 /// zero) the levels are logarithmic
 /// between the 5th and 99.5th percentile of the positive values, and @p note
 /// says so; with no positive values they are linear over the range.
-inline Settings defaultSettings(const DataStats &st, bool radio, QString *note = nullptr)
+/// The range is the window's display range when @p displayLo/@p displayHi are
+/// given (see startingBounds), else the data's.
+inline Settings defaultSettings(const DataStats &st, bool radio, QString *note = nullptr,
+                                double displayLo = std::numeric_limits<double>::quiet_NaN(),
+                                double displayHi = std::numeric_limits<double>::quiet_NaN())
 {
     Settings s;
     s.colourMode = ColourMode::Single;
@@ -283,8 +301,10 @@ inline Settings defaultSettings(const DataStats &st, bool radio, QString *note =
         note->clear();
     if (!st.valid)
         return s;
-    s.lower = st.min;
-    s.upper = st.max;
+    const std::pair<double, double> bounds =
+            startingBounds(displayLo, displayHi, st.min, st.max);
+    s.lower = bounds.first;
+    s.upper = bounds.second;
     // Noise is centred on zero and reaches below it, and the data reach its
     // 3-sigma level: an all-positive field (a density, an optical image on a sky
     // level) has a MAD that is not a noise, and 3 x it is just a small number.

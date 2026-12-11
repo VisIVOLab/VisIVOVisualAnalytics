@@ -43,6 +43,8 @@ private slots:
     void radioImagesAlsoGetMinusThreeSigmaDashed();
     void aMaskedMomentMapFallsBackToLogLevels();
     void aSimulationFieldFallsBackToLogLevels();
+    void startingBoundsFollowTheDisplayRangeNotTheDataExtremes();
+    void theEvenFallbackSpansTheDisplayRangeWhenThereIsOne();
     void theLevelsInUseAreDescribed();
     void rescalingKeepsEveryLevelsPhysicalValue();
 };

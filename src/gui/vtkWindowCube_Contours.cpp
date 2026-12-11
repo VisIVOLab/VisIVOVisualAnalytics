@@ -399,6 +399,20 @@ void vtkWindowCube::startSliceContours()
     if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0))
         if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer()))
             s.sigma = ContourLayer::noiseOf(image);
+    // Until the user types bounds, the levels span what the slice displays (its
+    // colour bar), not the cube's whole data range: one bright channel peak far
+    // above the rest would leave a single tiny contour.
+    if (!m_contourBoundsTyped && this->lutSlice) {
+        double display[2];
+        this->lutSlice->GetTableRange(display);
+        const auto bounds = vc::startingBounds(display[0], display[1], s.lower, s.upper);
+        // The panel shows nine digits: the two bounds must stay two numbers.
+        if (QString::number(bounds.first, 'g', 9).toDouble()
+            < QString::number(bounds.second, 'g', 9).toDouble()) {
+            s.lower = bounds.first;
+            s.upper = bounds.second;
+        }
+    }
     this->applyContourPixelScale();
     m_contourLayer->setSettings(s);
     m_contourLayer->setVisible(true);
@@ -433,7 +447,10 @@ void vtkWindowCube::startProductContours(const QString &productId)
     // that is zero outside its mask, a simulated field) the levels are
     // logarithmic between percentiles of the positive values, and the note says so.
     const bool radio = vc::isRadioUnit(product->unit) || std::isfinite(m_beamMajorDeg);
-    set.layer->setSettings(vc::defaultSettings(ContourLayer::statsOf(data), radio, &set.note));
+    // The pane's own colour range is what the fallback levels span.
+    set.layer->setSettings(vc::defaultSettings(ContourLayer::statsOf(data), radio, &set.note,
+                                               m_paneViews[slot]->rangeMin(),
+                                               m_paneViews[slot]->rangeMax()));
     set.layer->setVisible(true);
     m_productContours.append(set);
     this->syncProductContours();
