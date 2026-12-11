@@ -207,6 +207,42 @@ void applyGate(Action *action, const Gate &gate, bool keepOn = false)
     action->setStatusTip(tip);
 }
 
+// ── Tool clarity (issue #863) ───────────────────────────────────────────────
+
+/// Gaussian components: Fit needs a map to fit and an area region to fit inside.
+/// @p haveMap: the window has a map the tool can read; @p noMapReason says what is
+/// missing when it has not. @p haveAreaRegion: the selected region has an area (box,
+/// circle, ellipse, polygon), as ImageFitRegions.h's fitRegionOf() decides.
+inline Gate imageFitRun(bool haveMap, const QString &noMapReason, bool haveAreaRegion)
+{
+    if (!haveMap)
+        return deny(noMapReason.isEmpty() ? QStringLiteral("There is no map to fit.")
+                                          : noMapReason);
+    if (!haveAreaRegion)
+        return deny(QStringLiteral("Needs an area region: draw a box, circle, ellipse or "
+                                   "polygon on the image and select it (step 1). The fit runs "
+                                   "inside it."));
+    return allow();
+}
+
+/// The HI mass of a region: the map shown has to be an HI flux (Jy/beam km/s, Jy km/s
+/// and the like, of the 21-cm line). @p applies is visivo::flux::hiMassApplies() of the
+/// shown unit; @p shownUnit the unit as shown, for the reason.
+inline QString needHiFluxMap()
+{
+    return QStringLiteral("Needs a map of HI flux integrated over velocity (a moment 0 in "
+                          "Jy/beam km/s or Jy km/s, of the 21-cm line).");
+}
+
+inline Gate hiMass(bool applies, const QString &shownUnit)
+{
+    if (applies)
+        return allow();
+    const QString unit = shownUnit.trimmed();
+    return deny(unit.isEmpty() ? needHiFluxMap()
+                               : needHiFluxMap() + QStringLiteral(" The map shown is in %1.").arg(unit));
+}
+
 }   // namespace CommandGate
 
 #endif   // COMMAND_GATE_H

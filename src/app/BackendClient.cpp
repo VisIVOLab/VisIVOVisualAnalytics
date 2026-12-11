@@ -651,6 +651,9 @@ BackendSessionDatasetsResult BackendClient::listSessionDatasets(const QString &s
         d.width     = e.value(QStringLiteral("width")).toInt(0);
         d.height    = e.value(QStringLiteral("height")).toInt(0);
         d.depth     = e.value(QStringLiteral("depth")).toInt(0);
+        d.bunit     = e.value(QStringLiteral("bunit")).toString();
+        d.spectralAxisType = e.value(QStringLiteral("spectral_axis_type")).toString();
+        d.spectralAxisUnit = e.value(QStringLiteral("spectral_axis_unit")).toString();
         result.datasets.push_back(d);
     }
     result.valid = true;

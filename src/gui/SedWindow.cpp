@@ -394,6 +394,14 @@ void SedWindow::buildUi()
     auto *resultPage = new QWidget(m_tabs);
     auto *resultLayout = new QVBoxLayout(resultPage);
     resultLayout->setContentsMargins(6, 6, 6, 6);
+    // What the fit took, above its numbers (issue #863): the bands, and the Fit-tab settings,
+    // which a fit pressed from the Photometry tab may never have shown the user.
+    m_fitUsed = new QLabel(resultPage);
+    m_fitUsed->setWordWrap(true);
+    m_fitUsed->setTextFormat(Qt::PlainText);
+    m_fitUsed->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    m_fitUsed->hide();
+    resultLayout->addWidget(m_fitUsed);
     m_resultTable = new QTableWidget(resultPage);
     m_resultTable->setColumnCount(4);
     m_resultTable->setHorizontalHeaderLabels(
@@ -1404,6 +1412,8 @@ void SedWindow::clearFits()
     m_resultTable->setRowCount(0);
     if (m_resultNotes)
         m_resultNotes->hide();
+    if (m_fitUsed)
+        m_fitUsed->hide();
     m_log->clear();
     m_resultsStale = false;
     updateIdleStatus();
@@ -2016,6 +2026,18 @@ void SedWindow::showFitResults()
             addNote(u"Range edge"_s, fit.rangeEdgeNote);
     }
     m_resultTable->resizeColumnsToContents();
+    // The inputs of this result, from what was sent (m_provenance), not from the fields,
+    // which the user may have edited since.
+    std::vector<std::pair<double, bool>> bands;
+    for (const BackendSedPoint &p : m_provenance.points)
+        bands.emplace_back(p.wavelengthUm, p.upperLimit);
+    m_fitUsed->setText(
+            visivo::SedBuilder::bandsUsedText(bands) + u"\n"_s
+            + visivo::SedBuilder::parametersUsedText(
+                    m_provenance.model, m_provenance.distancePc, m_provenance.kappaRef,
+                    m_provenance.lambdaRefUm, m_provenance.sizeArcsec,
+                    m_provenance.colourCorrection));
+    m_fitUsed->show();
     m_resultNotes->setText(noteHtml.join(QString()));
     m_resultNotes->setToolTip(notePlain.join(u"\n"_s));
     m_resultNotes->setVisible(!noteHtml.isEmpty());

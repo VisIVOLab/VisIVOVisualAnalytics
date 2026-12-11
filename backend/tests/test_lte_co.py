@@ -372,6 +372,54 @@ async def test_noise_below_threshold_is_flagged(client, auth_headers, tmp_path):
     assert np.all(flag == L.FLAG_LOW_SNR)
     tau, _ = _read(out, "tau_13co")
     assert np.isnan(tau).all()
+    # Issue #863: said, not left to empty maps; flagged pixels are NaN in the ratio too.
+    assert out["warnings"][0].startswith("No pixel was solved in the velocity window 69 to 76")
+    assert "below 3 sigma" in out["warnings"][0]
+    ratio, _ = _read(out, "ratio")
+    assert np.isnan(ratio).all()
+
+
+@pytest.mark.asyncio
+async def test_a_solved_run_has_no_empty_map_warning(client, auth_headers, tmp_path):
+    a, b, h, _ = await _pair(client, auth_headers, tmp_path)
+    out = (await client.post("/v1/products/lte_co", json=_cube_body(a, b), headers=h)).json()
+    assert out["valid"], out["error"]
+    assert not any(w.startswith("No pixel was solved") for w in out["warnings"])
+    ratio, _ = _read(out, "ratio")
+    assert np.isfinite(ratio).any()
+
+
+def test_the_no_signal_note_names_what_the_pixels_were():
+    from app.lte_products import no_signal_note
+    counts = {"ok": 0, "thin": 0, "no_solution": 2, "below_snr": 90, "no_tex": 0}
+    note = no_signal_note(counts, 100, 3.0, (10.0, 20.0), 8)
+    assert "90 of 100 pixels have a line below 3 sigma" in note
+    assert "8 have no data" in note and "2 have no LTE solution" in note
+    assert "10 to 20 km/s" in note and "NaN" in note
+    # A map has no window; a run that solved a pixel has nothing to warn about.
+    assert "velocity window" not in no_signal_note(counts, 100, 3.0, (None, None), 8)
+    assert no_signal_note({**counts, "ok": 1}, 100, 3.0, (10.0, 20.0), 8) is None
+
+
+@pytest.mark.asyncio
+async def test_the_session_listing_tells_a_line_map_from_a_continuum_one(
+        client, auth_headers, tmp_path):
+    line = tmp_path / "mom0.fits"
+    cont = tmp_path / "cont.fits"
+    h = fits.Header()
+    h["BUNIT"] = "K km/s"
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(line)
+    h["BUNIT"] = "Jy/beam"
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(cont)
+    a = await _open(client, auth_headers, line)
+    hdr = {**auth_headers, "X-Visivo-Session": a["session_id"]}
+    await _open(client, auth_headers, cont, headers=hdr)
+    resp = await client.get(f"/v1/sessions/{a['session_id']}/datasets", headers=hdr)
+    # The session may hold datasets of earlier tests: read the two by path.
+    by_unit = {Path(d["path"]).name: d["bunit"] for d in resp.json()["datasets"]}
+    assert by_unit["mom0.fits"] == "K km/s" and by_unit["cont.fits"] == "Jy/beam"
+    for d in resp.json()["datasets"]:
+        assert "spectral_axis_type" in d and "spectral_axis_unit" in d
 
 
 @pytest.mark.asyncio

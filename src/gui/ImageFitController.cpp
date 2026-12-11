@@ -3,6 +3,7 @@
 
 #include "ImageFitController.h"
 
+#include "CommandGate.h"
 #include "ImageFitRegions.h"
 #include "ToolResultDialog.h"
 #include "app/CosmologyReplay.h"
@@ -64,14 +65,19 @@ void ImageFitController::refreshSource()
     QString why;
     const bool have = m_host.target && m_host.target(&target, &why);
     m_settings->setSourceText(have ? u"Fits %1."_s.arg(target.sourceLabel) : QString());
-    m_settings->setAvailable(have, why);
     QString regionText = u"No region selected: select one with an area (box, circle, "
                          u"ellipse, polygon) to fit inside it."_s;
+    bool haveRegion = false;
     if (m_host.regions) {
-        if (const auto *r = imf::fitRegionOf(*m_host.regions))
+        if (const auto *r = imf::fitRegionOf(*m_host.regions)) {
             regionText = u"Fits inside %1."_s.arg(r->name);
+            haveRegion = true;
+        }
     }
     m_settings->setRegionText(regionText);
+    // Fit is greyed, with the reason, until there is an area region to fit inside (#863).
+    const CommandGate::Gate gate = CommandGate::imageFitRun(have, why, haveRegion);
+    m_settings->setAvailable(gate.enabled, gate.reason);
 }
 
 imf::Request ImageFitController::buildRequest(const ImageFitSettings &settings, const Target &target,
@@ -105,6 +111,12 @@ void ImageFitController::fit()
     if (m_host.regions)
         if (const auto *r = imf::fitRegionOf(*m_host.regions))
             region = visivo::regions::toCanonical(*r, 0.0);
+    // The button is greyed without one; this answers a fit asked for another way.
+    if (region.isEmpty()) {
+        if (m_host.status)
+            m_host.status(CommandGate::imageFitRun(true, {}, false).reason, 6000);
+        return;
+    }
     const imf::Request request = buildRequest(*m_settings, target, region);
     int n = 0;
     for (const imf::Guess &g : request.guesses) {

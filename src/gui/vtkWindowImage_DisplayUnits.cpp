@@ -97,6 +97,7 @@ QString vtkWindowImage::brightnessDisplayUnit() const
 void vtkWindowImage::refreshShownUnit()
 {
     this->refreshColourBarTitle();
+    this->refreshHiMassGate();   // an HI mass needs the unit shown to be an HI flux (#863)
     if (this->panelsActive())
         this->updatePanelBars();   // each panel's bar carries the unit too
     // An open profile is plotted in the unit shown: its value axis says so.

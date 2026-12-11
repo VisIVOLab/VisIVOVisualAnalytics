@@ -21,7 +21,10 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   then the collapsible sections *DATASET* with the path, session, backend, unit
   and beam, *LAYER* and *WCS* with the axes), *Analysis* (every tool, grouped as in the Tools
   menu), *Parameters* (the settings of the tool in use, shown when you start
-  it) and, on a backend dataset, *Copilot*.
+  it; if you move to another tab while a tool is on, *Parameters* carries a dot
+  to say its settings are waiting there) and, on a backend dataset, *Copilot*.
+  The Export recipe button of that tab saves a `visivo-recipe/1` file, which
+  *File ▸ Replay Recipe…* reads back.
 - Mode strip, in the row above the image, to the right of the *1 / 2 / 4* strip (the
   same row as the cube and particle windows' controls): *Pan*, *Probe*, *Region*,
   *Ruler*, *Annotate*. One mode is armed at a time and decides what a click on the
@@ -377,8 +380,10 @@ groups.
   pixels (below).
 - *Region Properties…*, *Analyse Region*, *Delete Region*, *Undo Region Edit*,
   *Redo Region Edit*: act on the selected region.
-- *HI Mass Distance…*: the distance for the HI mass of a region on a
-  moment-0 map.
+- *HI Mass*: the distance for the HI mass of a region on a moment-0 map,
+  typed in *Inspector ▸ Parameters* with the formula
+  M_HI = 2.356 × 10⁵ D² S under it. Greyed unless the map shown is an HI flux
+  (Jy/beam km/s, Jy km/s and the like).
 - *Import Region (CRTF/DS9)…*, *Export Region (CRTF/DS9)…*: read and write
   region files.
 
@@ -408,7 +413,7 @@ a background region's mean is subtracted and its error added, or the noise of
 the loaded pixels gives the error, and a map that looks masked gets a
 warning. A map integrated over frequency stays in Jy Hz here (an exported map
 carries no rest frequency). On a moment-0 map, *HI mass* follows at the
-distance set in *Tools ▸ Regions ▸ HI Mass Distance…*. With Stokes layers
+distance set with *Tools ▸ Regions ▸ HI Mass*. With Stokes layers
 loaded, per-Stokes values follow (integrated Jy over the same beam area, mean PA in degrees, mean
 P/I in percent).
 

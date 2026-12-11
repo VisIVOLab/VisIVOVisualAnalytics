@@ -13,6 +13,30 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Tool clarity (#863)
+
+- **The Parameters tab shows itself.** A tool's settings mounted while another
+  Inspector tab is in front mark the *Parameters* tab with a dot and name the
+  tool in its tooltip, in every viewer (the Inspector does it, not each window).
+  Its *Export recipe* button now says that *File ▸ Replay Recipe…* reads the file.
+- **Gaussian components are four numbered steps.** Draw an area region, add or
+  pick components, fit, keep as regions. *Fit* is greyed, with the reason on its
+  tooltip, until an area region is selected (it used to fit the whole map).
+- **HI Mass is a tool with a distance field.** *Tools ▸ Regions ▸ HI Mass*
+  replaces the *HI Mass Distance…* input dialog: the distance is typed in
+  *Inspector ▸ Parameters*, under the line M_HI = 2.356×10⁵ D² S, and the tool
+  is greyed unless the map shown is an HI flux (Jy/beam km/s, Jy km/s...).
+- **CO isotopologue LTE says what it needs.** The line pickers leave out
+  continuum maps; the required fields are listed above them; *Run* reports every
+  missing field at once; a run that solves no pixel says so (status line, result
+  warnings, backend log) and its maps are NaN where flagged, the ratio map
+  included. The session dataset listing now carries each dataset's `bunit` and
+  spectral axis.
+- **A SED result says what it was fitted with.** The bands that entered the fit,
+  the upper limits apart, and the Fit-tab settings it used, above the Results
+  table, so *Fit greybody* from the *Photometry* tab no longer hides its
+  parameters.
+
 ### SED fitting and contour levels
 
 - **The SED fit stays inside the ranges you set (#859).** The grid refinement

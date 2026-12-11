@@ -58,7 +58,7 @@ selected region is drawn thicker, lightly filled, with white handles.
 
 The same commands are in *Tools ▸ Regions*: *Region Properties…*, *Analyse
 Region*, *Delete Region*, *Undo Region Edit*, *Redo Region Edit*, and the
-setting *HI Mass Distance…*. Where regions overlap, a click on an outline
+tool *HI Mass* (the distance of the HI mass). Where regions overlap, a click on an outline
 picks that region, and inside, the smallest one wins. A click on a catalogue
 marker selects the source.
 
@@ -289,8 +289,13 @@ masked map). Compute the moment with the mask off for fluxes.
 beam, and *Flux note* says so; an exported moment map carries the beam of the
 central channel of its range.
 
-*Distance*. *Tools ▸ Regions ▸ HI Mass Distance…* takes a distance in Mpc
-(`25`) or a redshift (`z=0.0046`). A redshift gives the luminosity distance
+*Distance*. *Tools ▸ Regions ▸ HI Mass* puts a *Distance* field in *Inspector ▸
+Parameters*, with the formula M_HI = 2.356 × 10⁵ D² S under it (D in Mpc, S in
+Jy km/s). It takes a distance in Mpc (`25`) or a redshift (`z=0.0046`), and the
+setting is kept. The tool is offered only while the map shown is an HI flux (a
+moment 0 in Jy/beam km/s, Jy km/s and the like, of the 21-cm line); on any other
+map it is greyed and its tooltip names the unit shown. In a cube window it
+follows the moment maps held. A redshift gives the luminosity distance
 D_L in Planck18 and the mass M_HI = 2.356 × 10⁵ D_L² S / (1 + z) M☉, the flux
 being measured in the observed frame (Meyer et al. 2017, PASA 34, 52). Below
 cz = 1000 km/s peculiar velocities (about 300 km/s) dominate a distance from
@@ -541,9 +546,13 @@ viewer (on the 2D slice or on a moment map, whichever pane you are working
 in), and it is the same tool in both. The fit runs on the backend and reads
 only the region, so it works with *Remote* and on very large images.
 
+The tool's block in *Inspector ▸ Parameters* numbers the four steps where you
+do them: 1 draw an area region, 2 add or pick components, 3 fit, 4 keep as
+regions. *Fit* stays greyed, and its tooltip says why, until a region with an
+area is selected.
+
 1. Select a region with an area (box, circle, ellipse, polygon). The fit
-   uses the pixels inside it. With no region, a small image is fitted whole;
-   a large one asks for a region.
+   uses the pixels inside it, and *Fit* is greyed until there is one.
 2. Switch the tool on. Its parameters are in *Inspector ▸ Parameters*:
    - *Brightest peaks*: with no component listed, the fit starts from this many
      of the brightest peaks of the region.

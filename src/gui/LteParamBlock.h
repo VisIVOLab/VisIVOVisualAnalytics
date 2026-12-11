@@ -97,6 +97,7 @@ private:
 
     Context m_ctx;
     QVector<DatasetChoice> m_datasets;
+    int m_leftOutContinuum{ 0 };   ///< continuum maps the last listing left out
 
     QPointer<QComboBox> m_transition;
     QPointer<QComboBox> m_ds13;

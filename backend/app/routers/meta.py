@@ -117,5 +117,10 @@ async def session_datasets(session_id: str, token: str = _auth) -> dict:
             "width": int(entry.get("width", 0) or 0),
             "height": int(entry.get("height", 0) or 0),
             "depth": int(entry.get("depth", 0) or 0),
+            # What a tool needs to tell a line map from a continuum one without
+            # opening the dataset: the brightness unit and the spectral axis (#863).
+            "bunit": str(entry.get("bunit", "") or ""),
+            "spectral_axis_type": str(entry.get("spectral_axis_type", "") or ""),
+            "spectral_axis_unit": str(entry.get("spectral_axis_unit", "") or ""),
         })
     return {"session_id": session_id, "datasets": datasets}

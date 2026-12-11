@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -869,6 +870,53 @@ inline double observedPlusGreybodyLuminosityLsun(
     const double fluxWm2 = (trapezoid(observed) + trapezoid(tail)) * kJansky;
     const double distanceM = distancePc * kParsecM;
     return 4.0 * kPi * distanceM * distanceM * fluxWm2 / kSolarLuminosityW;
+}
+
+/// Which bands a fit used, said next to its result (issue #863): the wavelengths of the
+/// ticked detections, then the ticked upper limits, from (wavelength in µm, upper limit)
+/// pairs as sent. Branches of one band that were not collapsed count as "(2 points)".
+inline QString bandsUsedText(const std::vector<std::pair<double, bool>> &bands)
+{
+    const auto list = [&bands](bool upperLimits) {
+        std::map<double, int> counts;
+        for (const auto &b : bands)
+            if (b.second == upperLimits)
+                ++counts[b.first];
+        QStringList parts;
+        for (const auto &[wavelength, count] : counts) {
+            QString text = QString::number(wavelength, 'g', 5);
+            if (count > 1)
+                text += QStringLiteral(" (%1 points)").arg(count);
+            parts << text;
+        }
+        return parts;
+    };
+    const QStringList detections = list(false);
+    const QStringList limits = list(true);
+    QString text = detections.isEmpty()
+            ? QStringLiteral("No detection in the fit")
+            : QStringLiteral("%1 band(s) fitted: %2 µm").arg(detections.size()).arg(detections.join(QStringLiteral(", ")));
+    if (!limits.isEmpty())
+        text += QStringLiteral("; upper limits (not in the χ²): %1 µm").arg(limits.join(QStringLiteral(", ")));
+    return text + QLatin1Char('.');
+}
+
+/// The Fit-tab settings a result was computed with, said next to it, so a fit pressed from the
+/// Photometry tab shows which parameters it took even when the Fit tab was never opened.
+/// @p sizeArcsec <= 0 reads "none".
+inline QString parametersUsedText(const QString &model, double distancePc, double kappaRef,
+                                  double lambdaRefUm, double sizeArcsec, bool colourCorrection)
+{
+    const QString modelName = model == QLatin1String("thick") ? QStringLiteral("optically thick")
+            : model == QLatin1String("both")                  ? QStringLiteral("thin and thick")
+                                                              : QStringLiteral("optically thin");
+    return QStringLiteral("Model %1; distance %2 pc; κ = %3 cm²/g at %4 µm; source size %5; "
+                          "colour correction %6.")
+            .arg(modelName, QString::number(distancePc, 'g', 6), QString::number(kappaRef, 'g', 4),
+                 QString::number(lambdaRefUm, 'g', 5),
+                 sizeArcsec > 0.0 ? QStringLiteral("%1\"").arg(sizeArcsec, 0, 'g', 4)
+                                  : QStringLiteral("none"),
+                 colourCorrection ? QStringLiteral("on") : QStringLiteral("off"));
 }
 
 }   // namespace SedBuilder

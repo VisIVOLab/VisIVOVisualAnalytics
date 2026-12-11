@@ -81,6 +81,7 @@ class DatasetBeamControl;
 class DatasetUnitControl;
 class ToolResultDialog;
 class RegionPropertiesBlock;
+class HiMassBlock;
 class RgbToolBlock;
 class PathProfileTool;
 class vtkCallbackCommand;
@@ -958,7 +959,11 @@ private:
     QAction *m_actDeleteRegion{ nullptr };
     QAction *m_actUndoRegion{ nullptr };
     QAction *m_actRedoRegion{ nullptr };
-    QAction *m_actHiDistance{ nullptr };   ///< Tools ▸ Regions ▸ HI Mass Distance… (issue #401)
+    QAction *m_actHiDistance{ nullptr };   ///< Tools ▸ Regions ▸ HI Mass (issues #401, #863)
+    QPointer<HiMassBlock> m_hiMassBlock;   ///< its distance, in the Inspector while the tool is on
+    void setHiMassToolOn(bool on);
+    /// Greys HI Mass unless the map shown is an HI flux, and tells the block which.
+    void refreshHiMassGate();
     QAction *m_actAnalyseRegion{ nullptr };
     void setupRegionList(vtkRenderer *renderer);
     void setupRegionListActions();

@@ -176,6 +176,9 @@ struct BackendSessionDatasetEntry
     int width{ 0 };
     int height{ 0 };
     int depth{ 0 };
+    QString bunit;               ///< brightness unit; empty when unknown
+    QString spectralAxisType;    ///< "VRAD", "FREQ"...; empty without a spectral axis
+    QString spectralAxisUnit;
 };
 
 struct BackendSessionDatasetsResult

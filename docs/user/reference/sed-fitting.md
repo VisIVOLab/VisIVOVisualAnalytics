@@ -70,8 +70,13 @@ The plot is on the left, four tabs on the right.
   *Source and dust* constants (*Distance*, *κ(λ_ref)*, *λ_ref*, *Source size*),
   *Apply PACS colour corrections*, and a *min / max / steps* row per fitted
   parameter.
-- *Results*: fitted parameters with uncertainties, χ², reduced χ² and degrees
-  of freedom, and the log.
+- *Results*: above the table, which bands entered the fit (the ticked
+  detections, and the ticked upper limits apart, which are not in the χ²) and
+  the Fit-tab settings it took (model, distance, κ, source size, colour
+  correction), read from what was sent, so a *Fit greybody* pressed from the
+  *Photometry* tab shows its parameters even when the *Fit* tab was never
+  opened. Then the fitted parameters with uncertainties, χ², reduced χ² and
+  degrees of freedom, and the log.
 - *Models*: theoretical models from the VLKB ranked by χ²; selecting a row
   plots it.
 

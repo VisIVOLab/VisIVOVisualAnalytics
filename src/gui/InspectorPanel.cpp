@@ -9,6 +9,7 @@
 #include <functional>
 
 #include "AssistantPanel.h"
+#include "ParametersBadge.h"
 #include "ProvenanceWrap.h"
 #include "ToolRowText.h"
 #include "app/ProductRecipe.h"
@@ -141,6 +142,9 @@ InspectorPanel::InspectorPanel(QWidget *parent)
                     .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
     auto *exportBtn = new QPushButton(u"Export recipe as JSON…"_s, m_provPage);
     exportBtn->setCursor(Qt::PointingHandCursor);
+    exportBtn->setToolTip(u"Save how this product was made as a visivo-recipe/1 file. "
+                          u"File ▸ Replay Recipe… reads it back and runs the same "
+                          u"steps on the data open now."_s);
     connect(exportBtn, &QPushButton::clicked, this, [this]() {
         if (m_provParams.isEmpty())
             return;
@@ -192,7 +196,8 @@ InspectorPanel::InspectorPanel(QWidget *parent)
     m_provLayout->addStretch(1);
     fitPageToViewportWidth(provScroll, m_provPage);
     provScroll->setWidget(m_provPage);
-    m_tabs->addTab(provScroll, u"Parameters"_s);
+    m_parametersTab = m_tabs->addTab(provScroll, u"Parameters"_s);
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) { refreshParametersBadge(); });
 
     // The product the block describes can leave the session (Remove from Session):
     // its name and recipe then describe nothing that exists.
@@ -663,6 +668,18 @@ void InspectorPanel::setToolSettings(const QString &toolName, QWidget *settings)
     m_toolCaption->setText(toolName.toUpper());
     m_toolCaption->show();
     m_toolSettingsHost->show();
+    refreshParametersBadge();
+}
+
+void InspectorPanel::refreshParametersBadge()
+{
+    if (!m_tabs || m_parametersTab < 0)
+        return;
+    const bool inFront = m_tabs->currentIndex() == m_parametersTab;
+    m_tabs->setTabText(m_parametersTab,
+                       ParametersBadge::tabText(u"Parameters"_s, m_activeToolName, inFront));
+    m_tabs->setTabToolTip(m_parametersTab,
+                          ParametersBadge::tabToolTip(m_activeToolName, inFront));
 }
 
 void InspectorPanel::clearToolSettings()
@@ -683,6 +700,7 @@ void InspectorPanel::clearToolSettings()
     m_toolSettingsHost->hide();
     if (m_toolCaption)
         m_toolCaption->hide();
+    refreshParametersBadge();
 }
 
 void InspectorPanel::clearProvenance()

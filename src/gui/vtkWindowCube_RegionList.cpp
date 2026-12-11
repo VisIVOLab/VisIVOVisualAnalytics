@@ -16,7 +16,10 @@
 // display sampling (cubeToDisplay / displayToCube, CubeLodGeometry::Sampling).
 
 #include "vtkWindowCube.h"
+#include "CommandGate.h"
+#include "HiMassBlock.h"
 #include "ImageFitController.h"
+#include "ToolRowText.h"
 #include <QFutureWatcher>
 #include <QtConcurrent>
 #include "ui_vtkWindowCube.h"
@@ -531,14 +534,18 @@ void vtkWindowCube::setupRegionListActions()
                      &vtkWindowCube::deleteSelectedRegion);
     QObject::connect(m_actUndoRegion, &QAction::triggered, this, &vtkWindowCube::undoRegionEdit);
     QObject::connect(m_actRedoRegion, &QAction::triggered, this, &vtkWindowCube::redoRegionEdit);
-    // Always available: the distance is a setting, not an action on a region.
-    m_actHiDistance = new QAction(u"HI Mass Distance…"_s, this);
+    // The distance of the HI mass (issues #401, #863): a panel tool, its distance in
+    // Inspector > Parameters, offered while a moment map of the cube is an HI flux
+    // (applyMomentToolGate).
+    m_actHiDistance = new QAction(u"HI Mass"_s, this);
     m_actHiDistance->setToolTip(
             u"The distance (Mpc, or a redshift) at which Analyse gives the HI mass of a region "
-            u"on a moment-0 map."_s);
+            u"on a moment-0 map, M_HI = 2.356e5 D^2 S. Set in Inspector > Parameters."_s);
     m_actHiDistance->setStatusTip(m_actHiDistance->toolTip());
-    QObject::connect(m_actHiDistance, &QAction::triggered, this,
-                     [this]() { visivo::flux::askHiDistance(this); });
+    m_actHiDistance->setCheckable(true);
+    ToolRowText::markPanelTool(m_actHiDistance);
+    QObject::connect(m_actHiDistance, &QAction::toggled, this,
+                     [this](bool on) { this->setHiMassToolOn(on); });
 
     // The live region spectrum (#521): two settings, always available (they
     // act on no region in particular, like the HI distance).
@@ -1203,6 +1210,37 @@ void vtkWindowCube::openRegionStyles(const std::vector<int> &ids)
     this->showRegionPropertiesBlock();
 }
 
+bool vtkWindowCube::haveHiFluxMap() const
+{
+    // The test Analyse Region applies to the map it measures, on every moment map held.
+    for (auto it = m_products2d.cbegin(); it != m_products2d.cend(); ++it) {
+        if (!it.key().startsWith(u"moment"_s) || it->unit == u"-"_s)
+            continue;
+        const visivo::flux::FluxUnit unit = visivo::flux::withRestFrequency(
+                visivo::flux::parseFluxUnit(it->unit), this->m_restFreqHz);
+        if (visivo::flux::hiMassApplies(unit, this->m_restFreqHz))
+            return true;
+    }
+    return false;
+}
+
+void vtkWindowCube::setHiMassToolOn(bool on)
+{
+    static const QString kTool = u"HI Mass"_s;
+    if (!on) {
+        if (m_hiMassBlock)
+            this->unmountToolBlock(kTool, m_hiMassBlock);
+        return;
+    }
+    if (!m_hiMassBlock) {
+        m_hiMassBlock = new HiMassBlock(this);
+        m_hiMassBlock->hide();   // mounted below
+    }
+    const bool have = this->haveHiFluxMap();
+    m_hiMassBlock->setMapState(have, CommandGate::needHiFluxMap());
+    this->mountToolBlock(kTool, m_hiMassBlock);
+}
+
 void vtkWindowCube::showRegionPropertiesBlock()
 {
     if (!m_regionPropertiesBlock)
@@ -1635,7 +1673,8 @@ void vtkWindowCube::insertRegionFluxParams(QVariantMap &params, vtkImageData *im
         return;
     const visivo::flux::TypedDistance d = visivo::flux::storedHiDistance();
     if (!d.ok) {
-        params.insert(u"HI mass"_s, u"set a distance in Tools ▸ Regions ▸ HI Mass Distance…"_s);
+        params.insert(u"HI mass"_s, u"set a distance: Tools ▸ Regions ▸ HI Mass, then "
+                                    u"Inspector ▸ Parameters"_s);
         return;
     }
     const double massError = std::isfinite(f.error) ? d.hiMass(f.error)

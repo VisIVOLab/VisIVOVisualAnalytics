@@ -20,6 +20,7 @@ every map's header say which and why.
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import warnings
@@ -30,6 +31,8 @@ from astropy.io import fits
 from astropy.wcs import WCS
 
 from . import lte_co as L
+
+logger = logging.getLogger('visivo.backend')
 
 #: Channels of a cube read at once are limited to about this many values.
 _BLOCK_VALUES = 16 * 1024 * 1024
@@ -583,7 +586,10 @@ def compute_lte(req: dict[str, Any], *, path13: str | None = None, path18: str |
                    for i, spec in enumerate(req.get("regions") or [])]
 
     flag_map = np.where(flag == FLAG_NO_DATA, np.nan, flag).astype(np.float32)
-    maps = {"ratio": np.where(flag == FLAG_NO_DATA, np.nan, r), "tau_13co": tau13,
+    # A flagged pixel is NaN in every map but the flag itself, the ratio included: the
+    # ratio of two values under the noise says nothing.
+    unsolved = (flag == FLAG_NO_DATA) | (flag == L.FLAG_LOW_SNR)
+    maps = {"ratio": np.where(unsolved, np.nan, r), "tau_13co": tau13,
             "tau_c18o": tau18, "tex": tex_map, "n_13co": n13, "n_c18o": n18, "flag": flag_map}
     if nh2 is not None:
         maps["n_h2"] = nh2
@@ -595,9 +601,43 @@ def compute_lte(req: dict[str, Any], *, path13: str | None = None, path18: str |
               "no_solution": int(np.sum(flag == L.FLAG_NO_SOLUTION)),
               "below_snr": int(np.sum(flag == L.FLAG_LOW_SNR)),
               "no_tex": int(np.sum(np.isfinite(tau13) & ~np.isfinite(tex)))}
+    window = (req.get("v_min_kms"), req.get("v_max_kms"))
+    note = no_signal_note(counts, int(flag.size), snr_min, window, int(np.sum(flag == FLAG_NO_DATA)))
+    if note:
+        warnings_out.insert(0, note)
+    # The reason a pixel is NaN, in the log as well as in the answer (#863).
+    logger.log(logging.WARNING if note else logging.INFO,
+               "[lte_co] %d pixels: %s; flagged pixels are NaN in the maps%s",
+               int(flag.size), ", ".join(f"{k} {v}" for k, v in counts.items()),
+               f"; {note}" if note else "")
     return _json_safe({"assumptions": assumptions, "warnings": warnings_out,
                        "regions": regions_out, "maps": written, "pixel_flags": counts,
                        "width": int(shape[1]), "height": int(shape[0])})
+
+
+def no_signal_note(counts: dict[str, int], n_pixels: int, snr_min: float,
+                   window: tuple[Any, Any], n_no_data: int) -> str | None:
+    """The warning for a run that solved no pixel (every map is then NaN), or None.
+
+    ``counts`` is the answer's ``pixel_flags``; ``window`` the requested velocity
+    window (``None`` for a map, which has none). The message names what the pixels
+    were instead, so the user knows what to change (#863)."""
+    if counts.get("ok", 0) + counts.get("thin", 0) > 0 or n_pixels <= 0:
+        return None
+    parts = []
+    if counts.get("below_snr", 0):
+        parts.append(f"{counts['below_snr']} of {n_pixels} pixels have a line below "
+                     f"{snr_min:g} sigma")
+    if n_no_data:
+        parts.append(f"{n_no_data} have no data")
+    if counts.get("no_solution", 0):
+        parts.append(f"{counts['no_solution']} have no LTE solution (ratio at or below 1)")
+    where = ""
+    if window[0] is not None and window[1] is not None:
+        where = f" in the velocity window {float(window[0]):g} to {float(window[1]):g} km/s"
+    return (f"No pixel was solved{where}: " + "; ".join(parts or ["none has signal"])
+            + ". Every map is empty (NaN). Put the window on the line, check the noise "
+              "level, or lower the S/N threshold.")
 
 
 def _remove_files(paths, keep: set[str] | None = None) -> None:

@@ -236,15 +236,19 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
 
+    // The four steps, numbered where they are done (issue #863): the tool was a form
+    // of fields with no order, and nobody knew where to start.
     m_source = new QLabel(this);
     m_source->setWordWrap(true);
     m_source->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     layout->addWidget(m_source);
+    layout->addWidget(VisivoTheme::makeSectionLabel(u"1  Draw an area region"_s, this));
     m_region = new QLabel(this);
     m_region->setWordWrap(true);
     m_region->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     layout->addWidget(m_region);
 
+    layout->addWidget(VisivoTheme::makeSectionLabel(u"2  Add or pick components"_s, this));
     auto *form = new QFormLayout;
     form->setHorizontalSpacing(8);
     form->setVerticalSpacing(4);
@@ -369,6 +373,7 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     rowButtons->setColumnStretch(2, 1);
     layout->addLayout(rowButtons);
 
+    layout->addWidget(VisivoTheme::makeSectionLabel(u"3  Fit"_s, this));
     auto *buttons = new QGridLayout;
     buttons->setSpacing(4);
     m_run = new QPushButton(u"Fit"_s, this);
@@ -380,11 +385,17 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     roomy(m_keep);
     roomy(m_show);
     buttons->addWidget(m_run, 0, 0, 1, 2);
-    buttons->addWidget(m_keep, 1, 0);
-    buttons->addWidget(m_show, 1, 1);
     buttons->setColumnStretch(0, 1);
     buttons->setColumnStretch(1, 1);
     layout->addLayout(buttons);
+    layout->addWidget(VisivoTheme::makeSectionLabel(u"4  Keep as regions"_s, this));
+    auto *after = new QGridLayout;
+    after->setSpacing(4);
+    after->addWidget(m_keep, 0, 0);
+    after->addWidget(m_show, 0, 1);
+    after->setColumnStretch(0, 1);
+    after->setColumnStretch(1, 1);
+    layout->addLayout(after);
 
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);
@@ -578,6 +589,9 @@ void ImageFitSettings::setAvailable(bool available, const QString &reason)
     m_available = available;
     if (m_hint)
         m_hint->setText(available ? QString() : reason);
+    // The reason is also the button's tooltip, as every greyed command's is (issue #863).
+    if (m_run)
+        m_run->setToolTip(available ? QString() : reason);
     refreshRun();
 }
 
