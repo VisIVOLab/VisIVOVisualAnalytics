@@ -1040,6 +1040,27 @@ void TestRegionModel::importsGroupByFile()
     Q_UNUSED(second);
 }
 
+void TestRegionModel::aRowCarriesWhatWasMeasuredOnItsRegion()
+{
+    RegionList list;
+    const int measured = list.add(box(0, 0, 2, 2));
+    const int plain = list.add(box(5, 5, 2, 2));
+    // One row per region: what was measured is the summary of its row, none for
+    // the region nobody measured (#861).
+    const auto view = buildRegionTree(list, [measured](int id) {
+        return id == measured ? u"Σ 12.35 Jy  μ 0.4123"_s : QString();
+    });
+    QCOMPARE(int(view.entries.size()), 2);
+    QCOMPARE(view.entries[0].rows.front().id, measured);
+    QCOMPARE(view.entries[0].rows.front().summary, u"Σ 12.35 Jy  μ 0.4123"_s);
+    QVERIFY(view.entries[0].rows.front().tooltip.contains(u"statistics"_s));
+    QVERIFY(view.entries[1].rows.front().summary.isEmpty());
+    QVERIFY(view.entries[1].rows.front().tooltip.contains(u"measure"_s));
+    QCOMPARE(view.entries[1].rows.front().id, plain);
+    // The summary does not change which rows there are: the tree is updated in place.
+    QCOMPARE(view.signature(), buildRegionTree(list).signature());
+}
+
 void TestRegionModel::treeFollowsTheList()
 {
     RegionList list;

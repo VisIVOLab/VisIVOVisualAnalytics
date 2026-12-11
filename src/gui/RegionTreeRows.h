@@ -19,6 +19,8 @@
 
 #include <QString>
 
+#include <algorithm>
+#include <functional>
 #include <vector>
 
 namespace visivo::regions {
@@ -29,6 +31,9 @@ struct RegionTreeRow
 {
     int id{ 0 };
     QString text;      ///< "src A · Circle", or "Box 1" when the name already says the shape
+    /// "Σ 12.3 Jy  μ 0.04": what was measured on the region, shown after the text
+    /// (empty when nothing was). The statistics themselves open with a double-click.
+    QString summary;
     QString tooltip;
     QString color;     ///< as in the region; empty: the viewer's default cyan
     bool visible{ true };
@@ -97,7 +102,7 @@ inline TreeCheck checkOf(int shown, int count)
 
 /// The row of one region: its name, its shape when the name does not say it
 /// already, and a tooltip with where it came from.
-inline RegionTreeRow regionTreeRow(const Region &r)
+inline RegionTreeRow regionTreeRow(const Region &r, const QString &summary = {})
 {
     RegionTreeRow row;
     row.id = r.id;
@@ -119,12 +124,20 @@ inline RegionTreeRow regionTreeRow(const Region &r)
                                 : QStringLiteral(", from %1").arg(r.sourceFile);
     if (!r.visible)
         tip += QStringLiteral(" (hidden)");
-    row.tooltip = tip + QStringLiteral(". Double-click for its properties, right-click for more.");
+    row.summary = summary;
+    if (!summary.isEmpty()) {
+        row.tooltip = tip + QStringLiteral(". Measured: %1. Double-click for its statistics, "
+                                           "right-click for more.").arg(summary);
+    } else {
+        row.tooltip = tip + QStringLiteral(". Double-click to measure it (or for its properties "
+                                           "when it has no area), right-click for more.");
+    }
     return row;
 }
 
 /// The Regions node of Session Data for @p list.
-inline RegionTreeView buildRegionTree(const RegionList &list)
+inline RegionTreeView buildRegionTree(const RegionList &list,
+                                      const std::function<QString(int regionId)> &summaryOf = {})
 {
     RegionTreeView view;
     view.selectedId = list.selectedId();
@@ -144,11 +157,11 @@ inline RegionTreeView buildRegionTree(const RegionList &list)
                 view.entries.push_back(group);
                 it = view.entries.end() - 1;
             }
-            it->rows.push_back(regionTreeRow(r));
+            it->rows.push_back(regionTreeRow(r, summaryOf ? summaryOf(r.id) : QString()));
             continue;
         }
         RegionTreeEntry single;
-        single.rows.push_back(regionTreeRow(r));
+        single.rows.push_back(regionTreeRow(r, summaryOf ? summaryOf(r.id) : QString()));
         single.check = r.visible ? TreeCheck::Checked : TreeCheck::Unchecked;
         view.entries.push_back(single);
     }

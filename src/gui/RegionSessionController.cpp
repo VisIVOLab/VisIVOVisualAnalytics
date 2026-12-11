@@ -28,10 +28,8 @@ RegionSessionController::RegionSessionController(QMainWindow *window, SessionDat
     connect(m_tree, &SessionDataTree::regionSelected, this, &RegionSessionController::onSelected);
     connect(m_tree, &SessionDataTree::regionVisibilityRequested, this,
             &RegionSessionController::onVisibility);
-    connect(m_tree, &SessionDataTree::regionActivated, this, [this](int id) {
-        if (m_list->find(id) && m_hooks.properties)
-            m_hooks.properties(id);
-    });
+    connect(m_tree, &SessionDataTree::regionActivated, this,
+            &RegionSessionController::onActivated);
     connect(m_tree, &SessionDataTree::regionContextMenuRequested, this,
             &RegionSessionController::showRowMenu);
     connect(m_tree, &SessionDataTree::regionGroupContextMenuRequested, this,
@@ -41,7 +39,38 @@ RegionSessionController::RegionSessionController(QMainWindow *window, SessionDat
 void RegionSessionController::refresh()
 {
     if (m_tree)
-        m_tree->setRegions(visivo::regions::buildRegionTree(*m_list));
+        m_tree->setRegions(visivo::regions::buildRegionTree(*m_list, m_hooks.summary));
+}
+
+void RegionSessionController::analyse(int id)
+{
+    // The window measures the selected region, through its own gate.
+    const QPointer<RegionSessionController> self(this);
+    if (editable() && m_list->selectedId() != id) {
+        m_list->select(id);
+        m_hooks.changed();
+    }
+    if (self && m_list->find(id) && m_hooks.analyse)
+        m_hooks.analyse(id);
+}
+
+void RegionSessionController::onActivated(int id)
+{
+    const Region *r = m_list->find(id);
+    if (!r)
+        return;
+    // What was measured on it, if anything (the statistics of #861); else measure it
+    // when it can be; else its properties, as before.
+    if (m_hooks.openMeasurement && m_hooks.openMeasurement(id))
+        return;
+    const bool canAnalyse = m_hooks.canAnalyse ? m_hooks.canAnalyse(*r)
+                                               : visivo::regions::hasArea(r->shape);
+    if (m_hooks.analyse && m_hooks.openMeasurement && canAnalyse) {
+        analyse(id);
+        return;
+    }
+    if (m_hooks.properties)
+        m_hooks.properties(id);
 }
 
 void RegionSessionController::status(const QString &message)
@@ -148,13 +177,7 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
         if (!still.empty())
             m_hooks.style(still);
     } else if (chosen == analyse) {
-        // The window measures the selected region, through its own gate.
-        if (editable() && m_list->selectedId() != id) {
-            m_list->select(id);
-            m_hooks.changed();
-        }
-        if (self && m_list->find(id) && m_hooks.analyse)
-            m_hooks.analyse(id);
+        this->analyse(id);
     } else if (chosen == rename) {
         this->rename(id);
     } else if (chosen == toggle) {

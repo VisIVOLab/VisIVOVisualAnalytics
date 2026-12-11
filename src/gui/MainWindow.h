@@ -3,6 +3,7 @@
 
 #include "app/RecentDatasetsManager.h"
 #include "app/SampProtocol.h"
+#include "app/SessionRemoval.h"
 #include "BusyStatus.h"
 
 #include <QDateTime>
@@ -323,7 +324,9 @@ private:
     /// @p path, its next layer, in a window of its own with @p layerPaths on it,
     /// move the regions and annotations over, and close @p old.
     void rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
-                              const QStringList &layerPaths, const QStringList &layerLabels);
+                              const QStringList &layerPaths, const QStringList &layerLabels,
+                              const QList<visivo::removal::LayerDisplay> &layerDisplays,
+                              const visivo::removal::LayerDisplay &baseDisplay);
     /// The image window the last open created, or null: how openSelection and
     /// rebuildImageWindowOn find the window dispatchOpenForPath made.
     QPointer<vtkWindowImage> m_lastImageWindow;
@@ -415,7 +418,7 @@ private:
     void runPublicationFigure(const QString &backendUrl, const QString &backendToken,
                               const QString &sessionId, const QString &datasetId,
                               const visivo::figure::Context &context,
-                              std::function<void(const QString &outputPath)> onDone = {});   ///< UC 1.3, #41
+                              std::function<void(const QString &outputPath, const QVariantMap &options)> onDone = {});   ///< UC 1.3, #41
     /// @p onDone receives the metrics: the calling viewer records and shows them.
     void runImageQuality(const QString &backendUrl, const QString &backendToken,
                          const QString &sessionId, const QString &datasetId,

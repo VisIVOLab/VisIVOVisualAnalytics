@@ -79,6 +79,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QDoubleValidator>
 #include <QFormLayout>
 #include <QSpinBox>
@@ -448,6 +449,8 @@ QVector<vc::SetInfo> vtkWindowImage::contourSetInfos() const
 void vtkWindowImage::refreshContourTargets(bool standOnImage)
 {
     dropStaleContourSets();
+    // The rows of Session Data (#861) list the same sets, whichever way this returns.
+    const QScopeGuard rowsGuard([this]() { this->refreshOverlayRows(); });
     if (!m_contourBlock)
         return;
     const bool hadTarget = editedContourTarget() != nullptr;
@@ -558,7 +561,11 @@ void vtkWindowImage::deleteEditedContourSet()
     const vc::Target *picked = editedContourTarget();
     if (!picked || !picked->hasSet)
         return;
-    const vc::Target t = *picked;
+    this->removeContourSet(*picked);
+}
+
+void vtkWindowImage::removeContourSet(const vc::Target &t)
+{
     if (t.master) {
         // The image's own set goes back to what it was before it was first
         // shown: the next time it is turned on it is made again.

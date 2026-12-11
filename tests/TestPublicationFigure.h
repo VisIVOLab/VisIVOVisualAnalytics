@@ -35,4 +35,5 @@ private slots:
     void formatsAreThoseTheBackendWrites();
     void theClientPostsTheBodyAndReadsThePreview();
     void theClientReportsARefusal();
+    void optionsSurviveTheRowThatKeepsThem();
 };

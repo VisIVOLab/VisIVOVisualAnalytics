@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <cmath>
 #include <functional>
@@ -229,6 +230,95 @@ struct Options
     bool crop{ true };
     QString format{ QStringLiteral("png") };
 };
+
+/// The options as a plain map, kept with the figure's Session Data row so that
+/// opening the row puts the dialog back as it was left (#861). The window's own
+/// colour table (`lut`, 256 rows) is not kept: it is read from the window again.
+inline QVariantMap optionsToMap(const Options &o)
+{
+    QVariantMap m;
+    m.insert(QStringLiteral("cmap"), o.cmap);
+    m.insert(QStringLiteral("stretch"), o.stretch);
+    m.insert(QStringLiteral("gamma"), o.gamma);
+    m.insert(QStringLiteral("percent"), o.percent);
+    m.insert(QStringLiteral("useRange"), o.useRange);
+    m.insert(QStringLiteral("vmin"), o.vmin);
+    m.insert(QStringLiteral("vmax"), o.vmax);
+    m.insert(QStringLiteral("valueScale"), o.valueScale);
+    m.insert(QStringLiteral("valueUnit"), o.valueUnit);
+    m.insert(QStringLiteral("title"), o.title);
+    m.insert(QStringLiteral("xlabel"), o.xlabel);
+    m.insert(QStringLiteral("ylabel"), o.ylabel);
+    m.insert(QStringLiteral("fontFamily"), o.fontFamily);
+    m.insert(QStringLiteral("titleSize"), o.titleSize);
+    m.insert(QStringLiteral("labelSize"), o.labelSize);
+    m.insert(QStringLiteral("tickSize"), o.tickSize);
+    m.insert(QStringLiteral("colorbarLabelSize"), o.colorbarLabelSize);
+    m.insert(QStringLiteral("grid"), o.grid);
+    m.insert(QStringLiteral("frame"), o.frame);
+    m.insert(QStringLiteral("tickFormat"), o.tickFormat);
+    m.insert(QStringLiteral("colorbar"), o.colorbar);
+    m.insert(QStringLiteral("colorbarPosition"), o.colorbarPosition);
+    m.insert(QStringLiteral("colorbarLabel"), o.colorbarLabel);
+    m.insert(QStringLiteral("beam"), o.beam);
+    m.insert(QStringLiteral("beamPosition"), o.beamPosition);
+    m.insert(QStringLiteral("scaleBar"), o.scaleBar);
+    m.insert(QStringLiteral("scaleBarLength"), o.scaleBarLength);
+    m.insert(QStringLiteral("scaleBarUnit"), o.scaleBarUnit);
+    m.insert(QStringLiteral("scaleBarPosition"), o.scaleBarPosition);
+    m.insert(QStringLiteral("compass"), o.compass);
+    m.insert(QStringLiteral("compassPosition"), o.compassPosition);
+    m.insert(QStringLiteral("contours"), o.contours);
+    m.insert(QStringLiteral("regions"), o.regions);
+    m.insert(QStringLiteral("annotations"), o.annotations);
+    m.insert(QStringLiteral("widthIn"), o.widthIn);
+    m.insert(QStringLiteral("heightIn"), o.heightIn);
+    m.insert(QStringLiteral("dpi"), o.dpi);
+    m.insert(QStringLiteral("crop"), o.crop);
+    m.insert(QStringLiteral("format"), o.format);
+    return m;
+}
+
+/// The options of optionsToMap(); a key that is missing keeps @p base's value, so
+/// a record written by an older build still opens.
+inline Options optionsFromMap(const QVariantMap &m, const Options &base = {})
+{
+    Options o = base;
+    const auto str = [&m](const char *k, QString &to) {
+        if (m.contains(QLatin1String(k)))
+            to = m.value(QLatin1String(k)).toString();
+    };
+    const auto num = [&m](const char *k, double &to) {
+        if (m.contains(QLatin1String(k)))
+            to = m.value(QLatin1String(k)).toDouble();
+    };
+    const auto flag = [&m](const char *k, bool &to) {
+        if (m.contains(QLatin1String(k)))
+            to = m.value(QLatin1String(k)).toBool();
+    };
+    str("cmap", o.cmap);               str("stretch", o.stretch);
+    num("gamma", o.gamma);             num("percent", o.percent);
+    flag("useRange", o.useRange);      num("vmin", o.vmin);        num("vmax", o.vmax);
+    num("valueScale", o.valueScale);   str("valueUnit", o.valueUnit);
+    str("title", o.title);             str("xlabel", o.xlabel);    str("ylabel", o.ylabel);
+    str("fontFamily", o.fontFamily);
+    num("titleSize", o.titleSize);     num("labelSize", o.labelSize);
+    num("tickSize", o.tickSize);       num("colorbarLabelSize", o.colorbarLabelSize);
+    flag("grid", o.grid);              str("frame", o.frame);      str("tickFormat", o.tickFormat);
+    flag("colorbar", o.colorbar);      str("colorbarPosition", o.colorbarPosition);
+    str("colorbarLabel", o.colorbarLabel);
+    flag("beam", o.beam);              str("beamPosition", o.beamPosition);
+    flag("scaleBar", o.scaleBar);      num("scaleBarLength", o.scaleBarLength);
+    str("scaleBarUnit", o.scaleBarUnit); str("scaleBarPosition", o.scaleBarPosition);
+    flag("compass", o.compass);        str("compassPosition", o.compassPosition);
+    flag("contours", o.contours);      flag("regions", o.regions);
+    flag("annotations", o.annotations);
+    num("widthIn", o.widthIn);         num("heightIn", o.heightIn);
+    if (m.contains(QStringLiteral("dpi")))
+        o.dpi = m.value(QStringLiteral("dpi")).toInt();
+    flag("crop", o.crop);              str("format", o.format);
+    return o;
+}
 
 /// One text or arrow annotation of the image window (its world is the image's
 /// 0-based pixels, as the regions'). The label is at (x, y), an arrow's tip at

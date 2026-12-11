@@ -5,6 +5,7 @@
 #include "CommandGate.h"
 #include "ToolSettingsStack.h"
 #include "ContourLayer.h"
+#include "app/SessionRemoval.h"
 #include "ContourSets.h"
 #include "CubeViewportGeometry.h"   // ImageGutter
 #include "ImageLayerLoadTask.h"
@@ -36,6 +37,7 @@
 #include <vtkWeakPointer.h>
 
 #include <QCloseEvent>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QHash>
@@ -146,7 +148,7 @@ class vtkWindowImage : public QMainWindow
 public:
     /// Record what the host computed for THIS window, as products of this
     /// window. Public because MainWindow does the work and calls back.
-    void recordPublicationFigure(const QString &outputPath);
+    void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {});
     /// What Tools > Publication Figure starts from (issue #41): the colour map,
     /// stretch, range and frame the window shows, and what it has over the image
     /// (its contours, the image's own and the external ones, its regions and its
@@ -223,8 +225,14 @@ public:
     /// or empty to keep the file names). @p ignoreOverlap loads a file that
     /// covers none of the image's sky too: for layers that were accepted before
     /// (the rebuild of a window puts back what the user had).
+    /// @p displays (parallel to @p paths) puts back the name, colour map, stretch, range
+    /// and opacity each layer had before a rebuild (#861).
     void addLayerPaths(const QStringList &paths, const QStringList &labels = {},
-                       bool ignoreOverlap = false);
+                       bool ignoreOverlap = false,
+                       const QList<visivo::removal::LayerDisplay> &displays = {});
+    /// What the base image of a window rebuilt on a layer of the old one shows: applied
+    /// to the base once its pixels arrive (#861).
+    void setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display);
     /// (#577) Move this window's regions and annotations to @p next, a window on
     /// another image, through the sky; used when this window is rebuilt on a
     /// layer of its own. @p done(ok) runs once the backend has read this window's
@@ -312,7 +320,9 @@ signals:
     /// (named @p layerLabels) on it, hands this window's regions and annotations
     /// over (handOverTo) and closes this window.
     void rebuildOnLayerRequested(const QString &newImagePath, const QStringList &layerPaths,
-                                 const QStringList &layerLabels);
+                                 const QStringList &layerLabels,
+                                 const QList<visivo::removal::LayerDisplay> &layerDisplays,
+                                 const visivo::removal::LayerDisplay &baseDisplay);
     /// The layer queue ran dry: nothing is loading or waiting. @p failures is how
     /// many loads failed since the last time (a rejected overlap counts).
     void layerQueueIdle(int failures);
@@ -550,6 +560,22 @@ private:
     /// Re-read the toggles and the counts from the window's own state. Called
     /// whenever an overlay is loaded, cleared or toggled from anywhere.
     void refreshOverlaysBlock();
+    // ── Overlays as rows of Session Data (#861), vtkWindowImage_SessionOverlays.cpp
+    /// Connect the tree's overlay gestures (visibility, colour, activate, remove).
+    void setupSessionOverlays();
+    /// Write the catalogue overlay and the sets of contours into the tree.
+    void refreshOverlayRows();
+    void setOverlaysVisible(const QStringList &keys, bool visible);
+    void chooseOverlayColour(const QString &key);
+    void removeOverlays(const QStringList &keys);
+    void showOverlayMenu(const QString &key, const QPoint &globalPos);
+    void activateOverlay(const QString &key);
+    /// The contour set a row stands for; a target with no set when it is gone.
+    visivo::contours::Target contourTargetOfKey(const QString &key) const;
+    /// Take a set of contours away and free what it holds (the box and the rows).
+    void removeContourSet(const visivo::contours::Target &target);
+    /// Colour the catalogue overlay (one colour for all its sources and labels).
+    void setCatalogueOverlayColour(const QColor &colour);
     /// Show or hide the annotation actors (the toggle that was missing).
     void setAnnotationsVisible(bool visible);
 
@@ -873,6 +899,9 @@ private:
     vtkNew<vtkPolyData> catalogueSelectionOverlayData;
     vtkNew<vtkActor> catalogueSelectionOverlayActor;
     std::vector<vtkSmartPointer<vtkTextActor>> catalogueOverlayLabelActors;
+    /// The colour the user gave the catalogue overlay from its Session Data row
+    /// (#861); invalid while it has the default orange.
+    QColor m_catalogueOverlayColour;
     void setupRenderer();
     void mouseCallback();
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
@@ -1284,7 +1313,8 @@ protected:
                                     const QVariantMap &resultView = {},
                                     int layerIndex = -1,
                                     const QVariantMap &origin = {},
-                                    const QList<ReplayStep> &replay = {});
+                                    const QList<ReplayStep> &replay = {},
+                                    int regionId = -1);
     /// Redraw the region a product was measured on. Returns false when the
     /// product carries no geometry.
     bool restoreProductOrigin(const QVariantMap &origin);
@@ -1409,6 +1439,15 @@ protected:
     /// Layer display name per product: the row index above is not an identity,
     /// the layer list can be reordered by drag and drop.
     QHash<QString, QString> m_productLayerName;
+    /// The Publication Figure options each figure row was rendered with (#861), by
+    /// product id: opening the row puts the dialog back as it was left. Freed with
+    /// the row (forgetResultProduct).
+    QHash<QString, QVariantMap> m_figureOptions;
+    /// Set for the instant the dialog is asked for again from a figure row, so that
+    /// publicationFigureContext() starts from those options instead of the window's.
+    QVariantMap m_figureReopen;
+    /// Open the Publication Figure dialog again with the options of this row.
+    void reopenPublicationFigure(const QString &productId);
     /// The layer's image actor per product: the one identity that survives a
     /// reorder, a rename and two layers called the same (a tool run twice).
     /// Weak, so it reads as gone once the layer is removed.
@@ -1859,7 +1898,20 @@ private:
         /// Set by the "Add Anyway" answer to a refused layer: the queue is the
         /// only way back in when another load started while the dialog was up.
         bool ignoreOverlap{ false };
+        /// What the layer had before its window was rebuilt (#861); invalid for a
+        /// layer that is new.
+        visivo::removal::LayerDisplay display;
     };
+    /// What the layer now loading is to look like once it is in (from the queue).
+    visivo::removal::LayerDisplay m_pendingLoadDisplay;
+    /// The base image's settings to put on it when its pixels arrive (see
+    /// setBaseDisplayAfterLoad); cleared once applied.
+    visivo::removal::LayerDisplay m_pendingBaseDisplay;
+    /// The layers that were opened as a cube (one plane of it is shown), by actor.
+    QList<vtkWeakPointer<vtkImageSlice>> m_cubeLayerActors;
+    bool layerIsCube(int row) const;
+    visivo::removal::LayerDisplay captureLayerDisplay(int row) const;
+    void applyLayerDisplay(int row, const visivo::removal::LayerDisplay &display);
     /// Used by the Stokes companion sequence and by a multi-dataset VLKB
     /// download, which would otherwise drop every layer after the first — the
     /// viewer loads one at a time, and "busy" used to mean "discarded".

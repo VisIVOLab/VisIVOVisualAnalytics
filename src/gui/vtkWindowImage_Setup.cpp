@@ -1126,6 +1126,8 @@ void vtkWindowImage::refreshOverlaysBlock()
     }
 
     m_syncingOverlays = false;
+    // The same state, as rows of Session Data (#861).
+    this->refreshOverlayRows();
 }
 
 void vtkWindowImage::setAnnotationsVisible(bool visible)
