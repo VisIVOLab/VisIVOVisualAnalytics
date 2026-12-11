@@ -2121,6 +2121,12 @@ vtkSmartPointer<vtkInteractorStyleImage> vtkWindowImage::makeImageInteractorStyl
         if (self)
             self->dragDisplayRange(lo, hi);
     };
+    // Shift+left pans only with nothing armed: a region, ruler or annotation press is the
+    // tool's (its observers act on the same press), and so is a VLKB box selection.
+    style->panWithShift = [self]() {
+        return self && self->currentViewerMode() == ViewerMode::Pan
+                && self->regionMode == RegionMode::None && !self->m_vlkbSelectActive;
+    };
     style->dragFinished = [self]() {
         if (self)
             self->updateLUTCustomizer();   // an open range editor shows the new range

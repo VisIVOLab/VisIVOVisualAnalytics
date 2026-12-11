@@ -105,7 +105,7 @@ void exportRegionList(QMainWindow *window, const RegionList &list, const ExportC
     const QString suffix = isCrtf ? u".crtf"_s : u".reg"_s;
     QString path = visivo::runFileSheet(window, visivo::FileSheetKind::SaveFile,
             u"Export Region File"_s,
-                                                QFileInfo(ctx.filePath).baseName() + suffix, filter);
+            QFileInfo(ctx.filePath).baseName() + suffix, filter);
     if (path.isEmpty() || !guard)
         return;
     if (!path.endsWith(suffix))

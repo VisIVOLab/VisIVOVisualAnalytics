@@ -19,11 +19,14 @@ through a default mask, and every tool takes its parameters in the Inspector.
   few pixels when stepping between layers: the strip that holds the colour bar
   keeps the widest form its labels have taken while the window lives. In *Pan*
   mode Shift+left-drag pans (a trackpad or a Magic Mouse has no middle
-  button), in the image window, the cube's 2-D panes and the compare panes; the
-  mode line says so. Loading a catalogue or VLKB overlay leaves the camera
+  button), in the image window, the cube's 2-D panes and the compare panes, while
+  no tool is armed; the mode line says so. Loading a catalogue or VLKB overlay leaves the camera
   where it was, and the overlay no longer counts in the bounds a camera reset
-  frames. Every viewer's file picker, the open ones too, is a sheet of the
-  viewer and hands the focus back to it, not to the Data Hub. *Make RGB
+  frames. The file pickers the image and cube windows open (catalogue
+  overlay, annotations, region and contour import and export, saved views, and the
+  tools' own exports) are sheets of the viewer and hand the focus back to it, not to
+  the Data Hub; the pickers of the other dialogs (profile, ray-traced output,
+  cosmology, black-hole histories) are unchanged. *Make RGB
   Composite* › *Apply* refreshes the *Layer settings* opacity slider and colour
   map of the selected layer.
 - **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a

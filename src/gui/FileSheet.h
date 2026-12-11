@@ -44,6 +44,10 @@ inline void raiseHostWindow(QWidget *host)
 /// sheet; the picker is then the ordinary modal one. @p path is the folder to start in, or,
 /// for a file to write, the suggested full path. @p filter is the usual
 /// "A (*.a);;B (*.b)" list.
+///
+/// The sheet runs a local event loop, so @p host can be closed from elsewhere while it is up
+/// (its product removed in the Data Hub, say). Then the answer is empty, as if cancelled: a
+/// caller that returns on an empty path (every caller does) never touches its deleted `this`.
 inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &caption,
                             const QString &path, const QString &filter = QString())
 {
@@ -78,6 +82,8 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
         chosen = dlg->selectedFiles().constFirst();
     if (dlg)
         dlg->deleteLater();
+    if (!hostGuard)
+        return QString();   // the host went while the sheet was up: nothing to give back to
     raiseHostWindow(hostGuard);
     return chosen;
 }

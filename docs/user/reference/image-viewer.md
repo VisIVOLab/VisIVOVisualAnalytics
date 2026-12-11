@@ -203,7 +203,9 @@ the cube viewer):
   or down. There is no second window/level state behind it. Pan with the middle
   button, or with Shift held while dragging with the left one (a trackpad or a
   Magic Mouse has no middle button), and zoom with the wheel or a two-finger
-  scroll. The cube's 2-D panes and the compare panes work the same way.
+  scroll. The cube's 2-D panes and the compare panes work the same way. With a
+  tool armed (Region, Ruler, Annotate, Probe) a Shift-drag belongs to the tool and does
+  not pan.
 - *View ▸ Reset Display* (or the R key while the image has the focus) brings the
   selected layer back to a linear stretch and to the autoscaled range it opened
   with. The colour map, the opacity and the camera are kept.

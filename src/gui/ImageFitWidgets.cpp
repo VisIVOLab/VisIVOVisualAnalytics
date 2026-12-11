@@ -725,7 +725,7 @@ void ImageFitResultsWindow::exportCsv()
 {
     const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
             u"Export the fit as CSV"_s,
-                                                      u"image_fit.csv"_s, u"CSV (*.csv)"_s);
+            u"image_fit.csv"_s, u"CSV (*.csv)"_s);
     if (path.isEmpty())
         return;
     QFile file(path);

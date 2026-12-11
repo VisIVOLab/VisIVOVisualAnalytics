@@ -28,6 +28,9 @@ public:
     std::function<void(double, double)> setRange;
     /// Called once when a drag ends, so the owner can refresh what shows the range.
     std::function<void()> dragFinished;
+    /// Asked at a Shift+left press: true when the viewer has no tool armed, so the press pans.
+    /// Unset: always (a view with no tools).
+    std::function<bool()> panWithShift;
     /// The 'r' key: back to the initial display. Without it the key is the base class's.
     std::function<void()> resetDisplay;
 

@@ -22,8 +22,14 @@ void LutWindowLevelStyle::OnLeftButtonDown()
 {
     if (!setRange || !this->GetInteractor())
         return;
-    m_panning = false;   // a pan whose release was never seen must not swallow this press's
-    if (this->GetInteractor()->GetShiftKey() && !this->GetInteractor()->GetControlKey()) {
+    // A pan whose release was never seen: end it, or the base class stays in its pan state.
+    if (m_panning) {
+        m_panning = false;
+        Superclass::OnLeftButtonUp();
+    }
+    const bool toolArmed = panWithShift && !panWithShift();
+    if (WindowLevelDrag::shiftPansPress(this->GetInteractor()->GetShiftKey() != 0,
+                                        this->GetInteractor()->GetControlKey() != 0, toolArmed)) {
         m_panning = true;
         Superclass::OnLeftButtonDown();
         return;
@@ -55,6 +61,11 @@ void LutWindowLevelStyle::OnLeftButtonUp()
 
 void LutWindowLevelStyle::OnMouseMove()
 {
+    if (m_panning && !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+        // A release the widget never saw: end the pan, as the drag below is.
+        m_panning = false;
+        Superclass::OnLeftButtonUp();
+    }
     if (!m_dragging) {
         Superclass::OnMouseMove();   // pan/zoom in progress, hover: the base class's
         return;
