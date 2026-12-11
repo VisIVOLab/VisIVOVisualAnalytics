@@ -608,6 +608,13 @@ private:
     vtkNew<vtkTextActor> m_loadingActor;
     ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the image (#682)
     LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
+    /// The colour ranges of every layer, as the bar's label room is made of them (#855).
+    QList<std::pair<double, double>> layerLabelRanges() const;
+    /// Asks the bar to re-read them when a layer was added, removed or rescaled; at most once
+    /// per turn of the event loop, and only when they changed.
+    void refreshBarLabelRoom();
+    QList<std::pair<double, double>> m_barLabelRanges;
+    bool m_barLabelRoomPending{ false };
     bool showWcsAxes{ true };
     bool probeModeActive{ false };
     vtkSmartPointer<vtkActor> m_beamActor;

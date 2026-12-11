@@ -17,7 +17,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 - **Image window: five viewer fixes (#855).** The picture no longer jumps by a
   few pixels when stepping between layers: the strip that holds the colour bar
-  keeps the widest form its labels have taken while the window lives. In *Pan*
+  keeps the widest form its labels have taken while the window lives, and
+  the bar reserves room for the widest labels of every layer from the start. In *Pan*
   mode Shift+left-drag pans (a trackpad or a Magic Mouse has no middle
   button), in the image window, the cube's 2-D panes and the compare panes, while
   no tool is armed; the mode line says so. Loading a catalogue or VLKB overlay leaves the camera

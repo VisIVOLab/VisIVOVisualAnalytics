@@ -287,6 +287,19 @@ void vtkWindowImage::setupRenderer()
         const int i = this->layerController->activeLayer();
         return std::make_pair(this->layers->scaleMode(i), this->layers->scaleGamma(i));
     });
+    // The bar keeps room for the widest labels of any layer's range, so the strip beside the
+    // picture has its final width from the start and the first step to a layer with wider
+    // labels does not shift the picture (#855). A layer added or rescaled re-reads them.
+    this->colourBar->setLabelRanges([this]() { return this->layerLabelRanges(); });
+    QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, this,
+                     [this]() { this->refreshBarLabelRoom(); });
+    QObject::connect(this->layers, &QAbstractItemModel::rowsRemoved, this,
+                     [this]() { this->refreshBarLabelRoom(); });
+    QObject::connect(this->layers, &QAbstractItemModel::dataChanged, this,
+                     [this]() { this->refreshBarLabelRoom(); });
+    // The loads queued for added layers are done: their tables have their ranges now.
+    QObject::connect(this, &vtkWindowImage::layerQueueIdle, this,
+                     [this]() { this->refreshBarLabelRoom(); });
 
     // Legend: local AstroUtils-based legend not used in backend mode; remote WCS overlay actors are used instead.
     ren->AddViewProp(this->overlayXAxis);
@@ -741,6 +754,35 @@ void vtkWindowImage::setupModeStrip()
                      });
 
     this->syncModeStrip();
+}
+
+QList<std::pair<double, double>> vtkWindowImage::layerLabelRanges() const
+{
+    QList<std::pair<double, double>> ranges;
+    for (int row = 0; this->layers && row < this->layers->rowCount(); ++row) {
+        if (auto *lut = this->layers->getLookupTable(row)) {
+            const double *range = lut->GetRange();
+            if (range && range[1] > range[0])
+                ranges.append({ range[0], range[1] });
+        }
+    }
+    return ranges;
+}
+
+void vtkWindowImage::refreshBarLabelRoom()
+{
+    if (m_barLabelRoomPending)
+        return;
+    m_barLabelRoomPending = true;
+    // After the model's change is done: a layer's table gets its range a moment after its row.
+    QTimer::singleShot(0, this, [this]() {
+        m_barLabelRoomPending = false;
+        const auto ranges = this->layerLabelRanges();
+        if (ranges == m_barLabelRanges || !this->colourBar)
+            return;
+        m_barLabelRanges = ranges;
+        this->colourBar->refresh();
+    });
 }
 
 vtkWindowImage::ViewerMode vtkWindowImage::currentViewerMode() const

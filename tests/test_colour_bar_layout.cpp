@@ -432,6 +432,23 @@ void TestColourBarLayout::labelReserveDoesNotFollowTheChannel()
              cb::barWidth(std::max(reserved, px(QStringLiteral("-1.23"))), 10, 0, 0, 0));
 }
 
+void TestColourBarLayout::labelReserveOverLayersIsTheWidestOfThem()
+{
+    const auto px = [](const QString &t) { return int(t.size()); };
+    // Three layers whose labels read "704"-wide, "2.20e+09"-wide and in between: the bar keeps
+    // room for the widest from the start, whichever order they are stepped through (#855).
+    const QList<std::pair<double, double>> layers{ { 0.0, 704.0 }, { 0.0, 2.2e9 }, { 0.0, 3.5 } };
+    const QString reserve = cb::labelReserveOver(layers, px);
+    for (const auto &range : layers)
+        QVERIFY(px(reserve) >= px(cb::labelReserve(range.first, range.second, px)));
+    QCOMPARE(px(reserve), px(cb::labelReserve(0.0, 2.2e9, px)));
+    // A layer added later with wider labels widens it; none gives no reserve.
+    QList<std::pair<double, double>> more = layers;
+    more.append({ -3.4e-7, 1.0e-6 });
+    QVERIFY(px(cb::labelReserveOver(more, px)) >= px(reserve));
+    QVERIFY(cb::labelReserveOver({}, px).isEmpty());
+}
+
 void TestColourBarLayout::labelReserveCoversTheExponentForm()
 {
     const auto px = [](const QString &t) { return int(t.size()); };

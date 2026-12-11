@@ -63,6 +63,12 @@ void LutColourBar::setLabelHull(std::function<std::optional<std::pair<double, do
     refresh();
 }
 
+void LutColourBar::setLabelRanges(std::function<QList<std::pair<double, double>>()> ranges)
+{
+    m_ranges = std::move(ranges);
+    refresh();
+}
+
 void LutColourBar::setKeepWidestLabels(bool on)
 {
     m_keepWidest = on;
@@ -154,6 +160,10 @@ void LutColourBar::refresh()
     const auto hull = m_hull ? m_hull() : std::nullopt;
     QString reserve = hull ? visivo::colourbar::labelReserve(hull->first, hull->second, advance)
                            : QString();
+    if (m_ranges) {
+        const QString others = visivo::colourbar::labelReserveOver(m_ranges(), advance);
+        reserve = visivo::colourbar::widerLabel(reserve, others, advance);
+    }
     if (m_keepWidest) {
         // On top of the hull's room, whatever a very narrow channel range has needed beyond it.
         if (mode != m_keptMode)

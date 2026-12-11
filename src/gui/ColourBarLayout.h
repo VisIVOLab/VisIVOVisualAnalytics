@@ -117,6 +117,21 @@ inline QString labelReserve(double lo, double hi, const std::function<int(const 
     return widest;
 }
 
+/// The label text a bar keeps room for when it will show several ranges in turn (the image
+/// window's layers, #855): the widest of each range's labelReserve, so the width does not
+/// change when the layer on screen does. Empty with no range.
+inline QString labelReserveOver(const QList<std::pair<double, double>> &ranges,
+                                const std::function<int(const QString &)> &advance)
+{
+    QString widest;
+    for (const auto &range : ranges) {
+        const QString candidate = labelReserve(range.first, range.second, advance);
+        if (!candidate.isEmpty() && (widest.isEmpty() || advance(candidate) > advance(widest)))
+            widest = candidate;
+    }
+    return widest;
+}
+
 /// The wider of two label texts: a bar with no range to reserve for keeps the widest labels it
 /// has had (reset when its quantity or scale changes), so it does not shrink between channels.
 inline QString widerLabel(const QString &kept, const QString &candidate,

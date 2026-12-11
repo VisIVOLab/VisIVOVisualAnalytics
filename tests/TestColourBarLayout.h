@@ -38,6 +38,7 @@ private slots:
     void the3dBarIsDecidedOncePerState();
     void labelReserveDoesNotFollowTheChannel();
     void labelReserveCoversTheExponentForm();
+    void labelReserveOverLayersIsTheWidestOfThem();
     void widerLabelOnlyGrows();
     void longTextWrapsToTheBarsOwnWidth();
     void aWordWiderThanTheLimitStaysWhole();
