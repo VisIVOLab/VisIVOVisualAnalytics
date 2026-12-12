@@ -156,6 +156,10 @@ private:
     QWidget *m_provPage = nullptr;
     QVBoxLayout *m_provLayout = nullptr;
     QString m_activeToolName;
+    /// The Parameters tab's index, or -1 before it is built. The tab carries a mark
+    /// while a tool's settings wait in it and another tab is in front (issue #863).
+    int m_parametersTab = -1;
+    void refreshParametersBadge();
     QLabel *m_toolCaption{ nullptr };
     QWidget *m_toolSettingsHost{ nullptr };
     QWidget *m_toolSettingsParking{ nullptr };   ///< owns the blocks while unmounted

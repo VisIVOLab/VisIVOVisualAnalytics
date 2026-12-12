@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 
+using namespace Qt::StringLiterals;
 using visivo::SedPoint;
 using visivo::SedBuildResult;
 namespace SedBuilder = visivo::SedBuilder;
@@ -670,4 +671,29 @@ void TestSedBuilder::observedPlusGreybodyLuminosityFollowsTheCatalogueRecipe()
     QVERIFY(SedBuilder::observedLuminosityPoints(points).empty());
     QCOMPARE(SedBuilder::observedPlusGreybodyLuminosityLsun({}, wavelengths, fluxes, distancePc),
              0.0);
+}
+
+void TestSedBuilder::theResultSaysWhichBandsAndSettingsItUsed()
+{
+    // Issue #863: next to the result, the bands that entered the fit and the Fit-tab settings.
+    const std::vector<SedBuilder::SentBand> bands{ { 500.0, false, 1.0 }, { 160.0, false, 2.0 },
+                                                   { 250.0, false, 3.0 }, { 250.0, false, 4.0 },
+                                                   { 70.0, true, 5.0 },
+                                                   { 350.0, false, 0.0 } };   // ticked, zero flux
+    const QString text = SedBuilder::bandsUsedText(bands);
+    QVERIFY2(text.contains(u"3 band(s) fitted: 160, 250 (2 points), 500 µm"), qPrintable(text));
+    QVERIFY2(!text.contains(u"350"), qPrintable(text));   // a zero flux is not fitted
+    QVERIFY2(text.contains(u"upper limits at 70 µm (a hard cut: a model above one is rejected"),
+             qPrintable(text));
+    QVERIFY(SedBuilder::bandsUsedText({}).startsWith(u"No detection"));
+
+    const QString params =
+            SedBuilder::parametersUsedText(u"thin"_s, 3200.0, 0.1, 250.0, 0.0, true);
+    QVERIFY2(params.contains(u"optically thin"), qPrintable(params));
+    QVERIFY2(params.contains(u"distance 3200 pc"), qPrintable(params));
+    QVERIFY2(params.contains(u"κ = 0.1 cm²/g at 250 µm"), qPrintable(params));
+    QVERIFY2(params.contains(u"source size none"), qPrintable(params));
+    QVERIFY2(params.contains(u"colour correction on"), qPrintable(params));
+    QVERIFY(SedBuilder::parametersUsedText(u"both"_s, 1.0, 0.1, 250.0, 12.5, false)
+                    .contains(u"source size 12.5\""));
 }

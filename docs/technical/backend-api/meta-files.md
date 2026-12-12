@@ -104,6 +104,13 @@ are configured only the operator (primary token) may read it (403 otherwise).
 Enumerate the datasets currently open in a backend session. Used by
 cross-dataset tools (Spectral Stacking, etc.) to populate selection lists in
 the desktop client. Returns `404` if the session does not exist or belongs to another token.
+Each entry also carries `bunit` (the brightness unit, possibly empty) and
+`spectral_axis_type` / `spectral_axis_unit` (empty without a spectral axis), so
+a tool can tell a line map from a continuum one without opening it (the LTE
+tool's pickers do). A dataset opened from a file also has `eta_mb_from_header`:
+true when its header gives a main-beam efficiency (`eta_mb_for`), false when
+η_mb has to be typed, so the LTE block lists it before the first Run. A derived
+dataset leaves the key out.
 
 ```json
 {

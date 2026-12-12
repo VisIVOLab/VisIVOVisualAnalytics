@@ -53,6 +53,14 @@ struct Inputs
     double snrMin{ 3.0 };
     QJsonArray regions;   ///< canonical image-frame regions on the 13CO grid
     QString outputBasename;
+    /// Fields whose text did not parse (a stray word), by key: window, xRatio, rGc,
+    /// distance, tEx. validateAll() does not also call them missing (issue #863): the
+    /// user typed something, and the "not a number" line already says so.
+    QStringList unparsed;
+    /// Species (k13co, kC18o, k12co) whose dataset the backend said has no main-beam
+    /// efficiency in its header: η_mb is then required, and validateAll() lists it with
+    /// the other missing fields instead of the backend refusing on the next Run.
+    QStringList etaNotInHeader;
 };
 
 /// A number typed in a field, in the C locale or the user's; empty is unset.
@@ -77,57 +85,131 @@ inline std::optional<double> optionalNumber(const QString &text)
     return v;
 }
 
-/// Why the request cannot be sent, or an empty string. The kinds ("cube",
-/// "image", or empty when unknown) decide what else is needed: a cube needs
-/// the line's window, and T_ex needs either ¹²CO, a typed value, or the
-/// peaks that only cubes of ¹³CO and C¹⁸O have.
-inline QString validate(const Inputs &in, const QString &kind13, const QString &kind18,
-                        const QString &kind12)
+/// Every reason the request cannot be sent, in the order of the fields (issue #863: they
+/// used to come one per press). The kinds ("cube", "image", or empty when unknown) decide
+/// what else is needed: a cube needs the line's window, and T_ex needs either ¹²CO, a
+/// typed value, or the peaks that only cubes of ¹³CO and C¹⁸O have.
+inline QStringList validateAll(const Inputs &in, const QString &kind13, const QString &kind18,
+                               const QString &kind12)
 {
+    QStringList problems;
     const QString cube = QStringLiteral("cube");
     const bool cubeInputs = kind13 == cube || kind18 == cube
             || (!in.dataset12co.isEmpty() && kind12 == cube);
     if (in.transition != QLatin1String("1-0") && in.transition != QLatin1String("3-2"))
-        return QStringLiteral("Choose the transition, J = 1–0 or 3–2.");
+        problems << QStringLiteral("Choose the transition, J = 1–0 or 3–2.");
     if (in.dataset13co.isEmpty() || in.datasetC18o.isEmpty())
-        return QStringLiteral("Choose a ¹³CO and a C¹⁸O dataset.");
-    if (in.dataset13co == in.datasetC18o)
-        return QStringLiteral("The ¹³CO and C¹⁸O datasets are the same one.");
+        problems << QStringLiteral("Choose a ¹³CO and a C¹⁸O dataset.");
+    else if (in.dataset13co == in.datasetC18o)
+        problems << QStringLiteral("The ¹³CO and C¹⁸O datasets are the same one.");
     if (!in.dataset12co.isEmpty()
         && (in.dataset12co == in.dataset13co || in.dataset12co == in.datasetC18o))
-        return QStringLiteral("The ¹²CO dataset is also chosen as ¹³CO or C¹⁸O.");
+        problems << QStringLiteral("The ¹²CO dataset is also chosen as ¹³CO or C¹⁸O.");
     if (cubeInputs) {
-        if (!in.vMinKms || !in.vMaxKms)
-            return QStringLiteral("A cube needs the line's velocity window (km/s).");
-        if (!(*in.vMinKms < *in.vMaxKms))
-            return QStringLiteral("The velocity window's start must be below its end.");
+        if (!in.vMinKms || !in.vMaxKms) {
+            if (!in.unparsed.contains(QStringLiteral("window")))
+                problems << QStringLiteral("A cube needs the line's velocity window (km/s).");
+        } else if (!(*in.vMinKms < *in.vMaxKms))
+            problems << QStringLiteral("The velocity window's start must be below its end.");
     }
     const auto badEta = [](const std::optional<double> &e) {
         return e && !(*e > 0.0 && *e <= 1.0);
     };
     if (badEta(in.eta13co) || badEta(in.etaC18o)
         || (!in.dataset12co.isEmpty() && badEta(in.eta12co)))
-        return QStringLiteral("η_mb must be above 0 and at most 1.");
-    if (!in.xRatio && !in.rGcKpc && !in.distanceKpc)
-        return QStringLiteral("Give X(¹³CO)/X(C¹⁸O), R_GC or the distance: X comes from the "
-                              "galactocentric gradients at R_GC.");
-    if (!in.tExK && in.dataset12co.isEmpty() && !kind13.isEmpty() && !kind18.isEmpty()
+        problems << QStringLiteral("η_mb must be above 0 and at most 1.");
+    if (!in.unparsed.contains(QStringLiteral("eta"))) {
+        const auto needsEta = [&](const QString &species, const std::optional<double> &eta) {
+            if (eta || !in.etaNotInHeader.contains(species))
+                return;
+            problems << QStringLiteral("η_mb %1 is required: the header names no main-beam "
+                                       "efficiency. Type it, or 1 if the data are already T_mb.")
+                                .arg(species == k13co ? QStringLiteral("¹³CO")
+                                         : species == kC18o ? QStringLiteral("C¹⁸O")
+                                                            : QStringLiteral("¹²CO"));
+        };
+        needsEta(k13co, in.eta13co);
+        needsEta(kC18o, in.etaC18o);
+        if (!in.dataset12co.isEmpty())
+            needsEta(k12co, in.eta12co);
+    }
+    // A field that did not parse is not "missing": the checks that depend on it wait.
+    const bool abundanceTyped = in.unparsed.contains(QStringLiteral("xRatio"))
+            || in.unparsed.contains(QStringLiteral("rGc"))
+            || in.unparsed.contains(QStringLiteral("distance"));
+    if (!in.xRatio && !in.rGcKpc && !in.distanceKpc && !abundanceTyped)
+        problems << QStringLiteral("Give X(¹³CO)/X(C¹⁸O), R_GC or the distance: X comes from "
+                                   "the galactocentric gradients at R_GC.");
+    if (!in.tExK && !in.unparsed.contains(QStringLiteral("tEx")) && in.dataset12co.isEmpty()
+        && !kind13.isEmpty() && !kind18.isEmpty()
         && (kind13 != cube || kind18 != cube))
-        return QStringLiteral("T_ex needs the line peaks, which a 2-D map does not have: type a "
-                              "fixed T_ex, add ¹²CO, or use ¹³CO and C¹⁸O cubes.");
+        problems << QStringLiteral("T_ex needs the line peaks, which a 2-D map does not have: "
+                                   "type a fixed T_ex, add ¹²CO, or use ¹³CO and C¹⁸O cubes.");
     if (in.xRatio && !(*in.xRatio > 1.0))
-        return QStringLiteral("X(¹³CO)/X(C¹⁸O) must be above 1.");
+        problems << QStringLiteral("X(¹³CO)/X(C¹⁸O) must be above 1.");
     if (in.rGcKpc && *in.rGcKpc < 0.0)
-        return QStringLiteral("R_GC cannot be negative.");
+        problems << QStringLiteral("R_GC cannot be negative.");
     if (in.distanceKpc && !(*in.distanceKpc > 0.0))
-        return QStringLiteral("The distance must be above 0.");
+        problems << QStringLiteral("The distance must be above 0.");
     if (in.tExK && !(*in.tExK > 2.73))
-        return QStringLiteral("A fixed T_ex must be above the background, 2.73 K.");
+        problems << QStringLiteral("A fixed T_ex must be above the background, 2.73 K.");
     if (in.x12co && !(*in.x12co > 0.0))
-        return QStringLiteral("X(¹²CO) must be above 0.");
+        problems << QStringLiteral("X(¹²CO) must be above 0.");
     if (!(in.snrMin >= 0.0))
-        return QStringLiteral("The S/N threshold cannot be negative.");
-    return {};
+        problems << QStringLiteral("The S/N threshold cannot be negative.");
+    return problems;
+}
+
+/// The first of validateAll()'s reasons, or an empty string.
+inline QString validate(const Inputs &in, const QString &kind13, const QString &kind18,
+                        const QString &kind12)
+{
+    return validateAll(in, kind13, kind18, kind12).value(0);
+}
+
+/// What the tool needs before Run, said up front (issue #863). η_mb is on the list because a
+/// header that names none stops the run.
+inline QString requiredFieldsText()
+{
+    return QStringLiteral(
+            "Needed to run: the transition; a ¹³CO and a C¹⁸O dataset; the velocity window "
+            "(cubes); η_mb of each line when its header names none; and the distance, R_GC or "
+            "X(¹³CO)/X(C¹⁸O). Run lists everything still missing at once.");
+}
+
+/// Whether a dataset of the session can hold a CO line, from what the listing says of it
+/// (issue #863). A cube has a spectral axis, so it can. A 2-D map is an integrated or a
+/// peak map: its unit has a spectral part (K km/s, Jy/beam m/s) or is a temperature (the
+/// peak of ¹²CO, in K). A flux density with no spectral part (Jy/beam, MJy/sr) is a
+/// continuum map. A pure velocity (km/s, m/s: a moment 1 or 2) is a map of the line's
+/// kinematics, not of its brightness, and a spectral flux density per Hz (Jy/beam/Hz,
+/// W/m2/Hz/sr, erg/s/cm2/Hz) is a continuum map too. An empty unit says nothing, so that
+/// map stays on the list.
+inline bool canHoldLine(const QString &kind, const QString &bunit)
+{
+    if (kind == QLatin1String("cube"))
+        return true;
+    // Separators between the parts of a unit: space, dot, star, and the middle dot.
+    static const QRegularExpression pureVelocity(
+            QStringLiteral("^\\s*\\(?\\s*k?m\\s*(?:/\\s*s|[\\s.*\\x{00B7}]*s[\\s.*\\x{00B7}^]*-\\s*1)"
+                           "\\s*\\)?\\s*$"),
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression perHz(QStringLiteral("/\\s*[kMG]?Hz(?![A-Za-z])"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression spectral(
+            QStringLiteral("(?:^|[\\s./*(\\x{00B7}])(?:k?m\\s*/\\s*s"
+                           "|k?m[\\s.*\\x{00B7}]*s[\\s.*\\x{00B7}^]*-\\s*1|[kMG]?Hz)(?![A-Za-z])"),
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression fluxDensity(QStringLiteral("^\\s*[mMuµμkG]?Jy(?![A-Za-z])"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    const QString unit = bunit.trimmed();
+    if (unit.isEmpty())
+        return true;
+    if (pureVelocity.match(unit).hasMatch() || perHz.match(unit).hasMatch())
+        return false;
+    if (spectral.match(unit).hasMatch())
+        return true;
+    return !fluxDensity.match(unit).hasMatch();
 }
 
 inline QJsonObject requestBody(const Inputs &in)
@@ -284,6 +366,17 @@ inline Response parseResponse(const QJsonObject &o)
             r.pixelFlags.append({ it.key(), it.value().toInt() });
     }
     return r;
+}
+
+/// The backend's warning for a run that solved no pixel (every map is NaN), or an empty
+/// string (issue #863). Said where the run was started, not only in the result window's
+/// assumptions, so empty maps are never a surprise.
+inline QString noSignalWarning(const Response &response)
+{
+    for (const QString &w : response.warnings)
+        if (w.startsWith(QLatin1String("No pixel was solved")))
+            return w;
+    return {};
 }
 
 /// The species whose η_mb the backend asked for ("eta_mb for 13CO is

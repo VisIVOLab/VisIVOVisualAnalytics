@@ -190,6 +190,7 @@ private:
     /// The notes that belong to the results (range edge, poor fit), under the table:
     /// a wrapped label reflows with the window, which a spanned table cell does not.
     QPointer<QLabel> m_resultNotes;
+    QPointer<QLabel> m_fitUsed;   ///< the bands and settings the shown result was computed with
     QPointer<QTableWidget> m_modelTable;
     QPointer<QTextBrowser> m_log;
     QPointer<QTabWidget> m_tabs;

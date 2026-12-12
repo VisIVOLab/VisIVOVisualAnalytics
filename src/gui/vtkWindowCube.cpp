@@ -1,4 +1,6 @@
 #include "vtkWindowCube.h"
+#include "CommandGate.h"
+#include "HiMassBlock.h"
 #include "ImageFitController.h"
 #include "FieldSelection.h"
 #include "WindowCloseShortcut.h"
@@ -15706,6 +15708,8 @@ void vtkWindowCube::applyMomentToolGate()
             u"compute a moment map first (Tools \u25b8 Maps \u25b8 Compute Moment)"_s;
     static const QString reasonNoSelectedRegion =
             u"select a region first (click it on the 2D Slice)"_s;
+    static const QString reasonNoHiMap = CommandGate::needHiFluxMap();
+    static const QString reasonNoHiBeam = CommandGate::hiMass(true, QString(), true).reason;
     static const QString reasonNoContourView =
             u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's \u25be menu)"_s;
     static const QString reasonIsoRemote =
@@ -15718,7 +15722,8 @@ void vtkWindowCube::applyMomentToolGate()
                                            reasonNoProbe,      reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
                                            reasonNoMoment,     reasonNoSelectedRegion,
-                                           reasonNoContourView, reasonIsoRemote };
+                                           reasonNoContourView, reasonIsoRemote,
+                                           reasonNoHiMap, reasonNoHiBeam };
 
     // enabled=false with a reason disables + explains; otherwise the action goes
     // back to its own baseline and its own tooltip.
@@ -15957,6 +15962,13 @@ void vtkWindowCube::applyMomentToolGate()
     const bool haveMoment = !this->momentProductForMapTools().isEmpty();
     applyGate(m_actMomentPower.data(), m_cubeActionsEnabled && haveMoment, reasonNoMoment);
     applyGate(m_actMomentSkeleton.data(), m_cubeActionsEnabled && haveMoment, reasonNoMoment);
+    // The HI mass needs a moment map of HI flux to measure (#863).
+    bool hiBeamMissing = false;
+    const bool haveHiMap = m_cubeActionsEnabled && this->haveHiFluxMap(&hiBeamMissing);
+    const QString &hiReason = hiBeamMissing ? reasonNoHiBeam : reasonNoHiMap;
+    applyGate(m_actHiDistance.data(), haveHiMap, hiReason);
+    if (m_hiMassBlock)
+        m_hiMassBlock->setMapState(haveHiMap, hiReason);
     this->refreshMomentMapToolSources();
     this->refreshToolMenuGateNotes();
     // The maps on screen decide where the sets of contours are drawn and what the

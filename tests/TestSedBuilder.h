@@ -41,4 +41,5 @@ private slots:
     void scalingTo250IsGreyedWithItsReason();
     void scalingTo250NeverMixesDeconvolvedAndObservedSizes();
     void observedPlusGreybodyLuminosityFollowsTheCatalogueRecipe();
+    void theResultSaysWhichBandsAndSettingsItUsed();
 };

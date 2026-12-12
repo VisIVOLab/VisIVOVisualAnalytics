@@ -97,8 +97,10 @@ inline QRegularExpression perUnit(const QString &words)
 /// The spectral unit left after the brightness, into @p out.
 inline void readSpectralPart(QString rest, const QString &base, FluxUnit &out)
 {
-    // The separators left around it: "Jy/beam.km/s", "Jy km/s/beam".
-    static const QRegularExpression edges(QStringLiteral("^[\\s.*/]+|[\\s.*/]+$"));
+    // The separators left around it: "Jy/beam.km/s", "Jy km/s/beam", "Jy/beam·km/s" (the
+    // middle dot, U+00B7, some pipelines write).
+    static const QRegularExpression edges(
+            QStringLiteral("^[\\s.*/\\x{00B7}]+|[\\s.*/\\x{00B7}]+$"));
     rest.remove(edges);
     out.spectral = rest;
     if (rest.isEmpty()) {
