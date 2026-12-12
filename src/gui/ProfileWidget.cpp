@@ -769,6 +769,12 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             m_baseTitleFont = te->font();
             m_baseTitleMargins = te->margins();
         }
+        if (ui->plot2) {
+            m_basePlot2Tick = ui->plot2->xAxis->tickLabelFont();
+            m_basePlot2Label = ui->plot2->xAxis->labelFont();
+            if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0)))
+                m_basePlot2Title = te->font();
+        }
     }
     if (m_stacked == stacked && m_stackShowsX == showXAxis)
         return;
@@ -802,6 +808,27 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
         te->setFont(f);
         te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+    }
+    // The second plot of an image profile (the column one) takes the same smaller type.
+    if (ui->plot2 && ui->plot2->isVisibleTo(this)) {
+        QFont t2 = m_basePlot2Tick, l2 = m_basePlot2Label;
+        if (stacked && t2.pointSizeF() > 0)
+            t2.setPointSizeF(std::max(6.0, t2.pointSizeF() - 1.5));
+        if (stacked && l2.pointSizeF() > 0)
+            l2.setPointSizeF(std::max(6.0, l2.pointSizeF() - 1.5));
+        for (QCPAxis *axis : { ui->plot2->xAxis, ui->plot2->yAxis }) {
+            axis->setTickLabelFont(t2);
+            axis->setLabelFont(l2);
+            axis->setLabelPadding(stacked ? 1 : 0);
+        }
+        if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0))) {
+            QFont f = m_basePlot2Title;
+            if (stacked && f.pointSizeF() > 0)
+                f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
+            te->setFont(f);
+            te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+        }
+        ui->plot2->replot();
     }
     this->applyAxisTitles();
     ui->plot1->replot();
@@ -2127,6 +2154,29 @@ void ProfileWidget::applyHostedLayout()
     }
     if (m_specFooter && m_specFooter->layout())
         m_specFooter->layout()->setContentsMargins(8, 2, 8, 2);
+}
+
+void ProfileWidget::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    if (hostedInRow())
+        this->applyCompactForHeight();
+}
+
+void ProfileWidget::applyCompactForHeight()
+{
+    if (!ui->plot1)
+        return;
+    // A short row leaves the plot too little height for a title, tick labels and an axis title
+    // at their usual size, and they print over each other. The look the cube's stacked plots
+    // use (smaller fonts, no title margin, no dead room around the plot) is the compact one.
+    // Two thresholds so the change of margins cannot flip it back and forth.
+    constexpr int kEnterBelow = 130;
+    constexpr int kLeaveAbove = 170;
+    const int h = ui->plot1->height();
+    const bool compact = m_stacked ? h < kLeaveAbove : h < kEnterBelow;
+    if (compact != m_stacked)
+        this->setStackedStyle(compact, /*showXAxis=*/true);
 }
 
 void ProfileWidget::applyPlotTheme(bool dark)
