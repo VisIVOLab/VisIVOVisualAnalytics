@@ -114,6 +114,8 @@ add_executable(VisIVOTests
     test_backend_contract.cpp
     TestRemoteSliceCache.h
     test_remote_slice_cache.cpp
+    TestCubeLayerPlane.h
+    test_cube_layer_plane.cpp
     TestSliceDetailPlan.h
     test_slice_detail_plan.cpp
     TestLinkedWindowRegistry.h

@@ -46,8 +46,12 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **A cube added as a layer works on a remote backend (#875).** With
   `--backend http://host:port`, *Add Image Layer…* on a spectral cube failed with
   "Unprocessable Entity" from `/v1/image/preview`, which takes 2-D images only. The
-  layer is now read from the cube's own slice route: its first channel, strided
-  like any large plane, the same picture the local backend gives.
+  layer is now read from the cube's own slice route, strided like any large
+  plane, and shows the same plane as with the local backend: the first channel
+  with data (a cube whose edge channels are blank no longer adds an empty layer).
+  The layer's name and the status line say which channel is shown, and which
+  Stokes plane for a polarisation cube. A cube whose first two axes are not on
+  the sky (a position-velocity cut, for example) is refused with that reason.
 - **Commands that cannot run are greyed, with the reason (#858).** *Send
   Selected Region*, *Send All Regions* and *Extract PV in Linked Cube* of the
   image window, and the *PV in linked cube* button of *Profile Along Path*, are

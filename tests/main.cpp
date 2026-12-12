@@ -10,6 +10,7 @@
 #include "TestAnalysisParamStore.h"
 #include "TestBackendContract.h"
 #include "TestRemoteSliceCache.h"
+#include "TestCubeLayerPlane.h"
 #include "TestSliceDetailPlan.h"
 #include "TestLinkedWindowRegistry.h"
 #include "TestPaneLayout.h"
@@ -193,6 +194,7 @@ int main(int argc, char *argv[])
     { TestBackendContract  t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteSliceCache t; status |= QTest::qExec(&t, argc, argv); }
     { TestSliceDetailPlan  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCubeLayerPlane  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLinkedWindowRegistry t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneLayout t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneVariables t; status |= QTest::qExec(&t, argc, argv); }

@@ -342,3 +342,24 @@ void TestImageLod::viewportAssembly_nonIntersectingInvalid()
     const auto partial = ImageLod::viewportAssembly(-1000, -1000, 500, 500, 1000.0, g, 0);
     QVERIFY(partial.valid);
 }
+
+void TestImageLod::layerMapping_choosesByHowTheBackendAnswered()
+{
+    // A whole plane maps one to one.
+    auto m = ImageLod::layerMapping(false, 0, 100, 80, 100, 80);
+    QCOMPARE(m.scaleX, 1.0);
+    QCOMPARE(m.originX, 0.0);
+    // The image preview: averaged cells, centred (previewMapping).
+    const auto preview = ImageLod::previewMapping(130, 50, 44, 17);
+    m = ImageLod::layerMapping(true, 0, 130, 50, 44, 17);
+    QCOMPARE(m.scaleX, preview.scaleX);
+    QCOMPARE(m.originX, preview.originX);
+    QCOMPARE(m.scaleY, preview.scaleY);
+    // A cube plane read every 3rd pixel: displayed pixel i IS source pixel 3i.
+    m = ImageLod::layerMapping(true, 3, 130, 50, 44, 17);
+    QCOMPARE(m.scaleX, 3.0);
+    QCOMPARE(m.scaleY, 3.0);
+    QCOMPARE(m.originX, 0.0);
+    QCOMPARE(m.originY, 0.0);
+    QVERIFY(m.scaleX != preview.scaleX);
+}

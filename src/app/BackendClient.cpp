@@ -3866,12 +3866,6 @@ BackendImageResult BackendClient::imageFromSlice(const BackendCubeSliceResult &s
     return result;
 }
 
-BackendImageResult BackendClient::requestCubePlane(const QString &datasetId, int index,
-                                                   int maxLongestSide) const
-{
-    return imageFromSlice(requestSlice(datasetId, QStringLiteral("z"), index, maxLongestSide));
-}
-
 BackendImageTileResult BackendClient::requestImageTile(const QString &datasetId, int level,
                                                        int tileX, int tileY, int tileSize) const
 {

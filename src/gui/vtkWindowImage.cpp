@@ -1,5 +1,6 @@
 #include "vtkWindowImage.h"
 #include "WindowCloseShortcut.h"
+#include "app/CubeLayerPlane.h"
 #include "app/DatasetName.h"
 #include "app/PlutoCartesianView.h"
 #include "Settings.h"
@@ -1148,6 +1149,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
                          // If this load was triggered by addLayerFromBackendPath (VLKB flow)
                          // or by the Stokes companion loader, rename + tag the new layer.
+                         const bool namedByRole = !m_pendingVlkbDisplayName.isEmpty();
                          if (!m_pendingVlkbDisplayName.isEmpty()) {
                              const int lastIdx = this->layers ? this->layers->rowCount() - 1 : -1;
                              if (lastIdx > 0) {
@@ -1165,6 +1167,25 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          }
 
                          this->clearPersistentStatusMessage();
+                         // A cube shows one plane of itself: the layer's name and
+                         // the status line say which (#875).
+                         if (!result.planeNote.empty()) {
+                             const QString note = QString::fromStdString(result.planeNote);
+                             const int addedRow = this->layers ? this->layers->rowCount() - 1 : -1;
+                             if (addedRow > 0 && !namedByRole)
+                                 this->setLayerDisplayName(
+                                         addedRow, u"%1 (%2)"_s.arg(
+                                                           QFileInfo(QString::fromStdString(
+                                                                             result.filepath))
+                                                                   .fileName(),
+                                                           note));
+                             this->statusBar()->showMessage(
+                                     u"%1: showing %2."_s.arg(
+                                             QFileInfo(QString::fromStdString(result.filepath))
+                                                     .fileName(),
+                                             note),
+                                     8000);
+                         }
                          // Cleared before the next load, which sets its own.
                          m_currentLoadPartOfSet = false;
                          // The loader has a single watcher, so queued layers go
@@ -2289,6 +2310,58 @@ int vtkWindowImage::currentLayerIndex() const
 }
 
 
+/// The plane a cube layer shows, read from the backend: channel 0, or the first
+/// channel with a finite value when the cube starts blank (the edge channels of
+/// a line cube often are). Channel 0 is asked for at full size straight away, so
+/// the usual cube costs one request; only a blank one is probed, on small strided
+/// planes, before the chosen channel is read at full size. @p note receives what
+/// is shown (status line and layer name); the plane's validity and error are the
+/// answer's.
+static BackendImageResult readFirstCubeChannelWithData(const BackendClient &client,
+                                                       const QString &datasetId, int maxLongestSide,
+                                                       const QString &stokes, std::string &note)
+{
+    constexpr int kProbeSide = 64;
+    constexpr int kMaxProbes = 512;   // requests, not channels skipped
+    const auto finite = [](const BackendCubeSliceResult &slice) {
+        return slice.valid && slice.data.size() % int(sizeof(float)) == 0
+                && visivo::cubelayer::hasFinite(
+                        reinterpret_cast<const float *>(slice.data.constData()),
+                        static_cast<std::size_t>(slice.data.size()) / sizeof(float));
+    };
+    BackendCubeSliceResult slice = client.requestSlice(datasetId, u"z"_s, 0, maxLongestSide);
+    int channel = 0;
+    if (slice.valid && !finite(slice)) {
+        const int planes = slice.planes;
+        int found = -1;
+        for (int k = 1; k < planes && k <= kMaxProbes; ++k) {
+            const auto probe = client.requestSlice(datasetId, u"z"_s, k, kProbeSide);
+            if (!probe.valid) {
+                slice = probe;
+                found = -2;
+                break;
+            }
+            if (finite(probe)) {
+                found = k;
+                break;
+            }
+        }
+        if (found == -1) {
+            slice = {};
+            slice.error = planes > kMaxProbes + 1
+                    ? u"No channel with data in the first %1 channels of this cube."_s.arg(kMaxProbes + 1)
+                    : u"Every channel of this cube is blank, so there is nothing to show as a "
+                      "layer."_s;
+        } else if (found > 0) {
+            channel = found;
+            slice = client.requestSlice(datasetId, u"z"_s, found, maxLongestSide);
+        }
+    }
+    if (slice.valid)
+        note = visivo::cubelayer::describePlane(channel, slice.planes, stokes).toStdString();
+    return BackendClient::imageFromSlice(slice);
+}
+
 // ── Loading an additional layer that lives on the backend ────────────────────
 // The master image already opens remotely: its pixels come from the image
 // endpoints and never touch this filesystem. An additional layer could not,
@@ -2348,6 +2421,18 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
     // A layer that covers none of the master's sky is placed correctly — off
     // the edge of the image — and is therefore invisible. Refuse it here and
     // let the window offer the only thing that makes sense: its own window.
+    // A cube is laid over the image as one plane of it, which only means
+    // something when that plane is on the sky (#875).
+    const auto layerAxes = visivo::cubelayer::axesOf(astroLayer);
+    const bool layerIsCube = layerAxes.size() >= 3 && layerAxes[2].size > 1;
+    visivo::cubelayer::PlaneCheck planeCheck;
+    if (layerIsCube) {
+        planeCheck = visivo::cubelayer::checkSkyPlane(layerAxes);
+        if (!planeCheck.ok) {
+            result.errorMessage = planeCheck.error.toStdString();
+            return result;
+        }
+    }
     if (astroMaster.isSimulation() || astroLayer.isSimulation()) {
         // "Does not overlap" would be a guess: without a celestial solution
         // there is no position to compare, only pixel indices.
@@ -2389,18 +2474,27 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
     // (scale 1), a larger one decimated, exactly as the master's preview does.
     //
     // A cube is not an image to the backend (/v1/image/preview answers 422 for
-    // it, #875). Added as a layer it shows its first channel, which is what the
-    // local reader puts on screen for a cube (the slice mapper starts at plane
-    // 0), so the same file looks the same wherever the backend runs. The plane
-    // comes from the cube's own slice route, strided the same way.
+    // it, #875). Added as a layer it shows its first channel with data, which is
+    // the plane the local reader picks too (ImageLayerLoadTask.cpp), so the same
+    // file looks the same wherever the backend runs. The plane comes from the
+    // cube's own slice route, strided the same way.
     constexpr int kMaxLongestSide = 8192;
     const bool isCube = opened.kind == u"cube"_s;
-    const auto pixels = isCube
-            ? client.requestCubePlane(opened.datasetId, /*index=*/0, kMaxLongestSide)
-            : client.requestImagePreview(opened.datasetId, kMaxLongestSide);
+    BackendImageResult pixels;
+    QString route = u"/v1/image/preview"_s;
+    if (isCube) {
+        route = u"/v1/cube/slice"_s;
+        pixels = readFirstCubeChannelWithData(client, opened.datasetId, kMaxLongestSide,
+                                              planeCheck.stokes, result.planeNote);
+    } else {
+        pixels = client.requestImagePreview(opened.datasetId, kMaxLongestSide);
+    }
     if (!pixels.valid) {
-        result.errorMessage = pixels.error.isEmpty() ? "Remote layer request failed."
-                                                     : pixels.error.toStdString();
+        // An answer with no reason is still told apart from a silent one: which
+        // route, and that the backend itself called it a failure.
+        result.errorMessage = pixels.error.isEmpty()
+                ? ("The backend answered " + route + " with a failure and no reason.").toStdString()
+                : pixels.error.toStdString();
         return result;
     }
     if (pixels.scalarType != u"float32"_s) {
@@ -2424,15 +2518,9 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
 
     // Two mappings compose here: the layer's own decimation (displayed pixel ->
     // layer source pixel) and the alignment (layer source pixel -> master pixel).
-    // A cube plane is sampled every N pixels: displayed pixel i IS source pixel
-    // i*N (origin 0). The image preview averages cells and has its own mapping.
-    const double stride = pixels.sampleStride;
-    const auto decim = !pixels.isPreview
-            ? ImageLod::SourceMapping{}
-            : pixels.sampleStride > 0
-                    ? ImageLod::SourceMapping{ stride, stride, 0., 0. }
-                    : ImageLod::previewMapping(pixels.fullWidth, pixels.fullHeight, pixels.width,
-                                               pixels.height);
+    const auto decim = ImageLod::layerMapping(pixels.isPreview, pixels.sampleStride,
+                                              pixels.fullWidth, pixels.fullHeight, pixels.width,
+                                              pixels.height);
     const double scalingFactor = astroLayer.getSecPix() / astroMaster.getSecPix();
     result.spacing = { decim.scaleX * scalingFactor, decim.scaleY * scalingFactor, 1. };
 

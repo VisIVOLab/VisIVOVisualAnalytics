@@ -3330,14 +3330,10 @@ public:
     BackendLteCoResult lteCo(const QJsonObject &body) const;
 
     BackendImageResult requestImagePreview(const QString &datasetId, int maxLongestSide) const;
-    /// One plane of a cube (POST /v1/cube/slice) as the 2-D plane a layer is built
-    /// from, in the shape requestImagePreview() answers: /v1/image/preview takes
-    /// 2-D images only, so a cube added as a layer to an image window reads its
-    /// plane here instead (#875). @p maxLongestSide strides a wide plane exactly
-    /// as the preview does.
-    BackendImageResult requestCubePlane(const QString &datasetId, int index,
-                                        int maxLongestSide) const;
-    /// A slice answer carried as an image answer (public for the tests).
+    /// A cube plane (POST /v1/cube/slice, requestSlice) carried as the 2-D answer a
+    /// layer is built from, in the shape requestImagePreview() answers:
+    /// /v1/image/preview takes 2-D images only, so a cube added as a layer to an
+    /// image window reads its plane from the slice route instead (#875).
     static BackendImageResult imageFromSlice(const BackendCubeSliceResult &slice);
     BackendImageResult requestImage(const QString &datasetId) const;
     /// One out-of-core pyramid tile (POST /v1/image/tile). level 0 = full res,

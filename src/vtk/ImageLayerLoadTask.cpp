@@ -1,6 +1,7 @@
 #include "ImageLayerLoadTask.h"
 
 #include "AstroUtils.h"
+#include "app/CubeLayerPlane.h"
 #include "vtkFITSReader.h"
 
 #include "wcs.h"
@@ -16,7 +17,9 @@
 #include <vtkMath.h>
 #include <vtkNew.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request)
 {
@@ -76,6 +79,19 @@ ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request)
     AstroUtils astroMaster(request.masterFilepath);
     AstroUtils astroNewLayer(request.layerFilepath);
 
+    // A cube is laid over the image as one plane of it, which only means
+    // something when that plane is on the sky (#875). Checked before the WCS
+    // test below, whose message ("no celestial solution") would hide the reason.
+    visivo::cubelayer::PlaneCheck check;
+    if (dims[2] > 1) {
+        check = visivo::cubelayer::checkSkyPlane(visivo::cubelayer::axesOf(astroNewLayer));
+        if (!check.ok) {
+            result.imageData = nullptr;
+            result.errorMessage = check.error.toStdString();
+            return result;
+        }
+    }
+
     // A layer that covers none of the master's sky is not a layer. Aligning it
     // anyway succeeds — the WCS puts it where it belongs, off the edge of the
     // image — so the load reports success and nothing appears on screen.
@@ -90,6 +106,37 @@ ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request)
                 + QFileInfo(QString::fromStdString(which)).fileName().toStdString()
                 + " (pixel coordinates only), so there is no way to line the two images up.";
         return result;
+    }
+    // A cube is added as one plane of it: the first channel with data, as 2-D
+    // pixels, so the whole cube is not kept for the sake of one plane. The
+    // backend path reads the same plane by the same rule (loadRemoteImageLayer).
+    if (dims[2] > 1) {
+        const std::size_t planePixels = static_cast<std::size_t>(dims[0]) * dims[1];
+        const auto *pixels = static_cast<const float *>(result.imageData->GetScalarPointer());
+        const int channel = visivo::cubelayer::firstFinitePlane(pixels, planePixels, dims[2]);
+        if (channel < 0) {
+            result.imageData = nullptr;
+            result.errorMessage = "Every channel of this cube is blank, so there is nothing to "
+                                  "show as a layer.";
+            return result;
+        }
+        vtkNew<vtkImageData> plane;
+        plane->SetDimensions(dims[0], dims[1], 1);
+        plane->AllocateScalars(VTK_FLOAT, 1);
+        auto *out = static_cast<float *>(plane->GetScalarPointer());
+        std::copy(pixels + channel * planePixels, pixels + (channel + 1) * planePixels, out);
+        double lo = std::numeric_limits<double>::infinity();
+        double hi = -lo;
+        for (std::size_t i = 0; i < planePixels; ++i) {
+            if (std::isfinite(out[i])) {
+                lo = std::min<double>(lo, out[i]);
+                hi = std::max<double>(hi, out[i]);
+            }
+        }
+        result.scalarRange = { lo, hi };
+        result.imageData = plane;
+        result.planeNote = visivo::cubelayer::describePlane(channel, dims[2], check.stokes)
+                                   .toStdString();
     }
     if (!request.ignoreOverlap && !astroMaster.overlap(astroNewLayer)) {
         result.imageData = nullptr;

@@ -26,6 +26,8 @@ private slots:
     void visibleTiles_clampsToImage();
     void visibleTiles_fullImageCoversAll();
 
+    void layerMapping_choosesByHowTheBackendAnswered();
+
     void viewportAssembly_fullResSubRegion();
     void viewportAssembly_wholeImageZoomedOut();
     void viewportAssembly_midLevelOriginAndSpacing();

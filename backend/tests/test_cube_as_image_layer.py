@@ -94,6 +94,29 @@ async def test_a_wide_cube_plane_is_strided_with_its_full_size_reported(
 
 
 @pytest.mark.asyncio
+async def test_a_blank_first_channel_is_all_nan_and_the_plane_count_is_reported(
+        client: AsyncClient, auth_headers: dict, tmp_path):
+    # The client probes forward from a blank channel 0 until it finds data, and
+    # needs the number of planes and the NaN pixels of each answer to do so.
+    data = np.random.default_rng(3).normal(size=(6, 12, 16)).astype(np.float32)
+    data[:2] = np.nan
+    opened, headers = await _open(client, auth_headers, _write(tmp_path / "b.fits", data))
+
+    async def plane(k: int) -> dict:
+        resp = await client.post(
+            "/v1/cube/slice",
+            json={"dataset_id": opened["dataset_id"], "axis": "z", "index": k,
+                  "max_longest_side": 8}, headers=headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    first = await plane(0)
+    assert first["planes"] == 6
+    assert not np.isfinite(_decode(first)).any()
+    assert np.isfinite(_decode(await plane(2))).any()
+
+
+@pytest.mark.asyncio
 async def test_a_plain_image_still_goes_through_the_preview(
         client: AsyncClient, auth_headers: dict, tmp_path):
     data = np.random.default_rng(2).normal(size=(20, 30)).astype(np.float32)
