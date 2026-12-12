@@ -277,6 +277,7 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
         t->GetTextProperty()->SetFontSize(size > 0 ? size : m_style.labelSize);
         t->GetTextProperty()->SetColor(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0);
         t->GetTextProperty()->SetBold(selected);
+        CubeWcs::applyOverlayFont(t->GetTextProperty());   // the bold weight is a font file
     };
     for (const Region &r : list.regions()) {
         if (!r.visible)

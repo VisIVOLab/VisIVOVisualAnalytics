@@ -17,4 +17,5 @@ private slots:
     void aKindOfFileHasOneKey();
     void aBareNameStartsInTheLastFolderThenTheDataThenDocuments();
     void aNameWithAFolderIsLeftAlone();
+    void theShortenedNameCanBeAFileThatExists();
 };

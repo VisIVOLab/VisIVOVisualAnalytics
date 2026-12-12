@@ -32,23 +32,26 @@ namespace {
 // from the Qt UI. Point VTK at the app's bundled Lato — but VTK wants a filesystem
 // path, and our fonts live in the Qt resource bundle, so extract it once into the
 // cache directory (§3.0c #8). No mono .ttf is bundled; Lato is the UI font.
-const char *overlayFontFile()
+const char *overlayFontFile(bool bold)
 {
-    static const std::string path = []() -> std::string {
+    // VTK ignores SetBold for a font file, so the bold weight is a file of its own.
+    const auto extract = [](const QString &name) -> std::string {
         const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         if (cacheDir.isEmpty())
             return {};
         QDir().mkpath(cacheDir);
-        const QString dest = cacheDir + u"/visivo-overlay-Lato-Regular.ttf"_s;
+        const QString dest = cacheDir + u"/visivo-overlay-"_s + name;
         if (!QFile::exists(dest)) {
-            QFile src(u":/fonts/Lato-Regular.ttf"_s);
+            QFile src(u":/fonts/"_s + name);
             if (!src.copy(dest))
                 return {};
             QFile::setPermissions(dest, QFile::ReadOwner | QFile::WriteOwner);
         }
         return dest.toStdString();
-    }();
-    return path.c_str();
+    };
+    static const std::string regular = extract(u"Lato-Regular.ttf"_s);
+    static const std::string boldFile = extract(u"Lato-Bold.ttf"_s);
+    return (bold && !boldFile.empty() ? boldFile : regular).c_str();
 }
 }  // namespace
 
@@ -56,7 +59,7 @@ void applyOverlayFont(vtkTextProperty *tp)
 {
     if (!tp)
         return;
-    const char *ff = overlayFontFile();
+    const char *ff = overlayFontFile(tp->GetBold() != 0);
     if (ff && ff[0]) {
         tp->SetFontFamily(VTK_FONT_FILE);
         tp->SetFontFile(ff);

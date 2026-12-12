@@ -823,7 +823,9 @@ which one. When the window shows another brightness unit than the file carries, 
 that the base image is written in the unit shown (values and `BUNIT`). Another layer is written
 in that unit too when its own unit converts to it, and in its own unit as read when it does not;
 the message after the save names the unit written. A name without `.fits` gets it (typing
-`ov.fits` gives `ov.fits`, not `ov.fits.fits`, in this and every other save panel), and
+`ov.fits` gives `ov.fits`, not `ov.fits.fits`, in this and every other save panel: a name
+that ends in its extension twice is shortened to one, and when the shortened name is a file
+that exists the window asks before replacing it), and
 an existing file of that name asks before it is replaced. The panel opens in the folder last
 used for FITS files, else next to the data, else in Documents, never in the folder the app was
 started from; each kind of file (FITS, JSON, PNG, CSV) has its own last folder. A copy stays in Workspace

@@ -172,6 +172,7 @@ void styleCatalogueLabel(vtkTextActor *actor, bool selected, const QColor &overl
         text->SetBold(true);
         text->SetBackgroundColor(0.05, 0.08, 0.12);
         text->SetBackgroundOpacity(0.78);
+        CubeWcs::applyOverlayFont(text);   // the bold weight is a font file of its own (#877)
         return;
     }
     if (overlayColour.isValid())
@@ -180,6 +181,7 @@ void styleCatalogueLabel(vtkTextActor *actor, bool selected, const QColor &overl
         text->SetColor(1.0, 0.65, 0.25);
     text->SetBold(false);
     text->SetBackgroundOpacity(0.0);
+    CubeWcs::applyOverlayFont(text);
 }
 
 QString catalogueFrameName(CatalogueOverlayEntry::Frame frame)

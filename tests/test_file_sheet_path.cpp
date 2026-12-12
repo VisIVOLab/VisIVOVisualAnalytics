@@ -6,6 +6,8 @@
 #include "FileSheetPath.h"
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -90,4 +92,22 @@ void TestFileSheetPath::aNameWithAFolderIsLeftAlone()
              QStringLiteral("/chosen/by/caller/x.fits"));
     QCOMPARE(startingPath(QStringLiteral("sub/x.fits"), last.path(), QString(), QString()),
              QStringLiteral("sub/x.fits"));
+}
+
+void TestFileSheetPath::theShortenedNameCanBeAFileThatExists()
+{
+    // What the picker asks "Replace it?" about: the panel confirmed ov.fits.fits (absent), but
+    // the name that will be written is ov.fits, which is there.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString existing = QDir(dir.path()).filePath(QStringLiteral("ov.fits"));
+    QFile f(existing);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.close();
+    const QString chosen = existing + QStringLiteral(".fits");
+    const QString fixed = withoutDoubledExtension(chosen, kFits);
+    QCOMPARE(fixed, existing);
+    QVERIFY(fixed != chosen);
+    QVERIFY(QFileInfo::exists(fixed));
+    QVERIFY(!QFileInfo::exists(chosen));
 }
