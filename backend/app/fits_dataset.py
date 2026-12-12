@@ -1157,7 +1157,12 @@ class ScientificFitsDataset:
         if len(self.active_axes) == 2:
             width, height, depth = squeezed[0], squeezed[1], 1
             kind = "image"
-        elif len(self.active_axes) == 3:
+        elif len(self.active_axes) >= 3:
+            # Three or more: the cube is the first three active FITS axes (the
+            # last three numpy ones, cube_axes) and any further active axis, a
+            # real STOKES axis for one, keeps its first plane. Reported as "image"
+            # (4 axes fell into the branch below) a polarisation cube was refused
+            # by every cube route and by the image routes alike (#875).
             width, height, depth = squeezed[0], squeezed[1], squeezed[2]
             kind = "cube"
         else:

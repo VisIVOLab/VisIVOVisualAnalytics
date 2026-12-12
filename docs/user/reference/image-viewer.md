@@ -59,7 +59,11 @@ image's float32 size; delete them to reclaim the space).
   rotated field across RA = 0) or *Cancel*. An image with no celestial WCS
   is refused. Ctrl/Shift-click in the browser picks several files: they are
   added one after the other, and each one that does not overlap is reported
-  (the first in a message, the others counted in the status bar).
+  (the first in a message, the others counted in the status bar). A spectral
+  cube can be added too: it is shown as its first channel with data (the status
+  line and the layer's name say which, and which Stokes plane for a polarisation
+  cube), on any backend, placed through the same WCS alignment. A cube whose
+  first two axes are not on the sky is refused.
 
 Each layer is a card with its visibility box, name, colour-map strip, stretch
 and opacity; the base layer is tagged `base`. Drag the cards to change the

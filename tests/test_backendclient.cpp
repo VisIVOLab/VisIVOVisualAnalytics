@@ -947,3 +947,64 @@ void TestBackendClient::crossmatchError_withoutJsonKeepsTheTransportText()
     QVERIFY(r.error.contains(u"Bad Gateway"_s) || r.error.contains(u"server replied"_s));
     QVERIFY(!r.error.contains(u"<html>"_s));
 }
+
+void TestBackendClient::cubePlane_wholePlaneIsNotAPreview()
+{
+    using namespace Qt::StringLiterals;
+    BackendCubeSliceResult slice;
+    slice.valid = true;
+    slice.width = slice.fullWidth = 60;
+    slice.height = slice.fullHeight = 40;
+    slice.scalarType = u"float32"_s;
+    slice.rangeMin = -1.5;
+    slice.rangeMax = 2.5;
+    slice.data = QByteArray(60 * 40 * 4, '\0');
+    const BackendImageResult image = BackendClient::imageFromSlice(slice);
+    QVERIFY(image.valid);
+    QVERIFY(!image.isPreview);
+    QCOMPARE(image.width, 60);
+    QCOMPARE(image.fullHeight, 40);
+    QCOMPARE(image.scalarType, u"float32"_s);
+    QCOMPARE(image.rangeMax, 2.5);
+    QCOMPARE(image.data.size(), slice.data.size());
+}
+
+void TestBackendClient::cubePlane_stridedPlaneKeepsTheFullSize()
+{
+    BackendCubeSliceResult slice;
+    slice.valid = true;
+    slice.width = 44;
+    slice.height = 17;
+    slice.fullWidth = 130;
+    slice.fullHeight = 50;
+    slice.stride = 3;
+    const BackendImageResult image = BackendClient::imageFromSlice(slice);
+    // The layer code maps displayed pixels to source pixels through the full
+    // size, as it does for the image preview.
+    QVERIFY(image.isPreview);
+    QCOMPARE(image.fullWidth, 130);
+    QCOMPARE(image.fullHeight, 50);
+    QCOMPARE(image.width, 44);
+    // Exact sampling: displayed pixel i is source pixel 3 * i.
+    QCOMPARE(image.sampleStride, 3);
+    QCOMPARE(image.previewScaleFactor, 3.0);
+    // An older backend sends no full size: the plane is whole.
+    BackendCubeSliceResult old;
+    old.valid = true;
+    old.width = 8;
+    old.height = 6;
+    const BackendImageResult plain = BackendClient::imageFromSlice(old);
+    QCOMPARE(plain.fullWidth, 8);
+    QVERIFY(!plain.isPreview);
+    QCOMPARE(plain.sampleStride, 1);
+}
+
+void TestBackendClient::cubePlane_carriesAnError()
+{
+    using namespace Qt::StringLiterals;
+    BackendCubeSliceResult slice;
+    slice.error = u"Slice index 0 out of range [0, -1]."_s;
+    const BackendImageResult image = BackendClient::imageFromSlice(slice);
+    QVERIFY(!image.valid);
+    QCOMPARE(image.error, slice.error);
+}
