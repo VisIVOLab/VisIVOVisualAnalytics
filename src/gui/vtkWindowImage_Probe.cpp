@@ -141,6 +141,14 @@ void vtkWindowImage::mouseCallback()
         }
     }
 
+    // The rubber band of a ruler or an angle, from its last point to the pointer.
+    if (this->m_measMode != MeasurementMode::None && !this->m_measPoints.empty()) {
+        auto *ren = this->rendererAt(position[0], position[1]);
+        double wc[3];
+        if (ren && displayToWorldIn(ren, position[0], position[1], wc))
+            this->updateMeasurementPreview(wc[0], wc[1]);
+    }
+
     // Live arrow preview while placing an annotation
     if (this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
         auto *ren = this->rendererAt(position[0], position[1]);

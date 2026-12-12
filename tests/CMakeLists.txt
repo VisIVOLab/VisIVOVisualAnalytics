@@ -159,7 +159,9 @@ add_executable(VisIVOTests
     TestCatalogueToolGate.h
     test_catalogue_tool_gate.cpp
     TestCommandGate.h
+    TestSaveFitsAs.h
     test_command_gate.cpp
+    test_save_fits_as.cpp
     TestFieldSelection.h
     test_field_selection.cpp
     TestFieldCardModel.h

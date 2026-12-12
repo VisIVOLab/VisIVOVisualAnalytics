@@ -17,14 +17,17 @@
 
 #include "LayerListModel.h"   // src/, not src/gui/
 #include "app/LayerSelection.h"
+#include "theme/SegmentedToggle.h"
+#include "theme/VisivoTheme.h"
 #include "ui_vtkWindowImage.h"
 
-#include <QCheckBox>
-#include <QComboBox>
-#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
+#include <QPainter>
+#include <QPixmap>
+#include <QScopeGuard>
 #include <QStatusBar>
 #include <QVBoxLayout>
 
@@ -57,6 +60,35 @@ namespace {
 
 /// How near the divider a press must land to take it, in screen pixels.
 constexpr double kGrabPx = 7.0;
+
+/// A small frame cut by a vertical or a horizontal line: the divider's direction as a
+/// glyph. Two colours, as the segment is drawn in the selected or the plain state.
+QIcon dividerIcon(Orientation orientation)
+{
+    QIcon icon;
+    const struct { const char *colour; QIcon::State state; } looks[] = {
+        { VisivoTheme::kOnSurfaceVariant(), QIcon::Off },
+        { VisivoTheme::kOnPrimary(), QIcon::On },
+    };
+    for (const auto &look : looks) {
+        QPixmap pm(28, 28);   // 14 px at 2x
+        pm.setDevicePixelRatio(2.0);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QColor ink{ QLatin1StringView(look.colour) };
+        p.setPen(QPen(ink, 1.2));
+        p.drawRoundedRect(QRectF(1.5, 2.5, 11, 9), 1.5, 1.5);
+        p.setPen(QPen(ink, 1.6));
+        if (orientation == Orientation::Vertical)
+            p.drawLine(QPointF(7, 1), QPointF(7, 13));
+        else
+            p.drawLine(QPointF(0.5, 7), QPointF(13.5, 7));
+        p.end();
+        icon.addPixmap(pm, QIcon::Normal, look.state);
+    }
+    return icon;
+}
 
 /// The image a layer's mapper is drawing right now (the colour-mapped display
 /// image, a preview of the full one for a large layer), or null.
@@ -111,12 +143,21 @@ void vtkWindowImage::setupLayerSwipe()
     const auto refresh = [this]() {
         if (this->m_swipeActive)
             this->applySwipe();
-        this->fillSwipeBoxes();
+        this->syncSwipeSides();
     };
     QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, this, refresh);
     QObject::connect(this->layers, &QAbstractItemModel::rowsRemoved, this, refresh);
     QObject::connect(this->layers, &QAbstractItemModel::rowsMoved, this, refresh);
     QObject::connect(this->layers, &QAbstractItemModel::modelReset, this, refresh);
+    // A chip on a layer card puts that layer on the side it names; if it was on the
+    // other side the two swap (withFirst / withSecond).
+    QObject::connect(this->layers, &LayerListModel::compareSideRequested, this,
+                     [this](int row, int side) {
+                         if (!this->m_swipeActive)
+                             return;
+                         const Pair now = this->currentSwipePair();
+                         this->setSwipePair(side == 1 ? withFirst(now, row) : withSecond(now, row));
+                     });
 
     // The divider is dragged on the image: ahead of the region editing and the
     // camera, which it must not hand the press it takes.
@@ -141,69 +182,32 @@ QWidget *vtkWindowImage::buildSwipeRow(QWidget *parent)
         return nullptr;
 
     auto *row = new QWidget(parent);
-    auto *column = new QVBoxLayout(row);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(2);
+    auto *layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
 
-    auto *top = new QHBoxLayout;
-    top->setContentsMargins(0, 0, 0, 0);
-    top->setSpacing(4);
-    // The same switch as the View menu entry: one state, two views of it. The
-    // action's CURRENT state is what the box takes (a refused switch-on unchecks
-    // the action inside its own toggled(true)).
-    this->m_swipeCheck = new QCheckBox(u"Swipe"_s, row);
-    this->m_swipeCheck->setToolTip(this->m_actSwipe->toolTip());
-    QObject::connect(this->m_swipeCheck, &QCheckBox::toggled, this->m_actSwipe,
-                     &QAction::setChecked);
-    QObject::connect(this->m_actSwipe, &QAction::toggled, this->m_swipeCheck,
-                     [this]() { this->m_swipeCheck->setChecked(this->m_actSwipe->isChecked()); });
-    top->addWidget(this->m_swipeCheck);
+    // The divider's direction as two icons (a framed image cut by a vertical or a
+    // horizontal line). The switch itself is the Compare control above.
+    this->m_swipeOrientationStrip = new SegmentedToggle(row);
+    this->m_swipeOrientationStrip->addItem(
+            dividerIcon(Orientation::Vertical),
+            u"Vertical divider: the first layer is left of the line, the second right."_s);
+    this->m_swipeOrientationStrip->addItem(
+            dividerIcon(Orientation::Horizontal),
+            u"Horizontal divider: the first layer is above the line, the second below."_s);
+    QObject::connect(this->m_swipeOrientationStrip, &SegmentedToggle::currentIndexChanged, this,
+                     [this](int index) {
+                         this->setSwipeOrientation(index == 0 ? Orientation::Vertical
+                                                              : Orientation::Horizontal);
+                     });
+    layout->addWidget(this->m_swipeOrientationStrip);
 
-    this->m_swipeOrientationBox = new QComboBox(row);
-    this->m_swipeOrientationBox->addItem(u"Vertical divider"_s,
-                                         static_cast<int>(Orientation::Vertical));
-    this->m_swipeOrientationBox->addItem(u"Horizontal divider"_s,
-                                         static_cast<int>(Orientation::Horizontal));
-    this->m_swipeOrientationBox->setToolTip(
-            u"Vertical: the first layer is left of the line. Horizontal: it is above it."_s);
-    QObject::connect(this->m_swipeOrientationBox, &QComboBox::activated, this, [this](int index) {
-        this->setSwipeOrientation(static_cast<Orientation>(
-                this->m_swipeOrientationBox->itemData(index).toInt()));
-    });
-    top->addWidget(this->m_swipeOrientationBox, 1);
-    column->addLayout(top);
+    // The two layers are chosen on their cards, with the L and R chips.
+    this->m_swipeHint = new QLabel(row);
+    this->m_swipeHint->setWordWrap(true);
+    this->m_swipeHint->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(this->m_swipeHint, 1);
 
-    // The two layers, shown while the swipe is on.
-    this->m_swipePairRow = new QWidget(row);
-    auto *grid = new QGridLayout(this->m_swipePairRow);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(6);
-    grid->setVerticalSpacing(2);
-    const auto layerBox = [this]() {
-        auto *box = new QComboBox(this->m_swipePairRow);
-        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        box->setMinimumContentsLength(8);
-        return box;
-    };
-    this->m_swipeFirstLabel = new QLabel(u"Left"_s, this->m_swipePairRow);
-    this->m_swipeSecondLabel = new QLabel(u"Right"_s, this->m_swipePairRow);
-    this->m_swipeFirstBox = layerBox();
-    this->m_swipeSecondBox = layerBox();
-    grid->addWidget(this->m_swipeFirstLabel, 0, 0);
-    grid->addWidget(this->m_swipeFirstBox, 0, 1);
-    grid->addWidget(this->m_swipeSecondLabel, 1, 0);
-    grid->addWidget(this->m_swipeSecondBox, 1, 1);
-    grid->setColumnStretch(1, 1);
-    // activated(): the user's pick, not our own refill of the boxes.
-    QObject::connect(this->m_swipeFirstBox, &QComboBox::activated, this, [this](int index) {
-        this->setSwipePair(withFirst(this->currentSwipePair(), index));
-    });
-    QObject::connect(this->m_swipeSecondBox, &QComboBox::activated, this, [this](int index) {
-        this->setSwipePair(withSecond(this->currentSwipePair(), index));
-    });
-    column->addWidget(this->m_swipePairRow);
-
-    this->fillSwipeBoxes();
     this->updateSwipeRow();
     return row;
 }
@@ -213,37 +217,31 @@ Pair vtkWindowImage::currentSwipePair() const
     return { this->layerRowOfActor(this->m_swipeFirst), this->layerRowOfActor(this->m_swipeSecond) };
 }
 
-void vtkWindowImage::fillSwipeBoxes()
+void vtkWindowImage::syncSwipeSides()
 {
-    if (!this->m_swipeFirstBox || !this->m_swipeSecondBox || !this->layers)
+    if (!this->layers)
         return;
+    if (!this->m_swipeActive) {
+        this->layers->clearCompareSides();
+        return;
+    }
     const Pair pair = this->currentSwipePair();
-    for (QComboBox *box : { this->m_swipeFirstBox.data(), this->m_swipeSecondBox.data() }) {
-        const QSignalBlocker block(box);
-        box->clear();
-        for (int row = 0; row < this->layers->rowCount(); ++row)
-            box->addItem(this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString());
-    }
-    if (this->m_swipeActive) {
-        const QSignalBlocker a(this->m_swipeFirstBox), b(this->m_swipeSecondBox);
-        this->m_swipeFirstBox->setCurrentIndex(pair.first);
-        this->m_swipeSecondBox->setCurrentIndex(pair.second);
-    }
+    const bool vertical = this->m_swipeOrientation == Orientation::Vertical;
+    this->layers->setCompareSides(pair.first, pair.second, vertical ? u"LR"_s : u"TB"_s);
 }
 
 void vtkWindowImage::updateSwipeRow()
 {
-    if (this->m_swipePairRow)
-        this->m_swipePairRow->setVisible(this->m_swipeActive);
     const bool vertical = this->m_swipeOrientation == Orientation::Vertical;
-    if (this->m_swipeFirstLabel)
-        this->m_swipeFirstLabel->setText(vertical ? u"Left"_s : u"Top"_s);
-    if (this->m_swipeSecondLabel)
-        this->m_swipeSecondLabel->setText(vertical ? u"Right"_s : u"Bottom"_s);
-    if (this->m_swipeOrientationBox) {
-        const QSignalBlocker block(this->m_swipeOrientationBox);
-        this->m_swipeOrientationBox->setCurrentIndex(vertical ? 0 : 1);
+    if (this->m_swipeHint)
+        this->m_swipeHint->setText(vertical
+                                           ? u"Click L or R on a layer card to put it left or right of the line."_s
+                                           : u"Click T or B on a layer card to put it above or below the line."_s);
+    if (this->m_swipeOrientationStrip) {
+        const QSignalBlocker block(this->m_swipeOrientationStrip);
+        this->m_swipeOrientationStrip->setCurrentIndex(vertical ? 0 : 1);
     }
+    this->syncSwipeSides();
 }
 
 bool vtkWindowImage::swipeSpan(double *lo, double *hi) const
@@ -274,6 +272,7 @@ bool vtkWindowImage::swipeSpan(double *lo, double *hi) const
 
 void vtkWindowImage::setSwipeMode(bool on)
 {
+    const QScopeGuard syncCompare([this]() { this->syncCompareStrip(); });
     if (!this->layers || on == this->m_swipeActive)
         return;
     if (on) {
@@ -315,7 +314,7 @@ void vtkWindowImage::setSwipeMode(bool on)
         this->centreSwipeDivider();
         this->m_swipeClampNext = true;
         this->updateSwipeRow();
-        this->fillSwipeBoxes();
+        this->syncSwipeSides();
         this->applySwipe();
         // The list keeps showing the layers the user has on, not the two being cut.
         this->showUserVisibility(true);
@@ -381,7 +380,7 @@ void vtkWindowImage::setSwipePair(Pair pair)
         if (!placement(this->layers->getLayerActor(row), &m, &w, &h)) {
             this->statusBar()->showMessage(
                     u"Swipe cannot cut a layer that is drawn rotated or has no image yet."_s, 5000);
-            this->fillSwipeBoxes();   // back to the pair that stands
+            this->syncSwipeSides();   // back to the pair that stands
             return;
         }
     }
@@ -390,7 +389,7 @@ void vtkWindowImage::setSwipePair(Pair pair)
     this->m_swipeFirst = this->layers->getLayerActor(pair.first);
     this->m_swipeSecond = this->layers->getLayerActor(pair.second);
     this->m_swipeClampNext = true;
-    this->fillSwipeBoxes();
+    this->syncSwipeSides();
     this->applySwipe();
 }
 

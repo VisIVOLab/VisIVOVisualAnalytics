@@ -21,4 +21,5 @@ private slots:
     void theRemoveButtonSitsAtTheRightEndOfTheFirstRow();
     void theRemoveClickTargetStopsBeforeTheBlendTick();
     void theRemoveButtonTakesRoomFromWhatSitsLeftOfIt();
+    void theSwipeChipsSitInTheBlendTicksPlace();
 };

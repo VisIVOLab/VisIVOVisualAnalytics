@@ -24,4 +24,6 @@ private slots:
     void saved_visibilityFollowsTheLayersNotTheRows();
     void saved_theBlendSetSurvivesHidingTheLayers();
     void saved_theBoxesShowTheUsersChoiceUnderTheComposite();
+    void compare_theSegmentFollowsTheSwitchThatIsOn();
+    void compare_aSegmentTurnsOnlyItsOwnSwitch();
 };

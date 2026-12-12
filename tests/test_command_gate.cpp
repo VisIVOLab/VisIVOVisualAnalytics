@@ -173,3 +173,23 @@ void TestCommandGate::aToggleThatIsOnStaysClickable()
     applyGate(&a, needsStokesQU(false, true), /*keepOn=*/true);
     QVERIFY(!a.enabled);
 }
+
+void TestCommandGate::dataNeedsSaySkyBackendAndLayers()
+{
+    // Issue #860: a tool that needs a property of the image is greyed, with the property named.
+    QVERIFY(needsSkyAxes(true).enabled);
+    const Gate noSky = needsSkyAxes(false);
+    QVERIFY(!noSky.enabled);
+    QVERIFY(noSky.reason.contains(QStringLiteral("sky")));
+    QVERIFY(needsBackendDataset(true).enabled);
+    const Gate noBackend = needsBackendDataset(false);
+    QVERIFY(!noBackend.enabled);
+    QVERIFY(noBackend.reason.contains(QStringLiteral("backend")));
+    // Swipe, Step and the additive blend compare layers: two at least, and the tooltip
+    // names the mode.
+    QVERIFY(needsTwoLayers(2, QStringLiteral("Swipe")).enabled);
+    const Gate one = needsTwoLayers(1, QStringLiteral("Swipe"));
+    QVERIFY(!one.enabled);
+    QVERIFY(one.reason.startsWith(QStringLiteral("Swipe")));
+    QVERIFY(!needsTwoLayers(0, QStringLiteral("Step")).enabled);
+}

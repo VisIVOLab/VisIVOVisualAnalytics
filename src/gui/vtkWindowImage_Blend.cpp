@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "CommandGate.h"
 #include "FileSheet.h"
 #include "ImageLayerContext.h"
 #include "ui_vtkWindowImage.h"
@@ -23,8 +24,10 @@
 #include <QBuffer>
 #include <QImage>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -355,7 +358,6 @@ void vtkWindowImage::setupLayerBlend()
     this->m_actSaveBlend->setToolTip(
             u"Write the additive blend at the full resolution of the base image: the pixels "
             u"only, without axes, grid or colour bar (the publication figure draws one image)."_s);
-    this->m_actSaveBlend->setEnabled(false);
 
     ui->menuView->addAction(this->m_actBlendAdditive);
     ui->menuView->addAction(this->m_actMakeRgb);
@@ -366,19 +368,30 @@ void vtkWindowImage::setupLayerBlend()
     QObject::connect(this->m_actSaveBlend, &QAction::triggered, this,
                      &vtkWindowImage::saveBlendPng);
 
-    // The same switch beside the layer list, where the layers are.
+    // Beside the layer list, where the layers are: the RGB composite and the PNG of the
+    // blend. The additive switch itself is the Compare control under the list's header.
     if (ui->hboxLayerListHdr) {
-        this->m_blendCheck = new QCheckBox(u"Additive"_s);
-        this->m_blendCheck->setToolTip(this->m_actBlendAdditive->toolTip());
         auto *rgbButton = new QPushButton(u"RGB…"_s);
         rgbButton->setFlat(true);
         rgbButton->setCursor(Qt::PointingHandCursor);
         rgbButton->setToolTip(this->m_actMakeRgb->toolTip());
+        // Save PNG sits next to RGB: the blend it writes is what RGB builds. It follows the
+        // action (grey with a reason until a blend is on), which File > Export also shows.
+        this->m_saveBlendButton = new QPushButton(u"Save PNG…"_s);
+        this->m_saveBlendButton->setFlat(true);
+        this->m_saveBlendButton->setCursor(Qt::PointingHandCursor);
+        const auto followAction = [this]() {
+            if (!this->m_saveBlendButton || !this->m_actSaveBlend)
+                return;
+            this->m_saveBlendButton->setEnabled(this->m_actSaveBlend->isEnabled());
+            this->m_saveBlendButton->setToolTip(this->m_actSaveBlend->toolTip());
+        };
+        QObject::connect(this->m_actSaveBlend, &QAction::changed, this, followAction);
+        QObject::connect(this->m_saveBlendButton, &QPushButton::clicked, this->m_actSaveBlend,
+                         &QAction::trigger);
         ui->hboxLayerListHdr->addStretch();
-        ui->hboxLayerListHdr->addWidget(this->m_blendCheck);
         ui->hboxLayerListHdr->addWidget(rgbButton);
-        QObject::connect(this->m_blendCheck, &QCheckBox::toggled, this->m_actBlendAdditive,
-                         &QAction::setChecked);
+        ui->hboxLayerListHdr->addWidget(this->m_saveBlendButton);
         // The button switches the tool on, and shows its block again when it is
         // already on (another tool's block may be over it).
         QObject::connect(rgbButton, &QPushButton::clicked, this, [this]() {
@@ -387,23 +400,47 @@ void vtkWindowImage::setupLayerBlend()
             else
                 this->m_actMakeRgb->setChecked(true);
         });
+        followAction();
+    }
+    this->applySaveBlendGate(false);
+    // File > Export > the same action.
+    if (ui->menuFile) {
+        QMenu *exportMenu = nullptr;
+        for (QAction *a : ui->menuFile->actions())
+            if (a->menu() && a->menu()->objectName() == u"menuExport"_s)
+                exportMenu = a->menu();
+        if (!exportMenu) {
+            exportMenu = ui->menuFile->addMenu(u"Export"_s);
+            exportMenu->setObjectName(u"menuExport"_s);
+            exportMenu->setToolTipsVisible(true);
+        }
+        exportMenu->addAction(this->m_actSaveBlend);
     }
 
     if (auto *win = ui->vtk->renderWindow())
         win->AddObserver(vtkCommand::StartEvent, this, &vtkWindowImage::onBlendRenderStart);
 }
 
+void vtkWindowImage::applySaveBlendGate(bool blendOn)
+{
+    CommandGate::applyGate(
+            this->m_actSaveBlend.data(),
+            blendOn ? CommandGate::allow()
+                    : CommandGate::deny(u"Needs a blend to save: switch Compare to Additive, or "
+                                        u"build one with RGB…."_s));
+}
+
 void vtkWindowImage::setBlendAdditive(bool on)
 {
-    // The action and the box are two views of one switch: setting one fires the
-    // other's toggled(), which comes back here. Only the outermost call acts.
+    const QScopeGuard syncCompare([this]() { this->syncCompareStrip(); });
+    // The action and its callers (the Compare control, other modes) are views of one
+    // switch: setting the action fires its toggled(), which comes back here. Only the
+    // outermost call acts.
     if (this->m_blendSyncing)
         return;
     this->m_blendSyncing = true;
     if (this->m_actBlendAdditive)
         this->m_actBlendAdditive->setChecked(on);
-    if (this->m_blendCheck)
-        this->m_blendCheck->setChecked(on);
     this->m_blendSyncing = false;
     // Off first: the modes below put visibility back, which renders, and a
     // render with the blend already on would hide the layers they are restoring.
@@ -423,8 +460,7 @@ void vtkWindowImage::setBlendAdditive(bool on)
     if (on && this->panelsActive() && this->m_actPanels)
         this->m_actPanels->setChecked(false);
     this->m_blendAdditive = on;
-    if (this->m_actSaveBlend)
-        this->m_actSaveBlend->setEnabled(on);
+    this->applySaveBlendGate(on);
     // Built now, outside a render, so the image joins the stack before a frame.
     if (on)
         this->onBlendRenderStart();

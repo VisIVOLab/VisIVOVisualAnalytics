@@ -142,6 +142,7 @@ void vtkWindowImage::setMeasurementMode(MeasurementMode mode)
 
     m_measMode = mode;
     clearMeasurement();
+    this->updateViewHint();
     if (mode == MeasurementMode::None) {
         setInteractorStyleImage();
         ui->vtk->setCursor(Qt::ArrowCursor);
@@ -153,24 +154,28 @@ void vtkWindowImage::setMeasurementMode(MeasurementMode mode)
 
 void vtkWindowImage::addMeasurementPoint(int voxelX, int voxelY)
 {
-    m_measPoints.push_back({ voxelX, voxelY });
-
     const int needed = (m_measMode == MeasurementMode::Ruler) ? 2 : 3;
+    // A click after a finished measurement starts the next one.
     if (static_cast<int>(m_measPoints.size()) >= needed) {
-        refreshMeasurementOverlay();
-    } else {
-        if (m_measLabelActor) {
-            const QString hint = (m_measMode == MeasurementMode::Ruler)
-                    ? u"Click second point…"_s
-                    : QStringLiteral("Click point %1 of 3…").arg(m_measPoints.size() + 1);
-            m_measLabelActor->SetInput(hint.toStdString().c_str());
-            m_measLabelActor->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
-            m_measLabelActor->SetPosition(0.5, 0.96);
-            m_measLabelActor->VisibilityOn();
-        }
+        m_measPoints.clear();
+        m_measHover.reset();   // the pointer position of the old measurement
     }
+    m_measPoints.push_back({ voxelX, voxelY });
+    this->refreshMeasurementOverlay();
+    this->updateViewHint();
+    this->syncModeStrip();   // the hint says which point is next
     this->updateDeleteAction();
     if (ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::updateMeasurementPreview(double worldX, double worldY)
+{
+    const int needed = (m_measMode == MeasurementMode::Ruler) ? 2 : 3;
+    if (m_measMode == MeasurementMode::None || m_measPoints.empty()
+        || static_cast<int>(m_measPoints.size()) >= needed)
+        return;
+    m_measHover = std::array<double, 2>{ worldX, worldY };
+    this->refreshMeasurementOverlay();
 }
 
 void vtkWindowImage::refreshMeasurementOverlay()
@@ -195,13 +200,28 @@ void vtkWindowImage::refreshMeasurementOverlay()
         return { mo[0] + (p[0] - me[0]) * ms[0], mo[1] + (p[1] - me[2]) * ms[1] };
     };
 
-    if (m_measMode == MeasurementMode::Ruler && m_measPoints.size() >= 2) {
-        const auto a = toWorld(m_measPoints[0]);
-        const auto b = toWorld(m_measPoints[1]);
+    // The points placed, and the pointer as the one still to come (the rubber band, from the
+    // first click on, as the polyline has): the distance or the angle is read live.
+    const int needed = (m_measMode == MeasurementMode::Ruler) ? 2 : 3;
+    std::vector<std::array<double, 2>> pts;
+    for (const auto &p : m_measPoints)
+        pts.push_back(toWorld(p));
+    const bool previewing = static_cast<int>(pts.size()) < needed && m_measHover.has_value()
+            && !pts.empty();
+    if (previewing)
+        pts.push_back(*m_measHover);
+
+    m_measLineActor1->VisibilityOff();
+    m_measLineActor2->VisibilityOff();
+    if (m_measLabelActor)
+        m_measLabelActor->VisibilityOff();
+
+    if (m_measMode == MeasurementMode::Ruler && pts.size() >= 2) {
+        const auto a = pts[0];
+        const auto b = pts[1];
         m_measLine1->SetPoint1(a[0], a[1], 0.0);
         m_measLine1->SetPoint2(b[0], b[1], 0.0);
         m_measLineActor1->VisibilityOn();
-        m_measLineActor2->VisibilityOff();
 
         const double dx = b[0] - a[0];
         const double dy = b[1] - a[1];
@@ -222,43 +242,51 @@ void vtkWindowImage::refreshMeasurementOverlay()
                                            (a[1] + b[1]) / 2.0 + 3.0);
             m_measLabelActor->VisibilityOn();
         }
-    } else if (m_measMode == MeasurementMode::Angle && m_measPoints.size() >= 3) {
-        const auto a = toWorld(m_measPoints[0]);
-        const auto b = toWorld(m_measPoints[1]);
-        const auto c = toWorld(m_measPoints[2]);
+    } else if (m_measMode == MeasurementMode::Angle && pts.size() >= 2) {
+        // The first arm from the first click; the second arm joins at the third point,
+        // which is the pointer until it is clicked.
+        const auto a = pts[0];
+        const auto b = pts[1];
         m_measLine1->SetPoint1(a[0], a[1], 0.0);
         m_measLine1->SetPoint2(b[0], b[1], 0.0);
-        m_measLine2->SetPoint1(b[0], b[1], 0.0);
-        m_measLine2->SetPoint2(c[0], c[1], 0.0);
         m_measLineActor1->VisibilityOn();
-        m_measLineActor2->VisibilityOn();
+        if (pts.size() >= 3) {
+            const auto c = pts[2];
+            m_measLine2->SetPoint1(b[0], b[1], 0.0);
+            m_measLine2->SetPoint2(c[0], c[1], 0.0);
+            m_measLineActor2->VisibilityOn();
 
-        const double bax = a[0] - b[0], bay = a[1] - b[1];
-        const double bcx = c[0] - b[0], bcy = c[1] - b[1];
-        const double dot = bax * bcx + bay * bcy;
-        const double magBA = std::sqrt(bax * bax + bay * bay);
-        const double magBC = std::sqrt(bcx * bcx + bcy * bcy);
-        double angleDeg = 0.0;
-        if (magBA > 0.0 && magBC > 0.0)
-            angleDeg = std::acos(std::clamp(dot / (magBA * magBC), -1.0, 1.0)) * 180.0 / M_PI;
+            const double bax = a[0] - b[0], bay = a[1] - b[1];
+            const double bcx = c[0] - b[0], bcy = c[1] - b[1];
+            const double dot = bax * bcx + bay * bcy;
+            const double magBA = std::sqrt(bax * bax + bay * bay);
+            const double magBC = std::sqrt(bcx * bcx + bcy * bcy);
+            double angleDeg = 0.0;
+            if (magBA > 0.0 && magBC > 0.0)
+                angleDeg = std::acos(std::clamp(dot / (magBA * magBC), -1.0, 1.0)) * 180.0 / M_PI;
 
-        const QString label = QStringLiteral("%1°").arg(angleDeg, 0, 'f', 2);
-        if (m_measLabelActor) {
-            m_measLabelActor->SetInput(label.toStdString().c_str());
-            m_measLabelActor->GetPositionCoordinate()->SetCoordinateSystemToWorld();
-            m_measLabelActor->SetPosition(b[0] + 5.0, b[1] + 5.0);
-            m_measLabelActor->VisibilityOn();
+            const QString label = QStringLiteral("%1°").arg(angleDeg, 0, 'f', 2);
+            if (m_measLabelActor) {
+                m_measLabelActor->SetInput(label.toStdString().c_str());
+                m_measLabelActor->GetPositionCoordinate()->SetCoordinateSystemToWorld();
+                m_measLabelActor->SetPosition(b[0] + 5.0, b[1] + 5.0);
+                m_measLabelActor->VisibilityOn();
+            }
         }
     }
+    if (ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
 }
 
 void vtkWindowImage::clearMeasurement()
 {
     m_measPoints.clear();
+    m_measHover.reset();
     m_measLineActor1->VisibilityOff();
     m_measLineActor2->VisibilityOff();
     if (m_measLabelActor) m_measLabelActor->VisibilityOff();
     this->updateDeleteAction();
+    this->syncModeStrip();   // its hint names the next point, and updates the view hint
     if (ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
 }
 
