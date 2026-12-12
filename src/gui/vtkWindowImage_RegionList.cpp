@@ -5,6 +5,8 @@
 #include "ImageFitController.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "ProductOrigin.h"
+#include "ProductRegistry.h"
 #include "RegionFlux.h"
 #include "RegionFluxUi.h"
 #include "RegionFullRes.h"
@@ -14,6 +16,7 @@
 #include "RegionPropertiesBlock.h"
 #include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
+#include "RegionTreeRows.h"
 #include "WorkspaceChrome.h"
 
 #include <vtkCallbackCommand.h>
@@ -315,6 +318,40 @@ void vtkWindowImage::refreshRegionSession()
         // A line is read from the file: its profile.
         hooks.canAnalyse = [](const Region &r) {
             return visivo::regions::hasArea(r.shape) || r.shape == visivo::regions::Shape::Line;
+        };
+        // One row per region (#861): what was measured on it is the summary of its row,
+        // and a double-click opens it. The measurement is the product "region-<id>".
+        hooks.summary = [this](int id) {
+            const AnalysisProduct p = ProductRegistry::instance().product(
+                    this->scopedProductId(u"region-%1"_s.arg(id)));
+            return visivo::measure::regionSummary(p.params);
+        };
+        // A moved or resized region keeps the numbers it was measured with, marked.
+        hooks.measurementStale = [this](int id) {
+            const Region *now = this->m_regions.find(id);
+            const AnalysisProduct p = ProductRegistry::instance().product(
+                    this->scopedProductId(u"region-%1"_s.arg(id)));
+            return now && !p.productId.isEmpty()
+                    && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
+        };
+        hooks.hasMeasurement = [this](int id) {
+            return !ProductRegistry::instance()
+                            .product(this->scopedProductId(u"region-%1"_s.arg(id)))
+                            .productId.isEmpty();
+        };
+        hooks.clearMeasurement = [this](int id) {
+            this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
+        };
+        hooks.openMeasurement = [this](int id) {
+            const QString productId = this->scopedProductId(u"region-%1"_s.arg(id));
+            const AnalysisProduct p = ProductRegistry::instance().product(productId);
+            // The numbers only: openProduct() would put the geometry they were
+            // measured on back into the list, which for a region edited since is a
+            // second region.
+            if (p.productId.isEmpty() || p.resultView.isEmpty())
+                return false;
+            this->showRecordedResult(productId, p.resultView);
+            return true;
         };
         hooks.exportRegions = [this](const std::vector<int> &ids) {
             visivo::regions::exportRegionList(

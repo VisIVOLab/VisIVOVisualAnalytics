@@ -13,6 +13,30 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: Session Data (#861)
+
+- **One row per region.** The statistics of a region are no longer a second
+  `REGI` row: the region's row carries the sum and mean, a double-click opens the
+  statistics (measuring first when needed), and removing the region removes them.
+  A region moved or resized since shows `(region changed)` and is measured again
+  on a double-click; *Clear Measurement* in its menu forgets the numbers alone.
+- **Catalogue and contours are rows.** An *Overlays* node lists the catalogue
+  overlay and each set of contours (the image's, a layer's, a file's), each with
+  a check box, a colour and *Remove*, which frees the sources, lines and pixels
+  it held.
+- **Rows reopen their window.** A publication-figure row opens the dialog with the
+  options it was rendered with; a SED-fit row shows the SED window again with its
+  fits (it is kept, hidden, while a row of its fits exists); the Image Quality row
+  keeps reopening its numbers.
+- **Provenance follows the selection.** Selecting a region shows what was measured
+  on it, instead of the last tool that ran.
+- **Removing the base layer keeps the others' settings.** Name, colour map,
+  stretch, range, opacity and visibility of every layer, the new base's included,
+  survive the rebuild, and a cube added as a layer comes back as a layer rather
+  than opening a cube window.
+- **The selected catalogue source** has its own label style (selection colour,
+  bold, dark plate), so it no longer looks like *Show catalogue labels* is ignored.
+
 ### Data and interoperability
 
 - **VLKB cutouts are named after what they are (#864).** *Download & Open*

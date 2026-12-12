@@ -75,7 +75,7 @@ one file sit under a node named after the file, for example
 | Click a row | selects the region on the image; selecting a region on the image highlights its row |
 | Check box of a row | shows or hides that region |
 | Check box of a file or of *Regions* | shows or hides all of them |
-| Double-click a row | opens *Region Properties…* |
+| Double-click a row | image window: the statistics of the region (measured first when they never were; a point, or a region without area, opens its properties). Cube window: *Region Properties…* |
 | Right-click a row | *Properties…*, *Style of N Regions…* (when several rows are selected), *Analyse*, *Rename…*, *Hide* or *Show*, *Background Region*, *Delete*, *Export…* |
 | Right-click a file or *Regions* | *Style…*, *Show All*, *Hide All*, *Delete All*, *Export All…* |
 
@@ -89,7 +89,8 @@ act on it. A file's node counts its hidden regions, for example
 changes like the others: *Undo Region Edit* takes them back. Spectra made from
 a region keep their own rows and carry the region's name at the time they were
 measured. The rows made from a region's measurement alone go away with the
-region, in both viewers: *Polygon 1 stats* (a region's statistics) and the row
+region, in both viewers: *Polygon 1 stats* (a region's statistics, which in the image window are not a row of
+their own but the sum and mean on the region's row) and the row
 of a profile along a line or polyline, together with their Provenance in the
 Inspector. *Undo Region Edit* brings the region back but not those rows; analyse
 it again to get them.

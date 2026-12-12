@@ -73,9 +73,12 @@ the list, and its data and contours are freed. The file it was loaded from is
 never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
 other layers are added again on top, and regions and annotations are moved to
-its pixels through the sky), after a message that lists what is left behind:
-contours, the colour map, stretch and opacity of each layer, and derived maps.
-A copy of the new base image among the layers is not added again. The old
+its pixels through the sky), after a message that lists what is kept and what
+is left behind. Each layer keeps its name, colour map, stretch, range, opacity
+and visibility, the new base's included; the contours and the derived maps are
+left behind. A cube added as a layer comes back as a layer: it never becomes
+the new base, because a window opened on it would be a cube window. A copy of
+the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so.
 Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
@@ -86,6 +89,34 @@ Data*, where *Remove from Session* does the same and, as it is not saved
 anywhere, asks first. Other products in Session Data (a measurement, a
 spectrum, a power spectrum, a figure) are removed the same way; Cmd/Ctrl or
 Shift click selects several rows.
+
+### Session Data in the image window
+
+*Session Data* (left dock) lists what the window holds, under the image:
+
+| Row | What it is | Double-click | Right-click |
+|---|---|---|---|
+| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Measurement* (forgets the numbers, keeps the region), *Rename…*, *Hide*, *Delete*, *Export…* |
+| *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
+| *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
+| *QUAL*, *FIGU*, *SED* rows | Image Quality, a publication figure, a SED fit | *Image Quality*: the result window again. *FIGU*: the Publication Figure dialog with the options the figure was made with (*Open the File* is in the menu). *SED*: the SED window with its photometry and fits | *Remove from Session* and the entries above |
+
+A region has no row of its own for its statistics: they are shown on the
+region's row and opened from it. The Inspector's *Provenance* follows the
+selected row: select a region on the image or in the list and it shows what was
+measured on that region (or nothing, when nothing was), not the last tool that
+ran.
+
+Each overlay row has a check box (the *Overlays* node ticks or clears all of
+them), a colour swatch, and *Remove* in its menu or on Delete or Backspace.
+*Remove* takes the overlay off the image and frees what it held (a catalogue's
+sources and labels, the contour lines and the pixels read for a file's
+contours); the file is never touched. *Colour…* gives a set of contours one
+colour for all its lines (the colour map and per-level colours stay in the
+contour panel); a catalogue loaded from the VLKB is coloured by band, so it has
+no single colour to set. A SED window stays alive, hidden, while a row of its
+fits exists, so the row can show it again; removing the last of its rows closes
+it and frees its data.
 
 ## Header
 
@@ -503,7 +534,10 @@ Needs a celestial WCS.
   have network access. Catalogue coordinates are equatorial: switch *WCS ▸
   FK5* to compare them with the table.
 - *Show Catalogue Overlay*, *Show Catalogue Labels*: show or hide the markers
-  and the names without unloading.
+  and the names without unloading. The source selected in the table or on the
+  image always shows its name, in the colour of the selection ring, bold and on a
+  dark plate, whatever *Show Catalogue Labels* says; the other labels keep the
+  overlay's colour.
 - *Clear Catalogue Overlay*: removes the catalogue, its markers and its table.
 - *Overlay VLKB Compact Sources*, *Overlay VLKB Filaments*, *Overlay VLKB
   Bubbles*: query the VLKB over the image footprint, or over a rectangle you
@@ -717,6 +751,8 @@ is on [Polarimetry](polarimetry.md).
   striping and negative-bowl indicators. A striping value of 1 000 000 is the
   ceiling, for perfectly uniform bands. The numbers open in a result window
   like the other measurements, and the row it adds to Session Data reopens it.
+  The row of a publication figure opens this dialog again with the options the
+  figure was rendered with, so it can be changed and rendered again.
 
 Both use only the first plane of data with more than two axes.
 

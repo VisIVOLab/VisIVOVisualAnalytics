@@ -1104,6 +1104,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              // with it.
                              const QString failedDisplayName = m_pendingVlkbDisplayName;
                              m_pendingVlkbDisplayName.clear();
+                             m_pendingLoadDisplay = {};
                              // Drop the "Loading layer..." text first: clearing it
                              // after the message below would wipe it immediately.
                              this->clearPersistentStatusMessage();
@@ -1145,6 +1146,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          qDebug().noquote()
                                  << QStringLiteral("[perf][layer] UI apply: %1 ms")
                                             .arg(applyTimer.elapsed());
+
+                         // A layer put back by a rebuild keeps what it had (#861); its
+                         // label above is only the fallback name.
+                         const auto display = std::exchange(m_pendingLoadDisplay, {});
+                         if (display.valid && this->layers && this->layers->rowCount() > 1)
+                             this->applyLayerDisplay(this->layers->rowCount() - 1, display);
 
                          // If this load was triggered by addLayerFromBackendPath (VLKB flow)
                          // or by the Stokes companion loader, rename + tag the new layer.
@@ -1841,6 +1848,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          this->followLayerForContours();
                      });
     this->setupSessionRemoval();   // (#580) layer list menu + Delete, and Session Data's handler
+    this->setupSessionOverlays();  // (#861) catalogue and contour rows of Session Data
     // Keep a layer always selected: if the current row is cleared while layers
     // remain, re-select the first one (deferred to avoid reentrancy).
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
@@ -1990,7 +1998,8 @@ void vtkWindowImage::addLayerFromBrowser()
 }
 
 void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &labels,
-                                   bool ignoreOverlap)
+                                   bool ignoreOverlap,
+                                   const QList<visivo::removal::LayerDisplay> &displays)
 {
     // One layer loads at a time: the files wait in the queue the VLKB cutouts
     // and the Stokes companions use, and a file that does not overlap the image
@@ -2000,7 +2009,8 @@ void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &
         if (paths.at(i).isEmpty())
             continue;
         // An empty label keeps the layer's own name (set only when the load ends).
-        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false, ignoreOverlap });
+        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false, ignoreOverlap,
+                                     displays.value(i) });
     }
     if (m_pendingLayerLoads.isEmpty())
         return;
@@ -2330,6 +2340,8 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
         }
     } closeWhenDone{ client, opened.datasetId };
 
+    result.fromCube = opened.kind == u"cube"_s;
+
     // One call for both cases: a plane within the budget comes back whole
     // (scale 1), a larger one decimated, exactly as the master's preview does.
     constexpr int kMaxLongestSide = 8192;
@@ -2586,7 +2598,10 @@ void vtkWindowImage::applyLoadedLayer(const ImageLayerLoadResult &result)
 {
     QElapsedTimer timer;
     timer.start();
-    this->stack->AddImage(this->layers->addLayer(result));
+    vtkImageSlice *addedActor = this->layers->addLayer(result);
+    this->stack->AddImage(addedActor);
+    if (result.fromCube)
+        m_cubeLayerActors.push_back(addedActor);
     const int masterIndex = this->layers->getMasterIndex();
     const int newLayerIndex = this->layers->rowCount() - 1;
 
@@ -2715,6 +2730,11 @@ void vtkWindowImage::updateLargeImageMode(vtkImageData *imageData, const char *c
                        .arg(large);
 }
 
+void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display)
+{
+    m_pendingBaseDisplay = display;
+}
+
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)
 {
     // The master's actor is replaced: products bound to it follow to the new one.
@@ -2745,6 +2765,14 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     this->remoteDisplayingPreview = result.isPreview;
     this->m_displayAveraged = result.averaged;
     this->remoteFullImageDims = { result.fullWidth, result.fullHeight };
+    // The base of a window rebuilt on a layer of another one (#861) shows what that
+    // layer showed: set now, so the autoscale below leaves it alone.
+    if (m_pendingBaseDisplay.valid) {
+        this->applyLayerDisplay(this->layers->getMasterIndex(),
+                                std::exchange(m_pendingBaseDisplay, {}));
+        this->displayStateInitialized = true;
+        this->userAdjustedDisplayState = true;
+    }
     if (!this->displayStateInitialized && !this->userAdjustedDisplayState) {
         this->applyInitialAutoscale(imageData, lut, result.isPreview ? "remote preview" : "remote full");
         this->displayStateInitialized = true;

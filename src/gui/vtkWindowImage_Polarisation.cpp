@@ -306,6 +306,7 @@ void vtkWindowImage::startNextQueuedLayerLoad()
     const auto next = m_pendingLayerLoads.takeFirst();
     // The role is assigned when the load finishes, by matching this label.
     m_pendingVlkbDisplayName = next.displayName;
+    m_pendingLoadDisplay = next.display;
     m_currentLoadPartOfSet = next.partOfSet;
     this->addLayerImage(next.path.toStdString(), next.ignoreOverlap);
 }

@@ -546,6 +546,51 @@ void TestPublicationFigure::theClientReportsARefusal()
     QVERIFY(r.png.isEmpty());
 }
 
+void TestPublicationFigure::optionsSurviveTheRowThatKeepsThem()
+{
+    // The options a figure was rendered with are kept with its Session Data row, and
+    // opening the row puts the dialog back as it was left (#861).
+    vf::Options o;
+    o.cmap = u"Viridis"_s;
+    o.stretch = u"asinh"_s;
+    o.percent = 98.0;
+    o.useRange = true;
+    o.vmin = -0.002;
+    o.vmax = 0.4;
+    o.title = u"NGC 3190, HI"_s;
+    o.frame = u"galactic"_s;
+    o.beam = true;
+    o.scaleBar = true;
+    o.scaleBarLength = 120.0;
+    o.dpi = 300;
+    o.format = u"pdf"_s;
+    o.contours = true;
+    o.lut = QJsonArray{ QJsonArray{ 0.0, 0.0, 0.0 } };   // the window's table is not kept
+    const vf::Options back = vf::optionsFromMap(vf::optionsToMap(o));
+    QCOMPARE(back.cmap, o.cmap);
+    QCOMPARE(back.stretch, o.stretch);
+    QCOMPARE(back.percent, o.percent);
+    QCOMPARE(back.useRange, true);
+    QCOMPARE(back.vmin, o.vmin);
+    QCOMPARE(back.vmax, o.vmax);
+    QCOMPARE(back.title, o.title);
+    QCOMPARE(back.frame, o.frame);
+    QCOMPARE(back.beam, true);
+    QCOMPARE(back.scaleBarLength, 120.0);
+    QCOMPARE(back.dpi, 300);
+    QCOMPARE(back.format, u"pdf"_s);
+    QCOMPARE(back.contours, true);
+    QVERIFY(back.lut.isEmpty());
+    // A record without a key (an older build) keeps the base's value for it.
+    vf::Options base;
+    base.dpi = 150;
+    QVariantMap partial;
+    partial.insert(u"cmap"_s, u"Magma"_s);
+    const vf::Options mixed = vf::optionsFromMap(partial, base);
+    QCOMPARE(mixed.cmap, u"Magma"_s);
+    QCOMPARE(mixed.dpi, 150);
+}
+
 void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
 {
     vf::Options o;

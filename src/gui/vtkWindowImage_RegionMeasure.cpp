@@ -179,7 +179,7 @@ void vtkWindowImage::analyzeLineRegion(const visivo::regions::Region &line)
         // Kept in Session Data with the path it was measured on.
         return this->registerAnalysisProduct(u"region"_s, label, params,
                                       this->scopedProductId(u"region-%1"_s.arg(id)), record,
-                                      /*layerIndex=*/-1, origin);
+                                      /*layerIndex=*/-1, origin, /*replay=*/{}, id);
     };
     this->statusBar()->showMessage(u"%1: reading the profile along the path…"_s.arg(line.name), 4000);
     m_pathProfile->measure(request);
