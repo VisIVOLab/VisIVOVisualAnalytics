@@ -29,7 +29,10 @@ struct Axis
 inline bool isCelestialAxis(const QString &ctype)
 {
     const QString t = ctype.trimmed().toUpper();
-    if (t.startsWith(QLatin1String("RA")) || t.startsWith(QLatin1String("DEC")))
+    // "RA--" and "DEC-", not any word that starts with them (RADI-LSR is a
+    // radio velocity).
+    if (t == QLatin1String("RA") || t == QLatin1String("DEC") || t.startsWith(QLatin1String("RA--"))
+        || t.startsWith(QLatin1String("DEC-")))
         return true;
     const QString head = t.left(4);
     return head.size() == 4
@@ -80,25 +83,33 @@ struct PlaneCheck
     QString stokes;   ///< the Stokes plane shown, when the cube has a real Stokes axis
 };
 
-/// Can the sky plane of a cube with these axes be a layer? A plane is x by y
-/// of the cube: its two first axes must be the sky, or the picture is a
+/// Can the plane of this image or cube be laid over an image? A plane is x by y
+/// of the file: its two first axes must be the sky, or the picture is a
 /// position-velocity cut or a spectrum, and aligning it to an image through
-/// its WCS means nothing. A real Stokes axis (more than one plane) is not
-/// refused: the plane shown is its first, which is named here so the layer can
-/// say so. Fewer than three axes is an image and is not this function's concern.
+/// its WCS means nothing. Refused only when an axis is NAMED and is not a sky
+/// one, with both names in the message; a header with no axis names at all
+/// goes on to the "no celestial solution" check, which says that. A real
+/// Stokes axis (more than one plane) is not refused: the plane shown is its
+/// first, which is named here so the layer can say so.
 inline PlaneCheck checkSkyPlane(const std::vector<Axis> &axes)
 {
     PlaneCheck check;
-    if (axes.size() < 3)
+    if (axes.size() < 2)
         return check;
-    if (!isCelestialAxis(axes[0].type) || !isCelestialAxis(axes[1].type)) {
+    const bool named = !axes[0].type.trimmed().isEmpty() || !axes[1].type.trimmed().isEmpty();
+    if (named && (!isCelestialAxis(axes[0].type) || !isCelestialAxis(axes[1].type))) {
         const auto name = [](const Axis &a) {
             return a.type.trimmed().isEmpty() ? QStringLiteral("(no CTYPE)") : a.type.trimmed();
         };
+        const bool cube = axes.size() >= 3 && axes[2].size > 1;
         check.ok = false;
-        check.error = QStringLiteral("The first two axes of this cube are %1 and %2, not sky "
-                                     "coordinates, so a plane of it cannot be laid over an image.")
-                              .arg(name(axes[0]), name(axes[1]));
+        check.error = cube
+                ? QStringLiteral("The first two axes of this cube are %1 and %2, not sky "
+                                 "coordinates, so a plane of it cannot be laid over an image.")
+                          .arg(name(axes[0]), name(axes[1]))
+                : QStringLiteral("The axes of this image are %1 and %2, not sky coordinates, so "
+                                 "it cannot be laid over another image.")
+                          .arg(name(axes[0]), name(axes[1]));
         return check;
     }
     for (std::size_t i = 2; i < axes.size(); ++i) {

@@ -1179,12 +1179,17 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                                                              result.filepath))
                                                                    .fileName(),
                                                            note));
-                             this->statusBar()->showMessage(
+                             // Through the persistent message, which also stops the
+                             // timer clearPersistentStatusMessage() above may have
+                             // started: a plain showMessage() was wiped by it
+                             // before it could be read. The next load or message
+                             // replaces it.
+                             this->showPersistentStatusMessage(
                                      u"%1: showing %2."_s.arg(
                                              QFileInfo(QString::fromStdString(result.filepath))
                                                      .fileName(),
                                              note),
-                                     8000);
+                                     0);
                          }
                          // Cleared before the next load, which sets its own.
                          m_currentLoadPartOfSet = false;
@@ -2410,6 +2415,16 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
         result.errorMessage = "The master image has no usable WCS to align this layer to.";
         return result;
     }
+    // The LAYER's plane must be on the sky (#875). Said before the WCS test
+    // below, whose "no celestial solution" would hide the reason: a
+    // position-velocity cube or an RA-by-velocity image has a WCS, just not a
+    // sky one, and the two axes are named. The same check as the local reader.
+    const auto layerAxes = visivo::cubelayer::axesOf(astroLayer);
+    const visivo::cubelayer::PlaneCheck planeCheck = visivo::cubelayer::checkSkyPlane(layerAxes);
+    if (!planeCheck.ok) {
+        result.errorMessage = planeCheck.error.toStdString();
+        return result;
+    }
     // …and the LAYER's own WCS. Without it xy2sky() returns leaving `pos`
     // untouched, so the alignment below would read uninitialised sky coordinates
     // and hand back a layer with spacing 0 at an arbitrary place - marked valid.
@@ -2421,18 +2436,6 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
     // A layer that covers none of the master's sky is placed correctly — off
     // the edge of the image — and is therefore invisible. Refuse it here and
     // let the window offer the only thing that makes sense: its own window.
-    // A cube is laid over the image as one plane of it, which only means
-    // something when that plane is on the sky (#875).
-    const auto layerAxes = visivo::cubelayer::axesOf(astroLayer);
-    const bool layerIsCube = layerAxes.size() >= 3 && layerAxes[2].size > 1;
-    visivo::cubelayer::PlaneCheck planeCheck;
-    if (layerIsCube) {
-        planeCheck = visivo::cubelayer::checkSkyPlane(layerAxes);
-        if (!planeCheck.ok) {
-            result.errorMessage = planeCheck.error.toStdString();
-            return result;
-        }
-    }
     if (astroMaster.isSimulation() || astroLayer.isSimulation()) {
         // "Does not overlap" would be a guess: without a celestial solution
         // there is no position to compare, only pixel indices.

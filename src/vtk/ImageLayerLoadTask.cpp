@@ -79,17 +79,15 @@ ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request)
     AstroUtils astroMaster(request.masterFilepath);
     AstroUtils astroNewLayer(request.layerFilepath);
 
-    // A cube is laid over the image as one plane of it, which only means
-    // something when that plane is on the sky (#875). Checked before the WCS
-    // test below, whose message ("no celestial solution") would hide the reason.
-    visivo::cubelayer::PlaneCheck check;
-    if (dims[2] > 1) {
-        check = visivo::cubelayer::checkSkyPlane(visivo::cubelayer::axesOf(astroNewLayer));
-        if (!check.ok) {
-            result.imageData = nullptr;
-            result.errorMessage = check.error.toStdString();
-            return result;
-        }
+    // The plane laid over the image must be on the sky (#875): a cube is one
+    // plane of it, a position-velocity cube or an RA-by-velocity image is not.
+    // Checked before the WCS test below, whose message ("no celestial solution")
+    // would hide the reason. The backend path runs the same check.
+    const auto check = visivo::cubelayer::checkSkyPlane(visivo::cubelayer::axesOf(astroNewLayer));
+    if (!check.ok) {
+        result.imageData = nullptr;
+        result.errorMessage = check.error.toStdString();
+        return result;
     }
 
     // A layer that covers none of the master's sky is not a layer. Aligning it

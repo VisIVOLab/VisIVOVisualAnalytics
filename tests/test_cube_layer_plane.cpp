@@ -19,9 +19,9 @@ Axis axis(const QString &type, int size = 10, double crval = 0., double crpix = 
 
 void TestCubeLayerPlane::celestialAxes_areRecognised()
 {
-    for (const char *t : { "RA---SIN", "DEC--SIN", "GLON-CAR", "GLAT-CAR", "ELON-TAN", "RA", "DEC" })
+    for (const char *t : { "RA---SIN", "DEC--SIN", "GLON-CAR", "GLAT-CAR", "ELON-TAN", "RA", "DEC", "HPLN-TAN" })
         QVERIFY2(isCelestialAxis(QString::fromLatin1(t)), t);
-    for (const char *t : { "FREQ", "VRAD", "OFFSET", "STOKES", "", "VELO-LSR" })
+    for (const char *t : { "FREQ", "VRAD", "OFFSET", "STOKES", "", "VELO-LSR", "RADI-LSR" })
         QVERIFY2(!isCelestialAxis(QString::fromLatin1(t)), t);
 }
 
@@ -33,8 +33,14 @@ void TestCubeLayerPlane::skyPlane_refusesAPositionVelocityCube()
     QVERIFY(pv.error.contains(u"VRAD"_s));
     // A spectral axis first is no sky plane either.
     QVERIFY(!checkSkyPlane({ axis(u"FREQ"_s), axis(u"RA---SIN"_s), axis(u"DEC--SIN"_s) }).ok);
-    // An image is not this function's concern.
-    QVERIFY(checkSkyPlane({ axis(u"OFFSET"_s), axis(u"VRAD"_s) }).ok);
+    // A 2-D image of RA by velocity is refused too, by name.
+    const auto rv = checkSkyPlane({ axis(u"RA---TAN"_s), axis(u"VELO"_s) });
+    QVERIFY(!rv.ok);
+    QVERIFY(rv.error.contains(u"RA---TAN"_s) && rv.error.contains(u"VELO"_s));
+    QVERIFY(rv.error.contains(u"image"_s));
+    // A header with no axis names is left to the "no celestial solution" check.
+    QVERIFY(checkSkyPlane({ axis(QString()), axis(QString()) }).ok);
+    QVERIFY(checkSkyPlane({ axis(u"RA---SIN"_s), axis(u"DEC--SIN"_s) }).ok);
 }
 
 void TestCubeLayerPlane::skyPlane_acceptsASkyCubeAndNamesARealStokesAxis()

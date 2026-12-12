@@ -32,9 +32,12 @@ def _write(path: Path, data: np.ndarray) -> Path:
                  ("CRVAL2", -5.4), ("CDELT1", -1e-3), ("CDELT2", 1e-3), ("CRPIX1", 6.0),
                  ("CRPIX2", 5.0), ("CUNIT1", "deg"), ("CUNIT2", "deg")):
         hdu.header[k] = v
-    if data.ndim == 3:
+    if data.ndim >= 3:
         for k, v in (("CTYPE3", "VRAD"), ("CRVAL3", 1000.0), ("CDELT3", 5000.0),
                      ("CRPIX3", 1.0), ("CUNIT3", "m/s")):
+            hdu.header[k] = v
+    if data.ndim == 4:
+        for k, v in (("CTYPE4", "STOKES"), ("CRVAL4", 1.0), ("CDELT4", 1.0), ("CRPIX4", 1.0)):
             hdu.header[k] = v
     hdu.writeto(path)
     return path
@@ -114,6 +117,26 @@ async def test_a_blank_first_channel_is_all_nan_and_the_plane_count_is_reported(
     assert first["planes"] == 6
     assert not np.isfinite(_decode(first)).any()
     assert np.isfinite(_decode(await plane(2))).any()
+
+
+@pytest.mark.asyncio
+async def test_a_stokes_cube_opens_as_a_cube_and_serves_its_first_stokes_plane(
+        client: AsyncClient, auth_headers: dict, tmp_path):
+    # RA, DEC, FREQ, STOKES with four Stokes planes: four active axes. It used to
+    # be reported as an "image" (its first two axes), so the layer went to the
+    # image preview, which refused it ("requires a 2D FITS dataset").
+    data = np.random.default_rng(4).normal(size=(4, 5, 12, 16)).astype(np.float32)
+    opened, headers = await _open(client, auth_headers, _write(tmp_path / "s.fits", data))
+    assert opened["kind"] == "cube"
+    assert (opened["width"], opened["height"], opened["depth"]) == (16, 12, 5)
+
+    sliced = await client.post(
+        "/v1/cube/slice",
+        json={"dataset_id": opened["dataset_id"], "axis": "z", "index": 0}, headers=headers)
+    body = sliced.json()
+    assert body["valid"], body["error"]
+    assert body["planes"] == 5
+    np.testing.assert_array_equal(_decode(body), data[0, 0])
 
 
 @pytest.mark.asyncio
