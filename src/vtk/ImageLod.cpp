@@ -198,4 +198,16 @@ SourceMapping previewMapping(int fullWidth, int fullHeight, int previewWidth, in
     return m;
 }
 
+SourceMapping layerMapping(bool isPreview, int sampleStride, int fullWidth, int fullHeight,
+                           int width, int height)
+{
+    if (!isPreview)
+        return {};
+    if (sampleStride > 0) {
+        const double step = static_cast<double>(sampleStride);
+        return { step, step, 0.0, 0.0 };
+    }
+    return previewMapping(fullWidth, fullHeight, width, height);
+}
+
 }  // namespace ImageLod

@@ -3,6 +3,7 @@
 
 #include "AlmaArchive.h"
 #include "DatasetBeam.h"
+#include "ExtraAxes.h"
 #include "PhysicalUnits.h"
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
@@ -226,6 +227,11 @@ struct BackendOpenDatasetResult
     int height{ 0 };
     int depth{ 0 };
     QString degenerateAxesSummary;
+    /// The axes past the three of a cube, each at the plane shown (#875).
+    QList<visivo::ExtraAxis> extraAxes;
+    /// Why no viewer can show the file (it opened as neither image nor cube);
+    /// empty for every file one can. The window is not opened when it is set.
+    QString notDisplayableReason;
     QString wcsStatus{ QStringLiteral("ok") };
     QString wcsWarningMessage;
     QList<int> wcsSanitizedAxes;
@@ -1002,6 +1008,10 @@ struct BackendImageResult
     double rangeMax{ 0. };
     bool isPreview{ false };
     double previewScaleFactor{ 1.0 };
+    /// A plane read every N pixels (a cube plane, #875): displayed pixel i is source
+    /// pixel i * N exactly. 0 for the image preview, whose cells are averaged
+    /// positions (ImageLod::previewMapping).
+    int sampleStride{ 0 };
     QByteArray data;
 };
 
@@ -3364,6 +3374,11 @@ public:
     BackendLteCoResult lteCo(const QJsonObject &body) const;
 
     BackendImageResult requestImagePreview(const QString &datasetId, int maxLongestSide) const;
+    /// A cube plane (POST /v1/cube/slice, requestSlice) carried as the 2-D answer a
+    /// layer is built from, in the shape requestImagePreview() answers:
+    /// /v1/image/preview takes 2-D images only, so a cube added as a layer to an
+    /// image window reads its plane from the slice route instead (#875).
+    static BackendImageResult imageFromSlice(const BackendCubeSliceResult &slice);
     BackendImageResult requestImage(const QString &datasetId) const;
     /// One out-of-core pyramid tile (POST /v1/image/tile). level 0 = full res,
     /// L decimates by 2^L. Used to assemble large mosaics tile-by-tile so the

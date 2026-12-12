@@ -97,6 +97,14 @@ double averagedOffset(int level);
 /// it offset every coordinate by about half a preview cell.)
 SourceMapping previewMapping(int fullWidth, int fullHeight, int previewWidth, int previewHeight);
 
+/// The mapping of a layer's displayed pixels to its source pixels, from how the
+/// backend answered: a whole plane maps one to one; a plane read every
+/// ``sampleStride`` pixels (a cube plane, /v1/cube/slice) is sampled exactly, so
+/// displayed pixel i IS source pixel i*stride with origin 0; any other decimated
+/// plane is the image preview's averaged cells (previewMapping).
+SourceMapping layerMapping(bool isPreview, int sampleStride, int fullWidth, int fullHeight,
+                           int width, int height);
+
 /// One displayed image's sampling: VTK extent (x0,x1,y0,y1), and the world
 /// (master-pixel) position and step of its first pixel. Plain numbers, so the
 /// comparison below does not need VTK.

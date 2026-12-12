@@ -155,6 +155,29 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **A cube added as a layer works on a remote backend (#875).** With
+  `--backend http://host:port`, *Add Image Layer…* on a spectral cube failed with
+  "Unprocessable Entity" from `/v1/image/preview`, which takes 2-D images only. The
+  layer is now read from the cube's own slice route, strided like any large
+  plane, and shows the same plane as with the local backend: the first channel
+  with data (a cube whose edge channels are blank no longer adds an empty layer).
+  The layer's name and the status line say which channel is shown, and which
+  Stokes plane for a polarisation cube. A cube whose first two axes are not on
+  the sky (a position-velocity cut, for example), or an image of RA by velocity,
+  is refused with both axes named, on either backend. The backend now reports a
+  FITS file with four non-degenerate axes (RA, DEC, FREQ, STOKES) as a cube,
+  with the first Stokes plane; it was reported as an image and refused by every
+  route. The open answer lists the dropped axes (`extra_axes`), so a cube window
+  names the plane it shows ("Stokes Q (plane 1 of 4)" in the badge and tooltip)
+  and enables the polarimetry tools from the file's own Stokes axis, without
+  companion files. A file whose spectral axis comes after the Stokes axis (CASA
+  order RA, DEC, STOKES, FREQ, with several planes of both) is not reported as a
+  cube, since its channels would be Stokes planes. The open answer carries the
+  reason (`not_displayable_reason`) and the app says "reorder the axes" in a
+  message, instead of opening a window that stays on "Loading image". A refused
+  image, tile or slice request now shows the backend's reason, not "server
+  replied: Unprocessable Entity", and a failed image load clears the "Loading
+  image…" text and keeps the reason in the status bar.
 - **Image window: result plots in a row under the image (#862).** The row /
   column profile, the profile along a path, the pixel histogram, an extracted
   spectrum, the angular power spectrum and a pulse profile no longer open

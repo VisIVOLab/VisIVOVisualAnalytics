@@ -897,14 +897,17 @@ struct CrossmatchBackend
 {
     QTcpServer server;
     bool listening{ false };
-    CrossmatchBackend(int status, const QByteArray &body, const QByteArray &type)
+    CrossmatchBackend(int status, const QByteArray &body, const QByteArray &type,
+                      const QByteArray &route = "/v1/astrometry/crossmatch/")
     {
         listening = server.listen(QHostAddress::LocalHost);
-        QObject::connect(&server, &QTcpServer::newConnection, &server, [this, status, body, type]() {
+        QObject::connect(&server, &QTcpServer::newConnection, &server,
+                         [this, status, body, type, route]() {
             QTcpSocket *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, status, body, type]() {
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                             [socket, status, body, type, route]() {
                 const QByteArray request = socket->readAll();
-                const bool crossmatch = request.contains("/v1/astrometry/crossmatch/");
+                const bool crossmatch = request.contains(route);
                 const int code = crossmatch ? status : 404;
                 const QByteArray payload =
                         crossmatch ? body : QByteArray("{\"detail\":\"Not Found\"}");
@@ -946,4 +949,116 @@ void TestBackendClient::crossmatchError_withoutJsonKeepsTheTransportText()
     QVERIFY(!r.valid);
     QVERIFY(r.error.contains(u"Bad Gateway"_s) || r.error.contains(u"server replied"_s));
     QVERIFY(!r.error.contains(u"<html>"_s));
+}
+
+void TestBackendClient::cubePlane_wholePlaneIsNotAPreview()
+{
+    using namespace Qt::StringLiterals;
+    BackendCubeSliceResult slice;
+    slice.valid = true;
+    slice.width = slice.fullWidth = 60;
+    slice.height = slice.fullHeight = 40;
+    slice.scalarType = u"float32"_s;
+    slice.rangeMin = -1.5;
+    slice.rangeMax = 2.5;
+    slice.data = QByteArray(60 * 40 * 4, '\0');
+    const BackendImageResult image = BackendClient::imageFromSlice(slice);
+    QVERIFY(image.valid);
+    QVERIFY(!image.isPreview);
+    QCOMPARE(image.width, 60);
+    QCOMPARE(image.fullHeight, 40);
+    QCOMPARE(image.scalarType, u"float32"_s);
+    QCOMPARE(image.rangeMax, 2.5);
+    QCOMPARE(image.data.size(), slice.data.size());
+}
+
+void TestBackendClient::cubePlane_stridedPlaneKeepsTheFullSize()
+{
+    BackendCubeSliceResult slice;
+    slice.valid = true;
+    slice.width = 44;
+    slice.height = 17;
+    slice.fullWidth = 130;
+    slice.fullHeight = 50;
+    slice.stride = 3;
+    const BackendImageResult image = BackendClient::imageFromSlice(slice);
+    // The layer code maps displayed pixels to source pixels through the full
+    // size, as it does for the image preview.
+    QVERIFY(image.isPreview);
+    QCOMPARE(image.fullWidth, 130);
+    QCOMPARE(image.fullHeight, 50);
+    QCOMPARE(image.width, 44);
+    // Exact sampling: displayed pixel i is source pixel 3 * i.
+    QCOMPARE(image.sampleStride, 3);
+    QCOMPARE(image.previewScaleFactor, 3.0);
+    // An older backend sends no full size: the plane is whole.
+    BackendCubeSliceResult old;
+    old.valid = true;
+    old.width = 8;
+    old.height = 6;
+    const BackendImageResult plain = BackendClient::imageFromSlice(old);
+    QCOMPARE(plain.fullWidth, 8);
+    QVERIFY(!plain.isPreview);
+    QCOMPARE(plain.sampleStride, 1);
+}
+
+void TestBackendClient::cubePlane_carriesAnError()
+{
+    using namespace Qt::StringLiterals;
+    BackendCubeSliceResult slice;
+    slice.error = u"Slice index 0 out of range [0, -1]."_s;
+    const BackendImageResult image = BackendClient::imageFromSlice(slice);
+    QVERIFY(!image.valid);
+    QCOMPARE(image.error, slice.error);
+}
+
+void TestBackendClient::imageRefusal_showsTheBackendsReason()
+{
+    using namespace Qt::StringLiterals;
+    // A file no viewer can show: the tile route refuses it with a reason, and
+    // the window must show that, not Qt's "server replied: Unprocessable Entity".
+    const QByteArray body = R"({"detail":"Reorder the axes so that the spectral axis comes first."})";
+    CrossmatchBackend backend(422, body, "application/json", "/v1/image/tile");
+    QVERIFY(backend.listening);
+    BackendClient client(u"http://127.0.0.1:%1"_s.arg(backend.server.serverPort()));
+    const BackendImageTileResult tile = client.requestImageTile(u"ds1"_s, 0, 0, 0, 256);
+    QVERIFY(!tile.valid);
+    QCOMPARE(tile.error, u"Reorder the axes so that the spectral axis comes first."_s);
+}
+
+void TestBackendClient::extraAxes_areParsedAndNamed()
+{
+    using namespace Qt::StringLiterals;
+    const QJsonArray array{
+        QJsonObject{ { u"ctype"_s, u"STOKES"_s }, { u"size"_s, 4 }, { u"index_shown"_s, 0 },
+                     { u"value"_s, 2.0 }, { u"label"_s, u"Q"_s } },
+        QJsonObject{ { u"ctype"_s, u"TIME"_s }, { u"size"_s, 8 }, { u"index_shown"_s, 0 },
+                     { u"value"_s, 12.5 }, { u"label"_s, QString() } }
+    };
+    const auto axes = visivo::parseExtraAxes(array);
+    QCOMPARE(axes.size(), 2);
+    QVERIFY(axes.at(0).isStokes());
+    QCOMPARE(visivo::describeExtraAxis(axes.at(0)), u"Stokes Q (plane 1 of 4)"_s);
+    QCOMPARE(visivo::describeExtraAxisShort(axes.at(0)), u"Stokes Q"_s);
+    QCOMPARE(visivo::describeExtraAxis(axes.at(1)), u"TIME = 12.5 (plane 1 of 8)"_s);
+    QCOMPARE(visivo::describeExtraAxes(axes),
+             u"Stokes Q (plane 1 of 4), TIME = 12.5 (plane 1 of 8)"_s);
+    QVERIFY(visivo::describeExtraAxes({}).isEmpty());
+    // An older backend sends none.
+    QVERIFY(visivo::parseExtraAxes(QJsonArray{}).isEmpty());
+}
+
+void TestBackendClient::extraAxes_aStokesAxisOfSeveralPlanesIsTheFilesOwn()
+{
+    using namespace Qt::StringLiterals;
+    visivo::ExtraAxis stokes;
+    stokes.ctype = u"stokes"_s;
+    stokes.size = 4;
+    QVERIFY(visivo::hasOwnStokesAxis({ stokes }));
+    stokes.size = 1;
+    QVERIFY(!visivo::hasOwnStokesAxis({ stokes }));
+    visivo::ExtraAxis time;
+    time.ctype = u"TIME"_s;
+    time.size = 8;
+    QVERIFY(!visivo::hasOwnStokesAxis({ time }));
 }
