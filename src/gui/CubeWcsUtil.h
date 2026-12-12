@@ -55,6 +55,8 @@ visivo::AxisReach measureAxesReach(vtkRenderer *renderer,
                                    double bottomMargin, double yTop);
 /// Point a VTK text property at the app's bundled Lato (extracted from resources to
 /// a cache file) so the 2-D overlays share the UI font, not VTK's default (§3.0c #8).
+/// VTK ignores SetBold for a font file, so this picks Lato Bold when the property is bold
+/// at the time of the call: call it after SetBold, and again whenever bold is toggled.
 void applyOverlayFont(vtkTextProperty *tp);
 QString formatCelestialCoordinate(int frame, int axis, double value);
 QString upperCtype(const QString &value);

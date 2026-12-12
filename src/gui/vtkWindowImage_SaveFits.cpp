@@ -10,6 +10,7 @@
 
 #include "vtkWindowImage.h"
 
+#include "BackendLocality.h"
 #include "CommandGate.h"
 #include "FileSheet.h"
 #include "LayerListModel.h"   // src/, not src/gui/
@@ -106,11 +107,20 @@ void vtkWindowImage::saveFitsAs()
             return;
     }
 
+    // Next to the data when it is a file of this computer (the panel falls back to it when no
+    // folder was used before). A relative name or a remote dataset id would resolve against the
+    // working directory, the very folder #877 avoids, so only an absolute local path counts.
+    const QFileInfo dataInfo(this->filepath);
+    const QString dataFolder = (visivo::backendIsLocal(this->remoteBackendUrl) && dataInfo.isAbsolute()
+                                && dataInfo.dir().exists())
+            ? dataInfo.absolutePath()
+            : QString();
     const QString suggested = visivo::savefits::suggestedFileName(
             base ? QFileInfo(this->filepath).fileName() : layerName);
     const QString chosen = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
                                                 u"Save FITS As"_s, suggested,
-                                                u"FITS (*.fits *.fit *.fts);;All files (*)"_s);
+                                                u"FITS (*.fits *.fit *.fts);;All files (*)"_s,
+                                                dataFolder);
     if (chosen.isEmpty())
         return;
     const QString localPath = visivo::savefits::withFitsSuffix(chosen);

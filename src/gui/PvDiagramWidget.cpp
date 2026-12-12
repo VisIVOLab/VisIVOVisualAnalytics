@@ -3,6 +3,7 @@
 
 #include "ColorMaps.h"
 #include "ContourLayer.h"
+#include "FileSheet.h"
 #include "FlowLayout.h"
 #include "PvDisplay.h"
 #include "PvPathGeometry.h"
@@ -10,6 +11,7 @@
 #include "theme/VisivoTheme.h"
 
 #include <QFileDialog>
+#include <QStandardPaths>
 #include <QFileInfo>
 #include <QBoxLayout>
 #include <QFormLayout>
@@ -495,6 +497,10 @@ void PvDiagramWidget::savePng()
     dlg.setFileMode(QFileDialog::AnyFile);
     dlg.setDefaultSuffix(u"png"_s);
     dlg.setNameFilters({ u"PNG image (*.png)"_s, u"PDF document (*.pdf)"_s, u"All files (*)"_s });
+    // Opens where an image was last saved, not in the process working directory (#877).
+    dlg.setDirectory(visivo::filesheet::startingPath(
+            QString(), visivo::filesheet::lastFolder(u"png"_s), QString(),
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)));
     dlg.selectFile(u"pv_diagram.png"_s);
     QObject::connect(&dlg, &QFileDialog::filterSelected, &dlg, [&dlg](const QString &filter) {
         const bool pdf = filter.contains(u"*.pdf"_s);
@@ -505,9 +511,12 @@ void PvDiagramWidget::savePng()
     });
     dlg.setWindowModality(Qt::ApplicationModal);
     if (dlg.exec() != QDialog::Accepted) return;
-    const QString path = dlg.selectedFiles().value(0);
+    const QString path = visivo::chosenWithoutDoubledExtension(
+            this, u"Save PV Diagram as an image"_s, dlg.selectedFiles().value(0),
+            dlg.nameFilters().join(u";;"_s));
     if (path.isEmpty())
         return;
+    visivo::filesheet::rememberFolder(u"png"_s, path);
     exportImage(path);
 }
 

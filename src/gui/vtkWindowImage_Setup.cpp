@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "CubeWcsUtil.h"
 #include "CommandGate.h"
 #include "ColourBarColumn.h"
 #include "ContourSettingsPanel.h"
@@ -356,6 +357,9 @@ void vtkWindowImage::setupRenderer()
         this->m_measLabelActor->GetTextProperty()->SetFontSize(14);
         this->m_measLabelActor->GetTextProperty()->SetBold(true);
         this->m_measLabelActor->GetTextProperty()->SetShadow(true);
+        // The label reads "130.0 px (15.6′)": Lato has the arcminute and arcsecond signs,
+        // VTK's built-in font has not (#877).
+        CubeWcs::applyOverlayFont(this->m_measLabelActor->GetTextProperty());
         this->m_measLabelActor->VisibilityOff();
         ren->AddViewProp(this->m_measLabelActor);
 
@@ -367,6 +371,7 @@ void vtkWindowImage::setupRenderer()
         hintProperty->SetFontSize(14);
         hintProperty->SetBold(true);
         hintProperty->SetShadow(true);
+        CubeWcs::applyOverlayFont(hintProperty);
         hintProperty->SetJustificationToCentered();
         hintProperty->SetVerticalJustificationToTop();
         this->m_viewHintActor->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();

@@ -236,7 +236,7 @@ void vtkWindowImage::refreshMeasurementOverlay()
         }
 
         if (m_measLabelActor) {
-            m_measLabelActor->SetInput(label.toStdString().c_str());
+            m_measLabelActor->SetInput(label.toUtf8().constData());
             m_measLabelActor->GetPositionCoordinate()->SetCoordinateSystemToWorld();
             m_measLabelActor->SetPosition((a[0] + b[0]) / 2.0 + 3.0,
                                            (a[1] + b[1]) / 2.0 + 3.0);
@@ -267,7 +267,7 @@ void vtkWindowImage::refreshMeasurementOverlay()
 
             const QString label = QStringLiteral("%1°").arg(angleDeg, 0, 'f', 2);
             if (m_measLabelActor) {
-                m_measLabelActor->SetInput(label.toStdString().c_str());
+                m_measLabelActor->SetInput(label.toUtf8().constData());
                 m_measLabelActor->GetPositionCoordinate()->SetCoordinateSystemToWorld();
                 m_measLabelActor->SetPosition(b[0] + 5.0, b[1] + 5.0);
                 m_measLabelActor->VisibilityOn();

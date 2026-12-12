@@ -7,6 +7,7 @@
 #include <vtkImageData.h>
 
 #include "AnalysisParamStore.h"
+#include "FileSheet.h"
 #include "SpectralUnitConvert.h"
 #include "ResultPlotRow.h"
 #include "SpectrumRowModel.h"
@@ -2306,8 +2307,12 @@ static QString runAppModalSaveDialog(QWidget *anchor, const QString &title,
                                      const QString &defaultSuffix,
                                      const QStringList &filters)
 {
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (dir.isEmpty() || !QFileInfo(dir).isDir()) dir = QDir::homePath();
+    // The folder last used for this kind of file, else Documents (#877).
+    const QString filterList = filters.join(u";;"_s);
+    const QString folderKey = visivo::filesheet::folderKey(filterList);
+    const QString dir = visivo::filesheet::startingPath(
+            QString(), visivo::filesheet::lastFolder(folderKey), QString(),
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
     if (anchor) {
         anchor->raise();
         anchor->activateWindow();
@@ -2322,7 +2327,11 @@ static QString runAppModalSaveDialog(QWidget *anchor, const QString &title,
     dlg.selectFile(defaultName);
     dlg.setWindowModality(Qt::ApplicationModal);
     if (dlg.exec() != QDialog::Accepted) return {};
-    return dlg.selectedFiles().value(0);
+    const QString chosen = visivo::chosenWithoutDoubledExtension(
+            anchor, title, dlg.selectedFiles().value(0), filterList, defaultSuffix);
+    if (chosen.isEmpty()) return {};
+    visivo::filesheet::rememberFolder(folderKey, chosen);
+    return chosen;
 }
 
 void ProfileWidget::runGated(std::function<void()> action)
@@ -2412,11 +2421,10 @@ QString ProfileWidget::chooseCsvPath(const QString &title, const QString &sugges
     // open at $HOME and behave oddly (the user reported "fa cose strane").
     // A full default path makes the picker land where the user actually
     // expects to save data files, and remembers the directory afterwards.
-    QString defaultDir =
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (defaultDir.isEmpty() || !QFileInfo(defaultDir).isDir()) {
-        defaultDir = QDir::homePath();
-    }
+    // The folder last used for CSV files comes first (#877).
+    const QString defaultDir = visivo::filesheet::startingPath(
+            QString(), visivo::filesheet::lastFolder(u"csv"_s), QString(),
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
 
     // Construct the file dialog explicitly so we can make it *application
     // modal* — the static convenience getSaveFileName() returns a window-
@@ -2445,12 +2453,16 @@ QString ProfileWidget::chooseCsvPath(const QString &title, const QString &sugges
     const int rc = dlg.exec();
     if (!alive || rc != QDialog::Accepted)
         return QString();
-    QString chosen = dlg.selectedFiles().value(0);
+    QString chosen = visivo::chosenWithoutDoubledExtension(
+            this, title, dlg.selectedFiles().value(0), dlg.nameFilters().join(u";;"_s), u"csv"_s);
+    if (chosen.isEmpty())
+        return QString();
     // The native macOS picker doesn't always append the filter extension if
     // the user typed a name without one. Add .csv defensively when there is
     // no extension at all (don't override the user's explicit .txt etc.).
     if (!chosen.isEmpty() && QFileInfo(chosen).suffix().isEmpty())
         chosen += u".csv"_s;
+    visivo::filesheet::rememberFolder(u"csv"_s, chosen);
     return chosen;
 }
 

@@ -168,6 +168,8 @@ add_executable(VisIVOTests
     TestToolClarity.h
     test_tool_clarity.cpp
     test_save_fits_as.cpp
+    TestFileSheetPath.h
+    test_file_sheet_path.cpp
     TestFieldSelection.h
     test_field_selection.cpp
     TestFieldCardModel.h
