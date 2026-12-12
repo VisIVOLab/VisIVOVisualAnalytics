@@ -363,3 +363,111 @@ void TestLteCoRequest::theClientReportsARefusal()
     QVERIFY(!result.valid);
     QCOMPARE(lte::etaRequiredFor(result.error), QStringList{ u"13co"_s });
 }
+
+void TestLteCoRequest::everyMissingFieldIsListedAtOnce()
+{
+    // Nothing chosen but the cubes' kind: the transition, both datasets, the window and
+    // the abundance source are all missing, and all of them are said in one answer (#863).
+    lte::Inputs in;
+    in.snrMin = 3.0;
+    const QStringList all = lte::validateAll(in, u"cube"_s, u"cube"_s, QString());
+    QVERIFY2(all.size() >= 4, qPrintable(all.join(u" | "_s)));
+    const QString joined = all.join(u" "_s);
+    QVERIFY(joined.contains(u"transition"_s));
+    QVERIFY(joined.contains(u"dataset"_s));
+    QVERIFY(joined.contains(u"velocity window"_s));
+    QVERIFY(joined.contains(u"R_GC"_s));
+    // validate() keeps its old meaning: the first reason.
+    QCOMPARE(lte::validate(in, u"cube"_s, u"cube"_s, QString()), all.first());
+    // A complete request has none.
+    QVERIFY(lte::validateAll(chimps(), u"cube"_s, u"cube"_s, QString()).isEmpty());
+    // The required fields are named before Run is pressed.
+    for (const QString &word : { u"transition"_s, u"velocity window"_s, u"η_mb"_s })
+        QVERIFY2(lte::requiredFieldsText().contains(word), qPrintable(word));
+}
+
+void TestLteCoRequest::aFieldThatDidNotParseIsNotAlsoMissing()
+{
+    // "abc" typed in X: the block says it is not a number; validateAll() must not add
+    // "Give X, R_GC or the distance" for the same field.
+    lte::Inputs in = chimps();
+    in.xRatio.reset();
+    QVERIFY(!lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).isEmpty());   // missing
+    in.unparsed << u"xRatio"_s;
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).isEmpty());
+    // Likewise a window and T_ex (two maps need a fixed T_ex or the peaks of cubes).
+    in = chimps();
+    in.vMinKms.reset();
+    in.unparsed << u"window"_s;
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).isEmpty());
+    in = chimps();
+    QVERIFY(!lte::validateAll(in, u"image"_s, u"image"_s, QString()).isEmpty());   // no T_ex
+    in.unparsed << u"tEx"_s;
+    for (const QString &p : lte::validateAll(in, u"image"_s, u"image"_s, QString()))
+        QVERIFY2(!p.contains(u"T_ex"_s), qPrintable(p));
+}
+
+void TestLteCoRequest::aMissingEtaIsListedWithTheOtherMissingFields()
+{
+    // The header of the ¹³CO dataset names no η_mb: the same Run that lists the missing
+    // window says so, instead of the backend refusing on the next press.
+    lte::Inputs in = chimps();
+    in.eta13co.reset();
+    in.etaC18o.reset();
+    in.vMinKms.reset();
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);   // window only
+    in.etaNotInHeader << lte::k13co;
+    const QStringList problems = lte::validateAll(in, u"cube"_s, u"cube"_s, QString());
+    QCOMPARE(problems.size(), 2);
+    QVERIFY(problems.last().contains(u"η_mb ¹³CO is required"_s));
+    in.eta13co = 0.72;   // typed: no longer missing
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
+    // ¹²CO is asked for only when that dataset is chosen; unparsed text is not "missing".
+    in.etaNotInHeader << lte::k12co;
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
+    in.etaNotInHeader << lte::kC18o;
+    in.unparsed << u"eta"_s;
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
+}
+
+void TestLteCoRequest::continuumMapsAreNotOfferedAsLines()
+{
+    // Moment 1 and 2 maps (pure velocity) and spectral flux densities per Hz are not
+    // maps of a line's brightness.
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"km/s"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"m/s"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"m s-1"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"W/m2/Hz/sr"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"erg/s/cm2/Hz"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"Jy/beam/Hz"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"K·km/s"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam·km/s"_s));
+    QVERIFY(lte::canHoldLine(u"cube"_s, u"Jy/beam"_s));   // a cube has a spectral axis
+    // Integrated and peak maps of a line.
+    QVERIFY(lte::canHoldLine(u"image"_s, u"K km/s"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam m/s"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"K.km.s-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam.km.s-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam.m.s^-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam*(km/s)"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"JY/BEAM KM S-1"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"Jy/beam*Hz"_s));
+    QVERIFY(lte::canHoldLine(u"image"_s, u"K"_s));         // the peak of 12CO
+    QVERIFY(lte::canHoldLine(u"image"_s, QString()));      // unknown: not hidden
+    // Continuum.
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"Jy/beam"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"JY/BEAM"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"mJy/pixel"_s));
+    QVERIFY(!lte::canHoldLine(u"image"_s, u"MJy/sr"_s));
+}
+
+void TestLteCoRequest::aRunThatSolvedNothingIsWarnedAbout()
+{
+    lte::Response none;
+    none.warnings = { u"C18O was reprojected onto the 13CO grid (bilinear)."_s,
+                      u"No pixel was solved in the velocity window 69 to 76 km/s: ..."_s };
+    QVERIFY(lte::noSignalWarning(none).startsWith(u"No pixel was solved"_s));
+    lte::Response fine;
+    fine.warnings = { u"C18O was reprojected onto the 13CO grid (bilinear)."_s };
+    QVERIFY(lte::noSignalWarning(fine).isEmpty());
+}

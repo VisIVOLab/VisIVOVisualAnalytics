@@ -26,4 +26,9 @@ private slots:
     void onlyAreaRegionsAreMeasured();
     void theClientPostsTheRequestAndReadsTheAnswer();
     void theClientReportsARefusal();
+    void everyMissingFieldIsListedAtOnce();
+    void aFieldThatDidNotParseIsNotAlsoMissing();
+    void aMissingEtaIsListedWithTheOtherMissingFields();
+    void continuumMapsAreNotOfferedAsLines();
+    void aRunThatSolvedNothingIsWarnedAbout();
 };

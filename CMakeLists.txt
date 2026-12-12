@@ -713,6 +713,9 @@ set(PROJECT_SOURCES
         src/gui/MomentMapController.h
         src/gui/ScienceMapWindow.cpp
         src/gui/ScienceMapWindow.h
+        src/gui/HiMassBlock.cpp
+        src/gui/HiMassBlock.h
+        src/gui/ParametersBadge.h
         src/gui/LteParamBlock.cpp
         src/gui/LteParamBlock.h
         src/gui/LteResultView.cpp

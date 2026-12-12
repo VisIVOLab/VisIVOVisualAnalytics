@@ -460,7 +460,8 @@ QList<QPair<QString, QString>> regionFluxRows(const RegionStatistics &stats, con
                                                      d.describe(), lineNote) });
             } else {
                 rows.append({ u"HI mass"_s,
-                              u"set a distance in Tools ▸ Regions ▸ HI Mass Distance…"_s });
+                              u"set a distance: Tools ▸ Regions ▸ HI Mass, then Inspector ▸ "
+                              u"Parameters"_s });
             }
         }
     }

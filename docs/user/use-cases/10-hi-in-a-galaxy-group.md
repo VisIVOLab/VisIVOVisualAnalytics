@@ -75,8 +75,10 @@ of each galaxy from a moment-0 map, to compare with the published ones.
    The Background row marked as the background region.
    ```
 
-6. Choose *Tools ▸ Regions ▸ HI Mass Distance…* and type `25`, the distance
-   in Mpc that Serra et al. (2013) adopt; the setting is kept. A redshift
+6. Switch on *Tools ▸ Regions ▸ HI Mass* (it is greyed unless the map shown is
+   an HI flux, as the moment 0 is) and type `25` in the *Distance* field of
+   *Inspector ▸ Parameters*, the distance in Mpc that Serra et al. (2013)
+   adopt; the setting is kept. A redshift
    (`z=0.0046`) also works: the app takes the luminosity distance in
    Planck18 and divides the mass by 1 + z. For a group this near, a typed
    distance is safer.

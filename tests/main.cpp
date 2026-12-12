@@ -28,6 +28,7 @@
 #include "TestCubeToolGate.h"
 #include "TestCatalogueToolGate.h"
 #include "TestCommandGate.h"
+#include "TestToolClarity.h"
 #include "TestSaveFitsAs.h"
 #include "TestFieldCardModel.h"
 #include "TestFieldSelection.h"
@@ -214,6 +215,7 @@ int main(int argc, char *argv[])
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestCommandGate t; status |= QTest::qExec(&t, argc, argv); }
+    { TestToolClarity t; status |= QTest::qExec(&t, argc, argv); }
     { TestSaveFitsAs t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldCardModel   t; status |= QTest::qExec(&t, argc, argv); }

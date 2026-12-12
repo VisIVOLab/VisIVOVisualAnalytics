@@ -81,6 +81,8 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
             u"integrated over the velocity window. A 2-D map is taken as ∫T dv in K km/s "
             u"(a ¹²CO map as its peak T in K), on the T_A* scale unless η_mb = 1."_s);
 
+    addNote(lte::requiredFieldsText());
+
     addSection(u"Lines"_s);
     m_transition = new QComboBox;
     m_transition->addItem(u"J = 1–0"_s, u"1-0"_s);
@@ -258,16 +260,23 @@ void LteParamBlock::listDatasets()
                 }
                 QVector<DatasetChoice> out;
                 QHash<QString, int> byPath;
+                int continuum = 0;
                 for (const auto &d : listing.datasets) {
                     if (d.kind != u"cube"_s && d.kind != u"image"_s)
                         continue;
+                    // A continuum map has no line to measure: not offered (issue #863).
+                    if (!lte::canHoldLine(d.kind, d.bunit)) {
+                        ++continuum;
+                        continue;
+                    }
                     const QString name = QFileInfo(d.path).fileName();
                     const QString shape = d.kind == u"cube"_s
                             ? u"%1×%2×%3"_s.arg(d.width).arg(d.height).arg(d.depth)
                             : u"%1×%2"_s.arg(d.width).arg(d.height);
                     DatasetChoice c{ d.datasetId, d.kind, d.path,
                                      u"%1  (%2, %3)"_s.arg(name.isEmpty() ? d.datasetId : name,
-                                                           kindText(d.kind), shape) };
+                                                           kindText(d.kind), shape),
+                                     d.etaMbFromHeader };
                     // One row per file: a file opened twice is registered twice.
                     // The host's own id wins, so its regions stay usable.
                     const QString key = d.path.isEmpty() ? d.datasetId : d.path;
@@ -279,6 +288,7 @@ void LteParamBlock::listDatasets()
                         out[it.value()] = c;
                     }
                 }
+                self->m_leftOutContinuum = continuum;
                 self->fillDatasetCombos(out);
             });
 }
@@ -349,14 +359,17 @@ void LteParamBlock::fillDatasetCombos(const QVector<DatasetChoice> &datasets)
             }
         }
     }
-    m_datasetNote->setText(
-            datasets.isEmpty()
-                    ? u"No cube or 2-D map is open in this session."_s
-                    : u"Cubes and 2-D maps open in this session. C¹⁸O and ¹²CO are "
-                      u"reprojected onto the ¹³CO grid when their sky grids differ. Beams "
-                      u"are not matched: smooth to a common resolution first."_s);
+    QString note = datasets.isEmpty()
+            ? u"No cube or line map is open in this session."_s
+            : u"Cubes and line maps (integrated K km/s or peak K) open in this session. C¹⁸O "
+              u"and ¹²CO are reprojected onto the ¹³CO grid when their sky grids differ. "
+              u"Beams are not matched: smooth to a common resolution first."_s;
+    if (m_leftOutContinuum > 0)
+        note += u" %1 continuum map(s), in a flux-density unit with no spectral part, are "
+                u"not listed."_s.arg(m_leftOutContinuum);
+    m_datasetNote->setText(note);
     setRunnable(!datasets.isEmpty() && !m_busy,
-                datasets.isEmpty() ? tr("No cube or 2-D map is open in this session.")
+                datasets.isEmpty() ? tr("No cube or line map is open in this session.")
                                    : QString());
     refreshRegionsEnabled();
 }
@@ -397,25 +410,33 @@ void LteParamBlock::run()
     in.datasetC18o = d18.id;
     in.dataset12co = d12.id;
 
-    struct Field { QLineEdit *edit; std::optional<double> *target; QString name; };
+    // @p key names the field to validateAll() when its text does not parse, so that the
+    // checks that depend on it do not also call it missing.
+    struct Field { QLineEdit *edit; std::optional<double> *target; QString name; QString key; };
     const Field fields[] = {
-        { m_vMin, &in.vMinKms, u"the velocity window"_s },
-        { m_vMax, &in.vMaxKms, u"the velocity window"_s },
-        { m_eta13, &in.eta13co, u"η_mb ¹³CO"_s },
-        { m_eta18, &in.etaC18o, u"η_mb C¹⁸O"_s },
-        { m_eta12, &in.eta12co, u"η_mb ¹²CO"_s },
-        { m_xRatio, &in.xRatio, u"X(¹³CO)/X(C¹⁸O)"_s },
-        { m_rGc, &in.rGcKpc, u"R_GC"_s },
-        { m_distance, &in.distanceKpc, u"the distance"_s },
-        { m_tEx, &in.tExK, u"T_ex"_s },
-        { m_x12co, &in.x12co, u"X(¹²CO)"_s },
+        { m_vMin, &in.vMinKms, u"the velocity window"_s, u"window"_s },
+        { m_vMax, &in.vMaxKms, u"the velocity window"_s, u"window"_s },
+        { m_eta13, &in.eta13co, u"η_mb ¹³CO"_s, u"eta"_s },
+        { m_eta18, &in.etaC18o, u"η_mb C¹⁸O"_s, u"eta"_s },
+        { m_eta12, &in.eta12co, u"η_mb ¹²CO"_s, u"eta"_s },
+        { m_xRatio, &in.xRatio, u"X(¹³CO)/X(C¹⁸O)"_s, u"xRatio"_s },
+        { m_rGc, &in.rGcKpc, u"R_GC"_s, u"rGc"_s },
+        { m_distance, &in.distanceKpc, u"the distance"_s, u"distance"_s },
+        { m_tEx, &in.tExK, u"T_ex"_s, u"tEx"_s },
+        { m_x12co, &in.x12co, u"X(¹²CO)"_s, u"x12co"_s },
     };
+    // Every problem is collected and shown together (issue #863), not one per press.
+    QStringList problems;
+    QLineEdit *firstBad = nullptr;
     for (const Field &f : fields) {
         *f.target = lte::optionalNumber(f.edit->text());
         if (!f.edit->text().trimmed().isEmpty() && !*f.target) {
-            setStatus(u"%1 is not a number."_s.arg(f.name), /*error=*/true);
-            f.edit->setFocus();
-            return;
+            const QString text = u"%1 is not a number."_s.arg(f.name);
+            if (!problems.contains(text))
+                problems << text;
+            in.unparsed << f.key;
+            if (!firstBad)
+                firstBad = f.edit;
         }
     }
     in.carbonGradient = m_gradient->currentData().toString();
@@ -434,9 +455,30 @@ void LteParamBlock::run()
         }
     }
 
-    const QString problem = lte::validate(in, d13.kind, d18.kind, d12.kind);
-    if (!problem.isEmpty()) {
-        setStatus(problem, /*error=*/true);
+    if (d13.etaFromHeader == 0)
+        in.etaNotInHeader << lte::k13co;
+    if (d18.etaFromHeader == 0)
+        in.etaNotInHeader << lte::kC18o;
+    if (d12.etaFromHeader == 0)
+        in.etaNotInHeader << lte::k12co;
+    problems << lte::validateAll(in, d13.kind, d18.kind, d12.kind);
+    if (!problems.isEmpty()) {
+        setStatus(problems.size() == 1 ? problems.first()
+                                       : u"%1 things to fix:\n- %2"_s.arg(problems.size())
+                                                 .arg(problems.join(u"\n- "_s)),
+                  /*error=*/true);
+        QStringList needEta;
+        for (const QString &s : in.etaNotInHeader) {
+            const bool typed = s == lte::k13co ? in.eta13co.has_value()
+                    : s == lte::kC18o          ? in.etaC18o.has_value()
+                                               : in.eta12co.has_value();
+            if (!typed && (s != lte::k12co || !in.dataset12co.isEmpty()))
+                needEta << s;
+        }
+        if (!needEta.isEmpty())
+            markEtaRequired(needEta);
+        if (firstBad)
+            firstBad->setFocus();
         return;
     }
     setStatus({});
@@ -508,6 +550,15 @@ void LteParamBlock::run()
                 }
                 if (!used.isEmpty())
                     self->m_etaNote->setText(u"Last run used: %1."_s.arg(used.join(u"; "_s)));
+                // No pixel solved: every map is NaN. Said here, where the run started, and
+                // in the result's warnings, rather than left to maps that look empty (#863).
+                if (const QString none = lte::noSignalWarning(runInfo.response); !none.isEmpty()) {
+                    self->setStatus(none, /*error=*/true);
+                    DiagnosticsManager::instance()->publish(
+                            DiagnosticsLevel::Warning, DiagnosticsCategory::Scientific,
+                            u"LteParamBlock"_s, none, runInfo.inputs.dataset13co, session,
+                            u"lte_co"_s);
+                }
                 emit self->runFinished(runInfo);
             });
 }

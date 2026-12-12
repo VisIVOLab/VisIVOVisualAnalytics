@@ -1181,6 +1181,15 @@ class ScientificFitsDataset:
                 spectral_axis_unit = str(spectral.get("axis_unit", "") or "")
             except Exception as exc:
                 logger.warning("[fits] spectral metadata unavailable for path=%s: %s", self.path, exc)
+        eta_mb_from_header = False
+        try:
+            # Whether the LTE tool can take the main-beam efficiency from the header or
+            # must ask for it, so the client lists it as missing before the first Run (#863).
+            from .lte_products import eta_mb_for  # noqa: PLC0415
+            eta_mb_for(self.header, None, "")
+            eta_mb_from_header = True
+        except Exception:
+            pass
         return {
             "kind": kind,
             "active_axes": len(self.active_axes),
@@ -1200,6 +1209,7 @@ class ScientificFitsDataset:
             "depth": depth,
             "spacing": spacing,
             "origin": origin,
+            "eta_mb_from_header": eta_mb_from_header,
             "bunit": self.bunit,
             # The unit the values are in when BUNIT is missing (TEMPSCAL,
             # BTYPE or LABEL, issue #416); equal to bunit when it is present.

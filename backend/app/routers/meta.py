@@ -117,5 +117,14 @@ async def session_datasets(session_id: str, token: str = _auth) -> dict:
             "width": int(entry.get("width", 0) or 0),
             "height": int(entry.get("height", 0) or 0),
             "depth": int(entry.get("depth", 0) or 0),
+            # What a tool needs to tell a line map from a continuum one without
+            # opening the dataset: the brightness unit and the spectral axis (#863).
+            "bunit": str(entry.get("bunit", "") or ""),
+            "spectral_axis_type": str(entry.get("spectral_axis_type", "") or ""),
+            "spectral_axis_unit": str(entry.get("spectral_axis_unit", "") or ""),
         })
+        # Only datasets opened from a file know it; a derived one leaves it out, and the
+        # client then does not call η_mb missing before the backend has looked.
+        if "eta_mb_from_header" in entry:
+            datasets[-1]["eta_mb_from_header"] = bool(entry["eta_mb_from_header"])
     return {"session_id": session_id, "datasets": datasets}

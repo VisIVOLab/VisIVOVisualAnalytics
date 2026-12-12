@@ -372,6 +372,87 @@ async def test_noise_below_threshold_is_flagged(client, auth_headers, tmp_path):
     assert np.all(flag == L.FLAG_LOW_SNR)
     tau, _ = _read(out, "tau_13co")
     assert np.isnan(tau).all()
+    # Issue #863: said, not left to empty maps; flagged pixels are NaN in the ratio too.
+    assert out["warnings"][0].startswith("No pixel was solved in the velocity window 69 to 76")
+    assert "below 3 sigma" in out["warnings"][0]
+    ratio, _ = _read(out, "ratio")
+    assert np.isnan(ratio).all()
+
+
+@pytest.mark.asyncio
+async def test_a_solved_run_has_no_empty_map_warning(client, auth_headers, tmp_path):
+    a, b, h, _ = await _pair(client, auth_headers, tmp_path)
+    out = (await client.post("/v1/products/lte_co", json=_cube_body(a, b), headers=h)).json()
+    assert out["valid"], out["error"]
+    assert not any(w.startswith("No pixel was solved") for w in out["warnings"])
+    ratio, _ = _read(out, "ratio")
+    assert np.isfinite(ratio).any()
+
+
+def test_the_no_signal_note_names_what_the_pixels_were():
+    from app.lte_products import no_signal_note
+    counts = {"ok": 0, "thin": 0, "no_solution": 2, "below_snr": 90, "no_tex": 0}
+    note = no_signal_note(counts, 100, 3.0, (10.0, 20.0), 8)
+    assert "90 of 100 pixels have a line below 3 sigma" in note
+    assert "8 have no data" in note and "2 have no LTE solution" in note
+    assert "10 to 20 km/s" in note
+    # Some pixels have no solution: they keep their ratio, so only the physical maps are empty.
+    assert "The tau, T_ex and N maps are empty (NaN)" in note
+    assert "Every map is empty" not in note
+    none_solved = {"ok": 0, "thin": 0, "no_solution": 0, "below_snr": 100, "no_tex": 0}
+    assert "Every map is empty (NaN)" in no_signal_note(none_solved, 100, 3.0, (10.0, 20.0), 0)
+    # A map has no window; a run that solved a pixel has nothing to warn about.
+    assert "velocity window" not in no_signal_note(counts, 100, 3.0, (None, None), 8)
+    assert no_signal_note({**counts, "ok": 1}, 100, 3.0, (10.0, 20.0), 8) is None
+
+
+@pytest.mark.asyncio
+async def test_the_session_listing_tells_a_line_map_from_a_continuum_one(
+        client, auth_headers, tmp_path):
+    line = tmp_path / "mom0.fits"
+    cont = tmp_path / "cont.fits"
+    h = fits.Header()
+    h["BUNIT"] = "K km/s"
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(line)
+    h["BUNIT"] = "Jy/beam"
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(cont)
+    a = await _open(client, auth_headers, line)
+    hdr = {**auth_headers, "X-Visivo-Session": a["session_id"]}
+    await _open(client, auth_headers, cont, headers=hdr)
+    resp = await client.get(f"/v1/sessions/{a['session_id']}/datasets", headers=hdr)
+    # The session may hold datasets of earlier tests: read the two by path.
+    by_unit = {Path(d["path"]).name: d["bunit"] for d in resp.json()["datasets"]}
+    assert by_unit["mom0.fits"] == "K km/s" and by_unit["cont.fits"] == "Jy/beam"
+    for d in resp.json()["datasets"]:
+        assert "spectral_axis_type" in d and "spectral_axis_unit" in d
+
+
+def test_eta_mb_from_header_tells_when_the_header_names_none():
+    # The listing carries it so the client can ask for η_mb before the first Run (#863).
+    from app.lte_products import eta_mb_for
+    h = fits.Header()
+    h["BUNIT"] = "K"
+    with pytest.raises(ValueError):
+        eta_mb_for(h, None, "")
+    h["BEAMEFF"], h["FORWEFF"] = 0.7, 0.95
+    assert eta_mb_for(h, None, "")[0] == pytest.approx(0.7 / 0.95)
+
+
+@pytest.mark.asyncio
+async def test_the_session_listing_says_whether_the_header_gives_eta_mb(
+        client, auth_headers, tmp_path):
+    bare, known = tmp_path / "bare_eta.fits", tmp_path / "known_eta.fits"
+    h = fits.Header()
+    h["BUNIT"] = "K km/s"
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(bare)
+    h["ETAMB"] = 0.7
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(known)
+    a = await _open(client, auth_headers, bare)
+    hdr = {**auth_headers, "X-Visivo-Session": a["session_id"]}
+    await _open(client, auth_headers, known, headers=hdr)
+    resp = await client.get(f"/v1/sessions/{a['session_id']}/datasets", headers=hdr)
+    by_name = {Path(d["path"]).name: d.get("eta_mb_from_header") for d in resp.json()["datasets"]}
+    assert by_name["bare_eta.fits"] is False and by_name["known_eta.fits"] is True
 
 
 @pytest.mark.asyncio

@@ -84,6 +84,7 @@ private:
         QString kind;
         QString path;
         QString label;
+        int etaFromHeader{ -1 };   ///< 1 yes, 0 no (η_mb must be typed), -1 not known
     };
 
     void listDatasets();
@@ -97,6 +98,7 @@ private:
 
     Context m_ctx;
     QVector<DatasetChoice> m_datasets;
+    int m_leftOutContinuum{ 0 };   ///< continuum maps the last listing left out
 
     QPointer<QComboBox> m_transition;
     QPointer<QComboBox> m_ds13;

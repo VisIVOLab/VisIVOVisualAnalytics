@@ -163,6 +163,8 @@ add_executable(VisIVOTests
     TestCommandGate.h
     TestSaveFitsAs.h
     test_command_gate.cpp
+    TestToolClarity.h
+    test_tool_clarity.cpp
     test_save_fits_as.cpp
     TestFieldSelection.h
     test_field_selection.cpp

@@ -82,6 +82,7 @@ class QListWidget;
 class SkeletonSettings;
 class CubeLodVolumes;
 class RegionPropertiesBlock;
+class HiMassBlock;
 class vtkCallbackCommand;
 
 #include "CubeViewportGeometry.h"
@@ -3065,8 +3066,14 @@ protected:
                                 const visivo::regions::Region &region, double sum,
                                 long validCount, const QString &paneProduct,
                                 bool onChannels) const;
-    /// Tools ▸ Regions ▸ "HI Mass Distance…" (issue #401).
+    /// Tools ▸ Regions ▸ "HI Mass" (issues #401, #863): a panel tool, its distance in
+    /// Inspector > Parameters, offered while a moment map of HI flux can be measured.
     QPointer<QAction> m_actHiDistance;
+    QPointer<HiMassBlock> m_hiMassBlock;
+    void setHiMassToolOn(bool on);
+    /// Whether a moment map of the cube is an HI flux, as Analyse Region reads its unit.
+    /// @p beamMissing is set when such a map exists but is per beam and the cube has none.
+    bool haveHiFluxMap(bool *beamMissing = nullptr) const;
 public:
     /// {x0, x1, y0, y1} cube pixels of the selected region's bounds, clamped
     /// to the cube; empty with no region selected. Seeds the box tools (noise,
