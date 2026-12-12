@@ -1,4 +1,5 @@
 #include "RaytraceOutput.h"
+#include "FileSheet.h"
 
 #include "ParticleLightReport.h"
 #include "ParticlePaneState.h"
@@ -357,7 +358,7 @@ void RaytraceOutput::renderMovie()
 
     QString target;
     if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
-        target = QFileDialog::getSaveFileName(this, u"Save Movie"_s,
+        target = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save Movie"_s,
                                               QDir(visivo::MovieEncoder::defaultFolder())
                                                       .filePath(u"render.mp4"_s),
                                               u"MP4 video (*.mp4)"_s);
@@ -369,8 +370,9 @@ void RaytraceOutput::renderMovie()
                 return;
         }
     } else {
-        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s,
-                                                    visivo::MovieEncoder::defaultFolder());
+        target = visivo::runFileSheet(this, visivo::FileSheetKind::Folder,
+                                      u"Folder for the Movie's Frames"_s,
+                                      visivo::MovieEncoder::defaultFolder());
     }
     if (target.isEmpty())
         return;
@@ -774,7 +776,7 @@ void RaytraceOutput::saveImage()
 {
     if (m_still.isNull())
         return;
-    const QString path = QFileDialog::getSaveFileName(this, u"Save Image"_s,
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save Image"_s,
                                                       QDir::home().filePath(u"render.png"_s),
                                                       u"PNG image (*.png)"_s);
     if (path.isEmpty())
@@ -792,8 +794,8 @@ void RaytraceOutput::saveLight()
 {
     if (m_taskId.isEmpty() || m_taskIsMovie)
         return;
-    const QString chosen = QFileDialog::getSaveFileName(
-            this, u"Save Light"_s, QDir::home().filePath(u"render_light.fits"_s),
+    const QString chosen = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Save Light"_s, QDir::home().filePath(u"render_light.fits"_s),
             u"FITS (*.fits)"_s);
     if (chosen.isEmpty())
         return;
@@ -828,8 +830,8 @@ void RaytraceOutput::saveMaps()
         emit message(u"Save Maps: the view has no camera yet."_s);
         return;
     }
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save Maps"_s, QDir::home().filePath(u"object_maps.png"_s),
+    const QString path = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Save Maps"_s, QDir::home().filePath(u"object_maps.png"_s),
             u"Figure (*.png)"_s);
     if (path.isEmpty())
         return;

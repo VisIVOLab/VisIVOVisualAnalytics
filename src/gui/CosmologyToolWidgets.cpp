@@ -2,6 +2,7 @@
 // See CosmologyToolWidgets.h.
 
 #include "CosmologyToolWidgets.h"
+#include "FileSheet.h"
 
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
@@ -473,8 +474,8 @@ void PowerSpectrumWindow::redraw()
 
 void PowerSpectrumWindow::exportCsv()
 {
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Export Power Spectrum"_s, u"power_spectrum.csv"_s, u"CSV (*.csv)"_s);
+    const QString path = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Export Power Spectrum"_s, u"power_spectrum.csv"_s, u"CSV (*.csv)"_s);
     if (path.isEmpty())
         return;
     QFile file(path);
@@ -517,8 +518,8 @@ void PowerSpectrumWindow::exportCsv()
 
 void PowerSpectrumWindow::savePng()
 {
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save Power Spectrum Plot"_s, u"power_spectrum.png"_s, u"PNG (*.png)"_s);
+    const QString path = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Save Power Spectrum Plot"_s, u"power_spectrum.png"_s, u"PNG (*.png)"_s);
     if (path.isEmpty() || !m_plot)
         return;
     if (!m_plot->savePng(path, 0, 0, 2.0))

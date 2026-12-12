@@ -25,7 +25,9 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QDir>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QMenu>
 #include <QDebug>
 #include <QFileDialog>
@@ -146,15 +148,23 @@ InspectorPanel::InspectorPanel(QWidget *parent)
                           u"File ▸ Replay Recipe… reads it back and runs the same "
                           u"steps on the data open now."_s);
     connect(exportBtn, &QPushButton::clicked, this, [this]() {
-        if (m_provParams.isEmpty())
+        if (m_provParams.isEmpty()) {
+            QMessageBox::information(this, u"Export recipe"_s,
+                                     u"This product has no recorded parameters to export."_s);
             return;
+        }
         const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
                 u"Export recipe"_s, u"recipe.json"_s, u"JSON (*.json)"_s);
         if (path.isEmpty())
             return;
+        // A save that writes nothing must say why: this one used to fail without a word (#877).
+        const QByteArray body = QJsonDocument(recipeJson(m_provProduct)).toJson();
         QFile f(path);
-        if (f.open(QIODevice::WriteOnly)) {
-            f.write(QJsonDocument(recipeJson(m_provProduct)).toJson());
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || f.write(body) != body.size() || !f.flush()) {
+            QMessageBox::warning(this, u"Export recipe"_s,
+                                 u"The recipe could not be written to %1:\n%2"_s.arg(
+                                         QDir::toNativeSeparators(path), f.errorString()));
         }
     });
     // ── Two halves, one tab ──────────────────────────────────────────────────

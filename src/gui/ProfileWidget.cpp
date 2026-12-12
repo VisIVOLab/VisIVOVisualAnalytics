@@ -2282,56 +2282,32 @@ void ProfileWidget::applyPlotTheme(bool dark)
     applyToPlot(ui->plot2);
 }
 
-// Helper: run a native (macOS Finder, Windows Explorer, etc.) Save dialog
-// as a standalone application-modal window.
+// Helper: the Save panel of the spectrum window, through the shared file sheet
+// (FileSheet.h) as a free-standing application-modal panel.
 //
-// Why standalone (parent=nullptr) and not parent=spectrumWindow?
-// On macOS, parenting a QFileDialog makes it an NSSavePanel sheet attached
-// to the parent NSWindow, and macOS dismisses such sheets on *any* parent-
-// window mutation (a label stylesheet refresh triggered by a network reply
-// is enough). Standalone is the only way to keep the native picker stable
-// while DataHub does its background work — which we also pause via the
-// activeModalWidget() check in MainWindow::pollBackendDiagnosticsOnce().
+// Why free-standing (appModal) and not a sheet of this window?
+// On macOS, a sheet attached to the window is dismissed on *any* mutation of it
+// (a label stylesheet refresh triggered by a network reply is enough), and the
+// cube viewer behind keeps firing live probe updates. A panel without a parent is
+// the only way to keep the native picker stable while DataHub does its background
+// work, which we also pause via the activeModalWidget() check in
+// MainWindow::pollBackendDiagnosticsOnce().
 //
-// Why raise/activate the @p anchor widget BEFORE opening?
-// When a parent-less native dialog closes, macOS restores focus to whoever
-// was the "key window" at the moment the dialog opened. Without the
-// activate, that's whichever window happened to be key when the user
-// clicked Save — usually NOT the spectrum/PV window, because clicking the
-// Save button doesn't necessarily make its host window key on macOS.
-// Forcing the anchor key before opening, plus a processEvents flush so
-// macOS observes the change, makes the OS return focus to the right
-// window on close.
+// Why through runFileSheet at all? When a parent-less panel closes macOS gives the
+// key to a window of its own choosing, often the Data Hub; the file sheet raises
+// and activates the window of the anchor before it opens and again after it ends,
+// so the key goes back to the viewer (#836, #855), and it also drops a doubled
+// extension, asks before replacing, and starts in the last folder used (#877).
 static QString runAppModalSaveDialog(QWidget *anchor, const QString &title,
                                      const QString &defaultName,
                                      const QString &defaultSuffix,
                                      const QStringList &filters)
 {
-    // The folder last used for this kind of file, else Documents (#877).
-    const QString filterList = filters.join(u";;"_s);
-    const QString folderKey = visivo::filesheet::folderKey(filterList);
-    const QString dir = visivo::filesheet::startingPath(
-            QString(), visivo::filesheet::lastFolder(folderKey), QString(),
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-    if (anchor) {
-        anchor->raise();
-        anchor->activateWindow();
-        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
-    }
-    QFileDialog dlg(nullptr, title);
-    dlg.setAcceptMode(QFileDialog::AcceptSave);
-    dlg.setFileMode(QFileDialog::AnyFile);
-    dlg.setDefaultSuffix(defaultSuffix);
-    dlg.setNameFilters(filters);
-    dlg.setDirectory(dir);
-    dlg.selectFile(defaultName);
-    dlg.setWindowModality(Qt::ApplicationModal);
-    if (dlg.exec() != QDialog::Accepted) return {};
-    const QString chosen = visivo::chosenWithoutDoubledExtension(
-            anchor, title, dlg.selectedFiles().value(0), filterList, defaultSuffix);
-    if (chosen.isEmpty()) return {};
-    visivo::filesheet::rememberFolder(folderKey, chosen);
-    return chosen;
+    visivo::FileSheetOptions options;
+    options.defaultSuffix = defaultSuffix;
+    options.appModal = true;
+    return visivo::runFileSheet(anchor, visivo::FileSheetKind::SaveFile, title, defaultName,
+                                filters.join(u";;"_s), options);
 }
 
 void ProfileWidget::runGated(std::function<void()> action)
@@ -2416,53 +2392,19 @@ QString ProfileWidget::chooseCsvPath(const QString &title, const QString &sugges
     m_dialogInProgress = true;
     auto _guard = qScopeGuard([&alive]() { if (alive) alive->m_dialogInProgress = false; });
 
-    // Build a proper default path: <Documents>/<name>.
-    // On macOS passing only a bare filename makes the native file picker
-    // open at $HOME and behave oddly (the user reported "fa cose strane").
-    // A full default path makes the picker land where the user actually
-    // expects to save data files, and remembers the directory afterwards.
-    // The folder last used for CSV files comes first (#877).
-    const QString defaultDir = visivo::filesheet::startingPath(
-            QString(), visivo::filesheet::lastFolder(u"csv"_s), QString(),
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-
-    // Construct the file dialog explicitly so we can make it *application
-    // modal* — the static convenience getSaveFileName() returns a window-
-    // modal dialog (a sheet on macOS), which blocks input to ProfileWidget
-    // only. The underlying cube viewer keeps firing live probe updates as
-    // the mouse passes over the slice, each of which mutates this widget's
-    // labels / plot — and that mutation is enough to dismiss the macOS
-    // sheet by itself. Application-modal stops cube hover from reaching
-    // here while the picker is up.
-    // Native standalone (parent=nullptr) Save dialog. Make ourselves the
-    // key window first so macOS restores focus to us on close — see
-    // runAppModalSaveDialog() for the full rationale.
-    this->raise();
-    this->activateWindow();
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
-    QFileDialog dlg(nullptr, title);
-    dlg.setAcceptMode(QFileDialog::AcceptSave);
-    dlg.setFileMode(QFileDialog::AnyFile);
-    dlg.setDefaultSuffix(u"csv"_s);
-    dlg.setNameFilters({ u"CSV files (*.csv)"_s,
-                         u"Text files (*.txt)"_s,
-                         u"All files (*)"_s });
-    dlg.setDirectory(defaultDir);
-    dlg.selectFile(suggestedName);
-    dlg.setWindowModality(Qt::ApplicationModal);
-    const int rc = dlg.exec();
-    if (!alive || rc != QDialog::Accepted)
-        return QString();
-    QString chosen = visivo::chosenWithoutDoubledExtension(
-            this, title, dlg.selectedFiles().value(0), dlg.nameFilters().join(u";;"_s), u"csv"_s);
-    if (chosen.isEmpty())
+    // Free-standing, application-modal: see runAppModalSaveDialog() for why, and for why it
+    // goes through the file sheet. The cube viewer keeps firing live probe updates, so a
+    // sheet attached to this window would be dismissed by them.
+    QString chosen = runAppModalSaveDialog(
+            this, title, suggestedName, u"csv"_s,
+            { u"CSV files (*.csv)"_s, u"Text files (*.txt)"_s, u"All files (*)"_s });
+    if (!alive || chosen.isEmpty())
         return QString();
     // The native macOS picker doesn't always append the filter extension if
     // the user typed a name without one. Add .csv defensively when there is
     // no extension at all (don't override the user's explicit .txt etc.).
-    if (!chosen.isEmpty() && QFileInfo(chosen).suffix().isEmpty())
+    if (QFileInfo(chosen).suffix().isEmpty())
         chosen += u".csv"_s;
-    visivo::filesheet::rememberFolder(u"csv"_s, chosen);
     return chosen;
 }
 
@@ -2944,8 +2886,8 @@ void ProfileWidget::loadLineIdFile()
              u"Bundled list (rounded to kHz, verify against CDMS / JPL before publishing)"_s);
     };
     auto loadFromFile = [&]() {
-        const QString path = QFileDialog::getOpenFileName(
-                &dlg, u"Load spectral line list"_s, QString(),
+        const QString path = visivo::runFileSheet(
+                &dlg, visivo::FileSheetKind::OpenFile, u"Load spectral line list"_s, QString(),
                 u"Line lists (*.csv *.txt *.tsv);;All files (*)"_s);
         if (path.isEmpty())
             return;

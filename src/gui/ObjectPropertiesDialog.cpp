@@ -1,4 +1,5 @@
 #include "ObjectPropertiesDialog.h"
+#include "FileSheet.h"
 
 #include "BlackHoleHistoryDialog.h"
 #include "CatalogueFormat.h"
@@ -1483,8 +1484,8 @@ void ObjectPropertiesDialog::savePng()
     // closed meanwhile.
     const QPointer<ObjectPropertiesDialog> self(this);
     // The suffix once, whether the picker added it or the name typed had it already.
-    const QString picked = QFileDialog::getSaveFileName(
-            this, u"Save the plot"_s, this->defaultName(u"png"_s), u"PNG image (*.png)"_s);
+    const QString picked = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Save the plot"_s, this->defaultName(u"png"_s), u"PNG image (*.png)"_s);
     if (!self)
         return;
     const QString path = savePathWithSuffix(this, picked, u"png"_s);
@@ -1500,8 +1501,8 @@ void ObjectPropertiesDialog::savePdf()
     if (!m_hasResult)
         return;
     const QPointer<ObjectPropertiesDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(
-            this, u"Save the plot"_s, this->defaultName(u"pdf"_s), u"PDF document (*.pdf)"_s);
+    const QString picked = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Save the plot"_s, this->defaultName(u"pdf"_s), u"PDF document (*.pdf)"_s);
     // The picker is modal: the dialog may be gone, and the plot is looked up again.
     if (!self)
         return;
@@ -1527,8 +1528,8 @@ void ObjectPropertiesDialog::saveTable(const QString &format)
     const std::optional<visivo::profiles::PhaseExport> written = m_result.exportOf(format);
     const quint64 generation = m_generation;
     const QPointer<ObjectPropertiesDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(
-            this, title, written ? written->filename : this->defaultName(format), filter);
+    const QString picked = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, title, written ? written->filename : this->defaultName(format), filter);
     // The catalogue window, and this dialog with it, may have been closed meanwhile.
     if (!self)
         return;

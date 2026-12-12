@@ -1,4 +1,5 @@
 #include "RunLogPlotDialog.h"
+#include "FileSheet.h"
 
 #include "RemoteFileBrowserDialog.h"
 #include "XyPlotWidget.h"
@@ -875,7 +876,7 @@ void RunLogPlotDialog::savePng()
 {
     // The picker runs the event loop: the window may be closed meanwhile.
     const QPointer<RunLogPlotDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(this, u"Save the plot"_s,
+    const QString picked = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save the plot"_s,
                                                         this->defaultName(u"png"_s),
                                                         u"PNG image (*.png)"_s);
     if (!self || picked.isEmpty())
@@ -889,7 +890,7 @@ void RunLogPlotDialog::savePng()
 void RunLogPlotDialog::savePdf()
 {
     const QPointer<RunLogPlotDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(this, u"Save the plot"_s,
+    const QString picked = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save the plot"_s,
                                                         this->defaultName(u"pdf"_s),
                                                         u"PDF document (*.pdf)"_s);
     if (!self || picked.isEmpty())
@@ -903,7 +904,7 @@ void RunLogPlotDialog::savePdf()
 void RunLogPlotDialog::saveCsv()
 {
     const QPointer<RunLogPlotDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(this, u"Save the plotted columns"_s,
+    const QString picked = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save the plotted columns"_s,
                                                         this->defaultName(u"csv"_s),
                                                         u"CSV table (*.csv)"_s);
     if (!self || picked.isEmpty())

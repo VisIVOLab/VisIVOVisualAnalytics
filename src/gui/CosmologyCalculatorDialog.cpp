@@ -2,6 +2,7 @@
 // See CosmologyCalculatorDialog.h.
 
 #include "CosmologyCalculatorDialog.h"
+#include "FileSheet.h"
 
 #include "BackendClient.h"
 #include "theme/VisivoTheme.h"
@@ -551,8 +552,8 @@ void CosmologyCalculatorDialog::exportCsv()
 {
     if (m_shownRows.isEmpty())
         return;
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Export Cosmology Table"_s, u"cosmology.csv"_s, u"CSV (*.csv)"_s);
+    const QString path = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Export Cosmology Table"_s, u"cosmology.csv"_s, u"CSV (*.csv)"_s);
     if (path.isEmpty())
         return;
     QFile file(path);

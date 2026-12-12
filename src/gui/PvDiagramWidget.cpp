@@ -485,38 +485,28 @@ void PvDiagramWidget::applyPlotTheme(bool dark)
 
 void PvDiagramWidget::savePng()
 {
-    // Native standalone Save dialog. Make ourselves the key window first
-    // so macOS restores focus to this PV window on close — see
-    // ProfileWidget::runAppModalSaveDialog for the rationale on why every
-    // other (sheet, parented) variant has issues here.
-    this->raise();
-    this->activateWindow();
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
-    QFileDialog dlg(nullptr, u"Save PV Diagram as an image"_s);
-    dlg.setAcceptMode(QFileDialog::AcceptSave);
-    dlg.setFileMode(QFileDialog::AnyFile);
-    dlg.setDefaultSuffix(u"png"_s);
-    dlg.setNameFilters({ u"PNG image (*.png)"_s, u"PDF document (*.pdf)"_s, u"All files (*)"_s });
-    // Opens where an image was last saved, not in the process working directory (#877).
-    dlg.setDirectory(visivo::filesheet::startingPath(
-            QString(), visivo::filesheet::lastFolder(u"png"_s), QString(),
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)));
-    dlg.selectFile(u"pv_diagram.png"_s);
-    QObject::connect(&dlg, &QFileDialog::filterSelected, &dlg, [&dlg](const QString &filter) {
-        const bool pdf = filter.contains(u"*.pdf"_s);
-        dlg.setDefaultSuffix(pdf ? u"pdf"_s : u"png"_s);
-        const QString file = QFileInfo(dlg.selectedFiles().value(0)).completeBaseName();
-        if (!file.isEmpty())
-            dlg.selectFile(file + (pdf ? u".pdf"_s : u".png"_s));
-    });
-    dlg.setWindowModality(Qt::ApplicationModal);
-    if (dlg.exec() != QDialog::Accepted) return;
-    const QString path = visivo::chosenWithoutDoubledExtension(
-            this, u"Save PV Diagram as an image"_s, dlg.selectedFiles().value(0),
-            dlg.nameFilters().join(u";;"_s));
+    // Free-standing, application-modal panel through the shared file sheet: see
+    // runAppModalSaveDialog in ProfileWidget.cpp for why it is not a sheet, and why it goes
+    // through the file sheet (the key goes back to this window when it ends).
+    visivo::FileSheetOptions options;
+    options.defaultSuffix = u"png"_s;
+    options.appModal = true;
+    // Choosing the PDF filter changes the name the panel offers and the suffix it adds.
+    options.configure = [](QFileDialog *dlg) {
+        QObject::connect(dlg, &QFileDialog::filterSelected, dlg, [dlg](const QString &filter) {
+            const bool pdf = filter.contains(u"*.pdf"_s);
+            dlg->setDefaultSuffix(pdf ? u"pdf"_s : u"png"_s);
+            const QString file = QFileInfo(dlg->selectedFiles().value(0)).completeBaseName();
+            if (!file.isEmpty())
+                dlg->selectFile(file + (pdf ? u".pdf"_s : u".png"_s));
+        });
+    };
+    const QString path = visivo::runFileSheet(
+            this, visivo::FileSheetKind::SaveFile, u"Save PV Diagram as an image"_s,
+            u"pv_diagram.png"_s,
+            u"PNG image (*.png);;PDF document (*.pdf);;All files (*)"_s, options);
     if (path.isEmpty())
         return;
-    visivo::filesheet::rememberFolder(u"png"_s, path);
     exportImage(path);
 }
 

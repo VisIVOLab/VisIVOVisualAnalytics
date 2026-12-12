@@ -1,4 +1,5 @@
 #include "SnapshotCropDialog.h"
+#include "FileSheet.h"
 
 #include "ToolProgressSheet.h"
 
@@ -434,8 +435,9 @@ void SnapshotCropDialog::copy()
         m_folder = lastFolder().isEmpty()
                 ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                 : lastFolder();
-    const QString folder = QFileDialog::getExistingDirectory(
-            this, u"Where to put the copy on this computer"_s, m_folder);
+    const QString folder = visivo::runFileSheet(
+            this, visivo::FileSheetKind::Folder, u"Where to put the copy on this computer"_s,
+            m_folder);
     // The folder dialog runs its own event loop: a plan may have started meanwhile.
     if (folder.isEmpty() || m_running)
         return;

@@ -1,4 +1,5 @@
 #include "BlackHoleHistoryDialog.h"
+#include "FileSheet.h"
 
 #include "RemoteFileBrowserDialog.h"
 #include "XyPlotWidget.h"
@@ -714,7 +715,7 @@ void BlackHoleHistoryDialog::savePng()
     if (m_series.series.isEmpty())
         return;
     const QPointer<BlackHoleHistoryDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(this, u"Save the plots"_s,
+    const QString picked = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save the plots"_s,
                                                         this->defaultName(u"png"_s),
                                                         u"PNG image (*.png)"_s);
     if (!self || picked.isEmpty())
@@ -737,7 +738,7 @@ void BlackHoleHistoryDialog::saveCsv()
     if (m_series.series.isEmpty())
         return;
     const QPointer<BlackHoleHistoryDialog> self(this);
-    const QString picked = QFileDialog::getSaveFileName(this, u"Save the histories"_s,
+    const QString picked = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, u"Save the histories"_s,
                                                         this->defaultName(u"csv"_s),
                                                         u"CSV table (*.csv)"_s);
     if (!self || picked.isEmpty())

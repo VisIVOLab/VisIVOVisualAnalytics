@@ -19,6 +19,7 @@
 #include "FileSheetPath.h"
 #include "app/PaneDebug.h"
 
+#include <QApplication>
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -27,6 +28,8 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QWidget>
+
+#include <functional>
 
 namespace visivo {
 
@@ -63,6 +66,22 @@ inline QString chosenWithoutDoubledExtension(QWidget *parent, const QString &cap
     return answer == QMessageBox::Yes ? fixed : QString();
 }
 
+/// What a picker may ask for beyond its caption, start path and filter.
+struct FileSheetOptions
+{
+    /// Where the data the file belongs to lives: the start folder when none was used yet.
+    QString dataFolder;
+    /// The extension the panel adds to a name typed without one ("png").
+    QString defaultSuffix;
+    /// A free-standing, application-modal panel instead of a sheet. A host whose own
+    /// updates dismiss a sheet (the spectrum window, redrawn at every probe move) needs it;
+    /// the host is raised before it opens and again after it ends, so the key still goes
+    /// back to the viewer.
+    bool appModal = false;
+    /// Called on the panel before it is shown: filter-dependent behaviour, say.
+    std::function<void(QFileDialog *)> configure;
+};
+
 /// Runs the picker as a sheet of @p host and returns the chosen path (empty when
 /// cancelled), then raises @p host's window. A host that is not on screen cannot carry a
 /// sheet; the picker is then the ordinary modal one. @p path is the folder to start in, or,
@@ -70,7 +89,7 @@ inline QString chosenWithoutDoubledExtension(QWidget *parent, const QString &cap
 /// "A (*.a);;B (*.b)" list.
 ///
 /// A @p path without a folder (a bare file name, or nothing) starts in the folder last used
-/// for that kind of file, else @p dataFolder (where the data the file belongs to lives), else
+/// for that kind of file, else @p options.dataFolder, else
 /// Documents (#877); the native panel otherwise opens in the process working directory,
 /// which can be a huge source tree. A folder that was picked is remembered for next time.
 /// A name that comes back with its extension twice ("ov.fits.fits": the native panel adds
@@ -84,17 +103,19 @@ inline QString chosenWithoutDoubledExtension(QWidget *parent, const QString &cap
 /// caller that returns on an empty path (every caller does) never touches its deleted `this`.
 inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &caption,
                             const QString &path, const QString &filter = QString(),
-                            const QString &dataFolder = QString())
+                            const FileSheetOptions &options = FileSheetOptions())
 {
     visivo::panedebug::Laps laps(QStringLiteral("file sheet"));
     const QString kindKey = kind == FileSheetKind::Folder
             ? QStringLiteral("folder")
             : filesheet::folderKey(filter);
     const QString start = filesheet::startingPath(
-            path, filesheet::lastFolder(kindKey), dataFolder,
+            path, filesheet::lastFolder(kindKey), options.dataFolder,
             QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
     const QPointer<QWidget> hostGuard(host);
-    const QPointer<QFileDialog> dlg(new QFileDialog(host, caption, start, filter));
+    // A free-standing panel has no parent: that is what keeps it from being dismissed.
+    const QPointer<QFileDialog> dlg(
+            new QFileDialog(options.appModal ? nullptr : host, caption, start, filter));
     laps.lap(QStringLiteral("built: %1").arg(caption));
     if (kind == FileSheetKind::SaveFile) {
         dlg->setAcceptMode(QFileDialog::AcceptSave);
@@ -106,7 +127,11 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
         dlg->setFileMode(QFileDialog::Directory);
         dlg->setOption(QFileDialog::ShowDirsOnly, true);
     }
-    const bool sheet = host && host->isVisible() && !host->isMinimized();
+    if (!options.defaultSuffix.isEmpty())
+        dlg->setDefaultSuffix(options.defaultSuffix);
+    if (options.configure)
+        options.configure(dlg);
+    const bool sheet = !options.appModal && host && host->isVisible() && !host->isMinimized();
     bool accepted = false;
     if (sheet) {
         // open() shows it window-modal; a local loop keeps the call synchronous like the
@@ -119,14 +144,28 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
         loop.exec();
         accepted = dlg && dlg->result() == QDialog::Accepted;
     } else {
+        if (options.appModal) {
+            // A panel with no parent gives the key back to whoever was key when it opened, so
+            // make the host that window first (and let the system see it).
+            raiseHostWindow(host);
+            QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
+            dlg->setWindowModality(Qt::ApplicationModal);
+        }
         laps.lap(QStringLiteral("about to open modal"));
         accepted = dlg->exec() == QDialog::Accepted;
     }
     QString chosen;
     if (accepted && dlg && !dlg->selectedFiles().isEmpty())
         chosen = dlg->selectedFiles().constFirst();
+    else if (accepted && dlg && hostGuard)
+        // Accepted with nothing chosen: a save that does nothing and says nothing (#877).
+        QMessageBox::warning(hostGuard.data(), caption,
+                             QStringLiteral("The panel returned no file name, so nothing was "
+                                            "done. Try again, or pick the folder and type "
+                                            "the name only."));
     if (!chosen.isEmpty() && kind == FileSheetKind::SaveFile && hostGuard)
-        chosen = chosenWithoutDoubledExtension(hostGuard, caption, chosen, filter);
+        chosen = chosenWithoutDoubledExtension(hostGuard, caption, chosen, filter,
+                                               options.defaultSuffix);
     if (!chosen.isEmpty())
         filesheet::rememberFolder(kindKey, chosen, kind == FileSheetKind::Folder);
     if (dlg)

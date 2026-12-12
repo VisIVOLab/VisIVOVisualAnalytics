@@ -27,6 +27,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
   the folder last used for that kind of file, else next to the data, else in Documents,
   not in the folder the app was started from (a large source tree made the native panel
   slow to list). `VISIVO_PANE_DEBUG=1` logs the time to build and open each panel.
+- **The viewer stays in front after a save or open panel.** The spectrum window's save
+  panels (PNG, CSV, line list), the PV diagram's, and the panels of the particle, run-log,
+  object-properties, black-hole-history, power-spectrum and cosmology windows all go
+  through the shared file sheet, so the window that asked is raised again when the panel
+  ends (the Data Hub came to the front after a spectrum save).
+- **A save never fails silently.** *Export recipe as JSON…* reports a file it cannot
+  write, with the path and the reason; a panel that is accepted without a file name says so.
 
 ### Tool clarity (#863)
 

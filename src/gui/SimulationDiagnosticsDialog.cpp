@@ -1,4 +1,5 @@
 #include "SimulationDiagnosticsDialog.h"
+#include "FileSheet.h"
 #include "PlotColourBar.h"
 #include "ToolParamBlock.h"
 
@@ -2287,19 +2288,12 @@ QString SimulationDiagnosticsDialog::pickSaveFile(const QString &title, const QS
                                                   const QString &filter)
 {
     const QPointer<SimulationDiagnosticsDialog> guard(this);
-    const QString path = QFileDialog::getSaveFileName(this, title, name, filter);
+    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile, title, name, filter);
     // The dialog may have been closed during the modal loop (its window, its parent, the
     // application): then nothing is saved, and the caller must not touch its members.
     if (!guard)
         return QString();
-    // After the panel is gone, not while it closes: the window that takes the focus
-    // back is chosen then.
-    QTimer::singleShot(0, guard, [guard]() {
-        if (!guard)
-            return;
-        guard->raise();
-        guard->activateWindow();
-    });
+    // The file sheet raised this window again after the panel ended.
     return path;
 }
 

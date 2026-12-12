@@ -117,10 +117,12 @@ void vtkWindowImage::saveFitsAs()
             : QString();
     const QString suggested = visivo::savefits::suggestedFileName(
             base ? QFileInfo(this->filepath).fileName() : layerName);
+    visivo::FileSheetOptions sheetOptions;
+    sheetOptions.dataFolder = dataFolder;
     const QString chosen = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
                                                 u"Save FITS As"_s, suggested,
                                                 u"FITS (*.fits *.fit *.fts);;All files (*)"_s,
-                                                dataFolder);
+                                                sheetOptions);
     if (chosen.isEmpty())
         return;
     const QString localPath = visivo::savefits::withFitsSuffix(chosen);
