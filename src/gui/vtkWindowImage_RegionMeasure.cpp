@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QStatusBar>
 #include <QtConcurrentRun>
 
@@ -52,20 +53,37 @@ void vtkWindowImage::setupPathProfile()
     m_pathProfile->setPlotHost([this](QWidget *plot, const QString &title, const QString &key) {
         this->addResultPlot(plot, title, key);
     });
-    m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
+    // ONE Profile tool (issue #860) for what were three: a line, a polyline, and the profile along
+    // the selected path. Switching it on arms the drawing (a line, or a polyline: its Draw
+    // setting) and shows its settings, the sampling width and the PV button, in the Inspector;
+    // a path drawn is read at once, and the width re-reads it. Drawing modes exclude each
+    // other, so starting a region, the ruler or the probe switches Profile off.
+    m_actPathProfile = ui->menuTools->addAction(u"Profile"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(
-            u"The values along the selected line or polyline region against the distance along "
-            u"it, averaged across a sampling width. Settings in Inspector ▸ Parameters."_s);
+            u"Read the values along a line or polyline against the distance along it, averaged "
+            u"across a sampling width, with a position-velocity cut in a linked cube. Drag a line "
+            u"(or click the vertices of a polyline) on the image; settings in Inspector ▸ "
+            u"Parameters. Switching it on ends the region, ruler or probe you had armed."_s);
     QObject::connect(m_actPathProfile, &QAction::toggled, this, [this](bool on) {
         if (on) {
             this->refreshPathProfile();
-            this->claimToolSettings(u"Profile along path"_s, m_pathProfile->settings());
+            this->claimToolSettings(u"Profile"_s, m_pathProfile->settings());
+            this->armProfileDrawing();
         } else {
-            this->releaseToolSettings(u"Profile along path"_s);
+            // Off by the user: the drawing it armed ends. Off because another drawing
+            // mode started: that mode is already armed, and stays.
+            if (!m_profileEndedByMode)
+                this->disarmProfileDrawing();
+            this->releaseToolSettings(u"Profile"_s);
             this->refreshToolSettingsPanel(/*reveal=*/false);
         }
     });
+    QObject::connect(m_pathProfile->settings(), &PathProfileSettings::drawShapeChanged, this,
+                     [this](bool) {
+                         if (m_actPathProfile && m_actPathProfile->isChecked())
+                             this->armProfileDrawing();
+                     });
     QObject::connect(m_pathProfile->settings(), &PathProfileSettings::measureRequested, this, [this]() {
         if (const auto *r = this->m_regions.selected(); r && visivo::measure::isProfilePath(*r))
             this->analyzeLineRegion(*r);
@@ -73,6 +91,44 @@ void vtkWindowImage::setupPathProfile()
     QObject::connect(m_pathProfile->settings(), &PathProfileSettings::pvRequested, this,
                      [this]() { this->extractPvInCubes(); });
     this->refreshPathProfile();
+}
+
+void vtkWindowImage::armProfileDrawing()
+{
+    QAction *shape = m_pathProfile && m_pathProfile->settings()->drawsPolyline()
+            ? this->actionPolylineRegion.data()
+            : this->actionLineRegion.data();
+    if (!shape || shape->isChecked())
+        return;
+    // The region tool that draws it. Arming it unchecks the others (and with them any
+    // intermediate state would end Profile): the guard says this is Profile's own doing.
+    const QScopeGuard done([this]() { m_profileArming = false; });
+    m_profileArming = true;
+    shape->setChecked(true);
+}
+
+void vtkWindowImage::disarmProfileDrawing()
+{
+    for (QAction *a : { this->actionLineRegion.data(), this->actionPolylineRegion.data() })
+        if (a && a->isChecked())
+            a->setChecked(false);
+}
+
+void vtkWindowImage::syncProfileTool()
+{
+    // Called after every change of drawing mode (syncModeStrip). Profile is on while the
+    // line or polyline tool is the armed one; any other mode ends it.
+    if (m_profileArming || !m_actPathProfile || !m_actPathProfile->isChecked())
+        return;
+    if (this->regionMode == RegionMode::Line || this->regionMode == RegionMode::Polyline) {
+        // The line and the polyline are Profile's own drawing tools: reaching the other one
+        // from the mode strip changes what Profile draws, it does not end it.
+        m_pathProfile->settings()->setDrawsPolyline(this->regionMode == RegionMode::Polyline);
+        return;
+    }
+    const QScopeGuard done([this]() { m_profileEndedByMode = false; });
+    m_profileEndedByMode = true;
+    m_actPathProfile->setChecked(false);
 }
 
 void vtkWindowImage::refreshPathProfile()
@@ -83,8 +139,8 @@ void vtkWindowImage::refreshPathProfile()
     const auto *r = this->m_regions.selected();
     const bool path = r && visivo::measure::isProfilePath(*r);
     page->setPathText(path ? visivo::measure::pathSummary(*r)
-                           : u"Select a line or polyline region. Draw one on the image with Polyline "
-                             u"Region (Inspector ▸ Analysis ▸ Regions, or Tools ▸ Regions)."_s);
+                           : u"Drag a line (or click the vertices of a polyline) on the image, or "
+                             u"select one in the region list."_s);
     page->setAvailable(path && !this->remoteDatasetId.isEmpty(),
                        path ? u"This image is not open on a backend: the profile is read from "
                               u"the file there."_s
@@ -127,7 +183,7 @@ void vtkWindowImage::analyzeLineRegion(const visivo::regions::Region &line)
         // Kept in Session Data with the path it was measured on.
         return this->registerAnalysisProduct(u"region"_s, label, params,
                                       this->scopedProductId(u"region-%1"_s.arg(id)), record,
-                                      /*layerIndex=*/-1, origin);
+                                      /*layerIndex=*/-1, origin, /*replay=*/{}, id);
     };
     this->statusBar()->showMessage(u"%1: reading the profile along the path…"_s.arg(line.name), 4000);
     m_pathProfile->measure(request);

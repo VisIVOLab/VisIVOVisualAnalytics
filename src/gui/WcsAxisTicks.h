@@ -220,6 +220,43 @@ inline SkyFrame skyFrameFromHeader(const QString &ctype1, const QString &ctype2,
     return SkyFrame::Icrs;
 }
 
+/// Whether the first two axes are a celestial pair in the order latitude,
+/// longitude (GLAT/GLON, ELAT/ELON, DEC/RA). Such a cube is on the sky, but the
+/// frame and format choices of the WCS menu read the first axis as longitude, so
+/// they are not offered for it: the axes are drawn in the file's own degrees.
+inline bool skyAxesLatitudeFirst(const QString &ctype1, const QString &ctype2)
+{
+    const QString c1 = ctype1.trimmed().toUpper();
+    const QString c2 = ctype2.trimmed().toUpper();
+    const auto pair = [&](const char *lat, const char *lon) {
+        return c1.startsWith(QLatin1String(lat)) && c2.startsWith(QLatin1String(lon));
+    };
+    return pair("GLAT", "GLON") || pair("ELAT", "ELON") || pair("DEC", "RA");
+}
+
+/// Title of the WCS menu of a cube whose axes cannot take a frame/format choice.
+/// "no celestial axes" is true of a simulation box and false of a cube that
+/// lists latitude first, which is on the sky all the same.
+inline QString wcsMenuTitleWithoutSkyChoice(const QString &ctype1, const QString &ctype2)
+{
+    return skyAxesLatitudeFirst(ctype1, ctype2) ? QStringLiteral("WCS (latitude axis first)")
+                                                : QStringLiteral("WCS (no celestial axes)");
+}
+
+/// The tooltip that goes with wcsMenuTitleWithoutSkyChoice().
+inline QString wcsMenuToolTipWithoutSkyChoice(const QString &ctype1, const QString &ctype2)
+{
+    if (skyAxesLatitudeFirst(ctype1, ctype2))
+        return QStringLiteral("This cube is on the sky, but its first axis is the latitude "
+                              "(%1, %2). The frame and format choices read the first axis as the "
+                              "longitude, so the axes and readouts keep the file's own "
+                              "coordinates, in degrees.")
+                .arg(ctype1.trimmed(), ctype2.trimmed());
+    return QStringLiteral("This cube's spatial axes are not celestial (no RA/Dec, Galactic or "
+                          "ecliptic coordinates to draw), so there is no frame or format to "
+                          "choose.");
+}
+
 /// The equinox the coordinates of @p frame are expressed at: the header's, else
 /// the standard's (B1950 for FK4, J2000 otherwise).
 inline double skyFrameEquinox(SkyFrame frame, double equinox)

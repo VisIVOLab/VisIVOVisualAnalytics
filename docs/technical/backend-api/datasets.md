@@ -434,6 +434,11 @@ Open a catalogue file on the backend.
 ```json
 { "path": "/data/catalogue.csv", "format": "csv" }
 ```
+A CSV with a `DESIGNATIONFT` column (the VLKB band-merged view) is read as one row per source:
+rows with the same designation are merged and the response's `notes` says so
+(`notes` is a list of strings, empty otherwise). A table with `GLON`/`GLAT`
+reports them in `coordinate_fields` with `system: "galactic"`.
+
 `format` is `csv` (default), `votable`, `fits`, `ipac`, `speck`, `vbt`,
 `gadget` or `ramses`. A RAMSES output (issue #549) is recognised the same way:
 its `output_NNNNN` folder, any file in it (`info_*.txt`, `amr_*.out*`,
@@ -949,7 +954,11 @@ export removes the files already written and fails the request.
   BUNIT (`Msun` for a mass weight, `count` without weight, else the stored unit
   with no WGTFAC). Each axis has CRPIX 0.5 at the first edge,
   CRVAL, CDELT; on a log axis these are in log10 of the variable
-  (`AXTYPn` = `log`, CTYPEn = `LOG10_<FIELD>`); `AXFLDn`, `AXUNTn`, `AXLOn`,
+  (`AXTYPn` = `log`). CTYPEn is `LINEAR` on both axes, as FITS wants (eight
+  characters at most); the quantity is `CNAMEn` (`log10(<field>)` on a log
+  axis) and, on a linear axis whose unit astropy can parse, the unit is
+  `CUNITn`. Files written before this (CTYPEn = `LOG10_<FIELD>`) still open.
+  `AXFLDn`, `AXUNTn`, `AXLOn`,
   `AXHIn` and `AXBINn` give the column, its unit, the first and last edge in the
   variable itself and the bin count. Provenance cards: `SNAPPATH`, `REDSHIFT`,
   `SNAPTIME`, `SCALEF` (a), `HUBBLE` (h), `OMEGAB`, `XH`, `WGTFLD`, `WGTFAC`,

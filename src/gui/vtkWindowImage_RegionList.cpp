@@ -1,9 +1,12 @@
 #include "vtkWindowImage.h"
+#include "CommandGate.h"
 #include "ui_vtkWindowImage.h"
 
 #include "ImageFitController.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "ProductOrigin.h"
+#include "ProductRegistry.h"
 #include "RegionFlux.h"
 #include "RegionFluxUi.h"
 #include "RegionFullRes.h"
@@ -13,6 +16,7 @@
 #include "RegionPropertiesBlock.h"
 #include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
+#include "RegionTreeRows.h"
 #include "WorkspaceChrome.h"
 
 #include <vtkCallbackCommand.h>
@@ -201,6 +205,23 @@ void vtkWindowImage::setupRegionListActions()
     for (QAction *a : { m_actRegionProperties, m_actAnalyseRegion, m_actDeleteRegion,
                         m_actUndoRegion, m_actRedoRegion })
         a->setEnabled(false);
+    // The reasons they are grey now; onRegionListChanged() keeps them true.
+    for (QAction *a : { m_actRegionProperties, m_actAnalyseRegion, m_actDeleteRegion })
+        CommandGate::applyGate(a, CommandGate::deny(u"Select a region first (click it on the image)."_s));
+    CommandGate::applyGate(m_actUndoRegion,
+                           CommandGate::deny(u"Nothing to undo: no region has been drawn, moved or "
+                                             u"deleted yet."_s));
+    CommandGate::applyGate(m_actRedoRegion,
+                           CommandGate::deny(u"Nothing to redo: no region change has been undone."_s));
+    // The Edit menu (issue #860): what changes the regions of the window. The commands used to
+    // be four buttons among the analysis tools; the keys act when the image has the focus.
+    if (ui->menuEdit) {
+        ui->menuEdit->setToolTipsVisible(true);
+        ui->menuEdit->addAction(m_actUndoRegion);
+        ui->menuEdit->addAction(m_actRedoRegion);
+        ui->menuEdit->addSeparator();
+        ui->menuEdit->addAction(m_actDeleteRegion);
+    }
     // Always available: the distance is a setting, not an action on a region.
     m_actHiDistance = make(u"HI Mass Distance…"_s,
             u"The distance (Mpc, or a redshift) at which Analyse gives the HI mass of a region "
@@ -219,8 +240,11 @@ bool vtkWindowImage::measurementDeletable() const
 void vtkWindowImage::updateDeleteAction()
 {
     if (m_actDeleteRegion)
-        m_actDeleteRegion->setEnabled(this->m_regions.selectedVisible() != nullptr
-                                      || this->measurementDeletable());
+        CommandGate::applyGate(
+                m_actDeleteRegion,
+                this->m_regions.selectedVisible() != nullptr || this->measurementDeletable()
+                        ? CommandGate::allow()
+                        : CommandGate::deny(u"Select a region first (click it on the image)."_s));
 }
 
 void vtkWindowImage::releaseStatsOfRemovedRegions()
@@ -254,11 +278,21 @@ void vtkWindowImage::onRegionListChanged()
     // only; it can still be measured.
     const bool shownSelected = this->m_regions.selectedVisible() != nullptr;
     if (m_actRegionProperties) {
-        m_actRegionProperties->setEnabled(shownSelected);
-        m_actAnalyseRegion->setEnabled(haveSelected);
+        const CommandGate::Gate pick =
+                CommandGate::deny(u"Select a region first (click it on the image)."_s);
+        CommandGate::applyGate(m_actRegionProperties, shownSelected ? CommandGate::allow() : pick);
+        CommandGate::applyGate(m_actAnalyseRegion, haveSelected ? CommandGate::allow() : pick);
         this->updateDeleteAction();
-        m_actUndoRegion->setEnabled(this->m_regions.canUndo());
-        m_actRedoRegion->setEnabled(this->m_regions.canRedo());
+        CommandGate::applyGate(m_actUndoRegion,
+                               this->m_regions.canUndo()
+                                       ? CommandGate::allow()
+                                       : CommandGate::deny(u"Nothing to undo: no region has been "
+                                                           u"drawn, moved or deleted yet."_s));
+        CommandGate::applyGate(m_actRedoRegion,
+                               this->m_regions.canRedo()
+                                       ? CommandGate::allow()
+                                       : CommandGate::deny(u"Nothing to redo: no region change has "
+                                                           u"been undone."_s));
     }
     this->refreshLinkCubeActions();
     this->refreshPathProfile();
@@ -284,6 +318,40 @@ void vtkWindowImage::refreshRegionSession()
         // A line is read from the file: its profile.
         hooks.canAnalyse = [](const Region &r) {
             return visivo::regions::hasArea(r.shape) || r.shape == visivo::regions::Shape::Line;
+        };
+        // One row per region (#861): what was measured on it is the summary of its row,
+        // and a double-click opens it. The measurement is the product "region-<id>".
+        hooks.summary = [this](int id) {
+            const AnalysisProduct p = ProductRegistry::instance().product(
+                    this->scopedProductId(u"region-%1"_s.arg(id)));
+            return visivo::measure::regionSummary(p.params);
+        };
+        // A moved or resized region keeps the numbers it was measured with, marked.
+        hooks.measurementStale = [this](int id) {
+            const Region *now = this->m_regions.find(id);
+            const AnalysisProduct p = ProductRegistry::instance().product(
+                    this->scopedProductId(u"region-%1"_s.arg(id)));
+            return now && !p.productId.isEmpty()
+                    && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
+        };
+        hooks.hasMeasurement = [this](int id) {
+            return !ProductRegistry::instance()
+                            .product(this->scopedProductId(u"region-%1"_s.arg(id)))
+                            .productId.isEmpty();
+        };
+        hooks.clearMeasurement = [this](int id) {
+            this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
+        };
+        hooks.openMeasurement = [this](int id) {
+            const QString productId = this->scopedProductId(u"region-%1"_s.arg(id));
+            const AnalysisProduct p = ProductRegistry::instance().product(productId);
+            // The numbers only: openProduct() would put the geometry they were
+            // measured on back into the list, which for a region edited since is a
+            // second region.
+            if (p.productId.isEmpty() || p.resultView.isEmpty())
+                return false;
+            this->showRecordedResult(productId, p.resultView);
+            return true;
         };
         hooks.exportRegions = [this](const std::vector<int> &ids) {
             visivo::regions::exportRegionList(

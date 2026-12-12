@@ -304,6 +304,22 @@ struct BackendOpenDatasetResult
     visivo::units::PhysicalUnits physicalUnits;
 };
 
+/// A small text file of the backend's filesystem, read whole (POST /v1/files/read_text).
+struct BackendTextFileResult
+{
+    bool valid{ false };
+    QString error;      ///< the backend's own reason (too large, binary, not accessible)
+    QString text;
+};
+
+/// The answer of a JSON POST to a route named at run time (a replayed recipe step).
+struct BackendRouteAnswer
+{
+    bool ok{ false };
+    QString error;        ///< the backend's own reason, or the transport's
+    QJsonObject answer;   ///< the reply, when it is a JSON object
+};
+
 struct BackendFileHeaderResult
 {
     bool valid{ false };
@@ -719,7 +735,13 @@ struct BackendCatalogueInfo
     QString xField;
     QString yField;
     QString zField;
-    QString coordSystem{ QStringLiteral("sky") };   // "sky" or "cartesian"
+    // Galactic catalogues (the VLKB's): positions are l/b columns, not RA/Dec.
+    QString glonField;
+    QString glatField;
+    QString coordSystem{ QStringLiteral("sky") };   // "sky", "galactic" or "cartesian"
+    /// What the backend did to the table on the way in (repeated rows merged),
+    /// in words, for the user to read. Empty from an older backend.
+    QStringList notes;
     /// The points can be drawn on the backend (/v1/render, issue #83): a VBT
     /// point table on a backend that renders server-side.
     bool serverSideRenderingAvailable{ false };
@@ -1700,6 +1722,7 @@ struct BackendWorkspaceDeleteResult
     bool valid{ false };
     QString error;
     QString deletedFilename;
+    QString writtenUnit;   ///< copy_dataset: BUNIT of the copy
 };
 
 // ── S-04: Spectral stacking ───────────────────────────────────────────────────
@@ -2742,6 +2765,14 @@ public:
     /// has routeMissing set, for the caller to fall back to fileHeader().
     visivo::FilePreview filePreview(const QString &path, int maxBytes = 16384,
                                     int maxLines = 60) const;
+    /// POST /v1/files/read_text: a small text file of the backend's side read
+    /// whole, for what the client parses itself (a region file, a catalogue
+    /// overlay) when it lives where the client cannot see it. Blocks: call it
+    /// on a worker, or accept the wait for a file of a few megabytes.
+    BackendTextFileResult readTextFile(const QString &path) const;
+    /// POST @p body to @p route (a path of this API, "/v1/...") and read the reply as
+    /// JSON: one step of a recorded recipe (File > Replay Recipe…). Blocks: a worker.
+    BackendRouteAnswer postRoute(const QString &route, const QJsonObject &body) const;
 
     /// GET /v1/sessions/{session_id}/datasets — enumerate datasets currently
     /// open in a backend session. Used by cross-dataset tools (Spectral
@@ -3201,9 +3232,12 @@ public:
     /** POST /v1/vlkb/fetch_cutout – download a VLKB SODA cutout server-side.
      *  @param sodaUrl     Full SODA sync URL (ID + POS + POSSYS already encoded).
      *  @param vlkbBearer  Optional VLKB bearer token forwarded in Authorization header.
+     *  @param label       What the inventory shows for the dataset (survey and band);
+     *                     the saved file is named after it, the position and a short hash.
      *  Returns the backend-local path of the saved FITS file on success. */
     BackendVlkbFetchResult vlkbFetchCutout(const QString &sodaUrl,
-                                            const QString &vlkbBearer = {}) const;
+                                            const QString &vlkbBearer = {},
+                                            const QString &label = {}) const;
 
     /** POST /v1/datasets/cutout – SKAVA SODA subset computed next to the data.
      *  The backend opens the node-local ``file://`` dataset in place, applies
@@ -3773,10 +3807,13 @@ public:
     /** POST /v1/exports/copy_dataset — copy a dataset's FITS file into
      *  the Workspace Exports dir. Useful for 2-D images. @p displayUnit (issue
      *  #582): the brightness unit the copy is written in, one the file offers;
-     *  empty is the file's own. */
+     *  empty is the file's own. With @p unitIfOffered the unit is applied only when
+     *  the file offers it, and otherwise the copy keeps its own (result.writtenUnit
+     *  says which it is). */
     BackendWorkspaceDeleteResult copyDatasetToWorkspace(const QString &datasetId,
                                                          const QString &basename,
-                                                         const QString &displayUnit = {});
+                                                         const QString &displayUnit = {},
+                                                         bool unitIfOffered = false);
     /** GET /v1/exports/list — enumerate the workspace contents, newest first. */
     BackendWorkspaceExportsList listExports();
     /** DELETE /v1/exports/{filename} — remove a workspace artefact. */

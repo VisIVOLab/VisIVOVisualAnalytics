@@ -972,7 +972,7 @@ pane. That gives three kinds of row (`vtkWindowImage_Products.cpp`):
 | Kind | Produced by | Opening the row |
 |---|---|---|
 | **layer** | the polarisation family: P, PA, P/I, debiased P, spectral index, Faraday RM | selects that layer |
-| **file** | Publication Figure, Export to Workspace as FITS | opens the file; the menu copies its path |
+| **file** | Publication Figure, File ▸ Save FITS As | opens the file; the menu copies its path |
 | **measurement** | region statistics, Image Quality | replays the result window from its record |
 
 The measurements go through the same record mechanism the cube's noise estimate
@@ -985,11 +985,13 @@ Data-Hub tools until the menu work), so they now take a completion callback and
 hand their result back to the window that asked, which records it. The host does
 the work; the product belongs to the viewer.
 
-```{admonition} Export to Workspace as FITS copies the SOURCE
+```{admonition} Save FITS As copies the SOURCE
 :class: note
-It calls `copy_dataset` with the window's master `remoteDatasetId`, so it exports
-the image the window was opened on — **not** the derived layers computed in it.
-The product's Provenance says so, because the tool's name does not.
+It calls `copy_dataset` for a layer that has a file: the window's master
+`remoteDatasetId` for the base image, or the layer's file opened for the copy and
+closed again — **not** the derived layers computed in the window, which have no file.
+The copy keeps a unique name in Workspace Exports and is then downloaded to the path
+the user chose (`vtkWindowImage_SaveFits.cpp`).
 ```
 
 ### Where a tool lives: scope, not subject matter

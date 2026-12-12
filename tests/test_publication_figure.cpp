@@ -545,3 +545,85 @@ void TestPublicationFigure::theClientReportsARefusal()
     QVERIFY(r.error.contains(u"not installed"_s));
     QVERIFY(r.png.isEmpty());
 }
+
+void TestPublicationFigure::optionsSurviveTheRowThatKeepsThem()
+{
+    // The options a figure was rendered with are kept with its Session Data row, and
+    // opening the row puts the dialog back as it was left (#861).
+    vf::Options o;
+    o.cmap = u"Viridis"_s;
+    o.stretch = u"asinh"_s;
+    o.percent = 98.0;
+    o.useRange = true;
+    o.vmin = -0.002;
+    o.vmax = 0.4;
+    o.title = u"NGC 3190, HI"_s;
+    o.frame = u"galactic"_s;
+    o.beam = true;
+    o.scaleBar = true;
+    o.scaleBarLength = 120.0;
+    o.dpi = 300;
+    o.format = u"pdf"_s;
+    o.contours = true;
+    o.lut = QJsonArray{ QJsonArray{ 0.0, 0.0, 0.0 } };   // the window's table is not kept
+    const vf::Options back = vf::optionsFromMap(vf::optionsToMap(o));
+    QCOMPARE(back.cmap, o.cmap);
+    QCOMPARE(back.stretch, o.stretch);
+    QCOMPARE(back.percent, o.percent);
+    QCOMPARE(back.useRange, true);
+    QCOMPARE(back.vmin, o.vmin);
+    QCOMPARE(back.vmax, o.vmax);
+    QCOMPARE(back.title, o.title);
+    QCOMPARE(back.frame, o.frame);
+    QCOMPARE(back.beam, true);
+    QCOMPARE(back.scaleBarLength, 120.0);
+    QCOMPARE(back.dpi, 300);
+    QCOMPARE(back.format, u"pdf"_s);
+    QCOMPARE(back.contours, true);
+    QVERIFY(back.lut.isEmpty());
+    // A record without a key (an older build) keeps the base's value for it.
+    vf::Options base;
+    base.dpi = 150;
+    QVariantMap partial;
+    partial.insert(u"cmap"_s, u"Magma"_s);
+    const vf::Options mixed = vf::optionsFromMap(partial, base);
+    QCOMPARE(mixed.cmap, u"Magma"_s);
+    QCOMPARE(mixed.dpi, 150);
+}
+
+void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
+{
+    vf::Options o;
+    vf::Overlays ov;
+    vf::RgbComposite rgb;
+    rgb.channels = { { u"Hi-GAL 70"_s, u"#000000"_s, u"#ff0000"_s, 0.0, 2.0, u"Jy/pix"_s },
+                     { u"Hi-GAL 160"_s, u"#000000"_s, u"#0000ff"_s, -1.0, 1.0, u"Jy/pix"_s } };
+    QList<int> sizesAsked;
+    rgb.makePng = [&sizesAsked](int maxSide) {
+        sizesAsked.append(maxSide);
+        return QByteArray("PNG") + QByteArray::number(maxSide);
+    };
+
+    // The figure of the file: a picture the size of the figure (8 in at 200 dpi),
+    // made once however often it is asked.
+    const QJsonObject file = vf::requestBody(u"ds1"_s, o, ov, false, u"f"_s, 800, &rgb);
+    vf::requestBody(u"ds1"_s, o, ov, false, u"f"_s, 800, &rgb);
+    QCOMPARE(sizesAsked, QList<int>{ 1600 });
+    QCOMPARE(QByteArray::fromBase64(file.value("rgb_png_base64").toString().toLatin1()),
+             QByteArray("PNG1600"));
+    const QJsonArray channels = file.value("rgb_channels").toArray();
+    QCOMPARE(channels.size(), 2);
+    QCOMPARE(channels.at(0).toObject().value("name").toString(), u"Hi-GAL 70"_s);
+    QCOMPARE(channels.at(1).toObject().value("high_color").toString(), u"#0000ff"_s);
+    QCOMPARE(channels.at(1).toObject().value("vmin").toDouble(), -1.0);
+
+    // The preview needs no more than its own pixels: a reduced picture.
+    const QJsonObject preview = vf::requestBody(u"ds1"_s, o, ov, true, {}, 800, &rgb);
+    QCOMPARE(sizesAsked, (QList<int>{ 1600 }));
+    QVERIFY(preview.contains("rgb_png_base64"));
+
+    // A window with no composite sends none: the dataset's colour map is the figure.
+    const QJsonObject plain = vf::requestBody(u"ds1"_s, o, ov, false, u"f"_s);
+    QVERIFY(!plain.contains("rgb_png_base64"));
+    QVERIFY(!plain.contains("rgb_channels"));
+}

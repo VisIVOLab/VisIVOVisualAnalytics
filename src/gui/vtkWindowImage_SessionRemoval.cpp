@@ -21,6 +21,7 @@
 #include "PathProfileTool.h"
 #include "ResultPlotRow.h"
 #include "RegionImport.h"
+#include "RegionSessionController.h"
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
@@ -38,7 +39,10 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QUuid>
+#include <cmath>
+#include "LutScale.h"
 #include <vtkImageSlice.h>
+#include <vtkLookupTable.h>
 #include <vtkImageStack.h>
 
 using namespace Qt::StringLiterals;
@@ -123,7 +127,7 @@ bool vtkWindowImage::removeLayerRow(int row)
     if (this->m_workspaceChrome) {
         int mine = 0;
         for (const AnalysisProduct &ap : ProductRegistry::instance().productsFor(this->filepath))
-            if (ap.ownerId == this->m_windowScope)
+            if (ap.ownerId == this->m_windowScope && ap.regionId < 0)   // a region's measurement has no row
                 ++mine;
         this->m_workspaceChrome->setSessionRailCount(mine);
     }
@@ -149,6 +153,7 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
         m_plotRow->closeKey(u"power-spectrum:"_s + id);
     }
     m_extractedSpectra.remove(id);
+    m_figureOptions.remove(id);
     m_powerSpectra.remove(id);
     m_powerSpectrumFits.remove(id);
     m_skeletonMasks.remove(id);
@@ -163,7 +168,21 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
     // A path profile's plot shows the numbers of this row: it goes with it.
     if (m_pathProfile)
         m_pathProfile->forgetProduct(id);
+    // A result window a row keeps alive (a SED with its fits): the last row that
+    // points at it takes it down, with the photometry and curves it holds.
+    const AnalysisProduct gone = ProductRegistry::instance().product(id);
+    const QPointer<QWidget> kept = gone.window;
     ProductRegistry::instance().removeProduct(id);
+    // The region it was measured on no longer carries its summary.
+    if (gone.regionId >= 0 && m_regionSession)
+        m_regionSession->refresh();
+    if (kept && kept->property("keptByProducts").toBool()) {
+        bool stillUsed = false;
+        for (const AnalysisProduct &other : ProductRegistry::instance().productsFor(this->filepath))
+            stillUsed = stillUsed || other.window == kept;
+        if (!stillUsed)
+            kept->deleteLater();
+    }
 }
 
 void vtkWindowImage::removeSessionProducts(const QStringList &productIds)
@@ -332,6 +351,70 @@ void vtkWindowImage::updateRemoveLayerButton()
     m_btnRemoveLayer->setEnabled(canRemove);
 }
 
+bool vtkWindowImage::layerIsCube(int row) const
+{
+    if (!this->layers || row < 0 || row >= this->layers->rowCount())
+        return false;
+    const vtkImageSlice *actor = this->layers->getLayerActor(row);
+    return actor && std::any_of(m_cubeLayerActors.cbegin(), m_cubeLayerActors.cend(),
+                                [actor](const vtkWeakPointer<vtkImageSlice> &a) {
+                                    return a.GetPointer() == actor;
+                                });
+}
+
+visivo::removal::LayerDisplay vtkWindowImage::captureLayerDisplay(int row) const
+{
+    visivo::removal::LayerDisplay d;
+    if (!this->layers || row < 0 || row >= this->layers->rowCount())
+        return d;
+    auto *lut = this->layers->getLookupTable(row);
+    if (!lut)
+        return d;
+    d.valid = true;
+    d.name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    d.colourMap = QString::fromStdString(this->layers->getColorMapName(row));
+    d.mode = static_cast<int>(this->layers->scaleMode(row));
+    d.gamma = this->layers->scaleGamma(row);
+    d.lo = lut->GetTableRange()[0];
+    d.hi = lut->GetTableRange()[1];
+    d.opacity = this->layers->getLayerOpacity(row);
+    const QList<bool> shown = this->layers->visibility();
+    d.visible = row < shown.size() ? shown.at(row) : true;
+    return d;
+}
+
+void vtkWindowImage::applyLayerDisplay(int row, const visivo::removal::LayerDisplay &d)
+{
+    if (!d.valid || !this->layers || row < 0 || row >= this->layers->rowCount())
+        return;
+    auto *lut = this->layers->getLookupTable(row);
+    if (!lut)
+        return;
+    // The colour map first, then the stretch it is drawn through, then the range:
+    // the map's own build() keeps the range it finds.
+    if (!d.colourMap.isEmpty())
+        this->layers->setColorMap(row, d.colourMap.toStdString());
+    const auto mode = static_cast<LutScale::Mode>(d.mode);
+    this->layers->setScaleMode(row, mode, d.gamma);
+    if (std::isfinite(d.lo) && std::isfinite(d.hi) && d.hi > d.lo) {
+        LutScale::setRange(lut, mode, d.lo, d.hi);
+        lut->Build();
+    }
+    this->layers->setLayerOpacity(row, d.opacity);
+    if (!d.name.isEmpty())
+        this->layers->setLayerDisplayName(row, d.name);
+    QList<bool> shown = this->layers->visibility();
+    if (row < shown.size() && shown.at(row) != d.visible) {
+        shown[row] = d.visible;
+        this->layers->applyVisibility(shown);
+    }
+    if (row == this->currentLayerIndex()) {
+        this->showCurrentLayerSettings();
+        this->updateLUTCustomizer();
+    }
+    this->vtkRender();
+}
+
 bool vtkWindowImage::removeMasterLayer()
 {
     if (!this->layers || this->layers->rowCount() < 2)
@@ -350,18 +433,23 @@ bool vtkWindowImage::removeMasterLayer()
     const auto nameOf = [this](int row) {
         return this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
     };
-    const int next = visivo::removal::replacementMasterRow(master, this->layers->rowCount(), isFile);
+    // A cube added as a layer comes back as a layer, but a window opened on it would
+    // be a cube window: it never becomes the base.
+    const int next = visivo::removal::replacementMasterRow(
+            master, this->layers->rowCount(),
+            [&](int row) { return isFile(row) && !this->layerIsCube(row); });
     if (next < 0) {
         this->statusBar()->showMessage(
-                u"No other layer can take its place (the rest are maps derived from it): close "
-                u"the window instead."_s,
+                u"No other layer can take its place (the rest are maps derived from it, or cubes): "
+                u"close the window instead."_s,
                 7000);
         return false;
     }
 
     QList<visivo::removal::LayerEntry> entries;
     for (int row = 0; row < this->layers->rowCount(); ++row)
-        entries.append({ this->layers->layerFilepath(row), nameOf(row), isFile(row) });
+        entries.append({ this->layers->layerFilepath(row), nameOf(row), isFile(row),
+                         this->layerIsCube(row), this->captureLayerDisplay(row) });
     const visivo::removal::RebuildPlan plan = visivo::removal::rebuildPlan(entries, master, next);
     const QStringList &paths = plan.paths;
     const QStringList &labels = plan.labels;
@@ -374,10 +462,10 @@ bool vtkWindowImage::removeMasterLayer()
     if (plan.duplicates > 0)
         text += u" %1 more layer(s) are copies of %2 itself and are not added again."_s.arg(
                 plan.duplicates).arg(nameOf(next));
-    text += u"\n\nLeft behind: the contours, and the colour map, stretch and opacity of each "
-            u"layer"_s;
+    text += u"\n\nKept: each layer's name, colour map, stretch, range, opacity and visibility."_s;
+    text += u"\nLeft behind: the contours"_s;
     if (plan.derived > 0)
-        text += u", and %1 derived map(s)"_s.arg(plan.derived);
+        text += u" and %1 derived map(s)"_s.arg(plan.derived);
     text += u". A file on disk is never deleted."_s;
     QMessageBox box(QMessageBox::Question, u"Remove Layer"_s, text, QMessageBox::NoButton, this);
     box.setTextFormat(Qt::PlainText);
@@ -388,7 +476,8 @@ bool vtkWindowImage::removeMasterLayer()
     if (box.clickedButton() != go)
         return false;
 
-    emit this->rebuildOnLayerRequested(this->layers->layerFilepath(next), paths, labels);
+    emit this->rebuildOnLayerRequested(this->layers->layerFilepath(next), paths, labels,
+                                       plan.displays, plan.base);
     return true;
 }
 

@@ -44,6 +44,9 @@ struct ImageLayerLoadResult
     double pyramidProgress{ 0. };
     /// The pixels are block means of the source (averaged tiles), not samples.
     bool averaged{ false };
+    /// The file is a cube the backend opened as one: the layer is one plane of it
+    /// (#861). A window opened on it would be a cube window.
+    bool fromCube{ false };
 };
 
 ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request);

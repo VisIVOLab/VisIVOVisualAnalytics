@@ -1104,6 +1104,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              // with it.
                              const QString failedDisplayName = m_pendingVlkbDisplayName;
                              m_pendingVlkbDisplayName.clear();
+                             m_pendingLoadDisplay = {};
                              // Drop the "Loading layer..." text first: clearing it
                              // after the message below would wipe it immediately.
                              this->clearPersistentStatusMessage();
@@ -1145,6 +1146,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          qDebug().noquote()
                                  << QStringLiteral("[perf][layer] UI apply: %1 ms")
                                             .arg(applyTimer.elapsed());
+
+                         // A layer put back by a rebuild keeps what it had (#861); its
+                         // label above is only the fallback name.
+                         const auto display = std::exchange(m_pendingLoadDisplay, {});
+                         if (display.valid && this->layers && this->layers->rowCount() > 1)
+                             this->applyLayerDisplay(this->layers->rowCount() - 1, display);
 
                          // If this load was triggered by addLayerFromBackendPath (VLKB flow)
                          // or by the Stokes companion loader, rename + tag the new layer.
@@ -1375,12 +1382,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionPolygonRegion = ui->menuTools->addAction(u"Polygon Region Analysis"_s);
     this->actionAnnulusRegion = ui->menuTools->addAction(u"Annulus Region Analysis"_s);
     this->actionPointRegion = ui->menuTools->addAction(u"Point Region (value at a pixel)"_s);
-    this->actionLineRegion = ui->menuTools->addAction(u"Line Region (profile along it)"_s);
-    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region (path of vertices)"_s);
+    this->actionLineRegion = ui->menuTools->addAction(u"Line Region"_s);
+    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region"_s);
     this->actionPolylineRegion->setToolTip(
             u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
             u"kept as a line region of the list, with vertices to drag. Its values along the "
-            u"path: Tools ▸ Regions ▸ Profile Along Path."_s);
+            u"path: Tools ▸ Measure ▸ Profile."_s);
     this->actionPointRegion->setToolTip(
             u"Click a pixel: its value and its position, kept as a point region of the list."_s);
     this->actionLineRegion->setToolTip(
@@ -1477,63 +1484,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(m_actFilterFits, &QAction::triggered, this,
                      &vtkWindowImage::openFilterFitsDialog);
 
-    // FITS export → Workspace
-    ui->menuTools->addSeparator();
-    m_actExportToWorkspace = ui->menuTools->addAction(u"Export to Workspace as FITS…"_s);
-    m_actExportToWorkspace->setToolTip(
-            u"Copy this dataset's FITS file into the Workspace Exports "
-            u"directory for later download / re-open. A brightness unit chosen "
-            u"under UNITS is written into the copy (values and BUNIT)."_s);
-    QObject::connect(m_actExportToWorkspace, &QAction::triggered, this, [this]() {
-        bool ok = false;
-        const QString basename = QInputDialog::getText(
-                this, u"Export to Workspace"_s,
-                u"Save in Workspace Exports as:"_s,
-                QLineEdit::Normal,
-                QFileInfo(this->filepath).fileName(), &ok);
-        if (!ok || basename.trimmed().isEmpty()) return;
-        const QString url   = this->remoteBackendUrl;
-        const QString token = this->remoteBackendToken;
-        const QString dsId  = this->remoteDatasetId;
-        const QString bn    = basename.trimmed();
-        const QString unit  = this->brightnessDisplayUnit();   // written as shown (#582)
-        this->statusBar()->showMessage(u"Exporting to workspace…"_s, 0);
-        QPointer<vtkWindowImage> self(this);
-        auto *watcher = new QFutureWatcher<QPair<bool,QString>>(this);
-        QObject::connect(watcher, &QFutureWatcher<QPair<bool,QString>>::finished,
-                         this, [self, watcher]() {
-                             const auto r = watcher->result();
-                             watcher->deleteLater();
-                             if (!self) return;
-                             self->statusBar()->clearMessage();
-                             if (r.first) {
-                                 // A file product, so the export is findable
-                                 // afterwards from this window rather than only
-                                 // from the Data Hub's exports panel.
-                                 QVariantMap params;
-                                 params.insert(u"Workspace filename"_s, r.second);
-                                 params.insert(u"Storage"_s, u"Workspace Exports"_s);
-                                 params.insert(u"Contents"_s,
-                                         u"the source dataset of this window, not its "
-                                         u"derived layers"_s);
-                                 self->registerAnalysisProduct(
-                                         u"export"_s,
-                                         u"Workspace export: %1"_s.arg(r.second),
-                                         params, self->scopedProductId(u"wsexport"_s));
-                                 QMessageBox::information(self, u"Export"_s,
-                                         u"Saved to Workspace Exports:\n%1"_s.arg(r.second));
-                             } else {
-                                 QMessageBox::warning(self, u"Export"_s,
-                                         u"Export failed:\n%1"_s.arg(r.second));
-                             }
-                         });
-        watcher->setFuture(QtConcurrent::run([url, token, dsId, bn, unit]() -> QPair<bool,QString> {
-            BackendClient c(url, token);
-            auto r = c.copyDatasetToWorkspace(dsId, bn, unit);
-            if (!r.valid) return { false, r.error };
-            return { true, r.deletedFilename };
-        }));
-    });
+    // File > Save FITS As… (issue #860)
+    this->setupSaveFitsAs();
 
     // Region files (issue #342): read by the backend with the image's WCS into
     // the region list, and the list written back for CASA/CARTA/ds9.
@@ -1897,6 +1849,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          this->followLayerForContours();
                      });
     this->setupSessionRemoval();   // (#580) layer list menu + Delete, and Session Data's handler
+    this->setupSessionOverlays();  // (#861) catalogue and contour rows of Session Data
     // Keep a layer always selected: if the current row is cleared while layers
     // remain, re-select the first one (deferred to avoid reentrancy).
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
@@ -2046,7 +1999,8 @@ void vtkWindowImage::addLayerFromBrowser()
 }
 
 void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &labels,
-                                   bool ignoreOverlap)
+                                   bool ignoreOverlap,
+                                   const QList<visivo::removal::LayerDisplay> &displays)
 {
     // One layer loads at a time: the files wait in the queue the VLKB cutouts
     // and the Stokes companions use, and a file that does not overlap the image
@@ -2056,7 +2010,8 @@ void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &
         if (paths.at(i).isEmpty())
             continue;
         // An empty label keeps the layer's own name (set only when the load ends).
-        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false, ignoreOverlap });
+        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false, ignoreOverlap,
+                                     displays.value(i) });
     }
     if (m_pendingLayerLoads.isEmpty())
         return;
@@ -2386,6 +2341,8 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
         }
     } closeWhenDone{ client, opened.datasetId };
 
+    result.fromCube = opened.kind == u"cube"_s;
+
     // One call for both cases: a plane within the budget comes back whole
     // (scale 1), a larger one decimated, exactly as the master's preview does.
     constexpr int kMaxLongestSide = 8192;
@@ -2642,7 +2599,10 @@ void vtkWindowImage::applyLoadedLayer(const ImageLayerLoadResult &result)
 {
     QElapsedTimer timer;
     timer.start();
-    this->stack->AddImage(this->layers->addLayer(result));
+    vtkImageSlice *addedActor = this->layers->addLayer(result);
+    this->stack->AddImage(addedActor);
+    if (result.fromCube)
+        m_cubeLayerActors.push_back(addedActor);
     const int masterIndex = this->layers->getMasterIndex();
     const int newLayerIndex = this->layers->rowCount() - 1;
 
@@ -2771,6 +2731,11 @@ void vtkWindowImage::updateLargeImageMode(vtkImageData *imageData, const char *c
                        .arg(large);
 }
 
+void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display)
+{
+    m_pendingBaseDisplay = display;
+}
+
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)
 {
     // The master's actor is replaced: products bound to it follow to the new one.
@@ -2810,6 +2775,14 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     this->remoteDisplayingPreview = result.isPreview;
     this->m_displayAveraged = result.averaged;
     this->remoteFullImageDims = { result.fullWidth, result.fullHeight };
+    // The base of a window rebuilt on a layer of another one (#861) shows what that
+    // layer showed: set now, so the autoscale below leaves it alone.
+    if (m_pendingBaseDisplay.valid) {
+        this->applyLayerDisplay(this->layers->getMasterIndex(),
+                                std::exchange(m_pendingBaseDisplay, {}));
+        this->displayStateInitialized = true;
+        this->userAdjustedDisplayState = true;
+    }
     if (!this->displayStateInitialized && !this->userAdjustedDisplayState) {
         this->applyInitialAutoscale(imageData, lut, result.isPreview ? "remote preview" : "remote full");
         this->displayStateInitialized = true;

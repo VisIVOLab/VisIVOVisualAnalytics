@@ -9,6 +9,7 @@
 #include <QVariant>
 #include <QVariantList>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <initializer_list>
@@ -44,6 +45,10 @@ struct Catalogue3DSchema
     QString xFieldName;
     QString yFieldName;
     QString zFieldName;
+    // Galactic catalogues (the VLKB's tables) carry l/b instead of RA/Dec. They
+    // are read in that frame and placed through it; there is no RA/Dec column.
+    QString glonFieldName;
+    QString glatFieldName;
 
     // Runtime display choice (R-14): how redshift → radial distance is derived.
     // Carried on the schema (not a call-site param) so every entryDistanceMpc()
@@ -58,6 +63,14 @@ struct Catalogue3DSchema
     {
         return (raFieldName.isEmpty() || decFieldName.isEmpty())
                 && !xFieldName.isEmpty() && !yFieldName.isEmpty() && !zFieldName.isEmpty();
+    }
+
+    // Positions are Galactic longitude/latitude columns, and nothing else says
+    // where a row is (an RA/Dec pair or X/Y/Z would win).
+    bool isGalactic() const
+    {
+        return (raFieldName.isEmpty() || decFieldName.isEmpty()) && !isCartesian()
+                && !glonFieldName.isEmpty() && !glatFieldName.isEmpty();
     }
 
     // O(1) header → column-index lookup (lazily cached); -1 when absent. Lets
@@ -116,6 +129,9 @@ struct Catalogue3DParseResult
     bool valid{ false };
     QString errorMessage;
     int skippedEntries{ 0 };
+    // Why rows were left out, with how many each: the window says so next to the
+    // count, so a row that is not there is explained (issue #864).
+    QMap<QString, int> skippedByReason;
     Catalogue3DSchema schema;
     std::vector<Catalogue3DEntry> entries;
     // Rows with a direction but no distance (issue #265): no distance column,
@@ -124,6 +140,18 @@ struct Catalogue3DParseResult
     // window lists them in its "Unplaced sources" table. Which rows these are
     // does not depend on the frame, the distance mode or the cosmology.
     std::vector<Catalogue3DEntry> unplaced;
+
+    // "3 rows without a position (...), 1 row ...": what skippedByReason holds, in words.
+    QString skippedText() const
+    {
+        QStringList parts;
+        for (auto it = skippedByReason.cbegin(); it != skippedByReason.cend(); ++it)
+            parts << QStringLiteral("%1 %2 %3")
+                             .arg(it.value())
+                             .arg(it.value() == 1 ? QStringLiteral("row") : QStringLiteral("rows"),
+                                  it.key());
+        return parts.join(QStringLiteral(", "));
+    }
 };
 
 namespace Catalogue3DParser {
@@ -308,9 +336,11 @@ inline QString detectedNameField(const Catalogue3DSchema &schema)
     for (const auto &field : schema.fields) {
         normalizedToActual[normalizeColName(field.name)] = field.name;
     }
+    // The VLKB's band-merged tables name a source by its designation (G012.345+0.678).
     return firstExistingField(normalizedToActual,
-                              { "NAME", "ID", "LABEL", "SOURCENAME", "SOURCE", "OBJNAME",
-                                "CLUSTERS", "CLUSTER", "OBJECT" });
+                              { "NAME", "DESIGNATIONFT", "DESIGNATION", "ID", "LABEL",
+                                "SOURCENAME", "SOURCE", "OBJNAME", "CLUSTERS", "CLUSTER",
+                                "OBJECT" });
 }
 
 inline QString detectedMorphologyField(const Catalogue3DSchema &schema)
@@ -715,6 +745,32 @@ inline double entryLlsMinorKpc(const Catalogue3DEntry &entry, const Catalogue3DS
     return entryLlsMinorKpc(entry, schema, detectedLlsField(schema));
 }
 
+// J2000 equatorial position of a Galactic one (IAU 1958 pole and node, as
+// the standard transformation of Blaauw et al. fixed in ICRS: the north Galactic
+// pole at RA 192.85948, Dec 27.12825 and the ascending node of the plane at
+// l = 122.93192). Good to a fraction of an arcsecond, far below what a scene
+// resolves; wcscon does the rest of the conversions in the window.
+inline void galacticToJ2000(double lDeg, double bDeg, double &raDeg, double &decDeg)
+{
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double toRad = kPi / 180.0;
+    constexpr double raNgp = 192.85948 * toRad;
+    constexpr double decNgp = 27.12825 * toRad;
+    constexpr double lNcp = 122.93192 * toRad;
+    const double l = lDeg * toRad;
+    const double b = bDeg * toRad;
+    const double sinDec = std::sin(decNgp) * std::sin(b)
+            + std::cos(decNgp) * std::cos(b) * std::cos(lNcp - l);
+    const double dec = std::asin(std::max(-1.0, std::min(1.0, sinDec)));
+    const double y = std::cos(b) * std::sin(lNcp - l);
+    const double x = std::cos(decNgp) * std::sin(b)
+            - std::sin(decNgp) * std::cos(b) * std::cos(lNcp - l);
+    double ra = raNgp + std::atan2(y, x);
+    ra = std::fmod(ra / toRad, 360.0);
+    raDeg = ra < 0.0 ? ra + 360.0 : ra;
+    decDeg = dec / toRad;
+}
+
 // FK5 scene position at radial distance @p d (NaN for an unplaced source, which
 // is never in a window's entries).
 inline std::array<double, 3> cartesianAt(const Catalogue3DEntry &e, double d)
@@ -759,10 +815,15 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
     Catalogue3DParseResult result;
     result.schema = schema;
     const bool cartesian = schema.isCartesian();
-    if (!cartesian && (schema.raFieldName.isEmpty() || schema.decFieldName.isEmpty())) {
-        result.errorMessage = QStringLiteral("Backend catalogue schema does not provide RA/Dec or X/Y/Z coordinate fields.");
+    const bool galactic = schema.isGalactic();
+    if (!cartesian && !galactic && (schema.raFieldName.isEmpty() || schema.decFieldName.isEmpty())) {
+        result.errorMessage = QStringLiteral("Backend catalogue schema does not provide RA/Dec, Galactic l/b or X/Y/Z coordinate fields.");
         return result;
     }
+    const auto skip = [&result](const QString &reason) {
+        ++result.skippedEntries;
+        ++result.skippedByReason[reason];
+    };
 
     const detail::DistanceFields distanceFields(schema);
     int entryId = 0;
@@ -780,7 +841,7 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
             if (!detail::maybeNumeric(row.value(schema.xFieldName), x, false)
                 || !detail::maybeNumeric(row.value(schema.yFieldName), y, false)
                 || !detail::maybeNumeric(row.value(schema.zFieldName), z, false)) {
-                ++result.skippedEntries;
+                skip(QStringLiteral("without an X, Y or Z value (empty, missing or not a number)"));
                 continue;
             }
             // Positions are columns here, so there is no sky position to show:
@@ -792,11 +853,32 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
             entry.sceneX = x;
             entry.sceneY = y;
             entry.sceneZ = z;
+        } else if (galactic) {
+            double lDeg = 0.0, bDeg = 0.0;
+            if (!detail::maybeNumeric(row.value(schema.glonFieldName), lDeg, false)
+                || !detail::maybeNumeric(row.value(schema.glatFieldName), bDeg, false)) {
+                skip(QStringLiteral("without a position (%1 or %2 empty or missing)")
+                             .arg(schema.glonFieldName, schema.glatFieldName));
+                continue;
+            }
+            // The archive writes -9999 where a band-merged source has no position
+            // in that column; a latitude past the poles is no place on the sky.
+            const bool badLat = std::abs(bDeg) > 90.0;
+            if (badLat || std::abs(lDeg) > 720.0) {
+                skip(QStringLiteral("whose position is not on the sky (%1 or %2 is out of range, "
+                                    "for instance -9999 where the archive has no position)")
+                             .arg(schema.glonFieldName, schema.glatFieldName));
+                continue;
+            }
+            // Read in the Galactic frame; the scene turns it into the frame the
+            // window shows (the window opens on Galactic), so the row keeps one
+            // sky position, in the J2000 the other catalogues are held in.
+            detail::galacticToJ2000(lDeg, bDeg, entry.raDeg, entry.decDeg);
         } else {
             double raDeg = 0.0, decDeg = 0.0;
             if (!detail::maybeNumeric(row.value(schema.raFieldName), raDeg, false)
                 || !detail::maybeNumeric(row.value(schema.decFieldName), decDeg, false)) {
-                ++result.skippedEntries;
+                skip(QStringLiteral("without an RA or Dec value (empty, missing or not a number)"));
                 continue;
             }
             entry.raDeg = raDeg;
@@ -827,6 +909,8 @@ inline Catalogue3DParseResult parseBackendSubset(const Catalogue3DSchema &schema
     if (result.entries.empty() && result.unplaced.empty()) {
         result.errorMessage = cartesian
                 ? QStringLiteral("No valid X/Y/Z entries were returned by the backend subset.")
+                : galactic
+                ? QStringLiteral("No valid Galactic l/b entries were returned by the backend subset.")
                 : QStringLiteral("No valid RA/Dec entries were returned by the backend subset.");
         return result;
     }

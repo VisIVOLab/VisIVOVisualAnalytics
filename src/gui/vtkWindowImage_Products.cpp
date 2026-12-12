@@ -83,7 +83,8 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
                                                 const QVariantMap &resultView,
                                                 int layerIndex,
                                                 const QVariantMap &origin,
-                                                const QList<ReplayStep> &replay)
+                                                const QList<ReplayStep> &replay,
+                                                int regionId)
 {
     AnalysisProduct p;
     p.productId = stableId;
@@ -96,6 +97,7 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
     p.resultView = resultView;
     p.origin = origin;
     p.replay = replay;
+    p.regionId = regionId;
     p.sourceDatasetId = this->remoteDatasetId;
     p.sessionId = this->remoteSessionId;
     p.ownerId = this->m_windowScope;
@@ -126,10 +128,13 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
         int mine = 0;
         for (const AnalysisProduct &ap :
              ProductRegistry::instance().productsFor(this->filepath))
-            if (ap.ownerId == this->m_windowScope)
+            if (ap.ownerId == this->m_windowScope && ap.regionId < 0)   // a region's measurement has no row
                 ++mine;
         this->m_workspaceChrome->setSessionRailCount(mine);
     }
+    // The region's row carries the summary of what was just measured on it.
+    if (regionId >= 0)
+        this->refreshRegionSession();
     return id;
 }
 
@@ -189,6 +194,12 @@ void vtkWindowImage::openProduct(const QString &productId)
     const int layerRow = this->productLayerRow(productId);
     if (layerRow >= 0) {
         selectLayer(ui->listLayer, this->layers, layerRow);
+        return;
+    }
+    // A publication figure: its dialog again, with the options it was made with.
+    // The file itself is in the row's menu ("Open the File").
+    if (p.kind == u"figure"_s && m_figureOptions.contains(productId)) {
+        this->reopenPublicationFigure(productId);
         return;
     }
     // A FILE: hand it to the desktop.
@@ -257,6 +268,9 @@ void vtkWindowImage::showSessionRowContextMenu(const QString &viewTag, const QSt
                                  selectLayer(ui->listLayer, this->layers, row);
                          });
     } else if (!path.isEmpty()) {
+        if (p.kind == u"figure"_s && m_figureOptions.contains(productId))
+            QObject::connect(menu.addAction(u"Edit and Render Again…"_s), &QAction::triggered, this,
+                             [this, productId]() { this->reopenPublicationFigure(productId); });
         QAction *open = menu.addAction(u"Open the File"_s);
         open->setEnabled(QFileInfo::exists(path));
         QObject::connect(open, &QAction::triggered, this, [path]() {
@@ -264,6 +278,16 @@ void vtkWindowImage::showSessionRowContextMenu(const QString &viewTag, const QSt
         });
         QObject::connect(menu.addAction(u"Copy File Path"_s), &QAction::triggered, this,
                          [path]() { QGuiApplication::clipboard()->setText(path); });
+    } else if (p.window) {
+        // A result window the row keeps (a SED with its fits).
+        QObject::connect(menu.addAction(u"Show the Window"_s), &QAction::triggered, this,
+                         [w = p.window]() {
+                             if (w) {
+                                 w->show();
+                                 w->raise();
+                                 w->activateWindow();
+                             }
+                         });
     } else if (!p.resultView.isEmpty()) {
         QObject::connect(menu.addAction(u"Show the Numbers Again"_s), &QAction::triggered, this,
                          [this, productId]() { this->openProduct(productId); });
@@ -274,7 +298,7 @@ void vtkWindowImage::showSessionRowContextMenu(const QString &viewTag, const QSt
     menu.exec(globalPos);
 }
 
-void vtkWindowImage::recordPublicationFigure(const QString &outputPath)
+void vtkWindowImage::recordPublicationFigure(const QString &outputPath, const QVariantMap &options)
 {
     // A FILE product: the row opens the PNG, and its menu copies the path. The
     // figure used to be announced in a message box and nowhere else.
@@ -283,9 +307,25 @@ void vtkWindowImage::recordPublicationFigure(const QString &outputPath)
     params.insert(u"Format"_s, u"%1 (matplotlib, rendered on the backend)"_s.arg(
             QFileInfo(outputPath).suffix().toUpper()));
     params.insert(u"Storage"_s, u"Workspace Exports"_s);
+    const QString id = this->scopedProductId(u"pubfig"_s);
+    if (!options.isEmpty())
+        m_figureOptions.insert(id, options);
     this->registerAnalysisProduct(u"figure"_s,
                                   u"Publication figure: %1"_s.arg(QFileInfo(outputPath).fileName()),
-                                  params, this->scopedProductId(u"pubfig"_s));
+                                  params, id);
+}
+
+void vtkWindowImage::reopenPublicationFigure(const QString &productId)
+{
+    const auto stored = m_figureOptions.constFind(productId);
+    if (stored == m_figureOptions.cend())
+        return;
+    // The dialog is MainWindow's (it owns the backend calls and the file sheet): ask
+    // for it as the menu does, with the options of the row for the one asked-for
+    // context. publicationFigureContext() reads the member while the signal runs.
+    m_figureReopen = stored.value();
+    emit this->publicationFigureRequested();
+    m_figureReopen.clear();
 }
 
 namespace {
@@ -367,6 +407,9 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
         }
     }
     o.frame = vf::frameForWindow(ui->actionGalactic->isChecked(), ui->actionEcliptic->isChecked());
+    // Blended layers (the RGB composite): the figure draws that picture, with one bar
+    // per channel beside it, not the master layer's single colour map.
+    ctx.rgb = this->rgbCompositeForFigure();
 
     // Over the image. The lines of a contour layer are taken here, on the GUI
     // thread, as the export does; they are joined later, off it.
@@ -399,6 +442,15 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
     o.contours = ctx.overlays->hasContours();
     o.regions = !ctx.overlays->regions.isEmpty();
     o.annotations = !ctx.overlays->annotations.isEmpty();
+    // Opened from a figure row: its options, on what the window has now (the window's
+    // own colours and what it can draw over the image are read again above).
+    if (!m_figureReopen.isEmpty()) {
+        vf::Options back = vf::optionsFromMap(m_figureReopen, o);
+        back.contours = back.contours && o.contours;
+        back.regions = back.regions && o.regions;
+        back.annotations = back.annotations && o.annotations;
+        o = back;
+    }
     return ctx;
 }
 

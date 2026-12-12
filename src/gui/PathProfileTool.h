@@ -42,6 +42,7 @@ class QLabel;
 class QPushButton;
 class QSpinBox;
 class ProfileWidget;
+class SegmentedToggle;
 
 class PathProfileSettings : public QWidget
 {
@@ -64,7 +65,13 @@ public:
     /// The PV button: enabled when a PV can be cut along the path now.
     void setPvAvailable(bool available, const QString &reason = {});
 
+    /// What the tool draws, in an image window (a cube takes its path from the list): a
+    /// straight line or a polyline. The window arms the matching region tool (issue #860).
+    bool drawsPolyline() const;
+    void setDrawsPolyline(bool polyline);
+
 signals:
+    void drawShapeChanged(bool polyline);
     void measureRequested();
     void pvRequested();
     void widthChanged(int widthPixels);
@@ -76,6 +83,7 @@ private:
     bool m_cube;
     QPointer<QLabel> m_path;
     QPointer<QLabel> m_channel;
+    QPointer<SegmentedToggle> m_draw;   ///< Line | Polyline; image windows only
     QPointer<QSpinBox> m_width;
     QPointer<QLabel> m_widthText;
     QPointer<QPushButton> m_measure;

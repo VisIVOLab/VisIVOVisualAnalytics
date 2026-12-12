@@ -221,6 +221,12 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
         return index.row() == this->getMasterIndex() ? QStringLiteral("base") : QString();
     case visivo::layercard::Removable:
         return false;   // image layers are removed from Session Data
+    case visivo::layercard::CompareSide:
+        if (!m_compareSides)
+            return QVariant();
+        return index.row() == m_sideFirstRow ? 1 : index.row() == m_sideSecondRow ? 2 : 0;
+    case visivo::layercard::CompareSideNames:
+        return m_sideNames;
     case Qt::SizeHintRole: {
         return QSize(-1, 36);
     }
@@ -262,6 +268,10 @@ bool LayerListModel::setData(const QModelIndex &index, const QVariant &value, in
         this->setBlendTicked(index.row(), value.toBool());
         return true;
     }
+    if (role == visivo::layercard::CompareSide) {
+        emit this->compareSideRequested(index.row(), value.toInt());
+        return true;
+    }
 
     return false;
 }
@@ -287,6 +297,31 @@ void LayerListModel::clearBlendTicks()
     if (this->rowCount() > 0) {
         emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1), { BlendTickRole });
     }
+}
+
+void LayerListModel::setCompareSides(int firstRow, int secondRow, const QString &names)
+{
+    if (m_compareSides && m_sideFirstRow == firstRow && m_sideSecondRow == secondRow
+        && m_sideNames == names)
+        return;
+    m_compareSides = true;
+    m_sideFirstRow = firstRow;
+    m_sideSecondRow = secondRow;
+    m_sideNames = names;
+    if (this->rowCount() > 0)
+        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1),
+                               { visivo::layercard::CompareSide, visivo::layercard::CompareSideNames });
+}
+
+void LayerListModel::clearCompareSides()
+{
+    if (!m_compareSides)
+        return;
+    m_compareSides = false;
+    m_sideFirstRow = m_sideSecondRow = -1;
+    if (this->rowCount() > 0)
+        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1),
+                               { visivo::layercard::CompareSide });
 }
 
 QList<bool> LayerListModel::visibility() const

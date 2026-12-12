@@ -105,12 +105,33 @@ inline int replacementMasterRow(int masterRow, int rowCount,
     return -1;
 }
 
+/// What the user set on a layer, kept across the rebuild of the window on another
+/// base image (#861): its name, colour map, stretch, range, opacity and whether
+/// it is shown. @c mode is a LutScale::Mode as an int, so that this stays free of
+/// the VTK library.
+struct LayerDisplay
+{
+    bool valid{ false };
+    QString name;
+    QString colourMap;
+    int mode{ 0 };
+    double gamma{ 2.0 };
+    double lo{ 0.0 };
+    double hi{ 1.0 };
+    double opacity{ 1.0 };
+    bool visible{ true };
+};
+
 /// One layer of an image window, as the rebuild sees it.
 struct LayerEntry
 {
     QString path;
     QString label;
     bool isFile{ false };   ///< a file that can be loaded again; false for a derived map
+    /// Opened as a cube: it can come back as a layer (a plane of it), but a window
+    /// opened on it would be a cube window, so it never becomes the new base.
+    bool isCube{ false };
+    LayerDisplay display;
 };
 
 /// What rebuilding a window on another image (the master was removed, #577)
@@ -119,6 +140,8 @@ struct RebuildPlan
 {
     QStringList paths;    ///< the layers loaded again, in order
     QStringList labels;   ///< their names, same length as @c paths
+    QList<LayerDisplay> displays;   ///< what each had, same length as @c paths
+    LayerDisplay base;    ///< what the layer that becomes the base had
     int derived{ 0 };     ///< derived maps, which exist only in the old window
     int duplicates{ 0 };  ///< copies of the new image itself, not repeated
 };
@@ -126,7 +149,8 @@ struct RebuildPlan
 /// The layers to load again on the window rebuilt on layer @p next, once layer
 /// @p master is gone. A copy of the new image's own file is not loaded a second
 /// time (the same pixels twice on top of each other show nothing new), and it
-/// is counted so the confirmation says so.
+/// is counted so the confirmation says so. Each layer carries its display
+/// settings with it, the new base's included.
 inline RebuildPlan rebuildPlan(const QList<LayerEntry> &layers, int master, int next)
 {
     RebuildPlan plan;
@@ -139,6 +163,7 @@ inline RebuildPlan rebuildPlan(const QList<LayerEntry> &layers, int master, int 
         return !ca.isEmpty() && ca == QFileInfo(b).canonicalFilePath();
     };
     const QString newBase = layers.at(next).path;
+    plan.base = layers.at(next).display;
     for (int row = 0; row < layers.size(); ++row) {
         if (row == master || row == next)
             continue;
@@ -150,6 +175,7 @@ inline RebuildPlan rebuildPlan(const QList<LayerEntry> &layers, int master, int 
         } else {
             plan.paths << layer.path;
             plan.labels << layer.label;
+            plan.displays << layer.display;
         }
     }
     return plan;

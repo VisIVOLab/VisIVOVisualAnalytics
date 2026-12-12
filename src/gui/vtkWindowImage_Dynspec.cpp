@@ -143,8 +143,10 @@ void vtkWindowImage::setDynamicSpectrumMode(bool enabled)
     setActionEnabled(m_actComputeFaradayRM);
     setActionEnabled(m_actTogglePolVecs);
     // Back on a sky image the tools return to what their layers allow (#858).
-    if (!enabled)
+    if (!enabled) {
         this->refreshPolarisationActions();
+        this->refreshDataNeedGates();
+    }
     // …and the one tool that only makes sense the OTHER way round: on a time x
     // frequency plane, collapsing time IS a spectrum.
     if (this->actionExtractSpectrum) {
