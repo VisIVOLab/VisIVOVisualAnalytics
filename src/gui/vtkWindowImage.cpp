@@ -2424,10 +2424,15 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
 
     // Two mappings compose here: the layer's own decimation (displayed pixel ->
     // layer source pixel) and the alignment (layer source pixel -> master pixel).
-    const auto decim = pixels.isPreview
-            ? ImageLod::previewMapping(pixels.fullWidth, pixels.fullHeight, pixels.width,
-                                       pixels.height)
-            : ImageLod::SourceMapping{};
+    // A cube plane is sampled every N pixels: displayed pixel i IS source pixel
+    // i*N (origin 0). The image preview averages cells and has its own mapping.
+    const double stride = pixels.sampleStride;
+    const auto decim = !pixels.isPreview
+            ? ImageLod::SourceMapping{}
+            : pixels.sampleStride > 0
+                    ? ImageLod::SourceMapping{ stride, stride, 0., 0. }
+                    : ImageLod::previewMapping(pixels.fullWidth, pixels.fullHeight, pixels.width,
+                                               pixels.height);
     const double scalingFactor = astroLayer.getSecPix() / astroMaster.getSecPix();
     result.spacing = { decim.scaleX * scalingFactor, decim.scaleY * scalingFactor, 1. };
 

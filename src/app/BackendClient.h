@@ -976,6 +976,10 @@ struct BackendImageResult
     double rangeMax{ 0. };
     bool isPreview{ false };
     double previewScaleFactor{ 1.0 };
+    /// A plane read every N pixels (a cube plane, #875): displayed pixel i is source
+    /// pixel i * N exactly. 0 for the image preview, whose cells are averaged
+    /// positions (ImageLod::previewMapping).
+    int sampleStride{ 0 };
     QByteArray data;
 };
 

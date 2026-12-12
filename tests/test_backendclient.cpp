@@ -985,7 +985,9 @@ void TestBackendClient::cubePlane_stridedPlaneKeepsTheFullSize()
     QCOMPARE(image.fullWidth, 130);
     QCOMPARE(image.fullHeight, 50);
     QCOMPARE(image.width, 44);
-    QVERIFY(qFuzzyCompare(image.previewScaleFactor, 1.0 / 3.0));
+    // Exact sampling: displayed pixel i is source pixel 3 * i.
+    QCOMPARE(image.sampleStride, 3);
+    QCOMPARE(image.previewScaleFactor, 3.0);
     // An older backend sends no full size: the plane is whole.
     BackendCubeSliceResult old;
     old.valid = true;
@@ -994,6 +996,7 @@ void TestBackendClient::cubePlane_stridedPlaneKeepsTheFullSize()
     const BackendImageResult plain = BackendClient::imageFromSlice(old);
     QCOMPARE(plain.fullWidth, 8);
     QVERIFY(!plain.isPreview);
+    QCOMPARE(plain.sampleStride, 1);
 }
 
 void TestBackendClient::cubePlane_carriesAnError()

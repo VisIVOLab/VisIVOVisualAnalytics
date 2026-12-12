@@ -3861,7 +3861,8 @@ BackendImageResult BackendClient::imageFromSlice(const BackendCubeSliceResult &s
     // A strided plane is a preview: the layer code maps its pixels back to the
     // full plane through fullWidth/fullHeight, as it does for the image preview.
     result.isPreview = result.width != result.fullWidth || result.height != result.fullHeight;
-    result.previewScaleFactor = slice.stride > 1 ? 1.0 / slice.stride : 1.0;
+    result.previewScaleFactor = slice.stride > 1 ? slice.stride : 1.0;
+    result.sampleStride = std::max(1, slice.stride);
     return result;
 }
 
