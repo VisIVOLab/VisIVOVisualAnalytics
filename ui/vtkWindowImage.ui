@@ -417,6 +417,10 @@
     <property name="title"><string>File</string></property>
     <addaction name="actionAddFITS"/>
    </widget>
+   <widget class="QMenu" name="menuEdit">
+    <property name="title"><string>Edit</string></property>
+    <!-- Undo / Redo / Delete Region are added by setupRegionListActions -->
+   </widget>
    <widget class="QMenu" name="menuWCS">
     <property name="title"><string>WCS</string></property>
     <addaction name="actionGalactic"/>
@@ -432,6 +436,7 @@
     <!-- actionShowControlsSidebar is added programmatically -->
    </widget>
    <addaction name="menuFile"/>
+   <addaction name="menuEdit"/>
    <addaction name="menuWCS"/>
    <addaction name="menuTools"/>
    <addaction name="menuView"/>
@@ -454,7 +459,7 @@
    <property name="text"><string>Ecliptic</string></property>
   </action>
   <action name="actionProfile">
-   <property name="text"><string>Profile</string></property>
+   <property name="text"><string>Pixel Probe</string></property>
    <property name="shortcut"><string>Ctrl+P</string></property>
   </action>
   <action name="actionAddFITS">

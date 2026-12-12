@@ -19,4 +19,5 @@ private slots:
     void spectralIndexNeedsTwoFrequencies();
     void applyingAGateKeepsTheOwnTooltip();
     void aToggleThatIsOnStaysClickable();
+    void dataNeedsSaySkyBackendAndLayers();
 };

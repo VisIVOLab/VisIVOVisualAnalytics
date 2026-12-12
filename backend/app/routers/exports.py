@@ -145,6 +145,10 @@ class ExportsCopyRequest(BaseModel):
     #: A brightness unit the file offers (issue #582): the copy is written in it,
     #: BUNIT saying so. Empty: the file's own.
     display_unit: str = ""
+    #: True: write the unit only if the file offers it, else leave the copy in its own
+    #: unit instead of refusing (a layer of a window whose unit was chosen for another
+    #: image). The response says which unit the copy ended up in.
+    display_unit_if_offered: bool = False
 
 
 class ExportsCopyResponse(BaseModel):
@@ -152,6 +156,8 @@ class ExportsCopyResponse(BaseModel):
     error: str = ""
     workspace_filename: str = ""
     output_path: str = ""
+    #: BUNIT of the copy ("" when the file has none).
+    written_unit: str = ""
 
 
 @router.post("/v1/exports/copy_dataset",
@@ -200,17 +206,29 @@ async def exports_copy_dataset(
                 if write_display_unit(dest, request.display_unit):
                     logger.info("[exports] brightness written in %s into %s",
                                 request.display_unit, dest)
+            except ValueError:
+                # The unit is checked before anything is written, so the copy is still
+                # the file as it was. Said, not hidden: written_unit tells the caller.
+                if not request.display_unit_if_offered:
+                    dest.unlink(missing_ok=True)
+                    raise
             except Exception:
-                # A unit the file does not offer, or a failed write: no half-made
-                # copy is left behind.
+                # A failed write: no half-made copy is left behind.
                 dest.unlink(missing_ok=True)
                 raise
     except Exception as exc:
         return ExportsCopyResponse(valid=False, error=str(exc))
+    written_unit = ""
+    try:
+        from astropy.io import fits as _fits  # noqa: PLC0415
+        written_unit = str(_fits.getheader(str(dest)).get("BUNIT", "") or "").strip()
+    except Exception:   # noqa: BLE001 - a header that cannot be read is not an export failure
+        pass
     return ExportsCopyResponse(
         valid=True,
         workspace_filename=dest.name,
         output_path=str(dest),
+        written_unit=written_unit,
     )
 
 

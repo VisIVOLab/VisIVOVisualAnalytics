@@ -14,12 +14,16 @@
 #include "vtkWindowImage.h"
 
 #include "LayerListModel.h"   // src/, not src/gui/
+#include "CommandGate.h"
 #include "app/LayerSelection.h"
+#include "theme/DockWidgets.h"
+#include "theme/SegmentedToggle.h"
 #include "ui_vtkWindowImage.h"
 
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QScopeGuard>
 #include <QLabel>
 #include <QListView>
 #include <QStatusBar>
@@ -67,6 +71,7 @@ void vtkWindowImage::setupLayerSteps()
         if (this->m_stepActive)
             this->applyStep(/*reveal=*/false);
         this->updateStepRow();
+        this->syncCompareStrip();   // the modes need two layers
     };
     QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, this, refresh);
     QObject::connect(this->layers, &QAbstractItemModel::rowsRemoved, this, refresh);
@@ -94,17 +99,6 @@ QWidget *vtkWindowImage::buildStepRow(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(4);
 
-    // The same switch as the View menu entry: one state, two views of it.
-    this->m_stepCheck = new QCheckBox(u"Step"_s, row);
-    this->m_stepCheck->setToolTip(this->m_actStepLayers->toolTip());
-    QObject::connect(this->m_stepCheck, &QCheckBox::toggled, this->m_actStepLayers,
-                     &QAction::setChecked);
-    // The action's CURRENT state, not the signal's: a refused switch-on
-    // unchecks the action inside its own toggled(true), and the box must not be
-    // handed the stale "true" afterwards (it would check the action again).
-    QObject::connect(this->m_actStepLayers, &QAction::toggled, this->m_stepCheck,
-                     [this]() { this->m_stepCheck->setChecked(this->m_actStepLayers->isChecked()); });
-
     const auto arrow = [row](Qt::ArrowType type, QAction *action) {
         auto *button = new QToolButton(row);
         button->setArrowType(type);
@@ -115,7 +109,6 @@ QWidget *vtkWindowImage::buildStepRow(QWidget *parent)
         button->setEnabled(action->isEnabled());
         return button;
     };
-    layout->addWidget(this->m_stepCheck);
     layout->addWidget(arrow(Qt::LeftArrow, this->m_actStepPrev));
     layout->addWidget(arrow(Qt::RightArrow, this->m_actStepNext));
 
@@ -124,6 +117,104 @@ QWidget *vtkWindowImage::buildStepRow(QWidget *parent)
     layout->addWidget(this->m_stepLabel, 1);
     this->updateStepRow();
     return row;
+}
+
+QWidget *vtkWindowImage::buildCompareRow(QWidget *parent)
+{
+    using visivo::layersel::CompareMode;
+    auto *column = new QWidget(parent);
+    auto *layout = new QVBoxLayout(column);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+
+    // One control for the ways of showing several layers at once. Each mode keeps its own
+    // switch (the View menu entries, which undo the others as they start); this only
+    // drives them and shows which one is on. Overlay is "none": the layers painted over
+    // one another.
+    this->m_compareStrip = new SegmentedToggle(column);
+    this->m_compareStrip->addItem(u"Overlay"_s, u"Each layer is painted over the one below."_s);
+    this->m_compareStrip->addItem(
+            u"Additive"_s,
+            u"Add the colours of the layers ticked Blend (the visible ones when none is ticked), "
+            u"as in an RGB composite. A layer's opacity is its weight."_s);
+    this->m_compareStrip->addItem(
+            u"Swipe"_s, u"Two layers split by a line you drag: one on each side."_s);
+    this->m_compareStrip->addItem(
+            u"Step"_s, u"One layer at a time, with Previous and Next (PgUp and PgDn)."_s);
+    QObject::connect(this->m_compareStrip, &SegmentedToggle::currentIndexChanged, this,
+                     [this](int index) {
+                         if (this->m_syncingCompare)
+                             return;
+                         this->requestCompareMode(static_cast<CompareMode>(index));
+                     });
+    layout->addWidget(visivo::dock::makeKeyValueRow(u"Compare"_s, this->m_compareStrip, column));
+
+    // The controls of the mode that is on, under the strip.
+    this->m_compareStepRow = this->buildStepRow(column);
+    if (this->m_compareStepRow)
+        layout->addWidget(this->m_compareStepRow);
+    this->m_swipeRow = this->buildSwipeRow(column);
+    if (this->m_swipeRow)
+        layout->addWidget(this->m_swipeRow);
+    this->syncCompareStrip();
+    return column;
+}
+
+void vtkWindowImage::requestCompareMode(visivo::layersel::CompareMode mode)
+{
+    // Through the actions, the one switch of each mode: starting one undoes the
+    // others, and a refused start (fewer than two layers) unchecks itself.
+    const visivo::layersel::CompareSwitches want = visivo::layersel::compareSwitchesFor(mode);
+    const auto set = [](QAction *action, bool on) {
+        if (action && action->isChecked() != on)
+            action->setChecked(on);
+    };
+    // The modes that end go first, then the one that starts.
+    if (!want.additive)
+        set(this->m_actBlendAdditive, false);
+    if (!want.swipe)
+        set(this->m_actSwipe, false);
+    if (!want.step)
+        set(this->m_actStepLayers, false);
+    if (want.additive)
+        set(this->m_actBlendAdditive, true);
+    if (want.swipe)
+        set(this->m_actSwipe, true);
+    if (want.step)
+        set(this->m_actStepLayers, true);
+    this->syncCompareStrip();
+}
+
+void vtkWindowImage::syncCompareStrip()
+{
+    if (!this->m_compareStrip)
+        return;
+    using visivo::layersel::CompareMode;
+    const CompareMode mode = visivo::layersel::compareModeOf(this->m_blendAdditive,
+                                                             this->m_swipeActive,
+                                                             this->m_stepActive);
+    const int layerCount = this->layers ? this->layers->rowCount() : 0;
+    const QString tips[] = {
+        {},
+        u"Add the colours of the layers ticked Blend (the visible ones when none is ticked), "
+        u"as in an RGB composite. A layer's opacity is its weight."_s,
+        u"Two layers split by a line you drag: one on each side."_s,
+        u"One layer at a time, with Previous and Next (PgUp and PgDn)."_s,
+    };
+    const QString names[] = { {}, u"Additive"_s, u"Swipe"_s, u"Step"_s };
+    m_syncingCompare = true;
+    this->m_compareStrip->setCurrentIndex(static_cast<int>(mode));
+    for (int i = 1; i <= 3; ++i) {
+        // The mode that is on stays clickable, so it can always be left.
+        const CommandGate::Gate gate = CommandGate::needsTwoLayers(layerCount, names[i]);
+        const bool on = static_cast<int>(mode) == i;
+        this->m_compareStrip->setItemEnabled(i, gate.enabled || on, gate.reason, tips[i]);
+    }
+    m_syncingCompare = false;
+    if (this->m_compareStepRow)
+        this->m_compareStepRow->setVisible(mode == CompareMode::Step);
+    if (this->m_swipeRow)
+        this->m_swipeRow->setVisible(mode == CompareMode::Swipe);
 }
 
 void vtkWindowImage::forgetGoneLayers()
@@ -214,6 +305,7 @@ void vtkWindowImage::onVisibilityEdited(const QModelIndex &first, const QModelIn
 
 void vtkWindowImage::setStepMode(bool on)
 {
+    const QScopeGuard syncCompare([this]() { this->syncCompareStrip(); });
     if (!this->layers || on == this->m_stepActive)
         return;
     if (on) {

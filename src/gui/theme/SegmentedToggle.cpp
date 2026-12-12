@@ -111,10 +111,26 @@ void SegmentedToggle::setItemToolTip(int index, const QString &toolTip)
     }
 }
 
+void SegmentedToggle::setItemLabel(int index, const QString &label)
+{
+    if (auto *btn = qobject_cast<QAbstractButton *>(m_group->button(index)))
+        btn->setText(label);
+}
+
 void SegmentedToggle::setItemIcon(int index, const QIcon &icon)
 {
     if (auto *btn = qobject_cast<QToolButton *>(m_group->button(index)))
         btn->setIcon(icon);
+}
+
+void SegmentedToggle::setItemEnabled(int index, bool enabled, const QString &disabledToolTip,
+                                     const QString &enabledToolTip)
+{
+    auto *btn = m_group->button(index);
+    if (!btn)
+        return;
+    btn->setEnabled(enabled);
+    btn->setToolTip(enabled ? enabledToolTip : disabledToolTip);
 }
 
 void SegmentedToggle::setCurrentIndex(int index)
@@ -239,7 +255,9 @@ void SegmentedToggle::refreshSegmentLooks()
         "  font-weight: 400;"
         "}"
         "QToolButton:hover { background: %2; color: %3; }"
-    ).arg(onVariant, surfaceHi, QString::fromLatin1(VisivoTheme::kOnSurface())).arg(m_padX);
+        "QToolButton:disabled { background: transparent; color: %5; }"
+    ).arg(onVariant, surfaceHi, QString::fromLatin1(VisivoTheme::kOnSurface())).arg(m_padX)
+     .arg(QString::fromLatin1(VisivoTheme::kOutline()));
 
     const auto buttons = m_group->buttons();
     for (int i = 0; i < buttons.size(); ++i) {

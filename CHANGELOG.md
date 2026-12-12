@@ -13,6 +13,34 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: analysis and display kept apart (#860)
+
+- **One Compare control.** *Compare [Overlay | Additive | Swipe | Step]* in the left
+  dock replaces the Additive, Step and Swipe boxes. Swipe's divider direction is two
+  icons, and its two layers are chosen with L and R (T and B for a horizontal divider)
+  chips on the layer cards. A mode that needs two layers is greyed with the reason when
+  there is one. *Tools ▸ Layers* is gone: *Save PNG…* sits beside *RGB…* on the layer list
+  and in *File ▸ Export*.
+- **One Profile tool.** *Line*, *Polyline* and *Profile Along Path* are *Tools ▸ Measure ▸
+  Profile*: it arms the drawing (line or polyline, a setting of the tool), reads the path at
+  once, and keeps the sampling width and the PV button in the Inspector. Starting a region,
+  the ruler or the probe switches it off. The pixel probe is now called *Pixel Probe*.
+- **Link Views is the Linked button** of the image toolbar, as in the cube window, and no
+  longer a tool of the Analysis list. It is greyed, with the reason, when no cube is open.
+- **Edit menu.** *Undo Region Edit*, *Redo Region Edit* and *Delete Region* are in a new
+  *Edit* menu (greyed with their reason); *Analyse Region* left the menus (the region's
+  right-click menu has it).
+- **Tools say what they need.** Catalogue overlay, cross-match and the VLKB queries are
+  greyed without sky axes in the header; noise, CO (LTE), Gaussian components and Profile
+  without a backend copy of the file, each with the reason in its tooltip.
+- **Ruler and Angle show a live rubber band** from the first click, with the distance or
+  angle read as the pointer moves. The hint now names the point that is next, and appears at
+  the top of the view for the ruler, the angle and annotations; Esc cancels (a second Esc
+  leaves the tool).
+- **File ▸ Save FITS As…** replaces *Export to Workspace as FITS…*: pick the layer, see
+  when the file is written in another brightness unit, choose where to save it. A copy stays
+  in Workspace Exports.
+
 ### SED fitting and contour levels
 
 - **The SED fit stays inside the ranges you set (#859).** The grid refinement

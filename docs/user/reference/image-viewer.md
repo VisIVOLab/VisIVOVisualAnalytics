@@ -15,7 +15,7 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
 
 - Left column: collapsible sections, as in the cube window. *LAYER SETTINGS*
   (the layer these controls edit, *Colour map* with its *Edit*, *Opacity*),
-  *LAYERS* (the list, *＋ Add layer…*, *Additive Blend*) and *OVERLAYS*.
+  *LAYERS* (the *Compare* control, the list, *＋ Add layer…*, *RGB…*, *Save PNG…*) and *OVERLAYS*.
   Every row has its label on the left and its control in one column.
 - Inspector (*View ▸ Inspector Panel*): *Properties* (the dataset and its type,
   then the collapsible sections *DATASET* with the path, session, backend, unit
@@ -159,17 +159,21 @@ the cube viewer):
   on are back.
 - *Step Through Layers*: shows one layer at a time; see
   [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Step*
-  box under the layer list header.
+  segment of the *Compare* control above the layer list.
 - *Swipe Layers*: a divider across the image with one layer on each side; see
   [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Swipe*
-  box under the layer list header.
+  segment of the *Compare* control.
 - *Compare in Panels*: cuts the window into panels, one layer in each, on one
   camera; see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same choice
   is the *1 / 2 / 4* strip above the image.
 - *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
   layers when none is ticked) instead of painting each over the one below (see
   *RGB composite and additive blend* below). The same switch is the *Additive*
-  box above the layer list.
+  segment of the *Compare* control above the layer list.
+- The *Compare* control (*Overlay | Additive | Swipe | Step*) is the one place on the
+  left that chooses how the layers are shown together: *Overlay* paints each over the
+  one below, the others are the modes described below. *Additive*, *Swipe* and *Step*
+  are greyed, with the reason in the tooltip, while the window has one layer.
 - *Make RGB Composite…*: switches the tool on; its layers and *Apply* are a
   block of the right Inspector's *Parameters* tab. *Apply* gives the layers you
   pick black-to-colour maps and turns the additive blend on. The *RGB…* button
@@ -223,8 +227,8 @@ Blank (NaN) pixels are transparent.
 With several layers there are five ways to compare them, and each one is
 driven by the layers' own boxes in the list.
 
-- *Step*: *View ▸ Step Through Layers*, *Tools ▸ Layers*, or the *Step* box
-  under the layer list header. One layer is shown at a time, the one selected
+- *Step*: *View ▸ Step Through Layers*, or *Step* in the *Compare* control
+  above the layer list. One layer is shown at a time, the one selected
   in the list at first. The arrows next to the box, or PgDn and PgUp while the
   image or the layer list has the focus, show the next or previous layer (after
   the last comes the first). The layer on screen is named in the status bar and
@@ -234,13 +238,14 @@ driven by the layers' own boxes in the list.
   the layers you had on. While it is on, a click on a layer's visibility box
   is remembered for then. Step turns Blink and Additive Blend off, and the
   other way round.
-- *Swipe*: *View ▸ Swipe Layers*, *Tools ▸ Layers*, or the *Swipe* box under the
-  layer list header. A line crosses the image, with one layer on each side of
+- *Swipe*: *View ▸ Swipe Layers*, or *Swipe* in the *Compare* control. A line crosses the image, with one layer on each side of
   it; drag the line (the cursor changes over it) to uncover the other layer. It
   starts in the middle of what is on screen, with the base layer against the
-  selected one (or, when the base is selected, the next visible layer). The two
-  menus under the box choose the layers, and the direction menu makes the line
-  vertical (first layer on the left) or horizontal (first layer above). Each
+  selected one (or, when the base is selected, the next visible layer). Each layer
+  card shows two chips while it is on: click *L* or *R* on a card to put that layer left or
+  right of the line (a layer already on the other side swaps places). The two icons under
+  *Compare* make the line vertical (first layer on the left) or horizontal (the chips
+  then read *T* and *B*, first layer above). Each
   layer keeps its own colour map, range and opacity, set on its card. The split is
   fixed to the sky, so it stays put while you pan and zoom, and the contours,
   regions and annotations stay drawn. The other layers are hidden while it
@@ -249,7 +254,7 @@ driven by the layers' own boxes in the list.
   Swipe turns Step, Blink and Additive Blend off, and the other way round. The colour bar
   beside the image is the one of the layer selected in the list.
 - *Panels*: the *1 / 2 / 4* strip above the image (the same strip as the cube and
-  particle windows), *View ▸ Compare in Panels* or *Tools ▸ Layers*. *1* is the plain
+  particle windows), or *View ▸ Compare in Panels*. *1* is the plain
   window; *2* cuts it into two panels side by side, and a second click on *2* stacks them
   (the choice is kept; *View ▸ Stack Two Panes* is the same switch); *4* makes 2 × 2. Each panel has the header the panes of the cube
   and particle windows have: its title is a dropdown of the layers, the layer it shows
@@ -291,7 +296,7 @@ its layers' state.
 By default a layer is painted over the ones below it, weighted by its
 opacity. A red, a green and a blue layer drawn that way wash each other out,
 and where all three are bright the result is never white. With *Additive* on
-(the box above the layer list, or *View ▸ Additive Blend*) the colours of the
+(the *Additive* segment of the *Compare* control above the layer list, or *View ▸ Additive Blend*) the colours of the
 layers ticked *blend*, or the visible layers when none is ticked, are added per
 pixel and clipped at full brightness, and a
 layer's opacity is its weight in the sum. Layers keep their own colour map,
@@ -310,7 +315,7 @@ where no visible layer has data stay transparent. A base image of more than
 about 2.5 million pixels is blended at a reduced size for display; the saved
 PNG is always at the base image's full size.
 
-*Make RGB Composite…* (*View* menu, *Tools ▸ Layers*, or the *RGB…* button)
+*Make RGB Composite…* (*View* menu, or the *RGB…* button)
 shows the layers in the Inspector's *Parameters* tab; tick the ones to combine
 (the layers already ticked *blend* start ticked) and drag them into order.
 When every layer's header gives a wavelength the list starts with the longest
@@ -334,7 +339,8 @@ stretch on its card (select the layer, then *Edit* or drag on the image); you
 can change a map by hand at any time, for example to use a different hue for
 one band.
 
-*Tools ▸ Layers ▸ Save Blended Image as PNG…* writes the blend at full
+*File ▸ Export ▸ Save Blended Image as PNG…* (or the *Save PNG…* button beside *RGB…*)
+writes the blend at full
 resolution, with transparency where there is no data. The publication figure
 does not include the blend: it is rendered by the backend from one image.
 
@@ -364,19 +370,15 @@ groups.
 - *Box Region Stats*, *Circle Region Stats*, *Polygon Region Analysis*,
   *Annulus Region Analysis*: arm a region shape. Drag on the image (polygon:
   click the vertices, double-click to close).
-- *Point Region*, *Line Region*: click a pixel for its value and position, or
-  drag a line for the profile along it (below). Both are kept in the region list
-  and written to region files.
-- *Polyline Region*: click each vertex of a path, double-click to finish. A
-  path follows a jet, a filament or a ridge; it is a line region with as many
-  vertices as you clicked.
-- *Profile Along Path*: the values along the selected line or polyline against
-  the distance along it, with a sampling width set in Inspector ▸ Parameters
-  (below).
+- *Point Region*: click a pixel for its value and position. It is kept in the region
+  list and written to region files. Lines and polylines are drawn with *Tools ▸
+  Measure ▸ Profile* (below), or with the *Line* and *Path* shapes of the mode strip's
+  *Region* mode.
 - *Estimate Noise…*: the RMS and σ_MAD of the image over its source-free
   pixels (below).
-- *Region Properties…*, *Analyse Region*, *Delete Region*, *Undo Region Edit*,
-  *Redo Region Edit*: act on the selected region.
+- *Region Properties…*: act on the selected region. *Undo Region Edit*, *Redo Region
+  Edit* and *Delete Region* are in the *Edit* menu; the right-click menu of a region has
+  *Properties…*, *Analyse*, *Background Region* and *Delete*.
 - *HI Mass Distance…*: the distance for the HI mass of a region on a
   moment-0 map.
 - *Import Region (CRTF/DS9)…*, *Export Region (CRTF/DS9)…*: read and write
@@ -423,14 +425,15 @@ pixel is left out. The window's *Save PNG* and *Save CSV* write it. Lines are
 listed, moved, reshaped and deleted like the other regions; *Region Properties…*
 sets the ends by numbers.
 
-**Paths and the profile along them.** A *polyline* is drawn with *Tools ▸
-Regions ▸ Polyline Region* (or the *Path* shape of the mode strip): click each
-vertex, double-click or right-click to finish. It is listed as *Polyline n*.
-Drag a vertex to move it, drag the path to move it all; right-click on the path
-for *Add Vertex Here* and on a vertex for *Remove This Vertex*, or type the
-vertices in *Region Properties…*. Switch on *Tools ▸ Regions ▸ Profile Along
-Path* to set up the profile in *Inspector ▸ Parameters*: the path it will cut
-along (the selected line or polyline), the *Sampling width* in pixels (with the
+**Paths and the profile along them.** *Tools ▸ Measure ▸ Profile* is one tool for a
+straight line and for a polyline. Switching it on arms the drawing and shows its
+settings in *Inspector ▸ Parameters*: *Draw* chooses *Line* (drag) or *Polyline* (click each
+vertex, double-click or right-click to finish), and a path drawn is read at once. It is
+listed as *Line n* or *Polyline n*. Starting a region, the ruler or the probe switches
+the tool off, as they do each other. Drag a vertex to move it, drag the path to move it
+all; right-click on the path for *Add Vertex Here* and on a vertex for *Remove This
+Vertex*, or type the vertices in *Region Properties…*. The settings are the path it
+cuts along (the selected line or polyline), the *Sampling width* in pixels (with the
 arcsec it is, once a profile has been taken: 1 reads the pixels on the path;
 more averages that many parallel cuts, one pixel apart, across each leg), and
 *Measure*. The plot has the distance along the path in arcsec on the horizontal
@@ -460,11 +463,12 @@ Selecting, moving and reshaping regions, typing positions in a sky frame, the
 file formats and linked 2-D views are described in
 [Regions, PV diagrams and noise](region-pv-noise.md).
 
-### Tools ▸ Views and Regions: linking to a cube
+### Linking to a cube
 
-- *Link Views*: joins the Link Views group of the cube windows. Pan, zoom and
-  cursor then follow between this image and the cubes that have Link Views on,
-  by sky coordinates. Needs an open cube window.
+- *Linked* (the button at the right of the mode strip's row, also *View ▸ Link
+  Views*): joins the Link Views group of the cube windows. Pan, zoom and cursor then
+  follow between this image and the cubes that have Link Views on, by sky coordinates.
+  It is greyed until a cube window is open.
 - *Send Selected Region to Linked Cube*, *Send All Regions to Linked Cube*:
   copy regions to the cube's slice, placed on the same sky.
 - *Extract PV in Linked Cube*: cut a PV diagram in the cube along the selected
@@ -603,11 +607,19 @@ cut there.
 
 ### Tools ▸ Measure
 
-- *Profile* (⌘P / Ctrl+P, the *Probe* mode): click or hover to read the pixel
+- *Pixel Probe* (⌘P / Ctrl+P, the *Probe* mode): click or hover to read the pixel
   value in `BUNIT` and its profile.
-- *Ruler (Distance)*: click two points. The distance is shown in pixels and,
-  with a WCS, in arcseconds, arcminutes or degrees (great-circle distance).
-- *Angle (3 Points)*: click A, B, C; shows the angle at B in degrees.
+- *Profile*: a line or a polyline and the values along it (see *Paths and the profile
+  along them* above).
+- *Ruler (Distance)*: click two points. A dashed line follows the pointer from the
+  first click, with the distance read as it moves; the second click fixes it. The
+  distance is shown in pixels and, with a WCS, in arcseconds, arcminutes or degrees
+  (great-circle distance).
+- *Angle (3 Points)*: click A (the end of the first arm), B (the vertex) and C (the end
+  of the second arm); the lines and the angle at B in degrees follow the pointer once
+  A and B are placed.
+- While a ruler, an angle or an annotation waits for a click, a line at the top of the
+  image says which click is next. *Esc* cancels it (a second *Esc* leaves the tool).
 - *Clear Measurement*: removes the measurement. Delete or Backspace, with the
   image in focus and no region selected, does the same (with a region selected
   the key deletes the region).
@@ -634,9 +646,12 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
 
 ### Tools ▸ Annotations
 
-- *Add Text Annotation…*: type the text, then click to place it.
+- *Add Text Annotation…*: type the text, then click to place it. The mode strip
+  switches to *Annotate* and a line at the top of the image asks for the click; *Esc*
+  cancels.
 - *Add Arrow Annotation…*: type an optional label, click the arrow tip, then
-  the label position. Right-click cancels.
+  the label position (the arrow follows the pointer). The same line at the top says which
+  click is next; *Esc* cancels.
 - *Clear Annotations*: removes them all.
 - *Save Annotations…*, *Load Annotations…*: JSON file (default name
   `<fits-name>.annotations.json`).
@@ -682,12 +697,6 @@ Multi-channel Stokes cubes must first be reduced to 2-D maps in the cube
 viewer (a single channel, or a moment 0 over a channel range); the procedure
 is on [Polarimetry](polarimetry.md).
 
-### Tools ▸ Layers
-
-*Make RGB Composite…*, *Additive Blend* and *Save Blended Image as PNG…*
-(enabled while *Additive* is on); see *RGB composite and additive blend*
-above.
-
 ### Tools ▸ Products
 
 - *Publication Figure…*: renders the map as a PNG on the backend, with a
@@ -710,9 +719,18 @@ Both use only the first plane of data with more than two axes.
   brightness) or sum (per-pixel units such as Jy/pixel) for the regrid;
   *Automatic (from BUNIT)* decides from the header. SIP distortion terms are
   rescaled with the pixel size.
-- *Export to Workspace as FITS…*: copies the dataset's FITS file into
-  Workspace Exports, where the Data Hub's *Workspace Exports* panel can
-  download, reopen or delete it.
+
+### File ▸ Save FITS As…
+
+Writes a layer of the window as a FITS file where you choose. With several layers it asks
+which one. When the window shows another brightness unit than the file carries, a note says
+that the base image is written in the unit shown (values and `BUNIT`). Another layer is written
+in that unit too when its own unit converts to it, and in its own unit as read when it does not;
+the message after the save names the unit written. A name without `.fits` gets it, and
+an existing file of that name asks before it is replaced. A copy stays in Workspace
+Exports, where the Data Hub's *Workspace Exports* panel can download, reopen or delete it.
+*File ▸ Export ▸ Save Blended Image as PNG…* writes the additive blend (also *Save PNG…*
+beside *RGB…* above the layer list).
 
 ## Display units
 
@@ -737,7 +755,8 @@ file, `level[unit]` in the CSV heading), the peaks, background, residual rms and
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.
 
-The unit applies to the base image; another layer keeps its own file's unit. A map
+The unit applies to the base image; another layer keeps its own file's unit (except in
+*File ▸ Save FITS As…*, which converts it when it can). A map
 made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
 rotation measure) takes every layer in the unit the base is shown in, so P/I is the
 same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit
