@@ -49,6 +49,10 @@ void vtkWindowImage::setupPathProfile()
     m_pathProfile = new PathProfileTool(/*cube=*/false, this);
     // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
     m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
+    // The profile opens as a tab of the row under the image (#862).
+    m_pathProfile->setPlotHost([this](QWidget *plot, const QString &title, const QString &key) {
+        this->addResultPlot(plot, title, key);
+    });
     // ONE Profile tool (issue #860) for what were three: a line, a polyline, and the profile along
     // the selected path. Switching it on arms the drawing (a line, or a polyline: its Draw
     // setting) and shows its settings, the sampling width and the PV button, in the Inspector;

@@ -283,7 +283,7 @@ void vtkWindowImage::runDynspecPulseProfile()
             return;
         }
 
-        // Floating QCustomPlot window with the folded profile
+        // The folded profile: a tab of the row under the image (#862)
         auto *win = new QWidget(nullptr, Qt::Window);
         win->setAttribute(Qt::WA_DeleteOnClose);
         win->setWindowTitle(
@@ -328,7 +328,7 @@ void vtkWindowImage::runDynspecPulseProfile()
             }
         }
         plot->replot();
-        win->show();
+        self->addResultPlot(win, u"Pulse profile"_s, u"pulse-profile"_s);
     });
     watcher->setFuture(QtConcurrent::run([url, token, sid, dsId, period, dm]() {
         BackendClient c(url, token);
@@ -510,7 +510,6 @@ void vtkWindowImage::extractSpectrum2D()
     plot->setUsageMode(ProfileWidget::UsageMode::RegionStatic, title);
     plot->setupSpectrumPlot(this->remoteOverlayAxisTitle(1), u"Mean value"_s);
     plot->updateSpectrumPlot(freqAxis, meanValues, title, /*live=*/false);
-    plot->show();
 
     QVariantMap params;
     params.insert(u"Collapsed over"_s, scope);
@@ -532,6 +531,8 @@ void vtkWindowImage::extractSpectrum2D()
 
     const QString pid = this->scopedProductId(u"spectrum-%1"_s.arg(++m_extractedSpectrumCount));
     m_extractedSpectra.insert(pid, { freqAxis, meanValues });
+    // The plot goes in the row under the image; removing the row frees it (forgetResultProduct).
+    this->addResultPlot(plot, u"Extracted spectrum"_s, u"spectrum:"_s + pid);
     this->registerAnalysisProduct(u"spectrum"_s, u"Extracted spectrum"_s, params, pid, record,
                                   /*layerIndex=*/-1, origin);
 }

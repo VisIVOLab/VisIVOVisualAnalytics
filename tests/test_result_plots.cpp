@@ -1,0 +1,398 @@
+// test_result_plots.cpp
+// Unit tests for the pure rules of the image window's result plots (#862): ResultPlotRowModel.h,
+// ProfileSkyAxis.h, HistogramModel.h.
+
+#include "TestResultPlots.h"
+
+#include "HistogramModel.h"
+#include "ProfileSkyAxis.h"
+#include "ResultPlotRowModel.h"
+
+#include <QTest>
+
+#include <cmath>
+#include <limits>
+
+using namespace Qt::StringLiterals;
+namespace rr = visivo::resultrow;
+namespace pa = visivo::profileaxis;
+namespace hist = visivo::histogram;
+
+void TestResultPlots::title_isKeptWhenFree()
+{
+    QCOMPARE(rr::uniqueTitle({ u"Histogram"_s }, u"Row / column profile"_s), u"Row / column profile"_s);
+}
+
+void TestResultPlots::title_isNumberedWhenTaken()
+{
+    QCOMPARE(rr::uniqueTitle({ u"Profile"_s }, u"Profile"_s), u"Profile (2)"_s);
+    QCOMPARE(rr::uniqueTitle({ u"Profile"_s, u"Profile (2)"_s }, u"Profile"_s), u"Profile (3)"_s);
+}
+
+void TestResultPlots::title_emptyBecomesPlot()
+{
+    QCOMPARE(rr::uniqueTitle({}, u"  "_s), u"Plot"_s);
+}
+
+void TestResultPlots::sample_smallRowIsTakenWhole()
+{
+    const QVector<int> at = pa::sampleIndices(10);
+    QCOMPARE(at.size(), 10);
+    QCOMPARE(at.first(), 0);
+    QCOMPARE(at.last(), 9);
+    QVERIFY(pa::sampleIndices(0).isEmpty());
+}
+
+void TestResultPlots::sample_longRowKeepsBothEnds()
+{
+    const QVector<int> at = pa::sampleIndices(4000, 65);
+    QCOMPARE(at.size(), 65);
+    QCOMPARE(at.first(), 0);
+    QCOMPARE(at.last(), 3999);
+    for (int i = 1; i < at.size(); ++i)
+        QVERIFY(at[i] > at[i - 1]);
+}
+
+void TestResultPlots::unwrap_acrossZeroIsContinuous()
+{
+    QVector<double> lon{ 359.0, 359.5, 0.5, 1.0 };
+    pa::unwrapDegrees(lon);
+    QCOMPARE(lon, (QVector<double>{ 359.0, 359.5, 360.5, 361.0 }));
+}
+
+void TestResultPlots::unwrap_otherDirection()
+{
+    QVector<double> lon{ 1.0, 0.5, 359.5, 359.0 };
+    pa::unwrapDegrees(lon);
+    QCOMPARE(lon, (QVector<double>{ 1.0, 0.5, -0.5, -1.0 }));
+}
+
+void TestResultPlots::centre_rowAcrossZeroReadsNegativeToPositive()
+{
+    QVector<double> lon{ 358.0, 359.0, 360.0, 361.0, 362.0 };
+    const double shift = pa::centreOnFirstTurn(lon);
+    QCOMPARE(shift, -360.0);
+    QCOMPARE(lon.first(), -2.0);
+    QCOMPARE(lon.last(), 2.0);
+}
+
+void TestResultPlots::centre_rowAwayFromZeroIsUntouched()
+{
+    QVector<double> lon{ 120.2, 120.1, 120.0 };
+    QCOMPARE(pa::centreOnFirstTurn(lon), 0.0);
+    QCOMPARE(lon.first(), 120.2);
+}
+
+void TestResultPlots::turn_probeLongitudeJoinsTheRow()
+{
+    // The row reads -2..2; the probe, as the WCS says it, is 359.5.
+    const QVector<double> keys{ -2.0, 0.0, 2.0 };
+    QVERIFY(qFuzzyCompare(pa::onTurnOf(359.5, keys) + 1.0, -0.5 + 1.0));
+    // A row at 120: a probe at 120.5 stays.
+    const QVector<double> far{ 121.0, 120.0 };
+    QCOMPARE(pa::onTurnOf(120.5, far), 120.5);
+}
+
+void TestResultPlots::interpolate_isLinearBetweenSamples()
+{
+    const QVector<int> at{ 0, 4, 8 };
+    const QVector<double> v{ 10.0, 14.0, 10.0 };
+    const QVector<double> out = pa::interpolate(9, at, v);
+    QCOMPARE(out.size(), 9);
+    QCOMPARE(out[0], 10.0);
+    QCOMPARE(out[2], 12.0);
+    QCOMPARE(out[4], 14.0);
+    QCOMPARE(out[6], 12.0);
+    QCOMPARE(out[8], 10.0);
+}
+
+void TestResultPlots::interpolate_noSamplesNoKeys()
+{
+    QVERIFY(pa::interpolate(5, {}, {}).isEmpty());
+    QVERIFY(pa::interpolate(0, { 0 }, { 1.0 }).isEmpty());
+    QVERIFY(pa::interpolate(3, { 0, 2 }, { 1.0 }).isEmpty());   // mismatched
+}
+
+void TestResultPlots::backwards_whenTheCoordinateFalls()
+{
+    QVERIFY(pa::runsBackwards({ 2.0, 1.0, 0.0 }));
+    QVERIFY(!pa::runsBackwards({ 0.0, 1.0 }));
+    QVERIFY(!pa::runsBackwards({ 1.0 }));
+}
+
+namespace {
+/// A synthetic row of @p n samples from (lon0, lat0) in steps (dLon, dLat).
+void row(int n, double lon0, double lat0, double dLon, double dLat, QVector<int> &at,
+         QVector<double> &lon, QVector<double> &lat)
+{
+    for (int i = 0; i < n; ++i) {
+        at.push_back(i * 10);
+        lon.push_back(lon0 + i * dLon);
+        lat.push_back(lat0 + i * dLat);
+    }
+}
+}   // namespace
+
+void TestResultPlots::axis_alignedRowIsLongitude()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 120.0, 30.0, -0.01, 0.0, at, lon, lat);   // l falls with the pixel
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Longitude);
+    QVERIFY(pa::runsBackwards(c.sampled));
+    QCOMPARE(c.probe, lon[5]);
+}
+
+void TestResultPlots::axis_alignedColumnIsLatitude()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 120.0, 30.0, 0.0, 0.02, at, lon, lat);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Latitude);
+    QCOMPARE(c.probe, lat[5]);
+}
+
+void TestResultPlots::axis_longitudeAcrossZeroIsContinuous()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 359.9, 0.0, 0.02, 0.0, at, lon, lat);
+    for (double &l : lon)
+        l = std::fmod(l, 360.0);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Longitude);
+    QVERIFY(pa::monotone(c.sampled));
+    QVERIFY(c.sampled.first() < 0.0 && c.sampled.last() > 0.0);   // reads -0.1 .. 0.1
+    QVERIFY(std::fabs(c.probe - c.sampled[5]) < 1e-9);
+}
+
+void TestResultPlots::axis_rotatedRowIsAnOffset()
+{
+    // A header rotated by 45 degrees: both coordinates change along the row. The title must
+    // not claim a constant latitude, so the axis is the offset from the pointer.
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 10.0, 10.0, 0.01, 0.01, at, lon, lat);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 50, lon[5], lat[5]);
+    QCOMPARE(c.kind, pa::Kind::Offset);
+    QCOMPARE(c.probe, 0.0);
+    QCOMPARE(c.sampled[5], 0.0);
+    QVERIFY(c.sampled.first() < 0.0 && c.sampled.last() > 0.0);
+    QVERIFY(pa::monotone(c.sampled));
+    // About 0.05 deg * sqrt(2) either side (flat sky).
+    QVERIFY(std::fabs(c.sampled.last() - 0.0707) < 0.002);
+}
+
+void TestResultPlots::axis_otherFrameRowIsAnOffset()
+{
+    // An equatorial image shown in galactic: rows cut across l and b at a steep angle.
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(11, 100.0, 20.0, 0.1, 0.07, at, lon, lat);
+    QCOMPARE(pa::chooseAxis(at, lon, lat, 0, lon[0], lat[0]).kind, pa::Kind::Offset);
+    // A small tilt (3 %) stays a longitude axis.
+    QVector<int> at2;
+    QVector<double> lon2, lat2;
+    row(11, 100.0, 20.0, 0.1, 0.003, at2, lon2, lat2);
+    QCOMPARE(pa::chooseAxis(at2, lon2, lat2, 50, lon2[5], lat2[5]).kind, pa::Kind::Longitude);
+}
+
+void TestResultPlots::axis_rowOverThePoleIsAnOffsetAndMonotone()
+{
+    // A column over the pole: latitude rises to 89.5 and falls, longitude jumps by 180. Sorted
+    // by latitude (what a plot of the keys would do) it would scramble.
+    const QVector<int> at{ 0, 10, 20, 30 };
+    const QVector<double> lon{ 0.0, 0.0, 180.0, 180.0 };
+    const QVector<double> lat{ 85.0, 89.5, 89.5, 85.0 };
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 10, lon[1], lat[1]);
+    QCOMPARE(c.kind, pa::Kind::Offset);
+    QVERIFY(pa::monotone(c.sampled));
+    QVERIFY(c.sampled[0] < 0.0 && c.sampled[3] > 0.0);
+}
+
+void TestResultPlots::axis_noExtentOrBadSkyIsPixels()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(5, 10.0, 10.0, 0.0, 0.0, at, lon, lat);
+    QCOMPARE(pa::chooseAxis(at, lon, lat, 20, 10.0, 10.0).kind, pa::Kind::Pixels);
+    row(0, 0, 0, 0, 0, at, lon, lat);
+    QCOMPARE(pa::chooseAxis({ 0 }, { 1.0 }, { 1.0 }, 0, 1.0, 1.0).kind, pa::Kind::Pixels);
+    QVector<int> at2;
+    QVector<double> lon2, lat2;
+    row(5, 10.0, 10.0, 0.01, 0.0, at2, lon2, lat2);
+    lon2[2] = std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(pa::chooseAxis(at2, lon2, lat2, 20, 10.0, 10.0).kind, pa::Kind::Pixels);
+    // Mismatched sizes.
+    QCOMPARE(pa::chooseAxis({ 0, 1 }, { 1.0 }, { 1.0, 2.0 }, 0, 1.0, 1.0).kind, pa::Kind::Pixels);
+}
+
+void TestResultPlots::axis_offsetIsSignedBySideOfThePointer()
+{
+    QVector<int> at;
+    QVector<double> lon, lat;
+    row(5, 10.0, 10.0, 0.01, 0.01, at, lon, lat);
+    const pa::Choice c = pa::chooseAxis(at, lon, lat, 20, lon[2], lat[2]);
+    QCOMPARE(c.kind, pa::Kind::Offset);
+    QVERIFY(c.sampled[0] < 0.0);
+    QCOMPARE(c.sampled[2], 0.0);
+    QVERIFY(c.sampled[4] > 0.0);
+    QVERIFY(std::fabs(c.sampled[0] + c.sampled[4]) < 1e-6);
+}
+
+void TestResultPlots::axis_offsetUnits()
+{
+    QCOMPARE(pa::offsetUnitFor(2.0).name, u"deg"_s);
+    QCOMPARE(pa::offsetUnitFor(0.1).name, u"arcmin"_s);
+    QCOMPARE(pa::offsetUnitFor(0.1).perDegree, 60.0);
+    QCOMPARE(pa::offsetUnitFor(0.001).name, u"arcsec"_s);
+}
+
+void TestResultPlots::separation_knownValues()
+{
+    QVERIFY(std::fabs(pa::separationDeg(0, 0, 90, 0) - 90.0) < 1e-9);
+    QVERIFY(std::fabs(pa::separationDeg(10, 89, 190, 89) - 2.0) < 1e-9);
+    QVERIFY(std::fabs(pa::separationDeg(359.5, 0, 0.5, 0) - 1.0) < 1e-9);
+    QCOMPARE(pa::separationDeg(5, 5, 5, 5), 0.0);
+}
+
+void TestResultPlots::nearest_indexOfTheProbe()
+{
+    const QVector<double> keys{ 100.0, 101.0, 102.0, 103.0 };
+    QCOMPARE(pa::nearestIndex(keys, 101.4), 1);
+    QCOMPARE(pa::nearestIndex(keys, 50.0), 0);
+    QCOMPARE(pa::nearestIndex(keys, 900.0), 3);
+    QCOMPARE(pa::nearestIndex({ 5.0 }, 5.0), 0);
+}
+
+void TestResultPlots::bins_everyValueCountedOnce()
+{
+    const std::vector<double> v{ 0.0, 0.1, 0.5, 0.9, 1.0 };
+    const hist::Bins b = hist::binValues(v, 0.0, 1.0, 4);
+    QCOMPARE(b.counts.size(), 4);
+    double total = 0.0;
+    for (double c : b.counts)
+        total += c;
+    QCOMPARE(total, 5.0);
+    QCOMPARE(b.binWidth, 0.25);
+    QCOMPARE(b.centers[0], 0.125);
+}
+
+void TestResultPlots::bins_outliersGoToTheEndBins()
+{
+    const std::vector<double> v{ -100.0, 0.5, 100.0 };
+    const hist::Bins b = hist::binValues(v, 0.0, 1.0, 4);
+    QCOMPARE(b.counts.first(), 1.0);
+    QCOMPARE(b.counts.last(), 1.0);
+}
+
+void TestResultPlots::bins_hugeOutlierDoesNotOverflow()
+{
+    const std::vector<double> v{ 1e300, -1e300, std::numeric_limits<double>::max() };
+    const hist::Bins b = hist::binValues(v, 0.0, 1.0, 8);
+    QCOMPARE(b.counts.last(), 2.0);
+    QCOMPARE(b.counts.first(), 1.0);
+}
+
+void TestResultPlots::percentile_picksTheRank()
+{
+    std::vector<double> v;
+    for (int i = 0; i <= 100; ++i)
+        v.push_back(i);
+    QCOMPARE(hist::percentile(v, 0.0), 0.0);
+    QCOMPARE(hist::percentile(v, 0.5), 50.0);
+    QCOMPARE(hist::percentile(v, 1.0), 100.0);
+    QCOMPARE(hist::percentile({}, 0.5), 0.0);
+}
+
+void TestResultPlots::marker_nearestWithinReachIsPicked()
+{
+    QCOMPARE(hist::markerAt(1.1, 1.0, 9.0, 0.5), hist::Marker::Low);
+    QCOMPARE(hist::markerAt(8.8, 1.0, 9.0, 0.5), hist::Marker::High);
+}
+
+void TestResultPlots::marker_nothingOutsideReach()
+{
+    QCOMPARE(hist::markerAt(5.0, 1.0, 9.0, 0.5), hist::Marker::None);
+    QVERIFY(hist::pickTolerance(0.0) > 0.0);
+}
+
+void TestResultPlots::marker_markersOnEachOtherSplitByThePress()
+{
+    // Both in reach and equally near: the side of the press says which to take, so either
+    // can be pulled away from the other.
+    QCOMPARE(hist::markerAt(4.9, 5.0, 5.0, 0.5), hist::Marker::Low);
+    QCOMPARE(hist::markerAt(5.1, 5.0, 5.0, 0.5), hist::Marker::High);
+    // Not equally near: the nearer.
+    QCOMPARE(hist::markerAt(5.2, 5.0, 5.3, 0.5), hist::Marker::High);
+}
+
+void TestResultPlots::drag_staysInsideTheData()
+{
+    const hist::Range now{ 2.0, 8.0 };
+    QCOMPARE(hist::draggedRange(hist::Marker::Low, -50.0, now, 0.0, 10.0, 0.01).low, 0.0);
+    QCOMPARE(hist::draggedRange(hist::Marker::High, 50.0, now, 0.0, 10.0, 0.01).high, 10.0);
+}
+
+void TestResultPlots::drag_neverCrossesTheOtherMarker()
+{
+    const hist::Range now{ 2.0, 8.0 };
+    const hist::Range low = hist::draggedRange(hist::Marker::Low, 9.0, now, 0.0, 10.0, 0.5);
+    QCOMPARE(low.low, 7.5);
+    QCOMPARE(low.high, 8.0);
+    const hist::Range high = hist::draggedRange(hist::Marker::High, 1.0, now, 0.0, 10.0, 0.5);
+    QCOMPARE(high.high, 2.5);
+    QCOMPARE(high.low, 2.0);
+    QVERIFY(low.high > low.low && high.high > high.low);
+}
+
+void TestResultPlots::drag_ignoresNonFinite()
+{
+    const hist::Range now{ 2.0, 8.0 };
+    const hist::Range r = hist::draggedRange(hist::Marker::Low,
+                                             std::numeric_limits<double>::quiet_NaN(), now, 0.0,
+                                             10.0, 0.1);
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(hist::draggedRange(hist::Marker::None, 5.0, now, 0.0, 10.0, 0.1).low, 2.0);
+}
+
+void TestResultPlots::label_runsInwardFromBothEdges()
+{
+    // The "High:" of the old window sat at the right edge and was cut; the low label at the
+    // left edge likewise.
+    QCOMPARE(hist::labelSide(0.0, 0.0, 10.0), hist::LabelSide::RunsRight);
+    QCOMPARE(hist::labelSide(10.0, 0.0, 10.0), hist::LabelSide::RunsLeft);
+    QCOMPARE(hist::labelSide(4.9, 0.0, 10.0), hist::LabelSide::RunsRight);
+    QCOMPARE(hist::labelSide(5.1, 0.0, 10.0), hist::LabelSide::RunsLeft);
+}
+
+void TestResultPlots::label_closeMarkersGetTwoRows()
+{
+    // Texts 2 wide. Both in the left half and close: the second goes under the first.
+    QCOMPARE(hist::labelRows(1.0, 1.5, 2.0, 2.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // Far apart: one row each.
+    QCOMPARE(hist::labelRows(1.0, 9.0, 2.0, 2.0, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+    // Either side of the middle they run toward each other: close enough to meet, two rows.
+    QCOMPARE(hist::labelRows(4.5, 5.5, 2.0, 2.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // ...but far enough that the texts end before they meet: one row.
+    QCOMPARE(hist::labelRows(3.0, 7.0, 0.5, 0.5, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+    // Both in the right half, close: both run left, the second goes under the first.
+    QCOMPARE(hist::labelRows(6.0, 6.2, 1.0, 1.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // A long text (the log-floor note) meets a neighbour a short one would clear.
+    QCOMPARE(hist::labelRows(1.0, 4.0, 5.0, 1.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    QCOMPARE(hist::labelRows(1.0, 4.0, 1.0, 1.0, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+}
+
+void TestResultPlots::label_text()
+{
+    QCOMPARE(hist::markerLabel(hist::Marker::High, 12.5), u"High: 12.5"_s);
+    QCOMPARE(hist::markerLabel(hist::Marker::Low, 0.0012345678), u"Low: 0.0012346"_s);
+}
+
+void TestResultPlots::axis_titleNamesTheUnit()
+{
+    QCOMPARE(hist::axisTitle(u"Jy/beam"_s), u"Pixel value (Jy/beam)"_s);
+    QCOMPARE(hist::axisTitle(u"  "_s), u"Pixel value"_s);
+}

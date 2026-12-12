@@ -26,6 +26,7 @@
 #include "LutPanelDock.h"
 #include "LayerListModel.h"
 #include "ProfileWidget.h"
+#include <QSplitter>
 #include "RemoteFileBrowserDialog.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
@@ -274,6 +275,18 @@ void vtkWindowImage::setupRenderer()
     this->stack->AddImage(this->layers->getMasterLayerActor());
     this->stack->SetActiveLayer(0);
     ren->AddViewProp(this->stack);
+
+    // The view sits in a vertical splitter whose second place is the row of result plots
+    // (#862), hidden until a tool opens one. The colour-bar strip wraps the view inside it.
+    {
+        auto *viewSplit = new QSplitter(Qt::Vertical, ui->viewerContainer);
+        viewSplit->setObjectName(u"viewSplitter"_s);
+        viewSplit->setChildrenCollapsible(false);
+        ui->viewerVLayout->replaceWidget(ui->vtk, viewSplit);
+        viewSplit->addWidget(ui->vtk);
+        viewSplit->setStretchFactor(0, 1);
+        this->buildPlotRow(viewSplit);
+    }
 
     // Colour bar: in a strip beside the image, never over it (#682).
     this->barColumn = ColourBarColumn::wrap(ui->vtk);
