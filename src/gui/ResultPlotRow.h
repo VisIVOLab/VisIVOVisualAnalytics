@@ -84,12 +84,14 @@ private:
     void purge();
     void syncChrome();
     void applyHeight();
+    void updateMinimumHeight(bool onlyIfChanged = false);
     QStringList openTitles() const;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     QPointer<QSplitter> m_outer;
     QPointer<QWidget> m_floatParent;
     QPointer<QFrame> m_frame;
+    QPointer<QWidget> m_header;
     QPointer<QTabWidget> m_tabs;
     QPointer<QToolButton> m_detachBtn;
     QPointer<QToolButton> m_titleBtn;
@@ -97,4 +99,5 @@ private:
     double m_fraction{ 0.25 };
     QByteArray m_floatGeometry;   ///< where the last floating window was left
     bool m_applyingHeight{ false };
+    int m_minHeight;   ///< the floor of the row's height: the common one or what the open tab needs
 };

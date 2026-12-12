@@ -292,6 +292,8 @@ protected:
     bool event(QEvent *e) override;
     /// A tab of a short row switches to the compact look (see applyCompactForHeight()).
     void resizeEvent(QResizeEvent *e) override;
+    /// In a row: the controls and header it carries plus a readable plot for each row of plots.
+    QSize minimumSizeHint() const override;
 
 private slots:
     void savePlot1Png();
@@ -328,6 +330,7 @@ private:
     bool m_stackShowsX{ true };
     bool m_baseStyleSaved{ false };       ///< the look before setStackedStyle changed it
     QFont m_baseTickFont, m_baseLabelFont, m_baseTitleFont;
+    int m_baseTickCountX{ 5 }, m_baseTickCountY{ 5 }, m_baseTickCountX2{ 5 }, m_baseTickCountY2{ 5 };
     QFont m_basePlot2Tick, m_basePlot2Label, m_basePlot2Title;   ///< the second plot of an image profile
     QMargins m_baseLayoutMargins, m_baseTitleMargins, m_baseContentsMargins;
     void applyAxisTitles();

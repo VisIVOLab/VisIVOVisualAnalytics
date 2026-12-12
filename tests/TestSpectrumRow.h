@@ -13,6 +13,7 @@ class TestSpectrumRow : public QObject
 private slots:
     void height_startsAtAQuarterOfTheGrid();
     void height_neverBelowTheFloorNorAboveTheCeiling();
+    void height_aTallerFloorIsKept();
     void height_aVeryShortGridKeepsItsPanes();
     void height_noGridNoHeight();
     void height_dragRemembersTheShare();

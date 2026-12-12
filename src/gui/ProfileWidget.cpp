@@ -746,7 +746,9 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
 
 void ProfileWidget::applyAxisTitles()
 {
-    if (!ui->plot1)
+    // The image profile sets its axis titles itself (sky coordinates or pixels) and keeps no
+    // copy here: with nothing to restore, leave them alone rather than blank them.
+    if (!ui->plot1 || (m_xLabelText.isEmpty() && m_yLabelText.isEmpty()))
         return;
     const bool showX = !m_stacked || m_stackShowsX;
     ui->plot1->xAxis->setLabel(showX ? m_xLabelText : QString());
@@ -769,7 +771,11 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             m_baseTitleFont = te->font();
             m_baseTitleMargins = te->margins();
         }
+        m_baseTickCountX = ui->plot1->xAxis->ticker()->tickCount();
+        m_baseTickCountY = ui->plot1->yAxis->ticker()->tickCount();
         if (ui->plot2) {
+            m_baseTickCountX2 = ui->plot2->xAxis->ticker()->tickCount();
+            m_baseTickCountY2 = ui->plot2->yAxis->ticker()->tickCount();
             m_basePlot2Tick = ui->plot2->xAxis->tickLabelFont();
             m_basePlot2Label = ui->plot2->xAxis->labelFont();
             if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0)))
@@ -808,6 +814,17 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
         te->setFont(f);
         te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+    }
+    // Fewer ticks when compact: the labels of a short axis would print over each other.
+    auto setTicks = [stacked](QCPAxis *axis, int base, int compact) {
+        if (axis && axis->ticker())
+            axis->ticker()->setTickCount(stacked ? compact : base);
+    };
+    setTicks(ui->plot1->xAxis, m_baseTickCountX, 4);
+    setTicks(ui->plot1->yAxis, m_baseTickCountY, 3);
+    if (ui->plot2) {
+        setTicks(ui->plot2->xAxis, m_baseTickCountX2, 4);
+        setTicks(ui->plot2->yAxis, m_baseTickCountY2, 3);
     }
     // The second plot of an image profile (the column one) takes the same smaller type.
     if (ui->plot2 && ui->plot2->isVisibleTo(this)) {
@@ -2163,6 +2180,40 @@ void ProfileWidget::resizeEvent(QResizeEvent *e)
         this->applyCompactForHeight();
 }
 
+QSize ProfileWidget::minimumSizeHint() const
+{
+    QSize s = QWidget::minimumSizeHint();
+    if (!hostedInRow() || !ui->plot1)
+        return s;
+    // What is not plot (the header with its Smooth / Fit controls, the stats line, the save
+    // buttons, the margins) at its own size, plus a plot that can be read for each row of
+    // plots. The row under the image takes this as the least height it may have.
+    constexpr int kReadablePlotHeight = 120;
+    const auto *v = qobject_cast<const QVBoxLayout *>(this->layout());
+    if (!v)
+        return s;
+    int chrome = v->contentsMargins().top() + v->contentsMargins().bottom();
+    int items = 0;
+    for (int i = 0; i < v->count(); ++i) {
+        const QWidget *w = v->itemAt(i)->widget();
+        if (!w || w->isHidden())
+            continue;
+        ++items;
+        // The plots themselves (or the strip that holds the two side by side) are counted below.
+        if (w == ui->plot1 || w == ui->plot2 || w->isAncestorOf(ui->plot1))
+            continue;
+        chrome += w->sizeHint().height();
+    }
+    chrome += v->spacing() > 0 ? v->spacing() * std::max(0, items - 1) : 0;
+    int plotRows = 1;
+    // Two plots one above the other need a readable height each; side by side they share one.
+    if (ui->plot2 && !ui->plot2->isHidden() && ui->plot1->parentWidget()
+        && !qobject_cast<QHBoxLayout *>(ui->plot1->parentWidget()->layout()))
+        plotRows = 2;
+    s.setHeight(std::max(s.height(), chrome + plotRows * kReadablePlotHeight));
+    return s;
+}
+
 void ProfileWidget::applyCompactForHeight()
 {
     if (!ui->plot1)
@@ -2171,8 +2222,8 @@ void ProfileWidget::applyCompactForHeight()
     // at their usual size, and they print over each other. The look the cube's stacked plots
     // use (smaller fonts, no title margin, no dead room around the plot) is the compact one.
     // Two thresholds so the change of margins cannot flip it back and forth.
-    constexpr int kEnterBelow = 130;
-    constexpr int kLeaveAbove = 170;
+    constexpr int kEnterBelow = 170;
+    constexpr int kLeaveAbove = 210;
     const int h = ui->plot1->height();
     const bool compact = m_stacked ? h < kLeaveAbove : h < kEnterBelow;
     if (compact != m_stacked)

@@ -35,6 +35,14 @@ void TestSpectrumRow::height_neverBelowTheFloorNorAboveTheCeiling()
     QCOMPARE(sr::rowHeightFor(1000, 0.9), int(std::lround(1000 * sr::kMaxFraction)));
 }
 
+void TestSpectrumRow::height_aTallerFloorIsKept()
+{
+    // What the open tab needs (here 320) replaces the common floor.
+    QCOMPARE(sr::rowHeightFor(1000, 0.1, 320), 320);
+    // And still yields to the ceiling in a short window.
+    QCOMPARE(sr::rowHeightFor(400, 0.1, 320), 240);
+}
+
 void TestSpectrumRow::height_aVeryShortGridKeepsItsPanes()
 {
     // 200 px grid: the floor (200) would leave the panes 50 px, the ceiling wins.

@@ -35,6 +35,13 @@ private:
     QByteArray m_held;
 };
 
+/// A plot that needs more than the common floor (a profile with its controls and two plots).
+class TallPlot : public FakePlot
+{
+public:
+    QSize minimumSizeHint() const override { return QSize(100, 400); }
+};
+
 /// Let queued deletions and the row's queued clean-up run.
 void drain()
 {
@@ -215,6 +222,22 @@ private slots:
         QVERIFY(a.isNull());
         QVERIFY(!b.isNull());
         QCOMPARE(m_row->count(), 1);
+    }
+
+    void theRowNeverGetsShorterThanTheTabOnShowNeeds()
+    {
+        auto *plain = new FakePlot();
+        auto *tall = new TallPlot();
+        m_row->addPlot(plain, u"plain"_s);
+        QCOMPARE(m_row->frame()->minimumHeight(), 200);   // the common floor
+        m_row->addPlot(tall, u"tall"_s);                 // becomes the tab on show
+        QVERIFY(m_row->frame()->minimumHeight() >= 400);
+        // The splitter honours it: the row is at least what the tab needs.
+        QTest::qWait(20);
+        QVERIFY(m_split->sizes().at(1) >= 400);
+        m_row->closePlot(tall);
+        drain();
+        QCOMPARE(m_row->frame()->minimumHeight(), 200);
     }
 
     void countChangedIsEmitted()

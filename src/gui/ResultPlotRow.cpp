@@ -63,7 +63,7 @@ private:
 }   // namespace
 
 ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
-    : QObject(floatParent), m_outer(outer), m_floatParent(floatParent)
+    : QObject(floatParent), m_outer(outer), m_floatParent(floatParent), m_minHeight(sr::kMinRowHeight)
 {
     m_frame = new QFrame();
     m_frame->setObjectName(u"paneFrame"_s);
@@ -97,6 +97,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
                          [this]() { this->closeAll(); });
     });
     PaneGrid::styleChrome(m_frame, parts.dot, parts.header, /*active=*/false);
+    m_header = parts.header;
     v->addWidget(parts.header);
 
     m_tabs = new QTabWidget(m_frame);
@@ -107,6 +108,9 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     m_tabs->tabBar()->installEventFilter(this);
     v->addWidget(m_tabs, 1);
 
+    // The row is never shorter than the tab on show needs to stay readable.
+    QObject::connect(m_tabs, &QTabWidget::currentChanged, this,
+                     [this]() { this->updateMinimumHeight(); });
     QObject::connect(m_tabs, &QTabWidget::tabCloseRequested, this, [this](int i) {
         if (QWidget *plot = m_tabs->widget(i))
             this->closePlot(plot);
@@ -236,6 +240,7 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
 
     const int index = m_tabs->addTab(plot, e.title);
     m_tabs->setCurrentIndex(index);
+    plot->installEventFilter(this);   // its minimum height can change (a layout request)
     plot->show();
     this->syncChrome();
     emit countChanged(count());
@@ -384,11 +389,34 @@ void ResultPlotRow::syncChrome()
     m_frame->setVisible(show);
     if (m_detachBtn)
         m_detachBtn->setEnabled(show);
+    if (show)
+        this->updateMinimumHeight();
     if (show && wasHidden) {
-        this->applyHeight();
         // The splitter is laid out a moment later when the row has just been shown.
         QTimer::singleShot(0, this, [this]() { this->applyHeight(); });
     }
+}
+
+void ResultPlotRow::updateMinimumHeight(bool onlyIfChanged)
+{
+    if (!m_frame || !m_tabs || !m_header)
+        return;
+    // The common floor, or the tab's own: the row's bar, the tab strip and the margins around
+    // them, plus the least the plot widget says it can be drawn in (its controls and a readable
+    // plot). Only the tab on show counts, so closing a tall one lets the row shrink again.
+    int need = sr::kMinRowHeight;
+    if (const QWidget *page = m_tabs->currentWidget()) {
+        const int chrome = m_header->sizeHint().height() + m_tabs->tabBar()->sizeHint().height()
+                + 6;
+        need = std::max(need, chrome + page->minimumSizeHint().height());
+    }
+    if (need == m_minHeight && onlyIfChanged)
+        return;
+    if (need != m_minHeight) {
+        m_minHeight = need;
+        m_frame->setMinimumHeight(need);
+    }
+    this->applyHeight();
 }
 
 void ResultPlotRow::applyHeight()
@@ -399,7 +427,7 @@ void ResultPlotRow::applyHeight()
     if (sz.size() != 2)
         return;
     const int total = sz[0] + sz[1];
-    const int height = sr::rowHeightFor(total, m_fraction);
+    const int height = sr::rowHeightFor(total, m_fraction, m_minHeight);
     if (height <= 0 || height == sz[1])
         return;
     m_applyingHeight = true;
@@ -411,6 +439,11 @@ bool ResultPlotRow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_outer.data() && event->type() == QEvent::Resize) {
         QTimer::singleShot(0, this, [this]() { this->applyHeight(); });
+    } else if (event->type() == QEvent::LayoutRequest && m_tabs
+               && watched == m_tabs->currentWidget()) {
+        // The page's own controls changed what it needs: the row follows (a no-op when the
+        // number is the same, so the height the user chose is left alone).
+        QTimer::singleShot(0, this, [this]() { this->updateMinimumHeight(/*onlyIfChanged=*/true); });
     } else if (m_tabs && watched == m_tabs->tabBar() && event->type() == QEvent::MouseButtonDblClick) {
         auto *me = static_cast<QMouseEvent *>(event);
         const int i = m_tabs->tabBar()->tabAt(me->pos());
