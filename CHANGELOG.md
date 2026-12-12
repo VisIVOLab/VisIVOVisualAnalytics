@@ -60,8 +60,12 @@ through a default mask, and every tool takes its parameters in the Inspector.
   and enables the polarimetry tools from the file's own Stokes axis, without
   companion files. A file whose spectral axis comes after the Stokes axis (CASA
   order RA, DEC, STOKES, FREQ, with several planes of both) is not reported as a
-  cube, since its channels would be Stokes planes; the image routes say to
-  reorder the axes.
+  cube, since its channels would be Stokes planes. The open answer carries the
+  reason (`not_displayable_reason`) and the app says "reorder the axes" in a
+  message, instead of opening a window that stays on "Loading image". A refused
+  image, tile or slice request now shows the backend's reason, not "server
+  replied: Unprocessable Entity", and a failed image load clears the "Loading
+  image…" text and keeps the reason in the status bar.
 - **Commands that cannot run are greyed, with the reason (#858).** *Send
   Selected Region*, *Send All Regions* and *Extract PV in Linked Cube* of the
   image window, and the *PV in linked cube* button of *Profile Along Path*, are

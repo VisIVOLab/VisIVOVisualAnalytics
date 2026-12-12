@@ -1252,6 +1252,15 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
     // reference, the path every backend call reads that field by, and shows it
     // as "volume · field". Any other dataset keeps the path it was opened by.
     QString path = openedPath;
+    // A file no viewer can show (axes in CASA order, #875): said here, with the
+    // backend's reason, instead of a window that waits for tiles the backend
+    // refuses and shows only "server replied: Unprocessable Entity".
+    if (!opened.notDisplayableReason.isEmpty()) {
+        QString closeError;
+        client.closeDataset(opened.datasetId, closeError);
+        QMessageBox::warning(this, QFileInfo(openedPath).fileName(), opened.notDisplayableReason);
+        return;
+    }
     if (!opened.fieldName.isEmpty()) {
         visivo::rememberFieldNames(opened.fields);
         for (const auto &field : opened.fields) {

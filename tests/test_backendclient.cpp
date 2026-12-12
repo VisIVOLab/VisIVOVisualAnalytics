@@ -897,14 +897,17 @@ struct CrossmatchBackend
 {
     QTcpServer server;
     bool listening{ false };
-    CrossmatchBackend(int status, const QByteArray &body, const QByteArray &type)
+    CrossmatchBackend(int status, const QByteArray &body, const QByteArray &type,
+                      const QByteArray &route = "/v1/astrometry/crossmatch/")
     {
         listening = server.listen(QHostAddress::LocalHost);
-        QObject::connect(&server, &QTcpServer::newConnection, &server, [this, status, body, type]() {
+        QObject::connect(&server, &QTcpServer::newConnection, &server,
+                         [this, status, body, type, route]() {
             QTcpSocket *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, status, body, type]() {
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                             [socket, status, body, type, route]() {
                 const QByteArray request = socket->readAll();
-                const bool crossmatch = request.contains("/v1/astrometry/crossmatch/");
+                const bool crossmatch = request.contains(route);
                 const int code = crossmatch ? status : 404;
                 const QByteArray payload =
                         crossmatch ? body : QByteArray("{\"detail\":\"Not Found\"}");
@@ -1007,6 +1010,20 @@ void TestBackendClient::cubePlane_carriesAnError()
     const BackendImageResult image = BackendClient::imageFromSlice(slice);
     QVERIFY(!image.valid);
     QCOMPARE(image.error, slice.error);
+}
+
+void TestBackendClient::imageRefusal_showsTheBackendsReason()
+{
+    using namespace Qt::StringLiterals;
+    // A file no viewer can show: the tile route refuses it with a reason, and
+    // the window must show that, not Qt's "server replied: Unprocessable Entity".
+    const QByteArray body = R"({"detail":"Reorder the axes so that the spectral axis comes first."})";
+    CrossmatchBackend backend(422, body, "application/json", "/v1/image/tile");
+    QVERIFY(backend.listening);
+    BackendClient client(u"http://127.0.0.1:%1"_s.arg(backend.server.serverPort()));
+    const BackendImageTileResult tile = client.requestImageTile(u"ds1"_s, 0, 0, 0, 256);
+    QVERIFY(!tile.valid);
+    QCOMPARE(tile.error, u"Reorder the axes so that the spectral axis comes first."_s);
 }
 
 void TestBackendClient::extraAxes_areParsedAndNamed()

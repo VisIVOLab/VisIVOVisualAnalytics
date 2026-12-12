@@ -86,6 +86,7 @@ private slots:
     void cubePlane_carriesAnError();
 
     // ── The axes a cube drops, from the open answer (#875) ────────────────────
+    void imageRefusal_showsTheBackendsReason();
     void extraAxes_areParsedAndNamed();
     void extraAxes_aStokesAxisOfSeveralPlanesIsTheFilesOwn();
 };

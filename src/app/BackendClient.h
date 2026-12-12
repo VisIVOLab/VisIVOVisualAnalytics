@@ -225,6 +225,9 @@ struct BackendOpenDatasetResult
     QString degenerateAxesSummary;
     /// The axes past the three of a cube, each at the plane shown (#875).
     QList<visivo::ExtraAxis> extraAxes;
+    /// Why no viewer can show the file (it opened as neither image nor cube);
+    /// empty for every file one can. The window is not opened when it is set.
+    QString notDisplayableReason;
     QString wcsStatus{ QStringLiteral("ok") };
     QString wcsWarningMessage;
     QList<int> wcsSanitizedAxes;

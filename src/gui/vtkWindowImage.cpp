@@ -1253,12 +1253,16 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                                 .arg(QString::fromStdString(result.errorMessage));
                              m_reloadKeepsView = false;
                              this->m_loadingActor->VisibilityOff();
+                             // Drawn now: hiding the text alone left "Loading
+                             // image…" on screen until something else rendered.
+                             this->vtkRender();
                              this->persistentStatusActive = false;
                              this->statusMessageClearTimer.stop();
+                             // Until the next message, not four seconds: it is the
+                             // only place the user is told why nothing appeared.
                              this->statusBar()->showMessage(result.errorMessage.empty()
                                                                     ? u"Could not load full-resolution remote image."_s
-                                                                    : QString::fromStdString(result.errorMessage),
-                                                            4000);
+                                                                    : QString::fromStdString(result.errorMessage));
                              // Layers asked for while this loaded are waiting in
                              // the queue; with the master settled (the preview is
                              // on screen) nothing else would start them.

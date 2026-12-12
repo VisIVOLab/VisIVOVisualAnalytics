@@ -884,6 +884,8 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.degenerateAxesSummary =
             object.value(QStringLiteral("degenerate_axes_summary")).toString();
     result.extraAxes = visivo::parseExtraAxes(object.value(QStringLiteral("extra_axes")).toArray());
+    result.notDisplayableReason =
+            object.value(QStringLiteral("not_displayable_reason")).toString();
     result.wcsStatus = object.value(QStringLiteral("wcs_status")).toString(QStringLiteral("ok"));
     result.wcsWarningMessage = object.value(QStringLiteral("wcs_warning_message")).toString();
     const QJsonArray wcsSanitizedAxes = object.value(QStringLiteral("wcs_sanitized_axes")).toArray();
@@ -1131,6 +1133,8 @@ BackendOpenDatasetResult BackendClient::openSkavaDataset(const QString &obsId,
     result.degenerateAxesSummary =
             object.value(QStringLiteral("degenerate_axes_summary")).toString();
     result.extraAxes = visivo::parseExtraAxes(object.value(QStringLiteral("extra_axes")).toArray());
+    result.notDisplayableReason =
+            object.value(QStringLiteral("not_displayable_reason")).toString();
     result.wcsStatus = object.value(QStringLiteral("wcs_status")).toString(QStringLiteral("ok"));
     result.wcsWarningMessage = object.value(QStringLiteral("wcs_warning_message")).toString();
     const QJsonArray wcsSanitizedAxes = object.value(QStringLiteral("wcs_sanitized_axes")).toArray();
@@ -1828,10 +1832,13 @@ BackendCubeSliceResult BackendClient::requestSlice(const QString &datasetId, con
         request.insert(QStringLiteral("y1"), region->bottom());
     }
     const QJsonDocument body(request);
+    // The reason a refusal gives (a file the viewer cannot show, say) is in the
+    // response body: Qt's own text is only "server replied: Unprocessable Entity".
+    int status = 0;
     const QByteArray payload =
-            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/cube/slice")), body, error);
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/cube/slice")), body, error, nullptr, &status);
     if (!error.isEmpty()) {
-        result.error = error;
+        result.error = visivo::refusalText(status, payload, error);
         return result;
     }
     const QJsonObject object = QJsonDocument::fromJson(payload).object();
@@ -3784,10 +3791,13 @@ BackendImageResult BackendClient::requestImage(const QString &datasetId) const
     BackendImageResult result;
     QString error;
     const QJsonDocument body(QJsonObject{ { QStringLiteral("dataset_id"), datasetId } });
+    // The reason a refusal gives (a file the viewer cannot show, say) is in the
+    // response body: Qt's own text is only "server replied: Unprocessable Entity".
+    int status = 0;
     const QByteArray payload =
-            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/image/full")), body, error);
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/image/full")), body, error, nullptr, &status);
     if (!error.isEmpty()) {
-        result.error = error;
+        result.error = visivo::refusalText(status, payload, error);
         return result;
     }
     const QJsonObject object = QJsonDocument::fromJson(payload).object();
@@ -3819,10 +3829,13 @@ BackendImageResult BackendClient::requestImagePreview(const QString &datasetId,
     QString error;
     const QJsonDocument body(QJsonObject{ { QStringLiteral("dataset_id"), datasetId },
                                           { QStringLiteral("max_longest_side"), maxLongestSide } });
+    // The reason a refusal gives (a file the viewer cannot show, say) is in the
+    // response body: Qt's own text is only "server replied: Unprocessable Entity".
+    int status = 0;
     const QByteArray payload =
-            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/image/preview")), body, error);
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/image/preview")), body, error, nullptr, &status);
     if (!error.isEmpty()) {
-        result.error = error;
+        result.error = visivo::refusalText(status, payload, error);
         return result;
     }
     const QJsonObject object = QJsonDocument::fromJson(payload).object();
@@ -3879,10 +3892,13 @@ BackendImageTileResult BackendClient::requestImageTile(const QString &datasetId,
             { QStringLiteral("tile_x"), tileX },
             { QStringLiteral("tile_y"), tileY },
             { QStringLiteral("tile_size"), tileSize } });
+    // The reason a refusal gives (a file the viewer cannot show, say) is in the
+    // response body: Qt's own text is only "server replied: Unprocessable Entity".
+    int status = 0;
     const QByteArray payload =
-            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/image/tile")), body, error);
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/image/tile")), body, error, nullptr, &status);
     if (!error.isEmpty()) {
-        result.error = error;
+        result.error = visivo::refusalText(status, payload, error);
         return result;
     }
     const QJsonObject object = QJsonDocument::fromJson(payload).object();

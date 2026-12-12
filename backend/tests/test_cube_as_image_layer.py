@@ -166,6 +166,7 @@ async def test_the_stokes_plane_a_cube_shows_is_reported(
     path = _write_axes(tmp_path / "q.fits", data, [_RA, _DEC, _FREQ, ("STOKES", 2.0, 1.0, 1.0)])
     opened, _ = await _open(client, auth_headers, path)
     assert opened["kind"] == "cube"
+    assert opened["not_displayable_reason"] == ""
     assert opened["extra_axes"] == [
         {"ctype": "STOKES", "size": 3, "index_shown": 0, "value": 2.0, "label": "Q"}]
     # A plain cube has none.
@@ -187,6 +188,10 @@ async def test_a_casa_order_file_with_the_spectral_axis_last_is_not_a_cube(
     opened, headers = await _open(client, auth_headers, path)
     assert opened["kind"] == "image"
     assert opened["extra_axes"] == []
+    # The open answer carries the reason, so the client refuses before it opens
+    # a window that would wait for tiles the backend will not serve.
+    assert "spectral axis" in opened["not_displayable_reason"]
+    assert "FREQ" in opened["not_displayable_reason"]
     preview = await client.post("/v1/image/preview",
                                 json={"dataset_id": opened["dataset_id"]}, headers=headers)
     body = preview.json()

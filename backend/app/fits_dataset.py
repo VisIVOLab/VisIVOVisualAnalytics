@@ -1248,6 +1248,9 @@ class ScientificFitsDataset:
             "active_axes": len(self.active_axes),
             "degenerate_axes_summary": self.degenerate_axes_summary(),
             "extra_axes": self.extra_axes() if kind == "cube" else [],
+            # Why no viewer can show this file ("" when one can): the client says it
+            # before opening a window that would only wait for tiles that never come.
+            "not_displayable_reason": self.not_a_plane_reason() if kind == "image" else "",
             "wcs_status": self.wcs_status,
             "wcs_warning_message": self.wcs_warning_message,
             "wcs_sanitized_axes": list(self.wcs_sanitized_axes),

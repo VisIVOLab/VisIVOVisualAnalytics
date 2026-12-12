@@ -177,6 +177,9 @@ class OpenDatasetResponse(BaseModel):
     # Non-degenerate axes a cube drops, each showing its first plane (a STOKES
     # axis of a polarisation cube): {ctype, size, index_shown, value, label}.
     extra_axes: list[dict[str, Any]] = []
+    # Set when the file opens as neither an image nor a cube (CASA axis order);
+    # the reason, for the user. Empty for every file a viewer can show.
+    not_displayable_reason: str = ""
     wcs_status: str = "ok"
     wcs_warning_message: str = ""
     wcs_sanitized_axes: list[int] = []
