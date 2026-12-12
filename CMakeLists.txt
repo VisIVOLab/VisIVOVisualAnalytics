@@ -449,6 +449,13 @@ set(PROJECT_SOURCES
         src/gui/CubeRenderHint.h
         src/gui/PaneLayoutModel.h
         src/gui/SpectrumRowModel.h
+        src/gui/ResultPlotRow.cpp
+        src/gui/ResultPlotRow.h
+        src/gui/ResultPlotRowModel.h
+        src/gui/HistogramModel.h
+        src/gui/PixelHistogramWidget.cpp
+        src/gui/PixelHistogramWidget.h
+        src/gui/ProfileSkyAxis.h
         src/gui/ViewportRefitGate.h
         src/gui/WindowPlacement.h
         src/gui/WindowSwap.h
@@ -917,6 +924,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Probe.cpp
         src/gui/vtkWindowImage_Dynspec.cpp
         src/gui/vtkWindowImage_Measurement.cpp
+        src/gui/vtkWindowImage_ResultPlots.cpp
         src/gui/vtkWindowImage_Contours.cpp
         src/gui/vtkWindowImage_DisplayUnits.cpp
         src/gui/ContourLayer.cpp

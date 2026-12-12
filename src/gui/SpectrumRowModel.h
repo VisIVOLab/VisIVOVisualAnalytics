@@ -37,9 +37,10 @@ inline Mode modeFromToken(const QString &token)
 
 /// The row starts at a quarter of the grid's height.
 constexpr double kDefaultFraction = 0.25;
-/// Never shorter than this (px): a plot with its axis and title needs it, and a row dragged
-/// shut would read as a bug rather than as closed.
-constexpr int kMinRowHeight = 150;
+/// Never shorter than this (px): the row's own bar, a tab strip and a stats line take about
+/// 110 of it, and the plot needs the rest for its title, tick labels and axis title; a row
+/// dragged shut would read as a bug rather than as closed.
+constexpr int kMinRowHeight = 200;
 /// Never taller than this share of the grid: the panes above must stay usable, and they
 /// give up the same height whichever layout they are in.
 constexpr double kMaxFraction = 0.6;

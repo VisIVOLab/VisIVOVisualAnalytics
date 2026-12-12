@@ -12,6 +12,7 @@
 #include "BrightnessUnitControl.h"
 #include "LutColourBar.h"
 #include "ContourSettingsPanel.h"
+#include "ImageLayerContext.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
 #include "ProfileWidget.h"
@@ -72,10 +73,31 @@ QString vtkWindowImage::shownBunit() const
                         : this->remoteDatasetBunit;
 }
 
-QString vtkWindowImage::layerValueUnit(int layerRow) const
+QString vtkWindowImage::layerFileUnit(int layerRow)
 {
+    // A layer that is not the base is not rescaled by a brightness-unit choice (only the base
+    // image is reloaded in it): its values are in the unit of its own file, and a derived layer
+    // that has no file in the base file's.
+    const QString path = this->layers && layerRow >= 0 && layerRow != this->layers->getMasterIndex()
+            ? this->layers->layerFilepath(layerRow) : QString();
+    if (path.isEmpty() || path == this->filepath)
+        return this->remoteDatasetBunit;
+    const auto cached = this->m_layerBunit.constFind(path);
+    if (cached != this->m_layerBunit.constEnd())
+        return cached.value();
+    const QString bunit = visivo::layerctx::headerKeyword(this->layerCardsForPath(path), u"BUNIT"_s);
+    this->m_layerBunit.insert(path, bunit);
+    return bunit;
+}
+
+QString vtkWindowImage::layerValueUnit(int layerRow)
+{
+    // The base image is shown in the chosen brightness unit; any other layer in the unit its
+    // values really have, so a bar or a plot never pairs another layer's numbers with the base
+    // image's display unit.
+    const bool base = !this->layers || layerRow < 0 || layerRow == this->layers->getMasterIndex();
     return visivo::stokes::roleValueTitle(m_stokesRoles.value(layerRow, StokesRole::None),
-                                          this->shownBunit());
+                                          base ? this->shownBunit() : this->layerFileUnit(layerRow));
 }
 
 void vtkWindowImage::refreshColourBarTitle()
@@ -133,6 +155,9 @@ void vtkWindowImage::reloadForBrightnessUnit(double factor)
             m_contourPanel->setProblem(problem);
         }
     }
+    // The markers take the scaled colour range; the pixels are counted again when the
+    // reloaded image arrives (applyRemoteMasterLayer).
+    this->syncHistogramPanel(/*resample=*/false);
     this->reloadBaseImage();
 }
 

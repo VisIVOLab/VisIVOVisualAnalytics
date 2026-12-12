@@ -37,7 +37,7 @@ void TestSpectrumRow::height_neverBelowTheFloorNorAboveTheCeiling()
 
 void TestSpectrumRow::height_aVeryShortGridKeepsItsPanes()
 {
-    // 200 px grid: the floor (150) would leave the panes 50 px, the ceiling wins.
+    // 200 px grid: the floor (200) would leave the panes 50 px, the ceiling wins.
     QCOMPARE(sr::rowHeightFor(200, 0.25), 120);
 }
 

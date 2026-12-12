@@ -8,6 +8,7 @@
 
 #include "AnalysisParamStore.h"
 #include "SpectralUnitConvert.h"
+#include "ResultPlotRow.h"
 #include "SpectrumRowModel.h"
 
 #include <QApplication>
@@ -16,6 +17,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleValidator>
+#include <QDynamicPropertyChangeEvent>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QDir>
@@ -767,6 +769,12 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             m_baseTitleFont = te->font();
             m_baseTitleMargins = te->margins();
         }
+        if (ui->plot2) {
+            m_basePlot2Tick = ui->plot2->xAxis->tickLabelFont();
+            m_basePlot2Label = ui->plot2->xAxis->labelFont();
+            if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0)))
+                m_basePlot2Title = te->font();
+        }
     }
     if (m_stacked == stacked && m_stackShowsX == showXAxis)
         return;
@@ -800,6 +808,27 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
         te->setFont(f);
         te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+    }
+    // The second plot of an image profile (the column one) takes the same smaller type.
+    if (ui->plot2 && ui->plot2->isVisibleTo(this)) {
+        QFont t2 = m_basePlot2Tick, l2 = m_basePlot2Label;
+        if (stacked && t2.pointSizeF() > 0)
+            t2.setPointSizeF(std::max(6.0, t2.pointSizeF() - 1.5));
+        if (stacked && l2.pointSizeF() > 0)
+            l2.setPointSizeF(std::max(6.0, l2.pointSizeF() - 1.5));
+        for (QCPAxis *axis : { ui->plot2->xAxis, ui->plot2->yAxis }) {
+            axis->setTickLabelFont(t2);
+            axis->setLabelFont(l2);
+            axis->setLabelPadding(stacked ? 1 : 0);
+        }
+        if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0))) {
+            QFont f = m_basePlot2Title;
+            if (stacked && f.pointSizeF() > 0)
+                f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
+            te->setFont(f);
+            te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+        }
+        ui->plot2->replot();
     }
     this->applyAxisTitles();
     ui->plot1->replot();
@@ -2060,8 +2089,11 @@ void ProfileWidget::updateImageProfiles(const QVector<double> &keyX, const QVect
         this->refLineX->end->setCoords(probeX, ui->plot1->yAxis->range().upper);
     }
     if (auto *titleX = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
-        titleX->setText(u"X Profile"_s);
+        titleX->setText(m_imageAxes.xTitle.isEmpty() ? u"X Profile"_s : m_imageAxes.xTitle);
     }
+    if (!m_imageAxes.xLabel.isEmpty())
+        ui->plot1->xAxis->setLabel(m_imageAxes.xLabel);
+    ui->plot1->xAxis->setRangeReversed(m_imageAxes.xReversed);
     ui->plot1->replot();
 
     ui->plot2->graph()->setData(keyY, valuesY);
@@ -2072,11 +2104,79 @@ void ProfileWidget::updateImageProfiles(const QVector<double> &keyX, const QVect
         this->refLineY->end->setCoords(probeY, ui->plot2->yAxis->range().upper);
     }
     if (auto *titleY = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0))) {
-        titleY->setText(u"Y Profile"_s);
+        titleY->setText(m_imageAxes.yTitle.isEmpty() ? u"Y Profile"_s : m_imageAxes.yTitle);
     }
+    if (!m_imageAxes.yLabel.isEmpty())
+        ui->plot2->xAxis->setLabel(m_imageAxes.yLabel);
+    ui->plot2->xAxis->setRangeReversed(m_imageAxes.yReversed);
     ui->plot2->replot();
 
     showAndRaiseFirstTime();
+}
+
+void ProfileWidget::setImageAxes(const ImageAxes &axes)
+{
+    m_imageAxes = axes;
+}
+
+bool ProfileWidget::hostedInRow() const
+{
+    return property(ResultPlotRow::kHostedProperty).toBool();
+}
+
+bool ProfileWidget::event(QEvent *e)
+{
+    if (e->type() == QEvent::DynamicPropertyChange) {
+        auto *change = static_cast<QDynamicPropertyChangeEvent *>(e);
+        if (change->propertyName() == ResultPlotRow::kHostedProperty && hostedInRow())
+            this->applyHostedLayout();
+    }
+    return QWidget::event(e);
+}
+
+void ProfileWidget::applyHostedLayout()
+{
+    if (m_hostedLayoutApplied)
+        return;
+    m_hostedLayoutApplied = true;
+    // A row is short and wide: the two profiles of an image go side by side, and the save
+    // buttons take a slim strip instead of a band of their own.
+    if (auto *v = qobject_cast<QVBoxLayout *>(this->layout()); v && ui->plot1 && ui->plot2) {
+        auto *host = new QWidget(this);
+        auto *h = new QHBoxLayout(host);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(4);
+        v->removeWidget(ui->plot1);
+        v->removeWidget(ui->plot2);
+        h->addWidget(ui->plot1, 1);
+        h->addWidget(ui->plot2, 1);
+        v->insertWidget(1, host, 1);
+    }
+    if (m_specFooter && m_specFooter->layout())
+        m_specFooter->layout()->setContentsMargins(8, 2, 8, 2);
+}
+
+void ProfileWidget::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    if (hostedInRow())
+        this->applyCompactForHeight();
+}
+
+void ProfileWidget::applyCompactForHeight()
+{
+    if (!ui->plot1)
+        return;
+    // A short row leaves the plot too little height for a title, tick labels and an axis title
+    // at their usual size, and they print over each other. The look the cube's stacked plots
+    // use (smaller fonts, no title margin, no dead room around the plot) is the compact one.
+    // Two thresholds so the change of margins cannot flip it back and forth.
+    constexpr int kEnterBelow = 130;
+    constexpr int kLeaveAbove = 170;
+    const int h = ui->plot1->height();
+    const bool compact = m_stacked ? h < kLeaveAbove : h < kEnterBelow;
+    if (compact != m_stacked)
+        this->setStackedStyle(compact, /*showXAxis=*/true);
 }
 
 void ProfileWidget::applyPlotTheme(bool dark)
@@ -2226,6 +2326,9 @@ void ProfileWidget::savePlot2Png()
 
 void ProfileWidget::showAndRaiseFirstTime()
 {
+    // A tab is shown by its row (a hidden tab must stay hidden under the one on top).
+    if (hostedInRow())
+        return;
     // On the very first call we make sure the window is visible AND in
     // front (so the user actually notices it appeared). On every subsequent
     // call we only call show(), which is a no-op if we're already visible

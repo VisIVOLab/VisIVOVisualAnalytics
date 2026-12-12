@@ -67,12 +67,15 @@ class LUTCustomizerDialog;
 class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
+class ResultPlotRow;
+class PixelHistogramWidget;
 class CatalogueTableModel;
 class QAction;
 class QJsonObject;
 class QJsonArray;
 class QCheckBox;
 class QDockWidget;
+class QSplitter;
 class QProgressDialog;
 class QFrame;
 class PaneToolbar;
@@ -1518,8 +1521,26 @@ protected:
     double angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const;
 
     // ── Histogram panel ──────────────────────────────────────────────────────
-    QPointer<QWidget> m_histogramWindow;
+    QPointer<PixelHistogramWidget> m_histogramWindow;
     void showHistogramPanel();
+    /// The histogram's sample, from the master image as shown now (unit and values).
+    void fillHistogram(PixelHistogramWidget *panel, bool keepMarkers);
+    /// The layer the histogram shows: the active one (the one the colour bar is on).
+    int histogramLayer() const;
+    int m_histogramLayer{ -1 };   ///< the layer its sample was taken from
+    /// The colour range was changed outside the histogram or the unit changed: the open
+    /// histogram follows.
+    void syncHistogramPanel(bool resample);
+
+    // ── Result plots (#862) ──────────────────────────────────────────────────
+    // Every plot the tools of this window produce is a tab of one row under the image
+    // (ResultPlotRow): row / column profile, path profile, histogram, extracted spectrum,
+    // power spectrum. A tab can be popped out and docked back; closing one frees its plot.
+    QPointer<ResultPlotRow> m_plotRow;
+    void buildPlotRow(QSplitter *outer);
+    /// Put @p plot in the row as a tab named @p title; a plot already there under @p key is
+    /// replaced.
+    void addResultPlot(QWidget *plot, const QString &title, const QString &key = {});
 
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
@@ -1857,7 +1878,11 @@ private:
     /// The unit a layer's own values are in, for its colour bar: the shown
     /// brightness unit for an intensity map, degrees for a polarisation angle,
     /// none for a ratio or an index, rad/m^2 for a rotation measure.
-    QString layerValueUnit(int layerRow) const;
+    QString layerValueUnit(int layerRow);
+    /// The unit the values of layer @p layerRow have in memory: the base image's file unit,
+    /// or the BUNIT of another layer's own file (a brightness-unit choice rescales only the
+    /// base image).
+    QString layerFileUnit(int layerRow);
     /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
     void refreshColourBarTitle();
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export

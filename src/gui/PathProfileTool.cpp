@@ -259,7 +259,10 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
             u"Profile along the path  ·  %1 valid samples of %2"_s.arg(p.validSamples).arg(p.values.size()),
             u"from %1 to %2"_s.arg(world(p.x.first(), p.y.first()), world(p.x.last(), p.y.last())));
     m_plots.adopt(path.id, plot);
-    plot->show();
+    if (m_plotHost)
+        m_plotHost(plot, u"Profile: %1"_s.arg(path.name), u"path-profile:%1"_s.arg(path.id));
+    else
+        plot->show();
     // The path was edited: the rows of the older reading describe a path that
     // is not there, so they go (the plot was just adopted: they do not close it).
     if (request.refresh && m_removeRows)

@@ -1,0 +1,55 @@
+#pragma once
+// TestResultPlots.h
+// QTest class for the pure rules behind the image window's result plots (#862): the tab titles
+// of the result row, the horizontal axis of the row / column profile in sky coordinates, and
+// the pixel histogram (binning, which marker a press takes, how far it can be dragged, on
+// which side its label sits).
+
+#include <QObject>
+
+class TestResultPlots : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void title_isKeptWhenFree();
+    void title_isNumberedWhenTaken();
+    void title_emptyBecomesPlot();
+
+    void sample_smallRowIsTakenWhole();
+    void sample_longRowKeepsBothEnds();
+    void unwrap_acrossZeroIsContinuous();
+    void unwrap_otherDirection();
+    void centre_rowAcrossZeroReadsNegativeToPositive();
+    void centre_rowAwayFromZeroIsUntouched();
+    void turn_probeLongitudeJoinsTheRow();
+    void interpolate_isLinearBetweenSamples();
+    void interpolate_noSamplesNoKeys();
+    void backwards_whenTheCoordinateFalls();
+    void axis_alignedRowIsLongitude();
+    void axis_alignedColumnIsLatitude();
+    void axis_longitudeAcrossZeroIsContinuous();
+    void axis_rotatedRowIsAnOffset();
+    void axis_otherFrameRowIsAnOffset();
+    void axis_rowOverThePoleIsAnOffsetAndMonotone();
+    void axis_noExtentOrBadSkyIsPixels();
+    void axis_offsetIsSignedBySideOfThePointer();
+    void axis_offsetUnits();
+    void separation_knownValues();
+    void nearest_indexOfTheProbe();
+
+    void bins_everyValueCountedOnce();
+    void bins_outliersGoToTheEndBins();
+    void bins_hugeOutlierDoesNotOverflow();
+    void percentile_picksTheRank();
+    void marker_nearestWithinReachIsPicked();
+    void marker_nothingOutsideReach();
+    void marker_markersOnEachOtherSplitByThePress();
+    void drag_staysInsideTheData();
+    void drag_neverCrossesTheOtherMarker();
+    void drag_ignoresNonFinite();
+    void label_runsInwardFromBothEdges();
+    void label_closeMarkersGetTwoRows();
+    void label_text();
+    void axis_titleNamesTheUnit();
+};

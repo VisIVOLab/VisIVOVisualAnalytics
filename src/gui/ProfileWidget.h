@@ -71,6 +71,18 @@ public:
     void updateImageProfiles(const QVector<double> &keyX, const QVector<double> &valuesX,
                              const QVector<double> &keyY, const QVector<double> &valuesY,
                              double probeX, double probeY, bool live);
+    /// What the two image profiles plot against, set before each update: the title and the
+    /// horizontal-axis label of the row profile (@p xTitle, @p xLabel) and of the column
+    /// profile, and whether each axis runs backwards (a longitude that falls with the pixel).
+    /// Keys are then whatever the caller passes (pixels, or degrees of the sky). Empty
+    /// strings keep the defaults.
+    struct ImageAxes
+    {
+        QString xTitle, xLabel, yTitle, yLabel;
+        bool xReversed{ false };
+        bool yReversed{ false };
+    };
+    void setImageAxes(const ImageAxes &axes);
 
     /// Apply dark (true) or light (false) plot theme to all active plots.
     void applyPlotTheme(bool dark);
@@ -275,6 +287,12 @@ signals:
     /// The drag mode ended, picked or not.
     void rangePickEnded();
 
+protected:
+    /// Sees ResultPlotRow::kHostedProperty set: the plot is now a tab (or its window).
+    bool event(QEvent *e) override;
+    /// A tab of a short row switches to the compact look (see applyCompactForHeight()).
+    void resizeEvent(QResizeEvent *e) override;
+
 private slots:
     void savePlot1Png();
     void savePlot2Png();
@@ -310,6 +328,7 @@ private:
     bool m_stackShowsX{ true };
     bool m_baseStyleSaved{ false };       ///< the look before setStackedStyle changed it
     QFont m_baseTickFont, m_baseLabelFont, m_baseTitleFont;
+    QFont m_basePlot2Tick, m_basePlot2Label, m_basePlot2Title;   ///< the second plot of an image profile
     QMargins m_baseLayoutMargins, m_baseTitleMargins, m_baseContentsMargins;
     void applyAxisTitles();
     void rescaleToData();   ///< rescaleAxes() of the spectrum, keeping the user's zoom when asked to
@@ -353,6 +372,14 @@ private:
     // mutation of the parent window can dismiss an NSSavePanel sheet.
     bool m_dialogInProgress{ false };
     void showAndRaiseFirstTime();
+    /// In a result row (ResultPlotRow::kHostedProperty): the row shows this plot, so it never
+    /// shows or raises itself, and it is laid out for a short, wide place (the two image
+    /// profiles side by side, a slim footer).
+    bool hostedInRow() const;
+    void applyHostedLayout();
+    ImageAxes m_imageAxes;
+    bool m_hostedLayoutApplied{ false };
+    void applyCompactForHeight();
 
     // Cached current spectrum (last data passed to updateSpectrumPlot /
     // plotSpectrum), used for CSV export. Two parallel vectors of the same

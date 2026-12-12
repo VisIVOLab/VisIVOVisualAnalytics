@@ -126,6 +126,18 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **Image window: result plots in a row under the image (#862).** The row /
+  column profile, the profile along a path, the pixel histogram, an extracted
+  spectrum, the angular power spectrum and a pulse profile no longer open
+  windows of their own: they are tabs of one full-width row under the image (the
+  row of the cube window's spectra). A tab can be popped out into a window and
+  docked back, and closing one deletes the plot and what it held. The profile is
+  titled *Row / column profile* and its horizontal axes are in the image's sky
+  coordinates (pixels without a celestial WCS). The histogram names the unit on
+  its axis, no longer cuts the *High* and *Low* labels at the edges, and its
+  markers are dragged on the plot with the image following; the cube window's
+  slice histogram is the same widget.
+
 - **Commands that cannot run are greyed, with the reason (#858).** *Send
   Selected Region*, *Send All Regions* and *Extract PV in Linked Cube* of the
   image window, and the *PV in linked cube* button of *Profile Along Path*, are

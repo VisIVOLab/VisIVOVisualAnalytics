@@ -19,6 +19,7 @@
 
 #include "LayerListModel.h"   // src/, not src/gui/
 #include "PathProfileTool.h"
+#include "ResultPlotRow.h"
 #include "RegionImport.h"
 #include "RegionSessionController.h"
 #include "SessionDataTree.h"
@@ -146,6 +147,11 @@ bool vtkWindowImage::removeLayerRow(int row)
 
 void vtkWindowImage::forgetResultProduct(const QString &id)
 {
+    // The plots of this row, in the row under the image, go with it and free their curves.
+    if (m_plotRow) {
+        m_plotRow->closeKey(u"spectrum:"_s + id);
+        m_plotRow->closeKey(u"power-spectrum:"_s + id);
+    }
     m_extractedSpectra.remove(id);
     m_figureOptions.remove(id);
     m_powerSpectra.remove(id);

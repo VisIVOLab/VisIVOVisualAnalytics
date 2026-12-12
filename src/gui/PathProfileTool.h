@@ -142,6 +142,14 @@ public:
         m_removeRows = std::move(remover);
     }
 
+    /// Where a finished plot goes: (plot, tab title, key of its path). Without one the plot
+    /// opens as a window of its own (the cube window); an image window puts it in its row of
+    /// result plots (#862). The host owns the plot from then on; closing it frees it.
+    void setPlotHost(std::function<void(QWidget *, const QString &, const QString &)> host)
+    {
+        m_plotHost = std::move(host);
+    }
+
     /// Close the plot windows of paths that are no longer in the list, and
     /// remove the Session Data rows kept from them. Undo of the deletion brings
     /// the path back, not its plot or rows.
@@ -163,6 +171,7 @@ private:
     PathPlotBook<ProfileWidget> m_plots;
     QHash<int, Request> m_requests;   ///< the last request of each path, to read it again
     std::function<void(const QStringList &)> m_removeRows;
+    std::function<void(QWidget *, const QString &, const QString &)> m_plotHost;
     QWidget *m_plotParent{ nullptr };
     int m_running{ 0 };             ///< runs not answered yet (the Measure button is busy)
 };

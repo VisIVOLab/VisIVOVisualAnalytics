@@ -14,7 +14,9 @@
 #include "ImageLayerLoadTask.h"
 #include "LUTCustomizerDialog.h"
 #include "LayerListModel.h"
+#include "ProfileSkyAxis.h"
 #include "ProfileWidget.h"
+#include "ResultPlotRow.h"
 #include "RemoteFileBrowserDialog.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
@@ -498,7 +500,8 @@ void vtkWindowImage::setProbeModeActive(bool active)
 
     if (!this->profileWidget) {
         this->profileWidget = new ProfileWidget(this);
-        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive, u"Profile"_s);
+        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive,
+                                          u"Row / column profile"_s);
         // Label the profile value axis with the physical unit (BUNIT) when known.
         this->profileWidget->setupImagePlots(
                 u"Pixel"_s,
@@ -509,8 +512,11 @@ void vtkWindowImage::setProbeModeActive(bool active)
                 ui->actionProfile->setChecked(false);
             }
         });
+        // A tab of the row under the image (#862); closing the tab ends the probe profile.
+        this->addResultPlot(this->profileWidget, u"Row / column profile"_s, u"probe-profile"_s);
     } else {
-        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive, u"Profile"_s);
+        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive,
+                                          u"Row / column profile"_s);
     }
 
     if (!this->probeValid) {
@@ -524,8 +530,12 @@ void vtkWindowImage::setProbeModeActive(bool active)
     }
     this->refreshProbeOverlay();
     this->updateProbeProfile();
-    this->profileWidget->show();
-    this->profileWidget->raise();
+    if (this->m_plotRow && this->m_plotRow->contains(this->profileWidget)) {
+        this->m_plotRow->raisePlot(this->profileWidget);
+    } else {
+        this->profileWidget->show();
+        this->profileWidget->raise();
+    }
     this->vtkRender();
 }
 
@@ -566,7 +576,100 @@ void vtkWindowImage::updateProbeProfile()
         keyY[idx] = origin[1] + (y - extent[2]) * spacing[1];
         valuesY[idx] = this->layers->getPixelValue(this->layers->getMasterIndex(), this->probeVoxel[0], y);
     }
-    this->profileWidget->updateImageProfiles(keyX, valuesX, keyY, valuesY,
-                                             this->m_probeFullPixel[0], this->m_probeFullPixel[1],
+    // The horizontal axes: the sky along the row and the column when the image has a
+    // celestial WCS, pixels otherwise (#862).
+    const double probeX = this->m_probeFullPixel[0];
+    const double probeY = this->m_probeFullPixel[1];
+    ProfileWidget::ImageAxes axes;
+    axes.xTitle = u"Row profile  ·  Y=%1"_s.arg(this->m_probeFullPixel[1]);
+    axes.yTitle = u"Column profile  ·  X=%1"_s.arg(this->m_probeFullPixel[0]);
+    axes.xLabel = u"X pixel"_s;
+    axes.yLabel = u"Y pixel"_s;
+    double markX = probeX, markY = probeY;
+    if (this->remoteHasCelestialAxes()) {
+        namespace pa = visivo::profileaxis;
+        // The frame and projection of the readout (remoteNativeSkyAt + the chosen frame).
+        const auto skyAt = [this](double px, double py, double &lon, double &lat) {
+            double nativeX = 0.0, nativeY = 0.0;
+            return this->remoteNativeSkyAt(px, py, nativeX, nativeY)
+                    && this->convertRemoteCelestialCoordinates(nativeX, nativeY, lon, lat);
+        };
+        double probeLon = 0.0, probeLat = 0.0;
+        const bool probeOnSky = skyAt(probeX, probeY, probeLon, probeLat);
+        // The sky at a few pixels of a row (alongX) or a column, and the axis they make.
+        struct Axis
+        {
+            pa::Choice choice;
+            QVector<int> at;
+        };
+        const auto axisOf = [&](const QVector<double> &pixels, bool alongX) {
+            Axis ax;
+            if (!probeOnSky)
+                return ax;
+            ax.at = pa::sampleIndices(pixels.size());
+            QVector<double> lon, lat;
+            for (const int i : std::as_const(ax.at)) {
+                double lo = 0.0, la = 0.0;
+                if (!(alongX ? skyAt(pixels[i], probeY, lo, la) : skyAt(probeX, pixels[i], lo, la)))
+                    return Axis{};
+                lon.push_back(lo);
+                lat.push_back(la);
+            }
+            const int probeAt = pa::nearestIndex(pixels, alongX ? probeX : probeY);
+            ax.choice = pa::chooseAxis(ax.at, lon, lat, probeAt, probeLon, probeLat);
+            return ax;
+        };
+        const Axis row = axisOf(keyX, true);
+        const Axis column = axisOf(keyY, false);
+        const QString nameLon = this->selectedFrameAxisTitle(0);
+        const QString nameLat = this->selectedFrameAxisTitle(1);
+        const QString posText = u"%1 = %2, %3 = %4"_s.arg(
+                nameLon, this->formatRemoteOverlayCoordinate(0, probeLon), nameLat,
+                this->formatRemoteOverlayCoordinate(1, probeLat));
+        // One axis: its keys, label, title, direction and the pointer's value on it. The title
+        // names only what is true of it: the row passes through the pointer.
+        const auto apply = [&](const Axis &ax, const QVector<double> &pixels, bool isRow,
+                               QVector<double> &keys, double &mark, QString &label,
+                               QString &title, bool &reversed) {
+            const QString what = isRow ? u"Row profile"_s : u"Column profile"_s;
+            if (ax.choice.kind == pa::Kind::Pixels)
+                return;
+            QVector<double> values = ax.choice.sampled;
+            double probe = ax.choice.probe;
+            switch (ax.choice.kind) {
+            case pa::Kind::Longitude:
+                label = u"%1 (deg)"_s.arg(nameLon);
+                title = u"%1  ·  through %2"_s.arg(what, posText);
+                break;
+            case pa::Kind::Latitude:
+                label = u"%1 (deg)"_s.arg(nameLat);
+                title = u"%1  ·  through %2"_s.arg(what, posText);
+                break;
+            default: {
+                const auto [lo, hi] = std::minmax_element(values.begin(), values.end());
+                const pa::OffsetUnit unit = pa::offsetUnitFor(std::max(std::fabs(*lo), std::fabs(*hi)));
+                for (double &v : values)
+                    v *= unit.perDegree;
+                probe = 0.0;
+                label = u"Offset from the pointer along the %1 (%2)"_s.arg(
+                        isRow ? u"row"_s : u"column"_s, unit.name);
+                title = u"%1  ·  through %2"_s.arg(what, posText);
+                break;
+            }
+            }
+            keys = pa::interpolate(pixels.size(), ax.at, values);
+            if (keys.isEmpty())
+                return;
+            mark = probe;
+            reversed = pa::runsBackwards(keys);
+        };
+        QVector<double> skyX = keyX, skyY = keyY;
+        apply(row, keyX, true, skyX, markX, axes.xLabel, axes.xTitle, axes.xReversed);
+        apply(column, keyY, false, skyY, markY, axes.yLabel, axes.yTitle, axes.yReversed);
+        keyX = skyX;
+        keyY = skyY;
+    }
+    this->profileWidget->setImageAxes(axes);
+    this->profileWidget->updateImageProfiles(keyX, valuesX, keyY, valuesY, markX, markY,
                                              !this->probeFrozen);
 }
