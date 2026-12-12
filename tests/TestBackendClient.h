@@ -84,4 +84,8 @@ private slots:
     void cubePlane_wholePlaneIsNotAPreview();
     void cubePlane_stridedPlaneKeepsTheFullSize();
     void cubePlane_carriesAnError();
+
+    // ── The axes a cube drops, from the open answer (#875) ────────────────────
+    void extraAxes_areParsedAndNamed();
+    void extraAxes_aStokesAxisOfSeveralPlanesIsTheFilesOwn();
 };

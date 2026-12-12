@@ -3,6 +3,7 @@
 
 #include "AlmaArchive.h"
 #include "DatasetBeam.h"
+#include "ExtraAxes.h"
 #include "PhysicalUnits.h"
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
@@ -222,6 +223,8 @@ struct BackendOpenDatasetResult
     int height{ 0 };
     int depth{ 0 };
     QString degenerateAxesSummary;
+    /// The axes past the three of a cube, each at the plane shown (#875).
+    QList<visivo::ExtraAxis> extraAxes;
     QString wcsStatus{ QStringLiteral("ok") };
     QString wcsWarningMessage;
     QList<int> wcsSanitizedAxes;

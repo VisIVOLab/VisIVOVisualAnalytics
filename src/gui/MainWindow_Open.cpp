@@ -1334,6 +1334,7 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         if (opened.simulationVolume)
             cubeWin->setPhysicalUnits(opened.physicalUnits);
         cubeWin->setRestFrequency(opened.restFreqHz);
+        cubeWin->setExtraAxes(opened.extraAxes);   // the Stokes plane shown (#875)
         cubeWin->setServerSideRenderingAvailable(opened.serverSideRenderingAvailable);
         // The other fields of a VBT volume, each a cube of its own.
         cubeWin->setSiblingFields(opened.fields);

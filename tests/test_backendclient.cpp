@@ -1008,3 +1008,40 @@ void TestBackendClient::cubePlane_carriesAnError()
     QVERIFY(!image.valid);
     QCOMPARE(image.error, slice.error);
 }
+
+void TestBackendClient::extraAxes_areParsedAndNamed()
+{
+    using namespace Qt::StringLiterals;
+    const QJsonArray array{
+        QJsonObject{ { u"ctype"_s, u"STOKES"_s }, { u"size"_s, 4 }, { u"index_shown"_s, 0 },
+                     { u"value"_s, 2.0 }, { u"label"_s, u"Q"_s } },
+        QJsonObject{ { u"ctype"_s, u"TIME"_s }, { u"size"_s, 8 }, { u"index_shown"_s, 0 },
+                     { u"value"_s, 12.5 }, { u"label"_s, QString() } }
+    };
+    const auto axes = visivo::parseExtraAxes(array);
+    QCOMPARE(axes.size(), 2);
+    QVERIFY(axes.at(0).isStokes());
+    QCOMPARE(visivo::describeExtraAxis(axes.at(0)), u"Stokes Q (plane 1 of 4)"_s);
+    QCOMPARE(visivo::describeExtraAxisShort(axes.at(0)), u"Stokes Q"_s);
+    QCOMPARE(visivo::describeExtraAxis(axes.at(1)), u"TIME = 12.5 (plane 1 of 8)"_s);
+    QCOMPARE(visivo::describeExtraAxes(axes),
+             u"Stokes Q (plane 1 of 4), TIME = 12.5 (plane 1 of 8)"_s);
+    QVERIFY(visivo::describeExtraAxes({}).isEmpty());
+    // An older backend sends none.
+    QVERIFY(visivo::parseExtraAxes(QJsonArray{}).isEmpty());
+}
+
+void TestBackendClient::extraAxes_aStokesAxisOfSeveralPlanesIsTheFilesOwn()
+{
+    using namespace Qt::StringLiterals;
+    visivo::ExtraAxis stokes;
+    stokes.ctype = u"stokes"_s;
+    stokes.size = 4;
+    QVERIFY(visivo::hasOwnStokesAxis({ stokes }));
+    stokes.size = 1;
+    QVERIFY(!visivo::hasOwnStokesAxis({ stokes }));
+    visivo::ExtraAxis time;
+    time.ctype = u"TIME"_s;
+    time.size = 8;
+    QVERIFY(!visivo::hasOwnStokesAxis({ time }));
+}

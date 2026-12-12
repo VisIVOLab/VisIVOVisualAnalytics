@@ -53,9 +53,15 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Stokes plane for a polarisation cube. A cube whose first two axes are not on
   the sky (a position-velocity cut, for example), or an image of RA by velocity,
   is refused with both axes named, on either backend. The backend now reports a
-  FITS file with four non-degenerate axes (a polarisation cube) as a cube, with
-  the first Stokes plane; it was reported as an image and refused by every
-  route.
+  FITS file with four non-degenerate axes (RA, DEC, FREQ, STOKES) as a cube,
+  with the first Stokes plane; it was reported as an image and refused by every
+  route. The open answer lists the dropped axes (`extra_axes`), so a cube window
+  names the plane it shows ("Stokes Q (plane 1 of 4)" in the badge and tooltip)
+  and enables the polarimetry tools from the file's own Stokes axis, without
+  companion files. A file whose spectral axis comes after the Stokes axis (CASA
+  order RA, DEC, STOKES, FREQ, with several planes of both) is not reported as a
+  cube, since its channels would be Stokes planes; the image routes say to
+  reorder the axes.
 - **Commands that cannot run are greyed, with the reason (#858).** *Send
   Selected Region*, *Send All Regions* and *Extract PV in Linked Cube* of the
   image window, and the *PV in linked cube* button of *Profile Along Path*, are

@@ -139,6 +139,61 @@ async def test_a_stokes_cube_opens_as_a_cube_and_serves_its_first_stokes_plane(
     np.testing.assert_array_equal(_decode(body), data[0, 0])
 
 
+def _write_axes(path: Path, data: np.ndarray, axes: list[tuple[str, float, float, float]]) -> Path:
+    """A FITS file whose FITS axes 1..n are ``axes`` (ctype, crval, cdelt, crpix)."""
+    hdu = fits.PrimaryHDU(data.astype(">f4"))
+    for i, (ctype, crval, cdelt, crpix) in enumerate(axes, start=1):
+        hdu.header[f"CTYPE{i}"] = ctype
+        hdu.header[f"CRVAL{i}"] = crval
+        hdu.header[f"CDELT{i}"] = cdelt
+        hdu.header[f"CRPIX{i}"] = crpix
+    hdu.writeto(path)
+    return path
+
+
+_RA = ("RA---SIN", 83.8, -1e-3, 6.0)
+_DEC = ("DEC--SIN", -5.4, 1e-3, 5.0)
+_FREQ = ("FREQ", 1.4e9, 1e6, 1.0)
+
+
+@pytest.mark.asyncio
+async def test_the_stokes_plane_a_cube_shows_is_reported(
+        client: AsyncClient, auth_headers: dict, tmp_path):
+    # RA, DEC, FREQ, STOKES (Q, U, V, ...): the first plane is shown, and the
+    # open answer says which, so the client can name it and knows the file has
+    # a Stokes axis of its own.
+    data = np.random.default_rng(5).normal(size=(3, 5, 12, 16)).astype(np.float32)
+    path = _write_axes(tmp_path / "q.fits", data, [_RA, _DEC, _FREQ, ("STOKES", 2.0, 1.0, 1.0)])
+    opened, _ = await _open(client, auth_headers, path)
+    assert opened["kind"] == "cube"
+    assert opened["extra_axes"] == [
+        {"ctype": "STOKES", "size": 3, "index_shown": 0, "value": 2.0, "label": "Q"}]
+    # A plain cube has none.
+    plain = np.random.default_rng(6).normal(size=(5, 12, 16)).astype(np.float32)
+    opened, _ = await _open(client, auth_headers,
+                            _write_axes(tmp_path / "p.fits", plain, [_RA, _DEC, _FREQ]))
+    assert opened["kind"] == "cube" and opened["extra_axes"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_casa_order_file_with_the_spectral_axis_last_is_not_a_cube(
+        client: AsyncClient, auth_headers: dict, tmp_path):
+    # RA, DEC, STOKES, FREQ with several planes of both: the cube would keep
+    # RA/DEC/STOKES and its "channels" would be Stokes planes under a frequency
+    # label. Not reported as a cube; the image routes say why.
+    data = np.random.default_rng(7).normal(size=(5, 4, 12, 16)).astype(np.float32)
+    path = _write_axes(tmp_path / "casa.fits", data,
+                       [_RA, _DEC, ("STOKES", 1.0, 1.0, 1.0), _FREQ])
+    opened, headers = await _open(client, auth_headers, path)
+    assert opened["kind"] == "image"
+    assert opened["extra_axes"] == []
+    preview = await client.post("/v1/image/preview",
+                                json={"dataset_id": opened["dataset_id"]}, headers=headers)
+    body = preview.json()
+    assert not body["valid"]
+    assert "spectral axis" in body["error"] and "FREQ" in body["error"]
+
+
 @pytest.mark.asyncio
 async def test_a_plain_image_still_goes_through_the_preview(
         client: AsyncClient, auth_headers: dict, tmp_path):

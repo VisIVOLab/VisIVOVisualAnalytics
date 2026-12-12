@@ -204,6 +204,20 @@ void vtkWindowCube::setupPolarisationTools()
     updatePolarisationActions();
 }
 
+void vtkWindowCube::setExtraAxes(const QList<visivo::ExtraAxis> &axes)
+{
+    m_extraAxes = axes;
+    // A STOKES axis the cube dropped (RA, DEC, FREQ, STOKES) is the file's own:
+    // the backend reads Q and U out of it, so no companion is needed.
+    if (visivo::hasOwnStokesAxis(axes))
+        m_hasOwnStokesAxis = true;
+    updatePolarisationActions();
+    this->updateDataStatePanel();
+    const QString note = visivo::describeExtraAxes(axes);
+    if (!note.isEmpty())
+        this->statusBar()->showMessage(u"Showing %1."_s.arg(note), 10000);
+}
+
 /// "Collapsed axes: STOKES=2 (1)" → "Q". Empty when there is no collapsed
 /// Stokes axis, or when its value is not one of the four we handle.
 ///

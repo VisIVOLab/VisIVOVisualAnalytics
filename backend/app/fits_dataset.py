@@ -879,6 +879,60 @@ class ScientificFitsDataset:
             )
         return arr[cube_index(arr.shape)]
 
+    # Names of the STOKES axis values (FITS standard codes).
+    _STOKES_LABELS = {1: "I", 2: "Q", 3: "U", 4: "V", -1: "RR", -2: "LL", -3: "RL", -4: "LR",
+                      -5: "XX", -6: "YY", -7: "XY", -8: "YX"}
+
+    def _dropped_active_axes(self) -> list[int]:
+        """The non-degenerate FITS axes past the three a cube keeps (the first
+        three active ones, as cube_axes): each shows only its first plane."""
+        return list(self.active_axes[3:])
+
+    def spectral_axis_dropped(self) -> bool:
+        """A spectral axis is among the axes a cube drops. Then the file is not a
+        cube of this app: the kept three would be, say, RA, DEC and STOKES (CASA
+        order RA, DEC, STOKES, FREQ), and its "channels" would be Stokes planes
+        labelled with frequencies, so it is not reported as one."""
+        for axis in self._dropped_active_axes():
+            ctype = str(self.header.get(f"CTYPE{axis}", "")).strip().upper()
+            if ctype.startswith(self._SPECTRAL_CTYPE_PREFIXES):
+                return True
+        return False
+
+    def not_a_plane_reason(self) -> str:
+        """Why a file with more than three non-degenerate axes opens as neither
+        an image nor a cube, or "" when it does not apply."""
+        if len(self.active_axes) > 3 and self.spectral_axis_dropped():
+            names = ", ".join(str(self.header.get(f"CTYPE{a}", f"AXIS{a}")).strip()
+                              for a in self.active_axes)
+            return (f"This file has {len(self.active_axes)} axes with data ({names}) and its "
+                    "spectral axis is not among the first three, so it is neither an image "
+                    "nor a cube. Reorder the axes so that the spectral axis comes before "
+                    "the Stokes axis (RA, DEC, FREQ, STOKES), for example with CASA "
+                    "exportfits or astropy.")
+        return ""
+
+    def extra_axes(self) -> list[dict[str, Any]]:
+        """The non-degenerate axes a cube drops, each with the plane it shows (the
+        first): ``ctype``, ``size``, ``index_shown`` (0-based), the axis
+        ``value`` there and, for a STOKES axis, its ``label`` ("I", "Q", ...).
+        Empty for an image or a three-axis cube. The client reads the Stokes axis
+        of the file itself from here (polarimetry from one file) and says which
+        plane the window shows."""
+        out: list[dict[str, Any]] = []
+        for axis in self._dropped_active_axes():
+            ctype = str(self.header.get(f"CTYPE{axis}", "")).strip()
+            crval = self._axis_float(f"CRVAL{axis}")
+            crpix = self._axis_float(f"CRPIX{axis}", 1.0)
+            cdelt = self._axis_float(f"CDELT{axis}", 1.0)
+            value = crval + (1.0 - crpix) * cdelt
+            label = ""
+            if ctype.upper() == "STOKES":
+                label = self._STOKES_LABELS.get(int(round(value)), "")
+            out.append({"ctype": ctype, "size": int(self.axis_sizes[axis - 1]),
+                        "index_shown": 0, "value": value, "label": label})
+        return out
+
     def degenerate_axes_summary(self) -> str:
         entries: list[str] = []
         for axis in self.degenerate_axes:
@@ -1157,12 +1211,15 @@ class ScientificFitsDataset:
         if len(self.active_axes) == 2:
             width, height, depth = squeezed[0], squeezed[1], 1
             kind = "image"
-        elif len(self.active_axes) >= 3:
-            # Three or more: the cube is the first three active FITS axes (the
-            # last three numpy ones, cube_axes) and any further active axis, a
-            # real STOKES axis for one, keeps its first plane. Reported as "image"
-            # (4 axes fell into the branch below) a polarisation cube was refused
-            # by every cube route and by the image routes alike (#875).
+        elif len(self.active_axes) == 3 or (
+                len(self.active_axes) > 3 and not self.spectral_axis_dropped()):
+            # Three: the cube. More: the cube is the first three active FITS axes
+            # (the last three numpy ones, cube_axes) and any further active axis, a
+            # real STOKES axis for one, keeps its first plane (extra_axes says
+            # which). Reported as "image" (4 axes fell into the branch below) a
+            # polarisation cube was refused by every cube route and by the image
+            # routes alike (#875). Not when the spectral axis is one of the
+            # dropped ones: see spectral_axis_dropped().
             width, height, depth = squeezed[0], squeezed[1], squeezed[2]
             kind = "cube"
         else:
@@ -1190,6 +1247,7 @@ class ScientificFitsDataset:
             "kind": kind,
             "active_axes": len(self.active_axes),
             "degenerate_axes_summary": self.degenerate_axes_summary(),
+            "extra_axes": self.extra_axes() if kind == "cube" else [],
             "wcs_status": self.wcs_status,
             "wcs_warning_message": self.wcs_warning_message,
             "wcs_sanitized_axes": list(self.wcs_sanitized_axes),

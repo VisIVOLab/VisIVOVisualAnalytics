@@ -8290,6 +8290,12 @@ void vtkWindowCube::updateDataStatePanel()
     if (this->useCameraRoiRefinement) {
         badge += u" \u00b7 ROI"_s;
     }
+    // The plane of each axis the cube does not show, so "Q" is never mistaken for "I".
+    QStringList extraShort;
+    for (const visivo::ExtraAxis &axis : std::as_const(m_extraAxes))
+        extraShort << visivo::describeExtraAxisShort(axis);
+    if (!extraShort.isEmpty())
+        badge += u" \u00b7 "_s + extraShort.join(u", "_s);
     if (!degenerateSummary.isEmpty()) {
         badge += u" \u26a0"_s; // warning sign — collapsed axes
     }
@@ -8306,6 +8312,10 @@ void vtkWindowCube::updateDataStatePanel()
                                  : u"on this machine"_s);
     if (!degenerateSummary.isEmpty()) {
         tip += u"\n\u26a0 Collapsed axes: %1"_s.arg(degenerateSummary);
+    }
+    if (!m_extraAxes.isEmpty()) {
+        tip += u"\nShowing: %1 (the other planes are not in this window)"_s.arg(
+                visivo::describeExtraAxes(m_extraAxes));
     }
     // A refined box over the preview (#321).
     if (!this->m_lodStatus.isEmpty()) {

@@ -14,6 +14,7 @@
 #include "WcsAxisTicks.h"
 #include "ViewportRefitGate.h"
 #include "BackendClient.h"
+#include "app/ExtraAxes.h"
 #include "app/LineFitRequest.h"
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
@@ -480,6 +481,11 @@ public:
     /// handed to every spectrum plot so a REST-frame line list can be placed on
     /// a velocity axis — impossible without it.
     void setRestFrequency(double restFreqHz);
+    /// The axes past the three this window shows, each at its first plane (a
+    /// STOKES axis of a polarisation cube, #875): the window names the plane, and a
+    /// Stokes axis of the file's own enables the polarimetry tools without
+    /// companion files.
+    void setExtraAxes(const QList<visivo::ExtraAxis> &axes);
     /// Whether the backend can render server-side at all (its EGL probe). A
     /// CPU-only or macOS backend cannot, and then offering "Switch to Remote"
     /// sends the user into a request the backend refuses.
@@ -2298,6 +2304,7 @@ protected:
     /// True when this cube's own header carries a Stokes axis with ≥ 2 planes,
     /// so Q and U are already here and no companion is needed.
     bool m_hasOwnStokesAxis{ false };
+    QList<visivo::ExtraAxis> m_extraAxes;   ///< from the open answer: setExtraAxes()
     bool m_stokesDiscoveryActive{ false };
 
     void setupPolarisationTools();

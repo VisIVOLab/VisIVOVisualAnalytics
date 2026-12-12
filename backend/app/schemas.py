@@ -174,6 +174,9 @@ class OpenDatasetResponse(BaseModel):
     height: int = 0
     depth: int = 0
     degenerate_axes_summary: str = ""
+    # Non-degenerate axes a cube drops, each showing its first plane (a STOKES
+    # axis of a polarisation cube): {ctype, size, index_shown, value, label}.
+    extra_axes: list[dict[str, Any]] = []
     wcs_status: str = "ok"
     wcs_warning_message: str = ""
     wcs_sanitized_axes: list[int] = []

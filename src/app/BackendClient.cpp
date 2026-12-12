@@ -883,6 +883,7 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.depth = object.value(QStringLiteral("depth")).toInt();
     result.degenerateAxesSummary =
             object.value(QStringLiteral("degenerate_axes_summary")).toString();
+    result.extraAxes = visivo::parseExtraAxes(object.value(QStringLiteral("extra_axes")).toArray());
     result.wcsStatus = object.value(QStringLiteral("wcs_status")).toString(QStringLiteral("ok"));
     result.wcsWarningMessage = object.value(QStringLiteral("wcs_warning_message")).toString();
     const QJsonArray wcsSanitizedAxes = object.value(QStringLiteral("wcs_sanitized_axes")).toArray();
@@ -1129,6 +1130,7 @@ BackendOpenDatasetResult BackendClient::openSkavaDataset(const QString &obsId,
     result.depth = object.value(QStringLiteral("depth")).toInt();
     result.degenerateAxesSummary =
             object.value(QStringLiteral("degenerate_axes_summary")).toString();
+    result.extraAxes = visivo::parseExtraAxes(object.value(QStringLiteral("extra_axes")).toArray());
     result.wcsStatus = object.value(QStringLiteral("wcs_status")).toString(QStringLiteral("ok"));
     result.wcsWarningMessage = object.value(QStringLiteral("wcs_warning_message")).toString();
     const QJsonArray wcsSanitizedAxes = object.value(QStringLiteral("wcs_sanitized_axes")).toArray();

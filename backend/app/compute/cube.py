@@ -905,7 +905,7 @@ def worker_image_full(path: str) -> dict[str, Any]:
     try:
         data = dataset.squeeze_to_3d(raw)
         if data.ndim != 2:
-            raise ValueError("Image endpoint requires a 2D FITS dataset.")
+            raise ValueError(dataset.not_a_plane_reason() or "Image endpoint requires a 2D FITS dataset.")
         image = np.asarray(data, dtype=np.float32)
     finally:
         hdul.close()
@@ -933,7 +933,7 @@ def worker_image_preview(path: str, max_longest_side: int) -> dict[str, Any]:
     try:
         data = dataset.squeeze_to_3d(raw)
         if data.ndim != 2:
-            raise ValueError("Image preview endpoint requires a 2D FITS dataset.")
+            raise ValueError(dataset.not_a_plane_reason() or "Image preview endpoint requires a 2D FITS dataset.")
         full_h, full_w = int(data.shape[0]), int(data.shape[1])
         # Out-of-core: _build_preview reads only the decimated pixels straight
         # from the memmap (via np.ix_), so a multi-GB mosaic is never fully
@@ -1013,7 +1013,7 @@ def worker_image_tile(
     try:
         data = dataset.squeeze_to_3d(raw)
         if data.ndim != 2:
-            raise ValueError("Image tile endpoint requires a 2D FITS dataset.")
+            raise ValueError(dataset.not_a_plane_reason() or "Image tile endpoint requires a 2D FITS dataset.")
         full_h, full_w = int(data.shape[0]), int(data.shape[1])
         num_levels = _num_pyramid_levels(full_w, full_h, tile_size)
         if level >= num_levels:
