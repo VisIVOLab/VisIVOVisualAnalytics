@@ -139,10 +139,13 @@ A few known endpoints, so the field starts with something.
 Download a cutout from a *remote* SODA service to the backend's filesystem.
 ```json
 { "soda_url": "https://…/soda/sync?ID=…&POS=CIRCLE%2040%200%200.3&POSSYS=GALACTIC",
-  "vlkb_bearer": "" }
+  "vlkb_bearer": "", "label": "HIGAL 250um" }
 ```
 Returns `{valid, error, path}` — `path` is on the **backend**, and is what the
-dataset-open route is then given.
+dataset-open route is then given. The file is named
+`<label or ID tail>_<l…_b…>__<sha256[:8]>.fits`: the optional `label` (made
+file-safe), the position read from `POS`, and a hash of the URL so that two
+requests never share a name.
 
 The URL comes from the client, so it is checked against SSRF before anything is
 fetched: private, loopback and link-local targets are refused, and when

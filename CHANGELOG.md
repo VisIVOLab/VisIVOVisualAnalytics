@@ -13,6 +13,37 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Data and interoperability
+
+- **VLKB cutouts are named after what they are (#864).** *Download & Open*
+  saves `<survey and band>_l040.100_b+00.050__<hash>.fits`: the survey or
+  species, the position, and a short hash only so that two different requests
+  never share a file. The names are file-system safe.
+- **A cube with the latitude axis first is no longer "non-celestial" (#864).**
+  The WCS menu title reads *WCS (latitude axis first)* for a GLAT-then-GLON
+  cube. The frame and format choices stay off for it, since they assume
+  longitude first.
+- **Catalogue overlays from the backend's disk (#864).** With a remote backend,
+  *Load Catalogue Overlay…* and *Import regions…* ask whether the file is on
+  this computer or on the backend, and the second choice opens the *Open
+  remote* browser. New route `POST /v1/files/read_text` (capped at 32 MiB).
+- **Band-merged VLKB tables in the 3-D catalogue viewer (#864).** A table with
+  Galactic `GLON`/`GLAT` opens in the Galactic frame, with the cosmology
+  controls hidden; the designation is the source name; a note above the table
+  says how many rows were left out and why. The backend reads one row per
+  source (repeated `DESIGNATIONFT` values are merged, and a note says so); other tables are never merged.
+- **RGB composite: one colour bar per channel, and in the figure (#864).** The
+  strip beside the image shows a bar for each blended layer, and the
+  Publication Figure draws the composite itself, with a bar per channel beside
+  the plot.
+- **File ▸ Replay Recipe… (#864).** Reads a `visivo-recipe/1` file, lists the
+  steps, and after confirmation replays the ones that need only a dataset
+  (spectral region and probe, image fit, angular power, skeleton). Steps that
+  need an earlier answer, a mask or an unknown route are listed as not
+  replayed, with the reason.
+- **Standard axis types in phase-diagram FITS (#864).** `CTYPEn` is now
+  `LINEAR`, with the quantity in `CNAMEn` and the unit in `CUNITn`, so other
+  tools no longer warn about 8-character limits. Old files still open.
 ### Image window: analysis and display kept apart (#860)
 
 - **One Compare control.** *Compare [Overlay | Additive | Swipe | Step]* in the left

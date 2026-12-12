@@ -707,9 +707,9 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
 
     const QString backendUrl = this->settings->getBackendUrl();
     const QString backendToken = this->settings->getBackendToken();
-    watcher->setFuture(QtConcurrent::run([backendUrl, backendToken, sodaUrl, bearer]() {
+    watcher->setFuture(QtConcurrent::run([backendUrl, backendToken, sodaUrl, bearer, displayName]() {
         BackendClient bc(backendUrl, backendToken);
-        return bc.vlkbFetchCutout(sodaUrl, bearer);
+        return bc.vlkbFetchCutout(sodaUrl, bearer, displayName);
     }));
 }
 

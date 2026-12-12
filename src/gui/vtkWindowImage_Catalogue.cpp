@@ -1,5 +1,6 @@
 #include "vtkWindowImage.h"
 #include "FileSheet.h"
+#include "OverlayFilePicker.h"
 #include "CubeWcsUtil.h"
 
 #include "VlkbQueryComposer.h"
@@ -255,11 +256,14 @@ QString vtkWindowImage::vlkbCatalogueNoun(VlkbOverlayKind kind)
 
 void vtkWindowImage::loadCatalogueOverlay()
 {
-    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::OpenFile,
-            u"Load Catalogue Overlay"_s, QString(),
+    // From this computer or, with a remote backend, from its side. `picked` keeps
+    // a copy fetched from the backend alive until the file has been read.
+    const visivo::PickedTextFile picked = visivo::pickTextFileForOverlay(
+            this, this->remoteBackendUrl, this->remoteBackendToken, u"Load Catalogue Overlay"_s,
             u"Catalogue tables, or region files read as regions (*.csv *.tsv *.txt *.reg *.crtf);;"
             u"Catalogue tables (*.csv *.tsv *.txt);;Region files (*.reg *.crtf);;"
             u"All files (*)"_s);
+    const QString path = picked.path;
     if (path.isEmpty()) {
         return;
     }

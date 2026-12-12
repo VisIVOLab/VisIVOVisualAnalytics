@@ -383,9 +383,10 @@ std::function<QJsonObject(bool)> PublicationFigureDialog::bodyMaker() const
     // joined by whichever thread asks first.
     const Options o = options();
     const auto overlays = m_ctx.overlays;
+    const auto rgb = m_ctx.rgb;
     const QString dataset = m_ctx.datasetId, stem = m_ctx.fileStem;
-    return [o, overlays, dataset, stem](bool preview) {
-        return requestBody(dataset, o, *overlays, preview, stem);
+    return [o, overlays, rgb, dataset, stem](bool preview) {
+        return requestBody(dataset, o, *overlays, preview, stem, 800, rgb.get());
     };
 }
 

@@ -2741,11 +2741,10 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 u"cube's own coordinates (its axes are not celestial)."_s);
     }
     if (!hasCelestial) {
-        ui->menuWCS->setTitle(u"WCS (no celestial axes)"_s);
-        ui->menuWCS->setToolTip(
-                u"This cube's spatial axes are not celestial (no RA/Dec, Galactic or "
-                u"ecliptic coordinates to draw), so there is no frame or format to "
-                u"choose."_s);
+        ui->menuWCS->setTitle(visivo::wcsMenuTitleWithoutSkyChoice(this->remoteDatasetCtype[0],
+                                                                   this->remoteDatasetCtype[1]));
+        ui->menuWCS->setToolTip(visivo::wcsMenuToolTipWithoutSkyChoice(
+                this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]));
     }
     QObject::connect(groupWCS, &QActionGroup::triggered, this, &vtkWindowCube::changeLegendWCS);
     for (QAction *a : { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic })

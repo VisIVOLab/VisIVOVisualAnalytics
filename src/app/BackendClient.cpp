@@ -862,6 +862,64 @@ visivo::FilePreview BackendClient::filePreview(const QString &path, int maxBytes
     return visivo::parseFilePreviewReply(payload);
 }
 
+BackendTextFileResult BackendClient::readTextFile(const QString &path) const
+{
+    BackendTextFileResult result;
+    QString error;
+    int status = 0;
+    const QJsonDocument body(QJsonObject{ { QStringLiteral("path"), path } });
+    const QByteArray payload = performPost(QUrl(m_baseUrl + QStringLiteral("/v1/files/read_text")),
+                                           body, error, nullptr, &status);
+    if (!error.isEmpty()) {
+        if (visivo::isMissingRouteReply(status, payload)) {
+            result.error = QStringLiteral("This backend is older than this client and cannot "
+                                          "send a file to read; update it, or pick the file "
+                                          "from this computer.");
+            return result;
+        }
+        const QString why = status >= 400 ? visivo::replyErrorText(payload) : QString();
+        result.error = why.isEmpty() ? error : why;
+        return result;
+    }
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    result.valid = object.contains(QStringLiteral("text"));
+    result.text = object.value(QStringLiteral("text")).toString();
+    if (!result.valid)
+        result.error = QStringLiteral("The backend answered without a file.");
+    return result;
+}
+
+BackendRouteAnswer BackendClient::postRoute(const QString &route, const QJsonObject &body) const
+{
+    BackendRouteAnswer result;
+    // Only a path of this API, never a full URL: the route comes from a file.
+    if (!route.startsWith(QStringLiteral("/v1/")) || route.contains(QStringLiteral(".."))
+        || route.contains(QStringLiteral("://"))) {
+        result.error = QStringLiteral("%1 is not a route of this API.").arg(route);
+        return result;
+    }
+    QString error;
+    const QByteArray payload = performPostRetryingBackpressure(
+            QUrl(m_baseUrl + route), QJsonDocument(body), error);
+    if (!error.isEmpty()) {
+        const QString why = visivo::replyErrorText(payload);
+        result.error = why.isEmpty() ? error : why;
+        return result;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(payload);
+    result.ok = true;
+    result.answer = doc.isObject() ? doc.object() : QJsonObject{};
+    // A route that answers {"valid": false, "error": "..."} refused in its own words.
+    if (result.answer.contains(QStringLiteral("valid"))
+        && !result.answer.value(QStringLiteral("valid")).toBool(true)) {
+        result.ok = false;
+        result.error = result.answer.value(QStringLiteral("error")).toString();
+        if (result.error.isEmpty())
+            result.error = QStringLiteral("The backend refused the request.");
+    }
+    return result;
+}
+
 namespace {
 
 /// Shared parser for the OpenDatasetResponse JSON shape produced by both
@@ -1283,6 +1341,10 @@ BackendCatalogueInfo BackendClient::openCatalogue(const QStringList &paths, cons
     result.xField = coord.value(QStringLiteral("x")).toString();
     result.yField = coord.value(QStringLiteral("y")).toString();
     result.zField = coord.value(QStringLiteral("z")).toString();
+    result.glonField = coord.value(QStringLiteral("glon")).toString();
+    result.glatField = coord.value(QStringLiteral("glat")).toString();
+    for (const QJsonValue &note : object.value(QStringLiteral("notes")).toArray())
+        result.notes.append(note.toString());
     result.coordSystem = coord.value(QStringLiteral("system")).toString(QStringLiteral("sky"));
     result.serverSideRenderingAvailable =
             object.value(QStringLiteral("server_side_rendering_available")).toBool(false);

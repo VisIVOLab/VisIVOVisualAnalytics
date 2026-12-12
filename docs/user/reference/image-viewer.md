@@ -45,6 +45,13 @@ image's float32 size; delete them to reclaim the space).
 
 ## File menu
 
+- *Replay Recipe…*: reads a `visivo-recipe/1` JSON written by a tool's
+  *Export recipe as JSON…*, lists its steps and, after you confirm, runs the
+  ones that need only the dataset on the backend (spectral region and probe,
+  image fit, angular power spectrum, skeleton). Steps that depend on an
+  earlier answer or a mask, or whose route is not known, are listed as not
+  replayed, with the reason. The answers are shown in a result window and can
+  be saved as JSON.
 - *Add Image Layer…* (⌘L, also *＋ Add layer…*): overlays another FITS image
   from the backend, aligned through both WCSs. A file that covers none of
   this image's sky is not added; you can choose *Open in New Window*, *Add
@@ -303,6 +310,10 @@ layer's opacity is its weight in the sum. Layers keep their own colour map,
 range and stretch; those are the channel controls of the composite, and
 changing any of them on a layer's card updates the picture. Untick a layer's
 *blend* box (or hide it, when none is ticked) to take it out of the sum.
+
+The colour bar strip beside the image shows one small bar per blended layer,
+named after the layer, in place of the single bar. *Publication Figure…* draws
+the composite as it looks on screen, with the same bars beside the plot.
 While *Additive* is on the picture is the sum alone: the layers themselves are
 not drawn under it, so nothing outside the blend set shows through where the
 sum is empty, and the screen matches the saved PNG. Their visibility boxes

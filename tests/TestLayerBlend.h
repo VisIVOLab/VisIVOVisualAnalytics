@@ -19,6 +19,7 @@ private slots:
     void aLayerWithoutDataLeavesThePixelTransparent();
     void aBlackPixelWithDataIsOpaque();
     void threeLayersAreRedGreenBlue();
+    void aSaturatedPixelGetsTheHueOfItsChannels();
     void fourAndFiveLayersRunRedToBlue();
     void moreThanFiveLayersCycle();
     void rgbListStartsLongestWavelengthFirst();
