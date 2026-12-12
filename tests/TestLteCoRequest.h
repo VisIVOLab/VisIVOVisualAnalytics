@@ -28,6 +28,7 @@ private slots:
     void theClientReportsARefusal();
     void everyMissingFieldIsListedAtOnce();
     void aFieldThatDidNotParseIsNotAlsoMissing();
+    void aMissingEtaIsListedWithTheOtherMissingFields();
     void continuumMapsAreNotOfferedAsLines();
     void aRunThatSolvedNothingIsWarnedAbout();
 };

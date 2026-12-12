@@ -29,7 +29,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   for a per-beam unit, the header gives the beam. The mass assumes the 21-cm line.
 - **CO isotopologue LTE says what it needs.** The line pickers leave out
   continuum maps (flux densities per Hz, moment 1 and 2 in km/s); the required
-  fields are listed above them; *Run* reports every missing field at once, and a
+  fields are listed above them; *Run* reports every missing field at once, η_mb included when a header names
+  none, and a
   field that did not parse is not also reported missing; a run that solves no
   pixel says so (status line, result warnings, backend log) and its maps are NaN
   where flagged, the ratio map included (below S/N it is not reliable, not even

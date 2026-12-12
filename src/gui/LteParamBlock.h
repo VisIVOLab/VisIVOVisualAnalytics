@@ -84,6 +84,7 @@ private:
         QString kind;
         QString path;
         QString label;
+        int etaFromHeader{ -1 };   ///< 1 yes, 0 no (η_mb must be typed), -1 not known
     };
 
     void listDatasets();

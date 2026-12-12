@@ -275,7 +275,8 @@ void LteParamBlock::listDatasets()
                             : u"%1×%2"_s.arg(d.width).arg(d.height);
                     DatasetChoice c{ d.datasetId, d.kind, d.path,
                                      u"%1  (%2, %3)"_s.arg(name.isEmpty() ? d.datasetId : name,
-                                                           kindText(d.kind), shape) };
+                                                           kindText(d.kind), shape),
+                                     d.etaMbFromHeader };
                     // One row per file: a file opened twice is registered twice.
                     // The host's own id wins, so its regions stay usable.
                     const QString key = d.path.isEmpty() ? d.datasetId : d.path;
@@ -454,12 +455,28 @@ void LteParamBlock::run()
         }
     }
 
+    if (d13.etaFromHeader == 0)
+        in.etaNotInHeader << lte::k13co;
+    if (d18.etaFromHeader == 0)
+        in.etaNotInHeader << lte::kC18o;
+    if (d12.etaFromHeader == 0)
+        in.etaNotInHeader << lte::k12co;
     problems << lte::validateAll(in, d13.kind, d18.kind, d12.kind);
     if (!problems.isEmpty()) {
         setStatus(problems.size() == 1 ? problems.first()
                                        : u"%1 things to fix:\n- %2"_s.arg(problems.size())
                                                  .arg(problems.join(u"\n- "_s)),
                   /*error=*/true);
+        QStringList needEta;
+        for (const QString &s : in.etaNotInHeader) {
+            const bool typed = s == lte::k13co ? in.eta13co.has_value()
+                    : s == lte::kC18o          ? in.etaC18o.has_value()
+                                               : in.eta12co.has_value();
+            if (!typed && (s != lte::k12co || !in.dataset12co.isEmpty()))
+                needEta << s;
+        }
+        if (!needEta.isEmpty())
+            markEtaRequired(needEta);
         if (firstBad)
             firstBad->setFocus();
         return;

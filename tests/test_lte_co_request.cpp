@@ -407,6 +407,29 @@ void TestLteCoRequest::aFieldThatDidNotParseIsNotAlsoMissing()
         QVERIFY2(!p.contains(u"T_ex"_s), qPrintable(p));
 }
 
+void TestLteCoRequest::aMissingEtaIsListedWithTheOtherMissingFields()
+{
+    // The header of the ¹³CO dataset names no η_mb: the same Run that lists the missing
+    // window says so, instead of the backend refusing on the next press.
+    lte::Inputs in = chimps();
+    in.eta13co.reset();
+    in.etaC18o.reset();
+    in.vMinKms.reset();
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);   // window only
+    in.etaNotInHeader << lte::k13co;
+    const QStringList problems = lte::validateAll(in, u"cube"_s, u"cube"_s, QString());
+    QCOMPARE(problems.size(), 2);
+    QVERIFY(problems.last().contains(u"η_mb ¹³CO is required"_s));
+    in.eta13co = 0.72;   // typed: no longer missing
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
+    // ¹²CO is asked for only when that dataset is chosen; unparsed text is not "missing".
+    in.etaNotInHeader << lte::k12co;
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
+    in.etaNotInHeader << lte::kC18o;
+    in.unparsed << u"eta"_s;
+    QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
+}
+
 void TestLteCoRequest::continuumMapsAreNotOfferedAsLines()
 {
     // Moment 1 and 2 maps (pure velocity) and spectral flux densities per Hz are not

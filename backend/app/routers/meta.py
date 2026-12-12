@@ -123,4 +123,8 @@ async def session_datasets(session_id: str, token: str = _auth) -> dict:
             "spectral_axis_type": str(entry.get("spectral_axis_type", "") or ""),
             "spectral_axis_unit": str(entry.get("spectral_axis_unit", "") or ""),
         })
+        # Only datasets opened from a file know it; a derived one leaves it out, and the
+        # client then does not call η_mb missing before the backend has looked.
+        if "eta_mb_from_header" in entry:
+            datasets[-1]["eta_mb_from_header"] = bool(entry["eta_mb_from_header"])
     return {"session_id": session_id, "datasets": datasets}

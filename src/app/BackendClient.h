@@ -179,6 +179,7 @@ struct BackendSessionDatasetEntry
     QString bunit;               ///< brightness unit; empty when unknown
     QString spectralAxisType;    ///< "VRAD", "FREQ"...; empty without a spectral axis
     QString spectralAxisUnit;
+    int etaMbFromHeader{ -1 };   ///< 1 the header gives a main-beam efficiency, 0 it does not, -1 unknown
 };
 
 struct BackendSessionDatasetsResult

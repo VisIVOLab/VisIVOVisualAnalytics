@@ -57,6 +57,10 @@ struct Inputs
     /// distance, tEx. validateAll() does not also call them missing (issue #863): the
     /// user typed something, and the "not a number" line already says so.
     QStringList unparsed;
+    /// Species (k13co, kC18o, k12co) whose dataset the backend said has no main-beam
+    /// efficiency in its header: η_mb is then required, and validateAll() lists it with
+    /// the other missing fields instead of the backend refusing on the next Run.
+    QStringList etaNotInHeader;
 };
 
 /// A number typed in a field, in the C locale or the user's; empty is unset.
@@ -114,6 +118,21 @@ inline QStringList validateAll(const Inputs &in, const QString &kind13, const QS
     if (badEta(in.eta13co) || badEta(in.etaC18o)
         || (!in.dataset12co.isEmpty() && badEta(in.eta12co)))
         problems << QStringLiteral("η_mb must be above 0 and at most 1.");
+    if (!in.unparsed.contains(QStringLiteral("eta"))) {
+        const auto needsEta = [&](const QString &species, const std::optional<double> &eta) {
+            if (eta || !in.etaNotInHeader.contains(species))
+                return;
+            problems << QStringLiteral("η_mb %1 is required: the header names no main-beam "
+                                       "efficiency. Type it, or 1 if the data are already T_mb.")
+                                .arg(species == k13co ? QStringLiteral("¹³CO")
+                                         : species == kC18o ? QStringLiteral("C¹⁸O")
+                                                            : QStringLiteral("¹²CO"));
+        };
+        needsEta(k13co, in.eta13co);
+        needsEta(kC18o, in.etaC18o);
+        if (!in.dataset12co.isEmpty())
+            needsEta(k12co, in.eta12co);
+    }
     // A field that did not parse is not "missing": the checks that depend on it wait.
     const bool abundanceTyped = in.unparsed.contains(QStringLiteral("xRatio"))
             || in.unparsed.contains(QStringLiteral("rGc"))

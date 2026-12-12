@@ -427,6 +427,34 @@ async def test_the_session_listing_tells_a_line_map_from_a_continuum_one(
         assert "spectral_axis_type" in d and "spectral_axis_unit" in d
 
 
+def test_eta_mb_from_header_tells_when_the_header_names_none():
+    # The listing carries it so the client can ask for η_mb before the first Run (#863).
+    from app.lte_products import eta_mb_for
+    h = fits.Header()
+    h["BUNIT"] = "K"
+    with pytest.raises(ValueError):
+        eta_mb_for(h, None, "")
+    h["BEAMEFF"], h["FORWEFF"] = 0.7, 0.95
+    assert eta_mb_for(h, None, "")[0] == pytest.approx(0.7 / 0.95)
+
+
+@pytest.mark.asyncio
+async def test_the_session_listing_says_whether_the_header_gives_eta_mb(
+        client, auth_headers, tmp_path):
+    bare, known = tmp_path / "bare_eta.fits", tmp_path / "known_eta.fits"
+    h = fits.Header()
+    h["BUNIT"] = "K km/s"
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(bare)
+    h["ETAMB"] = 0.7
+    fits.PrimaryHDU(np.ones((8, 8), dtype=np.float32), header=h).writeto(known)
+    a = await _open(client, auth_headers, bare)
+    hdr = {**auth_headers, "X-Visivo-Session": a["session_id"]}
+    await _open(client, auth_headers, known, headers=hdr)
+    resp = await client.get(f"/v1/sessions/{a['session_id']}/datasets", headers=hdr)
+    by_name = {Path(d["path"]).name: d.get("eta_mb_from_header") for d in resp.json()["datasets"]}
+    assert by_name["bare_eta.fits"] is False and by_name["known_eta.fits"] is True
+
+
 @pytest.mark.asyncio
 async def test_noise_measured_off_the_line(client, auth_headers, tmp_path):
     tau = _tau13_map()

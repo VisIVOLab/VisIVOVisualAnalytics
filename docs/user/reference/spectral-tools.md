@@ -203,7 +203,7 @@ opacity-corrected column densities, N(H₂) and the mass, assuming LTE.
 
 - The block opens with the fields a run needs: the transition, a ¹³CO and a C¹⁸O
   dataset, the velocity window (cubes), η_mb of each line when its header names
-  none, and the distance, R_GC or X(¹³CO)/X(C¹⁸O). *Run* checks them all and
+  none (known as soon as the dataset is chosen), and the distance, R_GC or X(¹³CO)/X(C¹⁸O). *Run* checks them all and
   lists every one still missing in one message, not one per press.
 - *¹³CO*, *C¹⁸O*, *¹²CO (optional)*: any cube, or 2-D map of a line, open in the
   session. A continuum map (a flux density with no spectral part: Jy/beam,
