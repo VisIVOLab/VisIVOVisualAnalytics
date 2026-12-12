@@ -449,6 +449,13 @@ set(PROJECT_SOURCES
         src/gui/CubeRenderHint.h
         src/gui/PaneLayoutModel.h
         src/gui/SpectrumRowModel.h
+        src/gui/ResultPlotRow.cpp
+        src/gui/ResultPlotRow.h
+        src/gui/ResultPlotRowModel.h
+        src/gui/HistogramModel.h
+        src/gui/PixelHistogramWidget.cpp
+        src/gui/PixelHistogramWidget.h
+        src/gui/ProfileSkyAxis.h
         src/gui/ViewportRefitGate.h
         src/gui/WindowPlacement.h
         src/gui/WindowSwap.h
@@ -674,6 +681,8 @@ set(PROJECT_SOURCES
         src/gui/SampViewerMenu.cpp
         src/gui/SampViewerMenu.h
         src/gui/MainWindow_Sky.cpp
+        src/gui/MainWindow_Recipe.cpp
+        src/app/RecipeReplay.h
         src/gui/MainWindow.h
         src/gui/ProfileWidget.cpp
         src/gui/ProfileWidget.h
@@ -751,6 +760,8 @@ set(PROJECT_SOURCES
         src/gui/RegionImport.cpp
         src/gui/RegionImport.h
         src/gui/RegionImportResult.h
+        src/gui/OverlayFilePicker.cpp
+        src/gui/OverlayFilePicker.h
         src/gui/RegionCubeSampling.h
         src/gui/ToolResultDialog.cpp
         src/gui/ToolResultDialog.h
@@ -913,6 +924,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Probe.cpp
         src/gui/vtkWindowImage_Dynspec.cpp
         src/gui/vtkWindowImage_Measurement.cpp
+        src/gui/vtkWindowImage_ResultPlots.cpp
         src/gui/vtkWindowImage_Contours.cpp
         src/gui/vtkWindowImage_DisplayUnits.cpp
         src/gui/ContourLayer.cpp
@@ -940,7 +952,9 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Annotations.cpp
         src/gui/vtkWindowImage_Products.cpp
         src/gui/vtkWindowImage_SessionRemoval.cpp
+        src/gui/vtkWindowImage_SessionOverlays.cpp
         src/gui/vtkWindowImage_LayerModes.cpp
+        src/gui/vtkWindowImage_SaveFits.cpp
         src/gui/vtkWindowImage_Swipe.cpp
         src/gui/LayerSwipe.h
         src/gui/vtkWindowImage_Panels.cpp

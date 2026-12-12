@@ -20,6 +20,11 @@ enum Role {
     Opacity,     ///< double in [0, 1]
     Tag,         ///< QString: a word at the right of the first row ("base"), or empty
     Removable,   ///< bool: the card carries a remove button (x) at the right of the first row
+    /// int: which side of a Swipe the layer is on (0 neither, 1 first, 2 second). A model that
+    /// answers it (a valid QVariant) shows two chips, L and R, in place of the Blend tick; a
+    /// click on one is setData(CompareSide, 1 or 2) and the model's owner moves the layer.
+    CompareSide,
+    CompareSideNames,   ///< QString of two letters: "LR" for a vertical divider, "TB" for a horizontal one
 };
 
 }   // namespace visivo::layercard

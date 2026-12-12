@@ -1,5 +1,6 @@
 #include "RegionImport.h"
 #include "FileSheet.h"
+#include "OverlayFilePicker.h"
 
 #include "app/BackendClient.h"
 
@@ -32,10 +33,15 @@ void importRegionFile(QMainWindow *window, const ExportContext &ctx,
         return;
     const QPointer<QMainWindow> guard(window);
     QString path = givenPath;
-    if (path.isEmpty())
-        path = visivo::runFileSheet(window, visivo::FileSheetKind::OpenFile,
-                u"Import Region File"_s, QFileInfo(ctx.filePath).absolutePath(),
-                u"Region files (*.reg *.crtf);;DS9 (*.reg);;CRTF (*.crtf);;All files (*)"_s);
+    // The copy of a file fetched from the backend lives until the text is read below.
+    visivo::PickedTextFile picked;
+    if (path.isEmpty()) {
+        picked = visivo::pickTextFileForOverlay(
+                window, ctx.backendUrl, ctx.token, u"Import Region File"_s,
+                u"Region files (*.reg *.crtf);;DS9 (*.reg);;CRTF (*.crtf);;All files (*)"_s,
+                QFileInfo(ctx.filePath).absolutePath());
+        path = picked.path;
+    }
     if (path.isEmpty() || !guard)
         return;
     QFile in(path);

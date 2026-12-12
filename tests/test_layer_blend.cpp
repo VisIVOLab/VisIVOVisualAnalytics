@@ -7,7 +7,9 @@
 
 #include <QtTest>
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <vector>
 
@@ -96,6 +98,27 @@ void TestLayerBlend::threeLayersAreRedGreenBlue()
     QCOMPARE(QString(hueMapName(2, 3)), QStringLiteral("PureBlue"));
     QCOMPARE(QString(hueMapName(0, 2)), QStringLiteral("PureRed"));
     QCOMPARE(QString(hueMapName(1, 2)), QStringLiteral("PureBlue"));
+}
+
+void TestLayerBlend::aSaturatedPixelGetsTheHueOfItsChannels()
+{
+    // The window and the Publication Figure both take their composite from this
+    // rule (the figure draws the window's picture), so a pixel at the top of the
+    // range in some channels must come out as the mix of those channels' hues:
+    // green + blue is cyan, red + blue magenta, all three white, one alone its own.
+    const std::uint8_t top[3][4] = { { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } };
+    const auto mix = [&top](bool r, bool g, bool b) {
+        Accum acc;
+        const bool on[3] = { r, g, b };
+        for (int k = 0; k < 3; ++k)
+            accumulate(acc, on[k] ? top[k] : std::array<std::uint8_t, 4>{ 0, 0, 0, 255 }.data(), 1.0);
+        return finish(acc);
+    };
+    const auto is = [](const Rgba8 &c, int r, int g, int b) { return c.r == r && c.g == g && c.b == b; };
+    QVERIFY(is(mix(false, true, true), 0, 255, 255));    // cyan
+    QVERIFY(is(mix(true, false, true), 255, 0, 255));    // magenta
+    QVERIFY(is(mix(true, true, true), 255, 255, 255));   // white
+    QVERIFY(is(mix(true, false, false), 255, 0, 0));
 }
 
 void TestLayerBlend::fourAndFiveLayersRunRedToBlue()

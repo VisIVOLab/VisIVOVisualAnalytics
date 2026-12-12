@@ -8,6 +8,7 @@
 #include "PvPathGeometry.h"
 #include "RegionMeasure.h"
 #include "ToolResultDialog.h"
+#include "theme/SegmentedToggle.h"
 #include "theme/VisivoTheme.h"
 
 #include <QFormLayout>
@@ -43,6 +44,15 @@ PathProfileSettings::PathProfileSettings(bool cube, QWidget *parent) : QWidget(p
         m_channel = new QLabel(this);
         form->addRow(u"Plane"_s, m_channel);
     }
+    if (!m_cube) {
+        // One Profile tool for lines and polylines: what it draws is a setting of it.
+        m_draw = new SegmentedToggle(this);
+        m_draw->addItem(u"Line"_s, u"Drag a straight line across the image."_s);
+        m_draw->addItem(u"Polyline"_s, u"Click each vertex of a path, double-click to finish."_s);
+        QObject::connect(m_draw, &SegmentedToggle::currentIndexChanged, this,
+                         [this](int index) { emit drawShapeChanged(index == 1); });
+        form->addRow(u"Draw"_s, m_draw);
+    }
     m_width = new QSpinBox(this);
     m_width->setRange(1, 255);
     m_width->setSuffix(u" px"_s);
@@ -75,6 +85,19 @@ PathProfileSettings::PathProfileSettings(bool cube, QWidget *parent) : QWidget(p
     refreshWidthText();
     setAvailable(false, u"Select a line or polyline region first."_s);
     setPvAvailable(false, {});
+}
+
+bool PathProfileSettings::drawsPolyline() const
+{
+    return m_draw && m_draw->currentIndex() == 1;
+}
+
+void PathProfileSettings::setDrawsPolyline(bool polyline)
+{
+    if (!m_draw)
+        return;
+    const QSignalBlocker block(m_draw);
+    m_draw->setCurrentIndex(polyline ? 1 : 0);
 }
 
 int PathProfileSettings::widthPixels() const
@@ -236,7 +259,10 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
             u"Profile along the path  ·  %1 valid samples of %2"_s.arg(p.validSamples).arg(p.values.size()),
             u"from %1 to %2"_s.arg(world(p.x.first(), p.y.first()), world(p.x.last(), p.y.last())));
     m_plots.adopt(path.id, plot);
-    plot->show();
+    if (m_plotHost)
+        m_plotHost(plot, u"Profile: %1"_s.arg(path.name), u"path-profile:%1"_s.arg(path.id));
+    else
+        plot->show();
     // The path was edited: the rows of the older reading describe a path that
     // is not there, so they go (the plot was just adopted: they do not close it).
     if (request.refresh && m_removeRows)

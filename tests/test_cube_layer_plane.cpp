@@ -74,6 +74,15 @@ void TestCubeLayerPlane::firstFinitePlane_skipsBlankChannels()
     QCOMPARE(firstFinitePlane(inf, 4, 1), -1);
 }
 
+void TestCubeLayerPlane::isCubeLayer_marksACubeOnEitherPath()
+{
+    // The remote path knows the backend's kind; the local one the plane count.
+    QVERIFY(isCubeLayer(u"cube"_s, 0));
+    QVERIFY(isCubeLayer(QString(), 40));
+    QVERIFY(!isCubeLayer(u"image"_s, 0));
+    QVERIFY(!isCubeLayer(QString(), 1));
+}
+
 void TestCubeLayerPlane::describePlane_saysWhichChannelAndStokes()
 {
     QCOMPARE(describePlane(0, 200, QString()), u"channel 1 of 200"_s);

@@ -46,6 +46,20 @@ public:
         std::function<bool(const visivo::regions::Region &)> canAnalyse;
         /// Write these regions to a file (the export dialogs).
         std::function<void(const std::vector<int> &ids)> exportRegions;
+        /// What was measured on this region, as the one line its row carries (#861);
+        /// empty when nothing was. Absent: rows carry none.
+        std::function<QString(int id)> summary;
+        /// Whether that measurement is of a shape the region no longer has (moved or
+        /// resized since): the row says so and a double-click measures again.
+        std::function<bool(int id)> measurementStale;
+        /// Forget what was measured on this region (the row goes back to a plain region).
+        std::function<void(int id)> clearMeasurement;
+        /// Whether there is something to forget.
+        std::function<bool(int id)> hasMeasurement;
+        /// Open what was measured on this region (its statistics window). True when
+        /// there was something to open. Absent, or false: a double-click measures an
+        /// area (analyse) and opens the properties of any other region.
+        std::function<bool(int id)> openMeasurement;
     };
 
     /// @p list is the window's own list; the window deletes this controller
@@ -58,6 +72,10 @@ public:
 
 private:
     void onSelected(int id);
+    /// The window measures region @p id (it is selected first, as Analyse does).
+    void analyse(int id);
+    /// Double-click on a region row.
+    void onActivated(int id);
     void onVisibility(const QList<int> &ids, bool visible);
     void showRowMenu(int id, const QPoint &globalPos);
     void showGroupMenu(int batch, const QPoint &globalPos);

@@ -14,5 +14,6 @@ private slots:
     void skyPlane_refusesAPositionVelocityCube();
     void skyPlane_acceptsASkyCubeAndNamesARealStokesAxis();
     void firstFinitePlane_skipsBlankChannels();
+    void isCubeLayer_marksACubeOnEitherPath();
     void describePlane_saysWhichChannelAndStokes();
 };

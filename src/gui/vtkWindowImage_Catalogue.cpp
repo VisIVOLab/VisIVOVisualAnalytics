@@ -1,5 +1,6 @@
 #include "vtkWindowImage.h"
 #include "FileSheet.h"
+#include "OverlayFilePicker.h"
 #include "CubeWcsUtil.h"
 
 #include "VlkbQueryComposer.h"
@@ -82,6 +83,8 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColor>
+#include <QPointer>
+#include "app/ProductRegistry.h"
 #include <QDebug>
 #include <QScopeGuard>
 #include <QKeySequence>
@@ -156,6 +159,28 @@ constexpr int maxCatalogueLabelCount = 200;
 constexpr int smartCatalogueLabelMaxVisible = 24;
 constexpr double smartCatalogueLabelMinPixelsPerUnit = 2.5;
 constexpr double catalogueHoverDisplayThresholdPx = 10.0;
+
+/// The label of a source: the overlay's own colour, or - for the source selected
+/// in the table or on the image - the colour of its selection ring, bold, on a
+/// dark plate. The selected label used to look like any other, so a name that
+/// appeared with "Show catalogue labels" off read as that switch being ignored.
+void styleCatalogueLabel(vtkTextActor *actor, bool selected, const QColor &overlayColour)
+{
+    vtkTextProperty *text = actor->GetTextProperty();
+    if (selected) {
+        text->SetColor(0.15, 0.95, 1.0);   // the selection ring's colour (Setup.cpp)
+        text->SetBold(true);
+        text->SetBackgroundColor(0.05, 0.08, 0.12);
+        text->SetBackgroundOpacity(0.78);
+        return;
+    }
+    if (overlayColour.isValid())
+        text->SetColor(overlayColour.redF(), overlayColour.greenF(), overlayColour.blueF());
+    else
+        text->SetColor(1.0, 0.65, 0.25);
+    text->SetBold(false);
+    text->SetBackgroundOpacity(0.0);
+}
 
 QString catalogueFrameName(CatalogueOverlayEntry::Frame frame)
 {
@@ -255,11 +280,14 @@ QString vtkWindowImage::vlkbCatalogueNoun(VlkbOverlayKind kind)
 
 void vtkWindowImage::loadCatalogueOverlay()
 {
-    const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::OpenFile,
-            u"Load Catalogue Overlay"_s, QString(),
+    // From this computer or, with a remote backend, from its side. `picked` keeps
+    // a copy fetched from the backend alive until the file has been read.
+    const visivo::PickedTextFile picked = visivo::pickTextFileForOverlay(
+            this, this->remoteBackendUrl, this->remoteBackendToken, u"Load Catalogue Overlay"_s,
             u"Catalogue tables, or region files read as regions (*.csv *.tsv *.txt *.reg *.crtf);;"
             u"Catalogue tables (*.csv *.tsv *.txt);;Region files (*.reg *.crtf);;"
             u"All files (*)"_s);
+    const QString path = picked.path;
     if (path.isEmpty()) {
         return;
     }
@@ -638,14 +666,16 @@ void vtkWindowImage::clearCatalogueOverlay()
     this->catalogueOverlaySummary.clear();
     this->hoveredCatalogueSourceIndex = -1;
     this->selectedCatalogueSourceIndex = -1;
-    this->catalogueOverlayPoints->Reset();
-    this->catalogueOverlayCells->Reset();
+    // Initialize(), not Reset(): Reset keeps the allocated buffers, and removing the
+    // overlay is meant to give them back (#861).
+    this->catalogueOverlayPoints->Initialize();
+    this->catalogueOverlayCells->Initialize();
     this->catalogueOverlayData->Modified();
-    this->catalogueHoverOverlayPoints->Reset();
-    this->catalogueHoverOverlayCells->Reset();
+    this->catalogueHoverOverlayPoints->Initialize();
+    this->catalogueHoverOverlayCells->Initialize();
     this->catalogueHoverOverlayData->Modified();
-    this->catalogueSelectionOverlayPoints->Reset();
-    this->catalogueSelectionOverlayCells->Reset();
+    this->catalogueSelectionOverlayPoints->Initialize();
+    this->catalogueSelectionOverlayCells->Initialize();
     this->catalogueSelectionOverlayData->Modified();
     if (auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer()) {
         for (const auto &actor : this->catalogueOverlayLabelActors) {
@@ -656,6 +686,22 @@ void vtkWindowImage::clearCatalogueOverlay()
     this->catalogueOverlayActor->VisibilityOff();
     this->catalogueHoverOverlayActor->VisibilityOff();
     this->catalogueSelectionOverlayActor->VisibilityOff();
+    // Removing the overlay frees what it held, not only its length (#861): a catalogue
+    // of a few hundred thousand sources keeps its capacity after clear().
+    this->catalogueOverlayPixels.shrink_to_fit();
+    this->catalogueOverlayEntries.shrink_to_fit();
+    this->catalogueOverlayPolylines.shrink_to_fit();
+    this->catalogueOverlayPolylineColors.shrink_to_fit();
+    this->catalogueOverlayPolylineBand.shrink_to_fit();
+    this->catalogueOverlaySourceFirstPolyline.shrink_to_fit();
+    this->catalogueOverlaySourcePolylineCount.shrink_to_fit();
+    this->catalogueOverlayLabels.squeeze();
+    this->catalogueOverlayLabelIndices.shrink_to_fit();
+    // The colour chosen for it goes with it: the next catalogue starts orange.
+    if (this->m_catalogueOverlayColour.isValid()) {
+        this->m_catalogueOverlayColour = QColor();
+        this->catalogueOverlayActor->GetProperty()->SetColor(1.0, 0.45, 0.15);
+    }
     if (this->actionShowCatalogueOverlay) {
         const QSignalBlocker blocker(this->actionShowCatalogueOverlay);
         this->actionShowCatalogueOverlay->setChecked(false);
@@ -672,6 +718,20 @@ void vtkWindowImage::clearCatalogueOverlay()
     this->refreshCatalogueTable();
     this->updateCatalogueInfoPanel();
     ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::setCatalogueOverlayColour(const QColor &colour)
+{
+    if (!colour.isValid() || !this->catalogueOverlayLoaded)
+        return;
+    this->m_catalogueOverlayColour = colour;
+    this->catalogueOverlayActor->GetProperty()->SetColor(colour.redF(), colour.greenF(),
+                                                         colour.blueF());
+    // The labels take the colour at the next update (the selected one keeps its own).
+    this->updateCatalogueOverlayLabels();
+    this->refreshOverlaysBlock();
+    if (ui && ui->vtk && ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
 }
 
 void vtkWindowImage::setCatalogueOverlayVisible(bool visible)
@@ -765,10 +825,10 @@ void vtkWindowImage::rebuildCatalogueOverlay()
     for (int index : this->catalogueOverlayLabelIndices) {
         auto actor = vtkSmartPointer<vtkTextActor>::New();
         actor->SetInput(this->catalogueOverlayLabels.value(index).toUtf8().constData());
-        actor->GetTextProperty()->SetColor(1.0, 0.65, 0.25);
         actor->GetTextProperty()->SetFontSize(12);
-        actor->GetTextProperty()->SetBold(false);
         actor->GetTextProperty()->SetShadow(true);
+        styleCatalogueLabel(actor, index == this->selectedCatalogueSourceIndex,
+                            this->m_catalogueOverlayColour);
         actor->SetVisibility(this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isChecked());
         renderer->AddViewProp(actor);
         this->catalogueOverlayLabelActors.push_back(actor);
@@ -867,8 +927,11 @@ void vtkWindowImage::updateCatalogueOverlayLabels()
         const int *panelOrigin = renderer->GetOrigin();
         CubeWcs::placeInViewport(this->catalogueOverlayLabelActors[i], display[0] + 4 - panelOrigin[0],
                                  display[1] + 4 - panelOrigin[1]);
+        const bool selectedHere = pointIndex == this->selectedCatalogueSourceIndex;
         const bool showThis = smartVisible || (showHoveredLabel && pointIndex == this->hoveredCatalogueSourceIndex)
-                || pointIndex == this->selectedCatalogueSourceIndex;
+                || selectedHere;
+        styleCatalogueLabel(this->catalogueOverlayLabelActors[i], selectedHere,
+                            this->m_catalogueOverlayColour);
         this->catalogueOverlayLabelActors[i]->SetVisibility(showThis ? 1 : 0);
     }
     this->catalogueHoverOverlayActor->SetVisibility(
@@ -1197,16 +1260,35 @@ void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
         return;
     }
 
-    auto *window = new SedWindow(sed, this->remoteBackendUrl, this->remoteBackendToken);
+    // A child of this window, so that it goes with it (it used to be left over).
+    auto *window = new SedWindow(sed, this->remoteBackendUrl, this->remoteBackendToken, this);
     // The SED's fits are products of THIS viewer's dataset: the window does not
     // know the dataset key, the window scope or the backend session, and should
     // not have to.
     QObject::connect(window, &SedWindow::fitProduced, this,
-                     [this, label = sed.sourceLabel](const QString &productLabel,
-                                                     const QVariantMap &params) {
-        this->registerAnalysisProduct(u"sedfit"_s, productLabel, params,
-                                      this->scopedProductId(u"sedfit:%1:%2"_s.arg(
-                                              label, params.value(u"model"_s).toString())));
+                     [this, label = sed.sourceLabel, win = QPointer<SedWindow>(window)](
+                             const QString &productLabel, const QVariantMap &params) {
+        const QString fitId =
+                this->scopedProductId(u"sedfit:%1:%2"_s.arg(label, params.value(u"model"_s).toString()));
+        // The same fit made again in another window replaces the row: the window the row
+        // pointed at goes if no other row uses it (it would be kept, hidden, for nothing).
+        const QPointer<QWidget> previous = ProductRegistry::instance().product(fitId).window;
+        const QString id = this->registerAnalysisProduct(u"sedfit"_s, productLabel, params, fitId);
+        // The row reopens the window with its fits (#861): closing the window hides it
+        // from now on, and removing the last row of its fits deletes it.
+        if (win) {
+            win->setAttribute(Qt::WA_DeleteOnClose, false);
+            win->setProperty("keptByProducts", true);
+            ProductRegistry::instance().attachWindow(id, win);
+            if (previous && previous != win && previous->property("keptByProducts").toBool()) {
+                bool stillUsed = false;
+                for (const AnalysisProduct &other :
+                     ProductRegistry::instance().productsFor(this->filepath))
+                    stillUsed = stillUsed || other.window == previous;
+                if (!stillUsed)
+                    previous->deleteLater();
+            }
+        }
     });
     window->show();
     window->raise();

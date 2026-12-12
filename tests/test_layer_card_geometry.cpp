@@ -130,3 +130,21 @@ void TestLayerCardGeometry::theRemoveButtonTakesRoomFromWhatSitsLeftOfIt()
     QCOMPARE(without.left() - with.left(), visivo::layerRemoveReserve());
     QCOMPARE(visivo::layerRemoveReserve(), kMetrics.boxSide + kMetrics.gap);
 }
+
+void TestLayerCardGeometry::theSwipeChipsSitInTheBlendTicksPlace()
+{
+    // Issue #860: the L / R chips of a Swipe take the right end of the first row, side by
+    // side and apart, inside the card, left of what the card reserves at its right edge.
+    const QRect card = kRow.adjusted(4, 2, -4, -2);
+    const int reserved = 30;
+    const auto chips = visivo::layerSideChipRects(card, reserved);
+    const QRect first = chips.first;
+    const QRect second = chips.second;
+    QVERIFY(first.right() < second.left());
+    QVERIFY(second.right() <= card.right() - kMetrics.paddingX - reserved);
+    QVERIFY(first.left() > card.left());
+    QCOMPARE(first.top(), second.top());
+    QCOMPARE(first.width(), second.width());
+    // A click on the visibility gutter is not a click on a chip.
+    QVERIFY(!first.intersects(visivo::layerVisibilityHitRect(card)));
+}

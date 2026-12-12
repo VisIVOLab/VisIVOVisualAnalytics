@@ -185,6 +185,41 @@ inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres, int unre
                         .arg(known));
 }
 
+// ── What the data has (issue #860) ──────────────────────────────────────────
+//
+// A tool that needs a property of the image (a sky frame, a backend copy of the
+// file, two layers) is greyed when the image lacks it, and its tooltip says which
+// property and how to get it. These were answered by a message box after the click.
+
+/// The tools that read the file on the backend (noise, fits, LTE, profiles).
+inline Gate needsBackendDataset(bool onBackend)
+{
+    if (onBackend)
+        return allow();
+    return deny(QStringLiteral("Needs the image open on a backend: this tool reads the file there."));
+}
+
+/// The tools that place things by sky position (catalogues, cross-match, VLKB).
+/// @p hasSky: the header has celestial axes (a plain pixel image or a time x
+/// frequency plane has none).
+inline Gate needsSkyAxes(bool hasSky)
+{
+    if (hasSky)
+        return allow();
+    return deny(QStringLiteral("Needs celestial coordinates: this image has no sky axes in its "
+                               "header, so a position on the sky cannot be placed on it."));
+}
+
+/// Swipe, Step and the additive blend compare layers: they need two.
+inline Gate needsTwoLayers(int layerCount, const QString &what)
+{
+    if (layerCount >= 2)
+        return allow();
+    return deny(QStringLiteral("%1 compares layers and needs at least two: add another with "
+                               "\"Add layer\" in the left dock.")
+                        .arg(what));
+}
+
 // ── Applying a gate ─────────────────────────────────────────────────────────
 
 /// Greys @p action and puts the reason on its tooltip and status tip, or gives it

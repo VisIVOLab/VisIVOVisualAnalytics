@@ -14,6 +14,7 @@
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
 #include "LinkedViewFrame.h"
+#include "PaneToolbar.h"
 #include "app/DatasetName.h"
 #include "vtkWindowCube.h"
 
@@ -32,6 +33,7 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTimer>
+#include <QToolButton>
 
 #include <cmath>
 
@@ -354,9 +356,47 @@ void vtkWindowImage::setupLinkCubeActions()
                      [this]() { this->sendRegionsToCubes(/*selectedOnly=*/false); });
     QObject::connect(m_actExtractPvInCube, &QAction::triggered, this,
                      [this]() { this->extractPvInCubes(); });
+    // Link Views is a display state, not an analysis tool: the Linked button of the toolbar
+    // (as in the cube window) and the View menu, not the Tools menu (issue #860).
+    if (ui->menuView)
+        ui->menuView->addAction(m_actLinkViews);
+    this->bindLinkedButton();
     this->refreshLinkCubeActions();
     // This window is a new target for the cubes' Link Views.
     vtkWindowCube::refreshLinkTargets();
+}
+
+void vtkWindowImage::bindLinkedButton()
+{
+    // The two halves are built apart (the toolbar with the panels, the action with the
+    // region list): whichever comes second binds them.
+    if (m_linkedButtonBound || !m_panelToolbar || !m_actLinkViews)
+        return;
+    QToolButton *button = m_panelToolbar->linkedButton();
+    if (!button)
+        return;
+    m_linkedButtonBound = true;
+    button->show();
+    QAction *action = m_actLinkViews;
+    QObject::connect(button, &QToolButton::toggled, this, [this](bool on) {
+        if (m_actLinkViews && m_actLinkViews->isChecked() != on)
+            m_actLinkViews->setChecked(on);
+    });
+    QObject::connect(action, &QAction::toggled, button, [button](bool on) {
+        const QSignalBlocker block(button);
+        button->setChecked(on);
+    });
+    // Greyed, with the action's reason as its tooltip, when there is no cube to link to.
+    const auto follow = [button, action]() {
+        button->setEnabled(action->isEnabled());
+        button->setToolTip(action->toolTip());
+    };
+    QObject::connect(action, &QAction::changed, button, follow);
+    {
+        const QSignalBlocker block(button);
+        button->setChecked(action->isChecked());
+    }
+    follow();
 }
 
 void vtkWindowImage::refreshLinkCubeActions()
@@ -365,7 +405,12 @@ void vtkWindowImage::refreshLinkCubeActions()
         return;
     // Linking needs something to link to, as a cube's does: an open cube window.
     const bool haveCube = vtkWindowCube::openCount() > 0;
-    m_actLinkViews->setEnabled(haveCube || m_linkViews);
+    CommandGate::applyGate(
+            m_actLinkViews.data(),
+            haveCube ? CommandGate::allow()
+                     : CommandGate::deny(u"Needs a cube window open: open one, then switch on "
+                                         u"Linked in it."_s),
+            /*keepOn=*/true);
     // A command that cannot run is greyed, and its tooltip says what it needs
     // (issue #858): with no cube in the group, a click only printed a line in the
     // status bar and looked dead.

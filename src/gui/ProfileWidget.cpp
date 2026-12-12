@@ -8,6 +8,7 @@
 
 #include "AnalysisParamStore.h"
 #include "SpectralUnitConvert.h"
+#include "ResultPlotRow.h"
 #include "SpectrumRowModel.h"
 
 #include <QApplication>
@@ -16,6 +17,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleValidator>
+#include <QDynamicPropertyChangeEvent>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QDir>
@@ -744,7 +746,9 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
 
 void ProfileWidget::applyAxisTitles()
 {
-    if (!ui->plot1)
+    // The image profile sets its axis titles itself (sky coordinates or pixels) and keeps no
+    // copy here: with nothing to restore, leave them alone rather than blank them.
+    if (!ui->plot1 || (m_xLabelText.isEmpty() && m_yLabelText.isEmpty()))
         return;
     const bool showX = !m_stacked || m_stackShowsX;
     ui->plot1->xAxis->setLabel(showX ? m_xLabelText : QString());
@@ -766,6 +770,16 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
         if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
             m_baseTitleFont = te->font();
             m_baseTitleMargins = te->margins();
+        }
+        m_baseTickCountX = ui->plot1->xAxis->ticker()->tickCount();
+        m_baseTickCountY = ui->plot1->yAxis->ticker()->tickCount();
+        if (ui->plot2) {
+            m_baseTickCountX2 = ui->plot2->xAxis->ticker()->tickCount();
+            m_baseTickCountY2 = ui->plot2->yAxis->ticker()->tickCount();
+            m_basePlot2Tick = ui->plot2->xAxis->tickLabelFont();
+            m_basePlot2Label = ui->plot2->xAxis->labelFont();
+            if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0)))
+                m_basePlot2Title = te->font();
         }
     }
     if (m_stacked == stacked && m_stackShowsX == showXAxis)
@@ -800,6 +814,38 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
         te->setFont(f);
         te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+    }
+    // Fewer ticks when compact: the labels of a short axis would print over each other.
+    auto setTicks = [stacked](QCPAxis *axis, int base, int compact) {
+        if (axis && axis->ticker())
+            axis->ticker()->setTickCount(stacked ? compact : base);
+    };
+    setTicks(ui->plot1->xAxis, m_baseTickCountX, 4);
+    setTicks(ui->plot1->yAxis, m_baseTickCountY, 3);
+    if (ui->plot2) {
+        setTicks(ui->plot2->xAxis, m_baseTickCountX2, 4);
+        setTicks(ui->plot2->yAxis, m_baseTickCountY2, 3);
+    }
+    // The second plot of an image profile (the column one) takes the same smaller type.
+    if (ui->plot2 && ui->plot2->isVisibleTo(this)) {
+        QFont t2 = m_basePlot2Tick, l2 = m_basePlot2Label;
+        if (stacked && t2.pointSizeF() > 0)
+            t2.setPointSizeF(std::max(6.0, t2.pointSizeF() - 1.5));
+        if (stacked && l2.pointSizeF() > 0)
+            l2.setPointSizeF(std::max(6.0, l2.pointSizeF() - 1.5));
+        for (QCPAxis *axis : { ui->plot2->xAxis, ui->plot2->yAxis }) {
+            axis->setTickLabelFont(t2);
+            axis->setLabelFont(l2);
+            axis->setLabelPadding(stacked ? 1 : 0);
+        }
+        if (auto *te = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0))) {
+            QFont f = m_basePlot2Title;
+            if (stacked && f.pointSizeF() > 0)
+                f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
+            te->setFont(f);
+            te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+        }
+        ui->plot2->replot();
     }
     this->applyAxisTitles();
     ui->plot1->replot();
@@ -2060,8 +2106,11 @@ void ProfileWidget::updateImageProfiles(const QVector<double> &keyX, const QVect
         this->refLineX->end->setCoords(probeX, ui->plot1->yAxis->range().upper);
     }
     if (auto *titleX = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
-        titleX->setText(u"X Profile"_s);
+        titleX->setText(m_imageAxes.xTitle.isEmpty() ? u"X Profile"_s : m_imageAxes.xTitle);
     }
+    if (!m_imageAxes.xLabel.isEmpty())
+        ui->plot1->xAxis->setLabel(m_imageAxes.xLabel);
+    ui->plot1->xAxis->setRangeReversed(m_imageAxes.xReversed);
     ui->plot1->replot();
 
     ui->plot2->graph()->setData(keyY, valuesY);
@@ -2072,11 +2121,113 @@ void ProfileWidget::updateImageProfiles(const QVector<double> &keyX, const QVect
         this->refLineY->end->setCoords(probeY, ui->plot2->yAxis->range().upper);
     }
     if (auto *titleY = qobject_cast<QCPTextElement *>(ui->plot2->plotLayout()->element(0, 0))) {
-        titleY->setText(u"Y Profile"_s);
+        titleY->setText(m_imageAxes.yTitle.isEmpty() ? u"Y Profile"_s : m_imageAxes.yTitle);
     }
+    if (!m_imageAxes.yLabel.isEmpty())
+        ui->plot2->xAxis->setLabel(m_imageAxes.yLabel);
+    ui->plot2->xAxis->setRangeReversed(m_imageAxes.yReversed);
     ui->plot2->replot();
 
     showAndRaiseFirstTime();
+}
+
+void ProfileWidget::setImageAxes(const ImageAxes &axes)
+{
+    m_imageAxes = axes;
+}
+
+bool ProfileWidget::hostedInRow() const
+{
+    return property(ResultPlotRow::kHostedProperty).toBool();
+}
+
+bool ProfileWidget::event(QEvent *e)
+{
+    if (e->type() == QEvent::DynamicPropertyChange) {
+        auto *change = static_cast<QDynamicPropertyChangeEvent *>(e);
+        if (change->propertyName() == ResultPlotRow::kHostedProperty && hostedInRow())
+            this->applyHostedLayout();
+    }
+    return QWidget::event(e);
+}
+
+void ProfileWidget::applyHostedLayout()
+{
+    if (m_hostedLayoutApplied)
+        return;
+    m_hostedLayoutApplied = true;
+    // A row is short and wide: the two profiles of an image go side by side, and the save
+    // buttons take a slim strip instead of a band of their own.
+    if (auto *v = qobject_cast<QVBoxLayout *>(this->layout()); v && ui->plot1 && ui->plot2) {
+        auto *host = new QWidget(this);
+        auto *h = new QHBoxLayout(host);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(4);
+        v->removeWidget(ui->plot1);
+        v->removeWidget(ui->plot2);
+        h->addWidget(ui->plot1, 1);
+        h->addWidget(ui->plot2, 1);
+        v->insertWidget(1, host, 1);
+    }
+    if (m_specFooter && m_specFooter->layout())
+        m_specFooter->layout()->setContentsMargins(8, 2, 8, 2);
+}
+
+void ProfileWidget::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    if (hostedInRow())
+        this->applyCompactForHeight();
+}
+
+QSize ProfileWidget::minimumSizeHint() const
+{
+    QSize s = QWidget::minimumSizeHint();
+    if (!hostedInRow() || !ui->plot1)
+        return s;
+    // What is not plot (the header with its Smooth / Fit controls, the stats line, the save
+    // buttons, the margins) at its own size, plus a plot that can be read for each row of
+    // plots. The row under the image takes this as the least height it may have.
+    constexpr int kReadablePlotHeight = 120;
+    const auto *v = qobject_cast<const QVBoxLayout *>(this->layout());
+    if (!v)
+        return s;
+    int chrome = v->contentsMargins().top() + v->contentsMargins().bottom();
+    int items = 0;
+    for (int i = 0; i < v->count(); ++i) {
+        const QWidget *w = v->itemAt(i)->widget();
+        if (!w || w->isHidden())
+            continue;
+        ++items;
+        // The plots themselves (or the strip that holds the two side by side) are counted below.
+        if (w == ui->plot1 || w == ui->plot2 || w->isAncestorOf(ui->plot1))
+            continue;
+        chrome += w->sizeHint().height();
+    }
+    chrome += v->spacing() > 0 ? v->spacing() * std::max(0, items - 1) : 0;
+    int plotRows = 1;
+    // Two plots one above the other need a readable height each; side by side they share one.
+    if (ui->plot2 && !ui->plot2->isHidden() && ui->plot1->parentWidget()
+        && !qobject_cast<QHBoxLayout *>(ui->plot1->parentWidget()->layout()))
+        plotRows = 2;
+    s.setHeight(std::max(s.height(), chrome + plotRows * kReadablePlotHeight));
+    return s;
+}
+
+void ProfileWidget::applyCompactForHeight()
+{
+    if (!ui->plot1)
+        return;
+    // A short row leaves the plot too little height for a title, tick labels and an axis title
+    // at their usual size, and they print over each other. The look the cube's stacked plots
+    // use (smaller fonts, no title margin, no dead room around the plot) is the compact one.
+    // Two thresholds so the change of margins cannot flip it back and forth.
+    constexpr int kEnterBelow = 170;
+    constexpr int kLeaveAbove = 210;
+    const int h = ui->plot1->height();
+    const bool compact = m_stacked ? h < kLeaveAbove : h < kEnterBelow;
+    if (compact != m_stacked)
+        this->setStackedStyle(compact, /*showXAxis=*/true);
 }
 
 void ProfileWidget::applyPlotTheme(bool dark)
@@ -2226,6 +2377,9 @@ void ProfileWidget::savePlot2Png()
 
 void ProfileWidget::showAndRaiseFirstTime()
 {
+    // A tab is shown by its row (a hidden tab must stay hidden under the one on top).
+    if (hostedInRow())
+        return;
     // On the very first call we make sure the window is visible AND in
     // front (so the user actually notices it appeared). On every subsequent
     // call we only call show(), which is a no-op if we're already visible

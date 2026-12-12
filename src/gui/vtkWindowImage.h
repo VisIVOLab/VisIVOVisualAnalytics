@@ -5,6 +5,7 @@
 #include "CommandGate.h"
 #include "ToolSettingsStack.h"
 #include "ContourLayer.h"
+#include "app/SessionRemoval.h"
 #include "ContourSets.h"
 #include "CubeViewportGeometry.h"   // ImageGutter
 #include "ImageLayerLoadTask.h"
@@ -23,6 +24,7 @@
 #include "StokesUnits.h"
 #include "AstroUtils.h"
 #include "app/DatasetUsers.h"
+#include "app/LayerSelection.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
 #include "RegionImport.h"
@@ -36,6 +38,7 @@
 #include <vtkWeakPointer.h>
 
 #include <QCloseEvent>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QHash>
@@ -53,7 +56,7 @@
 #include <memory>
 #include <vector>
 
-namespace visivo::figure { struct Context; }
+namespace visivo::figure { struct Context; struct RgbComposite; }
 class WorkspaceChrome;
 class RegionSessionController;
 class ImageLayerController;
@@ -64,12 +67,15 @@ class LUTCustomizerDialog;
 class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
+class ResultPlotRow;
+class PixelHistogramWidget;
 class CatalogueTableModel;
 class QAction;
 class QJsonObject;
 class QJsonArray;
 class QCheckBox;
 class QDockWidget;
+class QSplitter;
 class QProgressDialog;
 class QFrame;
 class PaneToolbar;
@@ -103,6 +109,7 @@ class LutColourBar;
 class vtkInteractorObserver;
 class QComboBox;
 class QPushButton;
+class QShortcut;
 class vtkTransform;
 class ContourSettingsPanel;
 class LteParamBlock;
@@ -146,12 +153,18 @@ class vtkWindowImage : public QMainWindow
 public:
     /// Record what the host computed for THIS window, as products of this
     /// window. Public because MainWindow does the work and calls back.
-    void recordPublicationFigure(const QString &outputPath);
+    void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {});
     /// What Tools > Publication Figure starts from (issue #41): the colour map,
     /// stretch, range and frame the window shows, and what it has over the image
     /// (its contours, the image's own and the external ones, its regions and its
     /// annotations). The backend, session and dataset are filled in by the caller.
     visivo::figure::Context publicationFigureContext();
+    /// The composite of the blended layers as the Publication Figure draws it, or null
+    /// when the window is not showing one (Additive off, nothing in the blend set).
+    std::shared_ptr<visivo::figure::RgbComposite> rgbCompositeForFigure();
+    /// Shows one colour bar per layer of the blend beside the image while it is
+    /// additive with two layers or more, and the master layer's single bar otherwise.
+    void syncRgbBars();
     /// Record the Image Quality numbers as a measurement row and show them in a
     /// non-modal result window.
     void recordImageQuality(const QVariantMap &metrics);
@@ -223,8 +236,14 @@ public:
     /// or empty to keep the file names). @p ignoreOverlap loads a file that
     /// covers none of the image's sky too: for layers that were accepted before
     /// (the rebuild of a window puts back what the user had).
+    /// @p displays (parallel to @p paths) puts back the name, colour map, stretch, range
+    /// and opacity each layer had before a rebuild (#861).
     void addLayerPaths(const QStringList &paths, const QStringList &labels = {},
-                       bool ignoreOverlap = false);
+                       bool ignoreOverlap = false,
+                       const QList<visivo::removal::LayerDisplay> &displays = {});
+    /// What the base image of a window rebuilt on a layer of the old one shows: applied
+    /// to the base once its pixels arrive (#861).
+    void setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display);
     /// (#577) Move this window's regions and annotations to @p next, a window on
     /// another image, through the sky; used when this window is rebuilt on a
     /// layer of its own. @p done(ok) runs once the backend has read this window's
@@ -312,7 +331,9 @@ signals:
     /// (named @p layerLabels) on it, hands this window's regions and annotations
     /// over (handOverTo) and closes this window.
     void rebuildOnLayerRequested(const QString &newImagePath, const QStringList &layerPaths,
-                                 const QStringList &layerLabels);
+                                 const QStringList &layerLabels,
+                                 const QList<visivo::removal::LayerDisplay> &layerDisplays,
+                                 const visivo::removal::LayerDisplay &baseDisplay);
     /// The layer queue ran dry: nothing is loading or waiting. @p failures is how
     /// many loads failed since the last time (a rejected overlap counts).
     void layerQueueIdle(int failures);
@@ -436,7 +457,16 @@ private:
     QPointer<QAction> actionPointRegion;
     QPointer<QAction> actionLineRegion;
     QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
-    QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Measure > Profile: line, polyline and path profile in one (#494, #860)
+    bool m_profileArming{ false };            ///< Profile is arming its own drawing tool
+    bool m_profileEndedByMode{ false };       ///< Profile went off because another mode started
+    /// Tools that need sky axes or a backend copy of the file, greyed with the reason (#860).
+    void refreshDataNeedGates();
+    void setupSaveFitsAs();
+    void saveFitsAs();
+    void armProfileDrawing();
+    void disarmProfileDrawing();
+    void syncProfileTool();
     QPointer<QAction> m_actEstimateNoise;   ///< Tools > Regions > Estimate Noise: the image's RMS (issue #503)
     QPointer<QAction> actionLoadCatalogueOverlay;
     QPointer<QAction> actionCrossmatch;
@@ -550,6 +580,22 @@ private:
     /// Re-read the toggles and the counts from the window's own state. Called
     /// whenever an overlay is loaded, cleared or toggled from anywhere.
     void refreshOverlaysBlock();
+    // ── Overlays as rows of Session Data (#861), vtkWindowImage_SessionOverlays.cpp
+    /// Connect the tree's overlay gestures (visibility, colour, activate, remove).
+    void setupSessionOverlays();
+    /// Write the catalogue overlay and the sets of contours into the tree.
+    void refreshOverlayRows();
+    void setOverlaysVisible(const QStringList &keys, bool visible);
+    void chooseOverlayColour(const QString &key);
+    void removeOverlays(const QStringList &keys);
+    void showOverlayMenu(const QString &key, const QPoint &globalPos);
+    void activateOverlay(const QString &key);
+    /// The contour set a row stands for; a target with no set when it is gone.
+    visivo::contours::Target contourTargetOfKey(const QString &key) const;
+    /// Take a set of contours away and free what it holds (the box and the rows).
+    void removeContourSet(const visivo::contours::Target target);
+    /// Colour the catalogue overlay (one colour for all its sources and labels).
+    void setCatalogueOverlayColour(const QColor &colour);
     /// Show or hide the annotation actors (the toggle that was missing).
     void setAnnotationsVisible(bool visible);
 
@@ -873,6 +919,9 @@ private:
     vtkNew<vtkPolyData> catalogueSelectionOverlayData;
     vtkNew<vtkActor> catalogueSelectionOverlayActor;
     std::vector<vtkSmartPointer<vtkTextActor>> catalogueOverlayLabelActors;
+    /// The colour the user gave the catalogue overlay from its Session Data row
+    /// (#861); invalid while it has the default orange.
+    QColor m_catalogueOverlayColour;
     void setupRenderer();
     void mouseCallback();
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
@@ -1018,6 +1067,9 @@ private:
     QElapsedTimer m_linkCursorClock;
     LinkedCameraSync::Tracker m_linkCameraTracker;
     QPointer<QAction> m_actLinkViews;
+    bool m_linkedButtonBound{ false };
+    /// The Linked button of the pane toolbar follows Link Views (issue #860).
+    void bindLinkedButton();
     QPointer<QAction> m_actSendSelectedRegion;
     QPointer<QAction> m_actSendAllRegions;
     QPointer<QAction> m_actExtractPvInCube;
@@ -1262,6 +1314,20 @@ protected:
     vtkNew<vtkActor> m_measLineActor1;
     vtkNew<vtkActor> m_measLineActor2;
     vtkSmartPointer<vtkTextActor> m_measLabelActor;
+    /// Where the pointer is over the image (world), while a measurement waits for its next
+    /// point: the rubber band runs from the last point to it. Empty when it is not over the image.
+    std::optional<std::array<double, 2>> m_measHover;
+    /// What the next click of a ruler, an angle or an annotation does, for the line at
+    /// the top of the view and the mode strip's hint; empty when nothing waits for a click.
+    QString placementHint() const;
+    /// The hint at the top of the image (a text actor): the placementHint(), with "Esc cancels".
+    vtkSmartPointer<vtkTextActor> m_viewHintActor;
+    void updateViewHint();
+    /// The rubber band of a measurement, from the pointer's world position.
+    void updateMeasurementPreview(double worldX, double worldY);
+    /// Esc: the placement or measurement in progress ends (a second Esc leaves the tool).
+    void cancelPendingPlacement();
+    QPointer<QShortcut> m_escapeShortcut;
     QPointer<QAction> m_actRuler;
     /// Moved off the Data Hub's Science menu: single-map tools, resolved by the
     /// host against this window's own dataset.
@@ -1284,7 +1350,8 @@ protected:
                                     const QVariantMap &resultView = {},
                                     int layerIndex = -1,
                                     const QVariantMap &origin = {},
-                                    const QList<ReplayStep> &replay = {});
+                                    const QList<ReplayStep> &replay = {},
+                                    int regionId = -1);
     /// Redraw the region a product was measured on. Returns false when the
     /// product carries no geometry.
     bool restoreProductOrigin(const QVariantMap &origin);
@@ -1409,6 +1476,15 @@ protected:
     /// Layer display name per product: the row index above is not an identity,
     /// the layer list can be reordered by drag and drop.
     QHash<QString, QString> m_productLayerName;
+    /// The Publication Figure options each figure row was rendered with (#861), by
+    /// product id: opening the row puts the dialog back as it was left. Freed with
+    /// the row (forgetResultProduct).
+    QHash<QString, QVariantMap> m_figureOptions;
+    /// Set for the instant the dialog is asked for again from a figure row, so that
+    /// publicationFigureContext() starts from those options instead of the window's.
+    QVariantMap m_figureReopen;
+    /// Open the Publication Figure dialog again with the options of this row.
+    void reopenPublicationFigure(const QString &productId);
     /// The layer's image actor per product: the one identity that survives a
     /// reorder, a rename and two layers called the same (a tool run twice).
     /// Weak, so it reads as gone once the layer is removed.
@@ -1445,8 +1521,26 @@ protected:
     double angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const;
 
     // ── Histogram panel ──────────────────────────────────────────────────────
-    QPointer<QWidget> m_histogramWindow;
+    QPointer<PixelHistogramWidget> m_histogramWindow;
     void showHistogramPanel();
+    /// The histogram's sample, from the master image as shown now (unit and values).
+    void fillHistogram(PixelHistogramWidget *panel, bool keepMarkers);
+    /// The layer the histogram shows: the active one (the one the colour bar is on).
+    int histogramLayer() const;
+    int m_histogramLayer{ -1 };   ///< the layer its sample was taken from
+    /// The colour range was changed outside the histogram or the unit changed: the open
+    /// histogram follows.
+    void syncHistogramPanel(bool resample);
+
+    // ── Result plots (#862) ──────────────────────────────────────────────────
+    // Every plot the tools of this window produce is a tab of one row under the image
+    // (ResultPlotRow): row / column profile, path profile, histogram, extracted spectrum,
+    // power spectrum. A tab can be popped out and docked back; closing one frees its plot.
+    QPointer<ResultPlotRow> m_plotRow;
+    void buildPlotRow(QSplitter *outer);
+    /// Put @p plot in the row as a tab named @p title; a plot already there under @p key is
+    /// replaced.
+    void addResultPlot(QWidget *plot, const QString &title, const QString &key = {});
 
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
@@ -1494,9 +1588,11 @@ protected:
     QPointer<QAction> m_actMakeRgb;
     QPointer<RgbToolBlock> m_rgbBlock;
     QPointer<QAction> m_actSaveBlend;
-    QPointer<QCheckBox> m_blendCheck;
+    QPointer<QPushButton> m_saveBlendButton;   ///< "Save PNG…" beside RGB… in the layer list header
     void setupLayerBlend();
     void setBlendAdditive(bool on);
+    /// Save Blended PNG: grey, with its reason, until a blend is on.
+    void applySaveBlendGate(bool blendOn);
     /// The render window's StartEvent: brings the blend image up to date before
     /// a frame is drawn, so every way a layer can change (the cards, a
     /// window-level drag, a reload) is covered without hooking each one.
@@ -1558,11 +1654,20 @@ protected:
     QPointer<QAction> m_actStepPrev;
     QPointer<QAction> m_actStepNext;
     QPointer<QLabel> m_stepLabel;
-    QPointer<QCheckBox> m_stepCheck;
     /// The actions, the row of controls for the layer dock, and the signals
     /// that keep both true to the layer list.
     void setupLayerSteps();
     QWidget *buildStepRow(QWidget *parent);
+    // "Compare [Overlay | Additive | Swipe | Step]" (issue #860): one control for the
+    // three modes that show several layers at once, over their own switches.
+    QPointer<SegmentedToggle> m_compareStrip;
+    QPointer<QWidget> m_compareStepRow;
+    bool m_syncingCompare{ false };
+    QWidget *buildCompareRow(QWidget *parent);
+    void requestCompareMode(visivo::layersel::CompareMode mode);
+    /// Show the mode that is on, grey the ones that need two layers, show the
+    /// controls of the active one.
+    void syncCompareStrip();
     void setStepMode(bool on);
     void stepLayer(int delta);
     /// Resolve the shown layer again (rows moved, one went, one came) and put
@@ -1598,13 +1703,9 @@ protected:
     vtkSmartPointer<vtkCallbackCommand> m_swipeCommand;
     vtkSmartPointer<vtkActor2D> m_swipeLine;
     QPointer<QAction> m_actSwipe;
-    QPointer<QCheckBox> m_swipeCheck;
-    QPointer<QComboBox> m_swipeFirstBox;
-    QPointer<QComboBox> m_swipeSecondBox;
-    QPointer<QComboBox> m_swipeOrientationBox;
-    QPointer<QWidget> m_swipePairRow;
-    QPointer<QLabel> m_swipeFirstLabel;
-    QPointer<QLabel> m_swipeSecondLabel;
+    QPointer<SegmentedToggle> m_swipeOrientationStrip;   ///< vertical / horizontal divider, as icons
+    QPointer<QWidget> m_swipeRow;                        ///< the Swipe controls, shown while it is on
+    QPointer<QLabel> m_swipeHint;
     void setupLayerSwipe();
     QWidget *buildSwipeRow(QWidget *parent);
     void setSwipeMode(bool on);
@@ -1628,7 +1729,8 @@ protected:
     /// The plane the two layers cover along the divider's axis.
     bool swipeSpan(double *lo, double *hi) const;
     void updateSwipeLine();
-    void fillSwipeBoxes();
+    /// Tell the layer cards which two layers are the sides (their L / R chips).
+    void syncSwipeSides();
     void updateSwipeRow();
     static void swipeCallback(vtkObject *caller, unsigned long eventId, void *clientData,
                               void *callData);
@@ -1652,6 +1754,8 @@ protected:
     visivo::panels::Assignment m_panelRows;               ///< the layer row of each panel
     std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
     std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
+    std::vector<LutColourBar *> m_rgbBars;                ///< one colour bar per blended layer
+    std::vector<const void *> m_rgbBarKey;                ///< the tables they were made for
     std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
     std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
     std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for
@@ -1774,7 +1878,11 @@ private:
     /// The unit a layer's own values are in, for its colour bar: the shown
     /// brightness unit for an intensity map, degrees for a polarisation angle,
     /// none for a ratio or an index, rad/m^2 for a rotation measure.
-    QString layerValueUnit(int layerRow) const;
+    QString layerValueUnit(int layerRow);
+    /// The unit the values of layer @p layerRow have in memory: the base image's file unit,
+    /// or the BUNIT of another layer's own file (a brightness-unit choice rescales only the
+    /// base image).
+    QString layerFileUnit(int layerRow);
     /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
     void refreshColourBarTitle();
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
@@ -1859,7 +1967,20 @@ private:
         /// Set by the "Add Anyway" answer to a refused layer: the queue is the
         /// only way back in when another load started while the dialog was up.
         bool ignoreOverlap{ false };
+        /// What the layer had before its window was rebuilt (#861); invalid for a
+        /// layer that is new.
+        visivo::removal::LayerDisplay display;
     };
+    /// What the layer now loading is to look like once it is in (from the queue).
+    visivo::removal::LayerDisplay m_pendingLoadDisplay;
+    /// The base image's settings to put on it when its pixels arrive (see
+    /// setBaseDisplayAfterLoad); cleared once applied.
+    visivo::removal::LayerDisplay m_pendingBaseDisplay;
+    /// The layers that were opened as a cube (one plane of it is shown), by actor.
+    QList<vtkWeakPointer<vtkImageSlice>> m_cubeLayerActors;
+    bool layerIsCube(int row) const;
+    visivo::removal::LayerDisplay captureLayerDisplay(int row) const;
+    void applyLayerDisplay(int row, const visivo::removal::LayerDisplay &display);
     /// Used by the Stokes companion sequence and by a multi-dataset VLKB
     /// download, which would otherwise drop every layer after the first — the
     /// viewer loads one at a time, and "busy" used to mean "discarded".

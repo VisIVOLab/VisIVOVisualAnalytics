@@ -201,6 +201,16 @@ async def test_the_export_route_writes_the_unit_asked_for(client, auth_headers, 
         "dataset_id": opened["dataset_id"], "output_basename": "bad.fits", "display_unit": "K"})
     assert wrong.json()["valid"] is False
     assert not (workspace / "bad.fits").exists()
+    # A layer of a window whose unit was chosen for another image: converted when the
+    # file offers the unit, else kept as read and said so.
+    lenient = await client.post("/v1/exports/copy_dataset", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "output_basename": "lenient.fits",
+        "display_unit": "K", "display_unit_if_offered": True})
+    assert lenient.json()["valid"] and lenient.json()["written_unit"] == "Jy/beam"
+    offered = await client.post("/v1/exports/copy_dataset", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "output_basename": "offered.fits",
+        "display_unit": "mJy/beam", "display_unit_if_offered": True})
+    assert offered.json()["written_unit"] == "mJy/beam"
     with fits.open(workspace / "mjy.fits") as a, fits.open(workspace / "own.fits") as b:
         assert a[0].header["BUNIT"] == "mJy/beam"
         np.testing.assert_allclose(a[0].data, data * 1000.0, rtol=1e-6, equal_nan=True)

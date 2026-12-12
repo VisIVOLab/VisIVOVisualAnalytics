@@ -108,6 +108,9 @@ ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request)
     // A cube is added as one plane of it: the first channel with data, as 2-D
     // pixels, so the whole cube is not kept for the sake of one plane. The
     // backend path reads the same plane by the same rule (loadRemoteImageLayer).
+    // Marked as one, though it is now a 2-D plane: #872 keeps such a layer from
+    // becoming the base when the base layer is removed.
+    result.fromCube = visivo::cubelayer::isCubeLayer({}, dims[2]);
     if (dims[2] > 1) {
         const std::size_t planePixels = static_cast<std::size_t>(dims[0]) * dims[1];
         const auto *pixels = static_cast<const float *>(result.imageData->GetScalarPointer());

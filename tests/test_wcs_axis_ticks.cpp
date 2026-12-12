@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+using namespace Qt::StringLiterals;
 using visivo::AxisVoxel;
 
 void TestWcsAxisTicks::theXAxisIsReadAlongTheBottomEdge()
@@ -442,4 +443,23 @@ void TestWcsAxisTicks::theFrameRowNamesTheFrameTheAxesAreDrawnIn()
     QCOMPARE(displayedFrameLabel(SkyFrame::Fk5, SkyFrame::Galactic), QStringLiteral("Galactic"));
     QCOMPARE(displayedFrameLabel(SkyFrame::Galactic, SkyFrame::Fk5), QStringLiteral("FK5"));
     QCOMPARE(displayedFrameLabel(SkyFrame::Icrs, SkyFrame::Ecliptic), QStringLiteral("Ecliptic"));
+}
+
+void TestWcsAxisTicks::aLatitudeFirstCubeIsNotCalledNonCelestial()
+{
+    // A cube listing GLAT before GLON is on the sky; only a box of X, Y, Z is not.
+    QVERIFY(visivo::skyAxesLatitudeFirst(u"GLAT-CAR"_s, u"GLON-CAR"_s));
+    QVERIFY(visivo::skyAxesLatitudeFirst(u" elat---tan"_s, u"ELON-TAN"_s));
+    QVERIFY(visivo::skyAxesLatitudeFirst(u"DEC--TAN"_s, u"RA---TAN"_s));
+    QVERIFY(!visivo::skyAxesLatitudeFirst(u"GLON-CAR"_s, u"GLAT-CAR"_s));
+    QVERIFY(!visivo::skyAxesLatitudeFirst(u"X"_s, u"Y"_s));
+    QVERIFY(!visivo::skyAxesLatitudeFirst(QString(), QString()));
+    QCOMPARE(visivo::wcsMenuTitleWithoutSkyChoice(u"GLAT-CAR"_s, u"GLON-CAR"_s),
+             u"WCS (latitude axis first)"_s);
+    QCOMPARE(visivo::wcsMenuTitleWithoutSkyChoice(u"X"_s, u"Y"_s), u"WCS (no celestial axes)"_s);
+    QVERIFY(visivo::wcsMenuToolTipWithoutSkyChoice(u"GLAT-CAR"_s, u"GLON-CAR"_s)
+                    .contains(u"GLAT-CAR"_s));
+    // The frame reader still refuses it: nothing converts a swapped pair.
+    QCOMPARE(visivo::skyFrameFromHeader(u"GLAT-CAR"_s, u"GLON-CAR"_s, QString(), 2000.0),
+             visivo::SkyFrame::None);
 }

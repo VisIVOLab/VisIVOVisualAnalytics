@@ -171,7 +171,7 @@ not the camera when the cubes cover different areas).
 ## Link an image and a cube
 
 An image and a cube of the same sky share the cube viewers' *Link Views*: switch
-*Link Views* on in the image viewer (*Tools ▸ Views*) and in the cube window, and
+*Linked* on in the image viewer (the button of its toolbar, or *View ▸ Link Views*) and in the cube window, and
 the two follow each other in sky coordinates. There
 is one link, the same one that keeps cubes in step; the image is another kind of
 peer in it. Turn *Link Views* off in either window to leave the group.
@@ -185,7 +185,7 @@ peer in it. Turn *Link Views* off in either window to leave the group.
 
 The commands that send regions or a PV path to the group (*Send Selected Region
 to Linked Cube*, *Send All Regions to Linked Cube*, *Extract PV in Linked Cube*,
-and the *PV in linked cube* button of *Profile Along Path*) are greyed until both
+and the *PV in linked cube* button of *Profile*) are greyed until both
 ends are in the group: a cube window with *Linked* on and this image with *Link
 Views* on. They grey again when either leaves it. Their tooltip says what is
 missing: the cube's *Linked*, this window's *Link Views*, a selected region, or
@@ -201,7 +201,7 @@ the other image does not cover are listed in the report that opens.
 
 A path is a line or polyline region (drawn with the Polyline or the Line tool);
 right-click it and choose *Add Vertex Here* where the cut has to bend, or *Remove
-This Vertex*. *Profile Along Path* shows its *PV in linked cube* button for the
+This Vertex*. *Profile* shows its *PV in linked cube* button for the
 same purpose. In the cube, the PV
 diagram is the one of *Extract PV Diagram…*: width, spectral range and the path
 editing work as usual, and the path stays editable.

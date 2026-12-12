@@ -25,4 +25,5 @@ private slots:
     void noiseRowsOfAClippedImage();
     void noiseRowsOfBackgroundRegions();
     void noiseWithoutABeamHasNoConversion();
+    void aRegionSummaryIsSumAndMeanToFourFigures();
 };

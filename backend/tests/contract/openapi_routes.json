@@ -155,6 +155,7 @@
     "POST /v1/files/header",
     "POST /v1/files/header/patch",
     "POST /v1/files/preview",
+    "POST /v1/files/read_text",
     "POST /v1/hips/catalogue_overlay",
     "POST /v1/hips/hips2fits",
     "POST /v1/hips/open",

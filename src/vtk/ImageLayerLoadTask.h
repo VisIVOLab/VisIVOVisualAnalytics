@@ -48,6 +48,9 @@ struct ImageLayerLoadResult
     /// of 200, the first with data", "Stokes Q, channel 1 of 64"), for the status
     /// line and the layer's name. Empty for an image.
     std::string planeNote;
+    /// The file is a cube the backend opened as one: the layer is one plane of it
+    /// (#861). A window opened on it would be a cube window.
+    bool fromCube{ false };
 };
 
 ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request);

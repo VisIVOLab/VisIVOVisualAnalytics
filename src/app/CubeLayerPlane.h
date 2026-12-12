@@ -122,6 +122,15 @@ inline PlaneCheck checkSkyPlane(const std::vector<Axis> &axes)
     return check;
 }
 
+/// A layer made from a cube (#861): the backend opened it as kind "cube", or the
+/// local reader returned more than one plane. Both ways of loading a layer ask
+/// this, so a cube layer is marked the same on either, and removing the base
+/// layer never makes it the new base (a window on it would be a cube window).
+inline bool isCubeLayer(const QString &backendKind, int localDepth)
+{
+    return backendKind == QLatin1String("cube") || localDepth > 1;
+}
+
 /// True when @p n floats from @p data hold at least one finite value.
 inline bool hasFinite(const float *data, std::size_t n)
 {

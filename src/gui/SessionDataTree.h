@@ -24,6 +24,9 @@ struct AnalysisProduct;
 namespace visivo::regions {
 struct RegionTreeView;
 }
+namespace visivo::overlays {
+struct OverlayTreeView;
+}
 
 class SessionDataTree : public QWidget
 {
@@ -99,7 +102,27 @@ public:
     /// rows); empty when no region row is selected.
     QList<int> selectedRegionIds() const;
 
+    /// (#861) Show the window's overlays (the catalogue, sets of contours) as an
+    /// "Overlays" node under the current dataset: one row per overlay with a
+    /// visibility check box and a colour swatch. Called after every change; the
+    /// node goes when there is none. Never emits the overlay signals below.
+    void setOverlays(const visivo::overlays::OverlayTreeView &view);
+    /// (#861) Let Provenance follow the selected region row: it shows what was measured
+    /// on that region, or nothing. Off (the default, the cube viewer): selecting a
+    /// region leaves Provenance as it was.
+    void setProvenanceFollowsRegions(bool on) { m_regionProvenance = on; }
+    /// The keys of the overlay rows selected now.
+    QStringList selectedOverlayKeys() const;
+
 signals:
+    /// (#861) A check box of an overlay row, or of the Overlays node (every row).
+    void overlayVisibilityRequested(const QStringList &keys, bool visible);
+    /// (#861) Double-click on an overlay row.
+    void overlayActivated(const QString &key);
+    /// (#861) Right-click on an overlay row.
+    void overlayContextMenuRequested(const QString &key, const QPoint &globalPos);
+    /// (#861) Delete or Backspace with overlay rows selected.
+    void overlayRemoveRequested(const QStringList &keys);
     /// (#388) The user selected a region row: select that region on the image.
     void regionSelected(int regionId);
     /// (#388) The user ticked or cleared a check box: of a region, of an
@@ -176,6 +199,9 @@ private:
 
     /// (#388) The Regions node under the current dataset; created when asked.
     QStandardItem *regionsNode(bool createIfMissing);
+    /// (#861) The Overlays node under the current dataset; created when asked.
+    QStandardItem *overlaysNode(bool createIfMissing);
+    void onOverlayCheckChanged(QStandardItem *item);
     QStandardItem *regionItem(int regionId) const;
     /// The ids of the regions at or below @p item.
     QList<int> regionIdsUnder(const QStandardItem *item) const;
@@ -189,7 +215,13 @@ private:
     /// the selection it moves are the list's state, not a user's gesture.
     bool m_updatingRegions = false;
     QString m_regionSignature;         ///< rows shown now (RegionTreeView::signature)
+    /// The measurement (product id) of each region that has one: shown on the
+    /// region's row, not as a row of its own (AnalysisProduct::regionId).
+    QHash<int, QString> m_regionProducts;
     int m_lastRegionSelected = -1;     ///< the list's selection setRegions() last showed
+    bool m_updatingOverlays = false;   ///< setOverlays() is writing rows
+    bool m_regionProvenance = false;   ///< see setProvenanceFollowsRegions()
+    QString m_overlaySignature;        ///< rows shown now (OverlayTreeView::signature)
     QStandardItemModel *m_model = nullptr;
     QString m_ownerScope;              ///< this tree's window scope; empty = unscoped (show all)
     visivo::removal::Handler m_removal;   ///< (#580) what the window does on removal

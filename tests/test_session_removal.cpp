@@ -353,6 +353,77 @@ void TestSessionRemoval::rebuildPlan_countsWhatIsAddedAgainAndNotACopyOfTheNewBa
     QVERIFY(visivo::removal::rebuildPlan(layers, 0, -1).paths.isEmpty());
 }
 
+namespace {
+visivo::removal::LayerDisplay display(const QString &name, const QString &map, double opacity)
+{
+    visivo::removal::LayerDisplay d;
+    d.valid = true;
+    d.name = name;
+    d.colourMap = map;
+    d.mode = 1;   // log
+    d.lo = 0.5;
+    d.hi = 40.0;
+    d.opacity = opacity;
+    return d;
+}
+}   // namespace
+
+void TestSessionRemoval::rebuildPlan_carriesTheDisplayOfEachLayerAndOfTheNewBase()
+{
+    using visivo::removal::LayerEntry;
+    // The base goes; B (the second layer) becomes the base; C stays a layer. Each
+    // keeps what the user set: the name, colour map, stretch, range and opacity.
+    LayerEntry a{ u"/d/a.fits"_s, u"A"_s, true, false, display(u"A"_s, u"Gray"_s, 1.0) };
+    LayerEntry b{ u"/d/b.fits"_s, u"HI"_s, true, false, display(u"HI"_s, u"Viridis"_s, 0.6) };
+    LayerEntry c{ u"/d/c.fits"_s, u"Dust"_s, true, false, display(u"Dust"_s, u"Inferno"_s, 0.35) };
+    const auto plan = visivo::removal::rebuildPlan({ a, b, c }, 0, 1);
+    // The new base: B's settings, not the removed one's, not the next layer's.
+    QVERIFY(plan.base.valid);
+    QCOMPARE(plan.base.name, u"HI"_s);
+    QCOMPARE(plan.base.colourMap, u"Viridis"_s);
+    QCOMPARE(plan.base.opacity, 0.6);
+    QCOMPARE(plan.base.mode, 1);
+    QCOMPARE(plan.base.lo, 0.5);
+    QCOMPARE(plan.base.hi, 40.0);
+    // The layer put back, with the settings it had; parallel to the paths.
+    QCOMPARE(plan.paths, QStringList{ u"/d/c.fits"_s });
+    QCOMPARE(plan.displays.size(), plan.paths.size());
+    QCOMPARE(plan.displays.first().colourMap, u"Inferno"_s);
+    QCOMPARE(plan.displays.first().opacity, 0.35);
+    // A copy of the new base's own file is not added, and takes no settings slot.
+    LayerEntry copy{ u"/d/b.fits"_s, u"HI copy"_s, true, false, display(u"HI copy"_s, u"Gray"_s, 1.0) };
+    const auto withCopy = visivo::removal::rebuildPlan({ a, b, copy, c }, 0, 1);
+    QCOMPARE(withCopy.displays.size(), withCopy.paths.size());
+    QCOMPARE(withCopy.displays.first().name, u"Dust"_s);
+}
+
+void TestSessionRemoval::rebuildPlan_aCubeLayerComesBackAsALayerNeverAsTheBase()
+{
+    using visivo::removal::LayerEntry;
+    // A cube added as a layer is a file that loads again as a layer; the window
+    // chooses its new base among the layers that are not cubes, so that it is not
+    // opened as a cube window.
+    LayerEntry a{ u"/d/a.fits"_s, u"A"_s, true, false, {} };
+    LayerEntry cube{ u"/d/cube.fits"_s, u"Cube"_s, true, true, {} };
+    LayerEntry image{ u"/d/b.fits"_s, u"B"_s, true, false, {} };
+    const QList<LayerEntry> layers{ a, cube, image };
+    const auto usable = [&layers](int row) {
+        return layers.at(row).isFile && !layers.at(row).isCube;
+    };
+    // Removing the base: the cube is skipped, the image takes the place.
+    const int next = visivo::removal::replacementMasterRow(0, layers.size(), usable);
+    QCOMPARE(next, 2);
+    // …and the cube is one of the layers put back.
+    const auto plan = visivo::removal::rebuildPlan(layers, 0, next);
+    QCOMPARE(plan.paths, QStringList{ u"/d/cube.fits"_s });
+    // Only cubes left: nothing can take the base.
+    const QList<LayerEntry> onlyCubes{ a, cube };
+    QCOMPARE(visivo::removal::replacementMasterRow(
+                     0, onlyCubes.size(),
+                     [&onlyCubes](int row) { return onlyCubes.at(row).isFile && !onlyCubes.at(row).isCube; }),
+             -1);
+}
+
 void TestSessionRemoval::handover_closesTheSourceOnlyWhenEverythingMoved()
 {
     using visivo::removal::Handover;

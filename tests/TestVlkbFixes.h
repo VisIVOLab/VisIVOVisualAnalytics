@@ -33,4 +33,9 @@ private slots:
     void aMissingCoordinateSkipsTheRow();
     void aTableOfXyzHasNoSkyPosition();
     void aSkyTableKeepsItsPosition();
+
+    // ── 3-D catalogue: a Galactic (l/b) table, the VLKB's band-merged view ──
+    void aGalacticTableIsReadInItsOwnFrame();
+    void aGalacticTableNamesASourceByItsDesignation();
+    void theRowsLeftOutAreCountedWithTheirReason();
 };

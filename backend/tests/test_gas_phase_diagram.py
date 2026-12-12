@@ -512,3 +512,45 @@ async def test_the_task_route_carries_contours_and_exports(client, auth_headers,
 
 
 # The comparison with the group's reference, bin by bin, is tests/test_d10_validation_707.py.
+
+
+def test_the_fits_axes_are_standard_linear_axes_with_the_quantity_in_cname(tmp_path):
+    """CTYPE is eight characters at most (issue #864): LINEAR, the quantity in CNAME and the
+    unit in CUNIT where one can be parsed; the file reads with astropy's WCS without warnings."""
+    import warnings
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    diagram = {"x_edges": [1.0, 10.0, 100.0], "y_edges": [1.0, 2.0, 4.0],
+               "counts": [[1, 0], [0, 2]], "weights": [[1.0, 0.0], [0.0, 3.0]],
+               "selected_rows": 3, "binned_rows": 3, "outside_rows": 0, "dropped_rows": 0}
+    axes = {"x": {"field": "number_density_of_hydrogen", "scale": "log", "unit": "cm^-3"},
+            "y": {"field": "temperature", "scale": "linear", "unit": "K"}}
+    pp.write_phase_fits(tmp_path / "p.fits", diagram, axes=axes,
+                        weight={"field": "mass", "factor": 1.0, "unit": "Msun"},
+                        levels=pp.mass_fraction_levels(np.asarray(diagram["weights"]), (0.5,)))
+    with fits.open(tmp_path / "p.fits") as hdul:
+        h = hdul[0].header
+        assert h["CTYPE1"] == "LINEAR" and h["CTYPE2"] == "LINEAR"
+        assert all(len(h[f"CTYPE{n}"]) <= 8 for n in (1, 2))
+        assert h["CNAME1"] == "log10(number_density_of_hydrogen)"
+        assert h["CNAME2"] == "temperature" and h["CUNIT2"] == "K"
+        assert "CUNIT1" not in h                      # log10 of a unit is not a unit
+        assert h["AXTYP1"] == "log" and h["AXFLD1"] == "number_density_of_hydrogen"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            wcs = WCS(h)
+        assert wcs.wcs.ctype[0] == "LINEAR" and wcs.wcs.crval[0] == 0.0   # log10(1)
+
+
+def test_an_old_phase_file_with_a_long_ctype_still_opens(tmp_path):
+    """Readers still take what earlier versions wrote: CTYPE LOG10_<FIELD>."""
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    hdu = fits.PrimaryHDU(np.ones((2, 2), dtype=np.float32))
+    hdu.header.update({"CTYPE1": "LOG10_NUMBER_DENSITY_OF_HYDROGEN", "CTYPE2": "TEMPERATURE",
+                       "CRPIX1": 0.5, "CRPIX2": 0.5, "CRVAL1": 0.0, "CRVAL2": 1.0,
+                       "CDELT1": 0.5, "CDELT2": 1.0})
+    hdu.writeto(tmp_path / "old.fits")
+    with fits.open(tmp_path / "old.fits") as hdul:
+        assert hdul[0].data.shape == (2, 2)
+        assert WCS(hdul[0].header).naxis == 2

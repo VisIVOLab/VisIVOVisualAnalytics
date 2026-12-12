@@ -30,6 +30,8 @@ private slots:
     void layerRowState_followsTheLayersBelowTheRemovedOne();
     void replacementMaster_theNextUsableLayerThenTheNearestBefore();
     void rebuildPlan_countsWhatIsAddedAgainAndNotACopyOfTheNewBase();
+    void rebuildPlan_carriesTheDisplayOfEachLayerAndOfTheNewBase();
+    void rebuildPlan_aCubeLayerComesBackAsALayerNeverAsTheBase();
     void handover_closesTheSourceOnlyWhenEverythingMoved();
     void temporaryFile_onlyATemporaryOneUnderTheTempRoot();
 };

@@ -1170,7 +1170,7 @@ void vtkWindowImage::analyzeRegion(int id)
                 u"%1 stats"_s.arg(region.name),
                 params,
                 this->scopedProductId(u"region-%1"_s.arg(region.id)),
-                record, /*layerIndex=*/-1, origin);
+                record, /*layerIndex=*/-1, origin, /*replay=*/{}, region.id);
 
         // The region stays in the list when the dialog closes, and the tool that
         // drew it stays armed: closing the numbers is not deleting the shape.

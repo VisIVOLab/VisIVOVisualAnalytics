@@ -69,7 +69,7 @@ out for ds9, CARTA or CASA.
    Coordinates typed from a catalogue place the region on the source.
    ```
 
-7. Choose *Tools ▸ Regions ▸ Analyse Region* to measure the moved region. Its
+7. Right-click the region and choose *Analyse* to measure the moved region. Its
    mean spectrum and its statistics (valid pixels, minimum, maximum, mean,
    median, standard deviation) are a new product in *Session Data*.
 

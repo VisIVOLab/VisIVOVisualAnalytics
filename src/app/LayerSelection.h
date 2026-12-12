@@ -149,6 +149,43 @@ inline QList<bool> onlyShown(int count, int shown)
     return visible;
 }
 
+/// How the layers of the window are compared (issue #860): the one segmented
+/// control "Compare [Overlay | Additive | Swipe | Step]" of the layer list. The
+/// three modes behind it stay separate switches (each undoes the others when it
+/// starts); Overlay is "none of them": the layers painted one over the other.
+enum class CompareMode { Overlay = 0, Additive, Swipe, Step };
+
+/// The segment to show for the state of the three switches. They exclude each
+/// other, so at most one is on; if a state ever says two, the one that hides the
+/// most wins (Step shows a single layer, Swipe two, the sum covers the stack).
+inline CompareMode compareModeOf(bool additive, bool swipe, bool step)
+{
+    if (step)
+        return CompareMode::Step;
+    if (swipe)
+        return CompareMode::Swipe;
+    if (additive)
+        return CompareMode::Additive;
+    return CompareMode::Overlay;
+}
+
+/// The switches a segment asks for: only the chosen mode is on.
+struct CompareSwitches
+{
+    bool additive{ false };
+    bool swipe{ false };
+    bool step{ false };
+};
+
+inline CompareSwitches compareSwitchesFor(CompareMode mode)
+{
+    CompareSwitches s;
+    s.additive = mode == CompareMode::Additive;
+    s.swipe = mode == CompareMode::Swipe;
+    s.step = mode == CompareMode::Step;
+    return s;
+}
+
 }   // namespace visivo::layersel
 
 #endif   // LAYERSELECTION_H

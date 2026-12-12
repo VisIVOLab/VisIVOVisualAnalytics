@@ -23,11 +23,11 @@ and a press on empty image draws a new one.
 - *Annulus Region Analysis*: drag the outer radius, then type the inner one
   (drawn in amber as you type). Use it for the local background around a
   source.
-- *Point Region* and *Line Region* (image viewer): click a pixel, or drag a
-  line, for the value at a pixel or the profile along a line; see the
+- *Point Region* (image viewer): click a pixel for its value; a line is drawn with
+  *Tools ▸ Measure ▸ Profile* (*Draw ▸ Line*), or from the shape strip above the image; see the
   [Image viewer](image-viewer.md#tools--regions).
-- *Polyline Region* (both viewers): click each vertex of a path, double-click to
-  finish; see *Profile Along Path* below.
+- *Polyline Region* (cube viewer) and *Profile* (image viewer, *Draw ▸ Polyline*):
+  click each vertex of a path, double-click to finish; see *Profile Along Path* below.
 
 Releasing the shape adds it to the window's region list. In the image viewer
 it is measured at once (see [Region spectrum and statistics](#region-spectrum-and-statistics)).
@@ -75,7 +75,7 @@ one file sit under a node named after the file, for example
 | Click a row | selects the region on the image; selecting a region on the image highlights its row |
 | Check box of a row | shows or hides that region |
 | Check box of a file or of *Regions* | shows or hides all of them |
-| Double-click a row | opens *Region Properties…* |
+| Double-click a row | image window: the statistics of the region (measured first when they never were; a point, or a region without area, opens its properties). Cube window: *Region Properties…* |
 | Right-click a row | *Properties…*, *Style of N Regions…* (when several rows are selected), *Analyse*, *Rename…*, *Hide* or *Show*, *Background Region*, *Delete*, *Export…* |
 | Right-click a file or *Regions* | *Style…*, *Show All*, *Hide All*, *Delete All*, *Export All…* |
 
@@ -89,7 +89,8 @@ act on it. A file's node counts its hidden regions, for example
 changes like the others: *Undo Region Edit* takes them back. Spectra made from
 a region keep their own rows and carry the region's name at the time they were
 measured. The rows made from a region's measurement alone go away with the
-region, in both viewers: *Polygon 1 stats* (a region's statistics) and the row
+region, in both viewers: *Polygon 1 stats* (a region's statistics, which in the image window are not a row of
+their own but the sum and mean on the region's row) and the row
 of a profile along a line or polyline, together with their Provenance in the
 Inspector. *Undo Region Edit* brings the region back but not those rows; analyse
 it again to get them.
@@ -350,14 +351,14 @@ Overlay…* is read the same way.
 ### Profile along a path
 
 A *polyline* region is a path of two or more vertices: a jet, a filament, a
-ridge. *Tools ▸ Regions ▸ Polyline Region* arms it in the image viewer and in the
-cube viewer (on the slice or on a sky map in a pane): click each vertex and
+ridge. *Tools ▸ Regions ▸ Polyline Region* arms it in the cube viewer (on the slice or on a sky map in a
+pane), and *Tools ▸ Measure ▸ Profile* with *Draw ▸ Polyline* in the image viewer: click each vertex and
 double-click (or right-click) to finish. It joins the region list as *Polyline n*,
 is moved, reshaped and exported like the other regions, and is written as a ds9
 `segment` and a CRTF `polyline`. Drag a vertex to move it; right-click the path
 for *Add Vertex Here*, or a vertex for *Remove This Vertex*.
 
-*Tools ▸ Regions ▸ Profile Along Path* plots the values along the selected line or
+*Tools ▸ Regions ▸ Profile Along Path* (cube viewer) and *Tools ▸ Measure ▸ Profile* (image viewer) plot the values along the selected line or
 polyline against the distance along it, in arcsec on the sky (pixels when there
 are no sky coordinates). Its settings are in *Inspector ▸ Parameters*:
 

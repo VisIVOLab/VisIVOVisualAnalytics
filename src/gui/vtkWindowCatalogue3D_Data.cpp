@@ -654,6 +654,7 @@ void vtkWindowCatalogue3D::queryAppliedFilters()
 
                 out.entries = parsed.entries;
                 out.unplaced = parsed.unplaced;
+                out.skippedByReason = parsed.skippedByReason;
                 out.totalRows = subset.totalRows;
                 out.returnedRows = subset.returnedRows > 0 ? subset.returnedRows
                                                            : static_cast<int>(subset.rows.size());
@@ -783,6 +784,7 @@ void vtkWindowCatalogue3D::loadMoreEntries()
 
                 out.entries = parsed.entries;
                 out.unplaced = parsed.unplaced;
+                out.skippedByReason = parsed.skippedByReason;
                 out.totalRows = subset.totalRows;
                 out.returnedRows = subset.returnedRows > 0 ? subset.returnedRows
                                                            : static_cast<int>(subset.rows.size());

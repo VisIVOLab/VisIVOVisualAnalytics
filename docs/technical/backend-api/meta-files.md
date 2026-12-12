@@ -169,6 +169,13 @@ The cards are the image HDU's, followed by the primary header's descriptive
 cards it does not repeat. For a `.fits.gz` they are read off the start of the
 gzip stream, without decompressing the rest.
 
+### `POST /v1/files/read_text`
+Body `{"path"}`; answers `{path, size_bytes, text}` with the whole text of a
+file, for overlays that the client reads itself (catalogue overlay, region
+files) when the backend is remote. Larger than `VISIVO_READ_TEXT_MAX_BYTES`
+(default 32 MiB) is 413, a binary file 415, a missing one 404, a path outside
+the allowed roots 403.
+
 ### `POST /v1/files/preview`
 What the file browser shows for any selected file or directory. Only the start
 of the file is read, so the preview is as quick through a remote backend as on

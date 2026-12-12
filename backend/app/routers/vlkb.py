@@ -17,11 +17,13 @@ separated hostnames); allowlisted hosts skip the private-address check.
 """
 import hashlib
 import logging
+import math
 import os
+import re
 import urllib.error as _urllib_error
 import urllib.request as _urllib_request
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -42,6 +44,60 @@ _MAX_CUTOUT_BYTES = int(os.environ.get("VISIVO_VLKB_MAX_BYTES", str(8 * 1024**3)
 class VlkbFetchRequest(BaseModel):
     soda_url: str
     vlkb_bearer: str = ""
+    #: What the client shows for this dataset ("Hi-GAL 70um", "SEDIGISM 13CO(2-1)").
+    #: It only names the saved file; an empty one falls back to the dataset id.
+    label: str = ""
+
+
+_SAFE_NAME_CHARS = re.compile(r"[^A-Za-z0-9._+-]+")
+
+
+def _file_safe(text: str, limit: int = 48) -> str:
+    """Reduce free text to a file-name part: no separators, no spaces, bounded."""
+    return _SAFE_NAME_CHARS.sub("_", text.strip()).strip("._-")[:limit].strip("._-")
+
+
+def _position_tag(pos: str) -> str:
+    """``CIRCLE 40.1 0.05 0.3`` / ``RANGE l1 l2 b1 b2`` as ``l040.100_b+00.050``.
+
+    A SODA POS is the region the cutout covers, so its centre is what tells two
+    cutouts of the same survey apart. Anything unparsable gives an empty tag
+    rather than a failed download.
+    """
+    parts = pos.split()
+    try:
+        if len(parts) >= 4 and parts[0].upper() == "CIRCLE":
+            lon, lat = float(parts[1]), float(parts[2])
+        elif len(parts) >= 5 and parts[0].upper() == "RANGE":
+            lon = (float(parts[1]) + float(parts[2])) / 2.0
+            lat = (float(parts[3]) + float(parts[4])) / 2.0
+        else:
+            return ""
+    except ValueError:
+        return ""
+    if not (math.isfinite(lon) and math.isfinite(lat)):
+        return ""
+    return f"l{lon:07.3f}_b{lat:+07.3f}"
+
+
+def cutout_file_name(raw_url: str, label: str = "") -> str:
+    """``<survey>_<band>_<position>__<hash8>.fits`` for a VLKB cutout.
+
+    The hash of the full URL stays (short) so two requests that differ in
+    anything the readable part does not show never overwrite each other, and so
+    a repeated request is still a cache hit.
+    """
+    parsed = urlparse(raw_url)
+    query = parse_qs(parsed.query)
+    ident = (query.get("ID") or [""])[0]
+    # The id tail ("hgal_70um_l040") is the fallback when the client sent no label.
+    what = _file_safe(label) or _file_safe(ident.rsplit("/", 1)[-1])
+    where = _position_tag((query.get("POS") or [""])[0])
+    stem = "_".join(part for part in (what, where) if part)
+    if not stem:
+        stem = _file_safe(Path(parsed.path).name) or "cutout"
+    digest = hashlib.sha256(raw_url.encode("utf-8")).hexdigest()[:8]
+    return f"{stem}__{digest}.fits"
 
 
 class McutoutItem(BaseModel):
@@ -85,11 +141,7 @@ async def vlkb_fetch_cutout(request: VlkbFetchRequest, _: None = _auth):
 
     out_dir = get_exports_dir() / "vlkb_cutouts"
     out_dir.mkdir(parents=True, exist_ok=True)
-    url_hash = hashlib.sha256(raw_url.encode("utf-8")).hexdigest()[:16]
-    stem = Path(urlparse(raw_url).path).name or "cutout"
-    if not stem.lower().endswith((".fits", ".fits.gz", ".fit")):
-        stem = f"{stem}.fits"
-    out_path = out_dir / f"{url_hash}__{stem}"
+    out_path = out_dir / cutout_file_name(raw_url, request.label)
 
     if out_path.exists():
         # Validate the cache too: a bad response saved before this check would

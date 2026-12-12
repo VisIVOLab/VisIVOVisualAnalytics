@@ -167,7 +167,7 @@ void vtkWindowImage::addTextAnnotation()
     m_pendingAnnotText = text.trimmed();
     m_annotPlaceMode = AnnotPlaceMode::Text;
     ui->vtk->setCursor(Qt::CrossCursor);
-    statusBar()->showMessage(u"Click on the image to place the text annotation."_s, 0);
+    // The mode strip says Annotate and the hint is at the top of the view (placementHint).
     this->syncModeStrip();
 }
 
@@ -181,9 +181,8 @@ void vtkWindowImage::addArrowAnnotation()
 
     m_pendingAnnotText = text.trimmed();
     m_annotPlaceMode = AnnotPlaceMode::ArrowTip;
-    this->syncModeStrip();
     ui->vtk->setCursor(Qt::CrossCursor);
-    statusBar()->showMessage(u"Click on the image to place the arrow tip."_s, 0);
+    this->syncModeStrip();
 }
 
 void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
@@ -205,7 +204,7 @@ void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
         m_pendingArrowTipY = worldY;
         m_annotPlaceMode = AnnotPlaceMode::ArrowLabel;
         updateAnnotationPreview(worldX, worldY);
-        statusBar()->showMessage(u"Move mouse to see the arrow, click to place the label."_s, 0);
+        this->syncModeStrip();   // the hint now asks for the label
         break;
     case AnnotPlaceMode::ArrowLabel: {
         Annotation ann;
@@ -253,6 +252,67 @@ void vtkWindowImage::cancelAnnotationPlacement()
     ui->vtk->setCursor(needsCross ? Qt::CrossCursor : Qt::ArrowCursor);
     statusBar()->clearMessage();
     if (ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
+}
+
+QString vtkWindowImage::placementHint() const
+{
+    switch (m_annotPlaceMode) {
+    case AnnotPlaceMode::Text:
+        return u"Click on the image to place the text"_s;
+    case AnnotPlaceMode::ArrowTip:
+        return u"Click where the arrow points"_s;
+    case AnnotPlaceMode::ArrowLabel:
+        return u"Move to where the label goes and click"_s;
+    case AnnotPlaceMode::None:
+        break;
+    }
+    const int placed = static_cast<int>(m_measPoints.size());
+    if (m_measMode == MeasurementMode::Ruler) {
+        return placed == 0 ? u"Click the first end of the distance"_s
+             : placed == 1 ? u"Click the second end"_s
+                           : u"Click to measure another distance"_s;
+    }
+    if (m_measMode == MeasurementMode::Angle) {
+        return placed == 0 ? u"Click the end of the first arm"_s
+             : placed == 1 ? u"Click the vertex of the angle"_s
+             : placed == 2 ? u"Click the end of the second arm"_s
+                           : u"Click to measure another angle"_s;
+    }
+    return {};
+}
+
+void vtkWindowImage::updateViewHint()
+{
+    if (!m_viewHintActor)
+        return;
+    const QString hint = this->placementHint();
+    if (hint.isEmpty()) {
+        m_viewHintActor->VisibilityOff();
+    } else {
+        m_viewHintActor->SetInput((hint + u"  \u00b7  Esc cancels"_s).toStdString().c_str());
+        m_viewHintActor->VisibilityOn();
+    }
+    if (ui->vtk && ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::cancelPendingPlacement()
+{
+    if (m_annotPlaceMode != AnnotPlaceMode::None) {
+        this->cancelAnnotationPlacement();
+        return;
+    }
+    if (m_measMode == MeasurementMode::None)
+        return;
+    // The first Esc drops the measurement in hand, the next leaves the tool.
+    if (!m_measPoints.empty()) {
+        this->clearMeasurement();
+        this->syncModeStrip();
+        return;
+    }
+    for (QAction *a : { m_actRuler.data(), m_actAngle.data() })
+        if (a && a->isChecked())
+            a->setChecked(false);
 }
 
 void vtkWindowImage::clearAnnotations()

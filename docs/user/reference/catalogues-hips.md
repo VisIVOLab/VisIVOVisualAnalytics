@@ -223,7 +223,10 @@ WCS. The entries are under *Tools ▸ Catalogue* in both viewers:
 - *Load Catalogue Overlay…*: reads a delimited text table with `RA` and `DEC`
   (or `DEC_DEG`) columns in degrees, and draws the sources. A `.reg` or
   `.crtf` file is read as regions ([Regions, PV diagrams and
-  noise](region-pv-noise.md)). Loading replaces the current overlay.
+  noise](region-pv-noise.md)). Loading replaces the current overlay. With a
+  remote backend, a question first asks whether the file is on *This computer*
+  or *On the backend*; the second opens the remote file browser (the same
+  choice is offered when importing regions).
 - *Show Catalogue Overlay*: shows or hides the markers without unloading.
 - *Show Catalogue Labels*: shows or hides the names (off by default; at most
   about 200 are drawn).
@@ -386,6 +389,15 @@ catalogues over a Galactic box prefilled with the image footprint:
 
 You can also write the ADQL; the query sent is shown and can be edited. The
 result is saved as a CSV and can be opened as a catalogue.
+
+A band-merged table opened in the 3-D catalogue viewer is read as Galactic
+(`GLON`, `GLAT`): the view starts in the Galactic frame and the cosmology
+controls are hidden. The source name is its designation, and there is one row
+per source. A note above the table counts the rows left out and says why (for
+example a missing or `-9999` coordinate).
+
+*Download & Open* of a VLKB cutout saves it as survey or band, position and a
+short hash, for example `HIGAL250_l040.100_b+00.050__1a2b3c4d.fits`.
 
 Details: [Catalogues, HiPS, and SAMP: methods and implementation](../../technical/methods/catalogues-hips.md),
 [3-D catalogue viewer design](../../technical/design/catalogue3d-viewer.md),

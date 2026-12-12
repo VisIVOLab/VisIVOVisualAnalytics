@@ -170,6 +170,7 @@ async def open_catalogue(
         components=[ParticleComponentInfo(**c) for c in components],
         snapshot=metadata.get("snapshot") or {},
         component=metadata.get("component") or {},
+        notes=list(metadata.get("notes") or []),
     )
 
 
