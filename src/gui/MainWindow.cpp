@@ -236,6 +236,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     // routed to the viewer that fits it (see MainWindow::dispatchOpenForPath).
     QObject::connect(ui->actionOpenFile, &QAction::triggered, this,
                      &MainWindow::openAnything);
+    QObject::connect(ui->actionReplayRecipe, &QAction::triggered, this,
+                     &MainWindow::replayRecipe);
     QObject::connect(ui->actionOpenVbt, &QAction::triggered, this, &MainWindow::openVbt);
     QObject::connect(ui->actionOpenCatalogue3D, &QAction::triggered, this,
                      &MainWindow::openCatalogue3D);

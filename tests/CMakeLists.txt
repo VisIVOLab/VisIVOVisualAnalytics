@@ -159,7 +159,9 @@ add_executable(VisIVOTests
     TestCatalogueToolGate.h
     test_catalogue_tool_gate.cpp
     TestCommandGate.h
+    TestSaveFitsAs.h
     test_command_gate.cpp
+    test_save_fits_as.cpp
     TestFieldSelection.h
     test_field_selection.cpp
     TestFieldCardModel.h
@@ -206,6 +208,8 @@ add_executable(VisIVOTests
     test_vlkb_pos_string.cpp
     TestVlkbFixes.h
     test_vlkb_fixes.cpp
+    TestRecipeReplay.h
+    test_recipe_replay.cpp
     TestSkyOverlap.h
     test_sky_overlap.cpp
     TestCatalogueCosmology.h

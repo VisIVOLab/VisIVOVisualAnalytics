@@ -844,6 +844,13 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
     });
     if (this->m_firstQueryFailed)
         this->showTableNotice(this->m_openError);
+    // What came in and what did not (issue #864): above the table, where the rows are.
+    this->m_loadNoteLabel = new QLabel(dockWidget);
+    this->m_loadNoteLabel->setWordWrap(true);
+    this->m_loadNoteLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    this->m_loadNoteLabel->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    dockLayout->insertWidget(0, this->m_loadNoteLabel);
+    this->refreshLoadNote();
 
     this->catalogueDock->setWidget(dockWidget);
     this->addDockWidget(Qt::BottomDockWidgetArea, this->catalogueDock);
@@ -963,6 +970,31 @@ void vtkWindowCatalogue3D::hideTableNotice()
 {
     if (this->m_tableNotice)
         this->m_tableNotice->hide();
+}
+
+QString vtkWindowCatalogue3D::loadNoteText() const
+{
+    QStringList lines = this->m_openNotes;
+    qint64 left = 0;
+    QStringList reasons;
+    for (auto it = this->m_skippedByReason.cbegin(); it != this->m_skippedByReason.cend(); ++it) {
+        left += it.value();
+        reasons << u"%1 %2 %3"_s.arg(it.value()).arg(it.value() == 1 ? u"row"_s : u"rows"_s,
+                                                     it.key());
+    }
+    if (left > 0)
+        lines << u"%1 of the rows read are left out: %2."_s.arg(left).arg(reasons.join(u"; "_s));
+    return lines.join(u'\n');
+}
+
+void vtkWindowCatalogue3D::refreshLoadNote()
+{
+    const QString text = this->loadNoteText();
+    if (this->m_loadNoteLabel) {
+        this->m_loadNoteLabel->setText(text);
+        this->m_loadNoteLabel->setVisible(!text.isEmpty());
+    }
+    ui->labelStatus->setToolTip(text);
 }
 
 void vtkWindowCatalogue3D::refreshCatalogueTable()
@@ -1595,6 +1627,9 @@ void vtkWindowCatalogue3D::showCatalogueFieldsDialog()
     const auto coordinateLine = [this]() -> QString {
         if (!this->schema.raFieldName.isEmpty() || !this->schema.decFieldName.isEmpty())
             return u"Sky: %1 / %2"_s.arg(this->schema.raFieldName, this->schema.decFieldName);
+        if (this->schema.isGalactic())
+            return u"Galactic: %1 / %2"_s.arg(this->schema.glonFieldName,
+                                              this->schema.glatFieldName);
         if (!this->schema.xFieldName.isEmpty())
             return u"Cartesian: %1 / %2 / %3"_s.arg(this->schema.xFieldName,
                                                     this->schema.yFieldName,

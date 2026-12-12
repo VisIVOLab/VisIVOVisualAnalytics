@@ -777,6 +777,8 @@ class CatalogueOpenResponse(BaseModel):
     # and this particle type's columns, units and physical conversions.
     snapshot: dict[str, Any] = {}
     component: dict[str, Any] = {}
+    #: What was done to the table on the way in (repeated rows merged), in words.
+    notes: list[str] = []
 
 
 class CatalogueSubsetRequest(BaseModel):

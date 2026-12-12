@@ -406,6 +406,9 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
         }
     }
     o.frame = vf::frameForWindow(ui->actionGalactic->isChecked(), ui->actionEcliptic->isChecked());
+    // Blended layers (the RGB composite): the figure draws that picture, with one bar
+    // per channel beside it, not the master layer's single colour map.
+    ctx.rgb = this->rgbCompositeForFigure();
 
     // Over the image. The lines of a contour layer are taken here, on the GUI
     // thread, as the export does; they are joined later, off it.

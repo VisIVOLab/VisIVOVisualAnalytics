@@ -217,6 +217,9 @@ private slots:
     void openSourceTableCutouts();
     /// One asynchronous VLKB cutout job for @p items, in its own window.
     void startMcutoutJob(const QVector<BackendMcutoutItem> &items, const QStringList &labels);
+    /// File > Replay Recipe…: a visivo-recipe/1 file's service calls, posted again to
+    /// the backend in use against the dataset it names (RecipeReplay.h).
+    void replayRecipe();
     /// Keep the VLKB panel honest: say which region the Query button will
     /// actually send, and refuse to send one that has no size.
     void refreshVlkbQueryPreview();

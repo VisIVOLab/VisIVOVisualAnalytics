@@ -466,3 +466,44 @@ async def test_route_refuses_a_null_byte_with_422(client, auth_headers, tmp_path
                                  json={"path": str(tmp_path / "a\x00b.csv")},
                                  headers=auth_headers)
     assert response.status_code == 422
+
+
+# ── /v1/files/read_text: a small text file whole, for the client to parse ─────
+
+@pytest.mark.asyncio
+async def test_read_text_returns_the_whole_file(client, auth_headers, tmp_path):
+    path = tmp_path / "regions.reg"
+    path.write_text("# Region file format: DS9\nfk5\ncircle(10,20,5\")\n")
+    response = await client.post("/v1/files/read_text", json={"path": str(path)},
+                                 headers=auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["text"] == path.read_text()
+    assert body["size_bytes"] == path.stat().st_size
+
+
+@pytest.mark.asyncio
+async def test_read_text_refuses_binary_oversized_and_missing(client, auth_headers, tmp_path,
+                                                              monkeypatch):
+    binary = tmp_path / "data.bin"
+    binary.write_bytes(b"\x00\x01\x02" * 100)
+    big = tmp_path / "big.csv"
+    big.write_text("a,b\n" * 100)
+    monkeypatch.setattr("app.routers.files.MAX_READ_TEXT_BYTES", 50)
+    post = lambda p: client.post("/v1/files/read_text", json={"path": str(p)}, headers=auth_headers)
+    assert (await post(binary)).status_code == 413
+    assert (await post(big)).status_code == 413
+    assert (await post(tmp_path / "absent.csv")).status_code == 404
+    monkeypatch.setattr("app.routers.files.MAX_READ_TEXT_BYTES", 10 ** 6)
+    assert (await post(binary)).status_code == 415
+
+
+@pytest.mark.asyncio
+async def test_read_text_refuses_outside_the_roots(client, auth_headers, tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = _csv(tmp_path / "secret.csv")
+    monkeypatch.setenv("VISIVO_DATA_ROOTS", str(root))
+    response = await client.post("/v1/files/read_text", json={"path": str(outside)},
+                                 headers=auth_headers)
+    assert response.status_code == 403

@@ -674,6 +674,8 @@ set(PROJECT_SOURCES
         src/gui/SampViewerMenu.cpp
         src/gui/SampViewerMenu.h
         src/gui/MainWindow_Sky.cpp
+        src/gui/MainWindow_Recipe.cpp
+        src/app/RecipeReplay.h
         src/gui/MainWindow.h
         src/gui/ProfileWidget.cpp
         src/gui/ProfileWidget.h
@@ -751,6 +753,8 @@ set(PROJECT_SOURCES
         src/gui/RegionImport.cpp
         src/gui/RegionImport.h
         src/gui/RegionImportResult.h
+        src/gui/OverlayFilePicker.cpp
+        src/gui/OverlayFilePicker.h
         src/gui/RegionCubeSampling.h
         src/gui/ToolResultDialog.cpp
         src/gui/ToolResultDialog.h
@@ -942,6 +946,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_SessionRemoval.cpp
         src/gui/vtkWindowImage_SessionOverlays.cpp
         src/gui/vtkWindowImage_LayerModes.cpp
+        src/gui/vtkWindowImage_SaveFits.cpp
         src/gui/vtkWindowImage_Swipe.cpp
         src/gui/LayerSwipe.h
         src/gui/vtkWindowImage_Panels.cpp

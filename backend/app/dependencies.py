@@ -1167,6 +1167,8 @@ def _catalogue_metadata_from_dataframe(frame: pd.DataFrame, fmt: str) -> dict[st
             "x": x_field, "y": y_field, "z": z_field,
             "system": system,
         },
+        # What was done to the table on the way in, for the user to read.
+        "notes": [str(n) for n in frame.attrs.get("notes", [])],
     }
 
 
@@ -1218,10 +1220,57 @@ def _mask_no_value(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+#: The column that names a source in the VLKB's band-merged view, which lists a
+#: source once per band detection. Only that table is merged: in any other catalogue
+#: a repeated name can be a separate measurement (epochs, lines, components).
+_SOURCE_KEY_COLUMNS = ("DESIGNATIONFT",)
+
+
+def _one_row_per_source(frame: pd.DataFrame) -> pd.DataFrame:
+    """Merge the rows that carry the same source designation into one (issue #864).
+
+    A source that repeats keeps the first value present in each column, so a
+    band that only the second row lists is not lost, and the first row's order
+    decides where the source sits. Rows with no designation are never merged:
+    two unnamed rows are not known to be one source. The merge is noted in
+    ``frame.attrs["notes"]``, which the open answer carries to the user.
+    """
+    key = next((str(c) for c in frame.columns
+                if _normalize_catalogue_field(str(c)) in _SOURCE_KEY_COLUMNS), None)
+    if key is None:
+        return frame
+    names = frame[key].astype("string").str.strip()
+    named = names.notna() & (names != "")
+    repeated = named & names.duplicated(keep=False)
+    if not repeated.any():
+        return frame
+    order = pd.Series(np.arange(len(frame)), index=frame.index)
+    grouped = frame[repeated].groupby(names[repeated], sort=False)
+    merged = grouped.first()
+    # A column whose rows of one source disagree (two different non-null values)
+    # keeps the first, and that is said: the band columns never disagree, a position
+    # or a distance can.
+    conflicts = [str(c) for c, differs in (grouped.nunique(dropna=True) > 1).any().items()
+                 if differs and c != key]
+    merged.index = order[repeated].groupby(names[repeated], sort=False).min().to_numpy()
+    rest = frame[~repeated]
+    rest.index = order[~repeated].to_numpy()
+    out = pd.concat([rest, merged]).sort_index().reset_index(drop=True)
+    out = out[list(frame.columns)]
+    out.attrs.update(frame.attrs)
+    out.attrs.setdefault("notes", []).append(
+        f"{int(repeated.sum())} rows repeat {len(merged)} sources ({key}): they are "
+        f"merged into one row per source, each column keeping its first value present."
+        + (f" {len(conflicts)} column{'s' if len(conflicts) > 1 else ''} had different values "
+           f"in the merged rows (the first was kept): {', '.join(conflicts[:5])}"
+           f"{', ...' if len(conflicts) > 5 else ''}." if conflicts else ""))
+    return out
+
+
 def _read_catalogue_csv(path: Path) -> pd.DataFrame:
     # Comma, tab or semicolon, as the classifier saw it (issue #155); an empty
     # file or one that is not a table is reported by the reader.
-    return _mask_no_value(read_delimited_table(path))
+    return _one_row_per_source(_mask_no_value(read_delimited_table(path)))
 
 
 def _catalogue_csv_metadata(path: Path) -> dict[str, Any]:

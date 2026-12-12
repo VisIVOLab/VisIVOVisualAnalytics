@@ -36,4 +36,5 @@ private slots:
     void theClientPostsTheBodyAndReadsThePreview();
     void theClientReportsARefusal();
     void optionsSurviveTheRowThatKeepsThem();
+    void anRgbCompositeGoesInTheBodyWithItsChannels();
 };
