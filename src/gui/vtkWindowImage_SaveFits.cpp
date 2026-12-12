@@ -106,11 +106,17 @@ void vtkWindowImage::saveFitsAs()
             return;
     }
 
+    // Next to the data when it is a file of this computer (the panel is told to fall back to it
+    // when no folder was used before); a remote path is no folder here and is skipped.
+    const QString dataFolder = this->filepath.isEmpty()
+            ? QString()
+            : QFileInfo(this->filepath).absolutePath();
     const QString suggested = visivo::savefits::suggestedFileName(
             base ? QFileInfo(this->filepath).fileName() : layerName);
     const QString chosen = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
                                                 u"Save FITS As"_s, suggested,
-                                                u"FITS (*.fits *.fit *.fts);;All files (*)"_s);
+                                                u"FITS (*.fits *.fit *.fts);;All files (*)"_s,
+                                                dataFolder);
     if (chosen.isEmpty())
         return;
     const QString localPath = visivo::savefits::withFitsSuffix(chosen);

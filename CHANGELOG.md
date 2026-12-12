@@ -13,6 +13,21 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Measurement labels and save panels (#877)
+
+- **The Ruler label shows the arcminute sign.** A distance under one degree reads
+  `130.0 px (15.6′)`; the sign was dropped because the label used VTK's built-in
+  font. The Angle label, the on-image hint, annotations, catalogue labels and region
+  labels use the bundled Lato too.
+- **A typed extension is not doubled.** Typing `ov.fits` in Save FITS As… or
+  `rec1.json` in Export recipe as JSON… no longer saves `ov.fits.fits`. The shared
+  file-sheet helper (and the spectrum and PV-diagram save panels) drop the second copy,
+  and ask before replacing an existing `ov.fits`.
+- **Save and open panels start where you work.** A panel given only a file name opens in
+  the folder last used for that kind of file, else next to the data, else in Documents,
+  not in the folder the app was started from (a large source tree made the native panel
+  slow to list). `VISIVO_PANE_DEBUG=1` logs the time to build and open each panel.
+
 ### Tool clarity (#863)
 
 - **The Parameters tab shows itself.** A tool's settings mounted while another

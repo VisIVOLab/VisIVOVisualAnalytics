@@ -827,6 +827,7 @@ void vtkWindowImage::rebuildCatalogueOverlay()
         actor->SetInput(this->catalogueOverlayLabels.value(index).toUtf8().constData());
         actor->GetTextProperty()->SetFontSize(12);
         actor->GetTextProperty()->SetShadow(true);
+        CubeWcs::applyOverlayFont(actor->GetTextProperty());
         styleCatalogueLabel(actor, index == this->selectedCatalogueSourceIndex,
                             this->m_catalogueOverlayColour);
         actor->SetVisibility(this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isChecked());

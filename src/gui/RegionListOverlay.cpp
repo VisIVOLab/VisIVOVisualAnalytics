@@ -1,4 +1,5 @@
 #include "RegionListOverlay.h"
+#include "CubeWcsUtil.h"
 
 #include <vtkActor.h>
 #include <vtkCellArray.h>
@@ -264,6 +265,7 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
             t->GetTextProperty()->SetJustificationToCentered();
             t->GetTextProperty()->SetVerticalJustificationToBottom();
             t->GetTextProperty()->ShadowOn();
+            CubeWcs::applyOverlayFont(t->GetTextProperty());
             t->PickableOff();
             m_renderer->AddViewProp(t);
             m_labels.push_back(t);

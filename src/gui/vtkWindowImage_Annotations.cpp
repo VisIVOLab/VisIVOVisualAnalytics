@@ -1,6 +1,7 @@
 #include "vtkWindowImage.h"
 #include "FileSheet.h"
 #include "ui_vtkWindowImage.h"
+#include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
 
 #include "app/BackendClient.h"
@@ -342,11 +343,12 @@ void vtkWindowImage::refreshAnnotationOverlay()
 
     for (const auto &ann : m_annotations) {
         auto textActor = vtkSmartPointer<vtkTextActor>::New();
-        textActor->SetInput(ann.text.toStdString().c_str());
+        textActor->SetInput(ann.text.toUtf8().constData());
         textActor->GetTextProperty()->SetColor(1.0, 1.0, 0.3);
         textActor->GetTextProperty()->SetFontSize(14);
         textActor->GetTextProperty()->SetBold(true);
         textActor->GetTextProperty()->SetShadow(true);
+        CubeWcs::applyOverlayFont(textActor->GetTextProperty());   // ′ and ″ in a note (#877)
         textActor->GetPositionCoordinate()->SetCoordinateSystemToWorld();
         textActor->SetPosition(ann.worldX, ann.worldY);
         ren->AddViewProp(textActor);
