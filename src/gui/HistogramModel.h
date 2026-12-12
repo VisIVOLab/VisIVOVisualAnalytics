@@ -132,15 +132,24 @@ inline LabelSide labelSide(double x, double axisLo, double axisHi)
     return x < 0.5 * (axisLo + axisHi) ? LabelSide::RunsRight : LabelSide::RunsLeft;
 }
 
-/// Two labels that run the same way from lines closer than @p closeFraction of the range
-/// would be printed over each other: the second one goes on a lower row. Rows are 0 (top) and
-/// 1. Returns {rowOfLow, rowOfHigh}.
-inline std::pair<int, int> labelRows(double low, double high, double axisLo, double axisHi,
-                                     double closeFraction = 0.3)
+/// The stretch of the axis a label covers: from its line, inward (see labelSide). @p width is
+/// the text's width in axis units.
+inline std::pair<double, double> labelExtent(double x, double width, double axisLo, double axisHi)
 {
-    const bool sameWay = labelSide(low, axisLo, axisHi) == labelSide(high, axisLo, axisHi);
-    const bool close = std::fabs(high - low) < closeFraction * (axisHi - axisLo);
-    return { 0, sameWay && close ? 1 : 0 };
+    return labelSide(x, axisLo, axisHi) == LabelSide::RunsRight ? std::pair<double, double>{ x, x + width }
+                                                                : std::pair<double, double>{ x - width, x };
+}
+
+/// Two labels whose texts would be printed over each other (their stretches of the axis
+/// meet, whichever way each runs: toward each other near the middle, or the same way) go on
+/// two rows, the high one lower. Rows are 0 (top) and 1. Returns {rowOfLow, rowOfHigh}.
+inline std::pair<int, int> labelRows(double low, double high, double lowWidth, double highWidth,
+                                     double axisLo, double axisHi)
+{
+    const auto a = labelExtent(low, lowWidth, axisLo, axisHi);
+    const auto b = labelExtent(high, highWidth, axisLo, axisHi);
+    const bool meet = a.first < b.second && b.first < a.second;
+    return { 0, meet ? 1 : 0 };
 }
 
 /// "Low: 0.0012" / "High: 12.5".

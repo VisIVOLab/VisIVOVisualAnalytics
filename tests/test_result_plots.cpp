@@ -370,12 +370,19 @@ void TestResultPlots::label_runsInwardFromBothEdges()
 
 void TestResultPlots::label_closeMarkersGetTwoRows()
 {
-    // Both in the left half and close: the second label goes under the first.
-    QCOMPARE(hist::labelRows(1.0, 1.5, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // Texts 2 wide. Both in the left half and close: the second goes under the first.
+    QCOMPARE(hist::labelRows(1.0, 1.5, 2.0, 2.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
     // Far apart: one row each.
-    QCOMPARE(hist::labelRows(1.0, 9.0, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
-    // Close but running opposite ways (one each side of the middle): they do not meet.
-    QCOMPARE(hist::labelRows(4.9, 5.1, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+    QCOMPARE(hist::labelRows(1.0, 9.0, 2.0, 2.0, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+    // Either side of the middle they run toward each other: close enough to meet, two rows.
+    QCOMPARE(hist::labelRows(4.5, 5.5, 2.0, 2.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // ...but far enough that the texts end before they meet: one row.
+    QCOMPARE(hist::labelRows(3.0, 7.0, 0.5, 0.5, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
+    // Both in the right half, close: both run left, the second goes under the first.
+    QCOMPARE(hist::labelRows(6.0, 6.2, 1.0, 1.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    // A long text (the log-floor note) meets a neighbour a short one would clear.
+    QCOMPARE(hist::labelRows(1.0, 4.0, 5.0, 1.0, 0.0, 10.0), (std::pair<int, int>{ 0, 1 }));
+    QCOMPARE(hist::labelRows(1.0, 4.0, 1.0, 1.0, 0.0, 10.0), (std::pair<int, int>{ 0, 0 }));
 }
 
 void TestResultPlots::label_text()

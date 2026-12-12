@@ -1795,7 +1795,11 @@ private:
     /// The unit a layer's own values are in, for its colour bar: the shown
     /// brightness unit for an intensity map, degrees for a polarisation angle,
     /// none for a ratio or an index, rad/m^2 for a rotation measure.
-    QString layerValueUnit(int layerRow) const;
+    QString layerValueUnit(int layerRow);
+    /// The unit the values of layer @p layerRow have in memory: the base image's file unit,
+    /// or the BUNIT of another layer's own file (a brightness-unit choice rescales only the
+    /// base image).
+    QString layerFileUnit(int layerRow);
     /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
     void refreshColourBarTitle();
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export

@@ -4,10 +4,12 @@
 #include "theme/VisivoTheme.h"
 
 #include <QCheckBox>
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QSharedPointer>
 #include <QVBoxLayout>
 
@@ -224,6 +226,18 @@ void PixelHistogramWidget::setMarkers(double low, double high)
     m_plot->replot();
 }
 
+void PixelHistogramWidget::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (m_plot && sampleUsable())
+        QTimer::singleShot(0, this, [this]() {
+            if (m_plot) {
+                this->placeMarkers();
+                m_plot->replot();
+            }
+        });
+}
+
 void PixelHistogramWidget::setApplied(double low, double high)
 {
     m_applied = { low, high };
@@ -266,34 +280,50 @@ void PixelHistogramWidget::rebin()
 void PixelHistogramWidget::placeMarkers()
 {
     const QCPRange axis = m_plot->xAxis->range();
-    const auto rows = hist::labelRows(m_range.low, m_range.high, axis.lower, axis.upper);
-    const auto place = [&](QCPItemLine *line, QCPItemText *label, hist::Marker which, double x,
+    // Where the colour map differs from the marker, the map's own end is shown too.
+    const double tol = hist::minMarkerGap(m_dataMin, m_dataMax);
+    const auto text = [&](hist::Marker which, double marker, double applied) {
+        QString t = hist::markerLabel(which, marker);
+        if (m_hasApplied && std::fabs(applied - marker) > tol)
+            t += QStringLiteral("  (colour map from %1)").arg(applied, 0, 'g', 5);
+        return t;
+    };
+    const QString lowText = text(hist::Marker::Low, m_range.low, m_applied.low);
+    const QString highText = text(hist::Marker::High, m_range.high, m_applied.high);
+    // The room each text takes along the axis, and one row's height as a share of the plot:
+    // labels that would meet go on two rows.
+    const QFontMetricsF fm(m_lowLabel->font());
+    const double plotWidth = std::max(1.0, double(m_plot->axisRect()->width()));
+    const double plotHeight = std::max(1.0, double(m_plot->axisRect()->height()));
+    const double perPixel = axis.size() / plotWidth;
+    const double pad = 12.0;   // the label's own padding and a gap
+    const double lowWidth = (fm.horizontalAdvance(lowText) + pad) * perPixel;
+    const double highWidth = (fm.horizontalAdvance(highText) + pad) * perPixel;
+    const double rowStep = (fm.height() + 6.0) / plotHeight;
+    const auto rows = hist::labelRows(m_range.low, m_range.high, lowWidth, highWidth, axis.lower,
+                                      axis.upper);
+    const auto place = [&](QCPItemLine *line, QCPItemText *label, const QString &t, double x,
                            int row) {
         line->start->setCoords(x, 1.0);   // bottom of the plot
         line->end->setCoords(x, 0.0);     // top
-        label->position->setCoords(x, 0.02 + 0.09 * row);
-        label->setText(hist::markerLabel(which, x));
+        label->position->setCoords(x, 0.01 + rowStep * row);
+        label->setText(t);
         // The label starts at its line and runs inward, so no edge cuts it.
         const bool right = hist::labelSide(x, axis.lower, axis.upper) == hist::LabelSide::RunsRight;
         label->setPositionAlignment(Qt::AlignTop | (right ? Qt::AlignLeft : Qt::AlignRight));
     };
-    place(m_lowLine, m_lowLabel, hist::Marker::Low, m_range.low, rows.first);
-    place(m_highLine, m_highLabel, hist::Marker::High, m_range.high, rows.second);
-    // Where the colour map differs from the marker, the map's own end is shown too.
-    const double tol = hist::minMarkerGap(m_dataMin, m_dataMax);
-    const auto showApplied = [&](QCPItemLine *line, QCPItemText *label, hist::Marker which,
-                                 double marker, double applied) {
+    place(m_lowLine, m_lowLabel, lowText, m_range.low, rows.first);
+    place(m_highLine, m_highLabel, highText, m_range.high, rows.second);
+    const auto showApplied = [&](QCPItemLine *line, double marker, double applied) {
         const bool differs = m_hasApplied && std::fabs(applied - marker) > tol;
         line->setVisible(differs);
         if (!differs)
             return;
         line->start->setCoords(applied, 1.0);
         line->end->setCoords(applied, 0.0);
-        label->setText(hist::markerLabel(which, marker)
-                       + QStringLiteral("  (colour map from %1)").arg(applied, 0, 'g', 5));
     };
-    showApplied(m_lowApplied, m_lowLabel, hist::Marker::Low, m_range.low, m_applied.low);
-    showApplied(m_highApplied, m_highLabel, hist::Marker::High, m_range.high, m_applied.high);
+    showApplied(m_lowApplied, m_range.low, m_applied.low);
+    showApplied(m_highApplied, m_range.high, m_applied.high);
 }
 
 void PixelHistogramWidget::emitRange(bool finished)

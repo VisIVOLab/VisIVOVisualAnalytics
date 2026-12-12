@@ -1349,6 +1349,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
         this->wcsFormatExplicitlyChosen = true;
         this->useSexagesimalWcsFormat = action == this->actionWcsSexagesimal;
         this->invalidateWcsOverlayCache();
+        this->updateProbeProfile();   // its title writes the pointer's position in this format
         qDebug().noquote()
                 << QStringLiteral("[wcs] format changed mode=%1")
                            .arg(this->useSexagesimalWcsFormat ? QStringLiteral("sexagesimal")
@@ -2780,6 +2781,10 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
             if (oldMaster && it.value().GetPointer() == oldMaster)
                 onMaster << it.key();
     }
+    // The model resets with the master: the list loses its selection and the window would
+    // fall back to the base layer. A reload that keeps the view (a unit switch, the full
+    // image replacing the preview, a streamed region) keeps the user's layer too.
+    const int keepRow = preserveView ? ui->listLayer->currentIndex().row() : -1;
     auto *newActor = this->layers->updateMasterLayer(result);
     if (!newActor) {
         return;
@@ -2789,6 +2794,11 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
 
     this->stack->SetActiveLayer(this->layers->getMasterIndex());
     this->layerController->activateLayer(this->layers->getMasterIndex());
+    if (keepRow >= 0 && keepRow < this->layers->rowCount()) {
+        // Selecting the row runs the same settings update as a click on it, and activates it.
+        ui->listLayer->setCurrentIndex(this->layers->index(keepRow, 0));
+        this->layerController->activateLayer(keepRow);
+    }
     this->refreshColourBarTitle();
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
     auto *lut = this->layers ? this->layers->getLookupTable(this->layers->getMasterIndex()) : nullptr;
@@ -3389,6 +3399,8 @@ void vtkWindowImage::changeLegendWCS()
     this->updateDataStatePanel();
     this->updateSanityPanel();
     this->refreshWcsOverlayImmediately();
+    // The row / column profile of the probe is in the frame shown: draw it again in this one.
+    this->updateProbeProfile();
 }
 
 void vtkWindowImage::changeCurrentColorMap()

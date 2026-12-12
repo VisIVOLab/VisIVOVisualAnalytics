@@ -54,6 +54,10 @@ signals:
     /// went up (the signal while dragging is throttled; the last one is never skipped).
     void rangeEdited(double low, double high, bool finished);
 
+protected:
+    /// Label widths are measured against the plot's width: place them again when it changes.
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     void rebin();
     void placeMarkers();
