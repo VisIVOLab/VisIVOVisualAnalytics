@@ -2387,8 +2387,17 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
 
     // One call for both cases: a plane within the budget comes back whole
     // (scale 1), a larger one decimated, exactly as the master's preview does.
+    //
+    // A cube is not an image to the backend (/v1/image/preview answers 422 for
+    // it, #875). Added as a layer it shows its first channel, which is what the
+    // local reader puts on screen for a cube (the slice mapper starts at plane
+    // 0), so the same file looks the same wherever the backend runs. The plane
+    // comes from the cube's own slice route, strided the same way.
     constexpr int kMaxLongestSide = 8192;
-    const auto pixels = client.requestImagePreview(opened.datasetId, kMaxLongestSide);
+    const bool isCube = opened.kind == u"cube"_s;
+    const auto pixels = isCube
+            ? client.requestCubePlane(opened.datasetId, /*index=*/0, kMaxLongestSide)
+            : client.requestImagePreview(opened.datasetId, kMaxLongestSide);
     if (!pixels.valid) {
         result.errorMessage = pixels.error.isEmpty() ? "Remote layer request failed."
                                                      : pixels.error.toStdString();

@@ -3845,6 +3845,32 @@ BackendImageResult BackendClient::requestImagePreview(const QString &datasetId,
     return result;
 }
 
+BackendImageResult BackendClient::imageFromSlice(const BackendCubeSliceResult &slice)
+{
+    BackendImageResult result;
+    result.valid = slice.valid;
+    result.error = slice.error;
+    result.width = slice.width;
+    result.height = slice.height;
+    result.fullWidth = slice.fullWidth > 0 ? slice.fullWidth : slice.width;
+    result.fullHeight = slice.fullHeight > 0 ? slice.fullHeight : slice.height;
+    result.scalarType = slice.scalarType;
+    result.rangeMin = slice.rangeMin;
+    result.rangeMax = slice.rangeMax;
+    result.data = slice.data;
+    // A strided plane is a preview: the layer code maps its pixels back to the
+    // full plane through fullWidth/fullHeight, as it does for the image preview.
+    result.isPreview = result.width != result.fullWidth || result.height != result.fullHeight;
+    result.previewScaleFactor = slice.stride > 1 ? 1.0 / slice.stride : 1.0;
+    return result;
+}
+
+BackendImageResult BackendClient::requestCubePlane(const QString &datasetId, int index,
+                                                   int maxLongestSide) const
+{
+    return imageFromSlice(requestSlice(datasetId, QStringLiteral("z"), index, maxLongestSide));
+}
+
 BackendImageTileResult BackendClient::requestImageTile(const QString &datasetId, int level,
                                                        int tileX, int tileY, int tileSize) const
 {

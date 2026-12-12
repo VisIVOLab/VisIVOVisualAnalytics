@@ -43,6 +43,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **A cube added as a layer works on a remote backend (#875).** With
+  `--backend http://host:port`, *Add Image Layer…* on a spectral cube failed with
+  "Unprocessable Entity" from `/v1/image/preview`, which takes 2-D images only. The
+  layer is now read from the cube's own slice route: its first channel, strided
+  like any large plane, the same picture the local backend gives.
 - **Commands that cannot run are greyed, with the reason (#858).** *Send
   Selected Region*, *Send All Regions* and *Extract PV in Linked Cube* of the
   image window, and the *PV in linked cube* button of *Profile Along Path*, are

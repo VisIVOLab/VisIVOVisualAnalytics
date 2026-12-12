@@ -79,4 +79,9 @@ private slots:
     // ── Cross-match when the catalogue service is down (issue #858) ───────────
     void crossmatchOutage_showsTheBackendsDetail();
     void crossmatchError_withoutJsonKeepsTheTransportText();
+
+    // ── A cube plane as the 2-D layer a cube added to an image window is (#875) ─
+    void cubePlane_wholePlaneIsNotAPreview();
+    void cubePlane_stridedPlaneKeepsTheFullSize();
+    void cubePlane_carriesAnError();
 };
