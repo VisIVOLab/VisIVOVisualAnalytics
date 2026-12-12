@@ -37,9 +37,10 @@ inline Mode modeFromToken(const QString &token)
 
 /// The row starts at a quarter of the grid's height.
 constexpr double kDefaultFraction = 0.25;
-/// Never shorter than this (px): a plot with its axis and title needs it, and a row dragged
-/// shut would read as a bug rather than as closed.
-constexpr int kMinRowHeight = 150;
+/// Never shorter than this (px): the row's own bar, a tab strip and a stats line take about
+/// 110 of it, and the plot needs the rest for its title, tick labels and axis title; a row
+/// dragged shut would read as a bug rather than as closed.
+constexpr int kMinRowHeight = 200;
 /// Never taller than this share of the grid: the panes above must stay usable, and they
 /// give up the same height whichever layout they are in.
 constexpr double kMaxFraction = 0.6;
@@ -53,15 +54,16 @@ inline double sanitisedFraction(double fraction)
 }
 
 /// The row's height (px) for a grid @p gridHeight tall (the panes and the row together) and
-/// the share the user left it at. 0 for a grid that is not laid out yet.
-inline int rowHeightFor(int gridHeight, double fraction)
+/// the share the user left it at. 0 for a grid that is not laid out yet. @p minHeight is the
+/// floor: the common one, or a taller one when what the row holds needs more to stay readable.
+inline int rowHeightFor(int gridHeight, double fraction, int minHeight = kMinRowHeight)
 {
     if (gridHeight <= 0)
         return 0;
     const int wanted = int(std::lround(double(gridHeight) * sanitisedFraction(fraction)));
     const int most = std::max(1, int(std::lround(double(gridHeight) * kMaxFraction)));
     // The floor yields to the ceiling: a very short window must still have its panes.
-    return std::min(std::max(wanted, kMinRowHeight), most);
+    return std::min(std::max(wanted, minHeight), most);
 }
 
 /// The share to remember when the user dragged the divider so the row is @p rowHeight tall in

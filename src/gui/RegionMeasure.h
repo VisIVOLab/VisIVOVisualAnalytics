@@ -15,6 +15,7 @@
 #include <QPair>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,37 @@ inline QString withUnit(double v, const QString &unit, int digits = 8)
 {
     const QString u = unit.trimmed();
     return u.isEmpty() ? num(v, digits) : QStringLiteral("%1 %2").arg(num(v, digits), u);
+}
+
+/// A number written to four significant figures, with its unit when it has one:
+/// "12.35 Jy" from "12.3456789 Jy". Text that does not start with a number is
+/// returned as it is.
+inline QString shortValue(const QString &text)
+{
+    const QString t = text.trimmed();
+    const qsizetype space = t.indexOf(QLatin1Char(' '));
+    bool ok = false;
+    const double v = (space < 0 ? t : t.left(space)).toDouble(&ok);
+    if (!ok || !std::isfinite(v))
+        return t;
+    const QString shown = QString::number(v, 'g', 4);
+    return space < 0 ? shown : shown + t.mid(space);
+}
+
+/// The one line a region's row in Session Data carries about what was measured on
+/// it (#861): sum and mean of an area, the samples of a profile along a line.
+/// Empty when nothing was measured. @p params are those of the measurement's
+/// product ("Sum", "Mean", "Samples").
+inline QString regionSummary(const QVariantMap &params)
+{
+    if (params.contains(QStringLiteral("Sum")) && params.contains(QStringLiteral("Mean")))
+        return QStringLiteral("Σ %1  μ %2")
+                .arg(shortValue(params.value(QStringLiteral("Sum")).toString()),
+                     shortValue(params.value(QStringLiteral("Mean")).toString()));
+    if (params.contains(QStringLiteral("Samples")))
+        return QStringLiteral("profile, %1 samples")
+                .arg(params.value(QStringLiteral("Samples")).toString());
+    return {};
 }
 
 /// What the statistics rows need of a region's numbers.

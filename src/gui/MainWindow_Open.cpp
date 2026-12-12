@@ -1189,9 +1189,9 @@ void MainWindow::wireImageViewerProducts(vtkWindowImage *window,
                                  backendUrl, backendToken, sessionId, datasetId,
                                  owner ? owner->publicationFigureContext()
                                        : visivo::figure::Context{},
-                                 [owner](const QString &outputPath) {
+                                 [owner](const QString &outputPath, const QVariantMap &options) {
                                      if (owner)
-                                         owner->recordPublicationFigure(outputPath);
+                                         owner->recordPublicationFigure(outputPath, options);
                                  });
                      });
     // "Open this file on its own", which is the one thing a viewer cannot do for
@@ -1204,9 +1204,12 @@ void MainWindow::wireImageViewerProducts(vtkWindowImage *window,
     QObject::connect(window, &vtkWindowImage::rebuildOnLayerRequested, this,
                      [this, window = QPointer<vtkWindowImage>(window)](
                              const QString &path, const QStringList &layerPaths,
-                             const QStringList &layerLabels) {
+                             const QStringList &layerLabels,
+                             const QList<visivo::removal::LayerDisplay> &layerDisplays,
+                             const visivo::removal::LayerDisplay &baseDisplay) {
                          if (window)
-                             this->rebuildImageWindowOn(window, path, layerPaths, layerLabels);
+                             this->rebuildImageWindowOn(window, path, layerPaths, layerLabels,
+                                                        layerDisplays, baseDisplay);
                      });
     QObject::connect(window, &vtkWindowImage::openBackendFitsRequested, this,
                      [this, backendUrl, backendToken](const QString &path, const QString &label) {
@@ -1783,7 +1786,9 @@ void MainWindow::openSelection(const QStringList &paths)
 }
 
 void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
-                                      const QStringList &layerPaths, const QStringList &layerLabels)
+                                      const QStringList &layerPaths, const QStringList &layerLabels,
+                                      const QList<visivo::removal::LayerDisplay> &layerDisplays,
+                                      const visivo::removal::LayerDisplay &baseDisplay)
 {
     const QPointer<vtkWindowImage> oldWindow(old);
     m_lastImageWindow.clear();
@@ -1797,8 +1802,10 @@ void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
                     8000);
         return;
     }
+    // What the layer that became the base showed, put on it when its pixels arrive.
+    next->setBaseDisplayAfterLoad(baseDisplay);
     if (!oldWindow) {
-        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true);
+        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true, layerDisplays);
         return;
     }
     // The old window is the only holder of what has not reached the new one: its
@@ -1862,7 +1869,7 @@ void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
                     settle();
                 },
                 Qt::SingleShotConnection);
-        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true);
+        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true, layerDisplays);
     }
     oldWindow->handOverTo(next, [hand, settle](bool ok) {
         hand->regionsDone(ok);

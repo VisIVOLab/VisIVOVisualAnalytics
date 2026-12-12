@@ -228,8 +228,8 @@ void vtkWindowImage::showPowerSpectrum(const QString &productId)
         params.insert(u"Fit: minimum modes per bin"_s, o.minModes);
         ProductRegistry::instance().setParams(productId, params);
     });
-    window->show();
-    window->raise();
+    // One window per spectrum: a second look replaces the tab rather than stacking a copy.
+    this->addResultPlot(window, u"Power spectrum"_s, u"power-spectrum:"_s + productId);
 }
 
 // ── Skeleton / voids ─────────────────────────────────────────────────────────

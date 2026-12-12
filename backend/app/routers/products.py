@@ -469,6 +469,16 @@ async def mosaic(
 Corner = Literal["bottom-left", "bottom-right", "top-left", "top-right"]
 
 
+class RgbChannelLegend(BaseModel):
+    """One channel of an RGB composite, as its small colour bar shows it."""
+    name: str = ""
+    low_color: str = Field("#000000", pattern=r"^#[0-9a-fA-F]{6}$")    # at the range's start
+    high_color: str = Field("#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")   # at its end
+    vmin: float = 0.0
+    vmax: float = 1.0
+    unit: str = ""
+
+
 class PublicationFigureRequest(BaseModel):
     """Every field but ``dataset_id`` has the value the one-click figure always
     had, so a client that sends only a few options gets the figure it got before."""
@@ -519,6 +529,11 @@ class PublicationFigureRequest(BaseModel):
     # Canonical regions (regions.py), 1-based image pixels or any sky frame, for
     # the window's contours, regions and annotations: see figure_overlays.py.
     regions: list[dict] = Field(default_factory=list)
+    # The window's RGB composite (blended layers), as a PNG on the dataset's pixel grid, or
+    # decimated for a preview: it is drawn in place of the dataset's one colour map, and
+    # ``rgb_channels`` describe the small bar of each channel, drawn beside it.
+    rgb_png_base64: str = Field("", max_length=160_000_000)   # ~120 MB of PNG
+    rgb_channels: list[RgbChannelLegend] = Field(default_factory=list, max_length=16)
     preview: bool = False           # a small PNG in the response, no file written
     preview_px: int = Field(800, ge=100, le=2400)   # longest side of the preview
     output_basename: str = ""       # .png/.pdf/.svg/.eps; defaults to .png

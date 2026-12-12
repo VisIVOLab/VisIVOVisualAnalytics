@@ -134,3 +134,26 @@ void TestLayerSelection::saved_theBlendSetSurvivesHidingTheLayers()
     // Ticked layers win, hidden or not.
     QCOMPARE(blendRows({ 1 }, user), (QList<int>{ 1 }));
 }
+
+void TestLayerSelection::compare_theSegmentFollowsTheSwitchThatIsOn()
+{
+    // Issue #860: Overlay is "none of the three".
+    QCOMPARE(compareModeOf(false, false, false), CompareMode::Overlay);
+    QCOMPARE(compareModeOf(true, false, false), CompareMode::Additive);
+    QCOMPARE(compareModeOf(false, true, false), CompareMode::Swipe);
+    QCOMPARE(compareModeOf(false, false, true), CompareMode::Step);
+    // They exclude each other; if a state ever said two, the one that shows least wins.
+    QCOMPARE(compareModeOf(true, true, true), CompareMode::Step);
+    QCOMPARE(compareModeOf(true, true, false), CompareMode::Swipe);
+}
+
+void TestLayerSelection::compare_aSegmentTurnsOnlyItsOwnSwitch()
+{
+    for (CompareMode mode : { CompareMode::Overlay, CompareMode::Additive, CompareMode::Swipe,
+                              CompareMode::Step }) {
+        const CompareSwitches s = compareSwitchesFor(mode);
+        // What the segment asks for reads back as the same segment.
+        QCOMPARE(compareModeOf(s.additive, s.swipe, s.step), mode);
+        QCOMPARE(int(s.additive) + int(s.swipe) + int(s.step), mode == CompareMode::Overlay ? 0 : 1);
+    }
+}

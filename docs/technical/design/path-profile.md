@@ -25,15 +25,16 @@ listed as `Polyline n`, a line of two as `Line n` (`RegionList::nextName`).
 
 ## Drawing
 
-*Tools ▸ Regions ▸ Polyline Region* (a `Path` entry in the image viewer's region shape
-strip) is the polygon's gesture with no closing side: click each vertex,
+*Tools ▸ Regions ▸ Polyline Region* in the cube viewer, and the *Profile* tool of the image
+viewer (*Tools ▸ Measure ▸ Profile*, drawing a polyline when its *Draw* setting says so; a
+`Path` entry in the region shape strip arms the same shape) is the polygon's gesture with no closing side: click each vertex,
 double-click or right-click to finish (`RegionMode::Polyline` in both
 `vtkWindowImage` and `vtkWindowCube`). It reuses the polygon's vertex list, its
 double-click handling and its draft actor, left open and unfilled; the finished
 draft goes through `regionFromDisplayed("polyline", ...)`, which puts the vertices
 in source pixels exactly as the polygon's are, so a path drawn on a decimated
-level keeps its place. The two-point *Line Region* drag of the image viewer is
-unchanged.
+level keeps its place. The two-point line drag of the image viewer is the other *Draw* choice of the same *Profile*
+tool.
 
 ## The tool
 

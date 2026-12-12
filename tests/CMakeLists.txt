@@ -126,6 +126,8 @@ add_executable(VisIVOTests
     test_pane_fields.cpp
     TestSpectrumRow.h
     test_spectrum_row.cpp
+    TestResultPlots.h
+    test_result_plots.cpp
     TestPaneDebug.h
     test_pane_debug.cpp
     TestWindowGeometry.h
@@ -159,9 +161,11 @@ add_executable(VisIVOTests
     TestCatalogueToolGate.h
     test_catalogue_tool_gate.cpp
     TestCommandGate.h
+    TestSaveFitsAs.h
     test_command_gate.cpp
     TestToolClarity.h
     test_tool_clarity.cpp
+    test_save_fits_as.cpp
     TestFieldSelection.h
     test_field_selection.cpp
     TestFieldCardModel.h
@@ -208,6 +212,8 @@ add_executable(VisIVOTests
     test_vlkb_pos_string.cpp
     TestVlkbFixes.h
     test_vlkb_fixes.cpp
+    TestRecipeReplay.h
+    test_recipe_replay.cpp
     TestSkyOverlap.h
     test_sky_overlap.cpp
     TestCatalogueCosmology.h
@@ -333,6 +339,8 @@ add_executable(VisIVOTests
     test_line_fit_components.cpp
     TestSessionRemoval.h
     test_session_removal.cpp
+    TestOverlayTreeRows.h
+    test_overlay_tree_rows.cpp
     TestOpenSelection.h
     test_open_selection.cpp
     TestLayerSelection.h
@@ -750,6 +758,26 @@ if (TARGET Qt6::Widgets)
         target_link_libraries(VisIVOImagePanelChromeTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
         add_test(NAME VisIVOImagePanelChrome COMMAND VisIVOImagePanelChromeTest)
         set_tests_properties(VisIVOImagePanelChrome PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The row of result plots under the image of an image window (issue #862): tabs,
+        # pop-out and dock, and the plot freed when its tab closes. PaneGrid supplies the chrome.
+        add_executable(VisIVOResultPlotRowTest
+            test_result_plot_row.cpp
+            ${VISIVO_ROOT}/src/gui/ResultPlotRow.cpp
+            ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOResultPlotRowTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOResultPlotRowTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOResultPlotRowTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOResultPlotRow COMMAND VisIVOResultPlotRowTest)
+        set_tests_properties(VisIVOResultPlotRow PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
         # The docks' fit (issue #684): the left dock's states and the image

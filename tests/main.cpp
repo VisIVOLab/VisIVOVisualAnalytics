@@ -15,6 +15,7 @@
 #include "TestPaneLayout.h"
 #include "TestPaneVariables.h"
 #include "TestPaneFields.h"
+#include "TestResultPlots.h"
 #include "TestSpectrumRow.h"
 #include "TestPaneDebug.h"
 #include "TestWindowGeometry.h"
@@ -28,6 +29,7 @@
 #include "TestCatalogueToolGate.h"
 #include "TestCommandGate.h"
 #include "TestToolClarity.h"
+#include "TestSaveFitsAs.h"
 #include "TestFieldCardModel.h"
 #include "TestFieldSelection.h"
 #include "TestSimulationVolume.h"
@@ -57,6 +59,7 @@
 #include "TestPublicationFigure.h"
 #include "TestVlkbPosString.h"
 #include "TestVlkbFixes.h"
+#include "TestRecipeReplay.h"
 #include "TestSkyOverlap.h"
 #include "TestCatalogueReproject.h"
 #ifdef VISIVO_TEST_ASTRO_MATCH
@@ -149,6 +152,7 @@
 #include "TestMomentRange.h"
 #include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
+#include "TestOverlayTreeRows.h"
 #include "TestOpenSelection.h"
 #include "TestLayerSelection.h"
 #include "TestLayerSwipe.h"
@@ -199,6 +203,7 @@ int main(int argc, char *argv[])
     { TestPaneVariables t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneFields t; status |= QTest::qExec(&t, argc, argv); }
     { TestSpectrumRow t; status |= QTest::qExec(&t, argc, argv); }
+    { TestResultPlots t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneDebug t; status |= QTest::qExec(&t, argc, argv); }
     { TestWindowGeometry t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedRows t; status |= QTest::qExec(&t, argc, argv); }
@@ -211,6 +216,7 @@ int main(int argc, char *argv[])
     { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestCommandGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestToolClarity t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSaveFitsAs t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldCardModel   t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationVolume t; status |= QTest::qExec(&t, argc, argv); }
@@ -240,6 +246,7 @@ int main(int argc, char *argv[])
     { TestPublicationFigure t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbPosString    t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbFixes        t; status |= QTest::qExec(&t, argc, argv); }
+    { TestRecipeReplay     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkyOverlap       t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueReproject t; status |= QTest::qExec(&t, argc, argv); }
 #ifdef VISIVO_TEST_ASTRO_MATCH
@@ -323,6 +330,7 @@ int main(int argc, char *argv[])
     { TestMomentRange      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestOverlayTreeRows  t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenSelection    t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerSwipe       t; status |= QTest::qExec(&t, argc, argv); }

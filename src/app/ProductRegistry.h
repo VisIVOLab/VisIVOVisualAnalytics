@@ -86,6 +86,11 @@ struct AnalysisProduct
     /// model it was subtracted from). Removing a product asks first when others
     /// list it here (SessionRemoval.h). Empty for a product that stands alone.
     QStringList dependsOn;
+    /// The id of the window's region this measurement belongs to (statistics, a
+    /// profile along it), or -1. Session Data shows such a product on the region's
+    /// own row (a summary on it, a double-click opens it) rather than as a row of
+    /// its own, and Provenance follows the region that is selected (#861).
+    int regionId{ -1 };
 };
 
 /// Fill @p p's parentByteOrder from what the last open of its dataset on its

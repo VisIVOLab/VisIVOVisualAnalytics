@@ -972,7 +972,7 @@ pane. That gives three kinds of row (`vtkWindowImage_Products.cpp`):
 | Kind | Produced by | Opening the row |
 |---|---|---|
 | **layer** | the polarisation family: P, PA, P/I, debiased P, spectral index, Faraday RM | selects that layer |
-| **file** | Publication Figure, Export to Workspace as FITS | opens the file; the menu copies its path |
+| **file** | Publication Figure, File ▸ Save FITS As | opens the file; the menu copies its path |
 | **measurement** | region statistics, Image Quality | replays the result window from its record |
 
 The measurements go through the same record mechanism the cube's noise estimate
@@ -985,11 +985,13 @@ Data-Hub tools until the menu work), so they now take a completion callback and
 hand their result back to the window that asked, which records it. The host does
 the work; the product belongs to the viewer.
 
-```{admonition} Export to Workspace as FITS copies the SOURCE
+```{admonition} Save FITS As copies the SOURCE
 :class: note
-It calls `copy_dataset` with the window's master `remoteDatasetId`, so it exports
-the image the window was opened on — **not** the derived layers computed in it.
-The product's Provenance says so, because the tool's name does not.
+It calls `copy_dataset` for a layer that has a file: the window's master
+`remoteDatasetId` for the base image, or the layer's file opened for the copy and
+closed again — **not** the derived layers computed in the window, which have no file.
+The copy keeps a unique name in Workspace Exports and is then downloaded to the path
+the user chose (`vtkWindowImage_SaveFits.cpp`).
 ```
 
 ### Where a tool lives: scope, not subject matter
@@ -1394,6 +1396,59 @@ pane under the 1 / 2 / 4 grid:
   plot when the row is selected, else the active pane's spectrum, else the plot
   that draws a running tool's live spectrum; `spectrumProductOf()` maps a
   `ProfileWidget` back to its product for the line fit.
+
+### The result-plot row of the image window (#862)
+
+`src/gui/ResultPlotRow.{h,cpp}`, rules in `ResultPlotRowModel.h`
+(`TestResultPlots`, and `VisIVOResultPlotRowTest` for the widget). Every plot an
+image-window tool draws is a tab of one row under the view, in the vertical
+`viewSplitter` that `setupRenderer()` puts the render view in (the colour-bar
+strip wraps the view inside it). It is the cube window's spectrum row in
+different content: the chrome is `PaneGrid::makeHeader` / `styleChrome`, the
+height rule is `SpectrumRowModel.h` (`rowHeightFor`, `fractionAfterDrag`).
+
+- **Hosting.** `ResultPlotRow::addPlot(plot, title, key)` clears the plot's
+  window flag, sets `WA_DeleteOnClose` and the `resultRowHosted` property, and
+  adds the tab. A plot that is hosted never `show()`s or `raise()`s itself
+  (`ProfileWidget::showAndRaiseFirstTime`) and lays itself out for a short, wide
+  place (`applyHostedLayout`: the two image profiles side by side, a slim footer).
+  A tool keeps closing its plot with `close()`, as before: the page deletes
+  itself, the tab goes with it and the row hides when it is empty.
+- **One plot per subject.** A non-empty key (`probe-profile`, `path-profile:<id>`,
+  `spectrum:<product>`, `power-spectrum:<product>`, `histogram`, `pulse-profile`)
+  closes the plot already open under it. `forgetResultProduct()` closes the keys
+  of a removed product.
+- **Pop-out.** `detach()` moves the page into a `FloatingPlotWindow` (a slim bar
+  with *Dock in the window*, `WA_DeleteOnClose`, child of the image window);
+  `dock()` takes it back. Closing the window deletes the plot (a child) with it.
+- **Memory.** Closing a tab or a window deletes the plot; the plot owns what it
+  plotted (QCustomPlot graphs, the histogram's sorted sample), so nothing is kept
+  by the row. `VisIVOResultPlotRowTest` pins that with `QPointer`s.
+- **Path profile.** `PathProfileTool::setPlotHost()` gives the tool the window's
+  `addResultPlot`; without one (the cube window) the plot opens as a window.
+- **Row / column profile axes.** `ProfileSkyAxis.h`: the sky is looked up at up to
+  65 pixels of the row (`remoteNativeSkyAt` + `convertRemoteCelestialCoordinates`,
+  the readout's own path) and interpolated. `chooseAxis()` takes longitude (or
+  latitude) only when the other coordinate moves by less than 5 % of it along the
+  row and the values are monotone; a rotated header, another frame or a row over a
+  pole gives the signed great-circle offset from the pointer instead, and
+  anything unusable (no extent, non-finite, an offset that does not grow) falls
+  back to pixels. Longitudes are unwrapped and put on the turn of the row; an
+  axis that falls with the pixel is drawn reversed. The title names only the
+  pointer's position, never a constant coordinate.
+- **Histogram.** `PixelHistogramWidget` (rules in `HistogramModel.h`) is the one
+  histogram of the image window and the cube's slice. Markers are items placed
+  by value (x) and share of the plot height (y), so they span the plot on a log
+  count axis; a label starts at its line and runs toward the middle of the plot,
+  so no edge cuts it. A drag is clamped to the plotted range. `rangeEdited(low,
+  high, finished)` is throttled while dragging; the image window applies it
+  through `LutScale::setRange` and tells the widget the range the map really has
+  (`setApplied`: a log stretch floors a low end at or below zero; the marker keeps
+  the dragged value and a dotted line shows the floor). The image window's
+  histogram follows the active layer (`histogramLayer()`, re-synced at the end of
+  `showCurrentLayerSettings`) and is counted again after a master reload
+  (`applyRemoteMasterLayer`), not before, so a unit switch never pairs old
+  pixels with the new unit.
 
 ### Spectral-axis context for the line overlay
 

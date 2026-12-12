@@ -1332,13 +1332,27 @@ def _wrap(text: str, width: int = 66) -> list[str]:
     return out + ([line] if line else [])
 
 
+def _fits_unit(unit) -> str:
+    """``unit`` as a FITS unit string when astropy can read it, else "" (a unit the
+    reader cannot parse is kept in AXUNT; CUNIT with it would warn every reader)."""
+    text = _ascii(str(unit or "")).strip()
+    if not text:
+        return ""
+    try:
+        from astropy import units as u  # noqa: PLC0415
+        return u.Unit(text, parse_strict="raise").to_string("fits")[:68]
+    except Exception:  # noqa: BLE001 - any unparsable unit is simply not written
+        return ""
+
+
 def write_phase_fits(path, diagram: dict, *, axes: dict, weight: dict, cards=(),
                      history=(), levels=()) -> None:
     """The phase diagram as a FITS file: the primary HDU is the weight per bin
     (NAXIS1 = x, NAXIS2 = y), ``weight["unit"]`` its BUNIT (the weight scaled
     by ``weight["factor"]`` when there is one), and each axis a linear WCS
-    (CRPIX 0.5 at the first edge) in the axis variable, or in its log10 when
-    the axis is logarithmic (AXTYPn says which; AXLOn/AXHIn are the first and
+    (CTYPEn LINEAR, CRPIX 0.5 at the first edge) in the axis variable, or in its
+    log10 when the axis is logarithmic (AXTYPn says which; the quantity is CNAMEn
+    and, for a linear axis, its unit CUNITn; AXLOn/AXHIn are the first and
     last edge in the variable itself). Exact edges are in the XEDGES and
     YEDGES tables (LO, HI per bin), the counts per bin in COUNTS, the contour
     levels in LEVELS. ``axes`` is {"x": {field, scale, unit}, "y": ...};
@@ -1351,8 +1365,17 @@ def write_phase_fits(path, diagram: dict, *, axes: dict, weight: dict, cards=(),
         info = axes[axis]
         log = info["scale"] == "log"
         lo, hi = (math.log10(edges[0]), math.log10(edges[-1])) if log else (edges[0], edges[-1])
-        header[f"CTYPE{n}"] = _ascii((f"LOG10_{info['field']}".upper() if log
-                                      else str(info["field"]).upper())[:68])
+        # A FITS CTYPE is eight characters at most, and the quantity is not its job: both
+        # axes are linear (in log10 of the variable for a log axis), which is what LINEAR
+        # says to every reader. The quantity is the axis' CNAME, and the unit its CUNIT
+        # when the column's unit is one a reader can parse (a log axis has none: its unit
+        # is the logarithm of the column's, given in AXUNT).
+        header[f"CTYPE{n}"] = ("LINEAR", "see AXTYPn for log10")
+        name = f"log10({info['field']})" if log else str(info["field"])
+        header[f"CNAME{n}"] = (_ascii(name)[:68], "the quantity on this axis")
+        cunit = _fits_unit(info.get("unit", "")) if not log else ""
+        if cunit:
+            header[f"CUNIT{n}"] = (cunit, "unit of the column")
         header[f"CRPIX{n}"] = (0.5, "pixel coordinate of the first bin edge")
         header[f"CRVAL{n}"] = (float(lo), "first bin edge (log10 if log)")
         header[f"CDELT{n}"] = (float((hi - lo) / len(edges[:-1])), "bin width on this axis")

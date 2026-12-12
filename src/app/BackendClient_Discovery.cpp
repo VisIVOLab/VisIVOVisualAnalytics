@@ -302,11 +302,14 @@ BackendHiPSCatalogueOverlayResult BackendClient::requestHiPSCatalogueOverlay(
 }
 
 BackendVlkbFetchResult BackendClient::vlkbFetchCutout(const QString &sodaUrl,
-                                                        const QString &vlkbBearer) const
+                                                        const QString &vlkbBearer,
+                                                        const QString &label) const
 {
     BackendVlkbFetchResult result;
     const QUrl url(m_baseUrl + QStringLiteral("/v1/vlkb/fetch_cutout"));
     QJsonObject bodyObj{{ QStringLiteral("soda_url"), sodaUrl }};
+    if (!label.isEmpty())
+        bodyObj[QStringLiteral("label")] = label;
     if (!vlkbBearer.isEmpty())
         bodyObj[QStringLiteral("vlkb_bearer")] = vlkbBearer;
     QString error;

@@ -74,10 +74,10 @@ docstring rather than papered over.
 | image | `smooth-regrid`        | Smoothing reaches the backend and writes a 2-D FITS into the workspace |
 | image | `header-editor`        | The FITS header opens from the toolbar tag |
 | image | `publication-figure`   | The figure is rendered by the backend and its path reported back |
-| image | `export-workspace`     | Export to Workspace copies the dataset where the Data Hub can find it |
+| image | `export-workspace`     | File ▸ Save FITS As writes the layer to the chosen path and keeps a copy in the workspace |
 | image | `polarisation-refusal` | A tool whose inputs are missing says so instead of doing nothing |
 | image | `circle-region`        | A circle is measured as a circle — and arming it from the menu takes effect whatever mode was armed before |
-| image | `menus`                | Every tool group the viewer advertises is still reachable |
+| image | `menus`                | Every tool group the viewer advertises is still reachable (Edit, Profile, Save FITS As), and the removed Tools ▸ Layers and old export entries stay gone |
 | cube  | `moment-map`           | Compute Moment runs as a backend **task** and the task is recorded |
 | cube  | `noise`                | Estimate Noise reaches the backend and answers |
 | cube  | `cube-header`          | The cube's header opens from its toolbar tag |

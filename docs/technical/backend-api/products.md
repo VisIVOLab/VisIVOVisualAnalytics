@@ -228,6 +228,11 @@ value the one-click figure always had.
   "output_basename": "field.pdf" }
 ```
 
+An RGB composite is sent as `rgb_png_base64` (the picture the window shows)
+with `rgb_channels` (`[{name, low_color, high_color, vmin, vmax, unit}]`, one per layer). The
+figure then draws that picture instead of the dataset, with one colour bar per
+channel beside the plot, and ignores the dataset's colour map and stretch. The picture is reduced to the figure's pixel size before it is drawn; one of more than 150 million pixels, or a request body over 160 MB of base64, is refused.
+
 | Group | Fields |
 |---|---|
 | Colours | `cmap`: a matplotlib name in any case (`Inferno`, `CoolWarm`, `Purples_r`) or a viewer name with a stand-in (`Glow` is `hot`); unknown is `valid: false`. A map that is only close to the viewer's (a stand-in, or a name matplotlib spells with another table, such as `Rainbow`) is drawn, and a note says with which map. `lut`, optional: the window's own colours as 2 to 1024 rows of three numbers in 0..1, lowest value first (the desktop sends 256); it replaces `cmap`, which then only names it, and draws any viewer map exactly, a hand-made one included (no note; a malformed table is `valid: false`). `stretch`: `linear`, `sqrt`, `squared`, `asinh`, `sinh`, `power` (astropy stretches; `gamma` is the power exponent) and `log`, the window's pure logarithm: colours evenly spaced in log10 of the value over the range, as VTK's log table gives them (a custom `_Log10Stretch` on astropy's `ImageNormalize`, equal to the logarithm of matplotlib's `LogNorm` on the range, and not astropy's `LogStretch`). A minimum at or below zero is raised to a positive floor (the 1st percentile of the positive pixels, or a millionth of the maximum), as the window does with signed data; a range with no positive maximum is `valid: false`. `vmin`/`vmax` give the range; without them `percent` clips (default 99.5). `value_scale` (default 1) and `value_unit`: the unit a window shows the map in when it is not the file's (issue #856). The pixels are multiplied by `value_scale` before anything is drawn, `vmin`/`vmax` are read in that unit, and the colour bar says `value_unit` (a scale with no unit named gives `value`, never the file's `BUNIT`); a typed `colorbar_label` still wins. |

@@ -1,5 +1,6 @@
 #include "SessionDataTree.h"
 
+#include "OverlayTreeRows.h"
 #include "ProductBadge.h"
 #include "RegionTreeRows.h"
 #include "app/FontSize.h"
@@ -45,6 +46,14 @@ constexpr int kRegionKeyRole = Qt::UserRole + 5;
 enum RegionNode { NotRegion = 0, RegionsRoot = 1, RegionGroup = 2, RegionRow = 3 };
 
 int regionNodeOf(const QModelIndex &idx) { return idx.data(kRegionNodeRole).toInt(); }
+
+// (#861) The Overlays node and its rows: what the row is, and the key the window
+// knows the overlay by (OverlayTreeRows.h).
+constexpr int kOverlayNodeRole = Qt::UserRole + 6;
+constexpr int kOverlayKeyRole = Qt::UserRole + 7;
+enum OverlayNode { NotOverlay = 0, OverlaysRoot = 1, OverlayRowItem = 2 };
+
+int overlayNodeOf(const QModelIndex &idx) { return idx.data(kOverlayNodeRole).toInt(); }
 
 Qt::CheckState qtCheck(visivo::regions::TreeCheck c)
 {
@@ -265,6 +274,10 @@ SessionDataTree::SessionDataTree(QWidget *parent)
         default:
             break;
         }
+        if (overlayNodeOf(idx) == OverlayRowItem) {
+            emit overlayContextMenuRequested(idx.data(kOverlayKeyRole).toString(), global);
+            return;
+        }
         const QString pid = idx.data(kProductIdRole).toString();
         const QString viewTag = idx.data(kViewTagRole).toString();
         if (!pid.isEmpty() || !viewTag.isEmpty())
@@ -305,8 +318,17 @@ SessionDataTree::SessionDataTree(QWidget *parent)
             [this](const QModelIndex &cur, const QModelIndex &) {
                 // The region rows have their own signals (selectionChanged
                 // below): they are neither a product to inspect nor a view.
-                if (m_updatingRegions || regionNodeOf(cur) != NotRegion)
+                if (m_updatingOverlays) {
+                    return;   // setOverlays() removed or rewrote the current row
+                }
+                if (m_updatingRegions || regionNodeOf(cur) != NotRegion) {
+                    // A region row: Provenance shows what was measured on that region
+                    // (nothing when it was not), not the last tool that ran.
+                    if (m_regionProvenance && !m_updatingRegions && regionNodeOf(cur) == RegionRow)
+                        emit productSelected(
+                                m_regionProducts.value(cur.data(kRegionKeyRole).toInt()));
                     return;
+                }
                 QStandardItem *it = m_model->itemFromIndex(cur);
                 const QString productId = it ? it->data(kProductIdRole).toString() : QString();
                 emit productSelected(productId);                 // → Inspector › Provenance
@@ -335,6 +357,8 @@ SessionDataTree::SessionDataTree(QWidget *parent)
     connect(m_model, &QStandardItemModel::itemChanged, this, [this](QStandardItem *item) {
         if (!m_updatingRegions && item && item->data(kRegionNodeRole).toInt() != NotRegion)
             onRegionCheckChanged(item);
+        if (!m_updatingOverlays && item && item->data(kOverlayNodeRole).toInt() != NotOverlay)
+            onOverlayCheckChanged(item);
     });
 
     ProductRegistry &reg = ProductRegistry::instance();
@@ -389,6 +413,15 @@ void SessionDataTree::upsertProduct(const AnalysisProduct &p)
     QStandardItem *ds = datasetItem(p.parentKey, p.parentLabel, QString(), /*create=*/true);
     if (!ds)
         return;
+    // A measurement made on a region (#861) is not a row of its own: the region's
+    // row carries its summary and opens it. Provenance shows it while that region
+    // is the selected one.
+    if (p.regionId >= 0) {
+        m_regionProducts.insert(p.regionId, p.productId);
+        if (p.regionId == m_lastRegionSelected)
+            emit productSelected(p.productId);
+        return;
+    }
     // A TRANSITORY "live" entry (e.g. the Extract-Spectrum live preview) reads distinct from
     // a stable product: italic label in the muted foreground.
     const bool live = (p.status == u"live"_s);
@@ -427,6 +460,15 @@ void SessionDataTree::onProductRemoved(const QString &productId)
 {
     if (productId.isEmpty())
         return;
+    for (auto it = m_regionProducts.begin(); it != m_regionProducts.end(); ++it) {
+        if (it.value() != productId)
+            continue;
+        const int regionId = it.key();
+        m_regionProducts.erase(it);
+        if (regionId == m_lastRegionSelected)
+            emit productSelected(QString());   // its numbers are gone: Provenance too
+        return;
+    }
     for (int r = 0; r < m_model->rowCount(); ++r) {
         QStandardItem *ds = m_model->item(r);
         if (!ds)
@@ -491,6 +533,16 @@ void SessionDataTree::selectProduct(const QString &productId)
 {
     if (productId.isEmpty())
         return;
+    // A measurement of a region shows in Provenance only while its region is the
+    // selected one: a profile that finishes after the selection moved on must not
+    // take the panel from the region now selected (#861).
+    for (auto it = m_regionProducts.cbegin(); it != m_regionProducts.cend(); ++it) {
+        if (it.value() != productId)
+            continue;
+        if (it.key() == m_lastRegionSelected)
+            emit productSelected(productId);
+        return;
+    }
     for (int r = 0; r < m_model->rowCount(); ++r) {
         QStandardItem *ds = m_model->item(r);
         if (!ds)
@@ -584,14 +636,22 @@ bool SessionDataTree::eventFilter(QObject *watched, QEvent *event)
     // (#580) Delete or Backspace on the selected product rows. Region rows keep
     // the region list's own Delete (#388); a selection with no product in it
     // does nothing here.
-    if (m_tree && watched == m_tree && event->type() == QEvent::KeyPress && m_removal.remove) {
+    // (#861) The same keys on the rows of overlays (a catalogue, a set of contours);
+    // a selection of both removes both.
+    if (m_tree && watched == m_tree && event->type() == QEvent::KeyPress) {
         const auto *ke = static_cast<QKeyEvent *>(event);
         if (ke->key() == Qt::Key_Delete || ke->key() == Qt::Key_Backspace) {
-            const QStringList ids = selectedProductIds();
-            if (!ids.isEmpty()) {
+            const QStringList keys = selectedOverlayKeys();
+            const QStringList ids = m_removal.remove ? selectedProductIds() : QStringList();
+            if (!keys.isEmpty() || !ids.isEmpty()) {
                 // After the key event: the removal changes the selection and may
                 // open a question, neither of which belongs inside this handler.
-                QTimer::singleShot(0, this, [this, ids]() { requestRemoval(ids); });
+                QTimer::singleShot(0, this, [this, keys, ids]() {
+                    if (!keys.isEmpty())
+                        emit overlayRemoveRequested(keys);
+                    if (!ids.isEmpty())
+                        requestRemoval(ids);
+                });
                 return true;
             }
         }
@@ -824,6 +884,16 @@ void SessionDataTree::onActivated(const QModelIndex &index)
     default:
         break;
     }
+    switch (it->data(kOverlayNodeRole).toInt()) {
+    case OverlayRowItem:
+        emit overlayActivated(it->data(kOverlayKeyRole).toString());
+        return;
+    case OverlaysRoot:
+        m_tree->setExpanded(index, !m_tree->isExpanded(index));
+        return;
+    default:
+        break;
+    }
     const QString productId = it->data(kProductIdRole).toString();
     const QString viewTag = it->data(kViewTagRole).toString();
     if (productId.isEmpty()) {
@@ -978,7 +1048,7 @@ void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)
     node->setCheckState(qtCheck(view.check));
 
     const auto writeRow = [](QStandardItem *it, const RegionTreeRow &row) {
-        it->setText(row.text);
+        it->setText(row.summary.isEmpty() ? row.text : row.text + u"   "_s + row.summary);
         it->setToolTip(row.tooltip);
         it->setIcon(regionSwatch(row.color));
         it->setCheckState(row.visible ? Qt::Checked : Qt::Unchecked);
@@ -1069,6 +1139,127 @@ void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)
     } else if (currentKind != NotRegion) {
         sel->clearSelection();   // the image let go of it; the current row stays
     }
+    const bool selectionMoved = view.selectedId != m_lastRegionSelected;
     m_lastRegionSelected = view.selectedId;
+    // Provenance follows the region selected on the image too (#861).
+    // Let go of on the image while its row was the current one: nothing is selected
+    // any more, and the panel must not keep showing the region it was.
+    if (m_regionProvenance && selectionMoved
+        && (view.selectedId >= 0 || currentKind != NotRegion))
+        emit productSelected(m_regionProducts.value(view.selectedId));
+    updateHeightToContents();
+}
+
+// ── Overlays (#861) ──────────────────────────────────────────────────────────
+
+QStandardItem *SessionDataTree::overlaysNode(bool createIfMissing)
+{
+    QStandardItem *ds = datasetItem(m_currentDatasetKey, QString(), QString(), /*create=*/false);
+    if (!ds)
+        return nullptr;
+    int after = 0;
+    for (int i = 0; i < ds->rowCount(); ++i) {
+        QStandardItem *child = ds->child(i);
+        if (!child)
+            continue;
+        if (child->data(kOverlayNodeRole).toInt() == OverlaysRoot)
+            return child;
+        if (!child->data(kViewTagRole).toString().isEmpty()
+            || child->data(kRegionNodeRole).toInt() == RegionsRoot)
+            after = i + 1;
+    }
+    if (!createIfMissing)
+        return nullptr;
+    // Below the views and the Regions node, above the products.
+    auto *node = new QStandardItem(u"Overlays"_s);
+    node->setData(OverlaysRoot, kOverlayNodeRole);
+    node->setEditable(false);
+    node->setCheckable(true);
+    node->setToolTip(u"What is drawn over the image: the catalogue and sets of contours. Untick "
+                     u"to hide them; right-click a row to colour or remove it."_s);
+    node->setForeground(regionForeground(true));
+    ds->insertRow(after, node);
+    m_tree->expand(ds->index());
+    m_tree->expand(node->index());
+    return node;
+}
+
+QStringList SessionDataTree::selectedOverlayKeys() const
+{
+    QStringList keys;
+    if (!m_tree || !m_tree->selectionModel())
+        return keys;
+    for (const QModelIndex &idx : m_tree->selectionModel()->selectedIndexes())
+        if (idx.column() == 0 && overlayNodeOf(idx) == OverlayRowItem)
+            keys << idx.data(kOverlayKeyRole).toString();
+    return keys;
+}
+
+void SessionDataTree::onOverlayCheckChanged(QStandardItem *item)
+{
+    const bool visible = item->checkState() != Qt::Unchecked;
+    QStringList keys;
+    if (item->data(kOverlayNodeRole).toInt() == OverlayRowItem) {
+        keys << item->data(kOverlayKeyRole).toString();
+    } else {
+        for (int i = 0; i < item->rowCount(); ++i)
+            if (QStandardItem *child = item->child(i))
+                keys << child->data(kOverlayKeyRole).toString();
+    }
+    if (keys.isEmpty())
+        return;
+    // After this event: the window changes what is drawn and writes these rows
+    // again through setOverlays(), which must not run inside the model's own
+    // itemChanged emission for the very item it rewrites.
+    QTimer::singleShot(0, this, [this, keys, visible]() { emit overlayVisibilityRequested(keys, visible); });
+}
+
+void SessionDataTree::setOverlays(const visivo::overlays::OverlayTreeView &view)
+{
+    QScopedValueRollback<bool> updating(m_updatingOverlays, true);
+    QScopedValueRollback<bool> passive(m_selectingProgrammatically, true);
+
+    QStandardItem *node = overlaysNode(/*createIfMissing=*/!view.isEmpty());
+    if (view.isEmpty()) {
+        if (node && node->parent())
+            node->parent()->removeRow(node->row());
+        m_overlaySignature.clear();
+        updateHeightToContents();
+        return;
+    }
+    if (!node)
+        return;   // no dataset row to hang it under yet
+    node->setText(view.title());
+    int shown = 0;
+    for (const auto &r : view.rows)
+        shown += r.visible ? 1 : 0;
+    node->setCheckState(shown == 0 ? Qt::Unchecked
+                                   : shown == int(view.rows.size()) ? Qt::Checked
+                                                                    : Qt::PartiallyChecked);
+
+    const auto writeRow = [](QStandardItem *it, const visivo::overlays::OverlayRow &row) {
+        it->setText(row.text);
+        it->setToolTip(row.tooltip);
+        it->setIcon(regionSwatch(row.color));   // the viewer's default cyan when it has none
+        it->setCheckState(row.visible ? Qt::Checked : Qt::Unchecked);
+        it->setForeground(regionForeground(row.visible));
+    };
+    if (view.signature() != m_overlaySignature) {
+        node->removeRows(0, node->rowCount());
+        for (const auto &row : view.rows) {
+            auto *it = new QStandardItem;
+            it->setData(OverlayRowItem, kOverlayNodeRole);
+            it->setData(row.key, kOverlayKeyRole);
+            it->setEditable(false);
+            it->setCheckable(true);
+            writeRow(it, row);
+            node->appendRow(it);
+        }
+        m_overlaySignature = view.signature();
+    } else {
+        for (int i = 0; i < int(view.rows.size()) && i < node->rowCount(); ++i)
+            if (QStandardItem *it = node->child(i))
+                writeRow(it, view.rows[std::size_t(i)]);
+    }
     updateHeightToContents();
 }

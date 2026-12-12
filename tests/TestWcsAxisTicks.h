@@ -29,5 +29,6 @@ private slots:
     void theFrameComesFromTheCtypeAndTheSystemCards();
     void aWindowOpensInTheFilesOwnFrame();
     void theFrameRowNamesTheFrameTheAxesAreDrawnIn();
+    void aLatitudeFirstCubeIsNotCalledNonCelestial();
     void theAxesRunPastTheImageWithTheWorldUnderThem();
 };

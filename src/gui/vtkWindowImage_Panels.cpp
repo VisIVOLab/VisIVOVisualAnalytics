@@ -145,10 +145,12 @@ void vtkWindowImage::buildPanelsChrome()
                      &vtkWindowImage::toggleMaximisedPanel);
 
     // The strip above the view: the same PaneToolbar as the cube's and the particle window's.
-    // The camera is one for all panels, so there is nothing for Linked to switch: it stays out.
+    // Its Linked button is the image window's Link Views (issue #860), as in the cube window;
+    // it is bound to the action once both exist (bindLinkedButton). The facet chips of the
+    // cube are not added: an image links one thing, the sky position.
     auto *toolbar = new PaneToolbar(ui->viewerContainer);
     this->m_panelToolbar = toolbar;
-    toolbar->linkedButton()->hide();
+    toolbar->linkedButton()->hide();   // until bound
     // The interaction mode (Pan / Probe / Region / Ruler / Annotate) and its hint sit in the same
     // row, to the right of 1 / 2 / 4, where the cube window has its 3D / 2D switch.
     if (this->m_modeRow)
@@ -161,6 +163,7 @@ void vtkWindowImage::buildPanelsChrome()
     // The same switch in the View menu, kept in step by the strip.
     ui->menuView->addAction(toolbar->stackPanesAction());
     this->syncPanelToolbar();
+    this->bindLinkedButton();
 }
 
 bool vtkWindowImage::panelsStacked() const

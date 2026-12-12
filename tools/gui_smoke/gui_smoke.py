@@ -1643,18 +1643,30 @@ def _publication_figure(app: App) -> None:
 
 @scenario("export-workspace", "image")
 def _export_workspace(app: App) -> None:
-    """Export to Workspace copies the dataset where the Data Hub can find it."""
+    """File > Save FITS As writes the layer where the user chose, and keeps a
+    copy in the workspace.
+
+    One layer is open, so there is no layer to pick; the file sheet takes a full
+    path typed into its name field, and the backend copies the dataset into the
+    workspace before the client downloads it to that path.
+    """
+    target = app.artefacts / "saved_from_image.fits"
+    target.unlink(missing_ok=True)
     before = set(WORKSPACE.glob("*.fits"))
     mark = app.ops.mark()
-    menu_item(["Tools", "Export", "Export to Workspace as FITS…"])
-    if not wait_for(lambda: any("Export to Workspace" in w for w in windows()), timeout=20):
-        raise AssertionError("the export dialog never opened")
-    app.click_button_until("OK", lambda: app.ops.count("exports/copy_dataset", mark))
+    open_dialog(["File", "Save FITS As…"], "Save FITS As")
+    app.type_text(str(target))
+    app.press_return()
+    if not wait_for(lambda: app.ops.count("exports/copy_dataset", mark), timeout=60):
+        raise AssertionError("the file sheet was answered but no copy was requested")
     if app.ops.failed("exports/copy_dataset", mark):
-        raise AssertionError("the backend reported the export as failed")
-    if not wait_for(lambda: set(WORKSPACE.glob("*.fits")) - before or bool(modal_windows()),
-                    timeout=60):
-        raise AssertionError("nothing appeared in the workspace and nothing was said")
+        raise AssertionError("the backend reported the copy as failed")
+    if not wait_for(lambda: target.exists() or bool(modal_windows()), timeout=60):
+        raise AssertionError("nothing was written to the chosen path and nothing was said")
+    if not target.exists():
+        raise AssertionError("the save was refused: " + " ".join(window_texts(MAIN_WINDOW_TITLE))[:200])
+    if not set(WORKSPACE.glob("*.fits")) - before:
+        raise AssertionError("the copy did not appear in the workspace")
     app.screenshot("export-workspace")
 
 
@@ -1904,8 +1916,20 @@ def _menus(app: App) -> None:
         ("Tools", "Regions"): {"Box Region Stats", "Export Region (CRTF/DS9)…"},
         ("Tools", "Catalogue"): {"Overlay VLKB Compact Sources", "Overlay VLKB Bubbles",
                                  "VLKB Catalogue Query…"},
-        ("Tools", "Measure"): {"Ruler (Distance)", "Angle (3 Points)"},
-        ("Tools", "Export"): {"Smooth / Regrid…", "Export to Workspace as FITS…"},
+        ("Tools", "Export"): {"Smooth / Regrid…"},
+        # One Profile for the line, the polyline and the profile along them (#860).
+        ("Tools", "Measure"): {"Ruler (Distance)", "Angle (3 Points)", "Profile"},
+        # Region commands live in Edit, saving in File.
+        ("Edit",): {"Undo Region Edit", "Redo Region Edit", "Delete Region",
+                    "Region Properties…", "Analyse Region"},
+        ("File",): {"Save FITS As…"},
+    }
+    # Removed paths that must stay removed: the Layers group (display, in the left
+    # sidebar), the old workspace export, and the three profile entries.
+    gone = {
+        ("Tools",): {"Layers"},
+        ("Tools", "Export"): {"Export to Workspace as FITS…"},
+        ("Tools", "Regions"): {"Line Region", "Polyline Region"},
     }
     missing = {}
     for path, wanted in expected.items():
@@ -1915,6 +1939,13 @@ def _menus(app: App) -> None:
             missing[" ▸ ".join(path)] = sorted(gap)
     if missing:
         raise AssertionError(f"menu entries missing: {missing}")
+    back = {}
+    for path, unwanted in gone.items():
+        present = set(menu_items(list(path)))
+        if present & unwanted:
+            back[" ▸ ".join(path)] = sorted(present & unwanted)
+    if back:
+        raise AssertionError(f"menu entries that were removed are back: {back}")
 
 
 # ── running them ─────────────────────────────────────────────────────────────

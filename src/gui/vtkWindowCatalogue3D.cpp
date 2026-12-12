@@ -341,6 +341,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                                  this->entries, this->schema, this->selectedIndex);
                          this->entries = result.entries;
                          this->unplacedEntries = result.unplaced;
+                         this->m_skippedByReason = result.skippedByReason;
+                         this->refreshLoadNote();
                          if (this->m_appliedFilters.succeed())
                              emit appliedFiltersChanged(this->m_appliedFilters.filters());
                          // Update pagination state
@@ -474,6 +476,10 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                 rows.insert(rows.end(), result.entries.begin(), result.entries.end());
                 auto &unplaced = this->unplacedEntries.mut();
                 unplaced.insert(unplaced.end(), result.unplaced.begin(), result.unplaced.end());
+                for (auto it = result.skippedByReason.cbegin(); it != result.skippedByReason.cend();
+                     ++it)
+                    this->m_skippedByReason[it.key()] += it.value();
+                this->refreshLoadNote();
                 this->m_currentOffset += result.returnedRows;   // rows consumed, skipped ones too
                 if (this->m_sampleStep > 1)
                     ++this->m_samplePhase;   // the next disjoint sample
@@ -725,6 +731,9 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         this->schema.xFieldName = opened.xField;
         this->schema.yFieldName = opened.yField;
         this->schema.zFieldName = opened.zField;
+        this->schema.glonFieldName = opened.glonField;
+        this->schema.glatFieldName = opened.glatField;
+        this->m_openNotes = opened.notes;
         for (const auto &field : opened.fields) {
             this->schema.fields.push_back({ field.name, field.type });
             this->schema.headers.append(field.name);
@@ -807,7 +816,11 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             this->m_totalCount = subset.totalRows;
             // Apply the active coordinate frame (FK5_J2000 is the parser default;
             // this is a no-op on startup since comboFrame defaults to FK5_J2000).
+            // A Galactic table opens in its own frame.
+            if (this->schema.isGalactic())
+                this->activeFrame = CoordFrame::Galactic;
             this->applyFrameToEntries();
+            this->m_skippedByReason = parsed.skippedByReason;
             // The rows loaded count the unplaced ones too, or a table loaded
             // whole would read "43507 of 43533" as if a page were missing.
             const int loadedRows = static_cast<int>(entries.size() + unplacedEntries.size());
@@ -820,7 +833,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             if (entries.empty() && !parsed.errorMessage.isEmpty())
                 loaded = QStringLiteral("%1 (%2)").arg(parsed.errorMessage.chopped(1), loaded);
             if (parsed.skippedEntries > 0) {
-                ui->labelStatus->setText(QStringLiteral("%1 (%2 rows skipped).")
+                ui->labelStatus->setText(QStringLiteral("%1 (%2 rows left out, see the note above "
+                                                        "the table).")
                                                  .arg(loaded)
                                                  .arg(parsed.skippedEntries));
             } else {
@@ -862,6 +876,7 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     this->refreshCatalogueTable();
     laps.lap(u"ctor: catalogue table"_s);
     this->applyPointTableLayout();
+    this->applyGalacticLayout();
     this->choosePointTableDefaults();
     laps.lap(u"ctor: point-table layout + defaults"_s);
     if (hydrateParticleAttributes) {

@@ -81,7 +81,7 @@ using namespace Qt::StringLiterals;
 void MainWindow::runPublicationFigure(const QString &backendUrl, const QString &backendToken,
                                       const QString &sessionId, const QString &datasetId,
                                       const visivo::figure::Context &context,
-                                      std::function<void(const QString &)> onDone)
+                                      std::function<void(const QString &, const QVariantMap &)> onDone)
 {
     // Context passed in, not read from "the last dataset opened": these are
     // tools OF A VIEW, and the view that asks knows which dataset it shows.
@@ -108,6 +108,8 @@ void MainWindow::runPublicationFigure(const QString &backendUrl, const QString &
     if (dlg.exec() != QDialog::Accepted) return;
 
     const auto makeBody = dlg.bodyMaker();
+    // Kept with the figure's row, so that the row can open this dialog again.
+    const QVariantMap chosen = visivo::figure::optionsToMap(dlg.options());
     const QString url = backendUrl, token = backendToken;
     // The render can take a while: the busy indicator of the window that
     // asked, besides the cursor (#159).
@@ -116,7 +118,7 @@ void MainWindow::runPublicationFigure(const QString &backendUrl, const QString &
             visivo::BusyStatus::Scope::Detached);
     auto *watcher = new QFutureWatcher<BackendPublicationFigureResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendPublicationFigureResult>::finished, this,
-                     [this, watcher, onDone, busy, url, token, sessionId]() {
+                     [this, watcher, onDone, busy, url, token, sessionId, chosen]() {
         QApplication::restoreOverrideCursor();
         watcher->deleteLater();
         const auto r = watcher->result();
@@ -129,7 +131,7 @@ void MainWindow::runPublicationFigure(const QString &backendUrl, const QString &
         // Tell the viewer that asked, so it can record the figure as one of its
         // products rather than leaving it only in this message box.
         if (onDone && !r.outputPath.isEmpty())
-            onDone(r.outputPath);
+            onDone(r.outputPath, chosen);
         QString text = u"Figure saved on the backend:\n%1"_s.arg(r.outputPath);
         if (!r.notes.isEmpty())
             text += u"\n\nNot everything asked for could be drawn:\n- "_s + r.notes.join(u"\n- "_s);

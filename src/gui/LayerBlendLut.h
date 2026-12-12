@@ -8,6 +8,7 @@
 #include "LayerBlend.h"
 
 #include <vtkLookupTable.h>
+#include <vtkSmartPointer.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +27,19 @@ inline void mapThroughTable(vtkLookupTable *lut, const float *values, std::size_
     clampToRange(values, n, range[0], range[1], scratch.data());
     lut->MapScalarsThroughTable(scratch.data(), rgba, VTK_FLOAT, static_cast<int>(n), 1, VTK_RGBA);
     clearNoData(values, n, rgba);
+}
+
+/// A table of its own for a worker thread, mapping exactly as \a lut does. A plain
+/// DeepCopy is not enough: a logarithmic table keeps the log of its range from
+/// its last Build(), the copy has none, and its top value (a saturated pixel)
+/// maps to black instead of the top colour, so the layer drops out of the sum
+/// exactly where it is brightest. Built here, on the calling thread.
+inline vtkSmartPointer<vtkLookupTable> copyTableForWorker(vtkLookupTable *lut)
+{
+    auto copy = vtkSmartPointer<vtkLookupTable>::New();
+    copy->DeepCopy(lut);
+    copy->Build();
+    return copy;
 }
 
 }   // namespace visivo::blend
