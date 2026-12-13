@@ -155,13 +155,16 @@ LayerValueUnit LayerListModel::valueUnit(int index) const
     return this->layerSet->valueUnit(index);
 }
 
-void LayerListModel::rescaleValues(int index, double factor, const LayerValueUnit &now)
+bool LayerListModel::rescaleValues(int index, const LayerValueUnit &now)
 {
     if (index < 0 || index >= this->rowCount()) {
-        return;
+        return false;
     }
-    this->layerSet->rescaleValues(index, factor, now);
+    if (!this->layerSet->rescaleValues(index, now)) {
+        return false;
+    }
     emit this->dataChanged(this->index(index), this->index(index));
+    return true;
 }
 
 std::string LayerListModel::getColorMapName(int index) const

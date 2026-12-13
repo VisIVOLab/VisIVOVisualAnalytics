@@ -15,10 +15,12 @@
 #include <vtkLookupTable.h>
 #include <vtkPointData.h>
 #include <vtkDataArray.h>
+#include <vtkFloatArray.h>
 #include <vtkTrivialProducer.h>
 #include <vtkTransform.h>
 
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <vector>
 
@@ -99,25 +101,11 @@ vtkSmartPointer<vtkImageData> buildPreviewImage(vtkImageData *sourceImage)
     return preview;
 }
 
-/// The values of @p image times @p factor, in place. Float pixels (what every layer holds) go
-/// through the shared buffer scale; another type is scaled value by value.
-void scaleImageValues(vtkImageData *image, double factor)
+/// The float scalars of @p image, or null for any other pixel type.
+vtkFloatArray *floatScalars(vtkImageData *image)
 {
-    auto *scalars = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
-    if (!scalars)
-        return;
-    if (scalars->GetDataType() == VTK_FLOAT) {
-        visivo::units::scaleFloats(static_cast<float *>(scalars->GetVoidPointer(0)),
-                                   scalars->GetNumberOfValues(), factor);
-    } else {
-        const vtkIdType tuples = scalars->GetNumberOfTuples();
-        const int components = scalars->GetNumberOfComponents();
-        for (vtkIdType t = 0; t < tuples; ++t)
-            for (int c = 0; c < components; ++c)
-                scalars->SetComponent(t, c, scalars->GetComponent(t, c) * factor);
-    }
-    scalars->Modified();
-    image->Modified();
+    auto *data = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
+    return data && data->GetDataType() == VTK_FLOAT ? vtkFloatArray::SafeDownCast(data) : nullptr;
 }
 } // namespace
 
@@ -239,7 +227,7 @@ std::string ImageLayer::getFilepath() const
 float ImageLayer::getPixelValue(int x, int y) const
 {
     if (this->readerBacked) {
-        return this->reader->GetValue(x, y);
+        return static_cast<float>(this->reader->GetValue(x, y) * this->m_valueUnit.scale);
     }
 
     vtkImageData *source = this->imageData ? this->imageData.GetPointer() : this->displayImageData.GetPointer();
@@ -382,6 +370,9 @@ void ImageLayer::applyLoadResult(const ImageLayerLoadResult &result)
     this->readerBacked = false;
     this->filepath = result.filepath;
     this->imageData = result.imageData;
+    // New pixels, in the file's unit: nothing of a unit chosen for the old ones carries over.
+    this->m_valueUnit = LayerValueUnit{};
+    std::vector<float>().swap(this->m_fileValues);
     if (this->imageData) {
         this->imageData->SetSpacing(result.spacing[0], result.spacing[1], result.spacing[2]);
         this->imageData->SetOrigin(result.origin[0], result.origin[1], result.origin[2]);
@@ -422,21 +413,43 @@ const LayerValueUnit &ImageLayer::valueUnit() const
     return this->m_valueUnit;
 }
 
-void ImageLayer::rescaleValues(double factor, const LayerValueUnit &now)
+bool ImageLayer::rescaleValues(const LayerValueUnit &now)
 {
-    this->m_valueUnit = now;
-    if (factor == 1.0 || !(factor > 0.0) || !std::isfinite(factor))
-        return;
-    // The pixels the layer holds, and the smaller copy it draws when it is large.
-    scaleImageValues(this->imageData, factor);
-    if (this->displayImageData)
-        scaleImageValues(this->displayImageData, factor);
+    const double scale = now.scale;
+    if (!(scale > 0.0) || !std::isfinite(scale))
+        return false;
+    const double factor = scale / this->m_valueUnit.scale;
+    if (factor == 1.0) {
+        this->m_valueUnit = now;   // the same values under another name
+        return true;
+    }
+    auto *scalars = this->readerBacked ? nullptr : floatScalars(this->imageData);
+    if (!scalars)
+        return false;
+    float *live = scalars->GetPointer(0);
+    const std::size_t count = static_cast<std::size_t>(scalars->GetNumberOfValues());
+    // The file's values: the copy kept while the layer is in another unit, else the pixels
+    // themselves (the layer is in its own unit then, scale 1).
+    const bool hasCopy = !this->m_fileValues.empty();
+    const float *source = hasCopy ? this->m_fileValues.data() : live;
+    if (!visivo::units::scaledValuesFit(source, static_cast<qsizetype>(count), scale))
+        return false;   // a float cannot hold it: nothing is changed
+    if (!hasCopy)
+        this->m_fileValues.assign(live, live + count);
+    visivo::units::fillScaled(this->m_fileValues.data(), live, static_cast<qsizetype>(count), scale);
+    if (scale == 1.0)
+        std::vector<float>().swap(this->m_fileValues);   // back in its own unit: no copy to keep
+    scalars->Modified();
+    this->imageData->Modified();
+    // The smaller copy drawn for a large image is made from the new values.
+    this->rebuildPreviewImageIfNeeded("rescale");
+    this->updateDisplaySource();
     this->scalarRange[0] *= factor;
     this->scalarRange[1] *= factor;
     // What the user fixed keeps its physical value: the colour range follows the unit.
     const double *range = this->lut->GetTableRange();
     LutScale::build(this->lut, this->lut->GetObjectName(), this->m_scaleMode, range[0] * factor,
                     range[1] * factor, this->m_gamma);
-    if (this->colors)
-        this->colors->Update();
+    this->m_valueUnit = now;
+    return true;
 }

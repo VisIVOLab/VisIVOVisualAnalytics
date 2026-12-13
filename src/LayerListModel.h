@@ -153,12 +153,12 @@ public:
     LayerValueUnit valueUnit(int index) const;
 
     /**
-   * Show a layer in another brightness unit: its values and colour range times @p factor.
+   * Show a layer in another brightness unit (ImageLayer::rescaleValues).
    * @param index layer row
-   * @param factor new scale over the old one
    * @param now the unit it holds from here on
+   * @return false, and nothing changed, when it cannot be shown in it
    */
-    void rescaleValues(int index, double factor, const LayerValueUnit &now);
+    bool rescaleValues(int index, const LayerValueUnit &now);
 
     /**
    * @param index

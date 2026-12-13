@@ -863,7 +863,9 @@ file has no `BUNIT`, and a map computed in the window, offer none). Choosing a u
 other than the base multiplies its pixels, its colour range and its contours in place, so its
 colour bar, histogram, Colour map range, the blend and its RGB legend, *Save FITS As…* and the
 polarisation maps made from it all use that unit; the base image is read again in its unit, as
-above. The choice moves with the layer when its card is dragged and goes with it when it is
+above. While a layer is in another unit the window keeps a copy of its file's values, so any
+chain of choices ends on exact values when you return to the file's unit; a unit in which a
+value would overflow is refused with a message. The choice moves with the layer when its card is dragged and goes with it when it is
 removed; it is not remembered for the next window (only the base's choice is). The cursor
 readout, the region statistics, the profile and the other analysis tools read the base image
 and name its unit, whichever layer is selected. A map

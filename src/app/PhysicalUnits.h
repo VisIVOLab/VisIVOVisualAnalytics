@@ -356,6 +356,27 @@ inline void scaleFloats(float *values, qsizetype count, double scale)
         values[i] = static_cast<float>(static_cast<double>(values[i]) * scale);
 }
 
+/// Whether every finite value of @p values times @p scale still fits a float: a layer shown in
+/// a much smaller unit (MJy/sr as µJy/sr) can overflow, and an infinity would replace data.
+inline bool scaledValuesFit(const float *values, qsizetype count, double scale)
+{
+    if (!values || !(scale > 0.0) || !std::isfinite(scale))
+        return false;
+    double peak = 0.0;
+    for (qsizetype i = 0; i < count; ++i)
+        if (std::isfinite(values[i]))
+            peak = std::max(peak, std::abs(static_cast<double>(values[i])));
+    return peak * scale <= static_cast<double>(std::numeric_limits<float>::max());
+}
+
+/// @p out = the file's values @p file times @p scale (one rounding each). Scale 1 copies them
+/// exactly, so a layer back in its own unit holds the file's values, not a product of factors.
+inline void fillScaled(const float *file, float *out, qsizetype count, double scale)
+{
+    std::copy(file, file + count, out);
+    scaleFloats(out, count, scale);
+}
+
 /// The metrics of POST /v1/products/image_quality that are brightnesses, in the file's
 /// unit (the others are fractions, ratios and counts).
 inline const QStringList &imageQualityBrightnessKeys()

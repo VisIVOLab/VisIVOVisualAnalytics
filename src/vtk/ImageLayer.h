@@ -5,6 +5,7 @@
 #include <vtkSmartPointer.h>
 
 #include <string>
+#include <vector>
 
 #include "LayerValueUnit.h"
 #include "LutScale.h"
@@ -147,11 +148,16 @@ public:
     const LayerValueUnit &valueUnit() const;
 
     /**
-   * Show the layer in another brightness unit: its pixels, the range of its data and its
-   * colour range are multiplied by @p factor in place (what a colour range the user fixed
-   * keeps is its physical value), and @p now is what it holds from here on.
+   * Show the layer in the brightness unit @p now: its pixels become the file's values times
+   * @p now.scale, taken from a copy of the file's values kept while the layer is in another
+   * unit, so a chain of choices never accumulates rounding and the layer's own unit gives
+   * the file's values back exactly. The range of the data and the colour range follow (what
+   * the user fixed keeps its physical value).
+   * @return false, and nothing changed, when the scale is not a positive number, a value would
+   *         overflow a float, or the layer cannot be rescaled (not float pixels, or read
+   *         from its file by a reader that would read the pixels again)
    */
-    void rescaleValues(double factor, const LayerValueUnit &now);
+    bool rescaleValues(const LayerValueUnit &now);
 
 private:
     void initializeDisplayPipeline();
@@ -166,6 +172,7 @@ private:
     double m_gamma{ 2.0 };
     double scalarRange[2];
     LayerValueUnit m_valueUnit;
+    std::vector<float> m_fileValues;   ///< the file's pixels while shown in another unit
     std::string filepath;
     vtkSmartPointer<vtkImageData> imageData;
     vtkSmartPointer<vtkImageData> displayImageData;

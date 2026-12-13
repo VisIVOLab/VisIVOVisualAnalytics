@@ -116,6 +116,16 @@ struct Part
     int row{ -1 };          ///< its row in the layer list
 };
 
+/// The layer's pixels as they are now, owned by the caller. A worker (a saved PNG, a figure)
+/// reads them later and on its own thread, while a unit chosen for the layer rewrites its
+/// buffer in place on the GUI thread (#882): it must not read the layer's own.
+vtkSmartPointer<vtkImageData> pixelsForWorker(vtkImageData *data)
+{
+    auto copy = vtkSmartPointer<vtkImageData>::New();
+    copy->DeepCopy(data);
+    return copy;
+}
+
 /// The base image's grid and the layers that go into the sum, in stack order.
 struct Parts
 {
@@ -853,8 +863,11 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
         return nullptr;
     auto composite = std::make_shared<visivo::figure::RgbComposite>();
     // The worker gets its own copies of the tables: the window's go on changing.
+    // The figure is a snapshot of this moment: pixels, tables, colour range and unit are all
+    // those of now, so a unit chosen afterwards does not mix into it.
     for (Part &p : src.parts) {
         p.lut = visivo::blend::copyTableForWorker(p.lut);
+        p.data = pixelsForWorker(p.data);
         visivo::figure::RgbChannel channel;
         channel.name = p.name;
         const double *range = p.lut->GetTableRange();
@@ -904,6 +917,7 @@ void vtkWindowImage::saveBlendPng()
     // The worker gets its own copies of the tables: the window's go on changing.
     for (Part &p : src.parts) {
         p.lut = visivo::blend::copyTableForWorker(p.lut);
+        p.data = pixelsForWorker(p.data);
     }
     this->showPersistentStatusMessage(u"Saving %1..."_s.arg(QFileInfo(path).fileName()));
     auto *watcher = new QFutureWatcher<QString>(this);

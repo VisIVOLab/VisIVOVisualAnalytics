@@ -140,10 +140,18 @@ void vtkWindowImage::onLayerUnitChosen(const QString &unit, const QString &fits,
     if (!this->layers || row < 0 || row == this->layers->getMasterIndex())
         return;
     const double factor = visivo::units::rescaleFactor(this->layers->valueUnit(row).scale, scale);
-    // The pixels, the range of the data and the colour range, in place; the layer keeps the
-    // unit, so a reorder cannot separate them.
-    this->layers->rescaleValues(row, factor,
-                                { unit.toStdString(), fits.toStdString(), scale });
+    // The pixels, the range of the data and the colour range, from the file's values; the
+    // layer keeps the unit, so a reorder cannot separate them.
+    if (!this->layers->rescaleValues(row, { unit.toStdString(), fits.toStdString(), scale })) {
+        // Refused (a value would overflow, or the layer is not float): nothing changed, and the
+        // row goes back to what the layer is in.
+        this->syncBrightnessRow();
+        this->statusBar()->showMessage(
+                u"This layer cannot be shown in %1: its values do not fit."_s.arg(
+                        unit.isEmpty() ? this->layerFileUnit(row) : unit),
+                7000);
+        return;
+    }
     // What the user fixed is in the unit it was typed in: it keeps its physical value.
     if (row < static_cast<int>(this->savedLinearDisplayRanges.size())) {
         for (double &v : this->savedLinearDisplayRanges[static_cast<std::size_t>(row)])

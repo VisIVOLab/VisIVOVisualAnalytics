@@ -148,10 +148,9 @@ LayerValueUnit ImageLayerSet::valueUnit(int index) const
     return this->isValidIndex(index) ? this->layers[index]->valueUnit() : LayerValueUnit{};
 }
 
-void ImageLayerSet::rescaleValues(int index, double factor, const LayerValueUnit &now)
+bool ImageLayerSet::rescaleValues(int index, const LayerValueUnit &now)
 {
-    if (this->isValidIndex(index))
-        this->layers[index]->rescaleValues(factor, now);
+    return this->isValidIndex(index) && this->layers[index]->rescaleValues(now);
 }
 
 std::string ImageLayerSet::colorMapName(int index) const

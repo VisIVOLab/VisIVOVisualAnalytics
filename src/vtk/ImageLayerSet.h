@@ -45,7 +45,7 @@ public:
     /// The unit the layer's values are held in, and a change of it (ImageLayer::rescaleValues);
     /// the file's own for a row out of range.
     LayerValueUnit valueUnit(int index) const;
-    void rescaleValues(int index, double factor, const LayerValueUnit &now);
+    bool rescaleValues(int index, const LayerValueUnit &now);
 
     std::string colorMapName(int index) const;
     void setColorMap(int index, const std::string &name);

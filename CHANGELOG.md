@@ -35,7 +35,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   FITS As…* writes (values and `BUNIT`). The choice moves with the layer when it is dragged
   and goes with it when it is removed; the layer that is the base stays the base wherever its
   card is. The polarisation maps made from several layers bring each to the base's unit by the
-  ratio of the two choices. A layer whose file has no `BUNIT`, and a map computed in the
+  ratio of the two choices. A layer keeps its file's values while shown in another unit, so
+  returning to the file's unit gives them back exactly. A layer whose file has no `BUNIT`, and a map computed in the
   window, offer no unit. The colour-bar unit label was checked for the lost micro sign: the
   bundled font draws it and the label is the unit offered ("µJy/sr"); nothing was changed there.
 

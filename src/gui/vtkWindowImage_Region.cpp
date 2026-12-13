@@ -1099,12 +1099,11 @@ void vtkWindowImage::analyzeRegion(int id)
                     if (idx < 0) continue;
                     auto *roleData = this->layers->getImageData(idx);
                     if (!roleData || roleData == imageData) continue;  // skip if same as master
-                    auto roleStats = computeRegionStatistics2D(roleData, region, grid);
+                    const auto roleStats = computeRegionStatistics2D(roleData, region, grid);
                     if (!roleStats.valid) continue;
-                    // The layer holds its values in the unit chosen for it (#882); the sum goes
-                    // to the file's unit, which the Jy conversion below assumes.
-                    if (const double held = this->layers->valueUnit(idx).scale; held > 0.0)
-                        roleStats.sum /= held;
+                    // The layer holds its values in the unit chosen for it (#882): the Jy
+                    // conversion below needs the file's, the plain sum is named in the shown one.
+                    const double held = std::max(this->layers->valueUnit(idx).scale, 1e-300);
                     const QString roleName = this->stokesRoleLabel(role);
                     if (role == StokesRole::DerivedPA) {
                         rows.append({ roleName + u" (mean)"_s,
@@ -1120,10 +1119,14 @@ void vtkWindowImage::analyzeRegion(int id)
                                 QStringLiteral("%1 rad m⁻²").arg(roleStats.mean, 0, 'f', 1) });
                     } else if (Omega > 0.0) {
                         rows.append({ roleName,
-                                QStringLiteral("%1 Jy").arg(roleStats.sum / Omega, 0, 'g', 6) });
+                                QStringLiteral("%1 Jy").arg(roleStats.sum / held / Omega, 0, 'g', 6) });
                     } else {
+                        const QString shown = this->layerShownUnit(idx);
                         rows.append({ roleName + u" (sum)"_s,
-                                QStringLiteral("%1").arg(roleStats.sum, 0, 'g', 6) });
+                                shown.isEmpty()
+                                        ? QStringLiteral("%1").arg(roleStats.sum, 0, 'g', 6)
+                                        : QStringLiteral("%1 %2").arg(roleStats.sum, 0, 'g', 6)
+                                                  .arg(shown) });
                     }
                 }
                 if (!rows.isEmpty()) {

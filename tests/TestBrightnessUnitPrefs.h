@@ -28,4 +28,6 @@ private slots:
     void aLayerBufferIsScaledInPlaceAndBlanksStayBlank();
     void onlyAFileWithAUnitIsConvertedAsALayer();
     void aLayerIsNamedInItsChoiceElseItsFilesUnit();
+    void aLayerThatWouldOverflowIsRefused();
+    void aChainOfUnitsReturnsTheFilesValuesExactly();
 };

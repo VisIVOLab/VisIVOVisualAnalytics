@@ -261,3 +261,33 @@ void TestBrightnessUnitPrefs::aLayerIsNamedInItsChoiceElseItsFilesUnit()
     QCOMPARE(layerShownUnit(QString(), u"MJy/sr"_s), u"MJy/sr"_s);
     QCOMPARE(layerShownUnit(QString(), QString()), QString());
 }
+
+void TestBrightnessUnitPrefs::aLayerThatWouldOverflowIsRefused()
+{
+    using visivo::units::scaledValuesFit;
+    // An MJy/sr layer with 700 MJy/sr as uJy/sr is 7e14: fine. 1e30 as uJy/sr (x1e12) is not.
+    const std::vector<float> ok{ 700.0f, -3.0f, std::numeric_limits<float>::quiet_NaN() };
+    QVERIFY(scaledValuesFit(ok.data(), 3, 1e12));
+    const std::vector<float> big{ 1e30f, 1.0f };
+    QVERIFY(!scaledValuesFit(big.data(), 2, 1e12));
+    // Blanks and infinities already in the data do not count; a bad scale never fits.
+    const std::vector<float> inf{ std::numeric_limits<float>::infinity(), 2.0f };
+    QVERIFY(scaledValuesFit(inf.data(), 2, 1e3));
+    QVERIFY(!scaledValuesFit(ok.data(), 3, 0.0));
+    QVERIFY(!scaledValuesFit(ok.data(), 3, std::nan("")));
+    QVERIFY(!scaledValuesFit(nullptr, 3, 1.0));
+}
+
+void TestBrightnessUnitPrefs::aChainOfUnitsReturnsTheFilesValuesExactly()
+{
+    // A layer keeps the file's values while it is in another unit and always scales from them:
+    // Jy -> mJy -> uJy -> mJy -> Jy gives back the file's floats bit for bit.
+    const std::vector<float> file{ 0.1f, 1.0f / 3.0f, 12345.678f, -7.77e-5f, 3.3f };
+    std::vector<float> live(file.size());
+    for (double scale : { 1e3, 1e6, 1e3 })
+        visivo::units::fillScaled(file.data(), live.data(), static_cast<qsizetype>(file.size()), scale);
+    QCOMPARE(live[0], static_cast<float>(0.1f * 1e3));
+    visivo::units::fillScaled(file.data(), live.data(), static_cast<qsizetype>(file.size()), 1.0);
+    for (std::size_t i = 0; i < file.size(); ++i)
+        QCOMPARE(live[i], file[i]);
+}

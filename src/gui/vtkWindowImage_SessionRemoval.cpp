@@ -12,6 +12,7 @@
 
 #include "vtkWindowImage.h"
 
+#include "BrightnessUnitControl.h"
 #include "ImageFitController.h"
 
 #include <QDockWidget>
@@ -390,11 +391,22 @@ visivo::removal::LayerDisplay vtkWindowImage::captureLayerDisplay(int row) const
     d.colourMap = QString::fromStdString(this->layers->getColorMapName(row));
     d.mode = static_cast<int>(this->layers->scaleMode(row));
     d.gamma = this->layers->scaleGamma(row);
-    // The layer is added again as its file reads, in the file's unit: a range kept in the
-    // unit it was shown in (#882) goes back to it.
-    const double held = row == this->layers->getMasterIndex() ? 1.0 : this->layers->valueUnit(row).scale;
-    d.lo = lut->GetTableRange()[0] / held;
-    d.hi = lut->GetTableRange()[1] / held;
+    // The range is kept as it is held, with the unit it is in (#882): the layer is added again
+    // in that unit. The base's unit is the dataset's choice, not the layer's.
+    d.lo = lut->GetTableRange()[0];
+    d.hi = lut->GetTableRange()[1];
+    if (row == this->layers->getMasterIndex()) {
+        if (m_brightness && m_brightness->scale() != 1.0) {
+            d.unit = m_brightness->choice();
+            d.fits = m_brightness->fitsUnit();
+            d.unitScale = m_brightness->scale();
+        }
+    } else {
+        const LayerValueUnit held = this->layers->valueUnit(row);
+        d.unit = QString::fromStdString(held.unit);
+        d.fits = QString::fromStdString(held.fits);
+        d.unitScale = held.scale;
+    }
     d.opacity = this->layers->getLayerOpacity(row);
     const QList<bool> shown = this->layers->visibility();
     d.visible = row < shown.size() ? shown.at(row) : true;
@@ -408,6 +420,15 @@ void vtkWindowImage::applyLayerDisplay(int row, const visivo::removal::LayerDisp
     auto *lut = this->layers->getLookupTable(row);
     if (!lut)
         return;
+    // The unit first, so the range below (held in it) is set on values in that unit. The base
+    // opens in the dataset's own unit: its range goes back to the file's.
+    double held = 1.0;
+    if (d.unitScale != 1.0) {
+        if (row == this->layers->getMasterIndex()
+            || !this->layers->rescaleValues(
+                    row, { d.unit.toStdString(), d.fits.toStdString(), d.unitScale }))
+            held = d.unitScale;
+    }
     // The colour map first, then the stretch it is drawn through, then the range:
     // the map's own build() keeps the range it finds.
     if (!d.colourMap.isEmpty())
@@ -415,7 +436,7 @@ void vtkWindowImage::applyLayerDisplay(int row, const visivo::removal::LayerDisp
     const auto mode = static_cast<LutScale::Mode>(d.mode);
     this->layers->setScaleMode(row, mode, d.gamma);
     if (std::isfinite(d.lo) && std::isfinite(d.hi) && d.hi > d.lo) {
-        LutScale::setRange(lut, mode, d.lo, d.hi);
+        LutScale::setRange(lut, mode, d.lo / held, d.hi / held);
         lut->Build();
     }
     this->layers->setLayerOpacity(row, d.opacity);

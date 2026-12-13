@@ -15,6 +15,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrent>
 
+#include <cmath>
+
 using namespace Qt::StringLiterals;
 namespace units = visivo::units;
 
@@ -63,6 +65,9 @@ void BrightnessUnitControl::setDataset(const QString &backendUrl, const QString 
     m_token = token;
     m_session = sessionId;
     m_datasetId = datasetId;
+    // Another dataset or session: what was asked before may not hold.
+    m_offerCache.clear();
+    m_offersPending.clear();
     m_memoryKey = units::brightnessPrefs::fileId(backendUrl,
                                                  BackendClient::isLocalBackendUrl(backendUrl), memoryKey);
 }
@@ -114,7 +119,7 @@ void BrightnessUnitControl::remember(const QString &bunit, const units::Brightne
     // An answer that names no file unit is a failed request, not "nothing to offer": it is
     // asked again the next time the layer is selected.
     if (!offers.fileUnit.isEmpty())
-        m_offerCache.insert(bunit, offers);
+        m_offerCache.insert(bunit.trimmed(), offers);
 }
 
 void BrightnessUnitControl::requestOffers()
@@ -152,15 +157,15 @@ void BrightnessUnitControl::showLayer(const QString &fileUnit, const QString &un
     m_onLayer = true;
     m_layerFileUnit = fileUnit;
     m_layerChoice = unit;
-    m_layerOffers = m_offerCache.value(fileUnit);
+    const QString key = fileUnit.trimmed();
+    m_layerOffers = m_offerCache.value(key);
     this->rebuild();
-    if (m_offerCache.contains(fileUnit) || m_offersPending.contains(fileUnit)
-        || fileUnit.trimmed().isEmpty())
+    if (m_offerCache.contains(key) || m_offersPending.contains(key) || key.isEmpty())
         return;
     // Not asked yet: nothing is offered until the answer comes.
     const bool asked = this->fetchOffers(
-            fileUnit, [this, fileUnit](const units::BrightnessOffers &offers) {
-                m_offersPending.remove(fileUnit);
+            fileUnit, [this, fileUnit, key](const units::BrightnessOffers &offers) {
+                m_offersPending.remove(key);
                 this->remember(fileUnit, offers);
                 if (m_onLayer && m_layerFileUnit == fileUnit) {
                     m_layerOffers = offers;
@@ -168,7 +173,7 @@ void BrightnessUnitControl::showLayer(const QString &fileUnit, const QString &un
                 }
             });
     if (asked)
-        m_offersPending.insert(fileUnit);
+        m_offersPending.insert(key);
 }
 
 void BrightnessUnitControl::rebuild()
@@ -181,7 +186,13 @@ void BrightnessUnitControl::rebuild()
         m_combo->clear();
         for (const auto &option : offers.options)
             m_combo->addItem(option.unit, option.unit);
-        const int at = m_combo->findData(choice);
+        int at = m_combo->findData(choice);
+        if (at < 0 && !choice.isEmpty()) {
+            // A unit the offers no longer list (they changed under a choice that was made):
+            // shown as it is, so the row never names the file's unit over scaled values.
+            m_combo->addItem(choice, choice);
+            at = m_combo->count() - 1;
+        }
         m_combo->setCurrentIndex(at >= 0 ? at : 0);
         m_combo->setVisible(offered);
         if (m_section)
@@ -208,7 +219,7 @@ void BrightnessUnitControl::choose(const QString &unit)
     if (m_onLayer) {
         // Another layer: its values are the window's to rescale.
         const auto *picked = m_layerOffers.find(unit);
-        if (!picked)
+        if (!picked || !(picked->scale > 0.0) || !std::isfinite(picked->scale))
             return;
         const bool own = picked->scale == 1.0;
         m_layerChoice = own ? QString() : picked->unit;
