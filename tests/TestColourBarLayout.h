@@ -24,6 +24,9 @@ private slots:
     void ticksAreFiveLabelledQuarters();
     void ticksFollowTheScale();
     void bunchedTicksOfAStretchAreDroppedNotRewritten();
+    void aBarOverNoRangeKeepsOneLabelInTheMiddle();
+    void theTopOfABunchedBarKeepsItsLabel();
+    void theReservedWidthCoversAStretchedBar();
     void thresholdCaptionSaysWhenOutsideTheRange();
     void aThresholdTakenFromMinIsNotBelowIt();
     void slimBarKeepsTheStripAndThreeTicks();

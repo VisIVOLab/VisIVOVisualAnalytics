@@ -331,6 +331,27 @@ def test_colour_bar_is_as_long_as_the_picture_not_the_slot(shape, side):
         assert box.x0 == pytest.approx(pic.x0) and box.width == pytest.approx(pic.width)
 
 
+@pytest.mark.parametrize("side", ["bottom", "top"])
+def test_horizontal_bar_ticks_follow_the_levelled_length(side):
+    """The ticks of a horizontal bar are chosen for its length: a tall picture narrows the
+    bar, and the labels must not run together (#883)."""
+    from matplotlib.figure import Figure
+    from app.publication_figure import _level_with_image, _shorten_horizontal_ticks
+    fig = Figure(figsize=(6, 4), dpi=100)
+    ax = fig.add_subplot(1, 1, 1)
+    image = ax.imshow(np.random.default_rng(1).random((400, 100)) * 1e-4, origin="lower")
+    bar = fig.colorbar(image, ax=ax, location=side, fraction=0.046, pad=0.04)
+    tick_size = 10.0
+    _level_with_image(ax, [bar.ax], side)
+    _shorten_horizontal_ticks(bar, fig, tick_size, "sans-serif")
+    fig.savefig(io.BytesIO(), format="png")
+    length_pt = bar.ax.get_position().width * fig.get_figwidth() * 72.0
+    assert length_pt < 0.5 * fig.get_figwidth() * 72.0   # the picture is narrow
+    lo, hi = sorted(bar.ax.get_xlim())
+    shown = [t for t in bar.ax.get_xticks() if lo <= t <= hi]
+    assert len(shown) <= max(2, length_pt // (8.0 * tick_size))
+
+
 def test_format_of():
     from app.publication_figure import format_of
     assert [format_of(n) for n in ("a.PDF", "a.svg", "a.eps", "a.png", "a", "a.tif")] == [

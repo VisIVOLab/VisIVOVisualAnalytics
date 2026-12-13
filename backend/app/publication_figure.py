@@ -403,17 +403,20 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
                if index == 0 else {"right": 0.16, "left": 0.16, "bottom": 0.2, "top": 0.14}[side])
         cbar = fig.colorbar(mappable, ax=parents, location=side, fraction=0.04, pad=pad)
         parents.append(cbar.ax)
-        placed.append(cbar.ax)
+        placed.append(cbar)
         label = channel.name or f"Channel {index + 1}"
         if channel.unit:
             label = f"{label} ({channel.unit})"
         cbar.set_label(label, fontsize=req.colorbar_label_size, fontfamily=family)
         cbar.ax.tick_params(labelsize=req.tick_size)
+    # Level first: a horizontal bar's ticks are chosen for its length, and levelling
+    # changes it.
+    _level_with_image(ax, [cbar.ax for cbar in placed], side)
+    for cbar in placed:
         if side in ("bottom", "top"):
             _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
         for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
             lab.set_fontfamily(family)
-    _level_with_image(ax, placed, side)
 
 
 def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
@@ -581,11 +584,12 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
             cbar.set_label(colorbar_text(req, header),
                            fontsize=req.colorbar_label_size, fontfamily=family)
             cbar.ax.tick_params(labelsize=req.tick_size)
+            # Level first: a horizontal bar's ticks are chosen for its length.
+            _level_with_image(ax, [cbar.ax], req.colorbar_position)
             if req.colorbar_position in ("bottom", "top"):
                 _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
             for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
                 lab.set_fontfamily(family)
-            _level_with_image(ax, [cbar.ax], req.colorbar_position)
 
         buf = io.BytesIO()
         kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}

@@ -38,6 +38,7 @@ private slots:
     void chrome_gutterNeverTakesMoreThanTheBody();
     void chrome_theBlockIsCentredInTheFrame();
     void chrome_theBarIsLevelWithThePictureNotThePanel();
+    void chrome_aVeryWideLevelBarKeepsAReadableLength();
     void frameOf_maximisedFillsTheWindow();
     void panelShown_onlyTheMaximisedOne();
     void zoomOut_keepsWhatTheSingleViewShowedWhole();

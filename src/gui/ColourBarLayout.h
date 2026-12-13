@@ -507,6 +507,9 @@ inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(dou
         }
         ticks << qMakePair(at[i], labels[i]);
     }
+    // A bar over no range at all (every value alike) keeps its one label in the middle.
+    if (ticks.size() == 1)
+        ticks.first().first = 0.5;
     return ticks;
 }
 

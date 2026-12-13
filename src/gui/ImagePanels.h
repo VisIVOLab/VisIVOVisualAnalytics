@@ -301,6 +301,8 @@ inline Fit fitInFrame(const Extent &kept, double viewportW, double viewportH, co
 struct PictureBox
 {
     double left{ 0.0 }, right{ 0.0 }, top{ 0.0 }, bottom{ 0.0 };
+    /// The frame the axes leave around the picture: the bar never goes past it.
+    double frameTop{ 0.0 }, frameBottom{ 0.0 };
 };
 
 inline PictureBox pictureBox(const Extent &kept, double viewportW, double viewportH, const Gutter &gutter)
@@ -311,7 +313,7 @@ inline PictureBox pictureBox(const Extent &kept, double viewportW, double viewpo
     const double frameW = viewportW - g.left - g.right;
     const double frameH = viewportH - g.bottom - g.top;
     // Not known: the whole frame, as a picture that fills it.
-    PictureBox box{ g.left, g.left + frameW, g.top, g.top + frameH };
+    PictureBox box{ g.left, g.left + frameW, g.top, g.top + frameH, g.top, g.top + frameH };
     if (!(kept.w > 0.0) || !(kept.h > 0.0) || !(frameW > 0.0) || !(frameH > 0.0))
         return box;
     const double perPixel = std::max(kept.h / frameH, kept.w / frameW);
@@ -331,17 +333,31 @@ inline double pictureRight(const Extent &kept, double viewportW, double viewport
     return pictureBox(kept, viewportW, viewportH, gutter).right;
 }
 
+/// The least height of a panel's colour bar in logical pixels: a very wide picture is a thin
+/// strip, and a bar as short would hold no labels.
+inline constexpr int kBarMinPx = 60;
+
 /// The vertical extent a panel's colour bar takes, (top, height) in whole pixels counted down
 /// from the top of the widget the bar stands in: the picture's own height, so the bar is level
-/// with the image and never runs under the x axis' labels or titles (#883). @p plotTop is
-/// where the plot's viewport starts in that widget, @p scale the device pixels per logical one
-/// (the viewport and its gutter are in device pixels). At least a pixel tall.
+/// with the image and never runs under the x axis' labels or titles (#883). A picture shorter
+/// than kBarMinPx gets a bar of that height, centred on it, kept inside the frame the axes
+/// leave. @p plotTop is where the plot's viewport starts in that widget, @p scale the device
+/// pixels per logical one (the viewport and its gutter are in device pixels).
 inline std::pair<int, int> pictureSpan(const PictureBox &box, double plotTop, double scale)
 {
     const double s = scale > 0.0 ? scale : 1.0;
-    const int top = static_cast<int>(std::lround(plotTop + box.top / s));
-    const int bottom = static_cast<int>(std::lround(plotTop + box.bottom / s));
-    return { top, std::max(1, bottom - top) };
+    double top = box.top, bottom = box.bottom;
+    const double least = kBarMinPx * s;
+    if (bottom - top < least) {
+        const double room = box.frameBottom - box.frameTop;
+        const double height = std::min(least, std::max(room, bottom - top));
+        const double centre = 0.5 * (top + bottom);
+        top = std::clamp(centre - 0.5 * height, box.frameTop, std::max(box.frameTop, box.frameBottom - height));
+        bottom = top + height;
+    }
+    const int first = static_cast<int>(std::lround(plotTop + top / s));
+    const int last = static_cast<int>(std::lround(plotTop + bottom / s));
+    return { first, std::max(1, last - first) };
 }
 
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window

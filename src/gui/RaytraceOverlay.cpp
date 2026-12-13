@@ -208,14 +208,8 @@ std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &o)
         const auto value = [&](double f) {
             return log ? o.lo * std::pow(o.hi / o.lo, f) : o.lo + (o.hi - o.lo) * f;
         };
-        // Labelled as the 3-D view's.
-        const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
-        QVector<double> values;
-        for (const double f : at)
-            values << value(f);
-        const QStringList labels = visivo::tickLabels(values);
-        for (int i = 0; i < at.size(); ++i)
-            look.ticks << qMakePair(at[i], labels[i]);
+        // Labelled as the 3-D view's: the same five places, repeats left out.
+        look.ticks = visivo::colourbar::scaleTicks(value);
         look.title = o.title;
     }
     look.note = o.note;

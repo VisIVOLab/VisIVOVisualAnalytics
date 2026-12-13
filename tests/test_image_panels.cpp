@@ -371,6 +371,29 @@ void TestImagePanels::chrome_theBarIsLevelWithThePictureNotThePanel()
     QVERIFY(pictureSpan(PictureBox{ 0.0, 0.0, 10.0, 10.0 }, 0.0, 1.0).second >= 1);
 }
 
+void TestImagePanels::chrome_aVeryWideLevelBarKeepsAReadableLength()
+{
+    // A 20:1 picture is a thin strip; its bar is not a 10 px stub (#883).
+    const Gutter room{ 100.0, 8.0, 58.0, 14.0 };
+    for (const double scale : { 1.0, 2.0 }) {
+        const double viewportW = 400.0 * scale, viewportH = 300.0 * scale;
+        const PictureBox box = pictureBox({ 2000.0, 100.0 }, viewportW, viewportH, room);
+        QVERIFY((box.bottom - box.top) / scale < kBarMinPx);
+        const auto [top, height] = pictureSpan(box, 0.0, scale);
+        QCOMPARE(height, kBarMinPx);
+        // Centred on the picture, inside the frame the axes leave.
+        const double centre = 0.5 * (box.top + box.bottom) / scale;
+        QVERIFY(std::abs(top + 0.5 * height - centre) <= 1.0);
+        QVERIFY(top >= std::lround(room.top / scale) - 1);
+        QVERIFY(top + height <= std::lround((viewportH - room.bottom) / scale) + 1);
+    }
+    // A frame shorter than the least: the bar is the frame, not past it.
+    const PictureBox squat = pictureBox({ 2000.0, 100.0 }, 400.0, 130.0, { 100.0, 8.0, 40.0, 10.0 });
+    const auto [top, height] = pictureSpan(squat, 0.0, 1.0);
+    QVERIFY(top >= 10 - 1);
+    QVERIFY(top + height <= 130 - 40 + 1);
+}
+
 void TestImagePanels::chrome_gutterNeverTakesMoreThanTheBody()
 {
     const Rect frame = viewport(Layout::TwoByTwo, 3, 400, 300, 3);

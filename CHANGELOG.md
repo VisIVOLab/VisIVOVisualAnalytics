@@ -19,7 +19,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   ran down to the foot of the panel, under the x axis and over its last label ("39.67" read
   ".67"). It now spans the picture's own height, clear of the axes in every panel shape.
 - **The publication figure's bar is as long as the picture too.** For an image wider than
-  tall (or taller than wide) the figure's bar took the whole axes box; it now matches the picture.
+  tall (or taller than wide) the figure's bar took the whole axes box; it now matches the picture,
+  and a horizontal bar's ticks are chosen for the length it ends up with.
 - **Ticks of a Power (or any) stretch.** The labels stay at five even places along the bar, the
   data value at each. Where a stretch crowds the values (833.309, 833.310, 834.127) they are
   written with three digits, and a label that would repeat the one below is left out.

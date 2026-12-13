@@ -6,6 +6,7 @@
 //
 // No widgets, so it can be tested.
 
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -50,10 +51,12 @@ inline QStringList tickLabels(const QVector<double> &raw)
         for (double &v : values)
             if (std::abs(v) < largest * 1e-6)
                 v = 0.0;
-    // A stretched bar: ticks at even places along it whose values are not evenly spaced (a power,
-    // square or log stretch) and whose ends read apart. Where its ticks read alike, more digits
-    // would only write the bunching out; an even range that is simply narrow does need them.
-    double span = 0.0;
+    // A stretched bar: ticks at even places along it whose values are not evenly spaced (a power
+    // or square stretch). Where its ticks read alike, more digits would only write the bunching
+    // out; an even range that is simply narrow does need them. Only when three digits still tell
+    // at least three of the ticks apart (a bar over 833..834 does not: its ticks need the
+    // decimals) and the bar does not run over decades (a log bar keeps its own notation).
+    double span = 0.0, nearest = std::numeric_limits<double>::infinity();
     int gaps = 0;
     for (int i = 1; i < values.size(); ++i) {
         if (values[i] != values[i - 1]) {
@@ -62,9 +65,15 @@ inline QStringList tickLabels(const QVector<double> &raw)
         }
         span += std::abs(values[i] - values[i - 1]);
     }
+    for (const double v : values)
+        if (v != 0.0)
+            nearest = std::min(nearest, std::abs(v));
+    QSet<QString> readAs;
+    for (const double v : values)
+        readAs.insert(QString::number(v, 'g', 3));
     const double evenStep = values.size() > 1 ? span / (values.size() - 1) : 0.0;
     const bool stretched = values.size() > 2 && gaps > 1 && step < 0.5 * evenStep
-            && QString::number(values.first(), 'g', 3) != QString::number(values.last(), 'g', 3);
+            && readAs.size() >= 3 && nearest >= largest * 1e-3;
     if (stretched)
         step = evenStep;   // the decimals the bar's own spacing needs, not its most bunched pair
     // Whether two neighbouring ticks that differ read alike in `format` with `d` digits.

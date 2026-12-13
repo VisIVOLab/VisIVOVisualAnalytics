@@ -18,4 +18,6 @@ private slots:
     void narrowRangesKeepTheirTicksApart();
     void aBunchedStretchIsNotWrittenOutToDigits();
     void everyStretchGivesPlainLabelsAtEvenPlaces();
+    void aNarrowStretchedRangeKeepsItsDecimals();
+    void aLogBarKeepsItsNotation();
 };

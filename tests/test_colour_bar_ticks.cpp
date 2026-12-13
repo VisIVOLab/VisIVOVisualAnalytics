@@ -127,7 +127,31 @@ void TestColourBarTicks::everyStretchGivesPlainLabelsAtEvenPlaces()
         for (int i = 1; i < labels.size(); ++i)
             QVERIFY(labels[i].toDouble() >= labels[i - 1].toDouble());
     }
-    // A log bar over four decades is written out whole.
-    QCOMPARE(visivo::tickLabels({ 1.0, 10.0, 100.0, 1000.0, 10000.0 }),
-             QStringList({ u"1"_s, u"10"_s, u"100"_s, u"1000"_s, u"10000"_s }));
+}
+
+void TestColourBarTicks::aNarrowStretchedRangeKeepsItsDecimals()
+{
+    // Power 3 over 833..834: three digits would read 833, 834, 834, 834, 834; the decimals stay.
+    QVector<double> values;
+    for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+        values << stretchedValue(833.0, 834.0, 3.0, u);
+    const QStringList labels = visivo::tickLabels(values);
+    QVERIFY2(QSet<QString>(labels.begin(), labels.end()).size() >= 3, qPrintable(labels.join(u' ')));
+    QCOMPARE(labels, QStringList({ u"833"_s, u"833.6"_s, u"833.8"_s, u"833.9"_s, u"834"_s }));
+}
+
+void TestColourBarTicks::aLogBarKeepsItsNotation()
+{
+    const auto log = [](double lo, double hi) {
+        QVector<double> v;
+        for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+            v << lo * std::pow(hi / lo, u);
+        return visivo::tickLabels(v);
+    };
+    // Six decades through a thousandth: written out as it always was, not turned to exponents.
+    QCOMPARE(log(1e-3, 1e3),
+             QStringList({ u"0.001"_s, u"0.032"_s, u"1.000"_s, u"31.623"_s, u"1000.000"_s }));
+    QCOMPARE(log(1.0, 1e4),
+             QStringList({ u"1.0"_s, u"10.0"_s, u"100.0"_s, u"1000.0"_s, u"10000.0"_s }));
+    QVERIFY(log(1e-6, 1.0).first().contains(u'e'));
 }
