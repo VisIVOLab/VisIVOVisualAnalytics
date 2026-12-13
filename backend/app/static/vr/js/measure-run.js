@@ -159,10 +159,12 @@ export function createMeasure(ctx) {
   async function stopRecord(why = 'user') {
     if (!recorder.on) return;
     if (run.protocol && !run.protocol.done) cancel('the record was stopped');
+    // The record's last sample is cut inside stop() before its first await;
+    // the mark is this record's, not one a record started meanwhile made.
+    const L = ledger(), mark = gpuMark;
     await recorder.stop(why);
-    const L = ledger();
-    if (L && gpuMark) L.unmark(gpuMark);
-    gpuMark = null;
+    if (L && mark) L.unmark(mark);
+    if (gpuMark === mark) gpuMark = null;
     ctx.log('info', 'measure-record', `record ${recorder.id} stopped (${why}): ${recorder.samples} samples, ${sender.sentLines} lines stored, ${sender.dropped} dropped`);
     ctx.onChange();
   }

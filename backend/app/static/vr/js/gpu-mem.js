@@ -14,6 +14,12 @@
 // 'volume'); an object never tagged counts as 'other'. Bytes are as
 // allocated (width × height × depth × bytes per texel, every level; a
 // buffer's size), not as the driver may pad or compress them.
+// Calls that are GL errors by their arguments (negative sizes, re-specifying
+// immutable storage) change nothing. An allocation that fails on the GPU
+// (out of memory) without throwing is counted as asked: reading getError
+// would stall each allocation and take the error from the page's own checks
+// (allocCapacity and allocOverlay delete what they made on a failure, so
+// those bytes go again).
 //
 // Not counted (not the page's to allocate): the WebXR eye buffers and
 // composition-layer swapchains (the compositor's), the canvas' default
@@ -124,6 +130,14 @@ export class GpuLedger {
     return r ? r.parts.get(key) || null : null;
   }
 
+  /** Marks an object's storage immutable (texStorage): re-specifying it is a GL error. */
+  setImmutable(obj) { if (obj) this._rec(obj).immutable = true; }
+
+  isImmutable(obj) {
+    const r = obj ? this.recs.get(obj) : null;
+    return !!(r && r.immutable);
+  }
+
   /** The object was deleted: its bytes go. */
   remove(obj) {
     const r = obj ? this.recs.get(obj) : null;
@@ -215,6 +229,9 @@ export function bufferBytes(a) {
   return len;
 }
 
+/** Sizes a call may allocate with: whole numbers, none negative (others are GL errors). */
+const valid = (...v) => v.every((x) => Number.isInteger(x) && x >= 0);
+
 /** The ledger of a context, or null when it is not tracked. */
 export function gpuLedger(gl) {
   return (gl && LEDGERS.get(gl)) || null;
@@ -263,6 +280,7 @@ export function trackGpuMemory(gl) {
     if (!obj) return;
     let w, h, format, type;
     if (a.length >= 8) { [w, h] = [a[3], a[4]]; format = a[6]; type = a[7]; } else { [w, h] = sourceSize(a[5]); format = a[3]; type = a[4]; }
+    if (L.isImmutable(obj) || !valid(w, h, a[1])) return;          // a GL error: nothing changes
     const bpt = texelBytes(gl, a[2], format, type);
     L.setPart(obj, `${t.base}:${a[1]}`, w * h * bpt, { w, h, d: 1, bpt, base: t.base });
   });
@@ -271,6 +289,7 @@ export function trackGpuMemory(gl) {
     const obj = t && bound(t.binding);
     if (!obj) return;
     const [w, h, d] = [a[3], a[4], a[5]];
+    if (L.isImmutable(obj) || !valid(w, h, d, a[1])) return;
     const bpt = texelBytes(gl, a[2], a[7], a[8]);
     L.setPart(obj, `${t.base}:${a[1]}`, w * h * d * bpt, { w, h, d, bpt, base: t.base });
   });
@@ -280,6 +299,7 @@ export function trackGpuMemory(gl) {
     if (!obj) return;
     const levels = a[1], bpt = texelBytes(gl, a[2], null, null);
     let w = a[3], h = a[4], d = is3D ? a[5] : 1;
+    if (L.isImmutable(obj) || !valid(levels, w, h, d) || levels < 1) return;   // a second texStorage is a GL error
     const faces = t.base === 'TEXTURE_CUBE_MAP' ? 6 : 1;
     const shrinkD = t.base === 'TEXTURE_3D';
     const parts = [];
@@ -288,31 +308,44 @@ export function trackGpuMemory(gl) {
       w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); if (shrinkD) d = Math.max(1, d >> 1);
     }
     L.setParts(obj, parts);
+    L.setImmutable(obj);
   };
   wrap('texStorage2D', (a) => storage(a, false));
   wrap('texStorage3D', (a) => storage(a, true));
   wrap('generateMipmap', (a) => {
     const t = texTarget(a[0]);
     const obj = t && bound(t.binding);
-    if (!obj) return;
-    const base = L.part(obj, `${t.base}:0`);
-    if (!base) return;
+    // Immutable storage already holds every level it will have: nothing new.
+    // (TEXTURE_BASE_LEVEL / MAX_LEVEL are not read: the page never sets them.)
+    if (!obj || L.isImmutable(obj)) return;
     const shrinkD = t.base === 'TEXTURE_3D';
-    let { w, h, d } = base;
-    const faces = base.faces || 1;
-    for (let i = 1; Math.max(w, h, shrinkD ? d : 1) > 1 && i < 32; i++) {
-      w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); if (shrinkD) d = Math.max(1, d >> 1);
-      L.setPart(obj, `${t.base}:${i}`, w * h * d * base.bpt * faces, { w, h, d, bpt: base.bpt, base: t.base, faces });
+    // A cube map made face by face: each face's chain.
+    const bases = t.base === 'TEXTURE_CUBE_MAP' ? CUBE_FACES : [t.base];
+    for (const b of bases) {
+      const base = L.part(obj, `${b}:0`);
+      if (!base) continue;
+      let { w, h, d } = base;
+      for (let i = 1; Math.max(w, h, shrinkD ? d : 1) > 1 && i < 32; i++) {
+        w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); if (shrinkD) d = Math.max(1, d >> 1);
+        L.setPart(obj, `${b}:${i}`, w * h * d * base.bpt, { w, h, d, bpt: base.bpt, base: b });
+      }
     }
   });
   wrap('bufferData', (a) => {
     const n = constName(gl, a[0]);
     const obj = n && BUF_BINDING[n] ? bound(C(BUF_BINDING[n])) : null;
-    if (obj) L.setPart(obj, 'data', bufferBytes(a));
+    const bytes = bufferBytes(a);
+    if (obj && valid(bytes) && !(typeof a[1] === 'number' && a[1] < 0)) L.setPart(obj, 'data', bytes);
   });
   const rbStorage = (fmt, w, h, samples) => {
     const obj = bound(C('RENDERBUFFER_BINDING'));
-    if (obj) L.setPart(obj, 'storage', w * h * texelBytes(gl, fmt, null, null) * Math.max(1, samples || 0));
+    if (!obj || !valid(w, h)) return;
+    // A multisampled one: the samples the implementation chose (it may round up).
+    let n = samples || 0;
+    if (n > 1 && typeof gl.getRenderbufferParameter === 'function') {
+      try { const got = gl.getRenderbufferParameter(C('RENDERBUFFER'), C('RENDERBUFFER_SAMPLES')); if (Number.isInteger(got) && got > 0) n = got; } catch { /* the asked number */ }
+    }
+    L.setPart(obj, 'storage', w * h * texelBytes(gl, fmt, null, null) * Math.max(1, n));
   };
   wrap('renderbufferStorage', (a) => rbStorage(a[1], a[2], a[3], 1));
   wrap('renderbufferStorageMultisample', (a) => rbStorage(a[2], a[3], a[4], a[1]));

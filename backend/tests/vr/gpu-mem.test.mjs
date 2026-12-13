@@ -203,6 +203,51 @@ test('the wrapper charges each allocation to the bound object, by kind', () => {
   assert.equal(L.recs.size, 0);
 });
 
+test('GL errors by their arguments change nothing; immutable storage, cube maps, multisample rounding', () => {
+  const { gl } = bindingGL();
+  const L = trackGpuMemory(gl);
+  // Immutable storage: generateMipmap adds no level, texImage2D and a second texStorage are errors.
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 8, 8);
+  assert.equal(L.total, 256);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 64, 64);
+  assert.equal(L.total, 256);
+  // A buffer keeps its storage when bufferData is refused (negative size).
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, 4096, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, -1, gl.STATIC_DRAW);
+  assert.equal(L.total, 256 + 4096);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, -4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  assert.equal(L.total, 256 + 4096);
+  gl.deleteTexture(t); gl.deleteBuffer(b);
+  // A cube map made face by face, then its mipmaps: 6 × (8² + 4² + 2² + 1) × 4.
+  const c = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, c);
+  for (const f of ['POSITIVE_X', 'NEGATIVE_X', 'POSITIVE_Y', 'NEGATIVE_Y', 'POSITIVE_Z', 'NEGATIVE_Z']) {
+    gl.texImage2D(`TEXTURE_CUBE_MAP_${f}`, 0, gl.RGBA8, 8, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+  assert.equal(L.total, 1536);
+  gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+  assert.equal(L.total, 2040);
+  gl.deleteTexture(c);
+  // An immutable cube map: six faces a level.
+  const c2 = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, c2);
+  gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 2, gl.RGBA8, 8, 8);
+  assert.equal(L.total, 6 * (64 + 16) * 4);
+  gl.deleteTexture(c2);
+  // Three samples asked, four given: the four are counted.
+  gl.getRenderbufferParameter = () => 4;
+  const rb = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 3, gl.RGBA8, 10, 10);
+  assert.equal(L.total, 1600);
+});
+
 test('a refused call is not counted (the #229 guard throws before the GPU)', () => {
   const { gl } = bindingGL();
   const R = new Renderer(gl);
