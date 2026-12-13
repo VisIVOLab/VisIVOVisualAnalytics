@@ -95,7 +95,6 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QColorDialog>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QImage>

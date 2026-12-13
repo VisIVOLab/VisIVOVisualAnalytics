@@ -97,6 +97,22 @@ std::vector<std::string> named(const QString &name)
         return header("RA---SIN", "DEC--SIN", 83.82, -5.39, 500.5, 500.5, true, nullptr, -0.05, 0.05);
     if (name == u"far"_s)   // the far side of the sky from "tan"
         return header("RA---TAN", "DEC--TAN", 330.0, 0.0, 10.0, 10.0, true, nullptr, -0.1, 0.1);
+    // One sky box on pixel grids of 4.5, 2 and 7 arcsec (the astropy numbers of
+    // the layer-placement test): a TAN base, a finer TAN layer, a coarser TAN
+    // layer with its own reference pixel, and a coarse Galactic CAR layer, which
+    // is also turned against the base.
+    if (name == u"boxbase"_s)
+        return header("RA---TAN", "DEC--TAN", 150.1, 2.2, 100.5, 100.5, true, nullptr, -0.00125,
+                      0.00125);
+    if (name == u"box2"_s)
+        return header("RA---TAN", "DEC--TAN", 150.1, 2.2, 150.5, 140.5, true, nullptr, -2.0 / 3600.0,
+                      2.0 / 3600.0);
+    if (name == u"box7"_s)
+        return header("RA---TAN", "DEC--TAN", 150.1, 2.2, 80.5, 90.5, true, nullptr, -7.0 / 3600.0,
+                      7.0 / 3600.0);
+    if (name == u"boxcar"_s)
+        return header("GLON-CAR", "GLAT-CAR", 236.81365438570782, 42.10264576052743, 100.5, 100.5,
+                      false, nullptr, -7.0 / 3600.0, 7.0 / 3600.0);
     if (name == u"linear"_s)
         return { card("SIMPLE", u"T"_s), card("BITPIX", u"-32"_s), card("NAXIS", u"2"_s),
                  card("NAXIS1", u"20"_s), card("NAXIS2", u"20"_s) };
@@ -508,4 +524,71 @@ void TestAstroMatch::aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees()
     other.xy2sky(pix, pos, kJ2000);
     reference.xy2sky(pix, refPos, kJ2000);
     QVERIFY(std::abs(pos[0] - refPos[0]) < 1e-9 && std::abs(pos[1] - refPos[1]) < 1e-9);
+}
+
+void TestAstroMatch::aLayerLandsOnTheBaseGridWhereItsPixelEdgesAre_data()
+{
+    QTest::addColumn<QString>("layer");
+    QTest::addColumn<double>("x0");   // the layer's pixel (-0.5, -0.5) corner, on the base grid
+    QTest::addColumn<double>("y0");
+    QTest::addColumn<double>("x1");   // and its (199.5, 199.5) corner
+    QTest::addColumn<double>("y1");
+    // astropy: base.world_to_pixel(layer.pixel_to_world(-0.5, -0.5)) and
+    // (199.5, 199.5), 0-based. A pixel edge is half a pixel from its centre, so
+    // these are the footprints Hi-GAL layers of different pixel size must keep.
+    QTest::newRow("finer TAN (2 arcsec)") << u"box2"_s << 32.83333333333174 << 37.27777777777043
+                                          << 121.72222222223185 << 126.16666666667493;
+    QTest::newRow("coarser TAN (7 arcsec)") << u"box7"_s << -24.944444444443647 << -40.49999999999682
+                                            << 286.1666666666857 << 270.6111111111219;
+    QTest::newRow("coarser Galactic CAR, turned") << u"boxcar"_s << 135.91218567939126
+                                                  << -117.45590505688483 << 63.08781432058885
+                                                  << 316.4559050568815;
+}
+
+void TestAstroMatch::aLayerLandsOnTheBaseGridWhereItsPixelEdgesAre()
+{
+    QFETCH(QString, layer);
+    QFETCH(double, x0);
+    QFETCH(double, y0);
+    QFETCH(double, x1);
+    QFETCH(double, y1);
+    AstroUtils base(named(u"boxbase"_s)), lay(named(layer));
+    QVERIFY(base.hasSky() && lay.hasSky());
+    AstroUtils::Placement p;
+    QVERIFY(lay.placeOnto(base, 0.0, 0.0, 100.0, p));
+
+    // What the window draws: the layer's pixel i at origin + i * spacing, turned
+    // about the first pixel (ImageLayer::updateImageTransform). The edge of pixel
+    // i is half a spacing before its centre.
+    const double s = lay.getSecPix() / base.getSecPix();
+    const double th = p.rotationDegrees * kPi / 180.0;
+    const auto place = [&](double ix, double iy, double &bx, double &by) {
+        const double dx = ix * s, dy = iy * s;
+        bx = p.originX + dx * std::cos(th) - dy * std::sin(th);
+        by = p.originY + dx * std::sin(th) + dy * std::cos(th);
+    };
+    double bx = 0.0, by = 0.0;
+    // One percent of a layer pixel, in base pixels.
+    const double tol = 0.01 * s;
+    place(-0.5, -0.5, bx, by);
+    QVERIFY2(std::abs(bx - x0) < tol && std::abs(by - y0) < tol,
+             qPrintable(QStringLiteral("corner 0: (%1, %2) vs (%3, %4)").arg(bx).arg(by).arg(x0).arg(y0)));
+    place(199.5, 199.5, bx, by);
+    QVERIFY2(std::abs(bx - x1) < tol && std::abs(by - y1) < tol,
+             qPrintable(QStringLiteral("corner 1: (%1, %2) vs (%3, %4)").arg(bx).arg(by).arg(x1).arg(y1)));
+}
+
+void TestAstroMatch::aLayerOfTheBasesOwnGridSitsAtItsOrigin()
+{
+    // The same WCS: the layer is the base, at 1:1, with no tilt. This was always
+    // right (the offset is 1 - s), and must stay so.
+    AstroUtils a(named(u"boxbase"_s)), b(named(u"boxbase"_s));
+    AstroUtils::Placement p;
+    QVERIFY(a.placeOnto(b, 0.0, 0.0, 100.0, p));
+    QVERIFY(std::abs(p.originX) < 1e-6 && std::abs(p.originY) < 1e-6);
+    QVERIFY(std::abs(p.rotationDegrees) < 1e-6);
+    // A layer with no sky cannot be placed.
+    AstroUtils plain(named(u"linear"_s));
+    QVERIFY(!plain.placeOnto(b, 0.0, 0.0, 100.0, p));
+    QVERIFY(!a.placeOnto(plain, 0.0, 0.0, 100.0, p));
 }

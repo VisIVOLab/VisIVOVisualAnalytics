@@ -31,4 +31,7 @@ private slots:
     void anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees();
     void aLocalFileInArcsecondsGivesTheSameSkyAsDegrees();
     void aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees();
+    void aLayerLandsOnTheBaseGridWhereItsPixelEdgesAre_data();
+    void aLayerLandsOnTheBaseGridWhereItsPixelEdgesAre();
+    void aLayerOfTheBasesOwnGridSitsAtItsOrigin();
 };
