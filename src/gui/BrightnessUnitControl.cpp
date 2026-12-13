@@ -132,16 +132,27 @@ void BrightnessUnitControl::requestOffers()
         m_offers = offers;
         this->remember(bunit, offers);
         this->rebuild();
-        // The unit this file was last shown in, once, when the answer says it can be.
+        // The unit asked for, else the one this file was last shown in: once, when the
+        // answer says it can be.
         if (!m_restored) {
             m_restored = true;
             QSettings settings;
-            const auto *option = units::brightnessPrefs::toRestore(
-                    units::brightnessPrefs::load(settings, m_memoryKey), m_offers);
+            const auto *option = units::brightnessPrefs::toOpenIn(
+                    m_wanted, units::brightnessPrefs::load(settings, m_memoryKey), m_offers);
             if (option && m_choice.isEmpty())
-                this->apply(*option, /*remember=*/false);
+                this->apply(*option, /*remember=*/!m_wanted.isEmpty());
         }
     });
+}
+
+void BrightnessUnitControl::wantUnit(const QString &unit)
+{
+    m_wanted = unit;
+    // The offers are here already: the file's own unit is what it is shown in until now.
+    if (!unit.isEmpty() && m_offers.offered() && m_choice != unit) {
+        m_restored = true;
+        this->choose(unit);
+    }
 }
 
 void BrightnessUnitControl::showBase()

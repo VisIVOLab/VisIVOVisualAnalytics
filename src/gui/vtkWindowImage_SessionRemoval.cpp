@@ -421,13 +421,13 @@ void vtkWindowImage::applyLayerDisplay(int row, const visivo::removal::LayerDisp
     if (!lut)
         return;
     // The unit first, so the range below (held in it) is set on values in that unit. The base
-    // opens in the dataset's own unit: its range goes back to the file's.
+    // is not rescaled here: it is shown through the dataset's choice, and its caller has
+    // already put the range in the unit it is shown in.
     double held = 1.0;
-    if (d.unitScale != 1.0) {
-        if (row == this->layers->getMasterIndex()
-            || !this->layers->rescaleValues(
+    if (d.unitScale != 1.0 && row != this->layers->getMasterIndex()) {
+        if (!this->layers->rescaleValues(
                     row, { d.unit.toStdString(), d.fits.toStdString(), d.unitScale }))
-            held = d.unitScale;
+            held = d.unitScale;   // refused: the layer stays in its file's unit
     }
     // The colour map first, then the stretch it is drawn through, then the range:
     // the map's own build() keeps the range it finds.

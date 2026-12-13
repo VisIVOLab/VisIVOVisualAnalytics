@@ -62,6 +62,11 @@ public:
     /// no unit.
     void showLayer(const QString &fileUnit, const QString &unit);
 
+    /// The unit to open in, instead of the one remembered for the file: a layer made the base
+    /// by Remove Layer keeps the unit it was shown in (#882). Applied when the offers arrive
+    /// (at once when they are here) and remembered for the file like a choice.
+    void wantUnit(const QString &unit);
+
     /// The unit shown for the base image, as offered; empty for the file's own.
     QString choice() const { return m_choice; }
     /// File value x this = value shown.
@@ -114,6 +119,7 @@ private:
     visivo::units::BrightnessOffers m_offers;
     QString m_choice;
     double m_scale{ 1.0 };
+    QString m_wanted;           ///< the unit to open in, over the remembered one
     bool m_restored{ false };   ///< the remembered choice was looked at for this file unit
     // The layer the row shows when it is not the base image (#882).
     bool m_onLayer{ false };

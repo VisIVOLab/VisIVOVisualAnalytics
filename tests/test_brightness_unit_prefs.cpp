@@ -291,3 +291,24 @@ void TestBrightnessUnitPrefs::aChainOfUnitsReturnsTheFilesValuesExactly()
     for (std::size_t i = 0; i < file.size(); ++i)
         QCOMPARE(live[i], file[i]);
 }
+
+void TestBrightnessUnitPrefs::aLayerMadeTheBaseOpensInTheUnitItWasShownIn()
+{
+    // Remove Layer on the base makes another layer the base (#882): it opens in the unit it was
+    // shown in, over what was remembered for its file, and in the remembered one without a wish.
+    const BrightnessOffers offers = jyOffers();
+    bp::Remembered remembered;
+    remembered.fileUnit = u"Jy/beam"_s;
+    remembered.unit = u"µJy/beam"_s;
+    const auto *wished = bp::toOpenIn(u"mJy/beam"_s, remembered, offers);
+    QVERIFY(wished);
+    QCOMPARE(wished->unit, u"mJy/beam"_s);
+    const auto *kept = bp::toOpenIn(QString(), remembered, offers);
+    QVERIFY(kept);
+    QCOMPARE(kept->unit, u"µJy/beam"_s);
+    // A unit the backend does not offer, the file's own, or no offers at all: the file's own unit
+    // when asked, else nothing remembered applies either way it did before.
+    QVERIFY(!bp::toOpenIn(u"kJy/beam"_s, remembered, offers));
+    QVERIFY(!bp::toOpenIn(u"Jy/beam"_s, remembered, offers));
+    QVERIFY(!bp::toOpenIn(u"mJy/beam"_s, remembered, BrightnessOffers{}));
+}

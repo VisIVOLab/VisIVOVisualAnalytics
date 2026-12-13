@@ -2926,6 +2926,9 @@ void vtkWindowImage::updateLargeImageMode(vtkImageData *imageData, const char *c
 void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display)
 {
     m_pendingBaseDisplay = display;
+    // The layer was shown in a unit of its own (#882): the base opens in it.
+    if (display.valid && !display.unit.isEmpty())
+        this->brightnessControl()->wantUnit(display.unit);
 }
 
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)
@@ -2970,10 +2973,16 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // The base of a window rebuilt on a layer of another one (#861) shows what that
     // layer showed: set now, so the autoscale below leaves it alone.
     if (m_pendingBaseDisplay.valid) {
-        // The range was read off a layer, in its file's own unit; the base is shown
-        // in the unit chosen for it (View > Units), which a window opened on that
-        // file may already have restored (#879).
+        // The range was read off a layer in the unit that layer was shown in; the base is shown
+        // in the unit chosen for it (View > Units), which a window opened on that file may
+        // already have restored (#879), or the one asked for (wantUnit, #882) and applied
+        // when its offers arrive, when the colour range is rescaled with the data. Through the
+        // file's unit, so it is right in either case.
         auto pending = std::exchange(m_pendingBaseDisplay, {});
+        if (pending.unitScale > 0.0 && std::isfinite(pending.unitScale)) {
+            pending.lo /= pending.unitScale;
+            pending.hi /= pending.unitScale;
+        }
         if (m_brightness && m_brightness->scale() > 0.0 && std::isfinite(m_brightness->scale())) {
             pending.lo *= m_brightness->scale();
             pending.hi *= m_brightness->scale();

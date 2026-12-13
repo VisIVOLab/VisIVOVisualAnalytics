@@ -81,7 +81,7 @@ never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
 other layers are added again on top, and regions and annotations are moved to
 its pixels through the sky), after a message that lists what is kept and what
-is left behind. Each layer keeps its name, colour map, stretch, range, opacity
+is left behind. Each layer keeps its name, colour map, stretch, range, unit, opacity
 and visibility, the new base's included; the contours and the derived maps are
 left behind. A cube added as a layer comes back as a layer: it never becomes
 the new base, because a window opened on it would be a cube window. A copy of
