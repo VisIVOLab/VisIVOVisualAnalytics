@@ -11,6 +11,7 @@
 // -(n-1)/2). Pure functions unit-tested in backend/tests/vr/layers.test.mjs.
 
 import * as M from './mat4.js';
+import { gpuKind } from './gpu-mem.js';
 
 /** Geometry and counts of a lines_bin answer, from its headers (`get`). */
 export function linesInfo(get, fallback = {}) {
@@ -180,7 +181,7 @@ export class FlowLines {
     this.gl = gl;
     this.lut = lutTexture;
     this.prog = compile(gl);
-    const make = () => ({ vao: gl.createVertexArray(), buf: gl.createBuffer(), idx: gl.createBuffer(), count: 0 });
+    const make = () => ({ vao: gl.createVertexArray(), buf: gpuKind(gl, gl.createBuffer(), 'flow'), idx: gpuKind(gl, gl.createBuffer(), 'flow'), count: 0 });
     this.stream = make();
     this.arrows = make();
     this.bytes = 0;

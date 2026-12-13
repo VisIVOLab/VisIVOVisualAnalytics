@@ -13,6 +13,7 @@
 
 import * as M from './mat4.js';
 import { reprojectionMatrix, centreDistance } from './refine.js';
+import { gpuKind } from './gpu-mem.js';
 
 const WARP_VS = `#version 300 es
 precision highp float;
@@ -92,17 +93,17 @@ export class RefineDraw {
 
   _slot() {
     const gl = this.gl;
-    const mk = () => {
-      const t = gl.createTexture();
+    const mk = (kind) => {
+      const t = gpuKind(gl, gl.createTexture(), kind);
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       return t;
     };
-    const color = mk();
+    const color = mk('refine_colour');
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const depth = mk();
+    const depth = mk('refine_depth');
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     return { color, depth, colorSize: [0, 0], depthSize: [0, 0], frame: null };

@@ -9,6 +9,7 @@
 // per frame.
 
 import * as M from './mat4.js';
+import { gpuKind } from './gpu-mem.js';
 import { MAX_VERTICES, MAX_TRIANGLES, POS_BYTES, NRM_BYTES } from './isosurface.js';
 import { CLIP_GLSL, setClipUniforms } from './clip-plane.js';
 
@@ -121,7 +122,7 @@ export class IsoSurfaceGL {
     const gl = this.gl;
     if (!this.prog) this.prog = compile(gl, VS, FS);
     const make = (target, bytes) => {
-      const b = gl.createBuffer();
+      const b = gpuKind(gl, gl.createBuffer(), 'isosurface');
       gl.bindBuffer(target, b);
       gl.bufferData(target, bytes, gl.STATIC_DRAW);
       return b;

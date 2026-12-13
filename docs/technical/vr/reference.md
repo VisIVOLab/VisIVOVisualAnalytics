@@ -589,8 +589,9 @@ number of lines):
   jitter ms, round trip and ICE candidate types); `pair` (the pairing data
   channel's state, ICE, round trip, resumes, bytes in and out); `cube`; `look`
   (a short hash of the transfer function and crop: equal hashes, equal look);
-  `ui` (menu open, card on show, numbers on the wrist); `proto` during a run;
-  `rec_ms` (the time the page took to build the previous sample);
+  `ui` (menu open, card on show, numbers on the wrist); `gpu` (below);
+  `proto` during a run; `rec_ms` (the time the page took to build the
+  previous sample);
 - an **event** (`"k": "e"`) with its own `t`, `name` and `data`: `record-start`,
   `record-stop`, `xr-start` (mode, display rate, eye buffer, foveation, the
   rates offered), `xr-end`, `xr-enter-failed` (`kind`: offer-conflict,
@@ -625,6 +626,77 @@ to the frame at full weight) are the refiner's own, as on the wrist; their
 quantiles are `sorted[min(n − 1, floor(q n))]`. GPU time is the GL timer
 query's latest result at each frame, so it may repeat a value while the next
 query is pending.
+
+**GPU memory** (`gpu`, issue
+[#894](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/894)). The
+page counts every texture, renderbuffer and buffer it allocates on its WebGL
+context in one place (`js/gpu-mem.js`, which wraps the context's allocating
+and deleting calls; nothing about the calls changes). Each sample carries:
+
+- `bytes`: what the page holds at the sample's time;
+- `peak`: the most since the record started, at any allocation, not only
+  at the samples; `window_peak`: the most since the previous sample (the
+  record's start for the first), at any allocation, so a phase's own peak
+  is the most over its samples; `page_peak`: the most since the page was
+  loaded. All three
+  count requested bytes: an allocation the GPU refuses (out of memory)
+  without an exception is in them. The capacity and overlay storages check
+  for that and log a `gpu-alloc-failed` event (`kind`, `bytes` requested,
+  `dims`) before giving the storage back, so the report can flag such a peak;
+- `kinds`: `bytes` by kind, the kinds holding none left out: `volume` (the
+  cube's storage: capacity banks, their skip grids, a storage of its own),
+  `overlay`, `mask`, `refine_colour`, `refine_depth`, `points` (tables,
+  splats, catalogue lines), `isosurface`, `flow`, `ui` (panels, text, lines,
+  controller models), `spectator`, `other` (colour tables, fixed geometry);
+- `objects` (textures, renderbuffers and buffers holding storage) and
+  `resets` (WebGL context losses since the page was loaded; each empties
+  the count, the peaks are kept). The record's header carries `gpu`
+  (`bytes`, `resets`) at its start, so the losses within a record are the
+  last sample's `resets` less the header's.
+
+Bytes are as allocated (width × height × depth × bytes per texel over every
+level; a buffer's size), not as the driver may pad them. The WebXR eye
+buffers and composition layers are the compositor's and are not counted
+(the eye buffer's size is in `display.eye`). Records made before #894 have
+no `gpu`. The `?debug` HUD's memory line starts with the same total and
+peak (*GPU all … MB (peak …, … objects)*). In a desktop browser with the
+synthetic 256³ capacity (validation/vr_lifecycle.mjs `--measure`) a sample
+held 84.6 MB: volume 33.8, mask 16.8, isosurface 13.2, ui 11.0, refine
+colour 7.5 and depth 0.5, other 1.8.
+
+When the volume bytes stay fixed. The page plans its capacity (#235) from
+the Max side and the device's share for cubes (`quality.textureLimitBytes`:
+on a headset 256 MiB, 128 MiB with 4 GB or less). With automatic binning
+the backend brings every axis of the reduced cube under the Max side,
+whatever the full cube's size, from a pass over the cube or from its brick
+pyramid (whose factors are only rounded up). So whenever two banks and the
+mask of the Max side fit the share, every cube is written into the
+capacity and `volume` and `mask` hold exactly the capacity, for a cube of
+any size. On a Quest 3 (8 GB) that is 8-bit Max side 128, 256 (50.6 MB) or
+384 (170.8 MB), and 16-bit 128 or 256 (84.1 MB). Outside that condition:
+
+- 8-bit Max side 512 (404.8 MB) and 16-bit 384 (284.0 MB) do not fit
+  256 MiB: the capacity shrinks (440 and 376 per side), a cube at the full
+  Max side does not fit it, and when the two together exceed the share the
+  page gives the capacity back and holds the cube in storage of its own
+  (`setVolume`, outside VR only; the cube shown before in storage of its
+  own is given back before the new one is allocated, so the two are never
+  held together). `volume` is then that cube's texture and
+  skip grid, and varies with the reduced cube's shape (it is not constant),
+  but stays bounded: the page refuses a cube whose texture, mask and skip
+  grid exceed the share (`cubeBudget`), and the backend one past the
+  headset texture limits (`cube_reduce.check_size`). A cube of 512³ 8-bit
+  is refused on a Quest 3. Without a capacity, a cube that arrives during a
+  VR session waits for its end (no 3-D allocation in VR, #229).
+- Bins given by hand (Spatial bin, Spectral bin) can leave an axis above
+  the Max side: the capacity grows to the cube when two banks of it fit the
+  share, else the cube takes storage of its own as above.
+
+The bound for every case is the device's share; the stronger statement,
+volume bytes independent of the cube, holds with automatic binning at a Max
+side whose capacity fits the share (the default, 256, on every headset).
+Tested in `backend/tests/vr/gpu-mem.test.mjs` (both paths) and
+`backend/tests/test_vr_reduced_pyramid.py` (pyramid factors).
 
 The record holds **no token, no path and no personal data**: the cube is
 named by its dataset id, never its file; the link by its kind, never its
@@ -706,7 +778,19 @@ conditions were held equal (look, binning, eye buffer, display rate,
 samples per voxel, and the transport for a refined condition); then loads, link drops and resumes, render socket
 reconnections and skipped conditions), `per_phase.csv` (the same rows) and
 `frame_time.png` (every frame interval over time, one colour per condition,
-with the display's frame time and the missed-frame limit). It pools the raw
+with the display's frame time and the missed-frame limit), and for records
+with GPU figures a *GPU memory* line per record (the peak, the range at the
+samples, by kind the most at any sample and the last), `gpu_by_kind.csv`
+(per record and kind: bytes at the last sample and the most; a `total` row
+with the record's peak), the context losses within the record and the
+allocations the GPU refused (their requests are in the peak), the
+`gpu_bytes_max` (the most at the phase's samples) and `gpu_peak_bytes`
+columns of `per_phase.csv` (the phase's own peak: the most `window_peak`
+of its samples, `gpu_peak_from` `window`; for records without
+`window_peak` a lower bound, `gpu_peak_from` `lower bound`: the most at its
+samples, and the record's peak when it rose within one of the phase's
+sample windows, so a transient below a peak reached earlier in the record
+is not seen), and `gpu_memory.png` (the page's GPU bytes over time). It pools the raw
 values of a phase's measured samples with the same definitions as the page
 (CPU and GPU means weighted by `cpu_n`, `gpu_n`).
 Samples recorded outside a run are grouped as `session:local`,

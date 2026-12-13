@@ -57,6 +57,21 @@ def test_the_plan_keeps_to_its_budget_and_refuses_given_factors_past_it():
         cube_reduce.pyramid_plan(big, 4096, 3, 256, read_voxels=budget)
 
 
+@pytest.mark.parametrize("max_dim", [128, 256, 384, 512])
+@pytest.mark.parametrize("shape", [(128, 512, 512), (300, 1024, 1024), (512, 4096, 4096),
+                                   (8000, 30000, 30000), (50000, 300, 2000), (7, 9000, 120)])
+def test_automatic_factors_from_the_pyramid_keep_every_axis_under_the_max_side(shape, max_dim):
+    # Issue #894: the headset's capacity is planned from the Max side, so the
+    # reduced cube must fit it whatever the full cube's size; from a pyramid
+    # the automatic factors are only rounded up (or inflated), never smaller.
+    shapes = level_shapes(shape, 64)
+    for budget in (10 ** 12, 256 * 1024 ** 2, 16 * 1024 ** 2):
+        level, extra, factors = cube_reduce.pyramid_plan(shapes, 0, 0, max_dim, read_voxels=budget)
+        lz, ly, lx = shapes[level]
+        reduced = (-(-lz // extra[2]), -(-ly // extra[1]), -(-lx // extra[0]))
+        assert max(reduced) <= max_dim, (shape, max_dim, budget, level, factors, reduced)
+
+
 def test_a_wide_shallow_cube_keeps_its_spectral_axis_within_twice_the_factor():
     shapes = level_shapes((300, 20000, 20000), 64)          # 4.5e11 bytes
     budget = 256 * 1024 ** 2
