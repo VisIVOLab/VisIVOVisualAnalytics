@@ -718,6 +718,8 @@ set(PROJECT_SOURCES
         src/gui/ParametersBadge.h
         src/gui/LteParamBlock.cpp
         src/gui/LteParamBlock.h
+        src/gui/LteInputGate.cpp
+        src/gui/LteInputGate.h
         src/gui/LteResultView.cpp
         src/gui/LteResultView.h
         src/gui/LinewidthBlock.cpp
@@ -1381,6 +1383,20 @@ target_include_directories(splat_brightness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(splat_brightness PRIVATE ${VTK_LIBRARIES})
 vtk_module_autoinit(
         TARGETS splat_brightness
+        MODULES ${VTK_LIBRARIES}
+)
+
+# ── Check: does removing a catalogue overlay give its VTK objects and arrays back? ──
+# Counts the objects an overlay of the image window makes and the heap it holds, before
+# and after removal (#889). VTK and Qt Core only; built on request:
+#   cmake --build build --target catalogue_layer_release
+add_executable(catalogue_layer_release EXCLUDE_FROM_ALL
+        tools/catalogue_layer_release.cpp
+        src/gui/CatalogueOverlayLayer.cpp)
+target_include_directories(catalogue_layer_release PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/gui)
+target_link_libraries(catalogue_layer_release PRIVATE ${VTK_LIBRARIES} Qt::Core Qt::Concurrent)
+vtk_module_autoinit(
+        TARGETS catalogue_layer_release
         MODULES ${VTK_LIBRARIES}
 )
 

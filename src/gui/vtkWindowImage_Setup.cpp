@@ -1,6 +1,7 @@
 #include "vtkWindowImage.h"
 #include "CubeWcsUtil.h"
 #include "CommandGate.h"
+#include "LteInputGate.h"
 #include "ColourBarColumn.h"
 #include "ContourSettingsPanel.h"
 #include "LutColourBar.h"
@@ -1338,7 +1339,7 @@ void vtkWindowImage::setupInspector()
                 u"Optical depth, T_ex, column densities, N(H₂) and mass from ¹³CO and C¹⁸O "
                 u"(optionally ¹²CO) open in this session, per region and as maps. Settings in "
                 u"Inspector ▸ Parameters."_s);
-        this->m_actLteCo->setEnabled(!this->remoteDatasetId.isEmpty());
+        this->m_lteGate = new LteInputGate(this->m_actLteCo, this);   // greyed until two inputs
         this->setupLteTool();
     }
 
@@ -1593,9 +1594,14 @@ void vtkWindowImage::refreshDataNeedGates()
         CommandGate::applyGate(a, sky);
     const CommandGate::Gate backend =
             CommandGate::needsBackendDataset(!this->remoteDatasetId.isEmpty());
-    for (QAction *a : { this->m_actEstimateNoise.data(), this->m_actLteCo.data(),
-                        this->m_actImageFit.data() })
+    for (QAction *a : { this->m_actEstimateNoise.data(), this->m_actImageFit.data() })
         CommandGate::applyGate(a, backend, /*keepOn=*/true);
+    // CO Isotopologues also needs two inputs in the session (#885): the gate lists it.
+    if (this->m_lteGate) {
+        this->m_lteGate->setSession(this->remoteBackendUrl, this->remoteBackendToken,
+                                    this->remoteSessionId);
+        this->m_lteGate->apply(!this->remoteDatasetId.isEmpty());
+    }
     CommandGate::applyGate(this->m_actPathProfile.data(), backend, /*keepOn=*/true);
 }
 
@@ -2539,7 +2545,7 @@ void vtkWindowImage::setupSidebar()
         QObject::connect(m_actVlkbQuery, &QAction::triggered, this,
                          &vtkWindowImage::openVlkbQueryComposer);
     }
-    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<VlkbCatalogueRaw>::finished, this,
+    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::finished, this,
                      &vtkWindowImage::onVlkbCatalogueReady);
 
     // Design #1d: no rail in the central widget. Stash the setting pages for the

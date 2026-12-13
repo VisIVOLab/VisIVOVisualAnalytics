@@ -21,7 +21,7 @@
 #include "ui_vtkWindowImage.h"
 
 #include <QAction>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QDockWidget>   // WorkspaceChrome.h holds a QPointer to one
 #include <QMenu>
 #include <QPointer>

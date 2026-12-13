@@ -1,4 +1,5 @@
 #include "BackendClient.h"
+#include "SessionDatasetEvents.h"
 #include "DiagnosticsManager.h"
 #include "SofiaSuggest.h"   // visivo::refusalText
 
@@ -296,6 +297,7 @@ BackendReprojectResult parseReproject(const QByteArray &raw)
     result.valid         = obj.value(QStringLiteral("valid")).toBool();
     result.error         = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId  = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.width         = obj.value(QStringLiteral("width")).toInt();
     result.height        = obj.value(QStringLiteral("height")).toInt();
     result.rangeMin      = obj.value(QStringLiteral("range_min")).toDouble();

@@ -138,7 +138,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTableView>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QScopedValueRollback>
 #include <QTabBar>
 #include <QToolButton>
@@ -161,7 +161,28 @@ namespace vo = visivo::overlays;
 // an interactive overlay (table, labels, hover, selection). Geometry helpers
 // (computeVisibleImageBounds2D, pointInVisibleBounds) come from CubeGeom.
 
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#elif defined(__linux__)
+#include <malloc.h>
+#endif
+
 namespace {
+/// What the program has allocated and not freed (not the resident size, which the allocator
+/// keeps above it after a free): with VISIVO_CATALOGUE_DEBUG=1 removing an overlay logs it,
+/// so memory the allocator merely keeps is told from memory the program still holds (#889).
+std::size_t heapInUseBytes()
+{
+#ifdef __APPLE__
+    malloc_statistics_t s;
+    malloc_zone_statistics(nullptr, &s);
+    return s.size_in_use;
+#elif defined(__linux__) && defined(__GLIBC__)
+    return static_cast<std::size_t>(mallinfo().uordblks);
+#else
+    return 0;
+#endif
+}
 constexpr double catalogueMarkerHalfSize = 3.0;
 constexpr int maxCatalogueLabelCount = 200;
 constexpr int smartCatalogueLabelMaxVisible = 24;
@@ -712,12 +733,20 @@ void vtkWindowImage::removeCatalogueLayer(int id)
     const QScopeGuard overlaysGuard([this]() { this->refreshOverlaysBlock(); });
     this->detachCatalogueTable();   // before the entries go
     this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
+    const bool memoryDebug = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") != 0;
+    const std::size_t heapBefore = memoryDebug ? heapInUseBytes() : 0;
+    const QString removedName = (*it)->name;
     auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
     (*it)->removeFrom(renderer);
     // Removing the overlay frees what it held, not only its length (#861): a catalogue
     // of a few hundred thousand sources keeps its capacity after clear().
     (*it)->release();
     this->m_catalogueLayers.erase(it);
+    if (memoryDebug)
+        qInfo().noquote() << QStringLiteral("[catalogue] removed '%1': heap in use %2 MB -> %3 MB")
+                                     .arg(removedName)
+                                     .arg(double(heapBefore) / 1e6, 0, 'f', 1)
+                                     .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1);
     if (this->m_activeCatalogueId == id) {
         this->m_activeCatalogueId = this->m_catalogueLayers.empty()
                 ? -1
@@ -777,7 +806,7 @@ void vtkWindowImage::syncCatalogueActions()
 QColor vtkWindowImage::askOverlayColour(const QColor &initial, const QString &title)
 {
     // The one place a catalogue colour is asked: the overlay's and each VLKB band's.
-    return QColorDialog::getColor(initial, this, title);
+    return visivo::runColourSheet(this, initial, title);
 }
 
 void vtkWindowImage::setCatalogueOverlayColour(CatalogueOverlayLayer &layer, const QColor &colour)
@@ -2241,7 +2270,8 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                 this, u"Querying the VLKB for %1"_s.arg(noun));
         this->m_vlkbCatWatcher.setFuture(QtConcurrent::run(
                 [vlkbUrl, adql, noun, bubbles]() {
-                    return fetchVlkbContours(vlkbUrl, adql, noun, bubbles);
+                    return std::make_shared<VlkbCatalogueRaw>(
+                            fetchVlkbContours(vlkbUrl, adql, noun, bubbles));
                 }));
     } else {
         // One query returns every band's position + ellipse columns; toggled per
@@ -2266,7 +2296,9 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
         this->m_vlkbProgressSheet = visivo::showToolProgressSheet(
                 this, u"Querying the VLKB for compact sources"_s);
         this->m_vlkbCatWatcher.setFuture(QtConcurrent::run(
-                [vlkbUrl, adql, bands]() { return fetchVlkbSources(vlkbUrl, adql, bands); }));
+                [vlkbUrl, adql, bands]() {
+                    return std::make_shared<VlkbCatalogueRaw>(fetchVlkbSources(vlkbUrl, adql, bands));
+                }));
     }
 }
 
@@ -2442,7 +2474,10 @@ void vtkWindowImage::onVlkbSelectRelease()
 
 void vtkWindowImage::onVlkbCatalogueReady()
 {
-    const VlkbCatalogueRaw raw = this->m_vlkbCatWatcher.result();
+    // Moved out of the future, which would keep the whole answer (every column of every row)
+    // until the next query, long after the overlay made from it was removed.
+    const std::shared_ptr<VlkbCatalogueRaw> held = this->m_vlkbCatWatcher.result();
+    const VlkbCatalogueRaw raw = held ? std::move(*held) : VlkbCatalogueRaw{};
     visivo::closeToolProgressSheet(this->m_vlkbProgressSheet);
     this->statusBar()->clearMessage();
     if (!raw.valid) {
