@@ -439,6 +439,40 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
         notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY, a.arrowEndX,
                           a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);
+    // Every catalogue overlay that is shown (#889), in its own colour. The cap keeps a
+    // catalogue of hundreds of thousands of sources from making a request nobody can draw.
+    {
+        // The backend refuses a figure with more than 3 million overlay vertices: stay under.
+        constexpr std::size_t kMaxFigureVertices = 2'500'000;
+        std::size_t vertices = 0;
+        std::vector<vf::CataloguePolyline> outlines;
+        bool capped = false;
+        for (const auto &layer : m_catalogueLayers) {
+            if (!layer->visible)
+                continue;
+            for (std::size_t p = 0; p < layer->polylines.size() && !capped; ++p) {
+                if (p < layer->polylineBand.size() && !layer->polylineBand[p].isEmpty()
+                    && layer->hiddenBands.contains(layer->polylineBand[p]))
+                    continue;   // a band toggled off is not drawn
+                if (vertices + layer->polylines[p].size() > kMaxFigureVertices) {
+                    capped = true;
+                    break;
+                }
+                vertices += layer->polylines[p].size();
+                QString colour = layer->effectiveColour().name();
+                if (layer->perBand() && p < layer->polylineColors.size()) {
+                    const auto &c = layer->polylineColors[p];
+                    colour = QColor(c[0], c[1], c[2]).name();
+                }
+                outlines.push_back({ layer->polylines[p], colour });
+            }
+        }
+        ctx.overlays->catalogues = vf::catalogueRegions(outlines);
+        if (capped)
+            statusBar()->showMessage(u"The catalogue overlays have too many sources for a figure; "
+                                     u"the first %1 outlines are drawn."_s.arg(outlines.size()), 8000);
+    }
+    o.catalogues = !ctx.overlays->catalogues.isEmpty();
     o.contours = ctx.overlays->hasContours();
     o.regions = !ctx.overlays->regions.isEmpty();
     o.annotations = !ctx.overlays->annotations.isEmpty();
@@ -449,6 +483,7 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
         back.contours = back.contours && o.contours;
         back.regions = back.regions && o.regions;
         back.annotations = back.annotations && o.annotations;
+        back.catalogues = back.catalogues && o.catalogues;
         o = back;
     }
     return ctx;

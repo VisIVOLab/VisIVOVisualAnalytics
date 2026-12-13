@@ -1,0 +1,92 @@
+#ifndef CatalogueOverlayLayer_h
+#define CatalogueOverlayLayer_h
+
+// CatalogueOverlayLayer.h
+// One catalogue overlay of the image window (#889): the sources of a file, of a
+// cross-match or of a VLKB query, with everything that is drawn for it. The window
+// holds a list of these, so loading VLKB filaments no longer replaces the VLKB
+// compact sources. Each owns its VTK actors, and removing one gives its arrays
+// back (release()).
+
+#include "CatalogueOverlayUtils.h"
+
+#include <QColor>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+
+#include <vtkSmartPointer.h>
+
+#include <array>
+#include <memory>
+#include <vector>
+
+class vtkActor;
+class vtkCellArray;
+class vtkPoints;
+class vtkPolyData;
+class vtkRenderer;
+class vtkTextActor;
+
+struct CatalogueOverlayLayer
+{
+    /// Never reused while the window lives: Session Data knows the row by it.
+    int id{ 0 };
+    QString name;            ///< "VLKB compact sources", a file name, "Cross-match (simbad)"
+    bool visible{ true };
+    bool labels{ true };
+    QColor colour;           ///< the one colour of the sources (unused when drawn by band)
+
+    std::vector<CatalogueOverlayEntry> entries;
+    std::vector<std::array<double, 2>> pixels;
+    std::vector<std::vector<std::array<double, 2>>> polylines;
+    std::vector<std::array<unsigned char, 3>> polylineColors;   ///< per polyline
+    std::vector<QString> polylineBand;                          ///< per polyline (VLKB band)
+    QSet<QString> hiddenBands;                                  ///< bands toggled off
+    std::vector<int> sourceFirstPolyline;
+    std::vector<int> sourcePolylineCount;
+    std::vector<int> labelIndices;
+    QStringList labelTexts;
+    QString summary;
+    /// Sky frame of the sources ("Galactic", "ICRS", ...): the table's two sky
+    /// columns are captioned from it.
+    QString frameLabel;
+    QStringList extraFields;   ///< the catalogue's own fields, in file order
+    int hovered{ -1 };
+    int selected{ -1 };
+
+    vtkSmartPointer<vtkPoints> points;
+    vtkSmartPointer<vtkCellArray> cells;
+    vtkSmartPointer<vtkPolyData> data;
+    vtkSmartPointer<vtkActor> actor;
+    vtkSmartPointer<vtkPoints> hoverPoints;
+    vtkSmartPointer<vtkCellArray> hoverCells;
+    vtkSmartPointer<vtkPolyData> hoverData;
+    vtkSmartPointer<vtkActor> hoverActor;
+    vtkSmartPointer<vtkPoints> selectionPoints;
+    vtkSmartPointer<vtkCellArray> selectionCells;
+    vtkSmartPointer<vtkPolyData> selectionData;
+    vtkSmartPointer<vtkActor> selectionActor;
+    std::vector<vtkSmartPointer<vtkTextActor>> labelActors;
+
+    /// A layer with its actors made (and hidden); not on a renderer yet.
+    static std::unique_ptr<CatalogueOverlayLayer> create();
+
+    bool perBand() const;
+    int sourceCount() const { return static_cast<int>(entries.size()); }
+    /// The band tag of a source, from its first polyline; empty for an overlay
+    /// that is not coloured by band.
+    QString bandOfSource(std::size_t source) const;
+    bool sourceHiddenByBand(std::size_t source) const;
+    /// The colour its sources are drawn in (orange until given another).
+    QColor effectiveColour() const;
+
+    void addTo(vtkRenderer *renderer);
+    /// Takes the actors and the labels off @p renderer.
+    void removeFrom(vtkRenderer *renderer);
+    /// Hides what is drawn and gives back the arrays of the sources: a catalogue of
+    /// a few hundred thousand sources keeps its capacity after clear().
+    void release();
+};
+
+#endif   // CatalogueOverlayLayer_h

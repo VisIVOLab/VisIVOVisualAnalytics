@@ -863,6 +863,8 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage.cpp
         src/gui/vtkWindowImage.h
         src/gui/vtkWindowImage_Catalogue.cpp
+        src/gui/CatalogueOverlayLayer.cpp
+        src/gui/CatalogueOverlayLayer.h
         src/gui/ArepoExtractDialog.cpp
         src/gui/PlutoCartesianDialog.cpp
         src/gui/PlutoCompanionsDialog.cpp

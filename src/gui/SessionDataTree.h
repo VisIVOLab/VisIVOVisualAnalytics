@@ -117,6 +117,8 @@ public:
 signals:
     /// (#861) A check box of an overlay row, or of the Overlays node (every row).
     void overlayVisibilityRequested(const QStringList &keys, bool visible);
+    /// (#889) An overlay row became the current row (a click, the arrow keys).
+    void overlaySelected(const QString &key);
     /// (#861) Double-click on an overlay row.
     void overlayActivated(const QString &key);
     /// (#861) Right-click on an overlay row.

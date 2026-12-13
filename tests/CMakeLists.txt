@@ -345,6 +345,8 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestOverlayTreeRows.h
     test_overlay_tree_rows.cpp
+    TestCatalogueOverlays.h
+    test_catalogue_overlays.cpp
     TestOpenSelection.h
     test_open_selection.cpp
     TestLayerSelection.h

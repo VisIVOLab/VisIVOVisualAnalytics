@@ -70,7 +70,7 @@ struct PublicationFigureDialog::Widgets
     QSpinBox *dpi;
     QLineEdit *title, *xlabel, *ylabel, *colorbarLabel;
     QCheckBox *useRange, *grid, *colorbar, *beam, *scaleBar, *compass, *contours, *regions,
-            *annotations, *crop;
+            *annotations, *catalogues, *crop;
 };
 
 PublicationFigureDialog::PublicationFigureDialog(const Context &context, QWidget *parent)
@@ -209,6 +209,12 @@ void PublicationFigureDialog::build()
                                    over);
     w->annotations->setChecked(d.annotations && !ov.annotations.isEmpty());
     w->annotations->setEnabled(!ov.annotations.isEmpty());
+    w->catalogues = new QCheckBox(u"Catalogue overlays (%1 outlines)"_s.arg(ov.catalogues.size()), over);
+    w->catalogues->setChecked(d.catalogues && !ov.catalogues.isEmpty());
+    w->catalogues->setEnabled(!ov.catalogues.isEmpty());
+    w->catalogues->setToolTip(ov.catalogues.isEmpty()
+                                      ? u"Show a catalogue overlay in the window first."_s
+                                      : u"Every catalogue overlay that is shown, each in its colour."_s);
     fo->addRow(w->beam, w->beamPosition);
     fo->addRow(w->scaleBar, w->scaleBarPosition);
     fo->addRow(u"   length"_s, w->scaleBarLength);
@@ -217,6 +223,7 @@ void PublicationFigureDialog::build()
     fo->addRow(w->contours);
     fo->addRow(w->regions);
     fo->addRow(w->annotations);
+    fo->addRow(w->catalogues);
     tabs->addTab(over, u"Overlays"_s);
 
     // ── Output ───────────────────────────────────────────────────────────────
@@ -308,7 +315,7 @@ void PublicationFigureDialog::build()
     for (QLineEdit *e : { w->title, w->xlabel, w->ylabel, w->colorbarLabel })
         connect(e, &QLineEdit::textChanged, this, edited);
     for (QCheckBox *c : { w->useRange, w->grid, w->colorbar, w->beam, w->scaleBar, w->compass,
-                          w->contours, w->regions, w->annotations, w->crop })
+                          w->contours, w->regions, w->annotations, w->catalogues, w->crop })
         connect(c, &QCheckBox::toggled, this, edited);
     // The range only matters when it is used.
     const auto range = [this] {
@@ -369,6 +376,7 @@ Options PublicationFigureDialog::options() const
     o.contours = w->contours->isChecked();
     o.regions = w->regions->isChecked();
     o.annotations = w->annotations->isChecked();
+    o.catalogues = w->catalogues->isChecked();
     o.widthIn = w->widthIn->value();
     o.heightIn = w->heightIn->value();
     o.dpi = w->dpi->value();

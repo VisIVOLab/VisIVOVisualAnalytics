@@ -321,6 +321,8 @@ SessionDataTree::SessionDataTree(QWidget *parent)
                 if (m_updatingOverlays) {
                     return;   // setOverlays() removed or rewrote the current row
                 }
+                if (overlayNodeOf(cur) == OverlayRowItem && !m_selectingProgrammatically)
+                    emit overlaySelected(cur.data(kOverlayKeyRole).toString());
                 if (m_updatingRegions || regionNodeOf(cur) != NotRegion) {
                     // A region row: Provenance shows what was measured on that region
                     // (nothing when it was not), not the last tool that ran.

@@ -223,7 +223,8 @@ WCS. The entries are under *Tools ▸ Catalogue* in both viewers:
 - *Load Catalogue Overlay…*: reads a delimited text table with `RA` and `DEC`
   (or `DEC_DEG`) columns in degrees, and draws the sources. A `.reg` or
   `.crtf` file is read as regions ([Regions, PV diagrams and
-  noise](region-pv-noise.md)). Loading replaces the current overlay. With a
+  noise](region-pv-noise.md)). In the cube viewer loading replaces the current
+  overlay; the image viewer keeps several (see below). With a
   remote backend, a question first asks whether the file is on *This computer*
   or *On the backend*; the second opens the remote file browser (the same
   choice is offered when importing regions).
@@ -231,6 +232,11 @@ WCS. The entries are under *Tools ▸ Catalogue* in both viewers:
 - *Show Catalogue Labels*: shows or hides the names (off by default; at most
   about 200 are drawn).
 - *Clear Catalogue Overlay*: removes markers, labels and table.
+
+The image viewer keeps several catalogue overlays at once, each its own row of
+Session Data and its own tab of the table ([Image viewer](image-viewer.md)). In a
+band-merged VLKB overlay the colour of each band can be changed from the *Catalogue
+overlay* block of the Inspector; it is remembered across sessions.
 
 The image viewer adds *Cross-match with Catalogue…*, the VLKB overlays, *VLKB
 Catalogue Query…* and *Export Catalogue…* ([Image viewer](image-viewer.md)).

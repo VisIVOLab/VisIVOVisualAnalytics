@@ -495,9 +495,8 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
     const int id = this->m_regions.regionAt(p, tolerance, this->m_regionKnobOffset, &hit);
     // A catalogue source under the cursor keeps its click: it is selected by
     // clicking on it, and a region drawn around it must not swallow that.
-    if (id >= 0 && hit.kind == Hit::Body && this->catalogueOverlayLoaded
-        && this->catalogueSourceIndexNearDisplayPosition(pos[0], pos[1], this->rendererAt(pos[0], pos[1]))
-                   >= 0)
+    if (id >= 0 && hit.kind == Hit::Body && this->hasCatalogueOverlays()
+        && this->pickCatalogueSource(pos[0], pos[1], this->rendererAt(pos[0], pos[1])).layer)
         return false;
 
     if (eventId == vtkCommand::LeftButtonPressEvent) {

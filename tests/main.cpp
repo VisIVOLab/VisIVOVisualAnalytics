@@ -155,6 +155,7 @@
 #include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
 #include "TestOverlayTreeRows.h"
+#include "TestCatalogueOverlays.h"
 #include "TestOpenSelection.h"
 #include "TestLayerSelection.h"
 #include "TestLayerSwipe.h"
@@ -335,6 +336,7 @@ int main(int argc, char *argv[])
     { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestOverlayTreeRows  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueOverlays t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenSelection    t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerSwipe       t; status |= QTest::qExec(&t, argc, argv); }

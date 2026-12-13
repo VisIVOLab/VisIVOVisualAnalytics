@@ -19,6 +19,7 @@ private slots:
     void aPreviewHasNoFileAndAFigureHasItsFormat();
     void overlaysAreSentOnlyWhenChosen();
     void annotationsAreCanonicalTextAndVectors();
+    void cataloguesAreLinesAndPolygonsInTheirOwnColour();
     void hiddenRegionsStayOut();
     void contourLinesKeepTheirColourWidthAndDash();
     void contourLinesAreJoinedOnceAndKept();

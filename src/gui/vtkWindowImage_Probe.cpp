@@ -235,9 +235,9 @@ void vtkWindowImage::toggleProbeFreeze()
         return;
     }
 
-    if (this->catalogueOverlayLoaded && this->regionMode == RegionMode::None) {
+    if (this->hasCatalogueOverlays() && this->regionMode == RegionMode::None) {
         this->refreshCatalogueOverlayInteraction(position[0], position[1], true);
-        if (this->selectedCatalogueSourceIndex >= 0) {
+        if (this->selectedCatalogueSource().layer) {
             ui->vtk->renderWindow()->Render();
             return;
         }

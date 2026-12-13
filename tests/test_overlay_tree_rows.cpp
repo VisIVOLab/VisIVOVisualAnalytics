@@ -69,3 +69,30 @@ void TestOverlayTreeRows::theViewIsUpdatedInPlaceWhenTheRowsAreTheSame()
     QVERIFY(view.find(vo::catalogueKey()) != nullptr);
     QVERIFY(view.find(vo::ownContoursKey()) == nullptr);
 }
+
+void TestOverlayTreeRows::severalCataloguesAreKnownByTheirOwnId()
+{
+    // VLKB sources and filaments side by side (#889): two rows, each with its name.
+    const vo::OverlayRow a = vo::catalogueRow(1, u"VLKB compact sources"_s, 12, true, u"#ff7326"_s, true);
+    const vo::OverlayRow b = vo::catalogueRow(2, u"VLKB filaments"_s, 1, false, u"#46dc78"_s, false);
+    QCOMPARE(a.text, u"VLKB compact sources · 12 sources"_s);
+    QCOMPARE(b.text, u"VLKB filaments · 1 source"_s);
+    QVERIFY(a.key != b.key);
+    QVERIFY(!a.canColour);   // by band
+    QVERIFY(b.canColour);
+    QVERIFY(!b.visible);
+    // The id inside the key is what the window looks the overlay up by.
+    QCOMPARE(vo::catalogueIdOfKey(a.key), 1);
+    QCOMPARE(vo::catalogueIdOfKey(b.key), 2);
+    QCOMPARE(vo::kindOfKey(b.key), vo::Kind::Catalogue);
+    QCOMPARE(vo::catalogueIdOfKey(vo::catalogueKey()), -1);        // the old single key
+    QCOMPARE(vo::catalogueIdOfKey(vo::ownContoursKey()), -1);      // another kind of row
+    // Both rows are in one view, and removing one leaves the other's key unchanged.
+    vo::OverlayTreeView view;
+    view.rows = { a, b };
+    QCOMPARE(view.title(), u"Overlays (2)"_s);
+    QVERIFY(view.find(vo::catalogueKey(2)) != nullptr);
+    view.rows.erase(view.rows.begin());
+    QVERIFY(view.find(vo::catalogueKey(2)) != nullptr);
+    QVERIFY(view.find(vo::catalogueKey(1)) == nullptr);
+}
