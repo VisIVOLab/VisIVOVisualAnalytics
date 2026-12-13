@@ -201,6 +201,22 @@ window, takes ¹³CO and C¹⁸O, and optionally ¹²CO, in J = 1–0 or 3–2. 
 the optical depth from the ¹³CO/C¹⁸O ratio, the excitation temperature, the
 opacity-corrected column densities, N(H₂) and the mass, assuming LTE.
 
+The command is greyed, with the reason on its tooltip, until the session holds
+at least two inputs: cubes, or maps of a line in K km/s or in K. It follows the
+session, so it switches on as soon as the second one is opened, from any window,
+and off again when one is closed. The block starts with the three steps below.
+
+**Use case: the ¹³CO and C¹⁸O of one field**
+
+1. Open the ¹³CO and the C¹⁸O of the field, as cubes or as integrated maps in
+   K km/s (a continuum image and a velocity map do not count). Open the tool in
+   either window.
+2. In the Parameters block, pick which dataset is the ¹³CO and which the C¹⁸O.
+   The file names and the window's rest frequency prefill the lists.
+3. Fill what the block lists as missing, for example η_mb when the header names
+   none, and the distance; press *Run*. The maps, the table and the flag map open
+   in their own window.
+
 - The block opens with the fields a run needs: the transition, a ¹³CO and a C¹⁸O
   dataset, the velocity window (cubes), η_mb of each line when its header names
   none (known as soon as the dataset is chosen), and the distance, R_GC or X(¹³CO)/X(C¹⁸O). *Run* checks them all and
