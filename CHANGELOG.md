@@ -26,8 +26,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   placed. The hint line names both gestures, and a left-drag while an annotation waits no
   longer windows the image. Notes and arrows are rows of Session Data too (hide, move, delete).
 - **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
-  is called *Clear Statistics*, with a tooltip saying the region stays and a double-click
-  measures it again; *Clear Measurement* is for rulers and angles only. It is in the right-click
+  is called *Clear Statistics*, with a tooltip saying the region stays and *Analyse*, or a
+  double-click on its Session Data row, measures it again; *Clear Measurement* is for rulers and angles only. It is in the right-click
   menu of the region on the image as well as in Session Data, and it hides the Σ / μ box in the
   corner too.
 - **A note no longer windows the image.** Placing a text by a press or a drag left the colour

@@ -104,7 +104,7 @@ Shift click selects several rows.
 
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
-| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; a double-click measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
+| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; *Analyse* or a double-click on the row measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
 | *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
 | *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |

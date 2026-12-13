@@ -579,7 +579,7 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     if (this->regionHasStatistics(id)) {
         clearStats = menu.addAction(u"Clear Statistics"_s);
         clearStats->setToolTip(u"Forget the numbers measured on this region. The region stays; "
-                               u"double-click it to measure it again."_s);
+                               u"Analyse, or a double-click on its Session Data row, measures it again."_s);
     }
     QAction *background = menu.addAction(u"Background Region"_s);
     background->setCheckable(true);

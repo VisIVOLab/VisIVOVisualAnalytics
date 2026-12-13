@@ -156,7 +156,7 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
     if (m_hooks.clearMeasurement && m_hooks.hasMeasurement && m_hooks.hasMeasurement(id)) {
         clearMeasure = menu.addAction(u"Clear Statistics"_s);
         clearMeasure->setToolTip(u"Forget the numbers measured on this region. The region stays; "
-                                 u"double-click it to measure it again."_s);
+                                 u"Analyse, or a double-click on its Session Data row, measures it again."_s);
     }
     menu.addSeparator();
     QAction *rename = menu.addAction(u"Rename…"_s);
