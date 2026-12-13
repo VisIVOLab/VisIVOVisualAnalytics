@@ -1557,6 +1557,13 @@ protected:
     /// Draws the committed measurements that have no actors yet, drops the actors of those
     /// gone, and applies each one's visibility.
     void syncMeasurementActors();
+    /// Takes every measurement actor out of the scene and draws them all again: for when the
+    /// scene was rebuilt or the renderer changed, which sync alone (it adds only the missing
+    /// ones) would leave mapped but not in the scene.
+    void rebuildMeasurementActors();
+    /// The renderer the measurement actors were added to; syncMeasurementActors rebuilds when
+    /// the window's first renderer is not it.
+    vtkWeakPointer<vtkRenderer> m_measRenderer;
     visivo::meas::MeasurementList m_measurements;
     struct MeasActors
     {
@@ -1614,6 +1621,11 @@ protected:
     int m_annotMoveId{ 0 };
     /// Press, release and double-click while an annotation waits for a click.
     void annotationPointerEvent(vtkObject *caller, unsigned long eventId, void *callData);
+    /// A press at screen (x, y) while an annotation waits for its click: places the text or
+    /// sets the arrow's tip. The press and the double-click of a fast second click both end here.
+    void annotationPress(int x, int y);
+    /// Switches off an armed region, Ruler or Angle tool: the press is the annotation's now.
+    void disarmDrawingTools();
     void removeAnnotations(const QList<int> &ids);
     void setAnnotationRowsVisible(const QList<int> &ids, bool visible);
     void beginMoveAnnotation(int id);
@@ -1621,6 +1633,7 @@ protected:
     vtkNew<vtkActor> m_annotPreviewActor;
     void updateAnnotationPreview(double worldX, double worldY);
     std::vector<Annotation> m_annotations;
+    int m_annotLastId{ 0 };   ///< the highest annotation id given in this window; ids are never reused
     std::vector<vtkSmartPointer<vtkTextActor>> m_annotTextActors;
     std::vector<vtkSmartPointer<vtkActor>> m_annotArrowActors;
     void addTextAnnotation();

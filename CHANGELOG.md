@@ -28,6 +28,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
   is called *Clear Statistics*, with a tooltip saying the region stays and a double-click
   measures it again; *Clear Measurement* is for rulers and angles only.
+- **They travel with the image.** Removing the base layer, which rebuilds the window on the next one, re-projects the
+  measurements through the sky, as regions and annotations are; one with a point off the new
+  image is left out. Annotation rows follow the *Annotations* switch of the Overlays block
+  (unticked and greyed while it is off, and left out of figures), and a deleted annotation's id
+  is never reused.
 
 ### Measurement labels and save panels (#877)
 

@@ -435,8 +435,9 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
                                  u"left out: raise the lowest level or smooth the image."_s, 8000);
     ctx.overlays->regions = vf::regionRegions(m_regions.regions());
     std::vector<vf::Note> notes;
+    // What the image shows: the Annotations switch of the Overlays block and the row's tick.
     for (const auto &a : m_annotations)
-        if (a.visible)
+        if (a.visible && m_annotationsVisible)
             notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY,
                               a.arrowEndX, a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);

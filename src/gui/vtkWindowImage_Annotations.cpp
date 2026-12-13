@@ -1,5 +1,6 @@
 #include "vtkWindowImage.h"
 #include "FileSheet.h"
+#include "OverlayTreeRows.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
@@ -167,6 +168,7 @@ void vtkWindowImage::addTextAnnotation()
             this, u"Add Text Annotation"_s, u"Text:"_s, QLineEdit::Normal, QString(), &ok);
     if (!ok || text.trimmed().isEmpty()) return;
 
+    this->disarmDrawingTools();
     m_annotMoveId = 0;   // a new one, not the move of another that was waiting
     m_pendingAnnotText = text.trimmed();
     m_annotPlaceMode = AnnotPlaceMode::Text;
@@ -183,6 +185,7 @@ void vtkWindowImage::addArrowAnnotation()
             QLineEdit::Normal, QString(), &ok);
     if (!ok) return;
 
+    this->disarmDrawingTools();
     m_annotMoveId = 0;
     m_arrowGesture.reset();
     m_pendingAnnotText = text.trimmed();
@@ -259,8 +262,17 @@ void vtkWindowImage::annotationPointerEvent(vtkObject *, unsigned long eventId, 
         this->cancelAnnotationPlacement();
         return;
     }
-    if (m_annotPlaceMode != AnnotPlaceMode::ArrowLabel || !ui->vtk->renderWindow()
-        || !ui->vtk->renderWindow()->GetInteractor())
+    if (!ui->vtk->renderWindow() || !ui->vtk->renderWindow()->GetInteractor())
+        return;
+    // A text or an arrow's tip clicked twice fast: VTK delivers the second press as a
+    // double-click, which would otherwise be swallowed here (the press observer never sees it).
+    if (eventId == vtkCommand::LeftButtonDoubleClickEvent
+        && (m_annotPlaceMode == AnnotPlaceMode::Text || m_annotPlaceMode == AnnotPlaceMode::ArrowTip)) {
+        if (const int *at = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition())
+            this->annotationPress(at[0], at[1]);
+        return;
+    }
+    if (m_annotPlaceMode != AnnotPlaceMode::ArrowLabel)
         return;
     const int *position = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition();
     if (!position)
@@ -283,6 +295,36 @@ void vtkWindowImage::annotationPointerEvent(vtkObject *, unsigned long eventId, 
         this->placeAnnotationAt(wc[0], wc[1]);
         ui->vtk->renderWindow()->Render();
     }
+}
+
+void vtkWindowImage::annotationPress(int x, int y)
+{
+    auto *ren = this->rendererAt(x, y);
+    double wc[3];
+    if (!ren || !displayToWorldIn(ren, x, y, wc))
+        return;
+    const bool tipPress = this->m_annotPlaceMode == AnnotPlaceMode::ArrowTip;
+    this->placeAnnotationAt(wc[0], wc[1]);
+    // The button is down on the tip: its release tells a drag from a click (#891).
+    if (tipPress && this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
+        this->m_arrowGesture.tipPressed(x, y);
+        this->updateViewHint();
+    }
+    ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::disarmDrawingTools()
+{
+    // A region, ruler or angle that is armed acts on the same press (the region callback
+    // has priority), so a placement starts with them off, as the Annotate mode does.
+    const QPointer<QAction> armed[] = {
+        this->actionBoxRegion, this->actionCircleRegion, this->actionPolygonRegion,
+        this->actionAnnulusRegion, this->actionPointRegion, this->actionLineRegion,
+        this->actionPolylineRegion, this->m_actRuler, this->m_actAngle
+    };
+    for (const QPointer<QAction> &action : armed)
+        if (action && action->isChecked())
+            action->setChecked(false);
 }
 
 void vtkWindowImage::updateAnnotationPreview(double worldX, double worldY)
@@ -429,6 +471,7 @@ void vtkWindowImage::beginMoveAnnotation(int id)
         return;
     if (m_annotPlaceMode != AnnotPlaceMode::None)
         cancelAnnotationPlacement();
+    this->disarmDrawingTools();
     // The old one stays where it is until the new place is clicked; Esc keeps it there.
     m_annotMoveId = id;
     m_pendingAnnotText = it->text;
@@ -443,28 +486,16 @@ void vtkWindowImage::refreshAnnotationOverlay()
                 ? ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer() : nullptr;
     // A note or an arrow is a row of Session Data, known by an id and numbered per type
     // ("Arrow 2"). Those that came without (loaded from a file, handed over from another
-    // window) are numbered here, and a number or id met twice is given a new one.
+    // window) are numbered here, and a number or id met twice is given a new one. Ids never
+    // repeat in a window, also after a delete (m_annotLastId only goes up).
     {
-        std::set<int> ids;
-        std::set<std::pair<int, int>> numbers;
-        for (Annotation &a : m_annotations) {
-            if (a.id <= 0 || !ids.insert(a.id).second)
-                a.id = 0;
-            if (a.number <= 0 || !numbers.insert({ a.type, a.number }).second)
-                a.number = 0;
-        }
-        int nextId = ids.empty() ? 1 : *ids.rbegin() + 1;
-        for (Annotation &a : m_annotations) {
-            if (a.id == 0)
-                a.id = nextId++;
-            if (a.number == 0) {
-                int top = 0;
-                for (const auto &key : numbers)
-                    if (key.first == a.type)
-                        top = std::max(top, key.second);
-                a.number = top + 1;
-                numbers.insert({ a.type, a.number });
-            }
+        std::vector<visivo::overlays::AnnotationTag> tags;
+        for (const Annotation &a : m_annotations)
+            tags.push_back({ a.type == Annotation::Arrow, a.id, a.number });
+        m_annotLastId = visivo::overlays::numberAnnotations(tags, m_annotLastId);
+        for (std::size_t i = 0; i < m_annotations.size(); ++i) {
+            m_annotations[i].id = tags[i].id;
+            m_annotations[i].number = tags[i].number;
         }
     }
 

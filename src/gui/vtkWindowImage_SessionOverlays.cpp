@@ -103,7 +103,7 @@ void vtkWindowImage::refreshOverlayRows()
         view.rows.push_back(vo::measurementRow(m));
     for (const auto &a : std::as_const(this->m_annotations))
         view.rows.push_back(vo::annotationRow(a.id, a.type == Annotation::Arrow, a.number, a.text,
-                                              a.visible));
+                                              a.visible, m_annotationsVisible));
     tree->setOverlays(view);
 }
 
@@ -167,7 +167,9 @@ void vtkWindowImage::setOverlaysVisible(const QStringList &keys, bool visible)
     }
     if (!measurements.isEmpty())
         this->setMeasurementsVisible(measurements, visible);
-    if (!annotations.isEmpty())
+    // With the Annotations switch off a tick changes nothing on the image; it is ignored, and
+    // the rows written below show them unticked again.
+    if (!annotations.isEmpty() && m_annotationsVisible)
         this->setAnnotationRowsVisible(annotations, visible);
     this->refreshContourTargets();   // also rewrites the rows
     this->refreshOverlaysBlock();

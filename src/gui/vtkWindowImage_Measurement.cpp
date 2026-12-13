@@ -318,9 +318,32 @@ void vtkWindowImage::commitMeasurement()
             u"%1 stays on the image; Delete or its Session Data row removes it."_s.arg(name), 5000);
 }
 
+void vtkWindowImage::rebuildMeasurementActors()
+{
+    // Out of the renderer they were added to (when it still exists), then all again on the
+    // window's current one.
+    if (auto *old = m_measRenderer.GetPointer()) {
+        for (const auto &entry : m_measActors) {
+            if (entry.second.line1) old->RemoveViewProp(entry.second.line1);
+            if (entry.second.line2) old->RemoveViewProp(entry.second.line2);
+            if (entry.second.label) old->RemoveViewProp(entry.second.label);
+        }
+    }
+    m_measActors.clear();
+    m_measRenderer = nullptr;
+    this->syncMeasurementActors();
+}
+
 void vtkWindowImage::syncMeasurementActors()
 {
     auto *ren = firstRenderer(ui->vtk->renderWindow());
+    // The renderer changed under the actors: those drawn for the old one are not in this scene.
+    if (ren && !m_measActors.empty() && m_measRenderer.GetPointer() != ren) {
+        this->rebuildMeasurementActors();
+        return;
+    }
+    if (ren)
+        m_measRenderer = ren;
     // The actors of measurements removed: out of the scene, and freed with their sources.
     for (auto it = m_measActors.begin(); it != m_measActors.end();) {
         if (m_measurements.find(it->first)) {

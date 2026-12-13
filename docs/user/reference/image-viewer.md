@@ -79,8 +79,8 @@ on the selected card, takes a layer out of the window: it leaves the stack and
 the list, and its data and contours are freed. The file it was loaded from is
 never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
-other layers are added again on top, and regions and annotations are moved to
-its pixels through the sky), after a message that lists what is kept and what
+other layers are added again on top, and regions, annotations and measurements are
+moved to its pixels through the sky), after a message that lists what is kept and what
 is left behind. Each layer keeps its name, colour map, stretch, range, opacity
 and visibility, the new base's included; the contours and the derived maps are
 left behind. A cube added as a layer comes back as a layer: it never becomes
@@ -760,7 +760,9 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
 - Each note and arrow is a row under *Overlays* in Session Data (`Arrow 1 · bright knot`,
   `Text 2 · …`) with a check box to hide it, *Move…* (click where it goes now; *Esc* leaves it
   where it is) and *Delete* in its menu and on the Delete key. The *Annotations* count in the
-  Overlays block of the left dock counts them.
+  Overlays block of the left dock counts them. With *Annotations* switched off there, the rows
+  are unticked and greyed (a tick would change nothing), and exported figures leave the
+  annotations out.
 - *Clear Annotations*: removes them all.
 - *Save Annotations…*, *Load Annotations…*: JSON file (default name
   `<fits-name>.annotations.json`).

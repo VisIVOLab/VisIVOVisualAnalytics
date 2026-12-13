@@ -97,3 +97,52 @@ void TestOverlayTreeRows::aMeasurementAndAnAnnotationAreRowsKnownByTheirKeys()
     QCOMPARE(vo::kindOfKey(vo::catalogueKey()), vo::Kind::Catalogue);
     QCOMPARE(vo::annotationIdOfKey(vo::catalogueKey()), 0);
 }
+
+void TestOverlayTreeRows::annotationRowsFollowTheAnnotationsSwitch()
+{
+    // Switch on: the row shows the annotation's own tick and can be changed.
+    const vo::OverlayRow on = vo::annotationRow(1, false, 1, u"a"_s, true, true);
+    QVERIFY(on.visible);
+    // Switch off: nothing is drawn, so no row is ticked.
+    const vo::OverlayRow off = vo::annotationRow(1, false, 1, u"a"_s, true, false);
+    QVERIFY(!off.visible);
+    QVERIFY(off.tooltip.contains(u"switched off"_s));
+    // The tick the user gave it is not lost: it is the annotation's, and shows again.
+    QVERIFY(!vo::annotationRow(2, true, 1, u"b"_s, false, true).visible);
+}
+
+void TestOverlayTreeRows::annotationIdsAreNeverGivenTwice()
+{
+    std::vector<vo::AnnotationTag> items{ { false, 0, 0 }, { true, 0, 0 } };
+    int last = vo::numberAnnotations(items, 0);
+    QCOMPARE(items[0].id, 1);
+    QCOMPARE(items[1].id, 2);
+    QCOMPARE(last, 2);
+    // The last one is deleted, another is placed: it must not take id 2 again.
+    items.pop_back();
+    items.push_back({ false, 0, 0 });
+    last = vo::numberAnnotations(items, last);
+    QCOMPARE(items[0].id, 1);
+    QCOMPARE(items[1].id, 3);
+    QCOMPARE(last, 3);
+    // An id met twice (handed over from another window) is replaced by a fresh one.
+    std::vector<vo::AnnotationTag> clash{ { false, 5, 1 }, { false, 5, 2 } };
+    last = vo::numberAnnotations(clash, 0);
+    QCOMPARE(clash[0].id, 5);
+    QCOMPARE(clash[1].id, 6);
+    QCOMPARE(last, 6);
+}
+
+void TestOverlayTreeRows::annotationNumbersAreCountedPerKind()
+{
+    std::vector<vo::AnnotationTag> items{ { true, 0, 0 }, { false, 0, 0 }, { true, 0, 0 } };
+    vo::numberAnnotations(items, 0);
+    QCOMPARE(items[0].number, 1);   // Arrow 1
+    QCOMPARE(items[1].number, 1);   // Text 1
+    QCOMPARE(items[2].number, 2);   // Arrow 2
+    // One placed later takes the next after the highest of its kind; numbers kept stay.
+    items.push_back({ true, 0, 0 });
+    vo::numberAnnotations(items, 3);
+    QCOMPARE(items[0].number, 1);
+    QCOMPARE(items[3].number, 3);
+}

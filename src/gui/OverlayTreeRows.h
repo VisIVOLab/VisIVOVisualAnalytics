@@ -18,6 +18,9 @@
 
 #include <QString>
 
+#include <algorithm>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace visivo::overlays {
@@ -142,7 +145,10 @@ inline OverlayRow measurementRow(const visivo::meas::Measurement &m)
 
 /// A text note or an arrow: "Arrow 2 · bright knot". A long text is cut so the row
 /// stays one line; the tooltip has all of it.
-inline OverlayRow annotationRow(int id, bool isArrow, int number, const QString &text, bool visible)
+/// @p shown is the window's switch for all annotations: with it off no row is ticked
+/// and none can be, since a tick would change nothing on the image.
+inline OverlayRow annotationRow(int id, bool isArrow, int number, const QString &text, bool visible,
+                                bool shown = true)
 {
     constexpr int kMaxText = 32;
     OverlayRow row;
@@ -156,14 +162,58 @@ inline OverlayRow annotationRow(int id, bool isArrow, int number, const QString 
                 + (one.size() > kMaxText ? one.left(kMaxText - 1) + QStringLiteral("…") : one);
     row.color = QStringLiteral("#ffff4d");   // the yellow of notes and arrows
     row.canColour = false;
-    row.visible = visible;
+    row.visible = visible && shown;
     row.tooltip = QStringLiteral("%1%2. Untick to hide it; right-click to move or remove it "
                                  "(Delete).")
                           .arg(isArrow ? QStringLiteral("An arrow you placed on the image")
                                        : QStringLiteral("A text you placed on the image"),
                                one.isEmpty() ? QString()
                                              : QStringLiteral(": \u201c%1\u201d").arg(one));
+    if (!shown)
+        row.tooltip += QStringLiteral(" Annotations are switched off: tick Annotations in the "
+                                      "Overlays block to see them.");
     return row;
+}
+
+/// What an annotation is for the numbering: its kind, and the id and number it has (0: none yet).
+struct AnnotationTag
+{
+    bool isArrow{ false };
+    int id{ 0 };       ///< the row is known by it
+    int number{ 0 };   ///< the "2" of "Arrow 2": per kind
+};
+
+/// Gives each annotation without one (or with one met twice) an id and a number. Ids come
+/// from a counter that only goes up, so the id of a deleted annotation is never given to
+/// another (a row, a menu or a pending move that still knew it would act on the wrong one);
+/// numbers take the next after the highest of their kind. @p lastId is the highest id the
+/// window ever gave; the new one is returned.
+inline int numberAnnotations(std::vector<AnnotationTag> &items, int lastId)
+{
+    std::set<int> ids;
+    std::set<std::pair<bool, int>> numbers;
+    for (AnnotationTag &a : items) {
+        if (a.id <= 0 || !ids.insert(a.id).second)
+            a.id = 0;
+        if (a.number <= 0 || !numbers.insert({ a.isArrow, a.number }).second)
+            a.number = 0;
+    }
+    if (!ids.empty())
+        lastId = std::max(lastId, *ids.rbegin());
+    for (AnnotationTag &a : items)
+        if (a.id == 0)
+            a.id = ++lastId;
+    for (AnnotationTag &a : items) {
+        if (a.number != 0)
+            continue;
+        int top = 0;
+        for (const auto &key : numbers)
+            if (key.first == a.isArrow)
+                top = std::max(top, key.second);
+        a.number = top + 1;
+        numbers.insert({ a.isArrow, a.number });
+    }
+    return lastId;
 }
 
 }   // namespace visivo::overlays
