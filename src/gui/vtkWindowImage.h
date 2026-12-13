@@ -156,18 +156,25 @@ public:
     /// window. Public because MainWindow does the work and calls back.
     /// @p source names the layer, or the blend, the figure was drawn from (#892).
     void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {},
-                                 const QString &source = {});
+                                 const QString &source = {}, const QString &sourceId = {});
+    /// What the Publication Figure draws: a layer row, or the blend (row -1) with the
+    /// composite that was built when the choice was made.
+    struct FigureChoice
+    {
+        int row{ -1 };
+        std::shared_ptr<visivo::figure::RgbComposite> blend;
+    };
     /// Which image the Publication Figure draws (#892): asked when there is a choice, with
     /// the selected layer (or the blend, when it is on) preselected. Returns the layer row,
     /// or -1 for the blend; nothing when the user cancelled.
-    std::optional<int> askFigureSource();
+    std::optional<FigureChoice> askFigureSource();
     /// What Tools > Publication Figure starts from (issue #41): the colour map,
     /// stretch, range and frame the window shows, and what it has over the image
     /// (its contours, the image's own and the external ones, its regions and its
     /// annotations). The backend, session and dataset are filled in by the caller.
     /// @p source is a layer row, or -1 for the blend; none = the window's own image, or the
     /// blend when it is on. Another layer than the base is opened as a dataset for the figure.
-    visivo::figure::Context publicationFigureContext(std::optional<int> source = std::nullopt);
+    visivo::figure::Context publicationFigureContext(std::optional<FigureChoice> source = std::nullopt);
     /// The composite of the blended layers as the Publication Figure draws it, or null
     /// when the window is not showing one (Additive off, nothing in the blend set).
     std::shared_ptr<visivo::figure::RgbComposite> rgbCompositeForFigure();
@@ -538,6 +545,7 @@ private:
     /// What Smooth / Regrid recorded for each result file (by its backend path), until
     /// the layer made from it is in the list and the product can be bound to it (#892).
     QHash<QString, QVariantMap> m_derivedLayerParams;
+    int m_derivedLayerCount{ 0 };
     QTimer statusMessageClearTimer;
     QElapsedTimer statusMessageElapsed;
     int statusMessageMinDurationMs{ 0 };
@@ -1501,6 +1509,8 @@ protected:
     /// Set for the instant the dialog is asked for again from a figure row, so that
     /// publicationFigureContext() starts from those options instead of the window's.
     QVariantMap m_figureReopen;
+    /// The image the reopened row was made of is gone: its colours and range are not applied.
+    bool m_figureReopenFallback{ false };
     /// Open the Publication Figure dialog again with the options of this row.
     void reopenPublicationFigure(const QString &productId);
     /// The layer's image actor per product: the one identity that survives a

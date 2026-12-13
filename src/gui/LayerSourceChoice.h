@@ -91,22 +91,42 @@ struct FigureSourceEntry
 {
     int row{ -1 };
     QString label;
+    /// What a figure row remembers it by: the layer's file, or "blend". A name can be
+    /// shared, changed or reused; the file is what the figure was made of.
+    QString id;
     bool blend() const { return row < 0; }
 };
 
+/// The id of the blend in a figure row.
+inline QString blendFigureId() { return QStringLiteral("blend"); }
+
 /// The choices of the figure: every layer that has a file (a derived layer with none
-/// cannot be drawn by the backend), then the blend when it is on. @p names and @p
-/// drawable are per layer row; @p blendLayers is how many layers the blend holds (0 = off).
-inline QList<FigureSourceEntry> figureSources(const QStringList &names,
+/// cannot be drawn by the backend), then the blend when it is on. @p names, @p ids (the
+/// layer's file) and @p drawable are per layer row; @p blendLayers is how many layers
+/// the blend holds (0 = off).
+inline QList<FigureSourceEntry> figureSources(const QStringList &names, const QStringList &ids,
                                               const QList<bool> &drawable, int blendLayers)
 {
     QList<FigureSourceEntry> out;
     for (qsizetype row = 0; row < names.size(); ++row)
         if (row < drawable.size() && drawable.at(row))
-            out.append({ static_cast<int>(row), names.at(row) });
+            out.append({ static_cast<int>(row), names.at(row),
+                         row < ids.size() ? ids.at(row) : QString() });
     if (blendLayers > 0)
-        out.append({ -1, QStringLiteral("Blend of %1 layers").arg(blendLayers) });
+        out.append({ -1, QStringLiteral("Blend of %1 layers").arg(blendLayers), blendFigureId() });
     return out;
+}
+
+/// The entry a figure row was made of, or -1 when it is no longer on offer (the layer was
+/// removed, the blend is off). Matched by id, never by name.
+inline int findFigureSource(const QList<FigureSourceEntry> &entries, const QString &id)
+{
+    if (id.isEmpty())
+        return -1;
+    for (qsizetype i = 0; i < entries.size(); ++i)
+        if (entries.at(i).id == id)
+            return static_cast<int>(i);
+    return -1;
 }
 
 /// Which entry the chooser starts on: the blend when it is on (what the figure drew before

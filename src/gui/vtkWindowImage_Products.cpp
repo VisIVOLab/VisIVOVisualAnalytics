@@ -305,7 +305,7 @@ void vtkWindowImage::showSessionRowContextMenu(const QString &viewTag, const QSt
 }
 
 void vtkWindowImage::recordPublicationFigure(const QString &outputPath, const QVariantMap &options,
-                                             const QString &source)
+                                             const QString &source, const QString &sourceId)
 {
     // A FILE product: the row opens the PNG, and its menu copies the path. The
     // figure used to be announced in a message box and nowhere else.
@@ -323,6 +323,8 @@ void vtkWindowImage::recordPublicationFigure(const QString &outputPath, const QV
         QVariantMap kept = options;
         if (!source.isEmpty())
             kept.insert(u"source layer"_s, source);
+        if (!sourceId.isEmpty())
+            kept.insert(u"source id"_s, sourceId);
         m_figureOptions.insert(id, kept);
     }
     this->registerAnalysisProduct(u"figure"_s,
@@ -339,8 +341,10 @@ void vtkWindowImage::reopenPublicationFigure(const QString &productId)
     // for it as the menu does, with the options of the row for the one asked-for
     // context. publicationFigureContext() reads the member while the signal runs.
     m_figureReopen = stored.value();
+    m_figureReopenFallback = false;
     emit this->publicationFigureRequested();
     m_figureReopen.clear();
+    m_figureReopenFallback = false;
 }
 
 namespace {
@@ -378,53 +382,69 @@ QJsonArray windowColourTable(vtkLookupTable *lut, LutScale::Mode mode, std::size
 }
 }   // namespace
 
-std::optional<int> vtkWindowImage::askFigureSource()
+std::optional<vtkWindowImage::FigureChoice> vtkWindowImage::askFigureSource()
 {
     if (!this->layers)
         return std::nullopt;
     namespace ls = visivo::layersource;
     const int master = this->layers->getMasterIndex();
-    QStringList names;
+    QStringList names, ids;
     QList<bool> drawable;
+    bool leftOutCube = false;
     for (int row = 0; row < this->layers->rowCount(); ++row) {
         names << this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
-        // A layer is drawn from its own file; one made in the window has none.
-        drawable << (row == master || !this->layers->layerFilepath(row).isEmpty());
+        ids << (row == master ? this->filepath : this->layers->layerFilepath(row));
+        // A layer is drawn from its own file; one made in the window has none. A layer
+        // read from a cube shows one plane of it, and the figure would draw the cube's
+        // first plane of the backend, not that one.
+        const bool cube = this->layerIsCube(row);
+        leftOutCube = leftOutCube || cube;
+        drawable << (row == master || (!this->layers->layerFilepath(row).isEmpty() && !cube));
     }
     const auto composite = this->rgbCompositeForFigure();
     const auto entries = ls::figureSources(
-            names, drawable, composite ? static_cast<int>(composite->channels.size()) : 0);
+            names, ids, drawable, composite ? static_cast<int>(composite->channels.size()) : 0);
+    const auto choice = [&](const ls::FigureSourceEntry &e) {
+        return FigureChoice{ e.row, e.blend() ? composite : nullptr };
+    };
     if (entries.isEmpty())
-        return master;
+        return FigureChoice{ master, nullptr };
 
     const int preselected = ls::defaultFigureSource(entries, this->currentLayerIndex(),
                                                     composite != nullptr);
-    // Opened again from a figure row: the image it was made of when it is still there,
-    // else the usual default. No question: the row is the answer.
+    // Opened again from a figure row: the image it was made of, found by its file. No
+    // question: the row is the answer. When that image is no longer there (the layer was
+    // removed, the blend is off) the usual default is drawn, and the colours the row
+    // stored are not carried over to it (publicationFigureContext).
     if (!m_figureReopen.isEmpty()) {
-        const QString was = m_figureReopen.value(u"source layer"_s).toString();
-        for (const auto &e : entries)
-            if (!was.isEmpty() && e.label == was)
-                return e.row;
-        return entries.at(preselected).row;
+        const int found = ls::findFigureSource(
+                entries, m_figureReopen.value(u"source id"_s).toString());
+        m_figureReopenFallback = found < 0;
+        if (found < 0)
+            this->statusBar()->showMessage(
+                    u"The image this figure was drawn from is no longer in the window: "
+                    u"showing the selected layer with its own colours."_s, 8000);
+        return choice(entries.at(found < 0 ? preselected : found));
     }
     if (entries.size() == 1)
-        return entries.first().row;
+        return choice(entries.first());
 
     // Numbered, as Save FITS As does: two layers can share a name.
     QStringList items;
     for (qsizetype i = 0; i < entries.size(); ++i)
         items << u"%1: %2"_s.arg(i + 1).arg(entries.at(i).label);
+    QString prompt = u"Draw this layer:"_s;
+    if (leftOutCube)
+        prompt += u"\n(A layer read from a cube shows one plane of it and is not offered.)"_s;
     bool ok = false;
-    const QString chosen = QInputDialog::getItem(
-            this, u"Publication Figure"_s, u"Draw this layer:"_s, items, preselected,
-            /*editable=*/false, &ok);
+    const QString chosen = QInputDialog::getItem(this, u"Publication Figure"_s, prompt, items,
+                                                 preselected, /*editable=*/false, &ok);
     if (!ok)
         return std::nullopt;
-    return entries.at(std::max<qsizetype>(0, items.indexOf(chosen))).row;
+    return choice(entries.at(std::max<qsizetype>(0, items.indexOf(chosen))));
 }
 
-visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<int> source)
+visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<FigureChoice> source)
 {
     namespace vf = visivo::figure;
     vf::Context ctx;
@@ -432,16 +452,17 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<i
     const int master = this->layers ? this->layers->getMasterIndex() : -1;
     // The layer the figure is of: the window's own image unless another was asked for.
     // A negative source is the blend, which is drawn over the window's own dataset.
-    const bool blend = source && *source < 0;
-    const int row = (source && *source >= 0) ? *source : master;
+    const bool blend = source && source->row < 0;
+    const int row = (source && source->row >= 0) ? source->row : master;
     const bool other = this->layers && row != master && row >= 0 && row < this->layers->rowCount();
     ctx.fileStem = QFileInfo(other ? this->layers->layerFilepath(row) : this->filepath)
                            .completeBaseName() + u"_figure"_s;
     if (source) {
+        ctx.sourceId = blend ? visivo::layersource::blendFigureId()
+                             : (row == master ? this->filepath : this->layers->layerFilepath(row));
         if (blend) {
-            const auto composite = this->rgbCompositeForFigure();
             ctx.sourceLabel = u"Blend of %1 layers"_s.arg(
-                    composite ? static_cast<int>(composite->channels.size()) : 0);
+                    source->blend ? static_cast<int>(source->blend->channels.size()) : 0);
         } else {
             ctx.sourceLabel = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole)
                                       .toString();
@@ -521,8 +542,10 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<i
     // Blended layers (the RGB composite): the figure draws that picture, with one bar
     // per channel beside it, not the master layer's single colour map. Only when the blend
     // is what was asked for (no choice made = as before: the blend when it is on).
-    if (!source || blend)
+    if (!source)
         ctx.rgb = this->rgbCompositeForFigure();
+    else if (blend)
+        ctx.rgb = source->blend;
 
     // Over the image. The lines of a contour layer are taken here, on the GUI
     // thread, as the export does; they are joined later, off it.
@@ -552,6 +575,14 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<i
         notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY, a.arrowEndX,
                           a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);
+    // Contours, regions and annotations are in the pixels of the base image. Another layer
+    // has a grid of its own, so they would land in the wrong place on it: they are left
+    // out, and the dialog says so.
+    if (other) {
+        ctx.overlays = std::make_shared<vf::Overlays>();
+        ctx.sourceNote = u"The window's contours, regions and annotations are drawn on the "
+                         u"base image only."_s;
+    }
     o.contours = ctx.overlays->hasContours();
     o.regions = !ctx.overlays->regions.isEmpty();
     o.annotations = !ctx.overlays->annotations.isEmpty();
@@ -562,6 +593,19 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<i
         back.contours = back.contours && o.contours;
         back.regions = back.regions && o.regions;
         back.annotations = back.annotations && o.annotations;
+        if (m_figureReopenFallback) {
+            // Another image than the row was made of: its range and colours do not fit it.
+            back.cmap = o.cmap;
+            back.stretch = o.stretch;
+            back.gamma = o.gamma;
+            back.useRange = o.useRange;
+            back.vmin = o.vmin;
+            back.vmax = o.vmax;
+            back.percent = o.percent;
+            back.valueScale = o.valueScale;
+            back.valueUnit = o.valueUnit;
+            back.colorbarLabel = o.colorbarLabel;
+        }
         o = back;
     }
     return ctx;

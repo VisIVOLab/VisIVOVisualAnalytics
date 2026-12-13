@@ -48,6 +48,10 @@ public:
                      QWidget *parent = nullptr);
     ~FilterFitsDialog() override;
 
+    /// The size and pixel scale of input @p index, when they were read after the dialog
+    /// opened (the image viewer reads a layer's header in the background).
+    void setInputGeometry(int index, int width, int height, double pixelArcsec);
+
 signals:
     /// The filtered file, ready to open. The caller decides what that means:
     /// the image viewer adds it as a layer, the cube viewer opens a window.

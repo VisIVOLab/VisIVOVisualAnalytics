@@ -141,6 +141,21 @@ void FilterFitsDialog::buildUi()
     layout->insertWidget(layout->indexOf(m_summary) + 1, m_keepNote);
 }
 
+void FilterFitsDialog::setInputGeometry(int index, int width, int height, double pixelArcsec)
+{
+    if (index < 0 || index >= m_inputs.size())
+        return;
+    auto &input = m_inputs[index];
+    if (width > 0 && height > 0) {
+        input.width = width;
+        input.height = height;
+    }
+    if (pixelArcsec > 0)
+        input.pixelArcsec = pixelArcsec;
+    if (index == m_current)
+        selectInput(index);
+}
+
 void FilterFitsDialog::selectInput(int index)
 {
     if (index < 0 || index >= m_inputs.size())

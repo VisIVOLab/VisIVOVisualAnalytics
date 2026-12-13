@@ -802,7 +802,12 @@ is on [Polarimetry](polarimetry.md).
   (and preselected, as it draws what is on screen). The figure takes that layer's
   own colour map, range and stretch, and the dialog says at its top what it is
   drawing. The row it adds to Session Data records it (*Drawn from*), and opening
-  the row draws the same layer again.
+  the row draws the same layer again (it is found by its file, not its name); if
+  that layer or the blend is gone, the selected layer is drawn with its own colours
+  and range, not the ones the row stored. A layer other than the base image is drawn
+  without the window's contours, regions and annotations (they are placed on the
+  base image's pixels), and the dialog says so. A layer read from a cube shows one
+  plane of it and is not offered.
 - *Image Quality / Artifacts*: blanked fraction, dynamic range, noise, and
   striping and negative-bowl indicators. A striping value of 1 000 000 is the
   ceiling, for perfectly uniform bands. The numbers open in a result window

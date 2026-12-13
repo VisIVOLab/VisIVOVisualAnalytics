@@ -1196,13 +1196,14 @@ void MainWindow::wireImageViewerProducts(vtkWindowImage *window,
                          const visivo::figure::Context ctx = owner->publicationFigureContext(source);
                          if (ctx.cancelled)
                              return;
-                         const QString drawn = ctx.sourceLabel;
+                         const QString drawn = ctx.sourceLabel, drawnId = ctx.sourceId;
                          this->runPublicationFigure(
                                  backendUrl, backendToken, sessionId, datasetId, ctx,
-                                 [owner, drawn](const QString &outputPath,
-                                                const QVariantMap &options) {
+                                 [owner, drawn, drawnId](const QString &outputPath,
+                                                         const QVariantMap &options) {
                                      if (owner)
-                                         owner->recordPublicationFigure(outputPath, options, drawn);
+                                         owner->recordPublicationFigure(outputPath, options, drawn,
+                                                                        drawnId);
                                  });
                      });
     // "Open this file on its own", which is the one thing a viewer cannot do for

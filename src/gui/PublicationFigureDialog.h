@@ -41,6 +41,10 @@ struct Context
     /// What the figure is of, when the window has more than one thing to draw: the layer's
     /// name, or the blend. Shown at the top of the dialog and recorded with the figure.
     QString sourceLabel;
+    /// What a figure row remembers the image by: its file, or "blend".
+    QString sourceId;
+    /// A line under "Drawing: ..." for what the choice leaves out.
+    QString sourceNote;
     /// Held until the figure has been rendered or given up: a layer opened on the
     /// backend for it is closed when the last copy goes.
     std::shared_ptr<void> keepAlive;

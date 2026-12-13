@@ -15,4 +15,5 @@ private slots:
     void geometryComesFromTheHeader();
     void theFigureOffersLayersWithAFileAndTheBlend();
     void theFigureStartsOnTheSelectedLayerOrTheBlend();
+    void aFigureRowFindsItsImageByFileNotByName();
 };
