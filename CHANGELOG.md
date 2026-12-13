@@ -30,6 +30,18 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **A name-resolver outage is no longer remembered.** A failed lookup was cached along with
   the names no resolver knows, so a name stayed failed after CDS came back.
 
+### CO Isotopologues (LTE) waits for its data (#885)
+
+- **The command is greyed until the session holds two inputs.** *Tools ▸ Spectral ▸
+  CO Isotopologues (LTE)* needs two cubes, or line maps in K km/s or K; with continuum
+  images only, it was enabled and could not run. The tooltip says *Needs ¹³CO and C¹⁸O
+  cubes, or their integrated maps in K km/s, open in this session.* The same test fills
+  the lists of the Parameters block, and the command follows the session when a
+  dataset is opened or closed, in the image window and the cube window alike.
+- **The Parameters block starts with three steps:** open the two isotopologues, pick
+  which is which, fill what is missing (η_mb, for one) and Run. A short use case is in
+  the Spectral tools reference.
+
 ### Colour pickers return to the viewer (#886)
 
 - **Closing a colour picker no longer brings the Data Hub to the front.** The region,

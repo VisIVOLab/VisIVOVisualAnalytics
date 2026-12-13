@@ -22,6 +22,9 @@ private slots:
     void theTableRowCarriesUnitsAndErrors();
     void theCsvCarriesProvenanceAndFullPrecision();
     void namesAndRestFrequenciesGuessTheLine();
+    void theCommandNeedsTwoInputsInTheSession();
+    void theStepsNameTheThreeThingsToDo();
+    void sessionDatasetNoticesReachListenersUntilTheyLeave();
     void velocitiesAreConvertedToKmPerSecond();
     void onlyAreaRegionsAreMeasured();
     void theClientPostsTheRequestAndReadsTheAnswer();

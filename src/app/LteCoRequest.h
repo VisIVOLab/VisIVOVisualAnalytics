@@ -212,6 +212,49 @@ inline bool canHoldLine(const QString &kind, const QString &bunit)
     return !fluxDensity.match(unit).hasMatch();
 }
 
+/// What the Parameters block says first: the three things to do, in order (issue #885).
+inline QString stepsText()
+{
+    return QStringLiteral(
+            "1. Open the two isotopologues (\u00b9\u00b3CO and C\u00b9\u2078O) as cubes, or as "
+            "integrated maps in K km/s.\n"
+            "2. Pick which one is which in the lists below.\n"
+            "3. Fill what is missing (for example \u03b7_mb when the header names none), "
+            "then press Run.");
+}
+
+/// The kinds of session dataset that can be an input: a cube or a 2-D map. A catalogue, a
+/// table or a velocity field cannot.
+inline bool isInputKind(const QString &kind)
+{
+    return kind == QLatin1String("cube") || kind == QLatin1String("image");
+}
+
+/// One row per file: a file opened twice is registered twice, and is still one input. The
+/// path names it; a dataset with no path is named by its id.
+inline QString inputKey(const QString &path, const QString &datasetId)
+{
+    return path.isEmpty() ? datasetId : path;
+}
+
+/// How many inputs a session listing offers: the datasets the Parameters block puts in its
+/// lists (cubes, and 2-D maps that can hold a line), one per file. @p datasets: anything
+/// with kind, bunit, path and datasetId (BackendSessionDatasetEntry). The command is
+/// available from two (issue #885); LteParamBlock fills its lists with the same tests.
+template <class Range>
+int countInputs(const Range &datasets)
+{
+    QStringList seen;
+    for (const auto &d : datasets) {
+        if (!isInputKind(d.kind) || !canHoldLine(d.kind, d.bunit))
+            continue;
+        const QString key = inputKey(d.path, d.datasetId);
+        if (!seen.contains(key))
+            seen.append(key);
+    }
+    return int(seen.size());
+}
+
 inline QJsonObject requestBody(const Inputs &in)
 {
     QJsonObject body{

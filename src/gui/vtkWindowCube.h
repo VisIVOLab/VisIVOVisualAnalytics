@@ -59,6 +59,7 @@
 // they are constructed and their methods are called.
 class CubeUiAssembler;
 class WorkspaceChrome;
+class LteInputGate;
 class RegionSessionController;
 class InspectorPanel;
 class MomentMapController;
@@ -2484,6 +2485,7 @@ protected:
     QPointer<QAction> m_actSourceFind;
     /// LTE analysis of CO isotopologues (issue #416, vtkWindowCube_Lte.cpp).
     QPointer<QAction> m_actLteCo;
+    QPointer<LteInputGate> m_lteGate;   ///< greys it until the session holds two inputs (#885)
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actKinematicLasso;
     int m_lassoLastSeed[3]{ -1, -1, -1 };         ///< primary picked full-res seed (z,y,x)

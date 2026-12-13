@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QThread>
 #include "BackendHeaders.h"
+#include "SessionDatasetEvents.h"
 #include "ResponseHeaders.h"
 #include "BackendTaskFollow.h"
 #include "DiagnosticsManager.h"
@@ -1067,6 +1068,9 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.simulationVolume = object.value(QStringLiteral("simulation_volume")).toBool(false);
     result.physicalUnits = visivo::units::parsePhysicalUnits(
             object.value(QStringLiteral("physical_units")).toObject());
+    // A dataset joined the session: what depends on its contents looks again (#885).
+    if (result.valid)
+        visivo::SessionDatasetEvents::notify();
     return result;
 }
 
@@ -4571,6 +4575,7 @@ BackendSaveSubregionResult BackendClient::parseSaveSubregionObject(const QJsonOb
     result.valid             = obj.value(QStringLiteral("valid")).toBool(false);
     result.error             = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId      = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.outputPath        = obj.value(QStringLiteral("output_path")).toString();
     result.workspaceFilename = obj.value(QStringLiteral("workspace_filename")).toString();
     result.width             = obj.value(QStringLiteral("width")).toInt();
@@ -4587,6 +4592,7 @@ BackendSaveChannel2dResult BackendClient::parseSaveChannel2dObject(const QJsonOb
     result.valid             = obj.value(QStringLiteral("valid")).toBool(false);
     result.error             = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId      = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.outputPath        = obj.value(QStringLiteral("output_path")).toString();
     result.workspaceFilename = obj.value(QStringLiteral("workspace_filename")).toString();
     result.width             = obj.value(QStringLiteral("width")).toInt();
