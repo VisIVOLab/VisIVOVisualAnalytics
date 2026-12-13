@@ -720,6 +720,26 @@ class TestCrossmatchEndpoint:
             assert resp.json()["detail"] == (
                 f"{service} is not reachable right now; try again later.")
 
+    async def test_all_hosts_down_names_each_host_in_the_503(
+        self, client, auth_headers, synthetic_fits_image
+    ):
+        """Issue #888: the outage message lists the hosts tried and what each said."""
+        from app.catalogue_hosts import CatalogueUnavailable, HostAttempt  # noqa: PLC0415
+
+        dataset_id, full_headers = await self._open_image(
+            client, auth_headers, synthetic_fits_image
+        )
+        failure = CatalogueUnavailable("vizier", [
+            HostAttempt("vizier.cds.unistra.fr", "its maintenance page (HTTP 404, page unavailable)"),
+            HostAttempt("vizier.cfa.harvard.edu", "no answer in time")])
+        with patch("app.compute.worker_crossmatch", side_effect=failure):
+            resp = await client.get(
+                f"/v1/astrometry/crossmatch/{dataset_id}?catalogue=2MASS", headers=full_headers)
+        assert resp.status_code == 503
+        detail = resp.json()["detail"]
+        assert "vizier.cds.unistra.fr: its maintenance page" in detail
+        assert "vizier.cfa.harvard.edu: no answer in time" in detail
+
     async def test_pyvo_connection_failure_is_a_503(
         self, client, auth_headers, synthetic_fits_image
     ):
