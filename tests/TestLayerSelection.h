@@ -16,6 +16,7 @@ private slots:
     void move_stateByRowFollowsItsLayer();
     void move_aShortListIsPaddedNotShifted();
     void rebuild_reAddAndReorderKeepEachLayersOwnState();
+    void listState_dragAndRemoveKeepNamesTicksAndBase();
     void blend_theTickedSetWinsOverVisibility();
     void blend_nothingTickedUsesTheVisibleLayers();
     void blend_aStaleTickBeyondTheLayersIsIgnored();

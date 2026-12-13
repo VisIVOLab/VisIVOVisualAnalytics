@@ -256,6 +256,11 @@ public:
     /// (#577) While on, this window is the source of a handover: it counts as busy
     /// (no load starts in it and it does not close) until the host settles it.
     void setHandoverActive(bool on);
+    /// A note after the window title ("being replaced by ..."), empty for none: two
+    /// windows on a rebuild look alike, and the one the user is in must say which it is.
+    void setWindowNote(const QString &note);
+    /// The name of the image this window is built on, as the title and path bar give it.
+    QString baseName() const;
 
     /// Set/clear the human-readable label for an existing layer row.
     void setLayerDisplayName(int row, const QString &name);

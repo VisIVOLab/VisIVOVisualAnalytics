@@ -25,7 +25,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   base layer carries the range the new base had as a layer (in its file's unit) to the
   window opened on it; that window may open the file in the unit last chosen for it, and
   the range is now put in that unit.
-- **The Colour map panel title follows a rename.**
+- **The Colour map panel title and the contour sets follow a rename or a drag.**
+- **While a rebuilt window takes over, the old one stays as it was.** Layers cannot be
+  removed from the old window until the hand-over ends, and the two windows say which is
+  which in their titles ("being replaced by...", "replacing..."; after a failed move "NOT
+  replaced, nothing removed from it" and "incomplete").
 
 ### Measurement labels and save panels (#877)
 

@@ -118,6 +118,46 @@ void TestLayerSelection::rebuild_reAddAndReorderKeepEachLayersOwnState()
     }
 }
 
+void TestLayerSelection::listState_dragAndRemoveKeepNamesTicksAndBase()
+{
+    // What LayerListModel does on a drop and on a removal, on the state it holds
+    // (RowState) and the base row (ImageLayerSet uses rowAfterMove for it too):
+    // five layers, only some named, one ticked, the base on row 1.
+    RowState state;
+    state.names = { { 0, u"160"_s }, { 1, u"250"_s }, { 3, u"70"_s } };
+    state.ticks = { 3, 4 };
+    int base = 1;
+    const auto nameAt = [&](int row, const QString &fileName) {
+        return state.names.value(row, fileName);   // the model falls back to the file's
+    };
+    const QStringList files{ u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s };
+
+    // Layer 3 ("70") dragged to the top: dropMimeData's destination 0, insert index 0.
+    state.afterMove(3, 0);
+    base = rowAfterMove(base, 3, 0);
+    QCOMPARE(nameAt(0, u"d"_s), u"70"_s);
+    QCOMPARE(nameAt(1, u"a"_s), u"160"_s);
+    QCOMPARE(nameAt(2, u"b"_s), u"250"_s);
+    QCOMPARE(nameAt(3, u"c"_s), u"c"_s);        // never named: no name moves onto it
+    QVERIFY(state.ticks.contains(0) && state.ticks.contains(4) && state.ticks.size() == 2);
+    QCOMPARE(base, 2);                           // "250" was the base and is now row 2
+
+    // The base itself dragged to the end (destination 5, insert index 4).
+    state.afterMove(2, 4);
+    base = rowAfterMove(base, 2, 4);
+    QCOMPARE(base, 4);
+    QCOMPARE(nameAt(4, u"c"_s), u"250"_s);
+
+    // A layer above it removed: names, ticks and base move up together.
+    state.afterRemoval(0);
+    base = base - 1;
+    QCOMPARE(nameAt(0, u"a"_s), u"160"_s);
+    QCOMPARE(nameAt(3, u"c"_s), u"250"_s);
+    QCOMPARE(base, 3);
+    QCOMPARE(state.ticks, (QSet<int>{ 2 }));
+    QCOMPARE(files.size(), 5);
+}
+
 void TestLayerSelection::blend_theTickedSetWinsOverVisibility()
 {
     // Layers 0 and 1 are shown, 2 and 3 are ticked: the blend is 2 and 3.

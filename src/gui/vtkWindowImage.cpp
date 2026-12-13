@@ -1030,10 +1030,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                        .arg(this->remoteDatasetCdelt[1], 0, 'g', 12);
     // The file path is shown in the Layout B path-pill toolbar. A copy another
     // application sent has no meaningful path: its sender's name is the title.
-    this->setWindowTitle(visivo::isReceivedCopy(this->filepath)
-                                 ? u"%1 - VisIVO Visual Analytics"_s.arg(
-                                           visivo::datasetDisplayName(this->filepath))
-                                 : u"VisIVO Visual Analytics"_s);
+    this->setWindowNote({});
     this->setAttribute(Qt::WA_DeleteOnClose);
     // The dataset this window shows is its own to free (#683).
     this->m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId,
@@ -3056,6 +3053,21 @@ bool vtkWindowImage::isBusy() const
             // The source of a handover keeps its datasets and layers until the
             // replacement has what it needs (#577).
             || this->m_handoverActive;
+}
+
+QString vtkWindowImage::baseName() const
+{
+    return visivo::datasetDisplayName(this->filepath);
+}
+
+void vtkWindowImage::setWindowNote(const QString &note)
+{
+    QString title = visivo::isReceivedCopy(this->filepath)
+            ? u"%1 - VisIVO Visual Analytics"_s.arg(visivo::datasetDisplayName(this->filepath))
+            : u"VisIVO Visual Analytics"_s;
+    if (!note.isEmpty())
+        title += u" - %1"_s.arg(note);
+    this->setWindowTitle(title);
 }
 
 void vtkWindowImage::setHandoverActive(bool on)

@@ -16,6 +16,7 @@
 #include <QHash>
 #include <QList>
 #include <QSet>
+#include <QString>
 
 #include <algorithm>
 #include <vector>
@@ -87,6 +88,29 @@ std::vector<T> movedVector(std::vector<T> byRow, int source, int insertIndex, co
     byRow.insert(byRow.begin() + insertIndex, std::move(moved));
     return byRow;
 }
+
+/// What the layer list keeps by row besides the layers themselves: the names the
+/// user (or a rebuild) gave, and the rows ticked for Blend. LayerListModel holds
+/// one and calls these on every structural change, so the rule is tested without
+/// the model (which needs VTK).
+struct RowState
+{
+    QHash<int, QString> names;
+    QSet<int> ticks;
+
+    /// Layer @p row is gone: its entries go, those below move up.
+    void afterRemoval(int row)
+    {
+        names = removal::shiftedAfterRemoval(names, row);
+        ticks = shiftedSetAfterRemoval(ticks, row);
+    }
+    /// The layer at @p source now sits at @p insertIndex: its entries went with it.
+    void afterMove(int source, int insertIndex)
+    {
+        names = movedByRow(names, source, insertIndex);
+        ticks = movedSet(ticks, source, insertIndex);
+    }
+};
 
 /// The rows of @p ticked that exist among @p rowCount rows, ascending.
 inline QList<int> tickedRows(const QSet<int> &ticked, int rowCount)

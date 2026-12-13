@@ -74,6 +74,16 @@ bool vtkWindowImage::removeLayerRow(int row)
     // The image the window is built on goes through removeMasterLayer.
     if (row == this->layers->getMasterIndex())
         return false;
+    // While its layers and regions are being moved to the window that replaces it,
+    // this window must stay exactly as it was: a failed move keeps it as the
+    // user's only complete copy (#879).
+    if (m_handoverActive) {
+        this->statusBar()->showMessage(
+                u"This window is handing its layers and regions to a new one: nothing can be "
+                u"removed from it until that is done."_s,
+                6000);
+        return false;
+    }
 
     // The products that ARE this layer, read before the rows move.
     QStringList bound;
@@ -442,6 +452,15 @@ void vtkWindowImage::onLayerRowsMoved(int start, int destinationRow)
     this->showCurrentLayerSettings();
     this->updateLUTCustomizer();
     this->refreshUnitAndBeamRows();
+    // The other slots of rowsMoved (the panels, the layer modes) may have run before
+    // this one, with the roles and names of the old rows: what they drew is drawn
+    // again from the state now in step.
+    this->refreshContourTargets();
+    this->refreshLutPanelTitle();
+    if (this->panelsActive()) {
+        this->updatePanelChrome();
+        this->updatePanelBars();
+    }
 }
 
 bool vtkWindowImage::removeMasterLayer()
