@@ -2,10 +2,8 @@
 test_resolver_cache.py – unit tests for the LRU cache on _resolve_target_sync().
 
 Strategy:
-  _resolve_target_sync does `from astropy.coordinates import SkyCoord` lazily
-  inside the function body.  We intercept it by injecting a fake module into
-  sys.modules["astropy.coordinates"] via monkeypatch.setitem, which is the
-  standard way to patch lazy imports without modifying the module under test.
+  _resolve_target_cached asks Sesame through app.dependencies.sesame_resolve
+  (app/catalogue_hosts.py); the tests replace that one name.
 
 Verifies:
   1. Cache hit — repeated identical calls do not invoke the resolver twice
@@ -20,9 +18,6 @@ Run with:
 """
 
 from __future__ import annotations
-
-import sys
-import types
 
 import pytest
 
@@ -55,35 +50,21 @@ def cold_cache():
 
 def _install_fake_skycoord(monkeypatch, calls: list[str], raise_exc: Exception | None = None):
     """
-    Replace astropy.coordinates.SkyCoord with a lightweight fake that mirrors
-    the real API surface used by _resolve_target_sync:
+    Replace the Sesame call of the resolver (``app.dependencies.sesame_resolve``;
+    the HTTP side is covered in test_catalogue_hosts.py) with a fake that
 
-        coord = SkyCoord.from_name(name)
-        coord.ra.deg, coord.dec.deg
-
-    - appends *name* to *calls* on every from_name() invocation
-    - raises *raise_exc* if provided, otherwise returns a fake coord object
+    - appends *name* to *calls* on every invocation
+    - raises *raise_exc* if provided, otherwise returns (10.684, 41.269, base)
     """
 
-    class _Angle:
-        def __init__(self, v: float) -> None:
-            self.deg = v
+    def fake_sesame(name: str):
+        calls.append(name)
+        if raise_exc is not None:
+            raise raise_exc
+        return 10.684, 41.269, "https://sesame.example/"
 
-    class FakeCoord:
-        def __init__(self) -> None:
-            self.ra  = _Angle(10.684)
-            self.dec = _Angle(41.269)
-
-        @classmethod
-        def from_name(cls, name: str) -> "FakeCoord":
-            calls.append(name)
-            if raise_exc is not None:
-                raise raise_exc
-            return cls()
-
-    fake_mod = types.ModuleType("astropy.coordinates")
-    fake_mod.SkyCoord = FakeCoord
-    monkeypatch.setitem(sys.modules, "astropy.coordinates", fake_mod)
+    import app.dependencies as deps
+    monkeypatch.setattr(deps, "sesame_resolve", fake_sesame)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

@@ -236,15 +236,13 @@ def position_columns(columns: list[str]) -> dict[str, str]:
     return found
 
 
-def run_cone_search(service_url: str, ra: float, dec: float, radius: float, verbosity: int,
-                    output_path: str, max_rows: int = DEFAULT_MAX_ROWS,
-                    timeout: float = 120.0) -> dict[str, Any]:
-    """Query the service, save every row, return the first ``max_rows``."""
+def _fetch(url: str, timeout: float) -> bytes:
+    """The body of a cone-search reply; ``ConeSearchError`` for what the user can
+    read about (a refused URL, a service that answered with an error)."""
     import urllib.error  # noqa: PLC0415
 
     from .safe_fetch import safe_urlopen  # noqa: PLC0415
 
-    url = build_url(service_url, ra, dec, radius, verbosity)
     # The URL comes from the user, so it is a fetch target like any other — and
     # so is every redirect it leads to.
     try:
@@ -259,10 +257,98 @@ def run_cone_search(service_url: str, ra: float, dec: float, radius: float, verb
         raise ConeSearchError(f"The service could not be reached: {exc.reason}") from exc
     try:
         with response:
-            payload = response.read()
+            return response.read()
     except urllib.error.URLError as exc:
         raise ConeSearchError(f"The service could not be reached: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise ConeSearchError("The service did not finish answering in time.") from exc
 
+
+def _vizier_mirror_urls(service_url: str) -> list[str]:
+    """The same VizieR cone-search request on each configured VizieR host, the
+    one asked for first; just ``[service_url]`` for any other service (a mirror
+    of a service we do not know is not ours to guess)."""
+    from . import catalogue_hosts  # noqa: PLC0415
+
+    parts = urlsplit(service_url.strip())
+    hosts = list(catalogue_hosts.configured_hosts("vizier"))
+    asked = (parts.hostname or "").lower()
+    if asked not in {h.lower() for h in hosts} or not parts.path.startswith("/viz-bin/conesearch/"):
+        return [service_url]
+    ordered = catalogue_hosts.ordered_hosts("vizier")
+    ordered = [h for h in ordered if h.lower() == asked] + [h for h in ordered if h.lower() != asked]
+    return [urlunsplit((parts.scheme, h, parts.path, parts.query, parts.fragment)) for h in ordered]
+
+
+def _fetch_with_mirrors(service_url: str, ra: float, dec: float, radius: float,
+                        verbosity: int, timeout: float) -> tuple[str, bytes]:
+    """``(url, payload)`` of the first host that serves the cone search.
+
+    A VizieR URL is tried on each VizieR host (:mod:`app.catalogue_hosts`) when
+    the first is unavailable: no connection in a few seconds, a 5xx, CDS's 404
+    maintenance page, or a 200 that is not a VOTable. Whatever else the service
+    says (a VOTable with an ERROR, a 400) is its answer and is not retried."""
+    import socket  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    from . import catalogue_hosts as ch  # noqa: PLC0415
+
+    urls = _vizier_mirror_urls(service_url)
+    if len(urls) == 1:
+        url = build_url(urls[0], ra, dec, radius, verbosity)
+        return url, _fetch(url, timeout)
+
+    attempts: list[ch.HostAttempt] = []
+    use_probe = not urllib.request.getproxies().get("https")
+    for candidate in urls:
+        url = build_url(candidate, ra, dec, radius, verbosity)
+        host = urlsplit(url).hostname or ""
+        try:
+            # A host that never answers would cost the whole read timeout: ask
+            # for a connection first, which a live host gives in a moment.
+            if use_probe:
+                try:
+                    socket.create_connection((host, urlsplit(url).port or 443),
+                                             timeout=ch.connect_timeout()).close()
+                except OSError as exc:
+                    raise ch.UnusableReply(
+                        "no connection in time" if isinstance(exc, socket.timeout)
+                        else f"connection failed ({exc.strerror or exc})") from exc
+            payload = _fetch(url, timeout)
+            if not payload.lstrip()[:200].lower().startswith((b"<?xml", b"<votable")):
+                raise ch.UnusableReply("an answer that is not a VOTable")
+        except ConeSearchError as exc:
+            cause = exc.__cause__
+            if isinstance(cause, ValueError) and candidate != urls[0]:
+                # A mirror the guard or the allowlist refuses is not tried.
+                attempts.append(ch.HostAttempt(host, "not allowed (VISIVO_CONE_SEARCH_ALLOWED_HOSTS)"))
+                continue
+            if not isinstance(cause, (urllib.error.URLError, TimeoutError)):
+                raise  # refused by the guard or the like: ours, not the host's
+            reason = ch.host_failure(cause)
+            if reason is None:
+                raise
+            attempts.append(ch.HostAttempt(host, reason))
+            ch._note_failure("vizier", host)  # noqa: SLF001
+            continue
+        except ch.UnusableReply as exc:
+            attempts.append(ch.HostAttempt(host, str(exc)))
+            ch._note_failure("vizier", host)  # noqa: SLF001
+            continue
+        ch._note_success("vizier", host)  # noqa: SLF001
+        return url, payload
+    raise ConeSearchError(str(ch.CatalogueUnavailable("vizier", attempts)))
+
+
+def run_cone_search(service_url: str, ra: float, dec: float, radius: float, verbosity: int,
+                    output_path: str, max_rows: int = DEFAULT_MAX_ROWS,
+                    timeout: float = 120.0) -> dict[str, Any]:
+    """Query the service, save every row, return the first ``max_rows``.
+
+    ``url`` in the result is the request that was answered: for a VizieR service
+    that was down, the mirror that served it."""
+    url, payload = _fetch_with_mirrors(service_url, ra, dec, radius, verbosity, timeout)
     columns, rows = parse_votable(payload)
     saved = write_csv(columns, rows, output_path) if rows else ""
     truncated = len(rows) > max_rows

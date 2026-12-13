@@ -30,6 +30,7 @@ from astropy.table import Table
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from .auth import verify_token, multi_user_mode
+from .catalogue_hosts import CatalogueUnavailable, sesame_resolve
 from .fits_dataset import ScientificFitsDataset
 from .product_cache import PRODUCT_CACHE, file_identity
 from .text_table import read_delimited_table
@@ -2753,17 +2754,21 @@ def _normalize_target_name(name: str) -> str:
 
 @functools.lru_cache(maxsize=128)
 def _resolve_target_cached(norm_name: str) -> dict:
-    """Actual Sesame resolution, LRU-cached by normalized name. Failures are
-    cached too (so a bad/timed-out lookup is not retried on every call). The
-    same dict object is returned on a cache hit."""
+    """Actual Sesame resolution, LRU-cached by normalized name. A name that no
+    resolver knows is cached too (so a bad lookup is not retried on every call);
+    the same dict object is returned on a cache hit. An outage of every Sesame
+    host is NOT cached: it raises :class:`CatalogueUnavailable` through the cache,
+    so the next call asks again."""
     try:
-        from astropy.coordinates import SkyCoord  # type: ignore
-        coord = SkyCoord.from_name(norm_name)
+        ra_deg, dec_deg, base = sesame_resolve(norm_name)
+        logger.debug("[resolve] %r resolved by %s", norm_name, base)
         return {
             "valid": True, "error": "",
-            "ra_deg": float(coord.ra.deg), "dec_deg": float(coord.dec.deg),
+            "ra_deg": ra_deg, "dec_deg": dec_deg,
             "resolved_name": norm_name, "source": "sesame",
         }
+    except CatalogueUnavailable:
+        raise
     except Exception as exc:
         return {
             "valid": False, "error": str(exc),
@@ -2772,7 +2777,11 @@ def _resolve_target_cached(norm_name: str) -> dict:
 
 
 def _resolve_target_sync(name: str) -> dict:
-    return _resolve_target_cached(_normalize_target_name(name))
+    try:
+        return _resolve_target_cached(_normalize_target_name(name))
+    except CatalogueUnavailable as exc:
+        return {"valid": False, "error": str(exc), "ra_deg": 0.0, "dec_deg": 0.0,
+                "resolved_name": "", "source": ""}
 
 
 def clear_resolver_cache() -> None:
