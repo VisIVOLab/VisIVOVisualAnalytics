@@ -21,10 +21,13 @@ cannot see each other's host.
 ``VISIVO_SIMBAD_HOSTS``   SIMBAD hosts     (default simbad.cds.unistra.fr, simbad.harvard.edu)
 ``VISIVO_SESAME_URLS``    Sesame base URLs (default the CDS one, then the CfA one)
 ``VISIVO_CATALOGUE_CONNECT_TIMEOUT``  seconds to wait for a host to answer at all (default 6)
-``VISIVO_CATALOGUE_READ_TIMEOUT``     seconds to wait for a reply once connected (default 120)
+``VISIVO_CATALOGUE_READ_TIMEOUT``     seconds to wait for a reply once connected (default 120;
+                                      60 at most on the hosts after the first)
+``VISIVO_CATALOGUE_DEADLINE``         seconds after which no further host is started (default 150)
 """
 from __future__ import annotations
 
+import contextvars
 import http.client
 import logging
 import os
@@ -118,18 +121,23 @@ def _http_status(exc: BaseException) -> int | None:
     return code if isinstance(code, int) and code > 0 else None
 
 
+#: 4xx statuses that mean "this host is refusing us" (rate limit, a WAF ban,
+#: a login wall), not "this request is wrong": another host may answer.
+_REFUSING_STATUSES = (401, 403, 429)
+
+
 def _is_service_error(exc: BaseException) -> bool:
     # pyvo wraps HTTP errors of any status in a DALServiceError: a 4xx is our
     # request being refused, not an outage.
     code = getattr(exc, "code", None)
     if (_named(exc, {"pyvo": {"DALServiceError"}}) and isinstance(code, int)
-            and 400 <= code < 500 and code != 429):
+            and 400 <= code < 500 and code not in _REFUSING_STATUSES):
         return False
     if isinstance(exc, _SERVICE_ERRORS) or _named(exc, _SERVICE_ERROR_NAMES):
         return True
     if isinstance(exc, urllib.error.HTTPError) or _named(exc, {"requests": {"HTTPError"}, "httpx": {"HTTPStatusError"}}):
         status = _http_status(exc)
-        return status is not None and (status >= 500 or status == 429)
+        return status is not None and (status >= 500 or status in _REFUSING_STATUSES)
     return isinstance(exc, urllib.error.URLError)
 
 
@@ -186,6 +194,35 @@ def read_timeout() -> float:
     return _env_float("VISIVO_CATALOGUE_READ_TIMEOUT", 120.0)
 
 
+def total_deadline() -> float:
+    return _env_float("VISIVO_CATALOGUE_DEADLINE", 150.0)
+
+
+#: Read timeout on every host after the first: the first one gets the patience a
+#: large cone needs, the fallbacks must not double the wait.
+FALLBACK_READ_SECONDS = 60.0
+
+# (deadline on the monotonic clock, is this the first host) of the attempt that is
+# running in this thread / task. Set by :func:`query_with_mirrors`.
+_attempt: contextvars.ContextVar[tuple[float, bool] | None] = contextvars.ContextVar(
+    "catalogue_attempt", default=None)
+
+
+def attempt_timeouts() -> tuple[float, float]:
+    """``(connect, read)`` seconds for the host being tried: the configured ones,
+    cut to what is left of the overall deadline, and the read cut again on every
+    host after the first."""
+    connect, read = connect_timeout(), read_timeout()
+    state = _attempt.get()
+    if state is not None:
+        deadline, first = state
+        left = max(1.0, deadline - time.monotonic())
+        if not first:
+            read = min(read, FALLBACK_READ_SECONDS)
+        connect, read = min(connect, left), min(read, left)
+    return connect, read
+
+
 def configured_hosts(service: str) -> tuple[str, ...]:
     """The hosts of ``service`` ("vizier", "simbad" or "sesame"): the environment
     variable when set (duplicates dropped, order kept), else the defaults."""
@@ -204,12 +241,21 @@ _failed_lock = threading.Lock()
 
 NOT_FOUND = "HTTP 404 (not found)"
 
+#: Reasons that say the host itself is down or refusing, so it is tried last for a
+#: while. Everything else (a bare 404, a read that took too long on a huge cone,
+#: a reply that is not a table) may be about this request, not the host, and must
+#: not reorder the hosts for every other user.
+_DEMOTING_REASONS = ("its maintenance page", "HTTP 5", "HTTP 429", "HTTP 403", "HTTP 401",
+                     "no connection in time", "connection failed", "a web page")
+
+
+def demotes(reason: str) -> bool:
+    return reason.startswith(_DEMOTING_REASONS)
+
 
 def _note_failure(service: str, host: str, reason: str = "") -> None:
-    """Remember that ``host`` failed. A bare 404 (no maintenance text) is not
-    remembered: it may be one bad path of a user's, not the host being down, and
-    must not reorder the hosts for everyone else."""
-    if reason == NOT_FOUND:
+    """Remember that ``host`` failed, when the reason says the host is at fault."""
+    if not demotes(reason):
         return
     with _failed_lock:
         _failed_at[(service, host)] = time.monotonic()
@@ -220,15 +266,19 @@ def _note_success(service: str, host: str) -> None:
         _failed_at.pop((service, host), None)
 
 
-def ordered_hosts(service: str) -> list[str]:
+def ordered_hosts(service: str, prefer: str | None = None) -> list[str]:
     """The configured hosts, with those that failed in the last
     :data:`COOLDOWN_SECONDS` moved behind the others (kept, not dropped: they may
-    be back, and they are the only ones left when everything failed)."""
+    be back, and they are the only ones left when everything failed). ``prefer``
+    (the host a cone-search URL named) goes first, unless it is cooling."""
     now = time.monotonic()
     hosts = list(configured_hosts(service))
     with _failed_lock:
         cooling = {h for h in hosts if now - _failed_at.get((service, h), -1e9) < COOLDOWN_SECONDS}
-    return [h for h in hosts if h not in cooling] + [h for h in hosts if h in cooling]
+    ordered = [h for h in hosts if h not in cooling] + [h for h in hosts if h in cooling]
+    if prefer and prefer.lower() in (h.lower() for h in hosts) and prefer not in cooling:
+        ordered.sort(key=lambda h: h.lower() != prefer.lower())  # stable: others keep order
+    return ordered
 
 
 class UnusableReply(Exception):
@@ -273,17 +323,31 @@ def _status_of(exc: BaseException) -> int | None:
     return None
 
 
+def _is_connect_timeout(exc: BaseException) -> bool:
+    """A timeout while connecting (the host is not there), as against one while
+    reading (the host is there and slow, as on a huge cone)."""
+    if any(cls.__name__ == "ConnectTimeout" for cls in type(exc).__mro__):
+        return True
+    reason = getattr(exc, "reason", None)  # urllib wraps a connect failure in URLError
+    return (isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError)
+            and isinstance(reason, (TimeoutError, socket.timeout)))
+
+
 def host_failure(exc: BaseException) -> str | None:
     """Why the host did not serve this request, or None when the request itself
     was at fault (a bad ADQL, a missing file, a bug of ours): then trying another
     host would only repeat the answer.
 
-    A 404 counts as the host being unavailable: CDS answers *every* path with a
-    404 maintenance page during an outage, and none of the paths we ask is one
-    a working host would not serve."""
+    A 404 counts as the host being unavailable, so the next host is tried: CDS
+    answers *every* path with a 404 maintenance page during an outage. Without the
+    maintenance text it is reported as :data:`NOT_FOUND`, which does not demote the
+    host, and when every host says it the message says "not found"."""
     chain = list(_chain(exc))
     status = _status_of(exc)
     if status == 404 or any(_is_service_error(e) or isinstance(e, UnusableReply) for e in chain):
+        for e in chain:
+            if isinstance(e, UnusableReply):
+                return str(e)  # it says in words what was wrong
         text = _reply_text(exc)
         if status == 404 and _CDS_DOWN_TEXT.search(text):
             return "its maintenance page (HTTP 404, page unavailable)"
@@ -291,9 +355,9 @@ def host_failure(exc: BaseException) -> str | None:
             return NOT_FOUND
         if status is not None:
             return f"HTTP {status}"
-        if any(isinstance(e, UnusableReply) for e in chain):
-            return "an answer that is not what was asked for"
         if any(_is_unreachable(e) for e in chain):
+            if any(_is_connect_timeout(e) for e in chain):
+                return "no connection in time"
             if any(isinstance(e, (TimeoutError, socket.timeout)) or "timeout" in type(e).__name__.lower()
                    or "timed out" in str(e).lower() for e in chain):
                 return "no answer in time"
@@ -319,6 +383,14 @@ class CatalogueUnavailable(Exception):
         self.attempts = list(attempts)
         label = SERVICE_LABELS.get(service, service)
         tried = "; ".join(str(a) for a in attempts) or "no host is configured"
+        self.all_not_found = bool(attempts) and all(a.reason == NOT_FOUND for a in attempts)
+        if self.all_not_found:
+            # Not an outage: every host answered, and none has what was asked for.
+            super().__init__(
+                f"{label} answered 404 (not found) on every host tried: {tried}. "
+                f"Check the catalogue or the URL; if the service is in maintenance, "
+                f"try again later.")
+            return
         super().__init__(
             f"{label} is not available right now. Hosts tried: {tried}. "
             f"Try again later, or set {ENV_VARS.get(service, 'the host list')} "
@@ -328,15 +400,25 @@ class CatalogueUnavailable(Exception):
 # ── Trying the hosts ─────────────────────────────────────────────────────────
 
 
-def query_with_mirrors(service: str, call: Callable[[str], T]) -> tuple[T, str]:
+def query_with_mirrors(service: str, call: Callable[[str], T],
+                       prefer: str | None = None) -> tuple[T, str]:
     """``call(host)`` on each host of ``service`` until one serves it; returns
     ``(result, host)``. An exception that says the host is unavailable
     (:func:`host_failure`) moves on to the next host; any other propagates at
     once. When none serves it, :class:`CatalogueUnavailable` names each host and
-    what it answered."""
+    what it answered.
+
+    No host is started after ``VISIVO_CATALOGUE_DEADLINE`` seconds, and the hosts
+    after the first get a shorter read timeout (:func:`attempt_timeouts`), so a
+    request cannot hold a worker for the sum of every host's patience."""
     attempts: list[HostAttempt] = []
     last: BaseException | None = None
-    for host in ordered_hosts(service):
+    deadline = time.monotonic() + total_deadline()
+    for index, host in enumerate(ordered_hosts(service, prefer)):
+        if index and time.monotonic() >= deadline:
+            attempts.append(HostAttempt(host, "not tried: out of time"))
+            continue
+        token = _attempt.set((deadline, index == 0))
         try:
             result = call(host)
         except Exception as exc:  # noqa: BLE001 — sorted into "this host" or "ours" below
@@ -348,12 +430,40 @@ def query_with_mirrors(service: str, call: Callable[[str], T]) -> tuple[T, str]:
             attempts.append(HostAttempt(host, reason))
             last = exc
             continue
+        finally:
+            _attempt.reset(token)
         _note_success(service, host)
         if attempts:
             logger.info("[%s] answered by %s after %s", service, host,
                         ", ".join(str(a) for a in attempts))
         return result, host
     raise CatalogueUnavailable(service, attempts) from last
+
+
+def connect_probe(host: str, port: int, timeout: float) -> None:
+    """Raise :class:`UnusableReply` unless ``host`` accepts a connection within
+    ``timeout`` seconds, DNS included (a name with several addresses would
+    otherwise cost the timeout once per address)."""
+    outcome: list[BaseException | None] = []
+
+    def attempt() -> None:
+        try:
+            socket.create_connection((host, port), timeout=timeout).close()
+            outcome.append(None)
+        except OSError as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=attempt, daemon=True, name="catalogue-probe")
+    worker.start()
+    worker.join(timeout + 1.0)
+    if not outcome:
+        raise UnusableReply("no connection in time")
+    error = outcome[0]
+    if error is None:
+        return
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        raise UnusableReply("no connection in time") from error
+    raise UnusableReply(f"connection failed ({getattr(error, 'strerror', None) or error})") from error
 
 
 # ── The clients, one host at a time ──────────────────────────────────────────
@@ -382,7 +492,7 @@ def vizier_client(host: str, row_limit: int) -> Any:
     from astroquery.vizier import Vizier  # noqa: PLC0415
 
     return Vizier(columns=["*"], row_limit=row_limit, vizier_server=host,
-                  timeout=(connect_timeout(), read_timeout()))
+                  timeout=attempt_timeouts())
 
 
 def simbad_client(host: str, row_limit: int) -> Any:
@@ -393,12 +503,32 @@ def simbad_client(host: str, row_limit: int) -> Any:
 
     simbad = Simbad()
     simbad._server = host  # noqa: SLF001 — see above
-    _timeout_session(simbad._session, connect_timeout(), read_timeout())  # noqa: SLF001
+    _timeout_session(simbad._session, *attempt_timeouts())  # noqa: SLF001
     simbad.ROW_LIMIT = row_limit
     return simbad
 
 
+def simbad_release(simbad: Any) -> None:
+    """Let go of what a SIMBAD client keeps. astroquery caches every TAP query in a
+    module-level ``lru_cache(256)`` keyed on the client's TAP object; a client per
+    request never hits it and the cache would hold up to 256 services with their
+    sessions and results."""
+    try:
+        from astroquery.simbad.core import _cached_query_tap  # noqa: PLC0415
+
+        _cached_query_tap.cache_clear()
+    except Exception:  # noqa: BLE001 — a private name that moved is no reason to fail
+        pass
+    try:
+        simbad._session.close()  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        pass
+
+
 _SESAME_POSITION = re.compile(r"^%J\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)", re.MULTILINE)
+
+
+_SESAME_NOT_FOUND = re.compile(r"nothing found|no known catalog could resolve", re.IGNORECASE)
 
 
 class NameNotFound(ValueError):
@@ -421,14 +551,21 @@ def sesame_resolve(name: str) -> tuple[float, float, str]:
 
     def ask(base: str) -> tuple[float, float]:
         url = f"{base.rstrip('/')}/SNV?{quoted}"
-        response = requests.get(url, timeout=(connect_timeout(), min(read_timeout(), 30.0)),
+        connect, read = attempt_timeouts()
+        response = requests.get(url, timeout=(connect, min(read, 30.0)),
                                 headers={"User-Agent": "VisIVO-Backend/1.0 (name resolver)"})
         response.raise_for_status()
         match = _SESAME_POSITION.search(response.text)
         if match is None:
-            if not response.text.strip() or "<html" in response.text[:500].lower():
+            text = response.text
+            if not text.strip() or "<html" in text[:500].lower():
                 raise UnusableReply("a web page, not a Sesame reply")
-            raise NameNotFound(f"Unable to find coordinates for name '{name}'.")
+            if _SESAME_NOT_FOUND.search(text):
+                raise NameNotFound(f"Unable to find coordinates for name '{name}'.")
+            # Neither a position nor Sesame's own "nothing found": its back end
+            # reporting trouble. Try the next host; say nothing is known only
+            # when a host said so.
+            raise UnusableReply("an answer that is not a Sesame reply")
         return float(match.group(1)), float(match.group(2))
 
     (ra, dec), base = query_with_mirrors("sesame", ask)

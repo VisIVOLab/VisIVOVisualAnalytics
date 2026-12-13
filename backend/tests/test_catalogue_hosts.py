@@ -63,9 +63,12 @@ def test_cds_maintenance_page_is_unavailable():
 def test_plain_404_5xx_timeout_and_refusal_are_unavailable():
     assert ch.host_failure(_http_error(404, "nope")) == "HTTP 404 (not found)"
     assert ch.host_failure(_http_error(503)) == "HTTP 503"
-    assert ch.host_failure(requests.exceptions.ConnectTimeout("t")) == "no answer in time"
+    assert ch.host_failure(requests.exceptions.ConnectTimeout("t")) == "no connection in time"
+    assert ch.host_failure(requests.exceptions.ReadTimeout("t")) == "no answer in time"
+    assert ch.host_failure(_http_error(403, "banned")) == "HTTP 403"
+    assert ch.host_failure(_http_error(401, "login")) == "HTTP 401"
     assert ch.host_failure(requests.exceptions.ConnectionError("refused")) == "connection failed"
-    assert ch.host_failure(ch.UnusableReply("x")) == "an answer that is not what was asked for"
+    assert ch.host_failure(ch.UnusableReply("x")) == "x"
 
 
 def test_pyvo_capabilities_404_is_unavailable():
@@ -79,6 +82,7 @@ def test_pyvo_capabilities_404_is_unavailable():
 def test_our_own_mistakes_are_not_unavailability():
     assert ch.host_failure(_http_error(400, "bad ADQL")) is None
     assert ch.host_failure(ValueError("bad radius")) is None
+    assert ch.host_failure(_http_error(400, "bad")) is None
     assert ch.host_failure(KeyError("x")) is None
 
 
@@ -109,7 +113,7 @@ def test_all_down_names_every_host_and_what_it_said():
     message = str(info.value)
     assert "SIMBAD is not available" in message
     assert "simbad.cds.unistra.fr: its maintenance page" in message
-    assert "simbad.harvard.edu: no answer in time" in message
+    assert "simbad.harvard.edu: no connection in time" in message
     assert "VISIVO_SIMBAD_HOSTS" in message
     assert [a.host for a in info.value.attempts] == list(ch.DEFAULT_HOSTS["simbad"])
 
@@ -271,7 +275,7 @@ def test_crossmatch_all_hosts_down_raises_the_named_outage(synthetic_fits_image)
     with patch("app.compute.astrometry.simbad_client", fake_simbad):
         with pytest.raises(ch.CatalogueUnavailable) as info:
             worker_crossmatch(str(synthetic_fits_image), 60.0, "simbad", 50)
-    assert "simbad.harvard.edu: no answer in time" in str(info.value)
+    assert "simbad.harvard.edu: no connection in time" in str(info.value)
 
 
 # ── cone search ──────────────────────────────────────────────────────────────
@@ -333,7 +337,7 @@ def test_cone_search_all_down_names_the_hosts(tmp_path, no_probe):
         _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
     text = str(info.value)
     assert "vizier.cds.unistra.fr: its maintenance page" in text
-    assert "vizier.cfa.harvard.edu: an answer that is not a VOTable" in text
+    assert "vizier.cfa.harvard.edu: a web page, not a table" in text
 
 
 def test_cone_search_probe_skips_a_host_that_never_connects(tmp_path, monkeypatch):
@@ -452,3 +456,292 @@ def test_cone_search_host_that_hangs_or_drops_the_connection_falls_back(tmp_path
 
     result = _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
     assert "cfa.harvard.edu" in result["url"] and result["total_rows"] == 1
+
+
+# ── second review: ordering, demotion, deadline, probe, real clients ─────────
+
+def test_the_named_host_goes_first_unless_it_is_cooling():
+    assert ch.ordered_hosts("vizier", prefer="vizier.cfa.harvard.edu")[0] == "vizier.cfa.harvard.edu"
+    ch._note_failure("vizier", "vizier.cfa.harvard.edu", "HTTP 503")
+    assert ch.ordered_hosts("vizier", prefer="vizier.cfa.harvard.edu") == [
+        "vizier.cds.unistra.fr", "vizier.cfa.harvard.edu"]
+
+
+def test_cone_search_tries_a_cooling_named_host_last(tmp_path, no_probe):
+    ch._note_failure("vizier", "vizier.cds.unistra.fr", "HTTP 503")
+    seen = []
+
+    def fake_open(url, **kwargs):
+        seen.append(url.split("/")[2])
+        return _response(VOTABLE)
+
+    _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
+    assert seen == ["vizier.cfa.harvard.edu"]
+
+
+@pytest.mark.parametrize("body", [b"Error: radius too large", b"\xef\xbb\xbf<?xml version='1.0'?><x/>",
+                                  b"\x1f\x8b\x08\x00gzip"])
+def test_cone_search_non_xml_answer_is_the_services_answer_not_an_outage(tmp_path, no_probe, body):
+    """A plain-text error, a BOM, a gzip body: shown by parse_votable, no mirror
+    tried, no host demoted for everyone."""
+    from app.cone_search import ConeSearchError
+
+    seen = []
+
+    def fake_open(url, **kwargs):
+        seen.append(url)
+        return _response(body)
+
+    with pytest.raises(ConeSearchError, match="readable VOTable"):
+        _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
+    assert len(seen) == 1
+    assert ch.ordered_hosts("vizier")[0] == "vizier.cds.unistra.fr"
+
+
+def test_cone_search_empty_body_and_html_are_outages(tmp_path, no_probe):
+    for body in (b"", b"  <!DOCTYPE html><title>x</title>"):
+        ch._failed_at.clear()
+        result = _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out",
+                       lambda url, b=body, **k: _response(b if "vizier.cds" in url else VOTABLE))
+        assert "cfa.harvard.edu" in result["url"]
+        assert ch.ordered_hosts("vizier")[0] == "vizier.cfa.harvard.edu"  # the web page demotes
+
+
+def test_sesame_reply_with_only_comments_is_not_a_missing_name():
+    def fake_get(url, **kwargs):
+        return _reply("# M31\n#!Simbad: timeout, try again\n")
+
+    with patch("requests.get", fake_get):
+        with pytest.raises(ch.CatalogueUnavailable):
+            ch.sesame_resolve("M31")
+
+
+def test_resolver_does_not_cache_a_reply_without_a_position():
+    import app.dependencies as deps
+
+    deps.clear_resolver_cache()
+    with patch("requests.get", lambda *a, **k: _reply("#!Simbad: timeout\n")):
+        first = deps._resolve_target_sync("M31")
+    assert first["valid"] is False
+    with patch("requests.get", lambda *a, **k: _reply(M31)):
+        assert deps._resolve_target_sync("M31")["valid"] is True
+    deps.clear_resolver_cache()
+
+
+def test_every_host_answering_a_bare_404_is_reported_as_not_found():
+    with pytest.raises(ch.CatalogueUnavailable) as info:
+        ch.query_with_mirrors("vizier", lambda h: (_ for _ in ()).throw(_http_error(404, "no such table")))
+    assert info.value.all_not_found
+    assert "answered 404 (not found) on every host" in str(info.value)
+    # one maintenance page among them: an outage again
+    def call(host):
+        raise _http_error(404, CDS_PAGE if "cds" in host else "x")
+
+    with pytest.raises(ch.CatalogueUnavailable) as info:
+        ch.query_with_mirrors("vizier", call)
+    assert not info.value.all_not_found and "is not available" in str(info.value)
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_a_refusing_host_falls_back_to_the_mirror(status):
+    def call(host):
+        if "cds" in host:
+            raise _http_error(status, "denied")
+        return "ok"
+
+    assert ch.query_with_mirrors("vizier", call) == ("ok", "vizier.cfa.harvard.edu")
+    assert ch.ordered_hosts("vizier")[0] == "vizier.cfa.harvard.edu"  # and is remembered
+
+
+def test_a_slow_read_or_a_table_parse_error_does_not_demote_the_host():
+    from astroquery.exceptions import TableParseError
+
+    for failure in (requests.exceptions.ReadTimeout("slow"), TableParseError("bad table")):
+        ch._failed_at.clear()
+        with pytest.raises(ch.CatalogueUnavailable):
+            ch.query_with_mirrors("vizier", lambda h, f=failure: (_ for _ in ()).throw(f))
+        assert ch.ordered_hosts("vizier") == list(ch.DEFAULT_HOSTS["vizier"]), failure
+
+
+def test_hosts_after_the_first_get_a_shorter_read_and_a_deadline_stops_the_list(monkeypatch):
+    monkeypatch.setenv("VISIVO_CATALOGUE_DEADLINE", "0.05")
+    monkeypatch.setenv("VISIVO_VIZIER_HOSTS", "a.example,b.example,c.example")
+    seen = []
+
+    def call(host):
+        seen.append((host, ch.attempt_timeouts()))
+        import time
+        time.sleep(0.1)
+        raise requests.exceptions.ConnectTimeout("t")
+
+    with pytest.raises(ch.CatalogueUnavailable) as info:
+        ch.query_with_mirrors("vizier", call)
+    assert [h for h, _ in seen] == ["a.example"]  # the deadline ended the list
+    assert [str(a) for a in info.value.attempts][1:] == [
+        "b.example: not tried: out of time", "c.example: not tried: out of time"]
+    # the budget is a context of the attempt only
+    assert ch.attempt_timeouts() == (6.0, 120.0)
+
+
+def test_fallback_hosts_read_timeout_is_capped(monkeypatch):
+    monkeypatch.setenv("VISIVO_VIZIER_HOSTS", "a.example,b.example")
+    seen = {}
+
+    def call(host):
+        seen[host] = ch.attempt_timeouts()
+        if host == "a.example":
+            raise _http_error(503)
+        return "ok"
+
+    ch.query_with_mirrors("vizier", call)
+    assert seen["a.example"][1] == 120.0 and seen["b.example"][1] == 60.0
+
+
+def test_the_probe_is_bounded_and_names_what_happened(monkeypatch):
+    import time
+
+    monkeypatch.setattr("socket.create_connection", lambda *a, **k: time.sleep(5))
+    start = time.monotonic()
+    with pytest.raises(ch.UnusableReply, match="no connection in time"):
+        ch.connect_probe("slow.example", 443, 0.1)
+    assert time.monotonic() - start < 2.0
+
+    def refuse(*a, **k):
+        raise ConnectionRefusedError(61, "Connection refused")
+
+    monkeypatch.setattr("socket.create_connection", refuse)
+    with pytest.raises(ch.UnusableReply, match="connection failed"):
+        ch.connect_probe("down.example", 443, 0.1)
+
+
+def test_cone_search_guard_runs_before_the_probe_and_a_proxy_skips_it(tmp_path, monkeypatch):
+    probed = []
+    monkeypatch.setattr("socket.create_connection", lambda addr, timeout=None: probed.append(addr) or MagicMock())
+    monkeypatch.setenv("VISIVO_CONE_SEARCH_ALLOWED_HOSTS", "vizier.cds.unistra.fr")
+
+    def fake_open(url, **kwargs):
+        raise _http_url_error(503)
+
+    from app.cone_search import ConeSearchError
+
+    with pytest.raises(ConeSearchError, match="not allowed"):
+        _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
+    assert [a[0] for a in probed] == ["vizier.cds.unistra.fr"]  # the refused mirror was never probed
+
+    monkeypatch.delenv("VISIVO_CONE_SEARCH_ALLOWED_HOSTS")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("NO_PROXY", "")
+    probed.clear()
+    result = _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out",
+                   lambda url, **k: _response(VOTABLE))
+    assert result["total_rows"] == 1 and probed == []
+
+
+# ── the real clients, with only the HTTP layer stubbed ───────────────────────
+
+VIZIER_VOTABLE = (
+    b'<?xml version="1.0"?><VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">'
+    b'<RESOURCE name="II/246"><TABLE name="II/246/out">'
+    b'<FIELD name="RAJ2000" datatype="double" unit="deg"/><FIELD name="DEJ2000" datatype="double" unit="deg"/>'
+    b'<DATA><TABLEDATA><TR><TD>%s</TD><TD>%s</TD></TR></TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>')
+
+
+def _stub_send(sent, answer):
+    def send(self, request, **kwargs):
+        sent.append((request.url, kwargs.get("timeout")))
+        status, body = answer(request.url)
+        response = requests.Response()
+        response.status_code = status
+        response._content = body
+        response.url = request.url
+        response.request = request
+        response.headers["Content-Type"] = "text/xml" if body[:5] == b"<?xml" else "text/html"
+        return response
+    return send
+
+
+def test_real_vizier_client_through_the_whole_crossmatch(synthetic_fits_image):
+    """The real ``Vizier`` bound to the mirror: host in the URL, the (connect, read)
+    tuple on the request, cache off, the table parsed. Only the adapter is stubbed."""
+    from astropy.io import fits
+
+    from app.compute.astrometry import worker_crossmatch
+
+    with fits.open(synthetic_fits_image) as hdul:
+        crval = (hdul[0].header["CRVAL1"], hdul[0].header["CRVAL2"])
+    sent = []
+
+    def answer(url):
+        if "vizier.cds" in url:
+            return 404, CDS_PAGE.encode()
+        return 200, VIZIER_VOTABLE % (str(crval[0]).encode(), str(crval[1]).encode())
+
+    with patch("requests.adapters.HTTPAdapter.send", _stub_send(sent, answer)):
+        result = worker_crossmatch(str(synthetic_fits_image), 60.0, "2MASS", 50)
+    assert [u.split("/")[2] for u, _ in sent] == ["vizier.cds.unistra.fr", "vizier.cfa.harvard.edu"]
+    assert sent[0][1] == (6.0, 120.0) and sent[1][1] == (6.0, 60.0)
+    assert result["catalogue_host"] == "vizier.cfa.harvard.edu"
+    assert result["n_sources"] == 1
+
+
+def test_real_simbad_client_is_bound_per_host_and_released(synthetic_fits_image):
+    """The real ``Simbad``: every request goes to the host it was bound to, with the
+    timeouts, a failing TAP capabilities fetch is classified, and the module-level
+    astroquery cache is emptied afterwards."""
+    from astroquery.simbad.core import _cached_query_tap
+
+    from app.compute.astrometry import worker_crossmatch
+
+    sent = []
+    with patch("requests.adapters.HTTPAdapter.send",
+               _stub_send(sent, lambda url: (404, CDS_PAGE.encode()))):
+        with pytest.raises(ch.CatalogueUnavailable) as info:
+            worker_crossmatch(str(synthetic_fits_image), 60.0, "simbad", 50)
+    hosts = [u.split("/")[2] for u, _ in sent]
+    assert set(hosts) == {"simbad.cds.unistra.fr", "simbad.harvard.edu"}
+    assert hosts.index("simbad.harvard.edu") > hosts.index("simbad.cds.unistra.fr")
+    assert sent[0][1] == (6.0, 120.0) and sent[-1][1] == (6.0, 60.0)
+    assert [a.host for a in info.value.attempts] == ["simbad.cds.unistra.fr", "simbad.harvard.edu"]
+    assert _cached_query_tap.cache_info().currsize == 0
+
+
+def test_concurrent_requests_demote_consistently_and_never_share_a_host():
+    import threading
+
+    errors = []
+    answered = []
+
+    def call(host):
+        if "cds" in host:
+            raise _http_error(503)
+        return host
+
+    def worker():
+        try:
+            answered.append(ch.query_with_mirrors("vizier", call)[1])
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors and set(answered) == {"vizier.cfa.harvard.edu"}
+    assert ch.ordered_hosts("vizier")[0] == "vizier.cfa.harvard.edu"
+    # a request that fails for its own reasons, concurrently, demotes nobody
+    ch._failed_at.clear()
+    outcomes = []
+
+    def bad():
+        try:
+            ch.query_with_mirrors("vizier", lambda h: (_ for _ in ()).throw(_http_error(400, "bad")))
+        except requests.HTTPError:
+            outcomes.append("raised")
+
+    threads = [threading.Thread(target=bad) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert outcomes == ["raised"] * 20 and ch.ordered_hosts("vizier")[0] == "vizier.cds.unistra.fr"

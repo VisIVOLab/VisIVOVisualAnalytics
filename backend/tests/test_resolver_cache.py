@@ -184,8 +184,10 @@ def test_result_ra_dec_are_correct(monkeypatch):
 
 
 def test_failed_lookup_is_cached(monkeypatch):
+    from app.catalogue_hosts import NameNotFound
+
     calls: list[str] = []
-    _install_fake_skycoord(monkeypatch, calls, raise_exc=Exception("Name not found"))
+    _install_fake_skycoord(monkeypatch, calls, raise_exc=NameNotFound("Name not found"))
 
     resolve = _fn()
     r1 = resolve("zzz_unknown_object")
@@ -205,6 +207,19 @@ def test_failed_lookup_error_message_preserved(monkeypatch):
 
     assert r["valid"] is False
     assert "Sesame timeout" in r["error"]
+
+
+def test_other_failures_are_reported_but_not_cached(monkeypatch):
+    """A refusal, a 403, a bug: the name may well resolve on the next call."""
+    calls: list[str] = []
+    _install_fake_skycoord(monkeypatch, calls, raise_exc=RuntimeError("HTTP 403"))
+
+    resolve = _fn()
+    r1 = resolve("m31")
+    r2 = resolve("m31")
+
+    assert r1["valid"] is False and "403" in r1["error"]
+    assert len(calls) == 2, "only 'no resolver knows it' may be remembered"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

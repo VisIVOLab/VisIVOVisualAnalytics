@@ -322,7 +322,8 @@ refused. Redirects are checked with the same policy.
 | `VISIVO_SIMBAD_HOSTS` | `simbad.cds.unistra.fr,simbad.harvard.edu` | SIMBAD hosts, in order, for the cross-match. |
 | `VISIVO_SESAME_URLS` | `https://cds.unistra.fr/cgi-bin/nph-sesame/,https://vizier.cfa.harvard.edu/viz-bin/nph-sesame/` | Sesame base URLs, in order, for name resolution (`/v1/resolve/target`, the ALMA target field). |
 | `VISIVO_CATALOGUE_CONNECT_TIMEOUT` | `6` | Seconds to wait for a catalogue host to answer at all before trying the next. |
-| `VISIVO_CATALOGUE_READ_TIMEOUT` | `120` | Seconds to wait for the reply once connected (Sesame: at most 30). |
+| `VISIVO_CATALOGUE_READ_TIMEOUT` | `120` | Seconds to wait for the reply once connected (Sesame: at most 30; 60 at most on the hosts after the first). |
+| `VISIVO_CATALOGUE_DEADLINE` | `150` | Seconds after which no further host of a service is started. |
 | `VISIVO_OPENURL_ALLOWED_HOSTS` | unset | Allowlist for `/v1/datasets/open_url` (opening a dataset by URL, as SKAVA access URLs do). |
 | `VISIVO_OPENURL_BLOCK_PRIVATE` | off | `1`/`true`/`yes` refuses private and loopback addresses on the open-URL route too. Off by default because federated data nodes often sit on private networks. |
 | `VISIVO_SAMP_ALLOWED_HOSTS` | unset | Allowlist for `/v1/samp/import-url`, the route that downloads a URL received over SAMP into the backend's SAMP store. A hub's own loopback URLs are refused there; the desktop client downloads those itself and uploads them. |
@@ -406,15 +407,19 @@ remote one, is never stopped by the client.
 SIMBAD, VizieR and the Sesame name resolver are run by CDS and mirrored by other
 institutes. A call tries the hosts of its service in the order given by
 `VISIVO_SIMBAD_HOSTS`, `VISIVO_VIZIER_HOSTS` or `VISIVO_SESAME_URLS` (comma-separated, first
-host first) and uses the first that answers. A host counts as unavailable when it does
-not connect within `VISIVO_CATALOGUE_CONNECT_TIMEOUT`, times out, answers with a 5xx or
-429, answers 404 (CDS answers every path with a 404 "This page is currently
-unavailable" page during an outage), or answers 200 with a page that is not what was
-asked for. A request the service refuses for its own reasons (a 400, an error inside a
-VOTable) is not retried on another host.
+host first) and uses the first that answers. A host counts as unavailable when it does not connect within
+`VISIVO_CATALOGUE_CONNECT_TIMEOUT`, times out, answers 5xx, 429, 403 or 401 (a rate limit
+or a ban), answers 404 (CDS answers every path with a 404 "This page is currently
+unavailable" page during an outage), or answers 200 with a web page or an empty body. A
+request the service refuses for its own reasons (a 400, an error inside a VOTable, a
+plain-text error) is not retried on another host. When every host answers a bare 404, the
+message says "not found" rather than "not available".
 
-A host that failed is tried last for the next two minutes, so one outage costs one slow
-attempt rather than one per request. When every host fails, the cross-match answers 503
+A host that fails because it is down or refusing (no connection, 5xx, 429, 403, the
+maintenance page, a web page) is tried last for the next two minutes, so one outage costs
+one slow attempt rather than one per request. A slow read, a bare 404 or a reply that is not
+a table does not demote it. The hosts after the first get a read timeout of at most 60 s, and
+no host is started after `VISIVO_CATALOGUE_DEADLINE`. When every host fails, the cross-match answers 503
 with a message that names each host and what it said, for example `VizieR is not
 available right now. Hosts tried: vizier.cds.unistra.fr: its maintenance page (HTTP 404,
 page unavailable); vizier.cfa.harvard.edu: no answer in time.`; the same text reaches the

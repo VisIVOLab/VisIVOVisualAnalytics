@@ -13,7 +13,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
-from ..catalogue_hosts import UnusableReply, query_with_mirrors, simbad_client, vizier_client
+from ..catalogue_hosts import UnusableReply, query_with_mirrors, simbad_client, simbad_release, vizier_client
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
 from ._common import (  # noqa: F401
     logger,
@@ -616,17 +616,20 @@ def worker_crossmatch(
 
         def _ask_simbad(host: str):
             simbad = simbad_client(host, upstream_row_cap)
-            # ra/dec (decimal degrees) are default outputs in recent astroquery;
-            # older versions need them requested explicitly. Best-effort either way.
-            for _fld in ("ra", "dec", "ra(d)", "dec(d)"):
-                try:
-                    simbad.add_votable_fields(_fld)
-                except Exception:  # noqa: BLE001
-                    pass
-            return simbad.query_region(
-                SkyCoord(ra_cen, dec_cen, unit="deg"),
-                radius=search_radius_deg * _u.deg,
-            )
+            try:
+                # ra/dec (decimal degrees) are default outputs in recent astroquery;
+                # older versions need them requested explicitly. Best-effort either way.
+                for _fld in ("ra", "dec", "ra(d)", "dec(d)"):
+                    try:
+                        simbad.add_votable_fields(_fld)
+                    except Exception:  # noqa: BLE001
+                        pass
+                return simbad.query_region(
+                    SkyCoord(ra_cen, dec_cen, unit="deg"),
+                    radius=search_radius_deg * _u.deg,
+                )
+            finally:
+                simbad_release(simbad)
 
         result_table, answered_by = query_with_mirrors("simbad", _ask_simbad)
         centre_coord = SkyCoord(ra_cen, dec_cen, unit="deg")
