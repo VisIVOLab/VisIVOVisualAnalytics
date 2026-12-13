@@ -10,6 +10,7 @@
 #include "app/SessionRemoval.h"
 
 #include <QHash>
+#include <QIcon>
 #include <QList>
 #include <QString>
 #include <QWidget>
@@ -81,6 +82,7 @@ public:
     void selectForView(const QString &viewTag, const QString &productId);
 
 private:
+    QIcon swatchIcon(const QString &color);
     /// True while the code, not the user, moves the selection: such a move must
     /// stay passive (a product registering itself must never steal a pane).
     bool m_selectingProgrammatically = false;
@@ -223,6 +225,7 @@ private:
     int m_lastRegionSelected = -1;     ///< the list's selection setRegions() last showed
     bool m_updatingOverlays = false;   ///< setOverlays() is writing rows
     bool m_regionProvenance = false;   ///< see setProvenanceFollowsRegions()
+    QHash<QString, QIcon> m_swatchIcons;   ///< one icon per colour, reused by every row written
     QString m_overlaySignature;        ///< rows shown now (OverlayTreeView::signature)
     QStandardItemModel *m_model = nullptr;
     QString m_ownerScope;              ///< this tree's window scope; empty = unscoped (show all)

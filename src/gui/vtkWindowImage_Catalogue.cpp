@@ -27,7 +27,6 @@
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
 #include "SedBuilder.h"
-#include "HeapHistogram.h"
 #include "ToolProgressSheet.h"
 #include "SedWindow.h"
 #include "qcustomplot.h"
@@ -185,52 +184,6 @@ std::size_t heapInUseBytes()
 #else
     return 0;
 #endif
-}
-/// A line of the heap log between the steps of a query and of a removal, so the step that
-/// keeps memory shows as the one after which the number does not come back (#889).
-void heapMark(const char *stage)
-{
-    static const bool on = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") != 0;
-    if (on)
-        qInfo().noquote() << QStringLiteral("[catalogue] heap %1 MB at %2")
-                                     .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1)
-                                     .arg(QLatin1String(stage));
-}
-/// With VISIVO_CATALOGUE_DEBUG=2: the size classes of the blocks that are in use now and were
-/// not at the last call with the same @p slot, largest growth first. Called at the same
-/// point of every cycle, a leak shows as the same classes growing each time.
-void heapGrowthByBlockSize(int slot, const char *stage)
-{
-    static const bool on = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") >= 2;
-    if (!on || slot < 0 || slot > 1)
-        return;
-    static std::unique_ptr<visivo::HeapHistogram> last[2];
-    auto now = std::make_unique<visivo::HeapHistogram>();
-    if (!visivo::takeHeapHistogram(*now))
-        return;
-    if (last[slot]) {
-        struct Grown { std::size_t size; long blocks; };
-        std::vector<Grown> grown;
-        for (std::size_t c = 0; c < visivo::HeapHistogram::kClasses; ++c) {
-            const long delta = long(now->blocks[c]) - long(last[slot]->blocks[c]);
-            if (delta > 0)
-                grown.push_back({ c * visivo::HeapHistogram::kClass, delta });
-        }
-        std::sort(grown.begin(), grown.end(), [](const Grown &a, const Grown &b) {
-            return double(a.size) * double(a.blocks) > double(b.size) * double(b.blocks);
-        });
-        QStringList lines;
-        for (std::size_t i = 0; i < grown.size() && i < 10; ++i)
-            lines << QStringLiteral("%1 B x %2 (+%3 KB)")
-                             .arg(grown[i].size).arg(grown[i].blocks)
-                             .arg(double(grown[i].size) * double(grown[i].blocks) / 1e3, 0, 'f', 0);
-        qInfo().noquote() << QStringLiteral("[catalogue] blocks grown since the last %1: %2; blocks over 1 MiB %3 -> %4 (%5 MB -> %6 MB)")
-                                     .arg(QLatin1String(stage), lines.join(QStringLiteral("; ")))
-                                     .arg(last[slot]->largeBlocks).arg(now->largeBlocks)
-                                     .arg(double(last[slot]->largeBytes) / 1e6, 0, 'f', 1)
-                                     .arg(double(now->largeBytes) / 1e6, 0, 'f', 1);
-    }
-    last[slot] = std::move(now);
 }
 constexpr double catalogueMarkerHalfSize = 3.0;
 constexpr int maxCatalogueLabelCount = 200;
@@ -543,11 +496,8 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
                 : QFileInfo(parsed.sourcePath).absoluteDir().dirName();
         L.name = vo::uniqueOverlayName(taken, L.name, folder);
     }
-    heapMark("overlay built");
     CatalogueOverlayLayer *placed = this->installCatalogueLayer(std::move(built));
-    heapMark("overlay installed");
     this->rebuildCatalogueOverlay(*placed);
-    heapMark("overlay drawn data rebuilt");
     placed->actor->SetVisibility(placed->visible ? 1 : 0);
     // A load shows the table; switching between overlays later does not reopen a dock the
     // user closed.
@@ -556,7 +506,6 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
     // The table, the Tools entries and the Inspector block are about the overlay just
     // loaded; its band panel (VLKB sources only) is mounted by that caller.
     this->setActiveCatalogue(placed->id);
-    heapMark("overlay made active (table, tabs, actions, Inspector)");
     this->updateCatalogueOverlayLabels();
     // One message, caveat included: a warning shown before this line was
     // overwritten by it in the same synchronous flow.
@@ -574,7 +523,6 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
                                           .arg(skippedProjection);
     }
     ui->vtk->renderWindow()->Render();
-    heapMark("overlay rendered");
     return placed;
 }
 
@@ -806,12 +754,8 @@ void vtkWindowImage::removeCatalogueLayer(int id)
                 ? -1
                 : this->m_catalogueLayers.back()->id;
     }
-    heapMark("removed overlay, before the table moves on");
     this->setActiveCatalogue(this->m_activeCatalogueId);
-    heapMark("removal: next overlay made active");
     ui->vtk->renderWindow()->Render();
-    heapMark("removal: rendered");
-    heapGrowthByBlockSize(0, "removal");
 }
 
 void vtkWindowImage::clearCatalogueOverlay()
@@ -2307,8 +2251,6 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                                            double glatMin, double glatMax)
 {
     if (this->m_vlkbCatWatcher.isRunning()) return;
-    heapMark("query starts");
-    heapGrowthByBlockSize(1, "query start");
     const QString vlkbUrl = vlkbBaseUrl();
     if (this->vlkbCatIsContour()) {
         // Filaments and bubbles are the same shape from two tables. The bubble
@@ -2398,7 +2340,6 @@ void vtkWindowImage::beginVlkbRegionSelect(VlkbOverlayKind kind)
     if (!this->m_vlkbReleaseTag)
         this->m_vlkbReleaseTag = iren->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                                    &vtkWindowImage::onVlkbSelectRelease, 1.0);
-    heapMark("region select armed");
     if (ui->vtk) ui->vtk->setCursor(Qt::CrossCursor);
     this->statusBar()->showMessage(
             u"Drag a rectangle to query %1 in that area (or click once for the whole image)."_s
@@ -2434,7 +2375,6 @@ void vtkWindowImage::endVlkbRegionSelect()
     if (ui->vtk) ui->vtk->setCursor(Qt::ArrowCursor);
     this->statusBar()->clearMessage();
     if (ui->vtk && ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
-    heapMark("region select ended");
 }
 
 void vtkWindowImage::onVlkbSelectPress()
@@ -2658,7 +2598,6 @@ void vtkWindowImage::onVlkbCatalogueReady()
                                          vlkbCatalogueNoun(this->m_vlkbCatKind)));
         return;
     }
-    heapMark("answer parsed to entries");
     CatalogueOverlayLayer *placed = this->applyCatalogueOverlayResult(parsed);
     if (!placed)
         return;
@@ -2739,12 +2678,19 @@ void vtkWindowImage::ensureVlkbBandPanel(bool reveal)
         rowLayout->addWidget(cb);
         // The colour: a swatch and the band's name on one button, so a click on either
         // opens the picker.
-        QPixmap swatch(16, 16);
         const QColor col = vlkbBandQColor(colours, band);
-        swatch.fill(col);
         auto *pick = new QToolButton(row);
         pick->setAutoRaise(true);
-        pick->setIcon(QIcon(swatch));
+        // One icon per colour, kept: a new pixmap on every rebuild leaves its painted copies
+        // (each size, mode and screen scale) in Qt's pixmap cache under a key nothing asks for
+        // again, about 1.4 MB for each query (#889).
+        auto swatchIcon = this->m_bandSwatchIcons.find(col.rgba());
+        if (swatchIcon == this->m_bandSwatchIcons.end()) {
+            QPixmap swatch(16, 16);
+            swatch.fill(col);
+            swatchIcon = this->m_bandSwatchIcons.insert(col.rgba(), QIcon(swatch));
+        }
+        pick->setIcon(swatchIcon.value());
         pick->setText(vlkbBandLabel(band));
         pick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         pick->setToolTip(colours.isCustom(band)
@@ -2774,7 +2720,6 @@ void vtkWindowImage::ensureVlkbBandPanel(bool reveal)
     m_toolSettings.claim(u"Catalogue overlay"_s, content, reveal);
     if (oldContent && oldContent != content)
         oldContent->deleteLater();
-    heapMark("band panel built");
 }
 
 void vtkWindowImage::refreshCatalogueSettings()

@@ -45,6 +45,7 @@
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QHash>
+#include <QIcon>
 #include "vtk/LutScale.h"
 
 #include <QMainWindow>
@@ -772,6 +773,7 @@ private:
     /// Band filter of the catalogue overlay, rebuilt whenever the band set
     /// changes and mounted as that tool's settings.
     QPointer<QWidget> m_vlkbBandContent;
+    QHash<QRgb, QIcon> m_bandSwatchIcons;   ///< one icon per band colour, reused by every rebuild
     /// Tools whose settings are currently claimable, most recently switched on
     /// LAST. Turning one off must hand the panel back to whichever is still on,
     /// not blank it: contours on, vectors on, vectors off used to leave the

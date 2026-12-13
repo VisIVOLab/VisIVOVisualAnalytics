@@ -865,7 +865,6 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage.cpp
         src/gui/vtkWindowImage.h
         src/gui/vtkWindowImage_Catalogue.cpp
-        src/gui/HeapHistogram.cpp
         src/gui/CatalogueOverlayLayer.cpp
         src/gui/CatalogueOverlayLayer.h
         src/gui/ArepoExtractDialog.cpp
@@ -1393,11 +1392,9 @@ vtk_module_autoinit(
 #   cmake --build build --target catalogue_layer_release
 add_executable(catalogue_layer_release EXCLUDE_FROM_ALL
         tools/catalogue_layer_release.cpp
-        src/gui/CatalogueOverlayLayer.cpp
-        src/gui/HeapHistogram.cpp
-        src/gui/CatalogueTableModel.cpp)
+        src/gui/CatalogueOverlayLayer.cpp)
 target_include_directories(catalogue_layer_release PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/gui)
-target_link_libraries(catalogue_layer_release PRIVATE ${VTK_LIBRARIES} Qt::Core Qt::Concurrent Qt::Network Qt::Widgets)
+target_link_libraries(catalogue_layer_release PRIVATE ${VTK_LIBRARIES} Qt::Core Qt::Concurrent)
 vtk_module_autoinit(
         TARGETS catalogue_layer_release
         MODULES ${VTK_LIBRARIES}
