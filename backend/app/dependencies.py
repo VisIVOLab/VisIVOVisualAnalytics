@@ -30,6 +30,7 @@ from astropy.table import Table
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from .auth import verify_token, multi_user_mode
+from .catalogue_hosts import CatalogueUnavailable, NameNotFound, sesame_resolve
 from .fits_dataset import ScientificFitsDataset
 from .product_cache import PRODUCT_CACHE, file_identity
 from .text_table import read_delimited_table
@@ -2753,26 +2754,34 @@ def _normalize_target_name(name: str) -> str:
 
 @functools.lru_cache(maxsize=128)
 def _resolve_target_cached(norm_name: str) -> dict:
-    """Actual Sesame resolution, LRU-cached by normalized name. Failures are
-    cached too (so a bad/timed-out lookup is not retried on every call). The
-    same dict object is returned on a cache hit."""
+    """Actual Sesame resolution, LRU-cached by normalized name. Only two outcomes are
+    kept: a position, and "no resolver knows this name" (so a bad name is not asked
+    again on every call); the same dict object is returned on a cache hit. Anything
+    else (every host down, a refusal, a bug) is raised through the cache, so it is
+    not remembered and the next call asks again."""
     try:
-        from astropy.coordinates import SkyCoord  # type: ignore
-        coord = SkyCoord.from_name(norm_name)
-        return {
-            "valid": True, "error": "",
-            "ra_deg": float(coord.ra.deg), "dec_deg": float(coord.dec.deg),
-            "resolved_name": norm_name, "source": "sesame",
-        }
-    except Exception as exc:
+        ra_deg, dec_deg, base = sesame_resolve(norm_name)
+    except NameNotFound as exc:
         return {
             "valid": False, "error": str(exc),
             "ra_deg": 0.0, "dec_deg": 0.0, "resolved_name": "", "source": "",
         }
+    logger.debug("[resolve] %r resolved by %s", norm_name, base)
+    return {
+        "valid": True, "error": "",
+        "ra_deg": ra_deg, "dec_deg": dec_deg,
+        "resolved_name": norm_name, "source": "sesame",
+    }
 
 
 def _resolve_target_sync(name: str) -> dict:
-    return _resolve_target_cached(_normalize_target_name(name))
+    try:
+        return _resolve_target_cached(_normalize_target_name(name))
+    except Exception as exc:  # noqa: BLE001 — reported to the caller, not cached
+        if not isinstance(exc, CatalogueUnavailable):
+            logger.warning("[resolve] %r failed: %s", name, exc)
+        return {"valid": False, "error": str(exc), "ra_deg": 0.0, "dec_deg": 0.0,
+                "resolved_name": "", "source": ""}
 
 
 def clear_resolver_cache() -> None:

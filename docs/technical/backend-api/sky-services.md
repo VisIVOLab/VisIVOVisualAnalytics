@@ -99,6 +99,10 @@ VizieR — use `/v1/resolve/cone_search` for that and overlay the CSV it writes.
 Returns `valid`, `error`, `ra_deg`, `dec_deg`, `resolved_name` and `source`
 (the service that resolved it).
 
+The name goes to Sesame, on each host of `VISIVO_SESAME_URLS` in turn until one
+answers; when none does, `error` names every host and what it said. A name no host
+knows is cached; an outage is not.
+
 ### `POST /v1/resolve/cone_search`
 A VO Simple Cone Search against any service.
 
@@ -125,6 +129,10 @@ carries (a VizieR cone-search URL has its own parameters, and appending a second
 `?` produces something that is not a URL). The URL is user-supplied, so it goes
 through the SSRF guard; when `VISIVO_CONE_SEARCH_ALLOWED_HOSTS` is set, only the
 hosts it lists are accepted.
+A VizieR cone-search URL (`/viz-bin/conesearch/...` on a host of
+`VISIVO_VIZIER_HOSTS`) is tried on each VizieR host when the one asked for is
+unavailable, and `url` in the reply is the request that was answered. A URL of any other
+service is tried once. See [Catalogue services and their mirrors](../configuration.md#catalogue-services-and-their-mirrors).
 A service reports failure *inside* a valid VOTable, so an empty table is not
 necessarily an empty sky — that `INFO value="ERROR"` is raised as the error.
 
