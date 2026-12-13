@@ -362,6 +362,25 @@ def decode_rgb(req, drawn_side: int) -> np.ndarray | None:
         raise ValueError(f"The RGB composite could not be read: {exc}") from exc
 
 
+def _level_with_image(ax, bars, side: str) -> None:
+    """Make each colour bar as long as the image beside it, not as long as the slot the
+    axes were given. A picture that is wider than tall in a slot (or taller than wide) is
+    drawn smaller than its axes box, and a bar laid along the whole box runs past the
+    picture, under the x axis and over its labels. The bar keeps its place across the
+    figure and takes the picture's extent along it."""
+    ax.apply_aspect()   # the picture's own position, which matplotlib settles only at draw time
+    pic = ax.get_position()
+    for bar_ax in bars:
+        # fig.colorbar gives the bar a 20:1 box aspect, which would shrink it again inside
+        # the position set here when the figure is drawn.
+        bar_ax.set_box_aspect(None)
+        box = bar_ax.get_position()
+        if side in ("left", "right"):
+            bar_ax.set_position([box.x0, pic.y0, box.width, pic.height])
+        else:
+            bar_ax.set_position([pic.x0, box.y0, pic.width, box.height])
+
+
 def _channel_bars(fig, ax, channels, req, family: str) -> None:
     """One small colour bar per channel, side by side to the right of the plot (or on
     the side the figure's colour bar is set to), outside the axes: never over the data."""
@@ -370,6 +389,7 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
 
     side = req.colorbar_position
     parents = [ax]   # each bar is placed beyond the plot and the bars already there
+    placed = []
     for index, channel in enumerate(channels):
         lo, hi = float(channel.vmin), float(channel.vmax)
         if not (np.isfinite(lo) and np.isfinite(hi)) or lo == hi:
@@ -383,6 +403,7 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
                if index == 0 else {"right": 0.16, "left": 0.16, "bottom": 0.2, "top": 0.14}[side])
         cbar = fig.colorbar(mappable, ax=parents, location=side, fraction=0.04, pad=pad)
         parents.append(cbar.ax)
+        placed.append(cbar.ax)
         label = channel.name or f"Channel {index + 1}"
         if channel.unit:
             label = f"{label} ({channel.unit})"
@@ -392,6 +413,7 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
             _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
         for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
             lab.set_fontfamily(family)
+    _level_with_image(ax, placed, side)
 
 
 def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
@@ -563,6 +585,7 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
                 _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
             for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
                 lab.set_fontfamily(family)
+            _level_with_image(ax, [cbar.ax], req.colorbar_position)
 
         buf = io.BytesIO()
         kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}

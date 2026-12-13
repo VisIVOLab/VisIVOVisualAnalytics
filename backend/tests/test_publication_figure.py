@@ -311,6 +311,26 @@ def test_cmap_names_of_the_viewer_registry_resolve():
         assert resolve_cmap(name) is not None, name
 
 
+@pytest.mark.parametrize("shape", [(100, 400), (400, 100), (200, 200)])
+@pytest.mark.parametrize("side", ["right", "left", "top", "bottom"])
+def test_colour_bar_is_as_long_as_the_picture_not_the_slot(shape, side):
+    """A picture wider than tall is drawn smaller than its axes box; the bar beside it
+    used to take the whole box, running under the x axis over its labels (#883)."""
+    from matplotlib.figure import Figure
+    from app.publication_figure import _level_with_image
+    fig = Figure(figsize=(6, 4), dpi=100)
+    ax = fig.add_subplot(1, 1, 1)
+    image = ax.imshow(np.random.default_rng(1).random(shape), origin="lower", aspect="equal")
+    bar = fig.colorbar(image, ax=ax, location=side, fraction=0.046, pad=0.04)
+    _level_with_image(ax, [bar.ax], side)
+    fig.savefig(io.BytesIO(), format="png")   # the aspects are applied when it is drawn
+    pic, box = ax.get_position(), bar.ax.get_position()
+    if side in ("left", "right"):
+        assert box.y0 == pytest.approx(pic.y0) and box.height == pytest.approx(pic.height)
+    else:
+        assert box.x0 == pytest.approx(pic.x0) and box.width == pytest.approx(pic.width)
+
+
 def test_format_of():
     from app.publication_figure import format_of
     assert [format_of(n) for n in ("a.PDF", "a.svg", "a.eps", "a.png", "a", "a.tif")] == [

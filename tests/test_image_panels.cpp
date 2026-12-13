@@ -339,6 +339,38 @@ void TestImagePanels::chrome_theBlockIsCentredInTheFrame()
     }
 }
 
+void TestImagePanels::chrome_theBarIsLevelWithThePictureNotThePanel()
+{
+    // A panel's bar ran from the header to the foot of the panel: under the x axis, over its
+    // labels (#883). It is now as tall as the picture, inside the plot's frame whatever the shape.
+    const Gutter room{ 100.0, 8.0, 58.0, 14.0 };
+    const double viewportW = 300.0, viewportH = 260.0;
+    for (const Extent &kept : { Extent{ 100.0, 100.0 }, Extent{ 1000.0, 100.0 }, Extent{ 100.0, 1000.0 } }) {
+        const PictureBox box = pictureBox(kept, viewportW, viewportH, room);
+        QVERIFY(box.top >= room.top - 1e-9);
+        QVERIFY(box.bottom <= viewportH - room.bottom + 1e-9);
+        QVERIFY(box.right <= viewportW - room.right + 1e-9);
+        QCOMPARE(box.right, pictureRight(kept, viewportW, viewportH, room));
+        // Centred in the frame the axes leave.
+        QVERIFY(std::abs((box.top - room.top) - (viewportH - room.bottom - box.bottom)) < 1e-9);
+        // The bar: plot starting 5 px under the host's top, on a 2x display.
+        const auto [top, height] = pictureSpan(box, 5.0, 2.0);
+        QVERIFY(height >= 1);
+        QVERIFY(top >= 5 + static_cast<int>(std::lround(room.top / 2.0)) - 1);
+        QVERIFY(top + height <= 5 + static_cast<int>(std::lround((viewportH - room.bottom) / 2.0)) + 1);
+    }
+    // A wide picture is far shorter than the frame: the bar is as short, not the frame's height.
+    const PictureBox wide = pictureBox({ 1000.0, 100.0 }, viewportW, viewportH, room);
+    QVERIFY(wide.bottom - wide.top < 0.5 * (viewportH - room.bottom - room.top));
+    // A picture that is not known (nothing kept yet): the frame the axes leave.
+    const PictureBox unknown = pictureBox({}, viewportW, viewportH, room);
+    QCOMPARE(unknown.top, room.top);
+    QCOMPARE(unknown.bottom, viewportH - room.bottom);
+    // A viewport too small for its gutter is fitted whole, and a bar is at least a pixel tall.
+    QCOMPARE(pictureSpan(pictureBox({ 1.0, 1.0 }, 20.0, 20.0, room), 0.0, 1.0).first, 0);
+    QVERIFY(pictureSpan(PictureBox{ 0.0, 0.0, 10.0, 10.0 }, 0.0, 1.0).second >= 1);
+}
+
 void TestImagePanels::chrome_gutterNeverTakesMoreThanTheBody()
 {
     const Rect frame = viewport(Layout::TwoByTwo, 3, 400, 300, 3);

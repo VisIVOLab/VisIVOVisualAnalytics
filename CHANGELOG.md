@@ -13,6 +13,17 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Colour bars level with the picture, and even ticks for every stretch (#883)
+
+- **A panel's colour bar is as tall as its picture.** In the 1x2, 2x1 and 2x2 views the bar
+  ran down to the foot of the panel, under the x axis and over its last label ("39.67" read
+  ".67"). It now spans the picture's own height, clear of the axes in every panel shape.
+- **The publication figure's bar is as long as the picture too.** For an image wider than
+  tall (or taller than wide) the figure's bar took the whole axes box; it now matches the picture.
+- **Ticks of a Power (or any) stretch.** The labels stay at five even places along the bar, the
+  data value at each. Where a stretch crowds the values (833.309, 833.310, 834.127) they are
+  written with three digits, and a label that would repeat the one below is left out.
+
 ### One Blend mode for comparing layers (#881)
 
 - **Blend replaces Additive, and the per-card *blend* tick is gone.** *Compare ▸

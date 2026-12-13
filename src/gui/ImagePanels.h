@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace visivo::panels {
@@ -294,20 +295,53 @@ inline Fit fitInFrame(const Extent &kept, double viewportW, double viewportH, co
     return out;
 }
 
-/// The x of the right edge of the picture fitInFrame() leaves in a viewport @p viewportW by
-/// @p viewportH with @p gutter around it, in that viewport's pixels: the frame's centre plus half
-/// the picture's width. The panel's colour bar stands a gap right of it (#846).
-inline double pictureRight(const Extent &kept, double viewportW, double viewportH, const Gutter &gutter)
+/// Where fitInFrame() leaves the picture in a viewport, in that viewport's pixels (x from the
+/// left, y DOWN from the top): the frame's centre plus or minus half the picture's size. The
+/// panel's colour bar stands a gap right of it (#846) and is as tall as it (#883).
+struct PictureBox
+{
+    double left{ 0.0 }, right{ 0.0 }, top{ 0.0 }, bottom{ 0.0 };
+};
+
+inline PictureBox pictureBox(const Extent &kept, double viewportW, double viewportH, const Gutter &gutter)
 {
     Gutter g = gutter;
     if (viewportW - g.left - g.right < 16.0 || viewportH - g.bottom - g.top < 16.0)
         g = {};
     const double frameW = viewportW - g.left - g.right;
     const double frameH = viewportH - g.bottom - g.top;
+    // Not known: the whole frame, as a picture that fills it.
+    PictureBox box{ g.left, g.left + frameW, g.top, g.top + frameH };
     if (!(kept.w > 0.0) || !(kept.h > 0.0) || !(frameW > 0.0) || !(frameH > 0.0))
-        return g.left + frameW;
+        return box;
     const double perPixel = std::max(kept.h / frameH, kept.w / frameW);
-    return g.left + 0.5 * frameW + 0.5 * kept.w / perPixel;
+    const double halfW = 0.5 * kept.w / perPixel, halfH = 0.5 * kept.h / perPixel;
+    box.left = g.left + 0.5 * frameW - halfW;
+    box.right = g.left + 0.5 * frameW + halfW;
+    box.top = g.top + 0.5 * frameH - halfH;
+    box.bottom = g.top + 0.5 * frameH + halfH;
+    return box;
+}
+
+/// The x of the right edge of the picture fitInFrame() leaves in a viewport @p viewportW by
+/// @p viewportH with @p gutter around it, in that viewport's pixels. The panel's colour bar
+/// stands a gap right of it (#846).
+inline double pictureRight(const Extent &kept, double viewportW, double viewportH, const Gutter &gutter)
+{
+    return pictureBox(kept, viewportW, viewportH, gutter).right;
+}
+
+/// The vertical extent a panel's colour bar takes, (top, height) in whole pixels counted down
+/// from the top of the widget the bar stands in: the picture's own height, so the bar is level
+/// with the image and never runs under the x axis' labels or titles (#883). @p plotTop is
+/// where the plot's viewport starts in that widget, @p scale the device pixels per logical one
+/// (the viewport and its gutter are in device pixels). At least a pixel tall.
+inline std::pair<int, int> pictureSpan(const PictureBox &box, double plotTop, double scale)
+{
+    const double s = scale > 0.0 ? scale : 1.0;
+    const int top = static_cast<int>(std::lround(plotTop + box.top / s));
+    const int bottom = static_cast<int>(std::lround(plotTop + box.bottom / s));
+    return { top, std::max(1, bottom - top) };
 }
 
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window

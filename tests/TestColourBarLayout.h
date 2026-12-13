@@ -23,6 +23,7 @@ private slots:
     void offsetsStartAtTheEdge();
     void ticksAreFiveLabelledQuarters();
     void ticksFollowTheScale();
+    void bunchedTicksOfAStretchAreDroppedNotRewritten();
     void thresholdCaptionSaysWhenOutsideTheRange();
     void aThresholdTakenFromMinIsNotBelowIt();
     void slimBarKeepsTheStripAndThreeTicks();

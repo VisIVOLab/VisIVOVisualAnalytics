@@ -190,6 +190,25 @@ void TestColourBarLayout::ticksFollowTheScale()
     QCOMPARE(power[2].second.toDouble(), 2.0);
 }
 
+void TestColourBarLayout::bunchedTicksOfAStretchAreDroppedNotRewritten()
+{
+    // Power 0.1 over 833.309..1673.3 (#883): the places stay the quarters of the bar, each
+    // labelled with the value there; the second quarter reads like the first and is left out.
+    const auto power = cb::scaleTicks([](double u) { return 833.309 + 840.0 * std::pow(u, 10.0); });
+    QCOMPARE(power.size(), 4);
+    const QVector<double> places{ 0.0, 0.5, 0.75, 1.0 };
+    const QStringList labels{ u"833"_s, u"834"_s, u"881"_s, u"1673"_s };
+    for (int i = 0; i < 4; ++i) {
+        QCOMPARE(power[i].first, places[i]);
+        QCOMPARE(power[i].second, labels[i]);
+    }
+    // Every other stretch keeps its five ticks.
+    for (const double exponent : { 0.5, 1.0, 2.0, 3.0 })
+        QCOMPARE(cb::scaleTicks([exponent](double u) { return 2.0 + 98.0 * std::pow(u, 1.0 / exponent); })
+                         .size(),
+                 5);
+}
+
 void TestColourBarLayout::thresholdCaptionSaysWhenOutsideTheRange()
 {
     QCOMPARE(cb::thresholdCaption(0.25, 0.0, 1.0), u"threshold 0.25"_s);

@@ -37,6 +37,7 @@ private slots:
     void chrome_headerBodyAndPlotAreNested();
     void chrome_gutterNeverTakesMoreThanTheBody();
     void chrome_theBlockIsCentredInTheFrame();
+    void chrome_theBarIsLevelWithThePictureNotThePanel();
     void frameOf_maximisedFillsTheWindow();
     void panelShown_onlyTheMaximisedOne();
     void zoomOut_keepsWhatTheSingleViewShowedWhole();
