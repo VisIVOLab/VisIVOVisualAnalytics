@@ -235,10 +235,13 @@ WCS. The entries are under *Tools ▸ Catalogue* in both viewers:
 The image viewer adds *Cross-match with Catalogue…*, the VLKB overlays, *VLKB
 Catalogue Query…* and *Export Catalogue…* ([Image viewer](image-viewer.md)).
 The sources are projected with the image WCS in whatever frame the viewer
-shows. When the catalogue service (SIMBAD, VizieR; CDS) does not answer, the
-cross-match says so ("SIMBAD (CDS) is not reachable right now; try again
-later."; "… answered with an error; try again later." when it replied with an
-error) and can be run again later.
+shows. When CDS (SIMBAD, VizieR) does not answer, the application tries the official
+mirrors (CfA for VizieR, Harvard for SIMBAD and Sesame) before giving up, so a CDS outage
+usually goes unnoticed. When no host answers, the cross-match lists the hosts it tried
+and what each said ("VizieR is not available right now. Hosts tried:
+vizier.cds.unistra.fr: its maintenance page …") and can be run again later. Name
+resolution and VizieR cone searches fall back the same way. A site with its own mirror
+sets it in the backend environment (technical documentation, Configuration).
 
 ### Overlay file formats
 

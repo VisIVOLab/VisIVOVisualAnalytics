@@ -164,6 +164,8 @@ add_executable(VisIVOTests
     test_catalogue_tool_gate.cpp
     TestCommandGate.h
     TestSaveFitsAs.h
+    TestLayerSourceChoice.h
+    test_layer_source_choice.cpp
     test_command_gate.cpp
     TestToolClarity.h
     test_tool_clarity.cpp
