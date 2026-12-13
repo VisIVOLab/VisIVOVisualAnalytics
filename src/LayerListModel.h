@@ -12,6 +12,7 @@
 #include <string>
 
 #include "LayerCardRoles.h"
+#include "app/LayerSelection.h"
 #include "LutScale.h"
 
 struct ImageLayerLoadResult;
@@ -166,7 +167,7 @@ public:
 
     /// The rows ticked for Blend, as the user left them (may name a row that
     /// no longer exists only for the instant of a removal).
-    QSet<int> blendTicked() const { return m_blendTicks; }
+    QSet<int> blendTicked() const { return m_rows.ticks; }
     void setBlendTicked(int row, bool ticked);
     void clearBlendTicks();
 
@@ -216,9 +217,8 @@ signals:
 private:
     std::unique_ptr<ImageLayerSet> layerSet;
     QString layerMimeType;
-    QHash<int, QString> m_displayNameOverrides; ///< row → human-readable label
+    visivo::layersel::RowState m_rows;          ///< names (row → label) and Blend ticks, by row
     ShownVisibility m_shownVisibility;
-    QSet<int> m_blendTicks;                     ///< rows ticked for Blend
     bool m_compareSides{ false };               ///< a Swipe is on: the cards show side chips
     int m_sideFirstRow{ -1 };
     int m_sideSecondRow{ -1 };

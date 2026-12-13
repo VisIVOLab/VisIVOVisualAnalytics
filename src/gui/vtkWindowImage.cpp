@@ -1030,10 +1030,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                        .arg(this->remoteDatasetCdelt[1], 0, 'g', 12);
     // The file path is shown in the Layout B path-pill toolbar. A copy another
     // application sent has no meaningful path: its sender's name is the title.
-    this->setWindowTitle(visivo::isReceivedCopy(this->filepath)
-                                 ? u"%1 - VisIVO Visual Analytics"_s.arg(
-                                           visivo::datasetDisplayName(this->filepath))
-                                 : u"VisIVO Visual Analytics"_s);
+    this->setWindowNote({});
     this->setAttribute(Qt::WA_DeleteOnClose);
     // The dataset this window shows is its own to free (#683).
     this->m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId,
@@ -1855,6 +1852,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // resets the model — neither emits dataChanged, so the scene stayed as it
     // was until an unrelated event (a click on the VTK widget) forced a render.
     QObject::connect(this->layers, &LayerListModel::rowsMoved, this, &vtkWindowImage::vtkRender);
+    QObject::connect(this->layers, &LayerListModel::rowsMoved, this,
+                     [this](const QModelIndex &, int start, int, const QModelIndex &, int row) {
+                         this->onLayerRowsMoved(start, row);
+                     });
     QObject::connect(this->layers, &LayerListModel::modelReset, this, &vtkWindowImage::vtkRender);
     // A layer taken out changes what is drawn without changing any row's data.
     QObject::connect(this->layers, &LayerListModel::rowsRemoved, this, &vtkWindowImage::vtkRender);
@@ -1871,8 +1872,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(this->layers, &LayerListModel::dataChanged, this,
                      [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
                          // Only a rename concerns it, not opacity or visibility.
-                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole))
+                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole)) {
                              this->refreshContourTargets();
+                             this->refreshLutPanelTitle();
+                         }
                      });
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
                      [this](const QModelIndex &, const QModelIndex &) {
@@ -2887,8 +2890,15 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // The base of a window rebuilt on a layer of another one (#861) shows what that
     // layer showed: set now, so the autoscale below leaves it alone.
     if (m_pendingBaseDisplay.valid) {
-        this->applyLayerDisplay(this->layers->getMasterIndex(),
-                                std::exchange(m_pendingBaseDisplay, {}));
+        // The range was read off a layer, in its file's own unit; the base is shown
+        // in the unit chosen for it (View > Units), which a window opened on that
+        // file may already have restored (#879).
+        auto pending = std::exchange(m_pendingBaseDisplay, {});
+        if (m_brightness && m_brightness->scale() > 0.0 && std::isfinite(m_brightness->scale())) {
+            pending.lo *= m_brightness->scale();
+            pending.hi *= m_brightness->scale();
+        }
+        this->applyLayerDisplay(this->layers->getMasterIndex(), pending);
         this->displayStateInitialized = true;
         this->userAdjustedDisplayState = true;
     }
@@ -3043,6 +3053,21 @@ bool vtkWindowImage::isBusy() const
             // The source of a handover keeps its datasets and layers until the
             // replacement has what it needs (#577).
             || this->m_handoverActive;
+}
+
+QString vtkWindowImage::baseName() const
+{
+    return visivo::datasetDisplayName(this->filepath);
+}
+
+void vtkWindowImage::setWindowNote(const QString &note)
+{
+    QString title = visivo::isReceivedCopy(this->filepath)
+            ? u"%1 - VisIVO Visual Analytics"_s.arg(visivo::datasetDisplayName(this->filepath))
+            : u"VisIVO Visual Analytics"_s;
+    if (!note.isEmpty())
+        title += u" - %1"_s.arg(note);
+    this->setWindowTitle(title);
 }
 
 void vtkWindowImage::setHandoverActive(bool on)
