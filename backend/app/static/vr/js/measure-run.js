@@ -9,10 +9,11 @@
 // XR state or null, canvas, wrist(targetHz) → FrameStats summary, refiner,
 // governorState() / setGovernor(on), effectiveSpv(), state, cubeInfo(),
 // lookKey(), mode() → {mode, tool}, uiFlags() → {menu, card, hud},
+// gpuMem() → the context's GpuLedger (gpu-mem.js) or null,
 // notices: {show(n), clear(id)}, buzz(kind), log(level, event, message),
 // paired(), hostname, headset, onChange()}.
 
-import { MeasureRecorder, MeasureSender, recordId, linkKind, shortHash, refineFigures, videoFigures, pairFigures, newValues } from './measure.js';
+import { MeasureRecorder, MeasureSender, recordId, linkKind, shortHash, refineFigures, videoFigures, pairFigures, newValues, gpuFigures } from './measure.js';
 import { MeasureProtocol, protocolPlan, planSeconds, CONDITIONS } from './measure-protocol.js';
 import { linkFigures } from './transport.js';
 import { stepInfo } from './volume.js';
@@ -38,6 +39,7 @@ export function createMeasure(ctx) {
   let prev = null;           // the last sample's conditions, for the change events
   let headerHadBackend = false;
   let pausedAt = 0;
+  let gpuMark = null;         // the record's GPU peaks (gpu-mem.js marks): {L, rec, win}; win restarts at each sample
   const recorder = new MeasureRecorder({ sender, snapshot: () => snapshot() });
   const run = { protocol: null, restore: null, startedRecord: false, auto: false, applyGen: -1, condition: '',
     noticeId: '', yawSign: 1, signAt: 0, lastStep: null };
@@ -47,6 +49,8 @@ export function createMeasure(ctx) {
     (globalThis.crypto || { getRandomValues: (x) => x.map(() => Math.floor(Math.random() * 256)) }).getRandomValues(a);
     return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
   }
+
+  function ledger() { return ctx.gpuMem ? ctx.gpuMem() : null; }
 
   function xrPart() {
     const x = ctx.xr();
@@ -89,6 +93,7 @@ export function createMeasure(ctx) {
       settings: { spv: ctx.state.spv, governor: ctx.state.governorOn, skip: ctx.state.skip,
         refine: { on: r.enabled, transport: r.o.transport, scale: r.o.scale, quality: r.o.quality, depth: r.useDepth } },
       cube: cubePart(),
+      gpu: (() => { const L = ledger(); return L ? { bytes: L.total, resets: L.resets } : null; })(),
     };
   }
 
@@ -132,7 +137,23 @@ export function createMeasure(ctx) {
       refine, video: videoFigures(sum.transport), pair: pairFigures(linkFigures()), cube,
       look: c ? shortHash(ctx.lookKey() || '') : null,
       ui: ctx.uiFlags(),
+      gpu: gpuSample(),
     };
+  }
+
+  /** The sample's GPU figures; the window's peak starts again after it. */
+  function gpuSample() {
+    const L = ledger();
+    const m = gpuMark && gpuMark.L === L ? gpuMark : null;
+    const out = gpuFigures(L, m && m.rec, m && m.win);
+    if (m) { L.unmark(m.win); m.win = L.mark(); }
+    return out;
+  }
+
+  function dropGpuMark(m) {
+    if (!m) return;
+    m.L.unmark(m.rec);
+    m.L.unmark(m.win);
   }
 
   // ── Recording ─────────────────────────────────────────────────────────────
@@ -141,6 +162,9 @@ export function createMeasure(ctx) {
     if (recorder.on) return recorder.id;
     pfSeen = ctx.refiner.stats.latency.total;
     prev = null;
+    const L = ledger();
+    dropGpuMark(gpuMark);
+    gpuMark = L ? { L, rec: L.mark(), win: L.mark() } : null;
     const id = recordId(new Date(), rnd8());
     recorder.start(header(), id);
     recorder.event('record-start', { why });
@@ -152,7 +176,12 @@ export function createMeasure(ctx) {
   async function stopRecord(why = 'user') {
     if (!recorder.on) return;
     if (run.protocol && !run.protocol.done) cancel('the record was stopped');
+    // The record's last sample is cut inside stop() before its first await;
+    // the mark is this record's, not one a record started meanwhile made.
+    const mark = gpuMark;
     await recorder.stop(why);
+    dropGpuMark(mark);
+    if (gpuMark === mark) gpuMark = null;
     ctx.log('info', 'measure-record', `record ${recorder.id} stopped (${why}): ${recorder.samples} samples, ${sender.sentLines} lines stored, ${sender.dropped} dropped`);
     ctx.onChange();
   }

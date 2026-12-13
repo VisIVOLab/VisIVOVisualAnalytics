@@ -11,6 +11,7 @@
 // The pure functions are unit-tested (backend/tests/vr/layers.test.mjs).
 
 import * as M from './mat4.js';
+import { gpuKind } from './gpu-mem.js';
 
 /** Rows drawn, per budget: the headset's (a Quest 3 at 72-90 Hz in stereo) and
  *  a desktop browser's. Measured in docs/user/reference/vr.md. */
@@ -704,11 +705,11 @@ export class PointCloud {
     this.resolveProg = compile(gl, RESOLVE_VS, RESOLVE_FS, []);
     this.vao = gl.createVertexArray();          // points: one vertex a row
     this.splatVao = gl.createVertexArray();     // splats: a quad a row (instanced)
-    this.posBuf = gl.createBuffer();
-    this.valBuf = gl.createBuffer();
-    this.sizeBuf = gl.createBuffer();            // splats' sizes (#259), when sent
+    this.posBuf = gpuKind(gl, gl.createBuffer(), 'points');
+    this.valBuf = gpuKind(gl, gl.createBuffer(), 'points');
+    this.sizeBuf = gpuKind(gl, gl.createBuffer(), 'points');            // splats' sizes (#259), when sent
     this.hasSize = false;
-    this.cornerBuf = gl.createBuffer();
+    this.cornerBuf = gpuKind(gl, gl.createBuffer(), 'points');
     gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.emptyVao = gl.createVertexArray();     // the resolve's triangle (gl_VertexID)
@@ -795,7 +796,7 @@ export class PointCloud {
     }
     const gl = this.gl;
     if (this.acc && this.acc.w === w && this.acc.h === h) return true;
-    if (!this.acc) this.acc = { tex: gl.createTexture(), fb: gl.createFramebuffer(), w: 0, h: 0 };
+    if (!this.acc) this.acc = { tex: gpuKind(gl, gl.createTexture(), 'points'), fb: gl.createFramebuffer(), w: 0, h: 0 };
     const a = this.acc;
     gl.bindTexture(gl.TEXTURE_2D, a.tex);
     if (this.float32) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);

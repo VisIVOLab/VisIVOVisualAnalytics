@@ -24,6 +24,44 @@ through a default mask, and every tool takes its parameters in the Inspector.
   reader, the backend reader (full and decimated layers) and the legacy add-by-path
   route now share one call, `AstroUtils::placeOnto`; Overlay, Additive blend and its
   PNG, Swipe, panels and blink follow.
+### Image window: layers keep their own state when moved or put back (#879)
+
+- **A dragged layer keeps its name, role and range.** The layer names, Stokes roles,
+  saved linear ranges and product bindings were kept by row, so after dragging a card
+  the layer that landed on a row was shown with another layer's name (panes, contour
+  rows, the Colour map panel title), and the colour bar, its stretch and unit and an
+  open histogram stayed on the old row. They follow the layer now (the shared
+  `layersel` row helpers also serve the blend ticks).
+- **A rebuilt window gives the new base its range in the unit shown.** Removing the
+  base layer carries the range the new base had as a layer (in its file's unit) to the
+  window opened on it; that window may open the file in the unit last chosen for it, and
+  the range is now put in that unit.
+- **The Colour map panel title and the contour sets follow a rename or a drag.**
+- **While a rebuilt window takes over, the old one stays as it was.** Layers cannot be
+  removed from the old window until the hand-over ends, and the two windows say which is
+  which in their titles ("being replaced by...", "replacing..."; after a failed move "NOT
+  replaced, nothing removed from it" and "incomplete").
+### VR: the headset's GPU memory in the measurement record (#894)
+
+- **Every GPU texture and buffer the VR page makes is counted.** One module
+  (`js/gpu-mem.js`) wraps the WebGL context's allocating and deleting calls and
+  keeps the bytes by kind: volume, overlay, mask, refined colour and depth,
+  points, isosurface, flow, interface, spectator, other. A lost context empties
+  the count.
+- **The measurement record logs it once a second** (`gpu`: total, kinds, the
+  record's peak at any allocation, the page's peak, context losses), and
+  `validation/vr_measure_report.py` reports the peak and the bytes by kind
+  (`gpu_by_kind.csv`, `gpu_memory.png`), each phase's own peak, the context
+  losses within the record and the capacity or overlay requests the GPU
+  refused (`gpu-alloc-failed`; the peaks count requested bytes). Older
+  records still report, with n/a.
+- **When the cube's GPU memory is fixed** is stated in the technical
+  reference: with automatic binning at a Max side whose capacity fits the
+  device's share (the default 256 on every headset) the volume bytes are the
+  capacity's whatever the cube's size; otherwise a cube in storage of its
+  own is bounded by the share. A cube in storage of its own is now given
+  back before the next one is allocated, so two are never held at once.
+- **The `?debug` HUD's memory line starts with the total and its peak.**
 
 ### Measurement labels and save panels (#877)
 

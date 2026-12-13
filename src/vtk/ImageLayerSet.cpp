@@ -3,6 +3,7 @@
 #include "AstroUtils.h"
 #include "ImageLayer.h"
 #include "ImageLayerLoadTask.h"
+#include "app/LayerSelection.h"
 
 #include "wcs.h"
 
@@ -256,12 +257,7 @@ bool ImageLayerSet::moveLayer(int sourceIndex, int destinationRow)
 
     // The base follows its layer, as on removal: otherwise a card dragged above it
     // takes the "base" tag, and the probe and statistics read the wrong image.
-    if (this->masterIdx == sourceIndex)
-        this->masterIdx = insertIndex;
-    else if (sourceIndex < insertIndex && this->masterIdx > sourceIndex && this->masterIdx <= insertIndex)
-        --this->masterIdx;
-    else if (sourceIndex > insertIndex && this->masterIdx >= insertIndex && this->masterIdx < sourceIndex)
-        ++this->masterIdx;
+    this->masterIdx = visivo::layersel::rowAfterMove(this->masterIdx, sourceIndex, insertIndex);
 
     this->refreshLayerNumbers();
     return true;
