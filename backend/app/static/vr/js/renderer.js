@@ -10,6 +10,7 @@ import { labelVertices, LABEL_STRIDE } from './labels.js';
 import { MESH_STRIDE } from './models.js';
 import { mulInto, imageUses } from './gltf.js';
 import { guardTex3D, tex3dInXRError } from './xr-gl-guard.js';
+import { trackGpuMemory, gpuKind } from './gpu-mem.js';
 import { composeMask, layerCells } from './mask-layer.js';
 import { lutAtlas, LUT_ROWS, apronBlocksC, prepareOverlay, overlayBytes, bytesPerVoxel } from './overlay.js';
 import { CLIP_GLSL, setClipUniforms } from './clip-plane.js';
@@ -663,6 +664,9 @@ export class Renderer {
     this.xrSession = null;         // the session that owns the flag (issue #305, main.js xrFlag)
     this.onTex3DInXR = null;       // (call name) => void: the page logs it
     this.tex3dGuard = guardTex3D(gl, () => this.xrActive, (name) => { if (this.onTex3DInXR) this.onTex3DInXR(name); });
+    // Every texture and buffer made on this context, in bytes by kind (#894):
+    // the measurement record's gpu figures and the HUD's total.
+    this.gpuMem = trackGpuMemory(gl);
     this._panels = new Set();      // createPanel() handles, re-made by restore()
     this._cmap = 'viridis';
     this._volume = null;           // the last setVolume() input, for restore()
@@ -720,7 +724,7 @@ export class Renderer {
 
     const lineVao = () => {
       const vao = gl.createVertexArray();
-      const buf = gl.createBuffer();
+      const buf = gpuKind(gl, gl.createBuffer(), 'ui');
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       const lp = gl.getAttribLocation(this.line.p, 'aPos');
@@ -739,7 +743,7 @@ export class Renderer {
     this.planeLines = lineVao();   // the clipping plane's outline and arrow (#369, model space): rebuilt when it changes
 
     this.labelVao = gl.createVertexArray();
-    this.labelBuf = gl.createBuffer();
+    this.labelBuf = gpuKind(gl, gl.createBuffer(), 'ui');
     gl.bindVertexArray(this.labelVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.labelBuf);
     const LS = LABEL_STRIDE * 4;
@@ -750,12 +754,12 @@ export class Renderer {
       gl.vertexAttribPointer(loc2, n, gl.FLOAT, false, LS, off * 4);
     }
     this.labelCount = 0;
-    this.labelTex = gl.createTexture();
+    this.labelTex = gpuKind(gl, gl.createTexture(), 'ui');
     this.labelTexSize = null;      // [w, h] of its storage: re-specified only when it changes
 
     // Controllers and hands (issue #226): one world-space triangle list a frame.
     this.meshVao = gl.createVertexArray();
-    this.meshBuf = gl.createBuffer();
+    this.meshBuf = gpuKind(gl, gl.createBuffer(), 'ui');
     gl.bindVertexArray(this.meshVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuf);
     const MS = MESH_STRIDE * 4;
@@ -768,7 +772,7 @@ export class Renderer {
     this.meshCount = 0;
     this.meshCapacity = 0;
     // A white texel for the controller-model materials without a texture.
-    this.whiteTex = gl.createTexture();
+    this.whiteTex = gpuKind(gl, gl.createTexture(), 'ui');
     gl.bindTexture(gl.TEXTURE_2D, this.whiteTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
     this.modelDraws = 0;           // controller-model draw calls in the last drawModels()
@@ -810,7 +814,7 @@ export class Renderer {
     // The selection overlay of a volume without a mask storage of its own
     // (none on show, the benchmark's): one zero voxel, so the sampler is
     // never unbound. Allocated here, never in VR (issue #229).
-    this.emptyMaskTex = gl.createTexture();
+    this.emptyMaskTex = gpuKind(gl, gl.createTexture(), 'mask');
     gl.bindTexture(gl.TEXTURE_3D, this.emptyMaskTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R8, 1, 1, 1);
@@ -949,7 +953,7 @@ export class Renderer {
     }
     const u8 = encoding === 'uint8';
     const t0 = performance.now();
-    const volTex = gl.createTexture();
+    const volTex = gpuKind(gl, gl.createTexture(), 'volume');
     gl.bindTexture(gl.TEXTURE_3D, volTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texStorage3D(gl.TEXTURE_3D, 1, u8 ? gl.R8 : gl.R16F, w, h, d);
@@ -959,14 +963,14 @@ export class Renderer {
     const ready = prepMacro(prep, dims, cell);
     const macro = ready || buildMacrocells(data, dims, encoding, cell);
     const t2 = performance.now();
-    const macroTex = gl.createTexture();
+    const macroTex = gpuKind(gl, gl.createTexture(), 'volume');
     gl.bindTexture(gl.TEXTURE_3D, macroTex);
     gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R32F, macro.dims[0], macro.dims[1], macro.dims[2]);
     gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, macro.dims[0], macro.dims[1], macro.dims[2], gl.RED, gl.FLOAT, macro.data);
     params3D(gl, gl.NEAREST);
     let maskTex = null;
     if (mask) {
-      maskTex = gl.createTexture();
+      maskTex = gpuKind(gl, gl.createTexture(), 'mask');
       gl.bindTexture(gl.TEXTURE_3D, maskTex);
       gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R8, w, h, d);
       params3D(gl, gl.NEAREST);
@@ -1052,8 +1056,8 @@ export class Renderer {
     // and on any failure every texture made here is deleted and it throws.
     for (let i = 0; i < 16 && gl.getError(); i++) { /* clear earlier errors */ }
     const made = [];
-    const make = (d, kind, filter) => {
-      const t = gl.createTexture();
+    const make = (d, kind, filter, use = 'volume') => {
+      const t = gpuKind(gl, gl.createTexture(), use);
       made.push(t);
       gl.bindTexture(gl.TEXTURE_3D, t);
       gl.texStorage3D(gl.TEXTURE_3D, 1, fmt3D(gl, kind).internal, d[0], d[1], d[2]);
@@ -1064,7 +1068,7 @@ export class Renderer {
     let banks, maskTex;
     try {
       banks = [0, 1].map(() => ({ volTex: make(dims, encoding, gl.LINEAR), macroTex: make(macroDims, 'float32', gl.NEAREST), slot: null }));
-      maskTex = make(dims, 'uint8', gl.NEAREST);
+      maskTex = make(dims, 'uint8', gl.NEAREST, 'mask');
       const err = gl.getError();
       if (err && err !== gl.NO_ERROR) throw new Error(`the capacity ${dims.join(' x ')} could not be allocated (GL error ${err})`);
     } catch (e) {
@@ -1346,7 +1350,7 @@ export class Renderer {
     for (let i = 0; i < 16 && gl.getError(); i++) { /* clear earlier errors */ }
     const made = [];
     const make = (d, ff, filter) => {
-      const t = gl.createTexture();
+      const t = gpuKind(gl, gl.createTexture(), 'overlay');
       made.push(t);
       gl.bindTexture(gl.TEXTURE_3D, t);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -1676,7 +1680,7 @@ export class Renderer {
     const uses = imageUses(h.model);
     let bytes = 0;
     const make = (bm, internal) => {
-      const t = gl.createTexture();
+      const t = gpuKind(gl, gl.createTexture(), 'ui');
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, internal, gl.RGBA, gl.UNSIGNED_BYTE, bm);
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -1727,7 +1731,7 @@ export class Renderer {
     }
     h.vao = gl.createVertexArray();
     gl.bindVertexArray(h.vao);
-    h.vbo = gl.createBuffer();
+    h.vbo = gpuKind(gl, gl.createBuffer(), 'ui');
     gl.bindBuffer(gl.ARRAY_BUFFER, h.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
     const S = MODEL_STRIDE * 4;
@@ -1737,7 +1741,7 @@ export class Renderer {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, k, gl.FLOAT, false, S, off * 4);
     }
-    h.ibo = gl.createBuffer();
+    h.ibo = gpuKind(gl, gl.createBuffer(), 'ui');
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, h.ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
@@ -1928,7 +1932,7 @@ export class Renderer {
 
   _panelTexture() {
     const gl = this.gl;
-    const tex = gl.createTexture();
+    const tex = gpuKind(gl, gl.createTexture(), 'ui');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);

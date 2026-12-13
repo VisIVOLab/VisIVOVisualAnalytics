@@ -9,10 +9,11 @@
 // XR state or null, canvas, wrist(targetHz) → FrameStats summary, refiner,
 // governorState() / setGovernor(on), effectiveSpv(), state, cubeInfo(),
 // lookKey(), mode() → {mode, tool}, uiFlags() → {menu, card, hud},
+// gpuMem() → the context's GpuLedger (gpu-mem.js) or null,
 // notices: {show(n), clear(id)}, buzz(kind), log(level, event, message),
 // paired(), hostname, headset, onChange()}.
 
-import { MeasureRecorder, MeasureSender, recordId, linkKind, shortHash, refineFigures, videoFigures, pairFigures, newValues } from './measure.js';
+import { MeasureRecorder, MeasureSender, recordId, linkKind, shortHash, refineFigures, videoFigures, pairFigures, newValues, gpuFigures } from './measure.js';
 import { MeasureProtocol, protocolPlan, planSeconds, CONDITIONS } from './measure-protocol.js';
 import { linkFigures } from './transport.js';
 import { stepInfo } from './volume.js';
@@ -38,6 +39,7 @@ export function createMeasure(ctx) {
   let prev = null;           // the last sample's conditions, for the change events
   let headerHadBackend = false;
   let pausedAt = 0;
+  let gpuMark = null;         // the record's GPU peak (gpu-mem.js mark)
   const recorder = new MeasureRecorder({ sender, snapshot: () => snapshot() });
   const run = { protocol: null, restore: null, startedRecord: false, auto: false, applyGen: -1, condition: '',
     noticeId: '', yawSign: 1, signAt: 0, lastStep: null };
@@ -47,6 +49,8 @@ export function createMeasure(ctx) {
     (globalThis.crypto || { getRandomValues: (x) => x.map(() => Math.floor(Math.random() * 256)) }).getRandomValues(a);
     return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
   }
+
+  function ledger() { return ctx.gpuMem ? ctx.gpuMem() : null; }
 
   function xrPart() {
     const x = ctx.xr();
@@ -132,6 +136,7 @@ export function createMeasure(ctx) {
       refine, video: videoFigures(sum.transport), pair: pairFigures(linkFigures()), cube,
       look: c ? shortHash(ctx.lookKey() || '') : null,
       ui: ctx.uiFlags(),
+      gpu: gpuFigures(ledger(), gpuMark),
     };
   }
 
@@ -141,6 +146,8 @@ export function createMeasure(ctx) {
     if (recorder.on) return recorder.id;
     pfSeen = ctx.refiner.stats.latency.total;
     prev = null;
+    const L = ledger();
+    if (L) { if (gpuMark) L.unmark(gpuMark); gpuMark = L.mark(); }
     const id = recordId(new Date(), rnd8());
     recorder.start(header(), id);
     recorder.event('record-start', { why });
@@ -153,6 +160,9 @@ export function createMeasure(ctx) {
     if (!recorder.on) return;
     if (run.protocol && !run.protocol.done) cancel('the record was stopped');
     await recorder.stop(why);
+    const L = ledger();
+    if (L && gpuMark) L.unmark(gpuMark);
+    gpuMark = null;
     ctx.log('info', 'measure-record', `record ${recorder.id} stopped (${why}): ${recorder.samples} samples, ${sender.sentLines} lines stored, ${sender.dropped} dropped`);
     ctx.onChange();
   }

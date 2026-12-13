@@ -13,6 +13,19 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### VR: the headset's GPU memory in the measurement record (#894)
+
+- **Every GPU texture and buffer the VR page makes is counted.** One module
+  (`js/gpu-mem.js`) wraps the WebGL context's allocating and deleting calls and
+  keeps the bytes by kind: volume, overlay, mask, refined colour and depth,
+  points, isosurface, flow, interface, spectator, other. A lost context empties
+  the count.
+- **The measurement record logs it once a second** (`gpu`: total, kinds, the
+  record's peak at any allocation, the page's peak, context losses), and
+  `validation/vr_measure_report.py` reports the peak and the bytes by kind
+  (`gpu_by_kind.csv`, `gpu_memory.png`). Older records still report, with n/a.
+- **The `?debug` HUD's memory line starts with the total and its peak.**
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads

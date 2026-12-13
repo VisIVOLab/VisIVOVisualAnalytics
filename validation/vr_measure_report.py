@@ -10,7 +10,10 @@ writes, in ``--out`` (default: next to the first record):
 - ``report.md``: per record, condition and phase, the frame figures, pose→frame,
   stop→refined, what was held equal; then loads and link events per record;
 - ``per_phase.csv``: the same rows as a table;
-- ``frame_time.png``: frame interval over time, one colour per condition.
+- ``gpu_by_kind.csv``: per record, the GPU bytes the page held by kind (at
+  the last sample and the most at any sample) and the record's peak (issue #894);
+- ``frame_time.png``: frame interval over time, one colour per condition;
+- ``gpu_memory.png``: the page's GPU bytes over time (records with GPU figures).
 
 The figures are pooled over the phase's measured samples (``proto.part ==
 "measure"``; lead-ins are left out) from the raw values each sample carries,
@@ -20,6 +23,10 @@ with the page's own definitions (the record's header repeats them):
 - FPS = 1000 / mean interval; missed % = intervals above 1.5 × 1000 / display Hz
   (none in a desktop browser, which has no display rate);
 - pose→frame and stop→refined p50, p95 as refine.js Rolling.quantile: sorted[min(n - 1, floor(q n))].
+
+GPU bytes are the page's own count (gpu-mem.js): every texture, renderbuffer
+and buffer it allocated and has not deleted, as allocated; records made
+before issue #894 have none and report n/a.
 
 Samples recorded outside a run are grouped as condition ``session:<local |
 refine-jpeg | refine-webrtc>``, phase ``-``.
@@ -202,8 +209,54 @@ def summarise(rec: dict) -> list[dict]:
             via_webrtc_pct=round(100.0 * via.count("webrtc") / len(via), 1) if via else None,
             held_equal="yes" if all(held.values()) else "no: " + ", ".join(k for k, v in held.items() if not v),
             look=looks[0] if len(looks) == 1 else "/".join(str(x) for x in looks),
+            gpu_bytes_max=_max_or_none((s.get("gpu") or {}).get("bytes") for s in ss),
+            gpu_peak_bytes=_max_or_none((s.get("gpu") or {}).get("peak") for s in ss),
         ))
     return rows
+
+
+def _numbers(values) -> list:
+    return [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+
+
+def _max_or_none(values):
+    a = _numbers(values)
+    return max(a) if a else None
+
+
+def _min_or_none(values):
+    a = _numbers(values)
+    return min(a) if a else None
+
+
+def record_gpu(rec: dict) -> dict | None:
+    """The page's GPU bytes over a record (issue #894): the peak (the
+    samples' gpu.peak, which counts every allocation, not only the sampled
+    moments), the last sample's total and kinds, the most per kind at any
+    sample, context losses. None for a record without GPU figures."""
+    gs = [s["gpu"] for s in rec["samples"] if isinstance(s.get("gpu"), dict)]
+    if not gs:
+        return None
+    kinds_max: dict[str, int] = OrderedDict()
+    for g in gs:
+        for k, v in (g.get("kinds") or {}).items():
+            if isinstance(v, (int, float)):
+                kinds_max[k] = max(kinds_max.get(k, 0), v)
+    last = gs[-1]
+    return {
+        "samples": len(gs),
+        "peak": _max_or_none([g.get("peak") for g in gs] + [g.get("bytes") for g in gs]),
+        "bytes_min": _min_or_none(g.get("bytes") for g in gs),
+        "bytes_max": _max_or_none(g.get("bytes") for g in gs),
+        "last_bytes": last.get("bytes"),
+        "kinds_last": dict(last.get("kinds") or {}),
+        "kinds_max": dict(kinds_max),
+        "resets": _max_or_none(g.get("resets") for g in gs) or 0,
+    }
+
+
+def _mb(v) -> str:
+    return "n/a" if v is None else f"{v / 1e6:.1f} MB"
 
 
 def record_events(rec: dict) -> dict:
@@ -272,6 +325,14 @@ def write_markdown(records: list[dict], rows: list[dict], path: Path) -> None:
                 f"VR entries {ev['xr_starts']}."
                 + (f" Conditions skipped: {', '.join(ev['skipped'])}." if ev["skipped"] else "")
                 + (" The run was cancelled." if ev["cancelled"] else ""), ""]
+        g = record_gpu(rec)
+        if g:
+            out += [f"GPU memory (the page's own textures and buffers, {g['samples']} samples): peak {_mb(g['peak'])}, "
+                    f"{_mb(g['bytes_min'])} to {_mb(g['bytes_max'])} at the samples, {_mb(g['last_bytes'])} at the last; "
+                    f"context losses {g['resets']}. By kind, most at any sample (last): "
+                    + ", ".join(f"{k} {_mb(v)} ({_mb(g['kinds_last'].get(k, 0))})" for k, v in g["kinds_max"].items()) + ".", ""]
+        else:
+            out += ["GPU memory: not in this record (recorded before issue #894).", ""]
     out += ["Frame figures pooled over each phase's measured samples with volume.js FrameStats' definitions; "
             "pose→frame and stop→refined with refine.js Rolling.quantile's. Lead-ins are left out.", ""]
     path.write_text("\n".join(out), encoding="utf-8")
@@ -286,6 +347,56 @@ def write_csv(rows: list[dict], path: Path) -> None:
         w.writeheader()
         for r in rows:
             w.writerow({k: "" if v is None else v for k, v in r.items()})
+
+
+def write_gpu_csv(records: list[dict], path: Path) -> int:
+    """One row per record and kind (and a row "total"): bytes at the last
+    sample, the most at any sample; the total row's peak is the record's."""
+    rows = []
+    for rec in records:
+        g = record_gpu(rec)
+        if not g:
+            continue
+        for k, v in g["kinds_max"].items():
+            rows.append({"record": rec["id"], "kind": k, "last_bytes": g["kinds_last"].get(k, 0), "max_bytes": v, "peak_bytes": ""})
+        rows.append({"record": rec["id"], "kind": "total", "last_bytes": g["last_bytes"], "max_bytes": g["bytes_max"],
+                     "peak_bytes": g["peak"]})
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["record", "kind", "last_bytes", "max_bytes", "peak_bytes"])
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: "" if v is None else v for k, v in r.items()})
+    return len(rows)
+
+
+def write_gpu_plot(records: list[dict], path: Path) -> bool:
+    """The page's GPU bytes over time, one line per record."""
+    recs = [r for r in records if record_gpu(r)]
+    if not recs:
+        return False
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return False
+    fig, ax = plt.subplots(figsize=(10, 3.2))
+    for i, rec in enumerate(recs):
+        pts = [((s.get("t") or 0) / 1000.0, s["gpu"]["bytes"] / 1e6) for s in rec["samples"]
+               if isinstance(s.get("gpu"), dict) and isinstance(s["gpu"].get("bytes"), (int, float))]
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], lw=1.2, color=COLOURS[i % len(COLOURS)], label=rec["id"])
+    ax.set_title("GPU memory held by the page", fontsize=10, loc="left")
+    ax.set_xlabel("time since the record started (s)")
+    ax.set_ylabel("GPU memory (MB)")
+    ax.set_ylim(bottom=0)
+    ax.grid(True, color="#e6e5e0", lw=0.6)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(fontsize=8, frameon=False, loc="upper right")
+    fig.tight_layout()
+    fig.savefig(path, dpi=140)
+    plt.close(fig)
+    return True
 
 
 def write_plot(records: list[dict], path: Path) -> bool:
@@ -350,7 +461,10 @@ def main(argv: list[str] | None = None) -> int:
     rows = [r for rec in records for r in summarise(rec)]
     write_markdown(records, rows, out / "report.md")
     write_csv(rows, out / "per_phase.csv")
+    write_gpu_csv(records, out / "gpu_by_kind.csv")
     plotted = False if a.no_plot else write_plot(records, out / "frame_time.png")
+    if not a.no_plot:
+        write_gpu_plot(records, out / "gpu_memory.png")
     print(f"{len(rows)} rows from {len(records)} record(s): {out / 'report.md'}, {out / 'per_phase.csv'}"
           + (f", {out / 'frame_time.png'}" if plotted else ""))
     return 0

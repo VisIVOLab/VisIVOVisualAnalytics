@@ -589,8 +589,9 @@ number of lines):
   jitter ms, round trip and ICE candidate types); `pair` (the pairing data
   channel's state, ICE, round trip, resumes, bytes in and out); `cube`; `look`
   (a short hash of the transfer function and crop: equal hashes, equal look);
-  `ui` (menu open, card on show, numbers on the wrist); `proto` during a run;
-  `rec_ms` (the time the page took to build the previous sample);
+  `ui` (menu open, card on show, numbers on the wrist); `gpu` (below);
+  `proto` during a run; `rec_ms` (the time the page took to build the
+  previous sample);
 - an **event** (`"k": "e"`) with its own `t`, `name` and `data`: `record-start`,
   `record-stop`, `xr-start` (mode, display rate, eye buffer, foveation, the
   rates offered), `xr-end`, `xr-enter-failed` (`kind`: offer-conflict,
@@ -625,6 +626,34 @@ to the frame at full weight) are the refiner's own, as on the wrist; their
 quantiles are `sorted[min(n − 1, floor(q n))]`. GPU time is the GL timer
 query's latest result at each frame, so it may repeat a value while the next
 query is pending.
+
+**GPU memory** (`gpu`, issue
+[#894](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/894)). The
+page counts every texture, renderbuffer and buffer it allocates on its WebGL
+context in one place (`js/gpu-mem.js`, which wraps the context's allocating
+and deleting calls; nothing about the calls changes). Each sample carries:
+
+- `bytes`: what the page holds at the sample's time;
+- `peak`: the most since the record started, at any allocation, not only
+  at the samples; `page_peak`: the most since the page was loaded;
+- `kinds`: `bytes` by kind, the kinds holding none left out: `volume` (the
+  cube's storage: capacity banks, their skip grids, a storage of its own),
+  `overlay`, `mask`, `refine_colour`, `refine_depth`, `points` (tables,
+  splats, catalogue lines), `isosurface`, `flow`, `ui` (panels, text, lines,
+  controller models), `spectator`, `other` (colour tables, fixed geometry);
+- `objects` (how many are counted) and `resets` (WebGL context losses since
+  the page was loaded; each empties the count, the peaks are kept).
+
+Bytes are as allocated (width × height × depth × bytes per texel over every
+level; a buffer's size), not as the driver may pad them. The WebXR eye
+buffers and composition layers are the compositor's and are not counted
+(the eye buffer's size is in `display.eye`). Records made before #894 have
+no `gpu`. The `?debug` HUD's memory line starts with the same total and
+peak (*GPU all … MB (peak …, … objects)*). In a desktop browser with the
+synthetic 256³ capacity (validation/vr_lifecycle.mjs `--measure`) a sample
+held 84.6 MB: volume 33.8, mask 16.8, isosurface 13.2, ui 11.0, refine
+colour 7.5 and depth 0.5, other 1.8. With a fixed capacity
+(#235) `volume` does not change when a larger cube is loaded into it.
 
 The record holds **no token, no path and no personal data**: the cube is
 named by its dataset id, never its file; the link by its kind, never its
@@ -706,7 +735,12 @@ conditions were held equal (look, binning, eye buffer, display rate,
 samples per voxel, and the transport for a refined condition); then loads, link drops and resumes, render socket
 reconnections and skipped conditions), `per_phase.csv` (the same rows) and
 `frame_time.png` (every frame interval over time, one colour per condition,
-with the display's frame time and the missed-frame limit). It pools the raw
+with the display's frame time and the missed-frame limit), and for records
+with GPU figures a *GPU memory* line per record (the peak, the range at the
+samples, by kind the most at any sample and the last), `gpu_by_kind.csv`
+(per record and kind: bytes at the last sample and the most; a `total` row
+with the peak), the `gpu_bytes_max` and `gpu_peak_bytes` columns of
+`per_phase.csv`, and `gpu_memory.png` (the page's GPU bytes over time). It pools the raw
 values of a phase's measured samples with the same definitions as the page
 (CPU and GPU means weighted by `cpu_n`, `gpu_n`).
 Samples recorded outside a run are grouped as `session:local`,

@@ -2149,11 +2149,14 @@ function diagnosticsSummary() {
   };
 }
 
-/** The page's own GPU textures (renderer.gpuStats, issue #226), one line. */
+/** The page's own GPU memory, one line: every texture and buffer counted
+ *  (gpu-mem.js, #894), then renderer.gpuStats' textures by use (#226). */
 function gpuMemoryLine() {
   const g = R.gpuStats();
   const c = g.capacity;
-  return `GPU textures ${(g.totalBytes / 1e6).toFixed(1)} MB: cube ${((g.volumeBytes + g.macroBytes) / 1e6).toFixed(1)}, `
+  const m = R.gpuMem;
+  return `GPU all ${(m.total / 1e6).toFixed(1)} MB (peak ${(m.peak / 1e6).toFixed(1)}, ${m.recs.size} objects); `
+    + `textures ${(g.totalBytes / 1e6).toFixed(1)} MB: cube ${((g.volumeBytes + g.macroBytes) / 1e6).toFixed(1)}, `
     + `${g.panels} panels ${(g.panelBytes / 1e6).toFixed(1)}, mask ${(g.maskBytes / 1e6).toFixed(2)}; `
     + (c ? `VR capacity ${c.dims.join('×')} ${c.encoding === 'float16' ? '16-bit' : '8-bit'} × ${c.banks} banks + mask ${(c.totalBytes / 1e6).toFixed(1)} MB`
       + ` (${c.onShow ? 'cube in it' : 'cube in its own storage'}, spare ${(c.spareBytes / 1e6).toFixed(1)} MB)` : 'no VR capacity: cubes arriving in VR wait for its end')
@@ -3882,6 +3885,7 @@ const measure = createMeasure({
   page: PAGE,
   backendInfo: () => shell.life.info,
   gpu: () => gpuInfo(),
+  gpuMem: () => R.gpuMem,
   xr: () => xr,
   canvas,
   wrist: (hz) => stats.summary(hz ? 1000 / hz : 0),
@@ -5908,6 +5912,7 @@ let contextTimer = null;
 let contextLostInVR = false;
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
+  R.gpuMem.reset();            // #894: every texture and buffer went with the context
   spectator.contextLost();     // #281: its GL objects went with the context
   const wasInVR = !!xr;
   shell.log('error', 'webgl-context-lost', wasInVR ? 'in VR' : 'on the page');

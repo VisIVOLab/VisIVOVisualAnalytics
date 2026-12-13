@@ -64,3 +64,55 @@ def test_a_gap_told_between_samples_marks_the_phase_not_held() -> None:
     assert R.summarise(rec)[0]["held_equal"] == "no: transport"
     rec["events"] = []
     assert R.summarise(rec)[0]["held_equal"] == "yes"
+
+
+def _gpu_record(tmp_path: Path) -> Path:
+    """A record with the page's GPU figures (issue #894): a capacity of 20 MB
+    held throughout, an overlay added then removed, a transient peak between
+    two samples (seen only in gpu.peak)."""
+    import json
+    lines = [{"k": "h", "format": "visivo-vr-measure/1", "record": "20261213-100000-0000abcd", "started": "2026-12-13T10:00:00Z"}]
+    states = [
+        ({"volume": 20_000_000, "mask": 4_000_000, "ui": 1_000_000}, 25_000_000),
+        ({"volume": 20_000_000, "mask": 4_000_000, "overlay": 3_000_000, "ui": 1_000_000}, 40_000_000),
+        ({"volume": 20_000_000, "mask": 4_000_000, "ui": 1_500_000}, 40_000_000),
+    ]
+    for i, (kinds, peak) in enumerate(states):
+        lines.append({"k": "s", "t": 1000.0 * (i + 1), "dur": 1000.0, "iv": [14] * 70, "frames": {"n": 70, "target_hz": 0},
+                      "gpu": {"bytes": sum(kinds.values()), "peak": peak, "page_peak": 50_000_000, "kinds": kinds,
+                              "objects": 40, "resets": 0}})
+    p = tmp_path / "vr-measure-20261213-100000-0000abcd.jsonl"
+    p.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    return p
+
+
+def test_gpu_bytes_by_kind_and_the_peak(tmp_path) -> None:
+    R = _report()
+    rec = R.read_record(_gpu_record(tmp_path))
+    g = R.record_gpu(rec)
+    assert g["samples"] == 3
+    assert g["peak"] == 40_000_000                  # the transient, not the sampled maximum (28 MB)
+    assert g["bytes_max"] == 28_000_000 and g["bytes_min"] == 25_000_000 and g["last_bytes"] == 25_500_000
+    assert g["kinds_max"] == {"volume": 20_000_000, "mask": 4_000_000, "ui": 1_500_000, "overlay": 3_000_000}
+    assert g["kinds_last"] == {"volume": 20_000_000, "mask": 4_000_000, "ui": 1_500_000}
+    row = R.summarise(rec)[0]
+    assert row["gpu_bytes_max"] == 28_000_000 and row["gpu_peak_bytes"] == 40_000_000
+    out = tmp_path / "out"
+    assert R.main([str(tmp_path / "vr-measure-20261213-100000-0000abcd.jsonl"), "--out", str(out), "--no-plot"]) == 0
+    rows = list(csv.DictReader(open(out / "gpu_by_kind.csv")))
+    by = {r["kind"]: r for r in rows}
+    assert by["overlay"]["last_bytes"] == "0" and by["overlay"]["max_bytes"] == "3000000"
+    assert by["total"]["peak_bytes"] == "40000000" and by["total"]["last_bytes"] == "25500000"
+    md = (out / "report.md").read_text()
+    assert "GPU memory (the page's own textures and buffers, 3 samples): peak 40.0 MB" in md
+    assert "volume 20.0 MB (20.0 MB)" in md and "overlay 3.0 MB (0.0 MB)" in md
+
+
+def test_a_record_without_gpu_figures_still_reports(tmp_path) -> None:
+    R = _report()
+    rec = R.read_record(FIXTURE)
+    assert R.record_gpu(rec) is None
+    assert all(r["gpu_bytes_max"] is None and r["gpu_peak_bytes"] is None for r in R.summarise(rec))
+    assert R.main([str(FIXTURE), "--out", str(tmp_path), "--no-plot"]) == 0
+    assert "GPU memory: not in this record" in (tmp_path / "report.md").read_text()
+    assert list(csv.DictReader(open(tmp_path / "gpu_by_kind.csv"))) == []

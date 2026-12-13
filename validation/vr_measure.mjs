@@ -125,6 +125,16 @@ export async function runMeasureChecks({ c, check, waitFor, results, out, python
   check('measure: no sample of a step spans a change of condition', leaked === 0, `${leaked} local samples with refinement on`);
   check('measure: samples carry the frame figures and their raw intervals', motion.length > 0 && motion.every((s) => s.frames.n === s.iv.length && s.frames.n > 0),
     `${motion.length} local samples`);
+  // The page's GPU memory (#894): every sample carries it, the kinds add up
+  // to the total, the record's peak is at least each total, the cube's
+  // storage is counted as volume.
+  const gpuSamples = samples.filter((s) => s.gpu);
+  const gpuOk = gpuSamples.length === samples.length && gpuSamples.every((s) => s.gpu.bytes > 0 && s.gpu.peak >= s.gpu.bytes
+    && Object.values(s.gpu.kinds).reduce((a, v) => a + v, 0) === s.gpu.bytes && s.gpu.kinds.volume > 0);
+  const lastGpu = gpuSamples.length ? gpuSamples[gpuSamples.length - 1].gpu : null;
+  results.measure.gpu = lastGpu;
+  check('measure: samples carry the page\'s GPU bytes by kind and the record\'s peak', gpuOk,
+    lastGpu ? `${(lastGpu.bytes / 1e6).toFixed(1)} MB, peak ${(lastGpu.peak / 1e6).toFixed(1)} MB: ${JSON.stringify(lastGpu.kinds)}` : 'none');
   const text = JSON.stringify(lines);
   const leaks = secrets.filter((s) => s && text.includes(s));
   check('measure: no token, no path in the record', !leaks.length && !text.includes(out) && !/\/Users\/|\/home\/|\.fits/.test(text),
@@ -137,7 +147,9 @@ export async function runMeasureChecks({ c, check, waitFor, results, out, python
   const csvPath = join(out, 'measure_report', 'per_phase.csv');
   const csv = existsSync(csvPath) ? readFileSync(csvPath, 'utf8') : '';
   check('measure: the report script writes the tables and the plot', rep.status === 0 && /^record,condition,phase/.test(csv)
-    && /,local,still,/.test(csv) && existsSync(join(out, 'measure_report', 'frame_time.png')), (rep.stderr || rep.stdout || '').trim().slice(0, 200));
+    && /,local,still,/.test(csv) && existsSync(join(out, 'measure_report', 'frame_time.png'))
+    && /,total,/.test(existsSync(join(out, 'measure_report', 'gpu_by_kind.csv')) ? readFileSync(join(out, 'measure_report', 'gpu_by_kind.csv'), 'utf8') : ''),
+    (rep.stderr || rep.stdout || '').trim().slice(0, 200));
   results.measure.report = join(out, 'measure_report', 'report.md');
 
   // ── 3. A run cancelled from the card ──────────────────────────────────────

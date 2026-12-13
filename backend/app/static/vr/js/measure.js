@@ -50,6 +50,12 @@ export const UNITS = {
   'pair.*': 'the pairing data channel (direct links: absent): rtt_ms, ice, resumes, bytes in and out',
   look: 'a short hash of the look (transfer function, crop, stretch): equal hashes, equal look',
   rec_ms: 'ms the page spent building the previous sample',
+  'gpu.bytes': 'bytes the page holds on the GPU at the sample\'s time: every texture, renderbuffer and buffer it allocated and has not deleted (gpu-mem.js), as allocated (width × height × depth × bytes per texel, all levels; a buffer\'s size), not as the driver may pad them; not the WebXR eye buffers or composition layers (the compositor\'s)',
+  'gpu.peak': 'highest gpu.bytes since the record started, at any allocation (not only at samples)',
+  'gpu.page_peak': 'highest gpu.bytes since the page was loaded',
+  'gpu.kinds': 'gpu.bytes by kind: volume (cube storage, capacity banks and skip grids), overlay, mask, refine_colour, refine_depth, points (tables, splats, catalogue lines), isosurface, flow, ui (panels, text, lines, controller models), spectator, other (colour tables, fixed geometry); kinds holding none are left out',
+  'gpu.objects': 'textures, renderbuffers and buffers counted',
+  'gpu.resets': 'WebGL context losses since the page was loaded (each empties the count)',
   'event refined-first, refined-full': 'ms from the end of a motion (moving → slow or still) to the first refined frame shown / shown at full weight: the wrist\'s stop->refined',
   'event load-end': 'ms from the load\'s start to the cube on show; mb: bytes transferred / 1e6',
 };
@@ -370,7 +376,7 @@ export class MeasureRecorder {
  * (FrameStats), iv, proto, buildMs, xr: 'vr'|'ar'|null, mode, tool, targetHz,
  * wrist (FrameStats.summary of the wrist), display {hz, eye, scale,
  * chosen_scale, foveation}, render {spv, spv_chosen, governor, max_steps},
- * refine (refineFigures), video, pair, cube, look, ui}.
+ * refine (refineFigures), video, pair, cube, look, ui, gpu (gpuFigures)}.
  */
 export function buildSample(s) {
   const w = s.wrist;
@@ -390,6 +396,7 @@ export function buildSample(s) {
     cube: s.cube || null,
     look: s.look || null,
     ui: s.ui || null,
+    gpu: s.gpu || null,
     rec_ms: r2(s.buildMs || 0),
   };
 }
@@ -415,6 +422,18 @@ export function refineFigures(r, pf = []) {
     server_ms: r.lastServer ? r1(r.lastServer.total) : null, render_ms: r.lastServer ? r1(r.lastServer.render) : null,
     kb: r1(r.lastKB), window: r.window ?? null,
   };
+}
+
+/**
+ * The GPU memory part of a sample from the page's ledger (gpu-mem.js
+ * GpuLedger) and the record's peak mark: {bytes, peak, page_peak, kinds,
+ * objects, resets}; null without a ledger.
+ */
+export function gpuFigures(ledger, mark) {
+  if (!ledger) return null;
+  const s = ledger.snapshot();
+  return { bytes: s.bytes, peak: mark ? Math.max(mark.peak, s.bytes) : s.peak, page_peak: s.peak, kinds: s.kinds,
+    objects: s.objects, resets: s.resets };
 }
 
 /** The WebRTC video's figures from RtcStereo.summary() (null when it is not on). */
