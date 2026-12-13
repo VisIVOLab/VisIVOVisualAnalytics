@@ -2,7 +2,7 @@
 // LayerBlendLut.h
 // The step of LayerBlend.h that needs a VTK lookup table: a layer's values to
 // RGBA through its table. Kept apart from LayerBlend.h so that stays free of
-// VTK and unit-tested; the image viewer's Additive blend and the cube window's
+// VTK and unit-tested; the image viewer's Blend mode and the cube window's
 // field composite both map through this, so they cannot drift.
 
 #include "LayerBlend.h"

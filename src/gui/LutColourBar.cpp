@@ -1,6 +1,7 @@
 #include "LutColourBar.h"
 
 #include "ColourBarLayout.h"
+#include "LayerBlend.h"
 #include "VolumeColorbar.h"
 
 #include <QFontMetrics>
@@ -86,6 +87,14 @@ void LutColourBar::setTitle(const QString &title)
         m_bar->setTitle(title);
 }
 
+void LutColourBar::setChannelGain(const std::array<float, 3> &gain)
+{
+    if (gain == m_gain)
+        return;
+    m_gain = gain;
+    refresh();   // now: a bar drawn once with the old gain would show colours the picture does not
+}
+
 void LutColourBar::setNote(const QString &note)
 {
     if (note == m_note)
@@ -151,7 +160,10 @@ void LutColourBar::refresh()
             [=](double u) {
                 return vtkLog ? lo * std::pow(hi / lo, u) : LutScale::valueAt(mode, u, lo, hi, gamma);
             },
-            [lut](double value, double *rgb) { lut->GetColor(value, rgb); });
+            [lut, gain = m_gain](double value, double *rgb) {
+                lut->GetColor(value, rgb);
+                visivo::blend::applyGain(rgb, gain);
+            });
     m_bar->setTitle(m_title);
     m_bar->setNote(m_note);
     // The room for the labels: the widest of the whole range's, else the widest so far.

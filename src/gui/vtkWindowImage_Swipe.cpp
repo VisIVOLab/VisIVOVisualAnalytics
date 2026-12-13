@@ -8,7 +8,7 @@
 // contours and annotations are other actors and stay drawn; the colour map, range
 // and opacity of each layer stay on its own card.
 //
-// Swipe is one of the ways to show several layers (Step, Blink, Additive are the
+// Swipe is one of the ways to show several layers (Step, Blink, Blend are the
 // others). It drives the layers' visibility like Step does: the other layers are
 // hidden, what the user had is kept by layer and put back when the mode ends. The
 // geometry is in LayerSwipe.h and is unit-tested.
@@ -287,8 +287,8 @@ void vtkWindowImage::setSwipeMode(bool on)
             this->m_actStepLayers->setChecked(false);
         if (this->m_actBlink && this->m_actBlink->isChecked())
             this->m_actBlink->setChecked(false);
-        if (this->m_blendAdditive)
-            this->setBlendAdditive(false);
+        if (this->m_blendOn)
+            this->setBlendOn(false);
         if (this->panelsActive() && this->m_actPanels)
             this->m_actPanels->setChecked(false);
 

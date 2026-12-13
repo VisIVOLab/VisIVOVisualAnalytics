@@ -58,4 +58,6 @@ private slots:
     void aStreamedPictureIsProjectedFromWhereItIsDrawn();
     void aStrayFailedCameraReadDoesNotMoveTheBars();
     void thePlateIsTheGroundOfThePageOnScreen();
+    void aStripOfManyBarsStaysWithinItsShare();
+    void stackedRowsShareTheBarsExtent();
 };

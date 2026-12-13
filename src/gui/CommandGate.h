@@ -210,7 +210,7 @@ inline Gate needsSkyAxes(bool hasSky)
                                "header, so a position on the sky cannot be placed on it."));
 }
 
-/// Swipe, Step and the additive blend compare layers: they need two.
+/// Swipe, Step and Blend compare layers: they need two.
 inline Gate needsTwoLayers(int layerCount, const QString &what)
 {
     if (layerCount >= 2)
