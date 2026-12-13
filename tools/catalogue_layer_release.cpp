@@ -21,9 +21,19 @@
 #include <vtkPolyData.h>
 #include <vtkPoints.h>
 #include <vtkRenderer.h>
+#include <vtkRenderWindow.h>
+#include <vtkCellData.h>
 #include <vtkTextActor.h>
+#include <vtkUnsignedCharArray.h>
+#include <vtkTextProperty.h>
 #include <vtkWeakPointer.h>
 
+#include "CatalogueTableModel.h"
+
+#include <QApplication>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QTreeView>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFuture>
@@ -153,7 +163,7 @@ QByteArray getOnWorkerThread(const QUrl &url)
 
 // Heap in use after `queries` requests of that kind, sampled every `step`. Plain http: the
 // real service is https, whose TLS state this does not exercise.
-void measureQueryWorker(int queries, int step)
+void measureQueryWorker(int queries, int step, const QString &remoteUrl)
 {
     QTcpServer server;
     server.listen(QHostAddress::LocalHost, 0);
@@ -168,7 +178,10 @@ void measureQueryWorker(int queries, int step)
         });
         QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     });
-    const QUrl url(QStringLiteral("http://127.0.0.1:%1/tap").arg(server.serverPort()));
+    // A remote url (https) is what the window does; without one, the local server answers.
+    const QUrl url = remoteUrl.isEmpty()
+            ? QUrl(QStringLiteral("http://127.0.0.1:%1/tap").arg(server.serverPort()))
+            : QUrl(remoteUrl);
     std::size_t first = 0;
     for (int q = 1; q <= queries; ++q) {
         QFutureWatcher<QByteArray> watcher;
@@ -186,9 +199,114 @@ void measureQueryWorker(int queries, int step)
     }
 }
 
+// The same cycle with an off-screen OpenGL render window (no window is shown): what drawing
+// the overlay leaves behind once it is taken off, beyond the VTK objects.
+void measureDrawn(int sources, int cycles)
+{
+    auto window = vtkSmartPointer<vtkRenderWindow>::New();
+    window->SetOffScreenRendering(1);
+    window->SetSize(800, 600);
+    auto renderer = vtkSmartPointer<vtkRenderer>::New();
+    window->AddRenderer(renderer);
+    window->Render();
+    std::printf("render window: %s, size %dx%d, drawn %s\n", window->GetClassName(), window->GetSize()[0],
+                window->GetSize()[1], window->GetMapped() ? "mapped" : "offscreen");
+    std::size_t first = 0;
+    for (int c = 1; c <= cycles; ++c) {
+        auto layer = CatalogueOverlayLayer::create();
+        layer->addTo(renderer);
+        fill(*layer, sources);
+        {   // the band colours: one colour per outline, as rebuildCatalogueOverlay() sets them
+            auto colours = vtkSmartPointer<vtkUnsignedCharArray>::New();
+            colours->SetNumberOfComponents(3);
+            colours->SetName("colors");
+            for (int i = 0; i < sources; ++i) {
+                const unsigned char rgb[3] = { static_cast<unsigned char>(i % 256), 115, 38 };
+                colours->InsertNextTypedTuple(rgb);
+            }
+            layer->data->GetCellData()->SetScalars(colours);
+            layer->actor->GetMapper()->SetScalarModeToUseCellData();
+            layer->actor->GetMapper()->SetColorModeToDirectScalars();
+            layer->actor->GetMapper()->ScalarVisibilityOn();
+        }
+        int k = 0;
+        for (const auto &label : layer->labelActors) {   // as drawn when the labels are on
+            label->SetInput(("G" + std::to_string(c * 1000 + k) + ".12 (Band 250 um)").c_str());
+            label->GetTextProperty()->SetFontSize(12);
+            label->GetTextProperty()->SetShadow(true);
+            if (const char *font = std::getenv("VISIVO_TEST_FONT")) {   // the window's Lato file
+                label->GetTextProperty()->SetFontFamily(VTK_FONT_FILE);
+                label->GetTextProperty()->SetFontFile(font);
+            }
+            label->SetPosition(10 + (k % 20) * 35, 10 + (k / 20) * 30);
+            renderer->AddViewProp(label);
+            ++k;
+        }
+        window->Render();
+        window->Render();
+        layer->removeFrom(renderer);
+        layer->release();
+        layer.reset();
+        window->Render();
+        if (c == 1)
+            first = heapInUse();
+        std::printf("drawn cycle %d: heap in use %.2f MB (%.2f MB more than after cycle 1)\n", c,
+                    double(heapInUse()) / 1e6, (double(heapInUse()) - double(first)) / 1e6);
+    }
+}
+
+// The Catalogue table as the window drives it (refreshCatalogueTable / detachCatalogueTable):
+// one model and one view for good, filled for an overlay and emptied when it is removed.
+// The compact-sources overlay has about a hundred catalogue fields and children per source.
+void measureTable(int sources, int cycles)
+{
+    CatalogueTableModel model;
+    QTreeView view;
+    view.setModel(&model);
+    view.setUniformRowHeights(true);
+    view.setRootIsDecorated(true);
+    view.setSelectionBehavior(QAbstractItemView::SelectRows);
+    view.header()->setStretchLastSection(false);
+    QStringList fields;
+    for (int f = 0; f < 100; ++f)
+        fields << QStringLiteral("column_%1").arg(f);
+    std::size_t first = 0;
+    for (int c = 1; c <= cycles; ++c) {
+        std::vector<CatalogueOverlayEntry> entries;
+        for (int i = 0; i < sources; ++i) {
+            CatalogueOverlayEntry e;
+            e.label = QStringLiteral("G%1.%2").arg(i).arg(i % 1000);
+            e.band = (i % 5 == 0) ? QStringLiteral("ft") : QStringLiteral("250");
+            e.groupKey = QString::number(i / 5);
+            e.hasSkyPosition = true;
+            for (int f = 0; f < 100; ++f)
+                e.extra.append({ fields[f], QString::number(i * 0.001 * f, 'g', 10) });
+            entries.push_back(e);
+        }
+        model.setFrameLabel(QStringLiteral("Galactic"));
+        model.setExtraFields(fields);
+        model.setEntries(&entries);
+        for (int col = 0; col < model.columnCount(); ++col)
+            view.resizeColumnToContents(col);
+        view.setCurrentIndex(model.index(3, 0));
+        view.expand(model.index(3, 0));
+        QCoreApplication::processEvents();
+        model.setEntries(nullptr);
+        model.setExtraFields({});
+        model.setFrameLabel(QString());
+        entries.clear();
+        entries.shrink_to_fit();
+        QCoreApplication::processEvents();
+        if (c == 1)
+            first = heapInUse();
+        std::printf("table cycle %d: heap in use %.2f MB (%.2f MB more than after cycle 1)\n", c,
+                    double(heapInUse()) / 1e6, (double(heapInUse()) - double(first)) / 1e6);
+    }
+}
+
 int main(int argc, char **argv)
 {
-    QCoreApplication app(argc, argv);
+    QApplication app(argc, argv);
     int sources = 3000, cycles = 5;
     for (int i = 1; i + 1 < argc; ++i) {
         if (!std::strcmp(argv[i], "--sources"))
@@ -198,8 +316,17 @@ int main(int argc, char **argv)
     }
 
     for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--gl")) {
+            measureDrawn(sources, cycles);
+            return 0;
+        }
+        if (!std::strcmp(argv[i], "--table")) {
+            measureTable(sources, cycles);
+            return 0;
+        }
         if (!std::strcmp(argv[i], "--queries")) {
-            measureQueryWorker(i + 1 < argc ? std::atoi(argv[i + 1]) : 40, 10);
+            measureQueryWorker(i + 1 < argc ? std::atoi(argv[i + 1]) : 40, 10,
+                               i + 2 < argc ? QString::fromLocal8Bit(argv[i + 2]) : QString());
             return 0;
         }
     }

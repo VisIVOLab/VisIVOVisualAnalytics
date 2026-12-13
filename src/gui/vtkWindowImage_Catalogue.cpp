@@ -183,6 +183,16 @@ std::size_t heapInUseBytes()
     return 0;
 #endif
 }
+/// A line of the heap log between the steps of a query and of a removal, so the step that
+/// keeps memory shows as the one after which the number does not come back (#889).
+void heapMark(const char *stage)
+{
+    static const bool on = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") != 0;
+    if (on)
+        qInfo().noquote() << QStringLiteral("[catalogue] heap %1 MB at %2")
+                                     .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1)
+                                     .arg(QLatin1String(stage));
+}
 constexpr double catalogueMarkerHalfSize = 3.0;
 constexpr int maxCatalogueLabelCount = 200;
 constexpr int smartCatalogueLabelMaxVisible = 24;
@@ -494,8 +504,11 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
                 : QFileInfo(parsed.sourcePath).absoluteDir().dirName();
         L.name = vo::uniqueOverlayName(taken, L.name, folder);
     }
+    heapMark("overlay built");
     CatalogueOverlayLayer *placed = this->installCatalogueLayer(std::move(built));
+    heapMark("overlay installed");
     this->rebuildCatalogueOverlay(*placed);
+    heapMark("overlay drawn data rebuilt");
     placed->actor->SetVisibility(placed->visible ? 1 : 0);
     // A load shows the table; switching between overlays later does not reopen a dock the
     // user closed.
@@ -504,6 +517,7 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
     // The table, the Tools entries and the Inspector block are about the overlay just
     // loaded; its band panel (VLKB sources only) is mounted by that caller.
     this->setActiveCatalogue(placed->id);
+    heapMark("overlay made active (table, tabs, actions, Inspector)");
     this->updateCatalogueOverlayLabels();
     // One message, caveat included: a warning shown before this line was
     // overwritten by it in the same synchronous flow.
@@ -521,6 +535,7 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
                                           .arg(skippedProjection);
     }
     ui->vtk->renderWindow()->Render();
+    heapMark("overlay rendered");
     return placed;
 }
 
@@ -752,8 +767,11 @@ void vtkWindowImage::removeCatalogueLayer(int id)
                 ? -1
                 : this->m_catalogueLayers.back()->id;
     }
+    heapMark("removed overlay, before the table moves on");
     this->setActiveCatalogue(this->m_activeCatalogueId);
+    heapMark("removal: next overlay made active");
     ui->vtk->renderWindow()->Render();
+    heapMark("removal: rendered");
 }
 
 void vtkWindowImage::clearCatalogueOverlay()
@@ -2249,6 +2267,7 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                                            double glatMin, double glatMax)
 {
     if (this->m_vlkbCatWatcher.isRunning()) return;
+    heapMark("query starts");
     const QString vlkbUrl = vlkbBaseUrl();
     if (this->vlkbCatIsContour()) {
         // Filaments and bubbles are the same shape from two tables. The bubble
@@ -2338,6 +2357,7 @@ void vtkWindowImage::beginVlkbRegionSelect(VlkbOverlayKind kind)
     if (!this->m_vlkbReleaseTag)
         this->m_vlkbReleaseTag = iren->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                                    &vtkWindowImage::onVlkbSelectRelease, 1.0);
+    heapMark("region select armed");
     if (ui->vtk) ui->vtk->setCursor(Qt::CrossCursor);
     this->statusBar()->showMessage(
             u"Drag a rectangle to query %1 in that area (or click once for the whole image)."_s
@@ -2373,6 +2393,7 @@ void vtkWindowImage::endVlkbRegionSelect()
     if (ui->vtk) ui->vtk->setCursor(Qt::ArrowCursor);
     this->statusBar()->clearMessage();
     if (ui->vtk && ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
+    heapMark("region select ended");
 }
 
 void vtkWindowImage::onVlkbSelectPress()
@@ -2596,6 +2617,7 @@ void vtkWindowImage::onVlkbCatalogueReady()
                                          vlkbCatalogueNoun(this->m_vlkbCatKind)));
         return;
     }
+    heapMark("answer parsed to entries");
     CatalogueOverlayLayer *placed = this->applyCatalogueOverlayResult(parsed);
     if (!placed)
         return;
@@ -2711,6 +2733,7 @@ void vtkWindowImage::ensureVlkbBandPanel(bool reveal)
     m_toolSettings.claim(u"Catalogue overlay"_s, content, reveal);
     if (oldContent && oldContent != content)
         oldContent->deleteLater();
+    heapMark("band panel built");
 }
 
 void vtkWindowImage::refreshCatalogueSettings()
