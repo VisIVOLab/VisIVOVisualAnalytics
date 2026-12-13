@@ -29,10 +29,20 @@
 #include <vtkWeakPointer.h>
 
 #include "CatalogueTableModel.h"
+#include "HeapHistogram.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QPixmap>
+#include <QPushButton>
+#include <QSettings>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
+#include <QPointer>
 #include <QTreeView>
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -304,9 +314,115 @@ void measureTable(int sources, int cycles)
     }
 }
 
+// The band colours block as ensureVlkbBandPanel() builds it, twice per load and replaced each
+// time (the older one deleted later), then dropped when the last band overlay goes; the
+// settings read it makes each time; and the Catalogue table shown, not only filled.
+void measurePanel(int cycles, bool showTable)
+{
+    QWidget host;
+    QVBoxLayout hostLayout(&host);
+    QWidget parking;
+    CatalogueTableModel model;
+    QTreeView view;
+    view.setModel(&model);
+    view.setUniformRowHeights(true);
+    if (showTable) {
+        hostLayout.addWidget(&view);
+        host.resize(900, 400);
+        host.show();
+    }
+    QStringList fields;
+    for (int f = 0; f < 100; ++f)
+        fields << QStringLiteral("column_%1").arg(f);
+    QPointer<QWidget> current;
+    const auto build = [&]() {
+        QSettings settings;   // loadVlkbBandColours()
+        (void) settings.value(QStringLiteral("catalogue/vlkbBandColours/250"));
+        auto *content = new QWidget(&host);
+        auto *layout = new QVBoxLayout(content);
+        for (const char *band : { "ft", "21", "22", "24", "70", "160", "250", "350", "500", "870", "1100" }) {
+            auto *row = new QWidget(content);
+            auto *rowLayout = new QHBoxLayout(row);
+            auto *cb = new QCheckBox(row);
+            cb->setToolTip(QStringLiteral("Show or hide this band's sources."));
+            rowLayout->addWidget(cb);
+            QPixmap swatch(16, 16);
+            swatch.fill(Qt::red);
+            auto *pick = new QToolButton(row);
+            pick->setIcon(QIcon(swatch));
+            pick->setText(QString::fromLatin1(band));
+            pick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            rowLayout->addWidget(pick, 1);
+            layout->addWidget(row);
+        }
+        layout->addWidget(new QPushButton(QStringLiteral("Reset colours"), content));
+        content->setParent(&parking);   // what the Inspector does with a block it no longer shows
+        content->show();
+        QWidget *old = current;
+        current = content;
+        if (old)
+            old->deleteLater();
+    };
+    std::size_t first = 0;
+    for (int c = 1; c <= cycles; ++c) {
+        std::vector<CatalogueOverlayEntry> entries;
+        for (int i = 0; i < 2889; ++i) {
+            CatalogueOverlayEntry e;
+            e.label = QStringLiteral("G%1.%2").arg(i).arg(i % 1000);
+            e.band = (i % 5 == 0) ? QStringLiteral("ft") : QStringLiteral("250");
+            e.groupKey = QString::number(i / 5);
+            for (int f = 0; f < 100; ++f)
+                e.extra.append({ fields[f], QString::number(i * 0.001 * f, 'g', 10) });
+            entries.push_back(e);
+        }
+        model.setExtraFields(fields);
+        model.setEntries(&entries);
+        for (int col = 0; col < model.columnCount(); ++col)
+            view.resizeColumnToContents(col);
+        build();
+        build();
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        model.setEntries(nullptr);
+        model.setExtraFields({});
+        entries.clear();
+        entries.shrink_to_fit();
+        if (current)
+            current->deleteLater();
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        if (c == 1)
+            first = heapInUse();
+        std::printf("panel cycle %d: heap in use %.2f MB (%.2f MB more than after cycle 1)\n", c,
+                    double(heapInUse()) / 1e6, (double(heapInUse()) - double(first)) / 1e6);
+    }
+}
+
+// Checks the size histogram on a known retention: 5000 blocks of 200 bytes held on purpose.
+void selfCheckHistogram()
+{
+    static visivo::HeapHistogram before, after;
+    visivo::takeHeapHistogram(before);
+    std::vector<char *> kept;
+    for (int i = 0; i < 5000; ++i)
+        kept.push_back(new char[200]);
+    visivo::takeHeapHistogram(after);
+    long grew = 0;
+    for (std::size_t c = 0; c < visivo::HeapHistogram::kClasses; ++c)
+        if (after.blocks[c] > before.blocks[c] + 2000)
+            grew = static_cast<long>(c * visivo::HeapHistogram::kClass), std::printf("class %ld B grew by %d blocks\n", grew, int(after.blocks[c]) - int(before.blocks[c]));
+    for (char *p : kept)
+        delete[] p;
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--histogram")) {
+            selfCheckHistogram();
+            return 0;
+        }
     int sources = 3000, cycles = 5;
     for (int i = 1; i + 1 < argc; ++i) {
         if (!std::strcmp(argv[i], "--sources"))
@@ -318,6 +434,10 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--gl")) {
             measureDrawn(sources, cycles);
+            return 0;
+        }
+        if (!std::strcmp(argv[i], "--panel")) {
+            measurePanel(cycles, i + 1 < argc && !std::strcmp(argv[i + 1], "shown"));
             return 0;
         }
         if (!std::strcmp(argv[i], "--table")) {

@@ -27,6 +27,7 @@
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
 #include "SedBuilder.h"
+#include "HeapHistogram.h"
 #include "ToolProgressSheet.h"
 #include "SedWindow.h"
 #include "qcustomplot.h"
@@ -148,6 +149,8 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <memory>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <sstream>
@@ -192,6 +195,42 @@ void heapMark(const char *stage)
         qInfo().noquote() << QStringLiteral("[catalogue] heap %1 MB at %2")
                                      .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1)
                                      .arg(QLatin1String(stage));
+}
+/// With VISIVO_CATALOGUE_DEBUG=2: the size classes of the blocks that are in use now and were
+/// not at the last call with the same @p slot, largest growth first. Called at the same
+/// point of every cycle, a leak shows as the same classes growing each time.
+void heapGrowthByBlockSize(int slot, const char *stage)
+{
+    static const bool on = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") >= 2;
+    if (!on || slot < 0 || slot > 1)
+        return;
+    static std::unique_ptr<visivo::HeapHistogram> last[2];
+    auto now = std::make_unique<visivo::HeapHistogram>();
+    if (!visivo::takeHeapHistogram(*now))
+        return;
+    if (last[slot]) {
+        struct Grown { std::size_t size; long blocks; };
+        std::vector<Grown> grown;
+        for (std::size_t c = 0; c < visivo::HeapHistogram::kClasses; ++c) {
+            const long delta = long(now->blocks[c]) - long(last[slot]->blocks[c]);
+            if (delta > 0)
+                grown.push_back({ c * visivo::HeapHistogram::kClass, delta });
+        }
+        std::sort(grown.begin(), grown.end(), [](const Grown &a, const Grown &b) {
+            return double(a.size) * double(a.blocks) > double(b.size) * double(b.blocks);
+        });
+        QStringList lines;
+        for (std::size_t i = 0; i < grown.size() && i < 10; ++i)
+            lines << QStringLiteral("%1 B x %2 (+%3 KB)")
+                             .arg(grown[i].size).arg(grown[i].blocks)
+                             .arg(double(grown[i].size) * double(grown[i].blocks) / 1e3, 0, 'f', 0);
+        qInfo().noquote() << QStringLiteral("[catalogue] blocks grown since the last %1: %2; blocks over 1 MiB %3 -> %4 (%5 MB -> %6 MB)")
+                                     .arg(QLatin1String(stage), lines.join(QStringLiteral("; ")))
+                                     .arg(last[slot]->largeBlocks).arg(now->largeBlocks)
+                                     .arg(double(last[slot]->largeBytes) / 1e6, 0, 'f', 1)
+                                     .arg(double(now->largeBytes) / 1e6, 0, 'f', 1);
+    }
+    last[slot] = std::move(now);
 }
 constexpr double catalogueMarkerHalfSize = 3.0;
 constexpr int maxCatalogueLabelCount = 200;
@@ -772,6 +811,7 @@ void vtkWindowImage::removeCatalogueLayer(int id)
     heapMark("removal: next overlay made active");
     ui->vtk->renderWindow()->Render();
     heapMark("removal: rendered");
+    heapGrowthByBlockSize(0, "removal");
 }
 
 void vtkWindowImage::clearCatalogueOverlay()
@@ -2268,6 +2308,7 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
 {
     if (this->m_vlkbCatWatcher.isRunning()) return;
     heapMark("query starts");
+    heapGrowthByBlockSize(1, "query start");
     const QString vlkbUrl = vlkbBaseUrl();
     if (this->vlkbCatIsContour()) {
         // Filaments and bubbles are the same shape from two tables. The bubble

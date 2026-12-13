@@ -26,7 +26,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   query (every column of every row, tens of MB for a band-merged field) is no longer
   kept by the query's future after the overlay is built, so removing the overlay gives
   that memory back; `VISIVO_CATALOGUE_DEBUG=1` logs the heap in use around each query answer
-  and each removal. In the *Overlays* row menu, a band-coloured overlay has *Band Colours…*,
+  and each removal. At each step of a load and a removal too; `=2` also lists the size classes
+  of the blocks that stayed from one cycle to the next. In the *Overlays* row menu, a band-coloured overlay has *Band Colours…*,
   which opens its band colours in the Inspector, instead of a greyed *Colour…*.
 - **The publication figure draws every visible catalogue overlay** (*Catalogue
   overlays* in its *Overlays* tab), each in its own colour.
