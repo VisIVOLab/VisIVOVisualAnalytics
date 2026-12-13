@@ -125,6 +125,28 @@ export async function runMeasureChecks({ c, check, waitFor, results, out, python
   check('measure: no sample of a step spans a change of condition', leaked === 0, `${leaked} local samples with refinement on`);
   check('measure: samples carry the frame figures and their raw intervals', motion.length > 0 && motion.every((s) => s.frames.n === s.iv.length && s.frames.n > 0),
     `${motion.length} local samples`);
+  // The page's GPU memory (#894): every sample carries it, the kinds add up
+  // to the total, the cube's storage is counted as volume. The record's peak
+  // is one mark for the whole record: it never falls from a sample to the
+  // next, it is at least every total sampled before it (a mark replaced or
+  // reset mid-record breaks this), and never above the page's peak; the
+  // window's peak (since the previous sample) lies between bytes and peak.
+  const gpuSamples = samples.filter((s) => s.gpu);
+  let seenMax = 0, lastPeak = 0, peakOk = true;
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  for (const s of gpuSamples) {
+    const g = s.gpu;
+    if (![g.bytes, g.peak, g.window_peak, g.page_peak].every(num) || g.window_peak < g.bytes || g.window_peak > g.peak) { peakOk = false; continue; }
+    seenMax = Math.max(seenMax, s.gpu.bytes);
+    if (s.gpu.peak < lastPeak || s.gpu.peak < seenMax || s.gpu.peak > s.gpu.page_peak) peakOk = false;
+    lastPeak = s.gpu.peak;
+  }
+  const gpuOk = peakOk && gpuSamples.length === samples.length && gpuSamples.every((s) => s.gpu.bytes > 0
+    && Object.values(s.gpu.kinds).reduce((a, v) => a + v, 0) === s.gpu.bytes && s.gpu.kinds.volume > 0);
+  const lastGpu = gpuSamples.length ? gpuSamples[gpuSamples.length - 1].gpu : null;
+  results.measure.gpu = lastGpu;
+  check('measure: samples carry the page\'s GPU bytes by kind and the record\'s peak', gpuOk,
+    lastGpu ? `${(lastGpu.bytes / 1e6).toFixed(1)} MB, peak ${(lastGpu.peak / 1e6).toFixed(1)} MB: ${JSON.stringify(lastGpu.kinds)}` : 'none');
   const text = JSON.stringify(lines);
   const leaks = secrets.filter((s) => s && text.includes(s));
   check('measure: no token, no path in the record', !leaks.length && !text.includes(out) && !/\/Users\/|\/home\/|\.fits/.test(text),
@@ -137,7 +159,9 @@ export async function runMeasureChecks({ c, check, waitFor, results, out, python
   const csvPath = join(out, 'measure_report', 'per_phase.csv');
   const csv = existsSync(csvPath) ? readFileSync(csvPath, 'utf8') : '';
   check('measure: the report script writes the tables and the plot', rep.status === 0 && /^record,condition,phase/.test(csv)
-    && /,local,still,/.test(csv) && existsSync(join(out, 'measure_report', 'frame_time.png')), (rep.stderr || rep.stdout || '').trim().slice(0, 200));
+    && /,local,still,/.test(csv) && existsSync(join(out, 'measure_report', 'frame_time.png'))
+    && /,total,/.test(existsSync(join(out, 'measure_report', 'gpu_by_kind.csv')) ? readFileSync(join(out, 'measure_report', 'gpu_by_kind.csv'), 'utf8') : ''),
+    (rep.stderr || rep.stdout || '').trim().slice(0, 200));
   results.measure.report = join(out, 'measure_report', 'report.md');
 
   // ── 3. A run cancelled from the card ──────────────────────────────────────
