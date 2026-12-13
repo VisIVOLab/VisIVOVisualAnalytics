@@ -13,6 +13,80 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Regions and products in Session Data (#883, items 8-12)
+
+- **A background region looks like one.** It is drawn dashed with a `bg` tag
+  after its name (on the image, in the cube window's views and in the Remote
+  plane), its Session Data row is in italics as well as ending `· background`,
+  and *Region Properties…* says what the mark does.
+- **The polygon vertex table fits its text.** Rows are as tall as the cell
+  editor, and *Add vertex* inserts the new vertex halfway along the edge after
+  the selected row (the closing edge after the last), not a copy of the last
+  one.
+- **A contour row only after contours are started.** *Contours · image* shows in
+  *Overlays* once the contours were first turned on, not as soon as the image
+  opens.
+- **Power spectrum.** The x-axis title keeps its own height clear of the controls
+  row in the tab, the pop-out and the PNG. Provenance writes the pixel scale as
+  11.5, and a long value (the slope sentence) takes the width under its label.
+- **Every product with something on screen has a visibility box.** Power
+  spectra, extracted spectra, the skeleton overlay, the image-noise numbers and
+  result windows can be unticked to put them away without losing the product;
+  tick or double-click brings them back. Same in the cube window for products
+  with a window of their own. *Remove* still deletes.
+
+### Measurements that stay, and arrows that stay (#884, #891)
+
+- **Rulers and angles persist.** A finished ruler or angle stays on the image, drawn
+  solid, until you remove it; switching tools no longer clears it, and several can exist at
+  once. Each is a row under Overlays in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`)
+  with a check box to hide it and Delete in its menu and on the Delete key. *Esc* cancels only
+  the measurement being placed, *Clear Measurement* removes it or the selected one, and the new
+  *Clear All Measurements* removes every one.
+- **Arrow annotations stay.** A press-drag-release or a click then a click places an arrow.
+  Before, the release of the first press cancelled the pending arrow, so none was ever
+  placed. The hint line names both gestures, and a left-drag while an annotation waits no
+  longer windows the image. Notes and arrows are rows of Session Data too (hide, move, delete).
+- **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
+  is called *Clear Statistics*, with a tooltip saying the region stays and *Analyse*, or a
+  double-click on its Session Data row, measures it again; *Clear Measurement* is for rulers and angles only. It is in the right-click
+  menu of the region on the image as well as in Session Data, and it hides the Σ / μ box in the
+  corner too.
+- **A note no longer windows the image.** Placing a text by a press or a drag left the colour
+  range changed; no annotation press does that now.
+- **They travel with the image.** Removing the base layer, which rebuilds the window on the next one, re-projects the
+  measurements through the sky, as regions and annotations are; one with a point off the new
+  image is left out. Annotation rows follow the *Annotations* switch of the Overlays block
+  (unticked and greyed while it is off, and left out of figures), and a deleted annotation's id
+  is never reused.
+
+### One Blend mode for comparing layers (#881)
+
+- **Blend replaces Additive, and the per-card *blend* tick is gone.** *Compare ▸
+  Blend* (and *View ▸ Blend*) sums the visible layers; the visibility box is the only
+  selector. *Blink Layers* cycles the visible layers too. Nothing is lost: with no tick
+  the old behaviour already was "the visible layers".
+- **A Blend block under the Compare control.** While Blend is on it holds *Colour by
+  wavelength* (the former *RGB…* button; N images get N hues from red to blue) and *Save
+  blend as PNG…* (the former *Save PNG…*, which looked clickable in other modes). Neither is
+  shown in Overlay, Swipe or Step, and the *View* entries are greyed with the reason.
+  Switching Blend off closes *Colour by wavelength*. *Add image file…* is no longer in
+  the tool: use *+ Add layer…*.
+- **Balanced hues for more than three images.** With five hues green was in three of them
+  and the sum washed out; *Apply* now fixes a per-channel balance for the layers it coloured so
+  the red, green and blue totals are equal (five hues: green at 2/3; three, four and six are
+  unchanged). It belongs to that set (hiding a band does not recolour the others) and a layer
+  recoloured by hand drops out of it. Screen, colour bars, saved PNG and Publication Figure agree.
+- **Colour by wavelength pre-ticks only layers that overlap the base image**, not an image of
+  another field.
+- **The colour bars of a Blend no longer crowd the picture out (#883, item 13).** Five layers
+  made five bars of about 355 pt each, filling the view; the strip is now held to a quarter of
+  the window's width: long layer names are shortened in the middle, then the bars go slim, then
+  stand in two or three rows. Each bar's top colour is the balanced colour the picture adds
+  (and the saved PNG's legend agrees), and the first Blend shows its picture without a second
+  toggle. The Blend block's two buttons stand one under the other, so their text is not cut.
+- Recipes and sessions do not store the blend set, so old recipes read as before.
+
 ### Smooth / Regrid and Publication Figure on the selected layer (#892)
 
 - **Smooth / Regrid works on the selected layer and says so.** The dialog names its

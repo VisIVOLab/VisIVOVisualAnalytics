@@ -10,16 +10,21 @@
 #include "LayerListModel.h"
 #include "LutColourBar.h"
 #include "ColourBarColumn.h"
+#include "ColourBarLayout.h"
+#include "VolumeColorbar.h"
 #include "PublicationFigureSpec.h"
 #include "RgbToolBlock.h"
 #include "ToolRowText.h"
 #include "WorkspaceChrome.h"
 #include "app/LayerSelection.h"
+#include "theme/VisivoTheme.h"
 
 #include <QCheckBox>
 #include <QDockWidget>
 #include <QFileDialog>
+#include <QHBoxLayout>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFutureWatcher>
 #include <QBuffer>
 #include <QImage>
@@ -53,19 +58,19 @@ using namespace visivo::blend;
 
 namespace {
 // The caption of the Parameters tab: the tool's own name.
-const QString kMakeRgbTool = u"Make RGB Composite"_s;
+const QString kMakeRgbTool = u"Colour by wavelength"_s;
 }   // namespace
 
-// Additive blend and the RGB composite (issue #45).
+// The Blend mode and "Colour by wavelength" (issues #45, #881).
 //
 // Each layer already has a colour map, a range and a stretch; what the stack
 // lacked was a way to COMBINE layers other than painting one over another. In
-// Additive mode the visible layers are summed in colour, per pixel, on the base
-// image's grid, and the sum is drawn as one more image on top of the stack. The
-// layers themselves are untouched: their cards keep controlling each "channel",
-// and switching back to Normal just hides the sum. "Make RGB Composite…" is a
-// shortcut that gives the chosen layers black-to-red/green/blue maps and turns
-// the mode on.
+// Blend mode the visible layers (the visibility box is the only selector) are
+// summed in colour, per pixel, on the base image's grid, and the sum is drawn as
+// one more image on top of the stack. The layers themselves are untouched: their
+// cards keep controlling each "channel", and switching back to Overlay just hides
+// the sum. "Colour by wavelength" is a shortcut that gives the chosen layers
+// black-to-hue maps (N images, N hues from red to blue).
 
 namespace {
 
@@ -112,6 +117,7 @@ struct Part
     vtkSmartPointer<vtkLookupTable> lut;
     Affine2D toBase;        ///< its pixel indices -> the base image's
     double weight{ 1.0 };   ///< the layer's opacity
+    ChannelGain gain{ 1.f, 1.f, 1.f };   ///< the hue balance of "Colour by wavelength" (hueBalance)
     QString name;           ///< what the layer list calls it (the figure's legend)
     int row{ -1 };          ///< its row in the layer list
 };
@@ -137,10 +143,11 @@ struct Parts
     std::vector<Part> parts;
 };
 
-/// What the window's layers contribute right now: the layers ticked for Blend,
-/// or the visible ones when none is ticked (#577). False when nothing can be
-/// blended (no base image, no layer in the set).
-bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Parts &out)
+/// What the window's layers contribute right now: the visible layers (#881; the
+/// per-card tick of #577 is gone). False when nothing can be blended (no base
+/// image, no layer in the set).
+bool collectParts(const LayerListModel &layers, const QList<bool> &visible,
+                  const QHash<const vtkImageSlice *, HueMark> &marks, Parts &out)
 {
     const int master = layers.getMasterIndex();
     out.baseData = layers.getImageData(master);
@@ -159,7 +166,7 @@ bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Part
     if (!ok)
         return false;
 
-    for (int row : visivo::layersel::blendRows(layers.blendTicked(), visible)) {
+    for (int row : visivo::layersel::blendRows(visible)) {
         vtkImageSlice *actor = layers.getLayerActor(row);
         vtkImageData *data = layers.getImageData(row);
         vtkLookupTable *lut = layers.getLookupTable(row);
@@ -178,13 +185,48 @@ bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Part
         p.row = row;
         out.parts.push_back(std::move(p));
     }
+    // The layers "Colour by wavelength" coloured carry the balance of the set it applied
+    // (not of what is visible now); a layer whose map was changed by hand, or that was
+    // never coloured by the tool, keeps its own colours.
+    for (Part &p : out.parts) {
+        const auto mark = marks.constFind(layers.getLayerActor(p.row));
+        if (mark != marks.constEnd() && mark->map == layers.getColorMapName(p.row))
+            p.gain = mark->gain;
+    }
     return !out.parts.empty();
+}
+
+/// Whether layer @p row can contribute to a blend on the base image: it overlaps the base's
+/// footprint. True for the base itself, and whenever it cannot be told (no image on the stack
+/// yet, as when a layer has just been added): "Colour by wavelength" pre-ticks what this says.
+bool layerMayOverlapBase(const LayerListModel &layers, int row)
+{
+    const int master = layers.getMasterIndex();
+    if (row == master)
+        return true;
+    vtkImageData *baseData = layers.getImageData(master);
+    vtkImageSlice *baseActor = layers.getLayerActor(master);
+    vtkImageData *data = layers.getImageData(row);
+    vtkImageSlice *actor = layers.getLayerActor(row);
+    if (!baseData || !baseActor || !data || !actor)
+        return true;
+    int be[6], e[6];
+    baseData->GetExtent(be);
+    data->GetExtent(e);
+    bool ok = false;
+    const Affine2D worldToBase = vtkWindowImage::layerDataToWorld(baseData, baseActor).inverse(&ok);
+    if (!ok)
+        return true;
+    const Affine2D toBase = worldToBase.after(vtkWindowImage::layerDataToWorld(data, actor));
+    return footprintOverlapsBase(toBase, e[1] - e[0] + 1, e[3] - e[2] + 1, be[1] - be[0] + 1,
+                                 be[3] - be[2] + 1);
 }
 
 /// The sum of the layers on one band: \a values[k] holds layer k's resampled
 /// pixels of the band (NaN = no data), \a out receives the band's RGBA pixels.
 void blendBand(const std::vector<const float *> &values, const std::vector<vtkLookupTable *> &luts,
-               const std::vector<double> &weights, std::size_t pixels, Rgba8 *out,
+               const std::vector<double> &weights, const std::vector<ChannelGain> &gains,
+               std::size_t pixels, Rgba8 *out,
                std::vector<Accum> &acc, std::vector<unsigned char> &rgba)
 {
     acc.assign(pixels, Accum{});
@@ -200,7 +242,7 @@ void blendBand(const std::vector<const float *> &values, const std::vector<vtkLo
         mapThroughTable(luts[k], values[k], pixels, rgba.data(), clamped);
         for (std::size_t p = 0; p < pixels; ++p) {
             if (!std::isnan(values[k][p]))
-                accumulate(acc[p], &rgba[p * 4], weights[k]);
+                accumulate(acc[p], &rgba[p * 4], weights[k], gains[k]);
         }
     }
     for (std::size_t p = 0; p < pixels; ++p)
@@ -230,10 +272,12 @@ QImage composeBlend(const std::vector<Part> &parts, int width, int height, int s
     std::vector<FloatImage> views;
     std::vector<vtkLookupTable *> luts;
     std::vector<double> weights;
+    std::vector<ChannelGain> gains;
     for (std::size_t k = 0; k < parts.size(); ++k) {
         views.push_back(floatView(parts[k].data, owned[k]));
         luts.push_back(parts[k].lut);
         weights.push_back(parts[k].weight);
+        gains.push_back(parts[k].gain);
     }
 
     std::vector<std::vector<float>> band(parts.size());
@@ -250,7 +294,7 @@ QImage composeBlend(const std::vector<Part> &parts, int width, int height, int s
             ptrs.push_back(band[k].data());
         }
         out.resize(pixels);
-        blendBand(ptrs, luts, weights, pixels, out.data(), acc, rgba);
+        blendBand(ptrs, luts, weights, gains, pixels, out.data(), acc, rgba);
         // The data's row 0 is the bottom of the sky; a picture starts at the top.
         for (int y = row0; y < row1; ++y)
             std::memcpy(image.scanLine(outH - 1 - y),
@@ -272,10 +316,12 @@ QString writeBlendPng(std::vector<Part> parts, int width, int height, QString pa
     return {};
 }
 
-QString hexColour(vtkLookupTable *lut, vtkIdType entry)
+/// The colour of a table entry as the blend adds it: after the layer's channel gain.
+QString hexColour(vtkLookupTable *lut, vtkIdType entry, const ChannelGain &gain)
 {
     double rgba[4]{ 0.0, 0.0, 0.0, 1.0 };
     lut->GetTableValue(entry, rgba);
+    applyGain(rgba, gain);
     const auto byte = [](double v) { return std::clamp(static_cast<int>(std::lround(v * 255.0)), 0, 255); };
     return QStringLiteral("#%1%2%3")
             .arg(byte(rgba[0]), 2, 16, QLatin1Char('0'))
@@ -350,69 +396,36 @@ void vtkWindowImage::setupLayerBlend()
 {
     this->m_blend = std::make_shared<BlendState>();
 
-    this->m_actBlendAdditive = new QAction(u"Additive Blend"_s, this);
-    this->m_actBlendAdditive->setCheckable(true);
-    this->m_actBlendAdditive->setToolTip(
-            u"Add the colours of the layers ticked Blend (the visible layers when none is "
-            u"ticked) together instead of painting each over the one below. A layer's opacity is "
-            u"its weight. Red, green and blue layers sum to white where all three are bright."_s);
-    this->m_actMakeRgb = new QAction(u"Make RGB Composite…"_s, this);
-    // A tool switched on here, in Tools, or by the button beside the layer list:
-    // its parameters are a block of the right Inspector (#685).
+    this->m_actBlend = new QAction(u"Blend"_s, this);
+    this->m_actBlend->setCheckable(true);
+    this->m_actBlend->setToolTip(
+            u"Add the colours of the visible layers together instead of painting each over the "
+            u"one below (hide a layer to take it out of the sum). A layer's opacity is its "
+            u"weight. Red, green and blue layers sum to white where all three are bright."_s);
+    this->m_actMakeRgb = new QAction(u"Colour by Wavelength…"_s, this);
+    // A tool switched on here, in View, or by the button of the Blend block in the layer
+    // list: its parameters are a block of the right Inspector (#685).
     this->m_actMakeRgb->setCheckable(true);
     ToolRowText::markPanelTool(this->m_actMakeRgb);
     this->m_actMakeRgb->setToolTip(
-            u"Pick three or more layers, give each a black-to-colour map (red, green, blue, ...) "
-            u"and blend them additively. Each layer's range and stretch stay on its own card."_s);
-    this->m_actSaveBlend = new QAction(u"Save Blended Image as PNG…"_s, this);
+            u"Give each image a black-to-colour map so that N images get N hues from red (the "
+            u"longest wavelength) to blue, and add them in the Blend. Each layer's range and "
+            u"stretch stay on its own card."_s);
+    this->m_actSaveBlend = new QAction(u"Save Blend as PNG…"_s, this);
     this->m_actSaveBlend->setToolTip(
-            u"Write the additive blend at the full resolution of the base image: the pixels "
+            u"Write the blend at the full resolution of the base image: the pixels "
             u"only, without axes, grid or colour bar (the publication figure draws one image)."_s);
 
-    ui->menuView->addAction(this->m_actBlendAdditive);
+    ui->menuView->addAction(this->m_actBlend);
     ui->menuView->addAction(this->m_actMakeRgb);
-    QObject::connect(this->m_actBlendAdditive, &QAction::toggled, this,
-                     &vtkWindowImage::setBlendAdditive);
+    QObject::connect(this->m_actBlend, &QAction::toggled, this, &vtkWindowImage::setBlendOn);
     QObject::connect(this->m_actMakeRgb, &QAction::toggled, this,
                      &vtkWindowImage::setMakeRgbToolOn);
     QObject::connect(this->m_actSaveBlend, &QAction::triggered, this,
                      &vtkWindowImage::saveBlendPng);
-
-    // Beside the layer list, where the layers are: the RGB composite and the PNG of the
-    // blend. The additive switch itself is the Compare control under the list's header.
-    if (ui->hboxLayerListHdr) {
-        auto *rgbButton = new QPushButton(u"RGB…"_s);
-        rgbButton->setFlat(true);
-        rgbButton->setCursor(Qt::PointingHandCursor);
-        rgbButton->setToolTip(this->m_actMakeRgb->toolTip());
-        // Save PNG sits next to RGB: the blend it writes is what RGB builds. It follows the
-        // action (grey with a reason until a blend is on), which File > Export also shows.
-        this->m_saveBlendButton = new QPushButton(u"Save PNG…"_s);
-        this->m_saveBlendButton->setFlat(true);
-        this->m_saveBlendButton->setCursor(Qt::PointingHandCursor);
-        const auto followAction = [this]() {
-            if (!this->m_saveBlendButton || !this->m_actSaveBlend)
-                return;
-            this->m_saveBlendButton->setEnabled(this->m_actSaveBlend->isEnabled());
-            this->m_saveBlendButton->setToolTip(this->m_actSaveBlend->toolTip());
-        };
-        QObject::connect(this->m_actSaveBlend, &QAction::changed, this, followAction);
-        QObject::connect(this->m_saveBlendButton, &QPushButton::clicked, this->m_actSaveBlend,
-                         &QAction::trigger);
-        ui->hboxLayerListHdr->addStretch();
-        ui->hboxLayerListHdr->addWidget(rgbButton);
-        ui->hboxLayerListHdr->addWidget(this->m_saveBlendButton);
-        // The button switches the tool on, and shows its block again when it is
-        // already on (another tool's block may be over it).
-        QObject::connect(rgbButton, &QPushButton::clicked, this, [this]() {
-            if (this->m_actMakeRgb->isChecked())
-                this->setMakeRgbToolOn(true);
-            else
-                this->m_actMakeRgb->setChecked(true);
-        });
-        followAction();
-    }
-    this->applySaveBlendGate(false);
+    // The Blend switch itself is the Compare control under the list's header; its block
+    // (the colour and save buttons) is buildBlendRow's, under that control.
+    this->applyBlendGates(false);
     // File > Export > the same action.
     if (ui->menuFile) {
         QMenu *exportMenu = nullptr;
@@ -431,16 +444,64 @@ void vtkWindowImage::setupLayerBlend()
         win->AddObserver(vtkCommand::StartEvent, this, &vtkWindowImage::onBlendRenderStart);
 }
 
-void vtkWindowImage::applySaveBlendGate(bool blendOn)
+void vtkWindowImage::applyBlendGates(bool blendOn)
 {
+    // What the Blend block offers is only there while Blend is on; the menu entries say why
+    // they are grey in the other modes.
     CommandGate::applyGate(
             this->m_actSaveBlend.data(),
             blendOn ? CommandGate::allow()
-                    : CommandGate::deny(u"Needs a blend to save: switch Compare to Additive, or "
-                                        u"build one with RGB…."_s));
+                    : CommandGate::deny(u"Needs a blend to save: switch Compare to Blend."_s));
+    CommandGate::applyGate(
+            this->m_actMakeRgb.data(),
+            blendOn ? CommandGate::allow()
+                    : CommandGate::deny(u"Colour by wavelength works on the Blend: switch "
+                                        u"Compare to Blend first."_s));
 }
 
-void vtkWindowImage::setBlendAdditive(bool on)
+QWidget *vtkWindowImage::buildBlendRow(QWidget *parent)
+{
+    if (!this->m_blend)
+        this->setupLayerBlend();
+    auto *row = new QWidget(parent);
+    auto *layout = new QVBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+
+    // One under the other, each as wide as the list: side by side they were cut in a narrow
+    // dock ("lour by wavelen").
+    auto *buttons = new QVBoxLayout;
+    buttons->setSpacing(4);
+    auto *colour = new QPushButton(u"Colour by wavelength"_s, row);
+    colour->setToolTip(this->m_actMakeRgb->toolTip());
+    // The button switches the tool on, and shows its block again when it is already on
+    // (another tool's block may be over it).
+    QObject::connect(colour, &QPushButton::clicked, this, [this]() {
+        if (this->m_actMakeRgb->isChecked())
+            this->setMakeRgbToolOn(true);
+        else
+            this->m_actMakeRgb->setChecked(true);
+    });
+    auto *save = new QPushButton(u"Save blend as PNG…"_s, row);
+    save->setToolTip(this->m_actSaveBlend->toolTip());
+    QObject::connect(save, &QPushButton::clicked, this->m_actSaveBlend, &QAction::trigger);
+    for (QPushButton *button : { colour, save })
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    buttons->addWidget(colour);
+    buttons->addWidget(save);
+    layout->addLayout(buttons);
+
+    auto *hint = new QLabel(
+            u"The visible layers are added. Colour by wavelength gives N images N hues, from "
+            u"red (longest wavelength) to blue."_s,
+            row);
+    hint->setWordWrap(true);
+    hint->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(hint);
+    return row;
+}
+
+void vtkWindowImage::setBlendOn(bool on)
 {
     const QScopeGuard syncCompare([this]() { this->syncCompareStrip(); });
     // The action and its callers (the Compare control, other modes) are views of one
@@ -449,13 +510,13 @@ void vtkWindowImage::setBlendAdditive(bool on)
     if (this->m_blendSyncing)
         return;
     this->m_blendSyncing = true;
-    if (this->m_actBlendAdditive)
-        this->m_actBlendAdditive->setChecked(on);
+    if (this->m_actBlend)
+        this->m_actBlend->setChecked(on);
     this->m_blendSyncing = false;
     // Off first: the modes below put visibility back, which renders, and a
     // render with the blend already on would hide the layers they are restoring.
     if (!on)
-        this->m_blendAdditive = false;
+        this->m_blendOn = false;
     // The blend is a view of several layers at once: Step mode, which shows one,
     // and Blink, which alternates them, give way to it.
     if (on && this->m_stepActive && this->m_actStepLayers)
@@ -469,8 +530,11 @@ void vtkWindowImage::setBlendAdditive(bool on)
     // The sum would cover every panel's layer with the one picture of the stack.
     if (on && this->panelsActive() && this->m_actPanels)
         this->m_actPanels->setChecked(false);
-    this->m_blendAdditive = on;
-    this->applySaveBlendGate(on);
+    this->m_blendOn = on;
+    this->applyBlendGates(on);
+    // The tool is a way of colouring the blend: with the Blend off it has nothing to act on.
+    if (!on && this->m_actMakeRgb && this->m_actMakeRgb->isChecked())
+        this->m_actMakeRgb->setChecked(false);
     // Built now, outside a render, so the image joins the stack before a frame.
     if (on)
         this->onBlendRenderStart();
@@ -478,10 +542,17 @@ void vtkWindowImage::setBlendAdditive(bool on)
         this->releaseLayersUnderBlend();
     this->syncRgbBars();
     this->vtkRender();
+    if (on) {
+        // The bars have just joined the strip and the layout is still settling around the view:
+        // one more frame once it has, so the first Blend does not wait for a second toggle (#899).
+        QTimer::singleShot(0, this, [this]() {
+            if (this->m_blendOn)
+                this->vtkRender();
+        });
+    }
     this->statusBar()->showMessage(
-            on ? u"Additive blend: the colours of the ticked layers (the visible ones when none is "
-                 u"ticked) are summed."_s
-               : u"Normal blend: each layer is drawn over the one below."_s,
+            on ? u"Blend: the colours of the visible layers are summed."_s
+               : u"Overlay: each layer is drawn over the one below."_s,
             4000);
 }
 
@@ -491,10 +562,14 @@ void vtkWindowImage::syncRgbBars()
     // the data), in place of the master layer's single bar, which would describe one
     // channel only. Without a blend (or with one layer) the single bar is back.
     Parts src;
-    const bool want = this->m_blendAdditive && this->layers && this->barColumn
-            && collectParts(*this->layers, this->userLayerVisibility(), src)
+    const bool want = this->m_blendOn && this->layers && this->barColumn
+            && collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)
             && src.parts.size() >= 2;
     const std::size_t count = want ? src.parts.size() : 0;
+    const QFontMetrics titleFm(VolumeColorbar::barFont());
+    // The master bar goes first: the strip is planned for the bars that stay, not for it.
+    if (this->colourBar)
+        this->colourBar->setShown(count == 0);
     while (this->m_rgbBars.size() < count) {
         auto *bar = new LutColourBar(this->barColumn, this);
         bar->setShown(false);
@@ -515,14 +590,17 @@ void vtkWindowImage::syncRgbBars()
                     : std::make_pair(LutScale::Mode::Linear, 2.0);
         });
         bar->setLookupTable(p.lut);
-        bar->setTitle(p.name);
+        bar->setChannelGain(p.gain);   // the colours the picture adds, not the raw table's
+        // A file name is one long word, which the bar would not break: its own width would
+        // crowd the picture out (#883). The layer list has the whole name.
+        bar->setTitle(titleFm.elidedText(p.name, Qt::ElideMiddle, visivo::colourbar::kTextWrapPx));
         bar->setNote(this->layerValueUnit(row));
         bar->setShown(true);
     }
     // The bars stand side by side by themselves while the channels have their own.
     this->barColumn->setAutoStack(count > 0);
-    if (this->colourBar)
-        this->colourBar->setShown(count == 0);
+    // Many layers must not take the picture's room: slim bars, then rows (#883, item 13).
+    this->barColumn->setMaxShare(count > 0 ? visivo::colourbar::kCaptionShare : 0.0);
 }
 
 void vtkWindowImage::hideLayersUnderBlend(bool onlyJoined)
@@ -608,7 +686,7 @@ void vtkWindowImage::onBlendRenderStart()
     BlendState &b = *this->m_blend;
     // The bars of the channels follow the blend set. They are made once the render is
     // over: widgets are not built inside a VTK render callback.
-    const auto followBars = [this](std::vector<const void *> key) {
+    const auto followBars = [this](std::vector<unsigned long long> key) {
         if (key == this->m_rgbBarKey)
             return;
         this->m_rgbBarKey = std::move(key);
@@ -621,20 +699,27 @@ void vtkWindowImage::onBlendRenderStart()
         this->releaseLayersUnderBlend();
         followBars({});
     };
-    if (!this->m_blendAdditive) {
+    if (!this->m_blendOn) {
         hide();
         return;
     }
     Parts src;
-    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
+    if (!collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)) {
         hide();
         return;
     }
 
     {
-        std::vector<const void *> key;
-        for (const Part &p : src.parts)
-            key.push_back(p.lut.Get());
+        // The tables, and the gain each bar is drawn with.
+        std::vector<unsigned long long> key;
+        for (const Part &p : src.parts) {
+            key.push_back(reinterpret_cast<std::uintptr_t>(p.lut.Get()));
+            for (float g : p.gain) {
+                unsigned int bits = 0;
+                std::memcpy(&bits, &g, sizeof(bits));
+                key.push_back(bits);
+            }
+        }
         followBars(std::move(key));
     }
     const int step = displayStep(src.width, src.height, kDisplayPixels);
@@ -671,6 +756,11 @@ void vtkWindowImage::onBlendRenderStart()
         unsigned long long bits = 0;
         std::memcpy(&bits, &p.weight, sizeof(bits));
         signature.push_back(bits);
+        for (float g : p.gain) {
+            unsigned int gbits = 0;
+            std::memcpy(&gbits, &g, sizeof(gbits));
+            signature.push_back(gbits);
+        }
     }
     const bool coloursChanged = signature != b.colourSignature;
 
@@ -697,9 +787,11 @@ void vtkWindowImage::onBlendRenderStart()
 
         std::vector<vtkLookupTable *> luts;
         std::vector<double> weights;
+        std::vector<ChannelGain> gains;
         for (const Part &p : src.parts) {
             luts.push_back(p.lut);
             weights.push_back(p.weight);
+            gains.push_back(p.gain);
         }
         auto *out = reinterpret_cast<Rgba8 *>(b.image->GetScalarPointer());
         std::vector<Accum> acc;
@@ -710,7 +802,7 @@ void vtkWindowImage::onBlendRenderStart()
             std::vector<const float *> ptrs;
             for (const auto &c : b.cache)
                 ptrs.push_back(c.values.data() + first);
-            blendBand(ptrs, luts, weights, static_cast<std::size_t>(rows) * static_cast<std::size_t>(outW),
+            blendBand(ptrs, luts, weights, gains, static_cast<std::size_t>(rows) * static_cast<std::size_t>(outW),
                       out + first, acc, rgba);
         }
         b.image->Modified();
@@ -786,8 +878,9 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
         // Clicked while another tool's block covers this one: the entry brings
         // the block back, as the RGB... button does, instead of switching the
         // tool off behind the user's back. A second click, with it in front,
-        // switches it off.
-        if (m_rgbBlock && m_workspaceChrome && m_workspaceChrome->inspectorPanel()
+        // switches it off. (Not when Blend went off: the tool is then closed whatever
+        // covers it.)
+        if (this->m_blendOn && m_rgbBlock && m_workspaceChrome && m_workspaceChrome->inspectorPanel()
             && !m_rgbBlock->isVisible()) {
             this->m_actMakeRgb->setChecked(true);   // runs this again, for "on"
             return;
@@ -798,14 +891,14 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
         if (m_rgbBlock)
             m_rgbBlock->deleteLater();
         m_rgbBlock = nullptr;
-        // The composite is the layers' display state (their colour maps and the
-        // Additive switch above the layer list), not a result of the tool: like a
-        // colour map set on a card, it stays when the tool's block goes. Said, so
-        // that nothing is left on show without the user knowing how to undo it.
-        if (this->m_blendAdditive)
+        // The hues are the layers' display state (their colour maps and the Blend mode of
+        // the Compare control), not a result of the tool: like a colour map set on a card,
+        // they stay when the tool's block goes. Said, so that nothing is left on show without
+        // the user knowing how to undo it.
+        if (this->m_blendOn)
             this->statusBar()->showMessage(
-                    u"RGB composite kept: untick Additive (above the layer list, or in the View "
-                    u"menu) to go back to normal blending."_s,
+                    u"Hues kept: switch Compare back to Overlay (above the layer list, or in the "
+                    u"View menu) to go back to normal blending."_s,
                     8000);
         return;
     }
@@ -816,12 +909,11 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
     if (!m_rgbBlock) {
         auto *block = new RgbToolBlock(
                 this->layers, [this](int row) { return this->layerWavelengthMetres(row); },
-                this->layers->blendTicked(), this);
+                [this](int row) { return !this->layers || layerMayOverlapBase(*this->layers, row); },
+                this);
         block->hide();   // mounted below
         QObject::connect(block, &RgbToolBlock::applyRequested, this,
                          &vtkWindowImage::applyRgbComposite);
-        QObject::connect(block, &RgbToolBlock::addImageRequested, this,
-                         &vtkWindowImage::addLayerFromBrowser);
         // No Inspector: closing its tool window with the X switches the tool off.
         QObject::connect(block, &RgbToolBlock::windowClosed, this,
                          [this]() { this->m_actMakeRgb->setChecked(false); });
@@ -833,9 +925,17 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
 void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std::vector<int> &left)
 {
     const int n = static_cast<int>(chosen.size());
+    // The balance is that of the set applied here and stays with it: hiding a band later does
+    // not recolour the others, and a map picked by hand afterwards drops out of it.
+    std::vector<int> hues;
+    for (int k = 0; k < n; ++k)
+        hues.push_back(hueIndex(k, n));
+    const ChannelGain gain = hueBalance(hues);
+    this->m_hueMarks.clear();
     for (int k = 0; k < n; ++k) {
         const int row = chosen[static_cast<std::size_t>(k)];
         this->layerController->setCurrentColorMap(row, hueMapName(k, n));
+        this->m_hueMarks.insert(this->layers->getLayerActor(row), HueMark{ hueMapName(k, n), gain });
         // Full weight: the sum, not the opacity, mixes the colours.
         this->layerController->setCurrentOpacity(row, 1.0);
         this->layers->setData(this->layers->index(row), true, Qt::CheckStateRole);
@@ -843,12 +943,14 @@ void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std
     // Layers left out must not be in the sum.
     for (int row : left)
         this->layers->setData(this->layers->index(row), false, Qt::CheckStateRole);
-    // The chosen layers ARE the blend set: the tick on their cards says so, and
-    // the blend no longer depends on which layers happen to be visible.
-    this->layers->clearBlendTicks();
-    for (int row : chosen)
-        this->layers->setBlendTicked(row, true);
-    this->setBlendAdditive(true);
+    // The chosen layers are the visible ones: they are the blend (the tool can only be
+    // opened while Blend is on; this keeps the call safe from anywhere else).
+    if (!this->m_blendOn)
+        this->setBlendOn(true);
+    else {
+        this->syncRgbBars();
+        this->vtkRender();
+    }
     // The settings panel reads the selected layer when it is selected, not when its opacity
     // or colour map is set from here: it would keep showing the old values (#855).
     this->showCurrentLayerSettings();
@@ -856,10 +958,10 @@ void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std
 
 std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFigure()
 {
-    if (!this->m_blendAdditive || !this->layers)
+    if (!this->m_blendOn || !this->layers)
         return nullptr;
     Parts src;
-    if (!collectParts(*this->layers, this->userLayerVisibility(), src))
+    if (!collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src))
         return nullptr;
     auto composite = std::make_shared<visivo::figure::RgbComposite>();
     // The worker gets its own copies of the tables: the window's go on changing.
@@ -875,8 +977,8 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
         channel.hi = range[1];
         channel.unit = this->layerShownUnit(p.row);   // each layer in the unit it is shown in
         const vtkIdType last = p.lut->GetNumberOfTableValues() - 1;
-        channel.lowColour = hexColour(p.lut, 0);
-        channel.highColour = hexColour(p.lut, std::max<vtkIdType>(last, 0));
+        channel.lowColour = hexColour(p.lut, 0, p.gain);
+        channel.highColour = hexColour(p.lut, std::max<vtkIdType>(last, 0), p.gain);
         composite->channels.push_back(channel);
     }
     composite->makePng = [parts = std::move(src.parts), width = src.width,
@@ -900,17 +1002,17 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
 
 void vtkWindowImage::saveBlendPng()
 {
-    if (!this->m_blendAdditive || !this->layers)
+    if (!this->m_blendOn || !this->layers)
         return;
     const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
-            u"Save Blended Image"_s,
+            u"Save Blend as PNG"_s,
             QFileInfo(this->filepath).completeBaseName() + u"_rgb.png"_s, u"PNG image (*.png)"_s);
     if (path.isEmpty())
         return;
     // After the dialog, so the layers saved are the ones on screen now.
     Parts src;
-    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
-        this->statusBar()->showMessage(u"There is no layer in the blend to save: tick the layers to blend, or show them."_s, 4000);
+    if (!collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)) {
+        this->statusBar()->showMessage(u"There is no layer in the blend to save: show the layers to blend."_s, 4000);
         return;
     }
 
@@ -928,7 +1030,7 @@ void vtkWindowImage::saveBlendPng()
             this->statusBar()->showMessage(u"Saved %1"_s.arg(path), 6000);
         } else {
             this->statusBar()->clearMessage();
-            QMessageBox::warning(this, u"Save Blended Image"_s, error);
+            QMessageBox::warning(this, u"Save Blend as PNG"_s, error);
         }
     });
     watcher->setFuture(QtConcurrent::run(&writeBlendPng, std::move(src.parts), src.width,

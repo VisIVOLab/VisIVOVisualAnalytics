@@ -59,4 +59,6 @@ private slots:
     void aStyleChangeIsOneUndoStepAndKeepsTheOtherFields();
     void theDefaultStyleOfNewRegionsRoundTripsAndIsClamped();
     void dashesCutAnOutlineIntoPieces();
+    // Vertex table (#883)
+    void anAddedVertexSitsHalfwayAlongTheEdge();
 };

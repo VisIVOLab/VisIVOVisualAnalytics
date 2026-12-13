@@ -48,6 +48,11 @@ public:
     /// vector field's); the cube places its fields' bars itself.
     void setAutoStack(bool on) { m_autoStack = on; }
 
+    /// With auto-stacking, keeps the strip within `share` of the host's width (0: no limit): the
+    /// bars go slim, then stand in two or three rows one above the other (colourbar::planStack),
+    /// so many bars never crowd the picture out (#881, #883). The strip follows the host's size.
+    void setMaxShare(double share);
+
     /// The column keeps the widest form its bars have taken while one is shown (#855), so a view
     /// beside it does not move by a few pixels when the labels change width (the image window
     /// steps through layers whose ranges differ by orders of magnitude). Off by default.
@@ -187,6 +192,7 @@ private:
     int m_width{ 0 };
     bool m_keepWidest{ false };
     bool m_autoStack{ false };
+    double m_maxShare{ 0.0 };   ///< setMaxShare
     bool m_stacking{ false };
     bool m_overlay{ false };
     bool m_aside{ false };
@@ -209,6 +215,7 @@ private:
     bool m_lastNone{ false };
     double m_lastRight{ 0.0 };   ///< the data's right edge as last logged (log throttle)
     std::function<std::optional<double>()> m_dataRight;
+    void stackWithinShare(const QList<VolumeColorbar *> &bars);
     void placeOverlay();
     /// Overlay or beside the view, by the host's shape (visivo::colourbar::bar3dBesideView).
     void updateMode();

@@ -1281,7 +1281,7 @@ void vtkWindowCube::rebuildFieldsPanel()
         m_fieldLayoutCombo->setCurrentIndex(int(m_fieldLayout));
         m_fieldLayoutCombo->setToolTip(
                 u"Layered: each field over the one below, by its weight (and its value, with By value "
-                u"on). Additive: the colours added (the image viewer's Additive blend), by the same "
+                u"on). Additive: the colours added (the image viewer's Blend mode), by the same "
                 u"weights. Split: the first field left of the seam, the "
                 u"second right of it. Mirrored: the first field reflected about the axis, the second "
                 u"as it is."_s);

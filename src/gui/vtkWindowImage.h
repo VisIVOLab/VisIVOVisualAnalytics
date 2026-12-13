@@ -27,6 +27,8 @@
 #include "app/LayerSelection.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
+#include "ArrowGesture.h"
+#include "MeasurementList.h"
 #include "RegionImport.h"
 
 #include <vtkImageSlice.h>
@@ -51,6 +53,7 @@
 #include <QTimer>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <limits>
 #include <memory>
@@ -177,10 +180,10 @@ public:
     /// blend when it is on. Another layer than the base is opened as a dataset for the figure.
     visivo::figure::Context publicationFigureContext(std::optional<FigureChoice> source = std::nullopt);
     /// The composite of the blended layers as the Publication Figure draws it, or null
-    /// when the window is not showing one (Additive off, nothing in the blend set).
+    /// when the window is not showing one (Blend off, no visible layer to blend).
     std::shared_ptr<visivo::figure::RgbComposite> rgbCompositeForFigure();
     /// Shows one colour bar per layer of the blend beside the image while it is
-    /// additive with two layers or more, and the master layer's single bar otherwise.
+    /// a Blend of two layers or more, and the master layer's single bar otherwise.
     void syncRgbBars();
     /// Record the Image Quality numbers as a measurement row and show them in a
     /// non-modal result window.
@@ -595,6 +598,13 @@ private:
     void updateRegionReadout();
     void hideRegionReadout();
     QPointer<QLabel> m_regionReadout;
+    /// "Clear Statistics" forgets a region's numbers; the live box would otherwise draw them
+    /// again at once. The region it was cleared on, as it was: the box stays hidden until
+    /// another region is selected, this one is moved or measured again.
+    std::optional<visivo::regions::Region> m_readoutDismissed;
+    /// Clear Statistics, from the Session Data row menu and from the in-view menu.
+    void clearRegionStatistics(int id);
+    bool regionHasStatistics(int id) const;
     /// The backend is computing the region's full-resolution statistics: on a
     /// large region that takes seconds, and the readout says so (issue #95).
     bool m_regionStatsPending{ false };
@@ -612,6 +622,7 @@ private:
     /// Write the catalogue overlay and the sets of contours into the tree.
     void refreshOverlayRows();
     void setOverlaysVisible(const QStringList &keys, bool visible);
+    void showMarkMenu(const QString &key, const QStringList &keys, const QPoint &globalPos);
     void chooseOverlayColour(const QString &key);
     void removeOverlays(const QStringList &keys);
     void showOverlayMenu(const QString &key, const QPoint &globalPos);
@@ -707,6 +718,9 @@ private:
     /// drawn with the settings of Inspector > Parameters.
     std::unique_ptr<ContourLayer> m_contourLayer;
     bool                     m_contoursVisible{ false };
+    /// The image's own contours were turned on at least once (#883): until then the
+    /// layer holds the image but has drawn nothing, and Session Data lists no row.
+    bool                     m_contoursStarted{ false };
     /// True when the contour layer still points at stale data (placeholder
     /// or a previous master image). `setupContourPipeline()` clears it.
     /// Used so we can defer the expensive scalar-range read until the
@@ -1397,6 +1411,17 @@ protected:
     /// Put a product back on screen: select its layer, open its file, or replay
     /// its recorded result window.
     void openProduct(const QString &productId);
+    /// (#883) The visibility box of a product row. Whether the product is on
+    /// screen: a plot open in the row under the image, an overlay drawn on it, a
+    /// result window; nullopt when there is nothing to show or hide (a file, a
+    /// layer, which the layer list shows and hides).
+    std::optional<bool> productShown(const AnalysisProduct &product) const;
+    /// Untick: put the product away and keep it; tick: what a double-click does.
+    void setProductShown(const QString &productId, bool shown);
+    /// Write the boxes of Session Data from what is on screen.
+    void refreshProductChecks();   ///< queued: many calls in one turn make one walk
+    void applyProductChecks();
+    bool m_productChecksQueued{ false };
     void showSessionRowContextMenu(const QString &viewTag, const QString &productId,
                                    const QPoint &globalPos);
     /// (#580) Take layer @p row out of the window: the stack, the layer list,
@@ -1557,10 +1582,55 @@ protected:
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actAngle;
     QPointer<QAction> m_actClearMeas;
+    QPointer<QAction> m_actClearAllMeas;
     void setMeasurementMode(MeasurementMode mode);
     void addMeasurementPoint(int voxelX, int voxelY);
+    /// Draws the measurement in hand (the points placed and the pointer as the next one).
     void refreshMeasurementOverlay();
+    /// Clear Measurement: the one in hand, else the one selected in Session Data (the only
+    /// one when there is just one).
     void clearMeasurement();
+    /// Esc: drops the measurement in hand and nothing else.
+    void clearMeasurementDraft();
+    void clearAllMeasurements();
+    /// Removes these measurements: their actors, and the row of each.
+    void removeMeasurements(const QList<int> &ids);
+    void setMeasurementsVisible(const QList<int> &ids, bool visible);
+    /// The ids of the measurement rows selected in Session Data.
+    QList<int> selectedMeasurementIds() const;
+    /// The last click finished the measurement in hand: it joins the list and stays.
+    void commitMeasurement();
+    /// What a measurement of @p kind through @p world points looks like: the lines, the
+    /// label and its place, and the value the row shows.
+    struct MeasView
+    {
+        bool line1{ false };
+        bool line2{ false };
+        std::array<double, 2> a1{}, b1{}, a2{}, b2{};
+        QString label;
+        std::array<double, 2> labelAt{};
+        QString summary;
+    };
+    MeasView measurementView(visivo::meas::Kind kind,
+                             const std::vector<std::array<double, 2>> &world) const;
+    /// Draws the committed measurements that have no actors yet, drops the actors of those
+    /// gone, and applies each one's visibility.
+    void syncMeasurementActors();
+    /// Takes every measurement actor out of the scene and draws them all again: for when the
+    /// scene was rebuilt or the renderer changed, which sync alone (it adds only the missing
+    /// ones) would leave mapped but not in the scene.
+    void rebuildMeasurementActors();
+    /// The renderer the measurement actors were added to; syncMeasurementActors rebuilds when
+    /// the window's first renderer is not it.
+    vtkWeakPointer<vtkRenderer> m_measRenderer;
+    visivo::meas::MeasurementList m_measurements;
+    struct MeasActors
+    {
+        vtkSmartPointer<vtkActor> line1;
+        vtkSmartPointer<vtkActor> line2;
+        vtkSmartPointer<vtkTextActor> label;
+    };
+    std::map<int, MeasActors> m_measActors;
     double angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const;
 
     // ── Histogram panel ──────────────────────────────────────────────────────
@@ -1588,6 +1658,9 @@ protected:
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
         enum Type { Text, Arrow };
+        int id{ 0 };       ///< 0 until refreshAnnotationOverlay() numbers it; the row is known by it
+        int number{ 0 };   ///< the "1" of "Arrow 1": per type, in the order placed
+        bool visible{ true };
         Type type{ Text };
         QString text;
         double worldX{ 0 };
@@ -1600,10 +1673,30 @@ protected:
     QString m_pendingAnnotText;
     double m_pendingArrowTipX{ 0 };
     double m_pendingArrowTipY{ 0 };
+    /// The press that set the arrow's tip: its release tells a drag from a click (#891).
+    visivo::annot::ArrowGesture m_arrowGesture;
+    /// The annotation being moved (its id), 0 when a new one is being placed: the one
+    /// placed next takes its place, and Esc leaves it where it was.
+    int m_annotMoveId{ 0 };
+    /// Press, release and double-click while an annotation waits for a click.
+    void annotationPointerEvent(vtkObject *caller, unsigned long eventId, void *callData);
+    /// A press at screen (x, y) while an annotation waits for its click: places the text or
+    /// sets the arrow's tip. The press and the double-click of a fast second click both end here.
+    void annotationPress(int x, int y);
+    /// The press that placed (or began placing) an annotation is the tool's, whichever of
+    /// the observers ran first: a text is down before the display style sees its press, and
+    /// the style must not start a colour-range drag under it. Cleared at the release.
+    bool m_annotPressTaken{ false };
+    /// Switches off an armed region, Ruler or Angle tool: the press is the annotation's now.
+    void disarmDrawingTools();
+    void removeAnnotations(const QList<int> &ids);
+    void setAnnotationRowsVisible(const QList<int> &ids, bool visible);
+    void beginMoveAnnotation(int id);
     vtkNew<vtkPolyData> m_annotPreviewData;
     vtkNew<vtkActor> m_annotPreviewActor;
     void updateAnnotationPreview(double worldX, double worldY);
     std::vector<Annotation> m_annotations;
+    int m_annotLastId{ 0 };   ///< the highest annotation id given in this window; ids are never reused
     std::vector<vtkSmartPointer<vtkTextActor>> m_annotTextActors;
     std::vector<vtkSmartPointer<vtkActor>> m_annotArrowActors;
     void addTextAnnotation();
@@ -1616,26 +1709,31 @@ protected:
     void loadAnnotationsJson();
     QString annotationsJsonPath() const;
 
-    // ── Additive blend / RGB composite (issue #45, vtkWindowImage_Blend.cpp) ──
-    /// Normal blending draws each layer over the one below by its opacity;
-    /// Additive sums the visible layers' colours per pixel (opacity = weight),
-    /// which is what a red/green/blue composite needs. The sum is drawn as one
+    // ── Blend / colour by wavelength (issues #45, #881, vtkWindowImage_Blend.cpp) ──
+    /// Overlay draws each layer over the one below by its opacity; Blend sums the
+    /// visible layers' colours per pixel (opacity = weight), which is what a
+    /// red/green/blue composite needs. The sum is drawn as one
     /// extra image on top of the stack and rebuilt only when something it
     /// depends on changed.
     struct BlendState;
     std::shared_ptr<BlendState> m_blend;
-    bool m_blendAdditive{ false };
+    bool m_blendOn{ false };
     bool m_blendSyncing{ false };
     bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
-    QPointer<QAction> m_actBlendAdditive;
+    QPointer<QAction> m_actBlend;
     QPointer<QAction> m_actMakeRgb;
     QPointer<RgbToolBlock> m_rgbBlock;
+    /// The layers "Colour by wavelength" coloured, by actor: the map it gave and the hue
+    /// balance of that whole set (visivo::blend::HueMark). Dropped with a removed layer.
+    QHash<const vtkImageSlice *, visivo::blend::HueMark> m_hueMarks;
     QPointer<QAction> m_actSaveBlend;
-    QPointer<QPushButton> m_saveBlendButton;   ///< "Save PNG…" beside RGB… in the layer list header
     void setupLayerBlend();
-    void setBlendAdditive(bool on);
-    /// Save Blended PNG: grey, with its reason, until a blend is on.
-    void applySaveBlendGate(bool blendOn);
+    void setBlendOn(bool on);
+    /// Save Blend as PNG and Colour by Wavelength: grey, with their reason, until Blend is on.
+    void applyBlendGates(bool blendOn);
+    /// The Blend block of the Compare control (Colour by wavelength, Save blend as PNG…, a
+    /// line saying what Blend does): shown only while Blend is on.
+    QWidget *buildBlendRow(QWidget *parent);
     /// The render window's StartEvent: brings the blend image up to date before
     /// a frame is drawn, so every way a layer can change (the cards, a
     /// window-level drag, a reload) is covered without hooking each one.
@@ -1645,7 +1743,7 @@ protected:
     /// removed, so none of its pixels stay, and the next blend is built afresh.
     void dropBlendCache();
     /// The composite replaces the layers it sums, so while it is shown the
-    /// layers' own actors are hidden (the unticked ones too: they would show
+    /// layers' own actors are hidden (the hidden ones too: they would show
     /// through where the sum is transparent). What the user had on is kept by
     /// layer, like Step and Blink do, and put back when the composite goes.
     /// @p onlyJoined: act only on layers added since (the per-frame call).
@@ -1664,15 +1762,14 @@ public:
     static visivo::blend::Affine2D layerDataToWorld(vtkImageData *data, vtkImageSlice *actor);
 
 protected:
-    /// Make RGB Composite as an Inspector block (#685): on in Tools shows it, off
-    /// takes it away; Apply gives the ticked layers their colours.
+    /// Colour by wavelength as an Inspector block (#685, #881): on shows it, off
+    /// takes it away; Apply gives the ticked layers their hues.
     void setMakeRgbToolOn(bool on);
     void applyRgbComposite(const std::vector<int> &chosen, const std::vector<int> &left);
     void saveBlendPng();
 
     // ── Blink / Compare ──────────────────────────────────────────────────────
-    /// Blink cycles the layers ticked for Blend (two or more), else the visible
-    /// ones (#577, #48). The cycle is held by layer, not by row, so a layer
+    /// Blink cycles the visible layers (#577, #48, #881). The cycle is held by layer, not by row, so a layer
     /// removed or dragged meanwhile does not change which layers blink.
     QTimer m_blinkTimer;
     QList<const vtkImageSlice *> m_blinkActors;
@@ -1701,10 +1798,11 @@ protected:
     /// that keep both true to the layer list.
     void setupLayerSteps();
     QWidget *buildStepRow(QWidget *parent);
-    // "Compare [Overlay | Additive | Swipe | Step]" (issue #860): one control for the
+    // "Compare [Overlay | Blend | Swipe | Step]" (issue #860): one control for the
     // three modes that show several layers at once, over their own switches.
     QPointer<SegmentedToggle> m_compareStrip;
     QPointer<QWidget> m_compareStepRow;
+    QPointer<QWidget> m_compareBlendRow;   ///< the Blend block, shown while Blend is on
     bool m_syncingCompare{ false };
     QWidget *buildCompareRow(QWidget *parent);
     void requestCompareMode(visivo::layersel::CompareMode mode);
@@ -1790,7 +1888,7 @@ protected:
     /// by onPanelsRenderStart, so every tool that adds to the first renderer keeps
     /// working. The layers' own pictures are the exception: each panel draws its
     /// layer's slice, and the main stack is hidden. Mutually exclusive with Step,
-    /// Blink, Additive Blend and Swipe, and driving visibility like them.
+    /// Blink, Blend and Swipe, and driving visibility like them.
     visivo::panels::Layout m_panelLayout{ visivo::panels::Layout::OneByOne };
     /// What the layout was last set to when on, so the menu entry switches back to it.
     visivo::panels::Layout m_panelLastLayout{ visivo::panels::Layout::TwoByTwo };
@@ -1798,7 +1896,7 @@ protected:
     std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
     std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
     std::vector<LutColourBar *> m_rgbBars;                ///< one colour bar per blended layer
-    std::vector<const void *> m_rgbBarKey;                ///< the tables they were made for
+    std::vector<unsigned long long> m_rgbBarKey;          ///< the tables and gains they were made for
     std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
     std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
     std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for

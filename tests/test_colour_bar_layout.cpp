@@ -921,3 +921,59 @@ void TestColourBarLayout::thePlateIsTheGroundOfThePageOnScreen()
     QCOMPARE(rb::particle(rb::Page::Raytraced), rb::kRaytraced);
     QVERIFY(rb::kParticleLocal != rb::kParticleStreamed);
 }
+
+void TestColourBarLayout::aStripOfManyBarsStaysWithinItsShare()
+{
+    // Five bars of 116 px (slim: 90 px) beside a 1190 px view: the quarter is 297 px.
+    const QVector<int> full(5, 116), slim(5, 90);
+    const double view = 1190.0;
+    const cb::StackPlan plan = cb::planStack(view, full, slim);
+    QVERIFY(plan.strip <= cb::kCaptionShare * view);
+    QVERIFY(plan.rows >= 2);
+    QCOMPARE(plan.perRow, (5 + plan.rows - 1) / plan.rows);
+    // Two bars of that width fit in one full row; nothing changes for them.
+    const cb::StackPlan two = cb::planStack(view, QVector<int>(2, 116), QVector<int>(2, 90));
+    QVERIFY(!two.slim);
+    QCOMPARE(two.rows, 1);
+    QCOMPARE(two.strip, cb::stackStripWidth(QVector<int>(2, 116), 1, false));
+    // A narrower view goes slim before it goes to rows.
+    const double narrower = (cb::stackStripWidth(QVector<int>(3, 116), 1, false) - 1) / cb::kCaptionShare;
+    const cb::StackPlan three = cb::planStack(narrower, QVector<int>(3, 116), QVector<int>(3, 60));
+    QVERIFY(three.slim);
+    QCOMPARE(three.rows, 1);
+    // Nothing fits: the narrowest form is kept, in at most kMaxStackRows rows.
+    const cb::StackPlan tiny = cb::planStack(100.0, full, slim);
+    QVERIFY(tiny.slim);
+    QCOMPARE(tiny.rows, cb::kMaxStackRows);
+    // Never more rows than bars; a view not laid out yet shows the full bars in one row.
+    QCOMPARE(cb::planStack(100.0, QVector<int>(2, 116), QVector<int>(2, 90)).rows, 2);
+    const cb::StackPlan unlaid = cb::planStack(0.0, full, slim);
+    QVERIFY(!unlaid.slim);
+    QCOMPARE(unlaid.rows, 1);
+    QCOMPARE(cb::planStack(500.0, {}, {}).strip, 0);
+    // The rows are the ones that hold a bar: four bars asked in three rows stand in two.
+    const cb::StackPlan four = cb::planStack(100.0, QVector<int>(4, 116), QVector<int>(4, 90));
+    QCOMPARE(four.perRow, 2);
+    QCOMPARE(four.rows, 2);
+    // A row is as wide as its bars and gaps; the strip adds the gap to the data and the margin.
+    QCOMPARE(cb::stackStripWidth({ 100, 80, 60 }, 2, false),
+             cb::kDataGap + 100 + cb::kBarGap + 80 + cb::kColumnMargin);
+    QCOMPARE(cb::stackStripWidth({ 100, 80, 60 }, 3, true),
+             cb::kSlimGap + 100 + cb::kSlimMargin);
+}
+
+void TestColourBarLayout::stackedRowsShareTheBarsExtent()
+{
+    const QPair<int, int> whole = cb::verticalExtent(800, std::nullopt, 44, 0);
+    QCOMPARE(cb::stackRowSpan(800, 1, 0), whole);
+    for (int rows : { 2, 3 }) {
+        int previousBottom = whole.first - cb::kRowGap;
+        for (int row = 0; row < rows; ++row) {
+            const QPair<int, int> span = cb::stackRowSpan(800, rows, row);
+            QCOMPARE(span.first - previousBottom, cb::kRowGap);   // a gap between rows
+            QVERIFY(span.second > 0);
+            previousBottom = span.first + span.second;
+        }
+        QVERIFY(previousBottom <= whole.first + whole.second);   // never past the usual extent
+    }
+}

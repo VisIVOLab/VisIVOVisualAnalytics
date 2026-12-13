@@ -15,7 +15,7 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
 
 - Left column: collapsible sections, as in the cube window. *LAYER SETTINGS*
   (the layer these controls edit, *Colour map* with its *Edit*, *Opacity*),
-  *LAYERS* (the *Compare* control, the list, *＋ Add layer…*, *RGB…*, *Save PNG…*) and *OVERLAYS*.
+  *LAYERS* (the *Compare* control, the list, *＋ Add layer…*, and the Blend block with *Colour by wavelength* and *Save blend as PNG…*) and *OVERLAYS*.
   Every row has its label on the left and its control in one column.
 - Inspector (*View ▸ Inspector Panel*): *Properties* (the dataset and its type,
   then the collapsible sections *DATASET* with the path, session, backend, unit
@@ -70,17 +70,17 @@ image's float32 size; delete them to reclaim the space).
 
 Each layer is a card with its visibility box, name, colour-map strip, stretch
 and opacity; the base layer is tagged `base`. Drag the cards to change the
-stacking order. The *blend* box on the first row of the card marks the layer
-for the blend set (see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink)), apart
-from its visibility box.
+stacking order. The visibility box is the only selector of the layers a
+[Blend or a Blink](#layer-sets-step-swipe-panels-blend-and-blink) acts on: hide a layer to
+take it out.
 
 *Remove* above the list, *Right-click ▸ Remove Layer*, or Delete or Backspace
 on the selected card, takes a layer out of the window: it leaves the stack and
 the list, and its data and contours are freed. The file it was loaded from is
 never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
-other layers are added again on top, and regions and annotations are moved to
-its pixels through the sky), after a message that lists what is kept and what
+other layers are added again on top, and regions, annotations and measurements are
+moved to its pixels through the sky), after a message that lists what is kept and what
 is left behind. Each layer keeps its name, colour map, stretch, range, unit, opacity
 and visibility, the new base's included; the contours and the derived maps are
 left behind. A cube added as a layer comes back as a layer: it never becomes
@@ -90,8 +90,7 @@ window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so. Both windows carry a note in their title while this runs, and nothing can be removed from the old one until it ends.
 Dragging a card moves its name, colour map, range, unit and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected. The `base` tag stays on the image the window was built on, wherever its card is dragged: only *Remove Layer* on the base hands the role to another layer.
 Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
-the layers you had on come back. The *blend* ticks stay with their layers when
-one above is removed or the cards are dragged. A derived map (a
+the layers you had on come back. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
 Data*, where *Remove from Session* does the same and, as it is not saved
 anywhere, asks first. Other products in Session Data (a measurement, a
@@ -104,9 +103,11 @@ Shift click selects several rows.
 
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
-| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Measurement* (forgets the numbers, keeps the region), *Rename…*, *Hide*, *Delete*, *Export…* |
+| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; *Analyse* or a double-click on the row measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
 | *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
+| *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |
+| *Overlays* ▸ *Text 1 · …*, *Arrow 1 · …* | a note or an arrow placed on the image, with its text | nothing | *Hide* or *Show*, *Move…*, *Delete* |
 | *QUAL*, *FIGU*, *SED* rows | Image Quality, a publication figure, a SED fit | *Image Quality*: the result window again. *FIGU*: the Publication Figure dialog with the options the figure was made with (*Open the File* is in the menu). *SED*: the SED window with its photometry and fits | *Remove from Session* and the entries above |
 
 A region has no row of its own for its statistics: they are shown on the
@@ -114,6 +115,24 @@ region's row and opened from it. The Inspector's *Provenance* follows the
 selected row: select a region on the image or in the list and it shows what was
 measured on that region (or nothing, when nothing was), not the last tool that
 ran.
+
+*Contours · name* for the image's own contours appears when you first turn
+contours on (*Tools ▸ Contours*); a window that has not drawn any shows no such
+row. Unticking it later keeps the row, *Remove* takes it away.
+
+Every other product row that has something on screen to put away has the same
+check box as a region or an overlay: a power spectrum, an extracted spectrum, the
+skeleton overlay, the numbers of an image-noise estimate, a SED window. Untick a
+plot or a result window and its tab or window closes while the product stays in
+the list; tick it, or double-click the row, and it comes back. Untick the
+skeleton overlay and it is hidden. *Remove from Session* is still the only way to
+delete a product and free what it holds. A layer has no second box here: the
+layer list shows and hides it, and a file or a figure has nothing to put away.
+
+In the Inspector, *Provenance* writes a number with the same significant digits
+as the rest of the window (a pixel scale of 11.5, not 11.499999999983999), and a
+long value, such as the slope of a power spectrum, takes the full width under its
+label instead of wrapping in a narrow column.
 
 Each overlay row has a check box (the *Overlays* node ticks or clears all of
 them), a colour swatch, and *Remove* in its menu or on Delete or Backspace.
@@ -199,8 +218,8 @@ the cube viewer):
   longer lines of constant longitude or latitude: the ticks are exact where they
   are drawn, but a straight line from a tick across the image does not follow
   that coordinate.
-- *Blink Layers*: alternates the layers ticked *blend* (two or more; with fewer
-  it uses the visible layers) every 250 ms (the *Blink / Compare* card sets the
+- *Blink Layers*: alternates the visible layers (with fewer than two visible it
+  uses all of them) every 250 ms (the *Blink / Compare* card sets the
   interval, 50 to 1000 ms). Needs two layers. When it stops, the layers you had
   on are back.
 - *Step Through Layers*: shows one layer at a time; see
@@ -212,18 +231,18 @@ the cube viewer):
 - *Compare in Panels*: cuts the window into panels, one layer in each, on one
   camera; see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same choice
   is the *1 / 2 / 4* strip above the image.
-- *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
-  layers when none is ticked) instead of painting each over the one below (see
-  *RGB composite and additive blend* below). The same switch is the *Additive*
-  segment of the *Compare* control above the layer list.
-- The *Compare* control (*Overlay | Additive | Swipe | Step*) is the one place on the
+- *Blend*: sums the colours of the visible layers instead of painting each over
+  the one below (see *Blend and colour by wavelength* below). The same switch is
+  the *Blend* segment of the *Compare* control above the layer list.
+- The *Compare* control (*Overlay | Blend | Swipe | Step*) is the one place on the
   left that chooses how the layers are shown together: *Overlay* paints each over the
-  one below, the others are the modes described below. *Additive*, *Swipe* and *Step*
+  one below, the others are the modes described below. *Blend*, *Swipe* and *Step*
   are greyed, with the reason in the tooltip, while the window has one layer.
-- *Make RGB Composite…*: switches the tool on; its layers and *Apply* are a
-  block of the right Inspector's *Parameters* tab. *Apply* gives the layers you
-  pick black-to-colour maps and turns the additive blend on. The *RGB…* button
-  above the layer list switches the tool on too.
+- *Colour by Wavelength…* (greyed until *Blend* is on): switches the tool on; its
+  layers and *Apply* are a block of the right Inspector's *Parameters* tab. *Apply*
+  gives the layers you pick black-to-colour maps (N images, N hues from red to
+  blue). The *Colour by wavelength* button of the Blend block under the *Compare*
+  control switches the tool on too.
 - *Inspector Panel*: shows or hides the Inspector.
 - *Colour Map Panel*: shows or hides the colour map editor as a panel under the
   image (also the *Colour map* button at the right of the toolbar). See
@@ -282,7 +301,7 @@ driven by the layers' own boxes in the list.
   contours, regions and annotations of the other layers stay drawn, since they
   are placed by sky coordinates, not by the image. Turning *Step* off puts back
   the layers you had on. While it is on, a click on a layer's visibility box
-  is remembered for then. Step turns Blink and Additive Blend off, and the
+  is remembered for then. Step turns Blink and Blend off, and the
   other way round.
 - *Swipe*: *View ▸ Swipe Layers*, or *Swipe* in the *Compare* control. A line crosses the image, with one layer on each side of
   it; drag the line (the cursor changes over it) to uncover the other layer. It
@@ -297,7 +316,7 @@ driven by the layers' own boxes in the list.
   regions and annotations stay drawn. The other layers are hidden while it
   is on, and come back when you turn it off. Swipe cuts a layer along its pixel
   rows and columns, so it is refused for a layer drawn rotated against the base.
-  Swipe turns Step, Blink and Additive Blend off, and the other way round. The colour bar
+  Swipe turns Step, Blink and Blend off, and the other way round. The colour bar
   beside the image is the one of the layer selected in the list.
 - *Panels*: the *1 / 2 / 4* strip above the image (the same strip as the cube and
   particle windows), or *View ▸ Compare in Panels*. *1* is the plain
@@ -321,43 +340,52 @@ driven by the layers' own boxes in the list.
   narrow for its bar shows a slimmer one, and says so when it has to leave it out.
   Adding, removing or dragging a layer keeps each panel on its layer;
   with fewer layers than panels the extra panels stay empty, and with fewer than
-  two layers the mode ends. The panels turn Step, Blink, Swipe and Additive Blend
+  two layers the mode ends. The panels turn Step, Blink, Swipe and Blend
   off, and the other way round; the other layers are hidden while it is on and come
   back when it ends. Panels cannot be popped out into windows (they are views of one
   render window). Viewport streaming of a very large image follows the view of
   the top-left panel.
-- *blend* tick: the box labelled *blend* on a layer's card. It is separate from
-  visibility. The ticked layers are the ones *Additive Blend*, *Make RGB
-  Composite…* and *Blink Layers* act on. With nothing ticked the blend uses
-  the visible layers, as before, and Blink uses the visible layers too (or all
-  of them when fewer than two are visible).
-- *Blink*: cycles the ticked layers one after the other (any number from two),
-  not only layers 0 and 1.
+- *Blend*: *Blend* in the *Compare* control, or *View ▸ Blend*. The visible
+  layers are added in colour; see below.
+- *Blink*: cycles the visible layers one after the other (any number from two),
+  not only layers 0 and 1. With fewer than two visible, it cycles all of them.
 
-The blend set is not part of a saved session: the image window does not save
+There is no per-layer tick for these two: the visibility box is the only selector.
+
+Blend and Blink are not part of a saved session: the image window does not save
 its layers' state.
 
-## RGB composite and additive blend
+## Blend and colour by wavelength
 
 By default a layer is painted over the ones below it, weighted by its
-opacity. A red, a green and a blue layer drawn that way wash each other out,
-and where all three are bright the result is never white. With *Additive* on
-(the *Additive* segment of the *Compare* control above the layer list, or *View ▸ Additive Blend*) the colours of the
-layers ticked *blend*, or the visible layers when none is ticked, are added per
-pixel and clipped at full brightness, and a
-layer's opacity is its weight in the sum. Layers keep their own colour map,
-range and stretch; those are the channel controls of the composite, and
-changing any of them on a layer's card updates the picture. Untick a layer's
-*blend* box (or hide it, when none is ticked) to take it out of the sum.
+opacity (*Overlay*). A red, a green and a blue layer drawn that way wash each
+other out, and where all three are bright the result is never white. With *Blend* on
+(the *Blend* segment of the *Compare* control above the layer list, or *View ▸ Blend*)
+the colours of the visible layers are added per pixel and clipped at full
+brightness, and a layer's opacity is its weight in the sum. The visibility
+box is the only selector: hide a layer to take it out of the sum. Layers keep
+their own colour map, range and stretch; those are the channel controls of the
+blend, and changing any of them on a layer's card updates the picture.
+
+While *Blend* is on, a block under the *Compare* control holds *Colour by
+wavelength* and *Save blend as PNG…* (one under the other, each as wide as the
+list), with a line saying what they do. They are not shown in the other modes (the *View* entries are greyed, with the reason).
+Switching *Blend* off closes *Colour by wavelength*.
 
 The colour bar strip beside the image shows one small bar per blended layer,
-named after the layer, in place of the single bar. *Publication Figure…* draws
-the composite as it looks on screen, with the same bars beside the plot.
-While *Additive* is on the picture is the sum alone: the layers themselves are
-not drawn under it, so nothing outside the blend set shows through where the
+named after the layer (a long file name is shortened in the middle), in place of
+the single bar. The strip never takes more than a quarter of the window's width:
+with many layers the bars go slim (no name, three labels) and, if that is still too
+much, stand in two or three rows one above the other. A bar's top colour is the
+colour the picture adds at that value, after the balance of *Colour by wavelength*.
+*Publication Figure…* draws
+the blend as it looks on screen, with the same bars beside the plot.
+While *Blend* is on the picture is the sum alone: the layers themselves are
+not drawn under it, so nothing outside the blend shows through where the
 sum is empty, and the screen matches the saved PNG. Their visibility boxes
-keep showing what you had on, and a tick you make there is what comes back. Switching *Additive* off goes back to normal blending, and the
-layers you had on are back; no layer is changed.
+keep showing what you had on, and a change you make there is what comes back.
+Switching *Overlay* back on restores normal blending and the layers you had on;
+no layer is changed.
 
 The sum is made on the base image's grid, from the layers as they are placed
 over it (scale and rotation from their WCSs), with bilinear resampling. Pixels
@@ -365,34 +393,48 @@ where no visible layer has data stay transparent. A base image of more than
 about 2.5 million pixels is blended at a reduced size for display; the saved
 PNG is always at the base image's full size.
 
-*Make RGB Composite…* (*View* menu, or the *RGB…* button)
-shows the layers in the Inspector's *Parameters* tab; tick the ones to combine
-(the layers already ticked *blend* start ticked) and drag them into order.
-When every layer's header gives a wavelength the list starts with the longest
-on top, and a layer added while the tool is on is placed by its wavelength too;
-once you drag a row yourself the order is yours, and a layer added after that
-joins at the end. Switch the tool off in *Tools* to take the block away: the
-composite stays on show, because it is the layers' own display state (their
-colour maps and the *Additive* switch), and the status bar says so. Untick
-*Additive* (above the layer list, or in the *View* menu) to go back to normal
-blending. *Apply* makes the
-chosen layers the blend set. They get a black-to-colour map in
-list order and full opacity, and the blend is switched on. With three images
-the maps are *PureRed*, *PureGreen* and *PureBlue*; with two, red and blue;
-with four or five, red, yellow, green, cyan and blue by hue; beyond five the
-hues repeat, starting with magenta (*PureMagenta*). Put the longest wavelength
-first. *Add image file…* in the block adds another image as a layer; it joins
-the list ticked, and the list follows layers added, renamed or removed while the
-tool is on.
-Layers you leave unticked are hidden. Afterwards set each layer's range and
+*Colour by wavelength* (the button in the Blend block, or *View ▸ Colour by
+Wavelength…*) shows the layers in the Inspector's *Parameters* tab; tick the
+ones to colour and drag them into order. Only the layers that overlap the base
+image start ticked, so an image of another field is not pre-selected (tick it
+yourself if you want it). When every layer's header gives a wavelength the list
+starts with the longest on top, and a layer added while the tool is on is placed
+by its wavelength too; once you drag a row yourself the order is yours, and a
+layer added after that joins at the end. Add images with *+ Add layer…* in the
+layer list; the list follows layers added, renamed or removed while the tool is
+on. Switch the tool off (*View ▸ Colour by Wavelength…* again) to take the block
+away: the colours stay on show, because they are the layers' own display state
+(their colour maps), and the status bar says so.
+
+*Apply* gives the ticked layers a black-to-colour map in list order and full
+opacity; N images get N hues from red (the longest wavelength) to blue. With
+three images the maps are *PureRed*, *PureGreen* and *PureBlue*; with two, red
+and blue; with four or five, red, yellow, green, cyan and blue by hue; beyond
+five the hues repeat, starting with magenta (*PureMagenta*). Put the longest
+wavelength first. Layers you leave unticked are hidden.
+
+With more than three hues the primaries are not used equally: five hues (red,
+yellow, green, cyan, blue) put green in three of them, so a bright pixel would
+come out a washed-out green rather than white. *Apply* therefore also fixes a
+balance for the set it coloured: if the hues' top colours add up to totals T_R,
+T_G, T_B, colour channel *c* of those layers is multiplied by
+min(T_R, T_G, T_B) / T_c, which never brightens a channel (with five hues green
+is scaled to 2/3), so the red, green and blue totals are equal. Three, four and
+six hues are already balanced and are not changed. The balance belongs to the
+applied set, so hiding a band to inspect it does not change the colours of the
+others; running *Apply* again recomputes it. A layer whose colour map you change
+by hand (even to another hue) or that the tool did not colour is not balanced.
+The colour bars beside the image, the saved PNG and the Publication Figure all
+use the balanced colours.
+
+Afterwards set each layer's range and
 stretch on its card (select the layer, then *Edit* or drag on the image); you
 can change a map by hand at any time, for example to use a different hue for
 one band.
 
-*File ▸ Export ▸ Save Blended Image as PNG…* (or the *Save PNG…* button beside *RGB…*)
-writes the blend at full
-resolution, with transparency where there is no data. The publication figure
-does not include the blend: it is rendered by the backend from one image.
+*Save blend as PNG…* in the Blend block (also *File ▸ Export ▸ Save Blend as
+PNG…*) writes the blend at full resolution, the pixels only, with transparency
+where there is no data.
 
 The single-hue maps that run from black to the hue, for composites, are
 *PureRed*, *PureGreen*, *PureBlue*, *PureCyan*, *PureMagenta* and *PureYellow*.
@@ -673,11 +715,23 @@ cut there.
 - *Angle (3 Points)*: click A (the end of the first arm), B (the vertex) and C (the end
   of the second arm); the lines and the angle at B in degrees follow the pointer once
   A and B are placed.
+- A finished ruler or angle stays on the image, as a solid line, until you remove it: you can
+  measure again, switch tools or pan and the earlier ones remain, as many as you like. Each is a
+  row under *Overlays* in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`) with a check box to
+  hide it and *Delete* in its menu and on the Delete key.
 - While a ruler, an angle or an annotation waits for a click, a line at the top of the
-  image says which click is next. *Esc* cancels it (a second *Esc* leaves the tool).
-- *Clear Measurement*: removes the measurement. Delete or Backspace, with the
-  image in focus and no region selected, does the same (with a region selected
-  the key deletes the region).
+  image says which click is next. *Esc* cancels the one being placed and nothing else (a
+  second *Esc* leaves the tool); the ones already on the image stay.
+- *Clear Measurement*: removes the measurement being placed, else the ruler or angle selected
+  in Session Data (the only one, when there is just one). Delete or Backspace with the image
+  in focus and no region selected does the same (with a region selected the key deletes the
+  region).
+- *Clear All Measurements*: removes every ruler and angle.
+- Placing a note or an arrow never changes the colour range, whether you click or drag.
+- *Clear Statistics* on a region (its row in Session Data, or a right click on the region in the
+  image) forgets its numbers and hides the Σ / μ box in the bottom-left corner; the box returns
+  when the region is moved, another is selected and this one selected again, or it is measured
+  again.
 
 ### Tools ▸ Statistics
 
@@ -744,9 +798,17 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
 - *Add Text Annotation…*: type the text, then click to place it. The mode strip
   switches to *Annotate* and a line at the top of the image asks for the click; *Esc*
   cancels.
-- *Add Arrow Annotation…*: type an optional label, click the arrow tip, then
-  the label position (the arrow follows the pointer). The same line at the top says which
-  click is next; *Esc* cancels.
+- *Add Arrow Annotation…*: type an optional label, then place the arrow in either of two
+  ways: press at the tip, drag to where the label goes and release; or click the tip and then
+  click the label. The arrow follows the pointer in both. The line at the top of the image
+  says which gesture is expected; *Esc* or a right click cancels. A press and release within a few
+  pixels is a click, and the label is then placed by the next click.
+- Each note and arrow is a row under *Overlays* in Session Data (`Arrow 1 · bright knot`,
+  `Text 2 · …`) with a check box to hide it, *Move…* (click where it goes now; *Esc* leaves it
+  where it is) and *Delete* in its menu and on the Delete key. The *Annotations* count in the
+  Overlays block of the left dock counts them. With *Annotations* switched off there, the rows
+  are unticked and greyed (a tick would change nothing), and exported figures leave the
+  annotations out.
 - *Clear Annotations*: removes them all.
 - *Save Annotations…*, *Load Annotations…*: JSON file (default name
   `<fits-name>.annotations.json`).
@@ -848,8 +910,8 @@ an existing file of that name asks before it is replaced. The panel opens in the
 used for FITS files, else next to the data, else in Documents, never in the folder the app was
 started from; each kind of file (FITS, JSON, PNG, CSV) has its own last folder. A copy stays in Workspace
 Exports, where the Data Hub's *Workspace Exports* panel can download, reopen or delete it.
-*File ▸ Export ▸ Save Blended Image as PNG…* writes the additive blend (also *Save PNG…*
-beside *RGB…* above the layer list).
+*File ▸ Export ▸ Save Blend as PNG…* writes the blend (also *Save blend as PNG…*
+in the Blend block under *Compare*).
 
 ## Display units
 

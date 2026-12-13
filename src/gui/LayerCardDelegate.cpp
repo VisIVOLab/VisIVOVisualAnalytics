@@ -38,17 +38,7 @@ QFont monoFontFor(const QFont &base)
     return font;
 }
 
-const QString &blendWord()
-{
-    static const QString word = u"blend"_s;
-    return word;
-}
-
 /// What the model says of the row besides its name (LayerCardRoles.h).
-bool hasBlend(const QModelIndex &index)
-{
-    return index.data(visivo::layercard::BlendTick).isValid();
-}
 bool hasSides(const QModelIndex &index)
 {
     return index.data(visivo::layercard::CompareSide).isValid();
@@ -58,22 +48,7 @@ bool isRemovable(const QModelIndex &index)
     return index.data(visivo::layercard::Removable).toBool();
 }
 
-/// Where the Blend tick of this row sits: left of the tag (the "base" word, which
-/// only the base image carries) and of the remove button, which only some cards
-/// have. Paint and click read the one rectangle.
-QRect blendRectFor(const QStyleOptionViewItem &option, const QModelIndex &index, int *tagWidth)
-{
-    const QFontMetrics mono(monoFontFor(option.font));
-    const QString tag = index.data(visivo::layercard::Tag).toString();
-    const int tagW = tag.isEmpty() ? 0 : mono.horizontalAdvance(tag) + kGap;
-    if (tagWidth)
-        *tagWidth = tagW;
-    const int removeW = isRemovable(index) ? visivo::layerRemoveReserve(kMetrics) : 0;
-    return visivo::layerBlendRect(option.rect.adjusted(4, 2, -4, -2), tagW + removeW,
-                                  mono.horizontalAdvance(blendWord()), kMetrics);
-}
-
-/// Where the L / R chips of a Swipe sit on this row: the Blend tick's place.
+/// Where the L / R chips of a Swipe sit on this row: left of the tag and the remove button.
 std::pair<QRect, QRect> sideChipsFor(const QStyleOptionViewItem &option, const QModelIndex &index)
 {
     const QFontMetrics mono(monoFontFor(option.font));
@@ -226,13 +201,11 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
                           Qt::AlignRight | Qt::AlignVCenter, tag);
     }
 
-    // The Blend tick, apart from visibility: the layers it marks are the ones
-    // Additive Blend, RGB Composite and Blink act on. A model with nothing to
-    // blend (the cube window's fields) has none.
+    // A Swipe puts its side chips on the first row; Blend and Blink have no mark of their own
+    // (they take the visible layers, #881).
     int nameRight = textRight - tagWidth;
     if (hasSides(index)) {
-        // A Swipe is on: which side of the divider this layer is on, in place of the
-        // Blend tick (the sum is not in play). The chosen side is filled.
+        // A Swipe is on: which side of the divider this layer is on. The chosen side is filled.
         const auto chips = sideChipsFor(option, index);
         nameRight = chips.first.left();
         const int side = index.data(visivo::layercard::CompareSide).toInt();
@@ -249,22 +222,6 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
             painter->drawText(rects[i], Qt::AlignCenter, letters.mid(i, 1));
         }
         painter->setBrush(Qt::NoBrush);
-    } else if (hasBlend(index)) {
-        const QRect blendRect = blendRectFor(option, index, nullptr);
-        nameRight = blendRect.left();
-        const bool ticked = index.data(visivo::layercard::BlendTick).toBool();
-        QStyleOptionViewItem tick(option);
-        tick.rect = visivo::layerBlendBoxRect(blendRect, kMetrics);
-        tick.state = (option.state & ~QStyle::State_HasFocus)
-                | (ticked ? QStyle::State_On : QStyle::State_Off);
-        (view ? view->style() : QApplication::style())
-                ->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &tick, painter, view);
-        painter->setFont(monoFont);
-        painter->setPen(QColor(QLatin1StringView(ticked ? VisivoTheme::kPrimary()
-                                                        : VisivoTheme::kOnSurfaceVariant())));
-        painter->drawText(QRect(tick.rect.right() + kGap / 2, blendRect.top(),
-                                blendRect.right() - tick.rect.right() - kGap / 2 + 1, kBoxSide),
-                          Qt::AlignLeft | Qt::AlignVCenter, blendWord());
     }
 
     QFont nameFont = option.font;
@@ -341,12 +298,7 @@ bool LayerCardDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
             else if (chips.second.marginsAdded(slack).contains(mouse->pos()))
                 chipSide = 2;
         }
-        const bool onBlend = !onVisibility && !onRemove && chipSide == 0 && !hasSides(index)
-                && hasBlend(index)
-                && blendRectFor(option, index, nullptr)
-                           .adjusted(-kGap / 2, -kMetrics.paddingY, kGap / 2, kMetrics.paddingY)
-                           .contains(mouse->pos());
-        if (!onVisibility && !onBlend && !onRemove && chipSide == 0)
+        if (!onVisibility && !onRemove && chipSide == 0)
             return false;   // not ours: the view selects and starts drags as usual
         if (event->type() != QEvent::MouseButtonRelease)
             return true;    // handled: the toggle happens on the release
@@ -356,11 +308,6 @@ bool LayerCardDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
         }
         if (chipSide != 0) {
             model->setData(index, chipSide, visivo::layercard::CompareSide);
-            return true;
-        }
-        if (onBlend) {
-            const bool ticked = index.data(visivo::layercard::BlendTick).toBool();
-            model->setData(index, !ticked, visivo::layercard::BlendTick);
             return true;
         }
         const bool visible =

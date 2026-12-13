@@ -7,6 +7,7 @@
 
 #include <vtkSmartPointer.h>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -55,6 +56,9 @@ public:
     /// bar whose whole range is not known (a pane's variable), and on top of a hull for the
     /// rare channel whose range is so narrow that its labels need more digits than the hull's.
     void setKeepWidestLabels(bool on);
+    /// A factor on each colour channel of the table's colours (default 1): the bar of a
+    /// layer in the Blend shows the colours the picture adds, after its hue balance.
+    void setChannelGain(const std::array<float, 3> &gain);
     /// Above the bar: the quantity and its unit.
     void setTitle(const QString &title);
     /// Under the title (the bar's note line).
@@ -84,6 +88,7 @@ private:
     std::function<std::pair<LutScale::Mode, double>()> m_scale;
     std::function<std::optional<std::pair<double, double>>()> m_hull;
     std::function<QList<std::pair<double, double>>()> m_ranges;
+    std::array<float, 3> m_gain{ 1.f, 1.f, 1.f };
     bool m_keepWidest{ false };
     QString m_keptLabel;                      ///< the widest label shown (m_keepWidest)
     LutScale::Mode m_keptMode{ LutScale::Mode::Linear };

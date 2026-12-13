@@ -132,7 +132,6 @@ public:
         case visivo::layercard::Removable:
             return c.removable;
         default:
-            // BlendTick is left unanswered: nothing here is blended.
             return {};
         }
     }

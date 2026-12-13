@@ -11,7 +11,7 @@
 //   Layered   each visible field drawn over the one below it, weighted by its
 //             opacity: the usual alpha "over".
 //   Additive  the colours summed per pixel and clipped at 1 (LayerBlend.h:
-//             the image viewer's Additive blend, so one rule for both).
+//             the image viewer's Blend mode, so one rule for both).
 //   Split     left of a seam field A, right of it field B.
 //   Mirrored  for an axisymmetric run whose grid holds one side of the axis:
 //             field A reflected to the left of the axis, field B as it is to

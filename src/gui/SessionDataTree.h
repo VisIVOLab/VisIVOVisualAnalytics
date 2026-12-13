@@ -14,6 +14,9 @@
 #include <QString>
 #include <QWidget>
 
+#include <functional>
+#include <optional>
+
 class QEvent;
 class QMenu;
 class QTreeView;
@@ -114,7 +117,20 @@ public:
     /// The keys of the overlay rows selected now.
     QStringList selectedOverlayKeys() const;
 
+public:
+    /// (#883) Give every product row of this window the visibility box of the
+    /// region and overlay rows. @p shownOf answers, for a product, whether it is
+    /// on screen (a plot open in its tab or window, an overlay drawn on the
+    /// image); nullopt: nothing to show or hide (a file, a layer), the row has no
+    /// box. Rows are written without emitting productVisibilityRequested.
+    using ProductShownFn = std::function<std::optional<bool>(const AnalysisProduct &)>;
+    void syncProductChecks(const ProductShownFn &shownOf);
+
 signals:
+    /// (#883) The user ticked or cleared the box of a product row: untick puts the
+    /// product away (closes its plot, hides its overlay) and keeps it, tick or
+    /// double-click brings it back. Remove stays the way to delete it.
+    void productVisibilityRequested(const QString &productId, bool shown);
     /// (#861) A check box of an overlay row, or of the Overlays node (every row).
     void overlayVisibilityRequested(const QStringList &keys, bool visible);
     /// (#861) Double-click on an overlay row.
@@ -139,6 +155,8 @@ signals:
     /// Emitted when the selection lands on a product row (empty string when the
     /// selection is a dataset root or cleared).
     void productSelected(const QString &productId);
+    /// (#883) The USER selected a product row (not a registration selecting its own row).
+    void productPicked(const QString &productId);
 
     /// Emitted when the USER moves the selection (not on a programmatic one), so the
     /// viewer can make the pane already showing that view the active one. Unlike
@@ -220,6 +238,7 @@ private:
     QHash<int, QString> m_regionProducts;
     int m_lastRegionSelected = -1;     ///< the list's selection setRegions() last showed
     bool m_updatingOverlays = false;   ///< setOverlays() is writing rows
+    bool m_updatingProductChecks = false;   ///< syncProductChecks() is writing boxes
     bool m_regionProvenance = false;   ///< see setProvenanceFollowsRegions()
     QString m_overlaySignature;        ///< rows shown now (OverlayTreeView::signature)
     QStandardItemModel *m_model = nullptr;

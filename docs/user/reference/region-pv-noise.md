@@ -79,6 +79,12 @@ one file sit under a node named after the file, for example
 | Right-click a row | *Properties…*, *Style of N Regions…* (when several rows are selected), *Analyse*, *Rename…*, *Hide* or *Show*, *Background Region*, *Delete*, *Export…* |
 | Right-click a file or *Regions* | *Style…*, *Show All*, *Hide All*, *Delete All*, *Export All…* |
 
+In *Region Properties…* the vertex table of a polygon or a line has rows tall
+enough for the text typed in a cell. *Add vertex* puts the new vertex halfway
+along the edge after the selected row (after the last row when none is
+selected; for a polygon that is the closing edge, for a line it continues the
+last edge by half its length), so two vertices never sit on one point.
+
 A hidden region stays in the list but is not drawn anywhere: not on the
 slice, the map panes, the 3-D cutting plane or the *Remote* 3-D view, and a
 click on the image does not pick it. A hidden region selected from its row is
@@ -273,8 +279,10 @@ independent, and *Flux note* says the error is then a lower limit. A σ that can
 *Background region*. Right-click a region (on the image or in Session Data)
 and tick *Background Region*. *Analyse* on another region then subtracts the
 mean of the nearest background region, measured on the same map, and takes its
-standard deviation as σ. Session Data marks it `· background`; it stays one
-when hidden. It is ds9's `background` property, so a region file with
+standard deviation as σ. It is drawn dashed with a `bg` tag at its top-left corner, after its name when it shows one (a
+dashed or dotted style you chose is kept), its Session Data row ends with
+`· background` and is in italics, and *Region Properties…* says what the mark
+does; it stays one when hidden. It is ds9's `background` property, so a region file with
 `# background` brings it in and an export writes it back. Without a background
 region nothing is subtracted, σ is the MAD σ of the whole map (in the image
 viewer, of the pixels loaded; below full resolution, no error), and the second

@@ -410,6 +410,8 @@ void vtkWindowImage::setContoursVisible(bool vis)
         setupContourPipeline();
     }
     m_contoursVisible = vis;
+    if (vis)
+        m_contoursStarted = true;
     if (m_contourLayer)
         m_contourLayer->setVisible(vis);
     // The tool's parameters appear with the tool and leave with it.
@@ -594,6 +596,7 @@ void vtkWindowImage::removeContourSet(const vc::Target t)
         // The image's own set goes back to what it was before it was first
         // shown: the next time it is turned on it is made again.
         m_contourLayer.reset();
+        m_contoursStarted = false;
         m_contourBoundsUserSet = false;
         m_contourPipelineDirty = true;
         if (m_actToggleContours)

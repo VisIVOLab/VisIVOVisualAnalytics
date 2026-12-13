@@ -72,31 +72,6 @@ void TestLayerCardGeometry::theStripSitsBelowTheCheckbox()
     QVERIFY(strip.bottom() <= kRow.bottom());
 }
 
-void TestLayerCardGeometry::theBlendTickSitsLeftOfTheTagOnTheFirstRow()
-{
-    const QRect card = kRow.adjusted(4, 2, -4, -2);
-    const int tag = 30;
-    const QRect blend = visivo::layerBlendRect(card, tag, 28);
-    const QRect box = visivo::layerBlendBoxRect(blend);
-    QVERIFY(card.contains(blend));
-    QVERIFY(blend.contains(box));
-    QCOMPARE(box.width(), kMetrics.boxSide);
-    // Clear of the tag at the right and of the visibility box at the left.
-    QVERIFY(blend.right() < card.right() - kMetrics.paddingX - tag + 1);
-    QVERIFY(blend.left() > layerCheckboxRect(card).right());
-    // On the first row, level with the visibility box.
-    QCOMPARE(box.top(), layerCheckboxRect(card).top());
-}
-
-void TestLayerCardGeometry::theBlendTickMovesRightWhenThereIsNoTag()
-{
-    const QRect card = kRow.adjusted(4, 2, -4, -2);
-    const QRect withTag = visivo::layerBlendRect(card, 30, 28);
-    const QRect without = visivo::layerBlendRect(card, 0, 28);
-    QCOMPARE(without.left() - withTag.left(), 30);
-    QCOMPARE(without.width(), withTag.width());
-}
-
 void TestLayerCardGeometry::theRemoveButtonSitsAtTheRightEndOfTheFirstRow()
 {
     const QRect card = kRow.adjusted(4, 2, -4, -2);
@@ -111,27 +86,27 @@ void TestLayerCardGeometry::theRemoveButtonSitsAtTheRightEndOfTheFirstRow()
     QVERIFY(!visivo::layerRemoveHitRect(card).contains(layerCheckboxRect(card).center()));
 }
 
-void TestLayerCardGeometry::theRemoveClickTargetStopsBeforeTheBlendTick()
+void TestLayerCardGeometry::theRemoveClickTargetStopsBeforeTheSideChips()
 {
     const QRect card = kRow.adjusted(4, 2, -4, -2);
-    const QRect blend = visivo::layerBlendRect(card, visivo::layerRemoveReserve(), 28);
+    const auto chips = visivo::layerSideChipRects(card, visivo::layerRemoveReserve());
     const QRect hit = visivo::layerRemoveHitRect(card);
-    // The Blend tick of a removable card is left of the button, and the two targets
-    // (the tick's with its own slack, as the delegate hit-tests it) do not overlap.
-    QVERIFY(blend.right() < hit.left());
-    QVERIFY(!hit.intersects(blend.adjusted(-kMetrics.gap / 2, 0, kMetrics.gap / 2, 0)));
+    // The chips of a removable card are left of the button, and the two targets
+    // (the chips with their own slack, as the delegate hit-tests them) do not overlap.
+    QVERIFY(chips.second.right() < hit.left());
+    QVERIFY(!hit.intersects(chips.second.adjusted(-kMetrics.gap / 2, 0, kMetrics.gap / 2, 0)));
 }
 
 void TestLayerCardGeometry::theRemoveButtonTakesRoomFromWhatSitsLeftOfIt()
 {
     const QRect card = kRow.adjusted(4, 2, -4, -2);
-    const QRect without = visivo::layerBlendRect(card, 0, 28);
-    const QRect with = visivo::layerBlendRect(card, visivo::layerRemoveReserve(), 28);
-    QCOMPARE(without.left() - with.left(), visivo::layerRemoveReserve());
+    const auto without = visivo::layerSideChipRects(card, 0);
+    const auto with = visivo::layerSideChipRects(card, visivo::layerRemoveReserve());
+    QCOMPARE(without.first.left() - with.first.left(), visivo::layerRemoveReserve());
     QCOMPARE(visivo::layerRemoveReserve(), kMetrics.boxSide + kMetrics.gap);
 }
 
-void TestLayerCardGeometry::theSwipeChipsSitInTheBlendTicksPlace()
+void TestLayerCardGeometry::theSwipeChipsSitAtTheRightEndOfTheFirstRow()
 {
     // Issue #860: the L / R chips of a Swipe take the right end of the first row, side by
     // side and apart, inside the card, left of what the card reserves at its right edge.

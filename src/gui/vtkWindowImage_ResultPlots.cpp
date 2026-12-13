@@ -30,6 +30,10 @@ void vtkWindowImage::buildPlotRow(QSplitter *outer)
     if (m_plotRow || !outer)
         return;
     m_plotRow = new ResultPlotRow(outer, this);
+    // A plot that opens or closes (its tab's X, a pop-out closed) changes the
+    // boxes of the product rows that own plots (#883).
+    QObject::connect(m_plotRow, &ResultPlotRow::countChanged, this,
+                     [this](int) { this->refreshProductChecks(); });
 }
 
 void vtkWindowImage::addResultPlot(QWidget *plot, const QString &title, const QString &key)

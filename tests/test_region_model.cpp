@@ -1448,3 +1448,33 @@ void TestRegionModel::derivedRowsGoWithTheirRegion()
     // A row of a region the list never held (a restored session) is not touched.
     QVERIFY(rowsOfRemovedRegions(rows, {}, {}).isEmpty());
 }
+
+void TestRegionModel::anAddedVertexSitsHalfwayAlongTheEdge()
+{
+    using Row = std::array<QString, 2>;
+    const std::vector<Row> square{ { u"0"_s, u"0"_s }, { u"10"_s, u"0"_s },
+                                   { u"10"_s, u"10"_s }, { u"0"_s, u"10"_s } };
+    // After row 1: between (10, 0) and (10, 10).
+    Row v = insertedVertex(square, 1, /*closed=*/true, FrameChoice::Pixels);
+    QCOMPARE(v[0].toDouble(), 10.0);
+    QCOMPARE(v[1].toDouble(), 5.0);
+    // After the last row of a polygon: the closing edge, back to the first vertex.
+    v = insertedVertex(square, 3, true, FrameChoice::Pixels);
+    QCOMPARE(v[0].toDouble(), 0.0);
+    QCOMPARE(v[1].toDouble(), 5.0);
+    // A line has no edge after its last vertex: it goes on by half the last edge.
+    const std::vector<Row> line{ { u"0"_s, u"0"_s }, { u"4"_s, u"0"_s } };
+    v = insertedVertex(line, 1, /*closed=*/false, FrameChoice::Pixels);
+    QCOMPARE(v[0].toDouble(), 6.0);
+    QCOMPARE(v[1].toDouble(), 0.0);
+    // Never a copy of a vertex: no zero-length edge.
+    QVERIFY(v != line.back());
+    // Half-typed cells: a copy of the row to edit, not nothing.
+    const std::vector<Row> typing{ { u"1"_s, u"2"_s }, { u"x"_s, u"3"_s } };
+    QCOMPARE(insertedVertex(typing, 0, true, FrameChoice::Pixels), typing[0]);
+    // On the sky the longitude takes the short way round 0/360.
+    const std::vector<Row> sky{ { u"359"_s, u"10"_s }, { u"1"_s, u"20"_s }, { u"5"_s, u"30"_s } };
+    v = insertedVertex(sky, 0, true, FrameChoice::IcrsDegrees);
+    QVERIFY(std::abs(v[0].toDouble() - 0.0) < 1e-6 || std::abs(v[0].toDouble() - 360.0) < 1e-6);
+    QCOMPARE(v[1].toDouble(), 15.0);
+}

@@ -20,6 +20,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -245,6 +246,51 @@ inline bool hasAngle(Shape s)
 
 /// The fewest vertices a polygon or a line keeps.
 inline int minVertices(Shape s) { return s == Shape::Line ? 2 : 3; }
+
+/// The vertex "Add vertex" inserts after row @p after of @p rows (typed in
+/// frame @p c): halfway along the edge from that row to the next, which for a
+/// polygon wraps from the last vertex back to the first. A line has no edge
+/// after its last vertex: the new one continues the last edge by half its
+/// length. A table that cannot be read (half-typed cells) gets a copy of the
+/// row, so there is always something to edit. Longitudes take the short way
+/// round 0/360.
+inline std::array<QString, 2> insertedVertex(const std::vector<std::array<QString, 2>> &rows,
+                                             int after, bool closed, FrameChoice c)
+{
+    const int n = static_cast<int>(rows.size());
+    if (n == 0)
+        return {};
+    after = std::clamp(after, 0, n - 1);
+    const auto at = [&](int i) { return parsePosition(rows[std::size_t(i)][0], rows[std::size_t(i)][1], c); };
+    const auto here = at(after);
+    // The other end of the edge, and whether the new vertex lies between the two
+    // (halfway) or beyond the second one's mirror (continuing a line's last edge).
+    std::optional<Vec2> other;
+    double fraction = 0.5;
+    if (after + 1 < n) {
+        other = at(after + 1);
+    } else if (closed && n > 1) {
+        other = at(0);
+    } else if (n > 1) {
+        other = at(after - 1);
+        fraction = -0.5;   // away from the previous vertex
+    }
+    if (!here || !other)
+        return rows[std::size_t(after)];
+    double dLon = (*other)[0] - (*here)[0];
+    if (isSky(c)) {
+        while (dLon > 180.0)
+            dLon -= 360.0;
+        while (dLon < -180.0)
+            dLon += 360.0;
+    }
+    Vec2 mid{ (*here)[0] + fraction * dLon, (*here)[1] + fraction * ((*other)[1] - (*here)[1]) };
+    if (isSky(c)) {
+        mid[0] = std::fmod(mid[0] + 360.0, 360.0);
+        mid[1] = std::clamp(mid[1], -90.0, 90.0);
+    }
+    return formatPosition(mid, c);
+}
 
 /// The fields of a canonical region already expressed in frame `c` (pixels
 /// 1-based in the image frame, sizes in `sizeUnit(c)`).

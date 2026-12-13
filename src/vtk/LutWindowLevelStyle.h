@@ -31,6 +31,10 @@ public:
     /// Asked at a Shift+left press: true when the viewer has no tool armed, so the press pans.
     /// Unset: always (a view with no tools).
     std::function<bool()> panWithShift;
+    /// Asked at a left press: true when a tool of the viewer is waiting for this press and its
+    /// drag (an annotation being placed), so the press must not start a colour-range drag
+    /// under it. Unset: never.
+    std::function<bool()> toolOwnsPress;
     /// The 'r' key: back to the initial display. Without it the key is the base class's.
     std::function<void()> resetDisplay;
 

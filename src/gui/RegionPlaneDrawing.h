@@ -74,8 +74,8 @@ inline QJsonObject planeDrawingCommand(const RegionList &list, const RegionColou
         // the session draws it as it always has.
         if (r.lineWidth > 0.0)
             o[QStringLiteral("width")] = r.lineWidth;
-        if (r.lineStyle != LineStyle::Solid)
-            o[QStringLiteral("style")] = lineStyleName(r.lineStyle);
+        if (drawnLineStyle(r) != LineStyle::Solid)
+            o[QStringLiteral("style")] = lineStyleName(drawnLineStyle(r));
         if (r.labelSize > 0)
             o[QStringLiteral("label_size")] = r.labelSize;
         const QJsonArray loops = detail::polylinesJson(outlines(r));
@@ -93,11 +93,10 @@ inline QJsonObject planeDrawingCommand(const RegionList &list, const RegionColou
             if (!r.text.isEmpty())
                 labels.append(QJsonObject{ { QStringLiteral("text"), r.text },
                                            { QStringLiteral("at"), detail::pointJson(r.center) } });
-        } else if (r.showLabel && !r.name.isEmpty()) {
-            const auto b = bounds(r);
+        } else if (const QString tag = drawnLabel(r); !tag.isEmpty()) {
             labels.append(QJsonObject{
-                    { QStringLiteral("text"), r.name },
-                    { QStringLiteral("at"), detail::pointJson({ (b[0] + b[1]) / 2.0, b[3] }) } });
+                    { QStringLiteral("text"), tag },
+                    { QStringLiteral("at"), detail::pointJson(drawnLabelAt(r)) } });
         }
         if (!labels.isEmpty())
             o[QStringLiteral("labels")] = labels;
