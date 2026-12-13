@@ -260,6 +260,8 @@ void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
 
 void vtkWindowImage::annotationPointerEvent(vtkObject *, unsigned long eventId, void *)
 {
+    if (eventId == vtkCommand::LeftButtonReleaseEvent)
+        m_annotPressTaken = false;
     if (m_annotPlaceMode == AnnotPlaceMode::None) {
         m_arrowGesture.reset();
         return;
@@ -276,6 +278,9 @@ void vtkWindowImage::annotationPointerEvent(vtkObject *, unsigned long eventId, 
     // double-click, which would otherwise be swallowed here (the press observer never sees it).
     if (eventId == vtkCommand::LeftButtonDoubleClickEvent
         && (m_annotPlaceMode == AnnotPlaceMode::Text || m_annotPlaceMode == AnnotPlaceMode::ArrowTip)) {
+        // The guards of the press path: not while the window is busy or a catalogue box is drawn.
+        if (this->isBusy() || this->m_vlkbSelectActive)
+            return;
         if (const int *at = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition())
             this->annotationPress(at[0], at[1]);
         return;
@@ -312,6 +317,7 @@ void vtkWindowImage::annotationPress(int x, int y)
     if (!ren || !displayToWorldIn(ren, x, y, wc))
         return;
     const bool tipPress = this->m_annotPlaceMode == AnnotPlaceMode::ArrowTip;
+    m_annotPressTaken = true;
     this->placeAnnotationAt(wc[0], wc[1]);
     // The button is down on the tip: its release tells a drag from a click (#891).
     if (tipPress && this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {

@@ -579,6 +579,13 @@ private:
     void updateRegionReadout();
     void hideRegionReadout();
     QPointer<QLabel> m_regionReadout;
+    /// "Clear Statistics" forgets a region's numbers; the live box would otherwise draw them
+    /// again at once. The region it was cleared on, as it was: the box stays hidden until
+    /// another region is selected, this one is moved or measured again.
+    std::optional<visivo::regions::Region> m_readoutDismissed;
+    /// Clear Statistics, from the Session Data row menu and from the in-view menu.
+    void clearRegionStatistics(int id);
+    bool regionHasStatistics(int id) const;
     /// The backend is computing the region's full-resolution statistics: on a
     /// large region that takes seconds, and the readout says so (issue #95).
     bool m_regionStatsPending{ false };
@@ -1639,6 +1646,10 @@ protected:
     /// A press at screen (x, y) while an annotation waits for its click: places the text or
     /// sets the arrow's tip. The press and the double-click of a fast second click both end here.
     void annotationPress(int x, int y);
+    /// The press that placed (or began placing) an annotation is the tool's, whichever of
+    /// the observers ran first: a text is down before the display style sees its press, and
+    /// the style must not start a colour-range drag under it. Cleared at the release.
+    bool m_annotPressTaken{ false };
     /// Switches off an armed region, Ruler or Angle tool: the press is the annotation's now.
     void disarmDrawingTools();
     void removeAnnotations(const QList<int> &ids);

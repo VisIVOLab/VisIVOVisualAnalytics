@@ -27,7 +27,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   longer windows the image. Notes and arrows are rows of Session Data too (hide, move, delete).
 - **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
   is called *Clear Statistics*, with a tooltip saying the region stays and a double-click
-  measures it again; *Clear Measurement* is for rulers and angles only.
+  measures it again; *Clear Measurement* is for rulers and angles only. It is in the right-click
+  menu of the region on the image as well as in Session Data, and it hides the Σ / μ box in the
+  corner too.
+- **A note no longer windows the image.** Placing a text by a press or a drag left the colour
+  range changed; no annotation press does that now.
 - **They travel with the image.** Removing the base layer, which rebuilds the window on the next one, re-projects the
   measurements through the sky, as regions and annotations are; one with a point off the new
   image is left out. Annotation rows follow the *Annotations* switch of the Overlays block

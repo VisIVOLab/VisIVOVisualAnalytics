@@ -504,8 +504,8 @@ bool vtkWindowImage::removeMasterLayer()
 
     QString text = u"%1 is the image this window is built on: its coordinates, data and pixel "
                    u"grid are the frame of every other layer. The window is rebuilt on %2, "
-                   u"with %3 other layer(s) added on top of it; regions and annotations are "
-                   u"moved to its pixels through the sky."_s
+                   u"with %3 other layer(s) added on top of it; regions, measurements and "
+                   u"annotations are moved to its pixels through the sky."_s
                            .arg(nameOf(master), nameOf(next), QString::number(paths.size()));
     if (plan.duplicates > 0)
         text += u" %1 more layer(s) are copies of %2 itself and are not added again."_s.arg(

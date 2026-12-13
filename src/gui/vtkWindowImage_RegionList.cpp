@@ -275,6 +275,22 @@ void vtkWindowImage::releaseStatsOfRemovedRegions()
     }
 }
 
+bool vtkWindowImage::regionHasStatistics(int id) const
+{
+    return !ProductRegistry::instance()
+                    .product(this->scopedProductId(u"region-%1"_s.arg(id)))
+                    .productId.isEmpty();
+}
+
+void vtkWindowImage::clearRegionStatistics(int id)
+{
+    this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
+    // The corner box of the selected region is computed live: hide it too.
+    if (const Region *r = this->m_regions.find(id))
+        m_readoutDismissed = *r;
+    this->updateRegionReadout();
+}
+
 void vtkWindowImage::onRegionListChanged()
 {
     this->releaseStatsOfRemovedRegions();
@@ -345,14 +361,8 @@ void vtkWindowImage::refreshRegionSession()
             return now && !p.productId.isEmpty()
                     && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
         };
-        hooks.hasMeasurement = [this](int id) {
-            return !ProductRegistry::instance()
-                            .product(this->scopedProductId(u"region-%1"_s.arg(id)))
-                            .productId.isEmpty();
-        };
-        hooks.clearMeasurement = [this](int id) {
-            this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
-        };
+        hooks.hasMeasurement = [this](int id) { return this->regionHasStatistics(id); };
+        hooks.clearMeasurement = [this](int id) { this->clearRegionStatistics(id); };
         hooks.openMeasurement = [this](int id) {
             const QString productId = this->scopedProductId(u"region-%1"_s.arg(id));
             const AnalysisProduct p = ProductRegistry::instance().product(productId);
@@ -565,6 +575,12 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     menu.setToolTipsVisible(true);
     QAction *props = menu.addAction(u"Properties…"_s);
     QAction *analyse = menu.addAction(u"Analyse"_s);
+    QAction *clearStats = nullptr;
+    if (this->regionHasStatistics(id)) {
+        clearStats = menu.addAction(u"Clear Statistics"_s);
+        clearStats->setToolTip(u"Forget the numbers measured on this region. The region stays; "
+                               u"double-click it to measure it again."_s);
+    }
     QAction *background = menu.addAction(u"Background Region"_s);
     background->setCheckable(true);
     background->setChecked(visivo::regions::isBackground(*r));
@@ -601,6 +617,8 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     } else if (chosen == analyse) {
         this->onRegionListChanged();
         this->analyzeRegion(id);
+    } else if (clearStats && chosen == clearStats) {
+        this->clearRegionStatistics(id);
     } else if (addVertex && chosen == addVertex) {
         if (!m_regionDrag.active) {
             this->m_regions.replace(visivo::regions::withVertexInserted(*this->m_regions.find(id), at));

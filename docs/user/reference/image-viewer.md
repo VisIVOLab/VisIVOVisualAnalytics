@@ -687,6 +687,11 @@ cut there.
   in focus and no region selected does the same (with a region selected the key deletes the
   region).
 - *Clear All Measurements*: removes every ruler and angle.
+- Placing a note or an arrow never changes the colour range, whether you click or drag.
+- *Clear Statistics* on a region (its row in Session Data, or a right click on the region in the
+  image) forgets its numbers and hides the Σ / μ box in the bottom-left corner; the box returns
+  when the region is moved, another is selected and this one selected again, or it is measured
+  again.
 
 ### Tools ▸ Statistics
 

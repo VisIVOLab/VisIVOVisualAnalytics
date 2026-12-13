@@ -2143,9 +2143,10 @@ vtkSmartPointer<vtkInteractorStyleImage> vtkWindowImage::makeImageInteractorStyl
                 && self->regionMode == RegionMode::None && !self->m_vlkbSelectActive;
     };
     // An annotation waiting for its click owns the press and the drag after it (#891): the
-    // arrow is pressed at the tip and dragged to the label, and must not window the image.
+    // arrow is pressed at the tip and dragged to the label, and a text is put down by the
+    // press itself; none of them must window the image.
     style->toolOwnsPress = [self]() {
-        return self && self->m_annotPlaceMode != AnnotPlaceMode::None;
+        return self && (self->m_annotPlaceMode != AnnotPlaceMode::None || self->m_annotPressTaken);
     };
     style->dragFinished = [self]() {
         if (self)

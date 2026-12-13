@@ -133,8 +133,10 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
         this->m_workspaceChrome->setSessionRailCount(mine);
     }
     // The region's row carries the summary of what was just measured on it.
-    if (regionId >= 0)
+    if (regionId >= 0) {
         this->refreshRegionSession();
+        this->updateRegionReadout();   // a region cleared and measured again gets its box back
+    }
     return id;
 }
 
