@@ -1,6 +1,6 @@
 #include "IsoLevelsPanel.h"
 
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QComboBox>
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
@@ -225,12 +225,17 @@ void IsoLevelsPanel::fillTable()
         colour->setAutoDefault(false);
         colour->setFixedWidth(36);   // a swatch, not a button with a label
         connect(colour, &QPushButton::clicked, this, [this, i, colour]() {
-            const QColor picked = QColorDialog::getColor(m_levels[i].colour, this,
+            // The sheet runs an event loop: the levels may be rebuilt or reordered while it
+            // is up, so the row is applied only if it still holds the level it was opened for.
+            const QPointer<QPushButton> swatch(colour);
+            const double value = m_levels[i].value;
+            const QColor picked = visivo::runColourSheet(this, m_levels[i].colour,
                                                          tr("Surface colour"));
-            if (!picked.isValid())
+            if (!picked.isValid() || !swatch || i >= m_levels.size()
+                || m_levels[i].value != value)
                 return;
             m_levels[i].colour = picked;
-            colour->setStyleSheet(swatchStyle(picked));
+            swatch->setStyleSheet(swatchStyle(picked));
         });
         m_table->setCellWidget(row, kColourColumn, colour);
         auto *opacity = new QDoubleSpinBox(this);

@@ -21,7 +21,7 @@
 #include "ui_vtkWindowImage.h"
 
 #include <QAction>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QDockWidget>   // WorkspaceChrome.h holds a QPointer to one
 #include <QMenu>
 #include <QPointer>
@@ -199,7 +199,7 @@ void vtkWindowImage::chooseOverlayColour(const QString &key)
     // The dialog runs its own event loop: the overlay may be removed meanwhile, so
     // it is looked up again below by its key.
     const QPointer<vtkWindowImage> self(this);
-    const QColor chosen = QColorDialog::getColor(initial, this, u"Overlay Colour"_s);
+    const QColor chosen = visivo::runColourSheet(this, initial, u"Overlay Colour"_s);
     if (!self || !chosen.isValid())
         return;
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
