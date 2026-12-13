@@ -63,16 +63,24 @@ void vtkWindowImage::bindLutPanel()
     const int index = this->currentLayerIndex();
     if (index < 0 || index >= this->layers->rowCount())
         return;
-    // Which layer the panel edits is the thing to read at a glance.
-    const QString name = ui->listLayer->model()
-            ? ui->listLayer->model()->index(index, 0).data(Qt::DisplayRole).toString()
-            : QString();
-    this->m_lutPanel->setWindowTitle(name.isEmpty() ? u"Colour map"_s
-                                                    : u"Colour map: %1"_s.arg(name));
+    this->refreshLutPanelTitle();
     this->m_lutPanel->editor()->init(this->layers->getImageData(index),
                                      this->layers->getLookupTable(index),
                                      this->layers->scaleMode(index),
                                      this->layers->scaleGamma(index));
+}
+
+void vtkWindowImage::refreshLutPanelTitle()
+{
+    if (!this->m_lutPanel || !this->layers)
+        return;
+    const int index = this->currentLayerIndex();
+    if (index < 0 || index >= this->layers->rowCount())
+        return;
+    // Which layer the panel edits is the thing to read at a glance.
+    const QString name = this->layers->data(this->layers->index(index, 0), Qt::DisplayRole).toString();
+    this->m_lutPanel->setWindowTitle(name.isEmpty() ? u"Colour map"_s
+                                                    : u"Colour map: %1"_s.arg(name));
 }
 
 void vtkWindowImage::applyLutEditorEdit(LUTCustomizerWidget *editor)

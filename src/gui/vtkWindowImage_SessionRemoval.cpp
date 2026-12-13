@@ -27,6 +27,7 @@
 #include "WorkspaceChrome.h"
 #include "theme/VisivoTheme.h"
 #include "app/ProductRegistry.h"
+#include "app/LayerSelection.h"
 #include "app/SessionRemoval.h"
 #include "ui_vtkWindowImage.h"
 
@@ -39,7 +40,9 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QUuid>
+#include <array>
 #include <cmath>
+#include <limits>
 #include "LutScale.h"
 #include <vtkImageSlice.h>
 #include <vtkLookupTable.h>
@@ -86,6 +89,8 @@ bool vtkWindowImage::removeLayerRow(int row)
     if (static_cast<int>(this->savedLinearDisplayRanges.size()) > row)
         this->savedLinearDisplayRanges.erase(this->savedLinearDisplayRanges.begin() + row);
     m_stokesRoles = visivo::removal::shiftedAfterRemoval(m_stokesRoles, row);
+    // An open histogram counted the pixels of a layer by its row: not known any more.
+    m_histogramLayer = -1;
     // The copilot's undo remembers which layer it changed: it follows, or
     // forgets, rather than undoing onto a neighbour.
     if (m_copilotUndo.valid) {
@@ -413,6 +418,30 @@ void vtkWindowImage::applyLayerDisplay(int row, const visivo::removal::LayerDisp
         this->updateLUTCustomizer();
     }
     this->vtkRender();
+}
+
+void vtkWindowImage::onLayerRowsMoved(int start, int destinationRow)
+{
+    // A drop is announced with the row it goes BEFORE; the layer's own new row is
+    // the one it has once taken out and put back (the layer list does the same).
+    const int insertIndex = start < destinationRow ? destinationRow - 1 : destinationRow;
+    namespace ls = visivo::layersel;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    this->savedLinearDisplayRanges = ls::movedVector(
+            this->savedLinearDisplayRanges, start, insertIndex, std::array<double, 2>{ nan, nan });
+    m_stokesRoles = ls::movedByRow(m_stokesRoles, start, insertIndex);
+    for (auto it = m_productLayer.begin(); it != m_productLayer.end(); ++it)
+        it.value() = ls::rowAfterMove(it.value(), start, insertIndex);
+    if (m_copilotUndo.valid)
+        m_copilotUndo.layerIndex = ls::rowAfterMove(m_copilotUndo.layerIndex, start, insertIndex);
+    m_histogramLayer = -1;
+    // The stack's active layer, the colour bar's table and title, the stretch the
+    // bar is drawn through and the open histogram follow the selection by ROW, and
+    // the selected layer has a new row: bring them back in step. The selection
+    // model moves its current index with the layer without announcing a change.
+    this->showCurrentLayerSettings();
+    this->updateLUTCustomizer();
+    this->refreshUnitAndBeamRows();
 }
 
 bool vtkWindowImage::removeMasterLayer()

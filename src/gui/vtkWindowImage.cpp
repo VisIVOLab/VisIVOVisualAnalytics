@@ -1855,6 +1855,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // resets the model — neither emits dataChanged, so the scene stayed as it
     // was until an unrelated event (a click on the VTK widget) forced a render.
     QObject::connect(this->layers, &LayerListModel::rowsMoved, this, &vtkWindowImage::vtkRender);
+    QObject::connect(this->layers, &LayerListModel::rowsMoved, this,
+                     [this](const QModelIndex &, int start, int, const QModelIndex &, int row) {
+                         this->onLayerRowsMoved(start, row);
+                     });
     QObject::connect(this->layers, &LayerListModel::modelReset, this, &vtkWindowImage::vtkRender);
     // A layer taken out changes what is drawn without changing any row's data.
     QObject::connect(this->layers, &LayerListModel::rowsRemoved, this, &vtkWindowImage::vtkRender);
@@ -1871,8 +1875,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(this->layers, &LayerListModel::dataChanged, this,
                      [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
                          // Only a rename concerns it, not opacity or visibility.
-                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole))
+                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole)) {
                              this->refreshContourTargets();
+                             this->refreshLutPanelTitle();
+                         }
                      });
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
                      [this](const QModelIndex &, const QModelIndex &) {
@@ -2887,8 +2893,15 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // The base of a window rebuilt on a layer of another one (#861) shows what that
     // layer showed: set now, so the autoscale below leaves it alone.
     if (m_pendingBaseDisplay.valid) {
-        this->applyLayerDisplay(this->layers->getMasterIndex(),
-                                std::exchange(m_pendingBaseDisplay, {}));
+        // The range was read off a layer, in its file's own unit; the base is shown
+        // in the unit chosen for it (View > Units), which a window opened on that
+        // file may already have restored (#879).
+        auto pending = std::exchange(m_pendingBaseDisplay, {});
+        if (m_brightness && m_brightness->scale() > 0.0 && std::isfinite(m_brightness->scale())) {
+            pending.lo *= m_brightness->scale();
+            pending.hi *= m_brightness->scale();
+        }
+        this->applyLayerDisplay(this->layers->getMasterIndex(), pending);
         this->displayStateInitialized = true;
         this->userAdjustedDisplayState = true;
     }

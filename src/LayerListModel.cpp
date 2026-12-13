@@ -450,9 +450,12 @@ bool LayerListModel::dropMimeData(const QMimeData *data, Qt::DropAction action, 
     }
     const bool moved = this->layerSet->moveLayer(sourceRow, destinationRow);
     if (moved) {
-        // The ticks follow their layers, not their rows.
+        // The ticks and the names follow their layers, not their rows: a name left
+        // on its row would label whichever layer lands there (#879).
         const int insertIndex = sourceRow < destinationRow ? destinationRow - 1 : destinationRow;
         m_blendTicks = visivo::layersel::movedSet(m_blendTicks, sourceRow, insertIndex);
+        m_displayNameOverrides =
+                visivo::layersel::movedByRow(m_displayNameOverrides, sourceRow, insertIndex);
     }
     this->endMoveRows();
 

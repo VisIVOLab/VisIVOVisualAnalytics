@@ -88,6 +88,7 @@ the new base, because a window opened on it would be a cube window. A copy of
 the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so.
+Dragging a card moves its name, colour map, range and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected.
 Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
 the layers you had on come back. The *blend* ticks stay with their layers when
 one above is removed or the cards are dragged. A derived map (a

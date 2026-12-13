@@ -1378,6 +1378,14 @@ protected:
     /// aligned to (removeMasterLayer builds the window again without it), and for
     /// the only layer. The one place both the layer list and Session Data end in.
     bool removeLayerRow(int row);
+    /// The layer at @p start was dragged to the row @p destinationRow (insert-before,
+    /// as rowsMoved reports it). The state the window keeps by row goes with its
+    /// layer, and the stack, colour bar and histogram are put back on the layer the
+    /// list has selected (#879).
+    void onLayerRowsMoved(int start, int destinationRow);
+    /// The Colour map panel's title names the layer it edits: kept right when that layer
+    /// is renamed, also when a rebuild of the window gives it its name back.
+    void refreshLutPanelTitle();
     /// (#577) Removing the image the window is built on: its WCS, backend dataset
     /// and pixel grid are the frame every other layer, region and annotation sits
     /// in, so the window is rebuilt on the next image (rebuildOnLayerRequested)

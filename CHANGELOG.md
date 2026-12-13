@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: layers keep their own state when moved or put back (#879)
+
+- **A dragged layer keeps its name, role and range.** The layer names, Stokes roles,
+  saved linear ranges and product bindings were kept by row, so after dragging a card
+  the layer that landed on a row was shown with another layer's name (panes, contour
+  rows, the Colour map panel title), and the colour bar, its stretch and unit and an
+  open histogram stayed on the old row. They follow the layer now (the shared
+  `layersel` row helpers also serve the blend ticks).
+- **A rebuilt window gives the new base its range in the unit shown.** Removing the
+  base layer carries the range the new base had as a layer (in its file's unit) to the
+  window opened on it; that window may open the file in the unit last chosen for it, and
+  the range is now put in that unit.
+- **The Colour map panel title follows a rename.**
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads
