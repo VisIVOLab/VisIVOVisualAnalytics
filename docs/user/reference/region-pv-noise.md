@@ -279,7 +279,7 @@ independent, and *Flux note* says the error is then a lower limit. A σ that can
 *Background region*. Right-click a region (on the image or in Session Data)
 and tick *Background Region*. *Analyse* on another region then subtracts the
 mean of the nearest background region, measured on the same map, and takes its
-standard deviation as σ. It is drawn dashed with a `bg` tag after its name (a
+standard deviation as σ. It is drawn dashed with a `bg` tag at its top-left corner, after its name when it shows one (a
 dashed or dotted style you chose is kept), its Session Data row ends with
 `· background` and is in italics, and *Region Properties…* says what the mark
 does; it stays one when hidden. It is ds9's `background` property, so a region file with
