@@ -19,8 +19,8 @@ The content changed too in these rows: the 3-D views of line cubes, which now
 open through the default mask (`01-first-steps-2`, `02-find-and-measure-a-source-2`,
 `03-moments-and-pv-2`, `04-regions-4`); the moment parameters, now in
 the Inspector (`03-moments-and-pv-1`, `10-hi-in-a-galaxy-group-1`); and the image
-window shots, whose layer cards now carry the *blend* tick and the *Step* and
-*Swipe* boxes (`06-catalogues-hips-crossmatch-3`, `12-dust-clumps-sed-1`).
+window shots, whose layer cards no longer carry a *blend* tick (Blend sums the visible layers) and
+whose *Compare* control has *Blend*, *Swipe* and *Step* (`06-catalogues-hips-crossmatch-3`, `12-dust-clumps-sed-1`).
 
 Demo files are in the demo data folder (`DemoData/`); the PLUTO density is
 `STEP62/rho.0000.flt` with its `flt.out` and `grid.out`. Unless a row says

@@ -118,14 +118,13 @@ void TestLayerSelection::rebuild_reAddAndReorderKeepEachLayersOwnState()
     }
 }
 
-void TestLayerSelection::listState_dragAndRemoveKeepNamesTicksAndBase()
+void TestLayerSelection::listState_dragAndRemoveKeepNamesAndBase()
 {
     // What LayerListModel does on a drop and on a removal, on the state it holds
     // (RowState) and the base row (ImageLayerSet uses rowAfterMove for it too):
-    // five layers, only some named, one ticked, the base on row 1.
+    // five layers, only some named, the base on row 1.
     RowState state;
     state.names = { { 0, u"160"_s }, { 1, u"250"_s }, { 3, u"70"_s } };
-    state.ticks = { 3, 4 };
     int base = 1;
     const auto nameAt = [&](int row, const QString &fileName) {
         return state.names.value(row, fileName);   // the model falls back to the file's
@@ -139,7 +138,6 @@ void TestLayerSelection::listState_dragAndRemoveKeepNamesTicksAndBase()
     QCOMPARE(nameAt(1, u"a"_s), u"160"_s);
     QCOMPARE(nameAt(2, u"b"_s), u"250"_s);
     QCOMPARE(nameAt(3, u"c"_s), u"c"_s);        // never named: no name moves onto it
-    QVERIFY(state.ticks.contains(0) && state.ticks.contains(4) && state.ticks.size() == 2);
     QCOMPARE(base, 2);                           // "250" was the base and is now row 2
 
     // The base itself dragged to the end (destination 5, insert index 4).
@@ -148,54 +146,36 @@ void TestLayerSelection::listState_dragAndRemoveKeepNamesTicksAndBase()
     QCOMPARE(base, 4);
     QCOMPARE(nameAt(4, u"c"_s), u"250"_s);
 
-    // A layer above it removed: names, ticks and base move up together.
+    // A layer above it removed: names and base move up together.
     state.afterRemoval(0);
     base = base - 1;
     QCOMPARE(nameAt(0, u"a"_s), u"160"_s);
     QCOMPARE(nameAt(3, u"c"_s), u"250"_s);
     QCOMPARE(base, 3);
-    QCOMPARE(state.ticks, (QSet<int>{ 2 }));
     QCOMPARE(files.size(), 5);
 }
 
-void TestLayerSelection::blend_theTickedSetWinsOverVisibility()
+void TestLayerSelection::blend_sumsTheVisibleLayers()
 {
-    // Layers 0 and 1 are shown, 2 and 3 are ticked: the blend is 2 and 3.
-    const QList<bool> visible{ true, true, false, false };
-    QCOMPARE(blendRows({ 3, 2 }, visible), (QList<int>{ 2, 3 }));
-}
-
-void TestLayerSelection::blend_nothingTickedUsesTheVisibleLayers()
-{
+    // The visibility box is the only selector (#881).
     const QList<bool> visible{ true, false, true };
-    QCOMPARE(blendRows({}, visible), (QList<int>{ 0, 2 }));
-    // Nothing ticked and nothing shown: nothing to blend.
-    QVERIFY(blendRows({}, { false, false }).isEmpty());
+    QCOMPARE(blendRows(visible), (QList<int>{ 0, 2 }));
+    // Nothing shown: nothing to blend.
+    QVERIFY(blendRows({ false, false }).isEmpty());
 }
 
-void TestLayerSelection::blend_aStaleTickBeyondTheLayersIsIgnored()
+void TestLayerSelection::blink_cyclesTheVisibleLayers()
 {
-    const QList<bool> visible{ true, true };
-    // Only a tick past the end: it counts for nothing, the visible ones blend.
-    QCOMPARE(blendRows({ 7 }, visible), (QList<int>{ 0, 1 }));
-    QCOMPARE(blendRows({ 1, 7 }, visible), (QList<int>{ 1 }));
+    const QList<bool> visible{ true, true, false, true, false };
+    QCOMPARE(blinkRows(visible), (QList<int>{ 0, 1, 3 }));
 }
 
-void TestLayerSelection::blink_twoOrMoreTickedAreCycled()
+void TestLayerSelection::blink_fewerThanTwoVisibleFallsBackToAll()
 {
-    const QList<bool> visible{ true, true, false, false, false };
-    QCOMPARE(blinkRows({ 4, 2 }, visible), (QList<int>{ 2, 4 }));
-    QCOMPARE(blinkRows({ 1, 2, 3, 4 }, visible), (QList<int>{ 1, 2, 3, 4 }));
-}
-
-void TestLayerSelection::blink_fewerThanTwoTickedFallsBackToVisibleThenAll()
-{
-    // One tick is not a cycle: the visible layers are.
-    QCOMPARE(blinkRows({ 3 }, { true, false, true, false }), (QList<int>{ 0, 2 }));
-    // One visible layer is not a cycle either: every layer is, as layers 0 and 1 were.
-    QCOMPARE(blinkRows({}, { false, true, false }), (QList<int>{ 0, 1, 2 }));
+    // One visible layer is not a cycle: every layer is, as layers 0 and 1 were.
+    QCOMPARE(blinkRows({ false, true, false }), (QList<int>{ 0, 1, 2 }));
     // A window with one layer has nothing to cycle.
-    QCOMPARE(blinkRows({}, { true }).size(), 1);
+    QCOMPARE(blinkRows({ true }).size(), 1);
 }
 
 void TestLayerSelection::step_wrapsAtBothEnds()
@@ -247,22 +227,19 @@ void TestLayerSelection::saved_theBoxesShowTheUsersChoiceUnderTheComposite()
 
 void TestLayerSelection::saved_theBlendSetSurvivesHidingTheLayers()
 {
-    // The composite hides every layer actor; the set it sums must still come
-    // from what the user had on (nothing ticked: the visible ones), not from the
-    // actors, which are all off by then.
+    // The blend image hides every layer actor; the set it sums must still come
+    // from what the user had on, not from the actors, which are all off by then.
     const QHash<int, bool> saved{ { 1, true }, { 2, false }, { 3, true } };
     const QList<bool> user = visibilityFromSaved(QList<int>{ 1, 2, 3 }, saved);
-    QCOMPARE(blendRows({}, user), (QList<int>{ 0, 2 }));
-    QCOMPARE(blendRows({}, QList<bool>(3, false)), QList<int>());
-    // Ticked layers win, hidden or not.
-    QCOMPARE(blendRows({ 1 }, user), (QList<int>{ 1 }));
+    QCOMPARE(blendRows(user), (QList<int>{ 0, 2 }));
+    QCOMPARE(blendRows(QList<bool>(3, false)), QList<int>());
 }
 
 void TestLayerSelection::compare_theSegmentFollowsTheSwitchThatIsOn()
 {
     // Issue #860: Overlay is "none of the three".
     QCOMPARE(compareModeOf(false, false, false), CompareMode::Overlay);
-    QCOMPARE(compareModeOf(true, false, false), CompareMode::Additive);
+    QCOMPARE(compareModeOf(true, false, false), CompareMode::Blend);
     QCOMPARE(compareModeOf(false, true, false), CompareMode::Swipe);
     QCOMPARE(compareModeOf(false, false, true), CompareMode::Step);
     // They exclude each other; if a state ever said two, the one that shows least wins.
@@ -272,11 +249,11 @@ void TestLayerSelection::compare_theSegmentFollowsTheSwitchThatIsOn()
 
 void TestLayerSelection::compare_aSegmentTurnsOnlyItsOwnSwitch()
 {
-    for (CompareMode mode : { CompareMode::Overlay, CompareMode::Additive, CompareMode::Swipe,
+    for (CompareMode mode : { CompareMode::Overlay, CompareMode::Blend, CompareMode::Swipe,
                               CompareMode::Step }) {
         const CompareSwitches s = compareSwitchesFor(mode);
         // What the segment asks for reads back as the same segment.
-        QCOMPARE(compareModeOf(s.additive, s.swipe, s.step), mode);
-        QCOMPARE(int(s.additive) + int(s.swipe) + int(s.step), mode == CompareMode::Overlay ? 0 : 1);
+        QCOMPARE(compareModeOf(s.blend, s.swipe, s.step), mode);
+        QCOMPARE(int(s.blend) + int(s.swipe) + int(s.step), mode == CompareMode::Overlay ? 0 : 1);
     }
 }

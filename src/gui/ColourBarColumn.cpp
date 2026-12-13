@@ -81,6 +81,9 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
         // size it has a turn of the loop from now.
         QTimer::singleShot(0, this, [this]() { this->updateAside(); });
     }
+    // A strip held to a share of the host follows the host's width and height.
+    if (m_maxShare > 0.0 && obj == parentWidget() && event->type() == QEvent::Resize)
+        QTimer::singleShot(0, this, [this]() { this->refit(); });
     switch (event->type()) {
     case QEvent::ShowToParent:   // delivered also while the column itself is hidden
     case QEvent::HideToParent:
@@ -566,6 +569,66 @@ void ColourBarColumn::paint(QPainter &painter, const QSize &strip, const Snapsho
     painter.restore();
 }
 
+void ColourBarColumn::setMaxShare(double share)
+{
+    share = std::max(0.0, share);
+    if (share == m_maxShare)
+        return;
+    m_maxShare = share;
+    // The host's width decides the plan: the strip is laid out again when it changes.
+    if (QWidget *host = parentWidget(); host && !m_overlay) {   // an overlay's filter stays
+        if (share > 0.0)
+            host->installEventFilter(this);
+        else
+            host->removeEventFilter(this);
+    }
+    if (share <= 0.0) {
+        // The bars go back to the form and place they have on their own (a bar that stood in a
+        // plan must not come back slim or short).
+        for (QObject *child : children()) {
+            if (auto *bar = qobject_cast<VolumeColorbar *>(child)) {
+                bar->setSlim(false);
+                bar->setVerticalSpan(std::nullopt);
+            }
+        }
+    }
+    refit();
+}
+
+void ColourBarColumn::stackWithinShare(const QList<VolumeColorbar *> &bars)
+{
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    QVector<int> full, slim;
+    for (const VolumeColorbar *bar : bars) {
+        VolumeColorbar::Look look = bar->look();
+        look.slim = false;
+        full << VolumeColorbar::widthFor(fm, look);
+        look.slim = true;
+        slim << VolumeColorbar::widthFor(fm, look);
+    }
+    const QWidget *host = parentWidget();
+    const int hostWidth = host ? host->width() : 0;
+    const int hostHeight = host ? host->height() : height();
+    const visivo::colourbar::StackPlan plan =
+            visivo::colourbar::planStack(hostWidth, full, slim, m_maxShare);
+    // Sizes first: a bar's width follows its form, and the offsets are made of widths.
+    for (VolumeColorbar *bar : bars)
+        bar->setSlim(plan.slim);
+    QVector<int> offsets(bars.size(), 0);
+    for (int i = 0; i < bars.size(); ++i) {
+        const int column = i % plan.perRow;
+        offsets[i] = column == 0 ? 0 : offsets[i - 1] + bars[i - 1]->width() + visivo::colourbar::kBarGap;
+    }
+    for (int i = 0; i < bars.size(); ++i) {
+        const int row = i / plan.perRow;
+        std::optional<QPair<int, int>> span;   // one row: the bars' usual extent
+        if (plan.rows > 1)
+            span = visivo::colourbar::stackRowSpan(hostHeight, plan.rows, row);
+        bars[i]->setVerticalSpan(span);
+        bars[i]->setRightOffset(offsets[i]);
+    }
+}
+
 void ColourBarColumn::refit()
 {
     if (m_autoStack && !m_stacking) {
@@ -578,15 +641,20 @@ void ColourBarColumn::refit()
         }
         std::sort(bars.begin(), bars.end(),
                   [](const VolumeColorbar *a, const VolumeColorbar *b) { return a->serial() < b->serial(); });
-        int offset = 0;
-        for (VolumeColorbar *bar : bars) {
-            bar->setRightOffset(offset);
-            offset += bar->width() + visivo::colourbar::kBarGap;
+        if (m_maxShare > 0.0 && !bars.isEmpty()) {
+            this->stackWithinShare(bars);
+        } else {
+            int offset = 0;
+            for (VolumeColorbar *bar : bars) {
+                bar->setRightOffset(offset);
+                offset += bar->width() + visivo::colourbar::kBarGap;
+            }
         }
         m_stacking = false;
     }
     int needed = widthNeeded(this);
-    if (m_keepWidest)
+    // A strip held to a share of the host has the width its plan took, not the widest it had.
+    if (m_keepWidest && m_maxShare <= 0.0)
         needed = visivo::colourbar::steadyColumnWidth(needed, m_width);
     if (m_overlay)
         update();   // the plate follows the bars, whatever their width

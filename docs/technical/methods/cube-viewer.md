@@ -453,7 +453,7 @@ field.
   `FieldOverlay.h`: "over" weighted by opacity for *Layered* (a field above the
   first is made transparent where it is at or below its lower limit, or below
   a typed threshold: `clearBelowLimit`), the image
-  viewer's own sum (`LayerBlend.h`) for *Additive*. *Split* and *Mirrored* map
+  viewer's own sum (`LayerBlend.h`, the *Blend* mode there) for *Additive*. *Split* and *Mirrored* map
   output columns to a field and a slice column (`splitLayout`, `splitSource`):
   mirrored about an axis at column *s* the picture is twice as wide as the part
   right of the axis, and its right half sits at the slice's own pixels, so

@@ -16,7 +16,7 @@
 // (ImagePanelChrome, PaneGrid's header) whose title is a dropdown of the layers. Each
 // panel has its own colour bar right of its plot, inside its frame, the plot giving way.
 //
-// Like Step, Blink, Additive Blend and Swipe, panels are a way to show several
+// Like Step, Blink, Blend and Swipe, panels are a way to show several
 // layers, so they drive the layers' visibility (what the user had is kept by layer
 // and put back when the mode ends) and exclude the others. The geometry and the
 // layer assignment are in ImagePanels.h and are unit-tested.
@@ -265,8 +265,8 @@ void vtkWindowImage::setPanelLayout(Layout layout)
             this->m_actStepLayers->setChecked(false);
         if (this->m_actBlink && this->m_actBlink->isChecked())
             this->m_actBlink->setChecked(false);
-        if (this->m_blendAdditive)
-            this->setBlendAdditive(false);
+        if (this->m_blendOn)
+            this->setBlendOn(false);
         if (this->m_swipeActive && this->m_actSwipe)
             this->m_actSwipe->setChecked(false);
         this->rememberVisibility();

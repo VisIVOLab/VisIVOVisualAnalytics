@@ -12,7 +12,6 @@ class TestFieldCardModel : public QObject
 private slots:
     void theWindowsOwnFieldIsTheFirstCardAndCannotBeRemoved();
     void everyCardAnswersTheRolesTheDelegateReads();
-    void aCardOfThisModelHasNoBlendTick();
     void ticking_aCardTellsTheWindowOnce();
     void refreshingInPlaceKeepsTheRowsAndTellsTheView();
     void refreshingWithAnotherNumberOfCardsResets();

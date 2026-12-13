@@ -2,7 +2,7 @@
 // LayerSwipe.h
 // The geometry of the image viewer's Swipe mode (issue #48): a divider across the
 // image with one layer on each side. Where a layer's pixels end up on screen
-// is the base image's plane (the same Affine2D the Additive blend resamples
+// is the base image's plane (the same Affine2D the Blend mode resamples
 // with, LayerBlend.h); this decides which of a layer's pixels lie on its side of
 // the divider, so the window can crop the layer's mapper to them. The crop is in
 // the plane the window draws in, so it follows every pan and zoom by itself.
