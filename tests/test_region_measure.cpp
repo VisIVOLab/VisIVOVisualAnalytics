@@ -275,6 +275,14 @@ void TestRegionMeasure::aRegionSummaryIsSumAndMeanToFourFigures()
     // A sum without a unit, and text that is not a number, are kept as they are.
     QCOMPARE(shortValue(u"1234567"_s), u"1.235e+06"_s);
     QCOMPARE(shortValue(u"blank"_s), u"blank"_s);
+    // An area with several valid pixels keeps the sum and the mean; a point has one value.
+    params.insert(u"Valid pixels"_s, u"96 / 120"_s);
+    QCOMPARE(regionSummary(params), u"Σ 12.35 Jy/beam  μ 0.04123"_s);
+    QVariantMap point;
+    point.insert(u"Valid pixels"_s, u"1 / 1"_s);
+    point.insert(u"Sum"_s, u"904.7 Jy/beam"_s);
+    point.insert(u"Mean"_s, u"904.7"_s);
+    QCOMPARE(regionSummary(point), u"value 904.7 Jy/beam"_s);
     // A profile along a line has samples, not a sum.
     QVariantMap profile;
     profile.insert(u"Samples"_s, u"96"_s);

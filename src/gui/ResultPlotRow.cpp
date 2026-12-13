@@ -200,6 +200,11 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
             return;
         m_fraction = sr::fractionAfterDrag(sz[1], sz[0] + sz[1], m_fraction);
     });
+    // The theme draws a splitter's divider one pixel thick, which cannot be caught with a
+    // mouse: the drag lands on the image and changes its colour range. This divider is the
+    // row's height control, so it gets a grabbable one (the split cursor comes with it).
+    m_outer->setStyleSheet(u"QSplitter::handle:vertical { height: 7px; background-color: palette(midlight); }"
+                           u"QSplitter::handle:vertical:hover { background-color: palette(highlight); }"_s);
     m_outer->installEventFilter(this);
     // The row's own size decides the arrangement while the user has not chosen.
     m_tabs->installEventFilter(this);

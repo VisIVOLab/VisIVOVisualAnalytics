@@ -12623,7 +12623,7 @@ void vtkWindowCube::releaseBorrowedPane(const QString &productId)
 
 void vtkWindowCube::startLiveSpectrum()
 {
-    // #5b: the live probe preview is a transitory "Spectrum (live)" product, shown in the spectrum
+    // #5b: the live probe preview is a transitory "Spectrum at the probe (live)" product, shown in the spectrum
     // row (#843) rather than a floating window or a pane of the grid.
     if (!m_spectrumLiveId.isEmpty())
         return;
@@ -12631,7 +12631,7 @@ void vtkWindowCube::startLiveSpectrum()
     Spectrum1D s;
     s.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s : this->spectralAxisTitle();
     s.yLabel = this->intensityAxisLabel();
-    s.label = u"Spectrum (live)"_s;
+    s.label = u"Spectrum at the probe (live)"_s;
     m_products1d.insert(m_spectrumLiveId, s);
     // No Provenance reveal: this product exists because the user just ARMED a tool
     // in Inspector ▸ Analysis, and jumping the panel to an empty Provenance page
@@ -12707,7 +12707,7 @@ void vtkWindowCube::updateLiveSpectrumPane(const QVector<double> &key,
             && m_paneSpectra[i]) {
             if (labelsChanged)
                 m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
-            m_paneSpectra[i]->updateSpectrumPlot(key, values, u"Spectrum (live)"_s, /*live=*/true);
+            m_paneSpectra[i]->updateSpectrumPlot(key, values, u"Spectrum at the probe (live)"_s, /*live=*/true);
             m_paneSpectra[i]->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
         }
     this->refreshSpectrumRowCurve(m_spectrumLiveId);   // …and the row, when it draws it
@@ -12732,7 +12732,7 @@ void vtkWindowCube::updateLiveSpectrumHeader()
         return;
     this->syncRowChrome();   // the row's qualifier carries the same state
     const QString px = u"pixel (%1, %2)"_s.arg(this->probeVoxel[0]).arg(this->probeVoxel[1]);
-    QStringList parts{ u"Spectrum (live)"_s, px };
+    QStringList parts{ u"Spectrum at the probe (live)"_s, px };
     if (!m_lastProbeContext.isEmpty())
         parts << m_lastProbeContext;
     // A pane's ProfileWidget runs in RegionStatic mode (its Live/Pinned pill and

@@ -995,7 +995,7 @@ private:
                                const QVector<double> &key, const QVector<double> &values,
                                const QString &xLabel, const QString &yLabel,
                                const QVariantMap &params);
-    // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum (live)"
+    // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum at the probe (live)"
     // product), NOT a floating window. Started/stopped with the probe tool; updated on hover.
     QString m_spectrumLiveId;   ///< the transitory live product id (empty when the tool is off)
     /// The current probed curve has already been promoted to a SPEC product by an

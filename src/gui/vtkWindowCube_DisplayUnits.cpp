@@ -97,7 +97,7 @@ void vtkWindowCube::rescaleProbeSpectrum(double factor)
     for (int i = 0; i < 4; ++i)
         if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_spectrumLiveId
             && m_paneSpectra[i])
-            m_paneSpectra[i]->updateSpectrumPlot(s.key, s.values, u"Spectrum (live)"_s,
+            m_paneSpectra[i]->updateSpectrumPlot(s.key, s.values, u"Spectrum at the probe (live)"_s,
                                                  /*live=*/true);
     this->refreshSpectrumRowCurve(m_spectrumLiveId);
 }

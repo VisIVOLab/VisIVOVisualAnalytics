@@ -1137,6 +1137,7 @@ void vtkWindowImage::analyzeRegion(int id)
         QVariantMap params;
         params.insert(u"Region"_s, region.name);
         params.insert(u"Scope"_s, scope);
+        params.insert(u"Statistics"_s, u"A tab of the plots row under the image"_s);
         if (stats.valid) {
             params.insert(u"Valid pixels"_s,
                           u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));

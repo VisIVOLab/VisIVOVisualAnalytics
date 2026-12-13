@@ -62,11 +62,17 @@ inline QString shortValue(const QString &text)
 }
 
 /// The one line a region's row in Session Data carries about what was measured on
-/// it (#861): sum and mean of an area, the samples of a profile along a line.
+/// it (#861): sum and mean of an area (the value of a point), the samples of a profile along a line.
 /// Empty when nothing was measured. @p params are those of the measurement's
 /// product ("Sum", "Mean", "Samples").
 inline QString regionSummary(const QVariantMap &params)
 {
+    // One valid pixel (a point region): sum, mean and median are the same number, so say it once.
+    if (params.contains(QStringLiteral("Sum"))
+        && params.value(QStringLiteral("Valid pixels")).toString().section(QLatin1String(" / "), 0, 0)
+                == QLatin1String("1"))
+        return QStringLiteral("value %1")
+                .arg(shortValue(params.value(QStringLiteral("Sum")).toString()));
     if (params.contains(QStringLiteral("Sum")) && params.contains(QStringLiteral("Mean")))
         return QStringLiteral("Σ %1  μ %2")
                 .arg(shortValue(params.value(QStringLiteral("Sum")).toString()),

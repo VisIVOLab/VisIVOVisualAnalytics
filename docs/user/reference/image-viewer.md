@@ -743,7 +743,8 @@ image, the row the cube window uses for its spectra: the row / column profile of
 the pixel probe, the profile along a path, the pixel histogram, an extracted
 spectrum, the angular power spectrum and a pulse profile. The row stays hidden
 until the first plot, takes about a quarter of the window and keeps the height
-you drag it to.
+you drag it to: grab the divider above the row (a thin bar that turns blue under
+the pointer) and move it.
 
 - A tab is switched to with a click. Its **✕** closes it, and a closed plot is
   deleted with the curves it held; its Session Data row stays. Removing the
@@ -777,7 +778,9 @@ reads like the image. When the image is shown in another frame, or its header
 rotates it, a row cuts across both coordinates: the axis is then the angular
 offset from the pointer along the row (negative one way, positive the other, in
 degrees, arcminutes or arcseconds as fits), and the title names only the pointer's
-position. Without a celestial WCS the axes are in pixels.
+position. Without a celestial WCS the axes are in pixels. Leaving the probe for a region tool
+keeps the plot as a tab, frozen at its last position, and the probe brings it back;
+close the tab to end it.
 
 ### Tools ▸ Structure
 

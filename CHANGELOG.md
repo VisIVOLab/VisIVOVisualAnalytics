@@ -34,7 +34,14 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Region statistics as a tab.** *Analyse* on a region opens its numbers as a tab of
   the result row, one per region, instead of a floating window over the Inspector. The
   tab follows the region's name and says when the region was moved after the
-  measurement. The figures stay in Provenance and in an exported recipe.
+  measurement. The figures stay in Provenance and in an exported recipe, with a line
+  that points to the tab. A point region reads "value" in Session Data.
+- **The row's height can be dragged.** The divider above the result row is a 7-pixel bar
+  (it was one pixel, so a drag landed on the image and changed its colour range).
+- **The row / column profile stays when you draw a region.** Moving to a region tool no
+  longer closes the probe's plot; its tab keeps the last values until it is closed.
+- **The cube's live probe spectrum is named *Spectrum at the probe (live)*,** as the
+  *Spectra ▾* menu calls it.
 
 ### One Blend mode for comparing layers (#881)
 

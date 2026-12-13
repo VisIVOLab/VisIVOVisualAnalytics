@@ -550,7 +550,7 @@ Rules that decide availability:
 ### Spectral
 
 - *Extract Spectrum*: the spectrum of the pixel under the cursor, as
-  *Spectrum (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
+  *Spectrum at the probe (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
