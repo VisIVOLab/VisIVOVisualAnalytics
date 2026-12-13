@@ -7,6 +7,11 @@
 
 #include <QTest>
 
+#include <array>
+#include <cmath>
+#include <limits>
+
+using namespace Qt::StringLiterals;
 using namespace visivo::layersel;
 
 void TestLayerSelection::removal_theSetFollowsTheLayersBelow()
@@ -33,6 +38,124 @@ void TestLayerSelection::move_theSetFollowsTheLayersThatMove()
     QCOMPARE(movedSet({ 4 }, 3, 0), (QSet<int>{ 4 }));
     QCOMPARE(rowAfterMove(2, 0, 4), 1);
     QCOMPARE(rowAfterMove(2, 4, 0), 3);
+}
+
+void TestLayerSelection::move_stateByRowFollowsItsLayer()
+{
+    // Names kept by row (as LayerListModel does): the layer dragged from row 3 to
+    // row 0 takes its name with it, and 0..2 are one row down.
+    const QHash<int, QString> names{ { 0, u"160"_s }, { 1, u"250"_s }, { 2, u"350"_s },
+                                     { 3, u"70"_s } };
+    const auto after = movedByRow(names, 3, 0);
+    QCOMPARE(after.value(0), u"70"_s);
+    QCOMPARE(after.value(1), u"160"_s);
+    QCOMPARE(after.value(2), u"250"_s);
+    QCOMPARE(after.value(3), u"350"_s);
+    // Dragged to the end: the others close up.
+    const auto toEnd = movedByRow(names, 0, 3);
+    QCOMPARE(toEnd.value(3), u"160"_s);
+    QCOMPARE(toEnd.value(0), u"250"_s);
+    // A row with no entry stays without one.
+    const QHash<int, int> sparse{ { 2, 7 } };
+    QCOMPARE(movedByRow(sparse, 3, 0), (QHash<int, int>{ { 3, 7 } }));
+}
+
+void TestLayerSelection::move_aShortListIsPaddedNotShifted()
+{
+    // The window keeps saved ranges lazily: a list shorter than the move still
+    // puts the moved layer's entry (here empty) where the layer went.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    using Range = std::array<double, 2>;
+    const std::vector<Range> ranges{ { 1., 10. }, { 100., 200. } };
+    const auto moved = movedVector(ranges, 1, 3, Range{ nan, nan });
+    QCOMPARE(moved.size(), std::size_t(4));
+    QCOMPARE(moved[0][1], 10.);
+    QVERIFY(std::isnan(moved[1][0]));      // the entry of what was row 2
+    QCOMPARE(moved[3][0], 100.);               // the moved layer's own range
+    // Nothing recorded yet: nothing invented.
+    QVERIFY(movedVector(std::vector<Range>{}, 1, 0, Range{ nan, nan }).empty());
+}
+
+void TestLayerSelection::rebuild_reAddAndReorderKeepEachLayersOwnState()
+{
+    // The window of issue #879: base 70 with layers 160, 250, 350 whose values
+    // differ by orders of magnitude. The base goes (the window is rebuilt on
+    // 160), 70 is added back, then dragged to the top.
+    using visivo::removal::LayerDisplay;
+    using visivo::removal::LayerEntry;
+    const auto display = [](const QString &name, double lo, double hi) {
+        LayerDisplay d;
+        d.valid = true;
+        d.name = name;
+        d.lo = lo;
+        d.hi = hi;
+        return d;
+    };
+    const QList<LayerEntry> entries{
+        { u"/d/70.fits"_s, u"70"_s, true, false, display(u"70"_s, 1., 10.) },
+        { u"/d/160.fits"_s, u"160"_s, true, false, display(u"160"_s, 100., 200.) },
+        { u"/d/250.fits"_s, u"250"_s, true, false, display(u"250"_s, 1000., 2000.) },
+        { u"/d/350.fits"_s, u"350"_s, true, false, display(u"350"_s, 5000., 9000.) } };
+    const auto plan = visivo::removal::rebuildPlan(entries, /*master=*/0, /*next=*/1);
+    // The new base carries 160's own range; each layer put back carries its own.
+    QCOMPARE(plan.base.hi, 200.);
+    QCOMPARE(plan.paths, (QStringList{ u"/d/250.fits"_s, u"/d/350.fits"_s }));
+    QCOMPARE(plan.displays.at(0).hi, 2000.);
+    QCOMPARE(plan.displays.at(1).hi, 9000.);
+
+    // The rebuilt window: rows 0..2 are 160, 250, 350; 70 is added as row 3.
+    QHash<int, QString> names{ { 0, u"160"_s }, { 1, u"250"_s }, { 2, u"350"_s },
+                               { 3, u"70"_s } };
+    QHash<int, double> highs{ { 0, 200. }, { 1, 2000. }, { 2, 9000. }, { 3, 10. } };
+    // 70 dragged above 160 (insert index 0).
+    names = movedByRow(names, 3, 0);
+    highs = movedByRow(highs, 3, 0);
+    for (int row = 0; row < 4; ++row) {
+        const QString name = names.value(row);
+        const double hi = name == u"70"_s ? 10. : name == u"160"_s ? 200.
+                : name == u"250"_s ? 2000. : 9000.;
+        QCOMPARE(highs.value(row), hi);
+    }
+}
+
+void TestLayerSelection::listState_dragAndRemoveKeepNamesTicksAndBase()
+{
+    // What LayerListModel does on a drop and on a removal, on the state it holds
+    // (RowState) and the base row (ImageLayerSet uses rowAfterMove for it too):
+    // five layers, only some named, one ticked, the base on row 1.
+    RowState state;
+    state.names = { { 0, u"160"_s }, { 1, u"250"_s }, { 3, u"70"_s } };
+    state.ticks = { 3, 4 };
+    int base = 1;
+    const auto nameAt = [&](int row, const QString &fileName) {
+        return state.names.value(row, fileName);   // the model falls back to the file's
+    };
+    const QStringList files{ u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s };
+
+    // Layer 3 ("70") dragged to the top: dropMimeData's destination 0, insert index 0.
+    state.afterMove(3, 0);
+    base = rowAfterMove(base, 3, 0);
+    QCOMPARE(nameAt(0, u"d"_s), u"70"_s);
+    QCOMPARE(nameAt(1, u"a"_s), u"160"_s);
+    QCOMPARE(nameAt(2, u"b"_s), u"250"_s);
+    QCOMPARE(nameAt(3, u"c"_s), u"c"_s);        // never named: no name moves onto it
+    QVERIFY(state.ticks.contains(0) && state.ticks.contains(4) && state.ticks.size() == 2);
+    QCOMPARE(base, 2);                           // "250" was the base and is now row 2
+
+    // The base itself dragged to the end (destination 5, insert index 4).
+    state.afterMove(2, 4);
+    base = rowAfterMove(base, 2, 4);
+    QCOMPARE(base, 4);
+    QCOMPARE(nameAt(4, u"c"_s), u"250"_s);
+
+    // A layer above it removed: names, ticks and base move up together.
+    state.afterRemoval(0);
+    base = base - 1;
+    QCOMPARE(nameAt(0, u"a"_s), u"160"_s);
+    QCOMPARE(nameAt(3, u"c"_s), u"250"_s);
+    QCOMPARE(base, 3);
+    QCOMPARE(state.ticks, (QSet<int>{ 2 }));
+    QCOMPARE(files.size(), 5);
 }
 
 void TestLayerSelection::blend_theTickedSetWinsOverVisibility()

@@ -19,6 +19,7 @@
 #include "FileSheetPath.h"
 #include "app/PaneDebug.h"
 
+#include <QDialog>
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -43,6 +44,28 @@ inline void raiseHostWindow(QWidget *host)
         return;
     window->raise();
     window->activateWindow();
+}
+
+/// The file or colour sheet that is up now, if any. A sheet runs its own event loop; a second
+/// one opened from another window (a detached Inspector, say) would nest a loop that must
+/// unwind out of order, so only one sheet is open at a time.
+inline QPointer<QDialog> &openSheet()
+{
+    static QPointer<QDialog> sheet;
+    return sheet;
+}
+
+/// True when a sheet is already up: it is raised and the caller returns as if cancelled.
+inline bool anotherSheetIsUp()
+{
+    QDialog *sheet = openSheet();
+    if (!sheet)
+        return false;
+    if (sheet->isVisible()) {
+        sheet->raise();
+        sheet->activateWindow();
+    }
+    return true;
 }
 
 /// The path a save panel returned, with an extension it carries twice ("ov.fits.fits", the
@@ -86,6 +109,8 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
                             const QString &path, const QString &filter = QString(),
                             const QString &dataFolder = QString())
 {
+    if (anotherSheetIsUp())
+        return QString();
     visivo::panedebug::Laps laps(QStringLiteral("file sheet"));
     const QString kindKey = kind == FileSheetKind::Folder
             ? QStringLiteral("folder")
@@ -96,6 +121,7 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
     const QPointer<QWidget> hostGuard(host);
     const QPointer<QFileDialog> dlg(new QFileDialog(host, caption, start, filter));
     laps.lap(QStringLiteral("built: %1").arg(caption));
+    openSheet() = dlg;
     if (kind == FileSheetKind::SaveFile) {
         dlg->setAcceptMode(QFileDialog::AcceptSave);
         dlg->setFileMode(QFileDialog::AnyFile);
@@ -122,6 +148,7 @@ inline QString runFileSheet(QWidget *host, FileSheetKind kind, const QString &ca
         laps.lap(QStringLiteral("about to open modal"));
         accepted = dlg->exec() == QDialog::Accepted;
     }
+    openSheet() = nullptr;
     QString chosen;
     if (accepted && dlg && !dlg->selectedFiles().isEmpty())
         chosen = dlg->selectedFiles().constFirst();

@@ -2,7 +2,7 @@
 
 #include <QCheckBox>
 #include <QColor>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -185,7 +185,7 @@ StyleChange RegionStyleEditor::changes() const
 void RegionStyleEditor::chooseColour()
 {
     const QColor start = QColor(m_style.color).isValid() ? QColor(m_style.color) : kDefaultColour;
-    const QColor c = QColorDialog::getColor(start, this, u"Region colour"_s);
+    const QColor c = visivo::runColourSheet(this, start, u"Region colour"_s);
     if (!c.isValid())
         return;
     m_style.color = colourName(c);
