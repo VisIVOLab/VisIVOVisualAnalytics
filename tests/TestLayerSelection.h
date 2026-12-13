@@ -13,6 +13,10 @@ private slots:
     void removal_theSetFollowsTheLayersBelow();
     void removal_aRemovedTickIsGone();
     void move_theSetFollowsTheLayersThatMove();
+    void move_stateByRowFollowsItsLayer();
+    void move_aShortListIsPaddedNotShifted();
+    void rebuild_reAddAndReorderKeepEachLayersOwnState();
+    void listState_dragAndRemoveKeepNamesAndBase();
     void blend_sumsTheVisibleLayers();
     void blink_cyclesTheVisibleLayers();
     void blink_fewerThanTwoVisibleFallsBackToAll();

@@ -49,7 +49,7 @@
 
 #include <QCheckBox>
 #include <QColor>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -1163,8 +1163,9 @@ void vtkWindowCube::ensureKinematicPanel()
         double rgb[3];
         this->m_kinematicModelActor->GetProperty()->GetColor(rgb);
         const QColor initial = QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
-        const QColor picked = QColorDialog::getColor(initial, this, u"Model colour"_s);
-        if (picked.isValid()) {
+        const QColor picked = visivo::runColourSheet(this, initial, u"Model colour"_s);
+        // The model can be cleared while the sheet is up.
+        if (picked.isValid() && this->m_kinematicModelActor) {
             this->m_kinematicModelActor->GetProperty()->SetColor(
                     picked.redF(), picked.greenF(), picked.blueF());
             if (auto *rw = ui->vtkCube->renderWindow())

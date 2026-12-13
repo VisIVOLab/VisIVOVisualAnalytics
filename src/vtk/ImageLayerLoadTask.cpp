@@ -150,28 +150,18 @@ ImageLayerLoadResult loadImageLayer(const ImageLayerLoadRequest &request)
     const double scalingFactor = astroNewLayer.getSecPix() / astroMaster.getSecPix();
     result.spacing = { scalingFactor, scalingFactor, 1. };
 
-    double posNewLayer[2];
-    double pix[2] = { 0., 0. };
-    astroNewLayer.xy2sky(pix, posNewLayer, WCS_J2000);
-    astroMaster.sky2xy(posNewLayer, pix, WCS_J2000);
-    result.origin = { pix[0], pix[1], 0. };
-
-    pix[0] = 0.;
-    pix[1] = 100.;
-    astroNewLayer.xy2sky(pix, posNewLayer, WCS_J2000);
-    astroMaster.sky2xy(posNewLayer, pix, WCS_J2000);
-    // Angle of the layer's +Y axis measured in the master's frame, SIGNED.
-    // The old form, 90 - atan(|dy/dx|), is the same number in the first quadrant
-    // (90 - atan(b/a) == atan(a/b)) but throws the sign away: a layer rotated
-    // -30 deg was drawn at +30, and 180 deg came out as 0.
-    const double dx = pix[0] - result.origin[0];
-    const double dy = pix[1] - result.origin[1];
-    // VTK's RotateWXYZ(theta, 0,0,1) maps the layer's +Y to (-sin theta, cos theta),
-    // so reaching the master-space direction (dx, dy) needs theta = atan2(-dx, dy).
-    // atan2(dx, dy) has the right magnitude and the WRONG SIGN: a layer rotated
-    // -30 deg was drawn at +30. (The formula it replaced, 90 - atan|dy/dx|, had
-    // no sign at all, so this was never right - it is now.)
-    result.rotationDegrees = std::atan2(-dx, dy) * 180. / vtkMath::Pi();
+    // The layer's first pixel on the master's pixel grid, and the tilt of its
+    // +Y axis there. libwcs counts from 1 and the images from 0: placeOnto owns
+    // that offset (#880).
+    AstroUtils::Placement placement;
+    if (!astroNewLayer.placeOnto(astroMaster, 0., 0., 100., placement)) {
+        result.imageData = nullptr;
+        result.errorMessage = "The alignment of this layer to the image produced no usable "
+                              "geometry (incompatible WCS?).";
+        return result;
+    }
+    result.origin = { placement.originX, placement.originY, 0. };
+    result.rotationDegrees = placement.rotationDegrees;
     qDebug().noquote() << QStringLiteral("[perf][layer] payload preparation: %1 ms").arg(
             payloadTimer.elapsed());
 

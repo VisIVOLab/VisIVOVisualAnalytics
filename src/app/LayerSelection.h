@@ -17,8 +17,10 @@
 #include <QHash>
 #include <QList>
 #include <QSet>
+#include <QString>
 
 #include <algorithm>
+#include <vector>
 
 namespace visivo::layersel {
 
@@ -58,6 +60,55 @@ inline QSet<int> movedSet(const QSet<int> &rows, int source, int insertIndex)
         out.insert(rowAfterMove(r, source, insertIndex));
     return out;
 }
+
+/// State kept by layer ROW (names, Stokes roles, ...) after the layer at
+/// @p source moved to @p insertIndex: every entry goes with its layer. Without
+/// it a reorder leaves each value on its row, so the layer that lands there is
+/// shown with another layer's name, role or range.
+template <class T>
+QHash<int, T> movedByRow(const QHash<int, T> &byRow, int source, int insertIndex)
+{
+    QHash<int, T> out;
+    for (auto it = byRow.cbegin(); it != byRow.cend(); ++it)
+        out.insert(rowAfterMove(it.key(), source, insertIndex), it.value());
+    return out;
+}
+
+/// The same for a list with one entry per row. A list shorter than the rows
+/// involved is padded with @p fill first (the window keeps some of these lazily).
+template <class T>
+std::vector<T> movedVector(std::vector<T> byRow, int source, int insertIndex, const T &fill)
+{
+    const std::size_t need = static_cast<std::size_t>(std::max(source, insertIndex)) + 1;
+    if (source < 0 || insertIndex < 0 || byRow.empty())
+        return byRow;
+    if (byRow.size() < need)
+        byRow.resize(need, fill);
+    auto moved = std::move(byRow[static_cast<std::size_t>(source)]);
+    byRow.erase(byRow.begin() + source);
+    byRow.insert(byRow.begin() + insertIndex, std::move(moved));
+    return byRow;
+}
+
+/// What the layer list keeps by row besides the layers themselves: the names the
+/// user (or a rebuild) gave. LayerListModel holds
+/// one and calls these on every structural change, so the rule is tested without
+/// the model (which needs VTK).
+struct RowState
+{
+    QHash<int, QString> names;
+
+    /// Layer @p row is gone: its entries go, those below move up.
+    void afterRemoval(int row)
+    {
+        names = removal::shiftedAfterRemoval(names, row);
+    }
+    /// The layer at @p source now sits at @p insertIndex: its entries went with it.
+    void afterMove(int source, int insertIndex)
+    {
+        names = movedByRow(names, source, insertIndex);
+    }
+};
 
 inline QList<int> visibleRows(const QList<bool> &visible)
 {

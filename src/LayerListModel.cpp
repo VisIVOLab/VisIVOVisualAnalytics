@@ -78,7 +78,7 @@ bool LayerListModel::removeLayer(int row)
     const bool removed = this->layerSet->removeLayer(row);
     if (removed) {
         // The names are keyed by row: those below the removed one move up.
-        m_displayNameOverrides = visivo::removal::shiftedAfterRemoval(m_displayNameOverrides, row);
+        m_rows.afterRemoval(row);
     }
     this->endRemoveRows();
     return removed;
@@ -189,15 +189,15 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
 
     switch (role) {
     case Qt::DisplayRole: {
-        if (m_displayNameOverrides.contains(index.row()))
-            return m_displayNameOverrides.value(index.row());
+        if (m_rows.names.contains(index.row()))
+            return m_rows.names.value(index.row());
         const auto full = QString::fromStdString(this->layerSet->filepath(index.row()));
         // The sender's name for a copy another application sent over SAMP.
         return visivo::datasetDisplayName(full);
     }
     case Qt::ToolTipRole: {
-        if (m_displayNameOverrides.contains(index.row()))
-            return m_displayNameOverrides.value(index.row());
+        if (m_rows.names.contains(index.row()))
+            return m_rows.names.value(index.row());
         return QString::fromStdString(this->layerSet->filepath(index.row()));
     }
     case Qt::CheckStateRole: {
@@ -241,9 +241,9 @@ void LayerListModel::setLayerDisplayName(int row, const QString &name)
     if (row < 0 || row >= this->rowCount())
         return;
     if (name.isEmpty())
-        m_displayNameOverrides.remove(row);
+        m_rows.names.remove(row);
     else
-        m_displayNameOverrides.insert(row, name);
+        m_rows.names.insert(row, name);
     emit this->dataChanged(this->index(row), this->index(row),
                            { Qt::DisplayRole, Qt::ToolTipRole });
 }
@@ -417,6 +417,12 @@ bool LayerListModel::dropMimeData(const QMimeData *data, Qt::DropAction action, 
         return false;
     }
     const bool moved = this->layerSet->moveLayer(sourceRow, destinationRow);
+    if (moved) {
+        // The names follow their layers, not their rows: a name left
+        // on its row would label whichever layer lands there (#879).
+        const int insertIndex = sourceRow < destinationRow ? destinationRow - 1 : destinationRow;
+        m_rows.afterMove(sourceRow, insertIndex);
+    }
     this->endMoveRows();
 
     if (!moved) {

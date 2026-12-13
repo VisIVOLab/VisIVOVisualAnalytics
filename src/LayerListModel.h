@@ -12,6 +12,7 @@
 #include <string>
 
 #include "LayerCardRoles.h"
+#include "app/LayerSelection.h"
 #include "LutScale.h"
 
 struct ImageLayerLoadResult;
@@ -205,7 +206,7 @@ signals:
 private:
     std::unique_ptr<ImageLayerSet> layerSet;
     QString layerMimeType;
-    QHash<int, QString> m_displayNameOverrides; ///< row → human-readable label
+    visivo::layersel::RowState m_rows;          ///< names (row → label), by row
     ShownVisibility m_shownVisibility;
     bool m_compareSides{ false };               ///< a Swipe is on: the cards show side chips
     int m_sideFirstRow{ -1 };
