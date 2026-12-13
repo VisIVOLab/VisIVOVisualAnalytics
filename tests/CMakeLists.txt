@@ -769,6 +769,7 @@ if (TARGET Qt6::Widgets)
         add_executable(VisIVOResultPlotRowTest
             test_result_plot_row.cpp
             ${VISIVO_ROOT}/src/gui/ResultPlotRow.cpp
+            ${VISIVO_ROOT}/src/gui/ToolResultDialog.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )

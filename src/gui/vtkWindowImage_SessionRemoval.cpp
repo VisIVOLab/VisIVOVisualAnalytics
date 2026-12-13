@@ -23,6 +23,8 @@
 #include "RegionImport.h"
 #include "RegionSessionController.h"
 #include "SessionDataTree.h"
+#include "RegionMeasure.h"
+#include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
 #include "theme/VisivoTheme.h"
@@ -186,6 +188,10 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
     // A result window a row keeps alive (a SED with its fits): the last row that
     // points at it takes it down, with the photometry and curves it holds.
     const AnalysisProduct gone = ProductRegistry::instance().product(id);
+    // The statistics tab of a region's measurement goes with it (#883).
+    if (m_plotRow && gone.regionId >= 0 && gone.kind == u"region"_s
+        && visivo::measure::isAreaStatistics(gone.params))
+        m_plotRow->closeKey(visivo::resultrow::regionStatisticsKey(gone.regionId));
     const QPointer<QWidget> kept = gone.window;
     ProductRegistry::instance().removeProduct(id);
     // The region it was measured on no longer carries its summary.

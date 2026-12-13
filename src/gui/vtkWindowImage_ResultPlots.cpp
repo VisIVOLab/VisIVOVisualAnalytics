@@ -4,12 +4,16 @@
 #include "LayerListModel.h"
 #include "PixelHistogramWidget.h"
 #include "ResultPlotRow.h"
+#include "ResultPlotRowModel.h"
+#include "ToolResultDialog.h"
 #include "ui_vtkWindowImage.h"
 #include "vtk/LutScale.h"
 
 #include <vtkImageData.h>
 #include <vtkLookupTable.h>
 
+#include <QAction>
+#include <QLineEdit>
 #include <QSplitter>
 #include <QStatusBar>
 
@@ -30,6 +34,96 @@ void vtkWindowImage::buildPlotRow(QSplitter *outer)
     if (m_plotRow || !outer)
         return;
     m_plotRow = new ResultPlotRow(outer, this);
+    m_plotRow->setOfferProvider([this]() { return this->plotOffers(); });
+}
+
+QList<visivo::resultrow::PlotOffer> vtkWindowImage::plotOffers()
+{
+    using visivo::resultrow::PlotOffer;
+    const bool haveImage = this->layers && this->layers->rowCount() > 0;
+    const QString noImage = u"no image"_s;
+    QList<PlotOffer> offers;
+
+    // The tools of the Tools menu that draw a plot: arming one is how its plot opens, so the
+    // menu runs the same action and the two cannot disagree.
+    PlotOffer histogram;
+    histogram.title = u"Pixel histogram"_s;
+    histogram.openKey = u"histogram"_s;
+    histogram.reason = haveImage ? QString() : noImage;
+    histogram.open = [this]() { this->showHistogramPanel(); };
+    offers << histogram;
+
+    PlotOffer profile;
+    profile.title = u"Row / column profile"_s;
+    profile.openKey = u"probe-profile"_s;
+    profile.reason = !haveImage ? noImage
+            : (ui->actionProfile && ui->actionProfile->isEnabled() ? QString()
+                                                                    : u"not for this image"_s);
+    profile.open = [this]() {
+        // Probe mode may still be on with its plot closed: arming it again opens the plot.
+        if (ui->actionProfile->isChecked())
+            this->setProbeModeActive(true);
+        else
+            ui->actionProfile->setChecked(true);
+    };
+    offers << profile;
+
+    if (m_actPathProfile) {
+        PlotOffer path;
+        path.title = u"Profile along a path"_s;
+        path.openKey = u"path-profile:"_s;
+        path.several = true;   // one plot per path
+        path.reason = !haveImage ? noImage
+                : (m_actPathProfile->isEnabled() ? QString() : u"needs the image on a backend"_s);
+        path.open = [this]() {
+            if (m_actPathProfile->isChecked())
+                this->refreshToolSettingsPanel(/*reveal=*/true);
+            else
+                m_actPathProfile->setChecked(true);
+            this->statusBar()->showMessage(
+                    u"Profile: draw a line, or click the vertices of a polyline, on the image."_s, 6000);
+        };
+        offers << path;
+    }
+
+    if (m_actAngularPower) {
+        PlotOffer power;
+        power.title = u"Angular power spectrum"_s;
+        power.openKey = u"power-spectrum:"_s;
+        power.several = true;   // each run is a product of its own
+        power.reason = !haveImage ? noImage
+                : (m_actAngularPower->isEnabled() ? QString() : u"needs the image on a backend"_s);
+        power.open = [this]() {
+            if (m_actAngularPower->isChecked())
+                this->refreshToolSettingsPanel(/*reveal=*/true);
+            else
+                m_actAngularPower->setChecked(true);
+            this->statusBar()->showMessage(
+                    u"Angular power spectrum: set the bins in the Inspector and press Run."_s, 6000);
+        };
+        offers << power;
+    }
+
+    // A dynamic spectrum (time x frequency) has two plots of its own.
+    if (m_dynamicSpectrumMode) {
+        PlotOffer spectrum;
+        spectrum.title = u"Extracted spectrum"_s;
+        spectrum.openKey = u"spectrum:"_s;
+        spectrum.several = true;
+        spectrum.reason = haveImage ? QString() : noImage;
+        spectrum.open = [this]() { this->extractSpectrum2D(); };
+        offers << spectrum;
+
+        PlotOffer pulse;
+        pulse.title = u"Pulse profile"_s;
+        pulse.openKey = u"pulse-profile"_s;
+        const auto *period = this->findChild<QLineEdit *>(u"dynspecPeriodEdit"_s);
+        pulse.reason = !haveImage ? noImage
+                : (period && period->text().toDouble() > 0.0 ? QString() : u"set a period first"_s);
+        pulse.open = [this]() { this->runDynspecPulseProfile(); };
+        offers << pulse;
+    }
+    return offers;
 }
 
 void vtkWindowImage::addResultPlot(QWidget *plot, const QString &title, const QString &key)
@@ -42,6 +136,16 @@ void vtkWindowImage::addResultPlot(QWidget *plot, const QString &title, const QS
     }
     plot->setWindowTitle(title);
     plot->show();
+}
+
+void vtkWindowImage::showRegionStatistics(int regionId, const QString &title,
+                                          const QVariantMap &record)
+{
+    // The same result window the other tools show, as a page of the row (it drops its Close
+    // button and its side-sheet placement when hosted).
+    auto *dialog = new ToolResultDialog(this);
+    dialog->applyRecord(record);
+    this->addResultPlot(dialog, title, visivo::resultrow::regionStatisticsKey(regionId));
 }
 
 // ── Pixel histogram ──────────────────────────────────────────────────────────

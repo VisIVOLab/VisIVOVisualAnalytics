@@ -34,6 +34,7 @@
 
 #include <QItemSelectionModel>
 #include <QStatusBar>
+#include <QTimer>
 
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
@@ -143,6 +144,8 @@ void vtkWindowImage::buildPanelsChrome()
                      });
     QObject::connect(this->m_panelChrome, &ImagePanelChrome::maximiseToggled, this,
                      &vtkWindowImage::toggleMaximisedPanel);
+    QObject::connect(this->m_panelChrome, &ImagePanelChrome::detachToggled, this,
+                     &vtkWindowImage::onPanelDetachToggled);
 
     // The strip above the view: the same PaneToolbar as the cube's and the particle window's.
     // Its Linked button is the image window's Link Views (issue #860), as in the cube window;
@@ -156,6 +159,9 @@ void vtkWindowImage::buildPanelsChrome()
     if (this->m_modeRow)
         toolbar->addWindowWidget(this->m_modeRow);
     ui->viewerVLayout->insertWidget(0, toolbar);
+    // The same gap under the strip as the cube window leaves (its column spaces them by 8): the
+    // strip no longer touches the view below it (#883).
+    ui->viewerVLayout->setSpacing(8);
     QObject::connect(toolbar, &PaneToolbar::paneCountRequested, this,
                      &vtkWindowImage::requestPanelCount);
     QObject::connect(toolbar, &PaneToolbar::splitFlipRequested, this,
@@ -249,6 +255,8 @@ void vtkWindowImage::setPanelLayout(Layout layout)
     auto *first = win->GetRenderers()->GetFirstRenderer();
     if (!first)
         return;
+    // Another layout numbers its panels differently: a panel's own window goes back to it.
+    this->dockAllPanels();
 
     const bool starting = !this->panelsActive();
     if (starting) {
@@ -353,6 +361,7 @@ void vtkWindowImage::setPanelLayout(Layout layout)
 
 void vtkWindowImage::releasePanels()
 {
+    this->dockAllPanels();
     const bool wasActive = this->panelsActive();
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
@@ -458,7 +467,8 @@ void vtkWindowImage::syncPanelProps()
     for (int i = 0; i < count; ++i) {
         vtkRenderer *ren = i == 0 ? first : this->m_panelRenderers[static_cast<std::size_t>(i - 1)].Get();
         const int panel = this->m_panelMaximised >= 0 ? (i == 0 ? this->m_panelMaximised : -1) : i;
-        const int row = panel >= 0 ? this->layerRowOfPanel(panel) : -1;
+        // A panel popped out to its own window draws nothing here: its place stays empty.
+        const int row = panel >= 0 && !this->panelDetached(panel) ? this->layerRowOfPanel(panel) : -1;
         vtkImageSlice *wanted = row >= 0 ? this->layers->getLayerActor(row) : nullptr;
         vtkImageSlice *held = this->m_panelActors[static_cast<std::size_t>(i)].Get();
         if (held != wanted) {
@@ -514,6 +524,18 @@ void vtkWindowImage::syncPanelProps()
             if (!there.count(prop))
                 ren->AddViewProp(prop);
     }
+    // The windows of popped-out panels follow what changed, after this frame: another window is
+    // never drawn in the middle of this one.
+    bool anyOut = false;
+    for (const PanelPopOut &slot : this->m_panelPopOuts)
+        anyOut = anyOut || slot.window;
+    if (anyOut && !this->m_popSyncQueued) {
+        this->m_popSyncQueued = true;
+        QTimer::singleShot(0, this, [this]() {
+            this->m_popSyncQueued = false;
+            this->syncPoppedPanels();
+        });
+    }
 }
 
 // ── What the panels show ────────────────────────────────────────────────────
@@ -546,7 +568,8 @@ void vtkWindowImage::updatePanelChrome()
         if (name.size() > 48)
             name = name.left(45) + u"..."_s;
         this->m_panelChrome->setPanel(panel, name, row >= 0 ? this->layerValueUnit(row) : QString(),
-                                      row, this->m_panelMaximised == panel);
+                                      row, this->m_panelMaximised == panel,
+                                      this->panelDetached(panel));
     }
     this->m_panelChrome->setActive(active);
 }
@@ -579,7 +602,8 @@ void vtkWindowImage::updatePanelBars()
     this->m_panelGutterKey.resize(this->m_panelBars.size(), { -1, -1, -1 });
     for (int i = 0; i < static_cast<int>(this->m_panelBars.size()); ++i) {
         LutColourBar *bar = this->m_panelBars[static_cast<std::size_t>(i)];
-        const int row = i < count ? this->layerRowOfPanel(i) : -1;
+        // A popped-out panel has no picture here, so no bar (its window has its own).
+        const int row = i < count && !this->panelDetached(i) ? this->layerRowOfPanel(i) : -1;
         if (row < 0) {
             bar->setShown(false);
             bar->setLookupTable(nullptr);
@@ -892,6 +916,8 @@ void vtkWindowImage::toggleMaximisedPanel(int panel)
 {
     if (!this->panelsActive() || panel < 0 || panel >= visivo::panels::panelCount(this->m_panelLayout))
         return;
+    // A panel in a window of its own is back in the grid before it fills the view.
+    this->dockPanel(panel);
     this->m_panelMaximised = this->m_panelMaximised == panel ? -1 : panel;
     this->m_activePanel = panel;
     this->applyPanels();

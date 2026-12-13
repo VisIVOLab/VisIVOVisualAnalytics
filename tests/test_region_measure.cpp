@@ -283,6 +283,25 @@ void TestRegionMeasure::aRegionSummaryIsSumAndMeanToFourFigures()
     QVERIFY(regionSummary({}).isEmpty());
 }
 
+void TestRegionMeasure::aRegionSummaryIsReadFromTheResultRecord()
+{
+    // The numbers live in the result window's record, not in the product's parameters (#883).
+    const QVariantMap record = visivo::encodeResultRecord(
+            u"Region Analysis"_s, QString(),
+            { { u"Statistics"_s,
+                { { u"Valid pixels"_s, u"10 / 10"_s },
+                  { u"Sum"_s, u"12.3456789 Jy/beam"_s },
+                  { u"Mean"_s, u"0.0412345678"_s } } },
+              { u"Flux"_s, { { u"Sum"_s, u"not this one"_s } } } });
+    QCOMPARE(regionSummaryFromRecord(record), u"Σ 12.35 Jy/beam  μ 0.04123"_s);
+    QVERIFY(regionSummaryFromRecord({}).isEmpty());
+    // Only an area's statistics point to the tab; a profile along a path does not.
+    QVariantMap area;
+    area.insert(u"Statistics"_s, u"in the tab"_s);
+    QVERIFY(isAreaStatistics(area));
+    QVERIFY(!isAreaStatistics(QVariantMap{ { u"Samples"_s, u"96"_s } }));
+}
+
 void TestRegionMeasure::noiseWithoutABeamHasNoConversion()
 {
     BackendImageNoiseResult r;

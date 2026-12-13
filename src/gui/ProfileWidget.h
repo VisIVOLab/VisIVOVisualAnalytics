@@ -2,10 +2,12 @@
 #define ProfileWidget_h
 
 #include "AstroUtils.h"
+#include "ResultPlotArrangeable.h"
 #include "app/LineFitRequest.h"
 
 #include <vtkSmartPointer.h>
 
+#include <QBoxLayout>
 #include <QColor>
 #include <QList>
 #include <QPoint>
@@ -37,7 +39,7 @@ class ProfileWidget;
 }
 QT_END_NAMESPACE
 
-class ProfileWidget : public QWidget
+class ProfileWidget : public QWidget, public ResultPlotArrangeable
 {
     Q_OBJECT
 
@@ -261,6 +263,11 @@ public:
     QString statsText() const;                    ///< the current stats-bar text (or empty)
     QString statsToolTip() const;                 ///< its tooltip: fit warnings and caveats
 
+    /// The two profiles of an image, side by side or one above the other (the result row's
+    /// switch); a tab with one plot has none to arrange.
+    bool hasSeveralPlots() const override;
+    void setPlotsStacked(bool stacked) override;
+
 signals:
     /// The x range of the spectrum plot changed (only while setLinkedAxisSignals is on).
     void xRangeChanged(double lower, double upper);
@@ -382,6 +389,7 @@ private:
     void applyHostedLayout();
     ImageAxes m_imageAxes;
     bool m_hostedLayoutApplied{ false };
+    QBoxLayout *m_plotsLayout{ nullptr };   ///< holds plot1 and plot2 once hosted
     void applyCompactForHeight();
 
     // Cached current spectrum (last data passed to updateSpectrumPlot /

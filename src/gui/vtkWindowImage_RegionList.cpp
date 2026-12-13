@@ -332,7 +332,9 @@ void vtkWindowImage::refreshRegionSession()
         hooks.summary = [this](int id) {
             const AnalysisProduct p = ProductRegistry::instance().product(
                     this->scopedProductId(u"region-%1"_s.arg(id)));
-            return visivo::measure::regionSummary(p.params);
+            // A profile keeps its samples in the parameters, an area its Σ / μ in the record.
+            const QString line = visivo::measure::regionSummary(p.params);
+            return line.isEmpty() ? visivo::measure::regionSummaryFromRecord(p.resultView) : line;
         };
         // A moved or resized region keeps the numbers it was measured with, marked.
         hooks.measurementStale = [this](int id) {
@@ -358,7 +360,11 @@ void vtkWindowImage::refreshRegionSession()
             // second region.
             if (p.productId.isEmpty() || p.resultView.isEmpty())
                 return false;
-            this->showRecordedResult(productId, p.resultView);
+            // An area's statistics are a tab of the result row (#883).
+            if (visivo::measure::isAreaStatistics(p.params))
+                this->showRegionStatistics(id, p.label, p.resultView);
+            else
+                this->showRecordedResult(productId, p.resultView);
             return true;
         };
         hooks.exportRegions = [this](const std::vector<int> &ids) {

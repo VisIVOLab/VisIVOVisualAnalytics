@@ -5,6 +5,8 @@
 #include <QPair>
 #include <QString>
 
+class QEvent;
+class QKeyEvent;
 class QLabel;
 class QVBoxLayout;
 
@@ -67,6 +69,13 @@ public:
                     const QList<QPair<QString, QString>> &rows);
 
 protected:
+    /// Sees ResultPlotRow::kHostedProperty set: the result is a tab of the row under the image
+    /// (#883), which closes it; it keeps no Close button, size grip or side-sheet placement.
+    bool event(QEvent *event) override;
+    /// A hosted result is closed by its tab, not by Esc or Enter.
+    void done(int result) override;
+    /// Esc and Enter go on to the window (a tool armed there) instead of closing a hosted page.
+    void keyPressEvent(QKeyEvent *event) override;
     /// On first show, anchor the dialog to the right edge of the parent
     /// window so it reads as a side-sheet rather than a free-floating popup.
     void showEvent(QShowEvent *event) override;
@@ -75,5 +84,6 @@ private:
     QLabel      *m_titleLabel    { nullptr };
     QLabel      *m_subtitleLabel { nullptr };
     QVBoxLayout *m_bodyLayout    { nullptr };
+    QWidget     *m_footer        { nullptr };
     bool         m_anchored      { false };
 };

@@ -8,6 +8,7 @@
 // the rows of the image noise, and the CSV of a line profile.
 
 #include "RegionModel.h"
+#include "ToolResultRecord.h"
 #include "app/BackendClient.h"
 
 #include <QList>
@@ -74,6 +75,27 @@ inline QString regionSummary(const QVariantMap &params)
         return QStringLiteral("profile, %1 samples")
                 .arg(params.value(QStringLiteral("Samples")).toString());
     return {};
+}
+
+/// True for the parameters of an area region's statistics (Analyse): they carry the "Statistics"
+/// pointer to the result tab, which a profile along a path, kept under the same kind, does not.
+inline bool isAreaStatistics(const QVariantMap &params)
+{
+    return params.contains(QStringLiteral("Statistics"));
+}
+
+/// The same line from the record of an area region's result window (the numbers are in the
+/// record and in the row's tab, not repeated in the product's parameters, #883): the rows
+/// "Sum" and "Mean" of its Statistics section.
+inline QString regionSummaryFromRecord(const QVariantMap &record)
+{
+    QVariantMap numbers;
+    for (const auto &section : visivo::decodeResultSections(record))
+        for (const auto &row : section.second)
+            if ((row.first == QLatin1String("Sum") || row.first == QLatin1String("Mean"))
+                && !numbers.contains(row.first))
+                numbers.insert(row.first, row.second);
+    return regionSummary(numbers);
 }
 
 /// What the statistics rows need of a region's numbers.

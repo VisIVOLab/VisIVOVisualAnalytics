@@ -16,6 +16,13 @@ private slots:
     void title_isNumberedWhenTaken();
     void title_emptyBecomesPlot();
 
+    void offers_openPlotsAreNotOfferedAgain();
+    void offers_severalAndGreyedStayListed();
+    void offers_textCarriesTheReason();
+    void arrangement_tokenRoundTrips();
+    void arrangement_choiceWinsElseTheShapeDecides();
+    void regionStatisticsKey_isOnePerRegion();
+
     void sample_smallRowIsTakenWhole();
     void sample_longRowKeepsBothEnds();
     void unwrap_acrossZeroIsContinuous();

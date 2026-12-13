@@ -27,7 +27,8 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   *File ▸ Replay Recipe…* reads back.
 - Mode strip, in the row above the image, to the right of the *1 / 2 / 4* strip (the
   same row as the cube and particle windows' controls): *Pan*, *Probe*, *Region*,
-  *Ruler*, *Annotate*. One mode is armed at a time and decides what a click on the
+  *Ruler*, *Annotate*, with the same gap under it as above it, so it does not touch the
+  image. One mode is armed at a time and decides what a click on the
   image does; *Region* adds a shape strip (*Box*, *Circle*, *Poly*,
   *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects.
   With nothing armed (*Pan*) the line reads: drag for the colour range,
@@ -323,8 +324,14 @@ driven by the layers' own boxes in the list.
   with fewer layers than panels the extra panels stay empty, and with fewer than
   two layers the mode ends. The panels turn Step, Blink, Swipe and Additive Blend
   off, and the other way round; the other layers are hidden while it is on and come
-  back when it ends. Panels cannot be popped out into windows (they are views of one
-  render window). Viewport streaming of a very large image follows the view of
+  back when it ends. Each panel's header has the *⤴* pop-out button of the cube and
+  particle panes: it moves the panel's layer into a window of its own, with the layer's
+  colour map, stretch, range and colour bar, and the panel keeps its place in the grid
+  with a note saying *In its own window* (the layout does not re-flow). *⤵* in the panel
+  or in the window, or closing the window, docks it back. The window is a display of that
+  layer: it has its own pan and zoom, and the regions, contours, annotations and tools of
+  the main view are not drawn in it. Changing the layout, ending the mode or removing the
+  layer docks the panel. Viewport streaming of a very large image follows the view of
   the top-left panel.
 - *blend* tick: the box labelled *blend* on a layer's card. It is separate from
   visibility. The ticked layers are the ones *Additive Blend*, *Make RGB
@@ -447,7 +454,13 @@ well above its standard deviation) and σ_MAD (1.4826 × the median absolute
 deviation). A *Peak* section gives the maximum and its position: the pixel
 (0-based, as in the probe readout) and the sky position in the frame and format
 set in the WCS menu. For an unresolved source the peak in Jy/beam is its flux
-density. The same figures are in the product's parameters in Session Data.
+density. The window opens as a tab of the [result row](#result-plots) under the image,
+named *<region> stats*: one tab per region (measuring the region again replaces its tab,
+measuring another adds one, so regions can be compared), and deleting the region closes
+its tab. The numbers are there and nowhere else: the product's parameters in Session
+Data say how they were made (the region, the scope, where it was measured) and the
+region's row in Session Data keeps its Σ / μ line. A double-click on that row brings the
+tab back.
 When the view is reduced, or the region reaches beyond the loaded
 part of the image, these are computed on the full-resolution file, and the
 subtitle says what they were computed on. Quote these figures, not the live
@@ -718,7 +731,19 @@ you drag it to.
   title menu, puts it back as a tab. Closing the window closes the plot.
 - One plot per subject: asking again for the histogram, or for the profile of
   the same path, replaces the tab. Two different paths give two tabs.
-- The row's title menu lists the open plots and has *Close all plots*.
+- The row's title menu (*Plots ▾*) lists the open plots, then the plots this window can
+  open but has not: *Pixel histogram*, *Row / column profile*, *Profile along a path*,
+  *Angular power spectrum* and, for a dynamic spectrum, *Extracted spectrum* and *Pulse
+  profile*. Choosing one runs what the Tools menu entry of that plot does (for the
+  profile along a path and the power spectrum, that switches the tool on and its
+  settings appear in *Inspector ▸ Parameters*). One that cannot be opened now is
+  greyed with the reason after it, for example *(no image)*, *(needs the image on a
+  backend)* or *(set a period first)*. The menu ends with *Close all plots*.
+- A tab that holds several plots (the row / column profile of an image) has a
+  **Stacked** button in the row's title bar (and in its window's bar when it is
+  popped out): the plots go side by side or one above the other. The choice is kept
+  between sessions and applies to every such tab. Until you choose, the shape of the
+  place decides: side by side in the row, stacked in a window you make tall.
 
 **Row / column profile.** The probe (*Tools ▸ Measure ▸ Profile*) plots the
 pixel values along the row and along the column through the pointer, side by

@@ -970,11 +970,6 @@ void vtkWindowImage::analyzeRegion(int id)
         return;
     }
 
-    // Close any previous result dialog (its stale generation prevents cleanup races)
-    if (this->m_regionResultDialog) {
-        this->m_regionResultDialog->close();
-    }
-
     auto *imageData = this->layers->getImageData(this->layers->getMasterIndex());
     // What a displayed pixel is (issue #95): at full resolution the displayed
     // pixels are the file's and their statistics are exact; below it they are
@@ -1135,32 +1130,15 @@ void vtkWindowImage::analyzeRegion(int id)
 
         const QVariantMap record =
                 ToolResultDialog::makeRecord(u"Region Analysis"_s, subtitle, sections);
-        auto *dlg = new ToolResultDialog(this);
-        this->m_regionResultDialog = dlg;
-        dlg->applyRecord(record);
-
         // One row per REGION of the list: re-measuring a region replaces its row,
-        // another region adds one, so regions can be compared.
+        // another region adds one, so regions can be compared. The numbers are in the
+        // region's tab of the row under the image and nowhere else: Provenance says how they
+        // were made (#883). The region's row in Session Data takes its Σ / μ summary from
+        // the record (regionSummaryFromRecord).
         QVariantMap params;
         params.insert(u"Region"_s, region.name);
         params.insert(u"Scope"_s, scope);
-        if (stats.valid) {
-            params.insert(u"Valid pixels"_s,
-                          u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));
-            params.insert(u"Sum"_s, visivo::measure::withUnit(stats.sum, this->shownBunit()));
-            params.insert(u"Mean"_s,   QStringLiteral("%1").arg(stats.mean,     0, 'g', 8));
-            params.insert(u"Median"_s, QStringLiteral("%1").arg(stats.median,   0, 'g', 8));
-            params.insert(visivo::measure::stdLabel(),
-                          QStringLiteral("%1").arg(stats.stddev, 0, 'g', 8));
-            if (stats.hasRmsUnweighted)
-                params.insert(visivo::measure::rmsLabel(),
-                              QStringLiteral("%1").arg(stats.rmsUnweighted, 0, 'g', 8));
-            params.insert(u"σ (MAD)"_s,QStringLiteral("%1").arg(stats.madSigma, 0, 'g', 8));
-            params.insert(u"Peak"_s, visivo::measure::withUnit(stats.maxValue, this->shownBunit()));
-            if (stats.hasPeak)
-                params.insert(u"Peak pixel"_s, u"%1, %2"_s.arg(std::llround(stats.peakX))
-                                                         .arg(std::llround(stats.peakY)));
-        }
+        params.insert(u"Statistics"_s, u"in the tab “%1 stats” under the image"_s.arg(region.name));
         // …with the geometry it was measured on, so opening the row puts that very
         // region back in the list. Full-resolution pixels: no voxel-grid stamp needed.
         const QVariantMap origin = visivo::encodeListRegionOrigin(
@@ -1173,9 +1151,9 @@ void vtkWindowImage::analyzeRegion(int id)
                 this->scopedProductId(u"region-%1"_s.arg(region.id)),
                 record, /*layerIndex=*/-1, origin, /*replay=*/{}, region.id);
 
-        // The region stays in the list when the dialog closes, and the tool that
+        // The region stays in the list when the tab closes, and the tool that
         // drew it stays armed: closing the numbers is not deleting the shape.
-        dlg->show();
+        this->showRegionStatistics(region.id, u"%1 stats"_s.arg(region.name), record);
     };
 
     // The region can reach past the pixels loaded (a zoomed-in view holds the

@@ -26,4 +26,5 @@ private slots:
     void noiseRowsOfBackgroundRegions();
     void noiseWithoutABeamHasNoConversion();
     void aRegionSummaryIsSumAndMeanToFourFigures();
+    void aRegionSummaryIsReadFromTheResultRecord();
 };

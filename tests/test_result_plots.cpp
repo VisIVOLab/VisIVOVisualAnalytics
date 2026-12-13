@@ -34,6 +34,77 @@ void TestResultPlots::title_emptyBecomesPlot()
     QCOMPARE(rr::uniqueTitle({}, u"  "_s), u"Plot"_s);
 }
 
+void TestResultPlots::offers_openPlotsAreNotOfferedAgain()
+{
+    rr::PlotOffer hist;
+    hist.title = u"Pixel histogram"_s;
+    hist.openKey = u"histogram"_s;
+    rr::PlotOffer power;
+    power.title = u"Angular power spectrum"_s;
+    power.openKey = u"power-spectrum:"_s;
+    const QList<rr::PlotOffer> all{ hist, power };
+    QCOMPARE(rr::offersToList(all, {}).size(), 2);
+    // An exact key, and a key with a subject after the prefix.
+    QCOMPARE(rr::offersToList(all, { u"histogram"_s }).size(), 1);
+    QCOMPARE(rr::offersToList(all, { u"histogram"_s }).first().title, u"Angular power spectrum"_s);
+    QCOMPARE(rr::offersToList(all, { u"power-spectrum:abc"_s }).first().title, u"Pixel histogram"_s);
+    // A key that merely starts with the same letters is another plot.
+    QCOMPARE(rr::offersToList(all, { u"histogram-extra"_s }).size(), 2);
+}
+
+void TestResultPlots::offers_severalAndGreyedStayListed()
+{
+    rr::PlotOffer spectrum;
+    spectrum.title = u"Extracted spectrum"_s;
+    spectrum.openKey = u"spectrum:"_s;
+    spectrum.several = true;
+    rr::PlotOffer grey;
+    grey.title = u"Pixel histogram"_s;
+    grey.openKey = u"histogram"_s;
+    grey.reason = u"no image"_s;
+    const QList<rr::PlotOffer> shown =
+            rr::offersToList({ spectrum, grey }, { u"spectrum:one"_s });
+    QCOMPARE(shown.size(), 2);
+    QVERIFY(shown.first().possible());
+    QVERIFY(!shown.last().possible());
+}
+
+void TestResultPlots::offers_textCarriesTheReason()
+{
+    rr::PlotOffer o;
+    o.title = u"Pulse profile"_s;
+    QCOMPARE(rr::offerText(o), u"Pulse profile"_s);
+    o.reason = u"set a period first"_s;
+    QCOMPARE(rr::offerText(o), u"Pulse profile (set a period first)"_s);
+}
+
+void TestResultPlots::arrangement_tokenRoundTrips()
+{
+    for (const auto a : { rr::Arrangement::SideBySide, rr::Arrangement::Stacked })
+        QCOMPARE(rr::arrangementFromToken(rr::arrangementToken(a)), a);
+    QCOMPARE(rr::arrangementFromToken({}), rr::Arrangement::Auto);
+    QCOMPARE(rr::arrangementFromToken(u"nonsense"_s), rr::Arrangement::Auto);
+    QVERIFY(rr::arrangementToken(rr::Arrangement::Auto).isEmpty());
+}
+
+void TestResultPlots::arrangement_choiceWinsElseTheShapeDecides()
+{
+    // The user's choice, whatever the shape.
+    QVERIFY(rr::stackedFor(rr::Arrangement::Stacked, 1200, 250));
+    QVERIFY(!rr::stackedFor(rr::Arrangement::SideBySide, 500, 800));
+    // No choice: the row (wide, short) is side by side, a window dragged tall is stacked.
+    QVERIFY(!rr::stackedFor(rr::Arrangement::Auto, 1200, 250));
+    QVERIFY(!rr::stackedFor(rr::Arrangement::Auto, 640, 380));
+    QVERIFY(rr::stackedFor(rr::Arrangement::Auto, 500, 700));
+    QVERIFY(!rr::stackedFor(rr::Arrangement::Auto, 0, 0));
+}
+
+void TestResultPlots::regionStatisticsKey_isOnePerRegion()
+{
+    QCOMPARE(rr::regionStatisticsKey(3), u"region-stats:3"_s);
+    QVERIFY(rr::regionStatisticsKey(3) != rr::regionStatisticsKey(4));
+}
+
 void TestResultPlots::sample_smallRowIsTakenWhole()
 {
     const QVector<int> at = pa::sampleIndices(10);

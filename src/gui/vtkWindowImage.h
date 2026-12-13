@@ -69,6 +69,9 @@ class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
 class ResultPlotRow;
+namespace visivo::resultrow {
+struct PlotOffer;
+}
 class PixelHistogramWidget;
 class CatalogueTableModel;
 class QAction;
@@ -442,7 +445,6 @@ private:
     QPointer<LUTCustomizerDialog> lutCustomizer;
     QPointer<LutPanelDock> m_lutPanel;
     QPointer<ProfileWidget> profileWidget;
-    QPointer<ToolResultDialog> m_regionResultDialog;
     int m_regionDialogGeneration{ 0 };
     QPointer<QCheckBox> wcsAxesCheck;
     QPointer<QLabel> hoverReadoutLabel;
@@ -1558,9 +1560,15 @@ protected:
     // power spectrum. A tab can be popped out and docked back; closing one frees its plot.
     QPointer<ResultPlotRow> m_plotRow;
     void buildPlotRow(QSplitter *outer);
+    /// The plots this window can open, for the row's Plots menu (#883): each says whether it can
+    /// be opened now and, when not, why.
+    QList<visivo::resultrow::PlotOffer> plotOffers();
     /// Put @p plot in the row as a tab named @p title; a plot already there under @p key is
     /// replaced.
     void addResultPlot(QWidget *plot, const QString &title, const QString &key = {});
+    /// The statistics of an area region (Analyse) as a tab of the row, named @p title: one per
+    /// region, a new measurement of it replaces its tab (#883).
+    void showRegionStatistics(int regionId, const QString &title, const QVariantMap &record);
 
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
@@ -1841,6 +1849,29 @@ protected:
     void selectPanel(int panel);
     /// The header's maximise button: that panel fills the view, or the layout comes back.
     void toggleMaximisedPanel(int panel);
+    // ── Panels popped out to windows of their own (#883) ──
+    // A panel is a viewport, not a widget (PaneGrid cannot hold it), so what it pops out to is a
+    // display-only 2-D view of its layer (Pane2DView) under the pane's header; the panel stays
+    // in the grid, empty, until it is docked back.
+    struct PanelPopOut
+    {
+        QPointer<QWidget> window;
+        QPointer<QObject> view;      ///< the Pane2DView inside it
+        QString key;                 ///< what the view was last filled with
+        QByteArray geometry;         ///< where the window was left, for the next pop-out
+    };
+    std::array<PanelPopOut, 4> m_panelPopOuts;
+    bool m_popSyncQueued{ false };   ///< a sync after this frame is already waiting
+    bool panelDetached(int panel) const;
+    /// The header's pop-out button: pop the panel out, or dock it back.
+    void onPanelDetachToggled(int panel);
+    void detachPanel(int panel);
+    void dockPanel(int panel);
+    void dockAllPanels();
+    /// Each frame: a popped-out view follows its layer's image, colour map, stretch and range,
+    /// and a panel whose layer is gone or that left the layout is docked.
+    void syncPoppedPanels();
+    void fillPanelPopOut(int panel);
     void onPanelLayersInserted(int first, int last);
     void onPanelLayersRemoved(int first, int last);
     void onPanelLayersMoved(int start, int destinationRow);
