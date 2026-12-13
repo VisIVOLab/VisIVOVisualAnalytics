@@ -19,6 +19,7 @@
 
 #include <QJsonObject>
 #include <QPointer>
+#include <QTimer>
 #include <QVector>
 
 #include <optional>
@@ -58,6 +59,7 @@ public:
     };
 
     explicit LteParamBlock(const Context &context, QWidget *parent = nullptr);
+    ~LteParamBlock() override;
 
     /// The area regions of a host's list, as the block offers them (named, in
     /// the dataset's 0-based pixels): the one reading both viewers share.
@@ -99,6 +101,8 @@ private:
     Context m_ctx;
     QVector<DatasetChoice> m_datasets;
     int m_leftOutContinuum{ 0 };   ///< continuum maps the last listing left out
+    int m_datasetNotices{ 0 };     ///< SessionDatasetEvents subscription (#885)
+    QTimer m_relist;               ///< one listing for a burst of opens and closes
 
     QPointer<QComboBox> m_transition;
     QPointer<QComboBox> m_ds13;

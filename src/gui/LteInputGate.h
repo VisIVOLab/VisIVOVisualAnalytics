@@ -34,7 +34,8 @@ public:
     /// clickable, to switch it off.
     void apply(bool hasDataset);
 
-    /// Inputs the last listing found; -1 before the first one answers.
+    /// Inputs the last listing found; -1 while not known (no answer yet, or the listing
+    /// failed): the command is then left on, and the block does the real check.
     int inputCount() const { return m_inputs; }
 
 private slots:
@@ -47,6 +48,7 @@ private:
     bool m_hasDataset = false;
     quint64 m_generation = 0;   ///< an answer older than the last request is dropped
     int m_subscription = 0;
+    bool m_retried = false;     ///< a failed listing is asked once more
     QTimer m_debounce;
 };
 

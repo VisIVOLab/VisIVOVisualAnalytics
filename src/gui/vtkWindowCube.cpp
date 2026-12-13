@@ -3014,6 +3014,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
             u"Optical depth, T_ex, column densities, N(H₂) and mass from ¹³CO and C¹⁸O "
             u"(optionally ¹²CO) open in this session, per region and as maps."_s);
     m_lteGate = new LteInputGate(m_actLteCo, this);   // greyed until two inputs (#885)
+    m_lteGate->apply(this->hasBackendVisibleDataset());   // setMomentActionsEnabled() follows
     this->setupLteTool();   // switched on in Tools, parameters in the Inspector (#685)
 
     m_actKinematicLasso = ui->menuTools->addAction(u"Kinematic Lasso (click to select)"_s);

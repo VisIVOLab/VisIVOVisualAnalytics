@@ -4575,6 +4575,7 @@ BackendSaveSubregionResult BackendClient::parseSaveSubregionObject(const QJsonOb
     result.valid             = obj.value(QStringLiteral("valid")).toBool(false);
     result.error             = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId      = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.outputPath        = obj.value(QStringLiteral("output_path")).toString();
     result.workspaceFilename = obj.value(QStringLiteral("workspace_filename")).toString();
     result.width             = obj.value(QStringLiteral("width")).toInt();
@@ -4591,6 +4592,7 @@ BackendSaveChannel2dResult BackendClient::parseSaveChannel2dObject(const QJsonOb
     result.valid             = obj.value(QStringLiteral("valid")).toBool(false);
     result.error             = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId      = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.outputPath        = obj.value(QStringLiteral("output_path")).toString();
     result.workspaceFilename = obj.value(QStringLiteral("workspace_filename")).toString();
     result.width             = obj.value(QStringLiteral("width")).toInt();

@@ -56,6 +56,14 @@ public:
             call();
     }
 
+    /// A result that names a new dataset (baseline, stack, product): the session holds one more.
+    template <class Id>
+    static void notifyIfNew(const Id &newDatasetId)
+    {
+        if (!newDatasetId.isEmpty())
+            notify();
+    }
+
 private:
     struct State
     {

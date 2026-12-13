@@ -3,10 +3,12 @@
 #include "BackendClient.h"
 #include "DiagnosticsManager.h"
 #include "RegionModel.h"
+#include "SessionDatasetEvents.h"
 #include "ToolBackgroundRun.h"
 #include "ToolProgressSheet.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
@@ -212,6 +214,31 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
 
     refreshRegionsEnabled();
     listDatasets();
+
+    // The lists follow the session while the block is open: a dataset opened or closed
+    // anywhere is one more or one less to choose from (#885). Hop to the GUI thread, through
+    // the application object, as the command's own gate does (LteInputGate).
+    m_relist.setSingleShot(true);
+    m_relist.setInterval(300);
+    QObject::connect(&m_relist, &QTimer::timeout, this, [this]() {
+        if (!m_busy && isVisible())
+            listDatasets();
+    });
+    QPointer<LteParamBlock> self(this);
+    m_datasetNotices = visivo::SessionDatasetEvents::subscribe([self]() {
+        QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [self]() {
+                    if (self)
+                        self->m_relist.start();
+                },
+                Qt::QueuedConnection);
+    });
+}
+
+LteParamBlock::~LteParamBlock()
+{
+    visivo::SessionDatasetEvents::unsubscribe(m_datasetNotices);
 }
 
 void LteParamBlock::refreshHostContext(const Context &context)

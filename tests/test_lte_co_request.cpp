@@ -526,5 +526,10 @@ void TestLteCoRequest::sessionDatasetNoticesReachListenersUntilTheyLeave()
     visivo::SessionDatasetEvents::notify();
     QCOMPARE(a, 1);
     QCOMPARE(b, 2);
+    // A result that names a new dataset is a notice; one that names none is not.
+    visivo::SessionDatasetEvents::notifyIfNew(QString());
+    QCOMPARE(b, 2);
+    visivo::SessionDatasetEvents::notifyIfNew(u"new-id"_s);
+    QCOMPARE(b, 3);
     visivo::SessionDatasetEvents::unsubscribe(idb);
 }

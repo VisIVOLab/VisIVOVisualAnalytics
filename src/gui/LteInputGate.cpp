@@ -17,6 +17,7 @@ using namespace Qt::StringLiterals;
 namespace {
 // A burst of opens (a session restored, layers added) is one listing.
 constexpr int kDebounceMs = 300;
+constexpr int kRetryMs = 1500;
 }   // namespace
 
 LteInputGate::LteInputGate(QAction *action, QObject *parent) : QObject(parent), m_action(action)
@@ -53,6 +54,7 @@ void LteInputGate::setSession(const QString &backendUrl, const QString &backendT
     m_token = backendToken;
     m_session = sessionId;
     m_inputs = -1;
+    m_retried = false;
     ++m_generation;   // a listing still on its way is of the old session
     if (!m_session.isEmpty())
         m_debounce.start();
@@ -61,11 +63,11 @@ void LteInputGate::setSession(const QString &backendUrl, const QString &backendT
 void LteInputGate::apply(bool hasDataset)
 {
     m_hasDataset = hasDataset;
-    // Unknown yet counts as none: the reason names what to open, and the answer is a
-    // moment away.
-    const CommandGate::Gate gate = !hasDataset
-            ? CommandGate::needsBackendDataset(false)
-            : CommandGate::lteInputs(std::max(m_inputs, 0));
+    // Not known yet (or the listing failed) leaves the command on, with its own tooltip: the
+    // block counts for itself, and a reason naming the wrong cause is worse than none.
+    const CommandGate::Gate gate = !hasDataset ? CommandGate::needsBackendDataset(false)
+            : m_inputs < 0                     ? CommandGate::allow()
+                                               : CommandGate::lteInputs(m_inputs);
     CommandGate::applyGate(m_action.data(), gate, /*keepOn=*/true);
 }
 
@@ -83,8 +85,21 @@ void LteInputGate::listNow()
                 return c.listSessionDatasets(session);
             },
             [self, generation](BackendSessionDatasetsResult listing) {
-                if (!self || generation != self->m_generation || !listing.valid)
-                    return;   // a failed listing keeps what was known
+                if (!self || generation != self->m_generation)
+                    return;
+                if (!listing.valid) {
+                    // Once more after a moment; if that fails too, what was known may be
+                    // stale (a close not seen), so it goes back to "not known".
+                    if (!self->m_retried) {
+                        self->m_retried = true;
+                        QTimer::singleShot(kRetryMs, self.data(), &LteInputGate::listNow);
+                    } else {
+                        self->m_inputs = -1;
+                        self->apply(self->m_hasDataset);
+                    }
+                    return;
+                }
+                self->m_retried = false;
                 self->m_inputs = visivo::lte::countInputs(listing.datasets);
                 self->apply(self->m_hasDataset);
             });
