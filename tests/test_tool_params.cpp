@@ -381,7 +381,10 @@ void TestToolParams::provenanceValue_numbersAreCutToTenDigits()
     // The pixel scale of a power spectrum, as the backend returned it.
     QCOMPARE(valueText(QVariant(11.499999999983999)), u"11.5"_s);
     QCOMPARE(valueText(QVariant(0.123456789)), u"0.123456789"_s);
-    QCOMPARE(valueText(QVariant(1420405751.77)), u"1420405752"_s);
+    QCOMPARE(valueText(QVariant(1420405751.77)), u"1420405751.77"_s);
+    QCOMPARE(valueText(QVariant(59000.123456789)), u"59000.123457"_s);
+    QCOMPARE(valueText(QVariant(-0.0)), u"0"_s);
+    QCOMPARE(valueText(QVariant(0.1f)), u"0.1"_s);
     // A whole number has no decimals, however it was stored.
     QCOMPARE(valueText(QVariant(64.0)), u"64"_s);
     QCOMPARE(valueText(QVariant(64)), u"64"_s);

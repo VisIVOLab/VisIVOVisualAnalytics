@@ -34,6 +34,7 @@
 #include <QDir>
 #include <QFile>
 #include <QMenu>
+#include <QTimer>
 
 using namespace Qt::StringLiterals;
 
@@ -325,9 +326,10 @@ std::optional<bool> vtkWindowCube::productShown(const AnalysisProduct &p) const
         return p.window && p.window->isVisible();
     if (p.window && p.window != this)
         return p.window->isVisible();
-    if ((m_imageFit && m_imageFit->ownsProduct(p.productId)) || p.params.isEmpty()
-        || !p.params.value(u"Output path"_s).toString().isEmpty())
-        return std::nullopt;   // a fit opens its table, a file the desktop
+    // The numbers of a measurement, only once their window was shown: a product that
+    // never had one (a map not mounted in a pane) has nothing to put away.
+    if (!m_recordedProducts.contains(p.productId))
+        return std::nullopt;
     const auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
     return recorded && recorded->isVisible();
 }
@@ -355,6 +357,20 @@ void vtkWindowCube::setProductShown(const QString &productId, bool shown)
 }
 
 void vtkWindowCube::refreshProductChecks()
+{
+    if (m_productChecksQueued)
+        return;
+    m_productChecksQueued = true;
+    const QPointer<vtkWindowCube> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (!self)
+            return;
+        self->m_productChecksQueued = false;
+        self->applyProductChecks();
+    });
+}
+
+void vtkWindowCube::applyProductChecks()
 {
     SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr;
     if (!tree)

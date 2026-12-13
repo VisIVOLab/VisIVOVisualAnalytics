@@ -155,6 +155,8 @@ signals:
     /// Emitted when the selection lands on a product row (empty string when the
     /// selection is a dataset root or cleared).
     void productSelected(const QString &productId);
+    /// (#883) The USER selected a product row (not a registration selecting its own row).
+    void productPicked(const QString &productId);
 
     /// Emitted when the USER moves the selection (not on a programmatic one), so the
     /// viewer can make the pane already showing that view the active one. Unlike

@@ -1718,7 +1718,10 @@ protected:
     /// the rewrite of the boxes from what is shown.
     std::optional<bool> productShown(const AnalysisProduct &product) const;
     void setProductShown(const QString &productId, bool shown);
-    void refreshProductChecks();
+    void refreshProductChecks();   ///< queued: many calls in one turn make one walk
+    void applyProductChecks();
+    bool m_productChecksQueued{ false };
+    QSet<QString> m_recordedProducts;   ///< products whose numbers window was shown here
     /// Put a measurement's recorded numbers back on screen, rebuilt from the
     /// product's params. A statistics product has no file and no pane, so this
     /// is what "open" means for it.

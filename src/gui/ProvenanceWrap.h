@@ -14,6 +14,7 @@
 #include <QString>
 #include <QVariant>
 
+#include <algorithm>
 #include <cmath>
 
 namespace visivo::provenance {
@@ -55,21 +56,27 @@ inline QString breakable(const QString &value)
     return out;
 }
 
-/// A recorded value as text. A number a tool stored as a double is cut to ten
-/// significant digits, which drops the binary noise of a computed value (11.5, not
-/// 11.499999999983999) and keeps a frequency or a coordinate whole; a whole number has no decimals. Anything
-/// else is its own text.
+/// A recorded value as text. A number a tool stored as a double drops the binary
+/// noise of a computed value (11.5, not 11.499999999983999) and keeps the digits
+/// that carry data: ten significant digits, and six after the point for a large
+/// value (a frequency, a date). A float has seven. A whole number has no decimals
+/// and zero has no sign. Anything else is its own text.
 inline QString valueText(const QVariant &value)
 {
     const int type = value.metaType().id();
     if (type != QMetaType::Double && type != QMetaType::Float)
         return value.toString();
-    const double d = value.toDouble();
+    double d = value.toDouble();
     if (!std::isfinite(d))
         return value.toString();
+    if (d == 0.0)
+        d = 0.0;   // -0 reads as 0
+    if (type == QMetaType::Float)
+        return QString::number(double(value.toFloat()), 'g', 7);
     if (std::abs(d) < 1e15 && d == std::floor(d))
         return QString::number(d, 'f', 0);
-    return QString::number(d, 'g', 10);
+    const int integerDigits = std::abs(d) >= 1.0 ? int(std::floor(std::log10(std::abs(d)))) + 1 : 0;
+    return QString::number(d, 'g', std::min(17, std::max(10, integerDigits + 6)));
 }
 
 /// Whether a value is too long for the narrow value column beside its label,

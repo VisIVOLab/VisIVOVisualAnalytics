@@ -1386,7 +1386,9 @@ protected:
     /// Untick: put the product away and keep it; tick: what a double-click does.
     void setProductShown(const QString &productId, bool shown);
     /// Write the boxes of Session Data from what is on screen.
-    void refreshProductChecks();
+    void refreshProductChecks();   ///< queued: many calls in one turn make one walk
+    void applyProductChecks();
+    bool m_productChecksQueued{ false };
     void showSessionRowContextMenu(const QString &viewTag, const QString &productId,
                                    const QPoint &globalPos);
     /// (#580) Take layer @p row out of the window: the stack, the layer list,

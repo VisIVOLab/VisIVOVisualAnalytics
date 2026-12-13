@@ -337,6 +337,8 @@ SessionDataTree::SessionDataTree(QWidget *parent)
                 // showing that row, so the dock's DISPLAY section is about the thing
                 // that is highlighted. A programmatic one stays passive.
                 if (!m_selectingProgrammatically) {
+                    if (!productId.isEmpty())
+                        emit productPicked(productId);
                     const QString viewTag = it ? it->data(kViewTagRole).toString() : QString();
                     if (!viewTag.isEmpty() || !productId.isEmpty())
                         emit rowSelected(viewTag, productId);

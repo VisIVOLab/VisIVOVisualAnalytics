@@ -336,11 +336,13 @@ void RegionPropertiesBlock::rebuildFields()
                 rows.push_back({ x ? x->text() : QString(), y ? y->text() : QString() });
             }
             const auto vertex = insertedVertex(rows, after, m_region.shape != Shape::Line, currentFrame());
-            const QSignalBlocker block(m_vertices);   // one edit, not one per cell
-            m_vertices->insertRow(after + 1);
-            for (int c = 0; c < 2; ++c)
-                m_vertices->setItem(after + 1, c, new QTableWidgetItem(vertex[std::size_t(c)]));
-            m_vertices->setCurrentCell(after + 1, 0);
+            {
+                const QSignalBlocker block(m_vertices);   // one edit, not one per cell
+                m_vertices->insertRow(after + 1);
+                for (int c = 0; c < 2; ++c)
+                    m_vertices->setItem(after + 1, c, new QTableWidgetItem(vertex[std::size_t(c)]));
+            }
+            m_vertices->setCurrentCell(after + 1, 0);   // listeners see the new selection
             markEdited();
         });
         connect(remove, &QPushButton::clicked, this, [this]() {

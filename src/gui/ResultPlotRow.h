@@ -56,6 +56,13 @@ public:
     /// Close @p plot: it is deleted, with whatever it held.
     void closePlot(QWidget *plot);
     void closeKey(const QString &key);
+    /// Put the plot of @p key away without deleting it (#883): its tab or window goes, its
+    /// curves, zoom and fits stay in a hidden holder, and the row counts it as closed. False
+    /// when none is open under that key.
+    bool parkKey(const QString &key);
+    /// Bring a parked plot back as it was; false when none is parked under @p key. closeKey
+    /// and closeAll delete a parked plot too.
+    bool restoreKey(const QString &key);
     void closeAll();
 
     /// Pop @p plot out into its own window / put it back in the row.
@@ -96,6 +103,13 @@ private:
     QPointer<QToolButton> m_detachBtn;
     QPointer<QToolButton> m_titleBtn;
     QList<Entry> m_entries;
+    struct Parked
+    {
+        QPointer<QWidget> plot;
+        QString title;
+    };
+    QHash<QString, Parked> m_parked;   ///< by key: plots put away, not deleted
+    void dropParked(const QString &key);
     double m_fraction{ 0.25 };
     QByteArray m_floatGeometry;   ///< where the last floating window was left
     bool m_applyingHeight{ false };

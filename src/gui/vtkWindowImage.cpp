@@ -1888,10 +1888,16 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr)
         connect(tree, &SessionDataTree::productVisibilityRequested, this,
                 &vtkWindowImage::setProductShown);   // (#883) the box of every product row
+    // A window attached to a product later (a SED fit's) gets its box and its watcher.
+    connect(&ProductRegistry::instance(), &ProductRegistry::productUpdated, this,
+            [this](const AnalysisProduct &p) {
+                if (p.ownerId == this->m_windowScope)
+                    this->refreshProductChecks();
+            });
     if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr)
         // A product that is not a measurement of a region is another object than the
         // region the Inspector shows properties of: Provenance gets the place alone (#883).
-        connect(tree, &SessionDataTree::productSelected, this, [this](const QString &productId) {
+        connect(tree, &SessionDataTree::productPicked, this, [this](const QString &productId) {
             if (!m_regionPropertiesBlock || productId.isEmpty())
                 return;
             const AnalysisProduct p = ProductRegistry::instance().product(productId);

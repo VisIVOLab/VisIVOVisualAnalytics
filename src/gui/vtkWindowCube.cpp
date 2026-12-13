@@ -1370,12 +1370,18 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         this->setupSessionRemoval();
         connect(this->m_workspaceChrome, &WorkspaceChrome::sessionProductReopen, this,
                 &vtkWindowCube::reopenProductFromFile);
+        // A window attached to a product later gets its box and its watcher.
+        connect(&ProductRegistry::instance(), &ProductRegistry::productUpdated, this,
+                [this](const AnalysisProduct &p) {
+                    if (p.ownerId == this->m_windowScope)
+                        this->refreshProductChecks();
+                });
         // (#883) The box of every product row that has a window to put away.
         connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productVisibilityRequested,
                 this, &vtkWindowCube::setProductShown);
         // A product that is not a measurement of a region is another object than the
         // region the Inspector shows properties of: Provenance gets the place alone (#883).
-        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productSelected, this,
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productPicked, this,
                 [this](const QString &productId) {
                     if (!m_regionPropertiesBlock || productId.isEmpty())
                         return;
@@ -15434,6 +15440,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     }
     auto *dlg = new ToolResultDialog(this);
     dlg->setObjectName(slot);
+    m_recordedProducts.insert(product.productId);   // its row keeps a box once the window is closed
 
     // The recorded window, replayed. Same record the tool showed, same code
     // path, so the two cannot drift apart.

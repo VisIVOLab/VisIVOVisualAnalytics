@@ -47,6 +47,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QTimer>
 #include <QUrl>
 #include <vtkImageData.h>
 #include "ProfileWidget.h"
@@ -182,9 +183,10 @@ void vtkWindowImage::setProductShown(const QString &productId, bool shown)
     } else {
         // Put away, not deleted: the curves, the mask and the numbers stay with the
         // product, and Remove is what frees them.
+        // A plot is parked, not closed: its zoom and fits come back with it.
         if (m_plotRow) {
-            m_plotRow->closeKey(u"spectrum:"_s + productId);
-            m_plotRow->closeKey(u"power-spectrum:"_s + productId);
+            m_plotRow->parkKey(u"spectrum:"_s + productId);
+            m_plotRow->parkKey(u"power-spectrum:"_s + productId);
         }
         if (m_skeletonShownProduct == productId)
             this->clearSkeletonOverlay();
@@ -197,6 +199,22 @@ void vtkWindowImage::setProductShown(const QString &productId, bool shown)
 }
 
 void vtkWindowImage::refreshProductChecks()
+{
+    // One walk of the tree however many products registered or windows changed in
+    // this turn of the event loop.
+    if (m_productChecksQueued)
+        return;
+    m_productChecksQueued = true;
+    const QPointer<vtkWindowImage> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (!self)
+            return;
+        self->m_productChecksQueued = false;
+        self->applyProductChecks();
+    });
+}
+
+void vtkWindowImage::applyProductChecks()
 {
     SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr;
     if (!tree)
@@ -266,6 +284,11 @@ void vtkWindowImage::showRecordedResult(const QString &productId, const QVariant
 void vtkWindowImage::openProduct(const QString &productId)
 {
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
+
+    // A plot put away with its box comes back as it was (#883).
+    if (m_plotRow && (m_plotRow->restoreKey(u"spectrum:"_s + productId)
+                      || m_plotRow->restoreKey(u"power-spectrum:"_s + productId)))
+        return;
 
     // A LAYER: select it, which is what "open" means for a map in a window that
     // shows one view.
