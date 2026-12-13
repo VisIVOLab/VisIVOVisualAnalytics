@@ -33,12 +33,16 @@ namespace visivo {
 /// The sheet runs a local event loop, so @p host can be closed from elsewhere while it is
 /// up (its product removed in the Data Hub, say). Then the answer is an invalid colour, as
 /// if cancelled: a caller that returns on an invalid colour (every caller does) never
-/// touches its deleted `this`.
+/// touches its deleted `this`. While another file or colour sheet is up the answer is an
+/// invalid colour too, and that sheet is raised.
 inline QColor runColourSheet(QWidget *host, const QColor &initial, const QString &title,
                              bool withAlpha = false)
 {
+    if (anotherSheetIsUp())
+        return QColor();   // one sheet at a time (FileSheet.h): the open one is raised
     const QPointer<QWidget> hostGuard(host);
     const QPointer<QColorDialog> dlg(new QColorDialog(initial, host));
+    openSheet() = dlg;
     dlg->setWindowTitle(title);
     dlg->setOption(QColorDialog::DontUseNativeDialog, true);
     dlg->setOption(QColorDialog::ShowAlphaChannel, withAlpha);
@@ -56,6 +60,7 @@ inline QColor runColourSheet(QWidget *host, const QColor &initial, const QString
     } else {
         accepted = dlg->exec() == QDialog::Accepted;
     }
+    openSheet() = nullptr;
     const QColor chosen = accepted && dlg ? dlg->selectedColor() : QColor();
     if (dlg)
         dlg->deleteLater();

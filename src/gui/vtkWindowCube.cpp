@@ -16376,7 +16376,8 @@ void vtkWindowCube::changeCubeColor()
         // The surface may be swapped while the sheet is up: look it up again after.
         const QPointer<vtkWindowCube> self(this);
         const QColor selected = visivo::runColourSheet(this, color, u"Surface colour"_s);
-        if (self && selected.isValid() && this->currentIsosurfaceActor) {
+        if (self && selected.isValid() && this->viewingIsosurface()
+            && this->currentIsosurfaceActor) {
             this->currentIsosurfaceActor->GetProperty()->SetColor(selected.redF(),
                                                                   selected.greenF(),
                                                                   selected.blueF());

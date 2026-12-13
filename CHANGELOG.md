@@ -22,6 +22,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   closes, with OK or Cancel. The picker is the Qt colour dialog on every platform, so it
   looks the same in all viewers. The text boxes of Add Text Annotation and Add Arrow
   Annotation give the key back to the image window the same way.
+  Only one file or colour sheet is open at a time: asking for a second one (from a detached
+  Inspector, say) raises the open one instead of nesting a second.
 
 ### Measurement labels and save panels (#877)
 

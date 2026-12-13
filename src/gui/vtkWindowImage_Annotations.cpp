@@ -161,8 +161,11 @@ void buildArrowGeometry(vtkPoints *points, vtkCellArray *lines,
 void vtkWindowImage::addTextAnnotation()
 {
     bool ok = false;
+    const QPointer<vtkWindowImage> self(this);
     const QString text = QInputDialog::getText(
             this, u"Add Text Annotation"_s, u"Text:"_s, QLineEdit::Normal, QString(), &ok);
+    if (!self)
+        return;
     visivo::raiseHostWindow(this);   // the key goes back to the image window, not the Data Hub
     if (!ok || text.trimmed().isEmpty()) return;
 
@@ -176,9 +179,12 @@ void vtkWindowImage::addTextAnnotation()
 void vtkWindowImage::addArrowAnnotation()
 {
     bool ok = false;
+    const QPointer<vtkWindowImage> self(this);
     const QString text = QInputDialog::getText(
             this, u"Add Arrow Annotation"_s, u"Label (optional):"_s,
             QLineEdit::Normal, QString(), &ok);
+    if (!self)
+        return;
     visivo::raiseHostWindow(this);
     if (!ok) return;
 
