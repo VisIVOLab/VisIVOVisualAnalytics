@@ -367,6 +367,7 @@ void vtkWindowImage::showSkeletonOverlay(const QString &productId)
         m_skeletonActor->GetProperty()->SetColor(0.2, 0.95, 1.0);
     m_skeletonActor->VisibilityOn();
     m_skeletonShownProduct = productId;
+    this->refreshProductChecks();
     this->vtkRender();
 }
 
@@ -377,6 +378,7 @@ void vtkWindowImage::clearSkeletonOverlay()
     m_skeletonShownProduct.clear();
     if (m_skeletonSettings)
         m_skeletonSettings->setResultText(QString());
+    this->refreshProductChecks();
     this->vtkRender();
 }
 

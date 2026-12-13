@@ -1714,6 +1714,15 @@ protected:
     /// be reopened from Session Data.
     /// Double-click on a product with no window: reopen the FITS it left behind.
     void reopenProductFromFile(const QString &productId);
+    /// (#883) The visibility box of a product row: whether the product has a window
+    /// on screen (nullopt: nothing to put away), what an untick and a tick do, and
+    /// the rewrite of the boxes from what is shown.
+    std::optional<bool> productShown(const AnalysisProduct &product) const;
+    void setProductShown(const QString &productId, bool shown);
+    void refreshProductChecks();   ///< queued: many calls in one turn make one walk
+    void applyProductChecks();
+    bool m_productChecksQueued{ false };
+    QSet<QString> m_recordedProducts;   ///< products whose numbers window was shown here
     /// Put a measurement's recorded numbers back on screen, rebuilt from the
     /// product's params. A statistics product has no file and no pane, so this
     /// is what "open" means for it.

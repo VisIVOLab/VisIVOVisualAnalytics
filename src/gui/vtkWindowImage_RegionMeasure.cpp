@@ -247,7 +247,16 @@ void vtkWindowImage::estimateImageNoise()
                                             : u"whole image, sigma-clipped"_s;
         const QVariantMap record = ToolResultDialog::makeRecord(
                 u"Image Noise"_s, subtitle, { { u"Noise"_s, visivo::measure::noiseRows(r) } });
+        // A second estimate replaces the first one's window, as showRecordedResult does.
+        const QString slot = u"recorded-result:"_s + this->scopedProductId(u"noise"_s);
+        if (auto *previous = this->findChild<ToolResultDialog *>(slot)) {
+            previous->setObjectName(QString());
+            previous->close();
+        }
         auto *dlg = new ToolResultDialog(this);
+        // Named as the product's own window (showRecordedResult), so its row's box
+        // and its Remove find it.
+        dlg->setObjectName(slot);
         dlg->applyRecord(record);
         dlg->show();
 

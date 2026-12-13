@@ -116,6 +116,24 @@ selected row: select a region on the image or in the list and it shows what was
 measured on that region (or nothing, when nothing was), not the last tool that
 ran.
 
+*Contours · name* for the image's own contours appears when you first turn
+contours on (*Tools ▸ Contours*); a window that has not drawn any shows no such
+row. Unticking it later keeps the row, *Remove* takes it away.
+
+Every other product row that has something on screen to put away has the same
+check box as a region or an overlay: a power spectrum, an extracted spectrum, the
+skeleton overlay, the numbers of an image-noise estimate, a SED window. Untick a
+plot or a result window and its tab or window closes while the product stays in
+the list; tick it, or double-click the row, and it comes back. Untick the
+skeleton overlay and it is hidden. *Remove from Session* is still the only way to
+delete a product and free what it holds. A layer has no second box here: the
+layer list shows and hides it, and a file or a figure has nothing to put away.
+
+In the Inspector, *Provenance* writes a number with the same significant digits
+as the rest of the window (a pixel scale of 11.5, not 11.499999999983999), and a
+long value, such as the slope of a power spectrum, takes the full width under its
+label instead of wrapping in a narrow column.
+
 Each overlay row has a check box (the *Overlays* node ticks or clears all of
 them), a colour swatch, and *Remove* in its menu or on Delete or Backspace.
 *Remove* takes the overlay off the image and frees what it held (a catalogue's

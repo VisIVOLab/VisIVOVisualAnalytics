@@ -459,6 +459,7 @@ void vtkWindowCube::showMomentPowerSpectrum(const QString &productId)
     ProductRegistry::instance().attachWindow(productId, window);
     window->show();
     window->raise();
+    this->refreshProductChecks();
 }
 
 // ── Skeleton / voids ─────────────────────────────────────────────────────────
