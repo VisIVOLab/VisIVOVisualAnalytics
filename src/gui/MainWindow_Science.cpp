@@ -98,7 +98,9 @@ void MainWindow::runPublicationFigure(const QString &backendUrl, const QString &
     ctx.backendUrl = backendUrl;
     ctx.token = backendToken;
     ctx.sessionId = sessionId;
-    ctx.datasetId = datasetId;
+    // A window that draws one of its other layers opened that layer's own dataset.
+    if (ctx.datasetId.isEmpty())
+        ctx.datasetId = datasetId;
     // The viewer's colour-map registry. The dialog opens with all of it and asks the
     // backend, in the background, which of them a figure can set (once per backend):
     // a slow or remote backend never holds the window.
@@ -118,7 +120,8 @@ void MainWindow::runPublicationFigure(const QString &backendUrl, const QString &
             visivo::BusyStatus::Scope::Detached);
     auto *watcher = new QFutureWatcher<BackendPublicationFigureResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendPublicationFigureResult>::finished, this,
-                     [this, watcher, onDone, busy, url, token, sessionId, chosen]() {
+                     [this, watcher, onDone, busy, url, token, sessionId, chosen,
+                      keepAlive = ctx.keepAlive]() {
         QApplication::restoreOverrideCursor();
         watcher->deleteLater();
         const auto r = watcher->result();

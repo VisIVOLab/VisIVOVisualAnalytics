@@ -93,14 +93,6 @@ void TestFieldCardModel::everyCardAnswersTheRolesTheDelegateReads()
     QVERIFY(model.index(1).data(lc::Tag).toString().isEmpty());
 }
 
-void TestFieldCardModel::aCardOfThisModelHasNoBlendTick()
-{
-    // The delegate draws the Blend tick only where the model answers this role.
-    FieldCardModel model;
-    model.setCards(threeCards());
-    QVERIFY(!model.index(1).data(lc::BlendTick).isValid());
-}
-
 void TestFieldCardModel::ticking_aCardTellsTheWindowOnce()
 {
     FieldCardModel model;
@@ -159,9 +151,8 @@ void TestFieldCardModel::aCardIsFoundByName()
 
 void TestFieldCardModel::theRolesAreTheOnesLayerListModelAnswersToo()
 {
-    // LayerListModel::BlendTickRole is the value the image window's delegate always used:
-    // moving it into the shared roles must not move it.
-    QCOMPARE(int(lc::BlendTick), int(Qt::UserRole) + 1);
+    // The roles are distinct and in the user range, so neither model answers one for another.
+    QVERIFY(int(lc::ColourMap) >= int(Qt::UserRole));
     QVERIFY(lc::ColourMap != lc::Scale && lc::Scale != lc::Opacity && lc::Opacity != lc::Tag
             && lc::Tag != lc::Removable);
 }

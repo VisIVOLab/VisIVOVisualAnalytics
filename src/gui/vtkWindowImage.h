@@ -158,17 +158,32 @@ class vtkWindowImage : public QMainWindow
 public:
     /// Record what the host computed for THIS window, as products of this
     /// window. Public because MainWindow does the work and calls back.
-    void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {});
+    /// @p source names the layer, or the blend, the figure was drawn from (#892).
+    void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {},
+                                 const QString &source = {}, const QString &sourceId = {});
+    /// What the Publication Figure draws: a layer row, or the blend (row -1) with the
+    /// composite that was built when the choice was made.
+    struct FigureChoice
+    {
+        int row{ -1 };
+        std::shared_ptr<visivo::figure::RgbComposite> blend;
+    };
+    /// Which image the Publication Figure draws (#892): asked when there is a choice, with
+    /// the selected layer (or the blend, when it is on) preselected. Returns the layer row,
+    /// or -1 for the blend; nothing when the user cancelled.
+    std::optional<FigureChoice> askFigureSource();
     /// What Tools > Publication Figure starts from (issue #41): the colour map,
     /// stretch, range and frame the window shows, and what it has over the image
     /// (its contours, the image's own and the external ones, its regions and its
     /// annotations). The backend, session and dataset are filled in by the caller.
-    visivo::figure::Context publicationFigureContext();
+    /// @p source is a layer row, or -1 for the blend; none = the window's own image, or the
+    /// blend when it is on. Another layer than the base is opened as a dataset for the figure.
+    visivo::figure::Context publicationFigureContext(std::optional<FigureChoice> source = std::nullopt);
     /// The composite of the blended layers as the Publication Figure draws it, or null
-    /// when the window is not showing one (Additive off, nothing in the blend set).
+    /// when the window is not showing one (Blend off, no visible layer to blend).
     std::shared_ptr<visivo::figure::RgbComposite> rgbCompositeForFigure();
     /// Shows one colour bar per layer of the blend beside the image while it is
-    /// additive with two layers or more, and the master layer's single bar otherwise.
+    /// a Blend of two layers or more, and the master layer's single bar otherwise.
     void syncRgbBars();
     /// Record the Image Quality numbers as a measurement row and show them in a
     /// non-modal result window.
@@ -536,6 +551,10 @@ private:
     /// Set by addLayerFromBackendPath before calling addLayerImage so that the
     /// layerLoadWatcher completion slot can rename the new layer to the VLKB label.
     QString m_pendingVlkbDisplayName;
+    /// What Smooth / Regrid recorded for each result file (by its backend path), until
+    /// the layer made from it is in the list and the product can be bound to it (#892).
+    QHash<QString, QVariantMap> m_derivedLayerParams;
+    int m_derivedLayerCount{ 0 };
     QTimer statusMessageClearTimer;
     QElapsedTimer statusMessageElapsed;
     int statusMessageMinDurationMs{ 0 };
@@ -1273,6 +1292,8 @@ protected:
     /// Tools ▸ Smooth / Regrid… — the legacy's *Filter FITS*, acting on this
     /// window's image and returning the result as a layer over it.
     void openFilterFitsDialog();
+    /// Bind the product of a Smooth / Regrid to the layer it just added (#892).
+    void recordDerivedLayer(const QString &backendPath);
 
     /// Tell the user why a layer was not added — non-modally, so no nested
     /// event loop runs while the pending-load queue is being put right. When
@@ -1513,6 +1534,8 @@ protected:
     /// Set for the instant the dialog is asked for again from a figure row, so that
     /// publicationFigureContext() starts from those options instead of the window's.
     QVariantMap m_figureReopen;
+    /// The image the reopened row was made of is gone: its colours and range are not applied.
+    bool m_figureReopenFallback{ false };
     /// Open the Publication Figure dialog again with the options of this row.
     void reopenPublicationFigure(const QString &productId);
     /// The layer's image actor per product: the one identity that survives a
@@ -1672,26 +1695,31 @@ protected:
     void loadAnnotationsJson();
     QString annotationsJsonPath() const;
 
-    // ── Additive blend / RGB composite (issue #45, vtkWindowImage_Blend.cpp) ──
-    /// Normal blending draws each layer over the one below by its opacity;
-    /// Additive sums the visible layers' colours per pixel (opacity = weight),
-    /// which is what a red/green/blue composite needs. The sum is drawn as one
+    // ── Blend / colour by wavelength (issues #45, #881, vtkWindowImage_Blend.cpp) ──
+    /// Overlay draws each layer over the one below by its opacity; Blend sums the
+    /// visible layers' colours per pixel (opacity = weight), which is what a
+    /// red/green/blue composite needs. The sum is drawn as one
     /// extra image on top of the stack and rebuilt only when something it
     /// depends on changed.
     struct BlendState;
     std::shared_ptr<BlendState> m_blend;
-    bool m_blendAdditive{ false };
+    bool m_blendOn{ false };
     bool m_blendSyncing{ false };
     bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
-    QPointer<QAction> m_actBlendAdditive;
+    QPointer<QAction> m_actBlend;
     QPointer<QAction> m_actMakeRgb;
     QPointer<RgbToolBlock> m_rgbBlock;
+    /// The layers "Colour by wavelength" coloured, by actor: the map it gave and the hue
+    /// balance of that whole set (visivo::blend::HueMark). Dropped with a removed layer.
+    QHash<const vtkImageSlice *, visivo::blend::HueMark> m_hueMarks;
     QPointer<QAction> m_actSaveBlend;
-    QPointer<QPushButton> m_saveBlendButton;   ///< "Save PNG…" beside RGB… in the layer list header
     void setupLayerBlend();
-    void setBlendAdditive(bool on);
-    /// Save Blended PNG: grey, with its reason, until a blend is on.
-    void applySaveBlendGate(bool blendOn);
+    void setBlendOn(bool on);
+    /// Save Blend as PNG and Colour by Wavelength: grey, with their reason, until Blend is on.
+    void applyBlendGates(bool blendOn);
+    /// The Blend block of the Compare control (Colour by wavelength, Save blend as PNG…, a
+    /// line saying what Blend does): shown only while Blend is on.
+    QWidget *buildBlendRow(QWidget *parent);
     /// The render window's StartEvent: brings the blend image up to date before
     /// a frame is drawn, so every way a layer can change (the cards, a
     /// window-level drag, a reload) is covered without hooking each one.
@@ -1701,7 +1729,7 @@ protected:
     /// removed, so none of its pixels stay, and the next blend is built afresh.
     void dropBlendCache();
     /// The composite replaces the layers it sums, so while it is shown the
-    /// layers' own actors are hidden (the unticked ones too: they would show
+    /// layers' own actors are hidden (the hidden ones too: they would show
     /// through where the sum is transparent). What the user had on is kept by
     /// layer, like Step and Blink do, and put back when the composite goes.
     /// @p onlyJoined: act only on layers added since (the per-frame call).
@@ -1720,15 +1748,14 @@ public:
     static visivo::blend::Affine2D layerDataToWorld(vtkImageData *data, vtkImageSlice *actor);
 
 protected:
-    /// Make RGB Composite as an Inspector block (#685): on in Tools shows it, off
-    /// takes it away; Apply gives the ticked layers their colours.
+    /// Colour by wavelength as an Inspector block (#685, #881): on shows it, off
+    /// takes it away; Apply gives the ticked layers their hues.
     void setMakeRgbToolOn(bool on);
     void applyRgbComposite(const std::vector<int> &chosen, const std::vector<int> &left);
     void saveBlendPng();
 
     // ── Blink / Compare ──────────────────────────────────────────────────────
-    /// Blink cycles the layers ticked for Blend (two or more), else the visible
-    /// ones (#577, #48). The cycle is held by layer, not by row, so a layer
+    /// Blink cycles the visible layers (#577, #48, #881). The cycle is held by layer, not by row, so a layer
     /// removed or dragged meanwhile does not change which layers blink.
     QTimer m_blinkTimer;
     QList<const vtkImageSlice *> m_blinkActors;
@@ -1757,10 +1784,11 @@ protected:
     /// that keep both true to the layer list.
     void setupLayerSteps();
     QWidget *buildStepRow(QWidget *parent);
-    // "Compare [Overlay | Additive | Swipe | Step]" (issue #860): one control for the
+    // "Compare [Overlay | Blend | Swipe | Step]" (issue #860): one control for the
     // three modes that show several layers at once, over their own switches.
     QPointer<SegmentedToggle> m_compareStrip;
     QPointer<QWidget> m_compareStepRow;
+    QPointer<QWidget> m_compareBlendRow;   ///< the Blend block, shown while Blend is on
     bool m_syncingCompare{ false };
     QWidget *buildCompareRow(QWidget *parent);
     void requestCompareMode(visivo::layersel::CompareMode mode);
@@ -1846,7 +1874,7 @@ protected:
     /// by onPanelsRenderStart, so every tool that adds to the first renderer keeps
     /// working. The layers' own pictures are the exception: each panel draws its
     /// layer's slice, and the main stack is hidden. Mutually exclusive with Step,
-    /// Blink, Additive Blend and Swipe, and driving visibility like them.
+    /// Blink, Blend and Swipe, and driving visibility like them.
     visivo::panels::Layout m_panelLayout{ visivo::panels::Layout::OneByOne };
     /// What the layout was last set to when on, so the menu entry switches back to it.
     visivo::panels::Layout m_panelLastLayout{ visivo::panels::Layout::TwoByTwo };
@@ -1854,7 +1882,7 @@ protected:
     std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
     std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
     std::vector<LutColourBar *> m_rgbBars;                ///< one colour bar per blended layer
-    std::vector<const void *> m_rgbBarKey;                ///< the tables they were made for
+    std::vector<unsigned long long> m_rgbBarKey;          ///< the tables and gains they were made for
     std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
     std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
     std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for

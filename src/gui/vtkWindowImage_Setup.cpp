@@ -1139,7 +1139,7 @@ void vtkWindowImage::styleLayerDock()
     ui->labelLayerListHdr->hide();   // the section's header says it
     page->removeItem(ui->hboxLayerListHdr);
     layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
-    // How the layers are compared (#577, #48, #860): Overlay, Additive, Swipe or Step in
+    // How the layers are compared (#577, #48, #860): Overlay, Blend, Swipe or Step in
     // one control, with the controls of the mode that is on under it. Swipe's two layers
     // are picked on their cards.
     if (QWidget *compareRow = this->buildCompareRow(layers))
@@ -1350,7 +1350,7 @@ void vtkWindowImage::setupInspector()
     // where the user guide sends people, and the Inspector list is where they
     // browse. Adding them only to the Inspector made the documented menu route
     // a dead end.
-    // Additive blend and the RGB composite built on it (issue #45).
+    // The Blend mode and colour by wavelength built on it (issues #45, #881).
     if (!this->m_blend)
         this->setupLayerBlend();
     if (!this->m_actPublicationFigure) {
@@ -1605,8 +1605,8 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Polarisation"_s, self->m_actTogglePolVecs);
 
     // No Layers group (#860): Step, Swipe and Compare in Panels are in the left dock and the
-    // View menu (display, not analysis), Make RGB is beside the layer list, and Save Blended
-    // PNG is beside it and in File > Export.
+    // View menu (display, not analysis); Colour by wavelength and Save blend as PNG are the
+    // Blend block under the Compare control (and Save is in File > Export).
 
     add(u"Products"_s, self->m_actPublicationFigure);
     add(u"Products"_s, self->m_actImageQuality);

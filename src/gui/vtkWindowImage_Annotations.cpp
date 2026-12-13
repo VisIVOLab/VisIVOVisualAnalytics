@@ -676,19 +676,18 @@ void vtkWindowImage::toggleBlink(bool active)
         // Step shows one layer by hand; Blink shows them by itself.
         if (m_actStepLayers && m_actStepLayers->isChecked())
             m_actStepLayers->setChecked(false);
-        // The additive sum is drawn over the layers and would hide the blink.
-        if (m_blendAdditive)
-            setBlendAdditive(false);
+        // The blend image is drawn over the layers and would hide the blink.
+        if (m_blendOn)
+            setBlendOn(false);
         // So does a swipe: it keeps two layers on screen.
         if (m_swipeActive && m_actSwipe)
             m_actSwipe->setChecked(false);
         // And panels: each layer is on its own panel, there is nothing to alternate.
         if (this->panelsActive() && m_actPanels)
             m_actPanels->setChecked(false);
-        // The ticked layers when there are two or more, else the visible ones
-        // (#577): fixed now, as the layers themselves, for the whole blink.
-        const QList<int> rows = visivo::layersel::blinkRows(this->layers->blendTicked(),
-                                                            this->layers->visibility());
+        // The visible layers (#881; every layer when fewer than two are shown): fixed now,
+        // as the layers themselves, for the whole blink.
+        const QList<int> rows = visivo::layersel::blinkRows(this->layers->visibility());
         m_blinkActors.clear();
         for (int row : rows)
             m_blinkActors.append(this->layers->getLayerActor(row));

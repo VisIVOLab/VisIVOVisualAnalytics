@@ -55,7 +55,7 @@ inline QRect layerRemoveRect(const QRect &card, const LayerCardMetrics &m = {})
 }
 
 /// The room the remove button takes at the right edge, for what sits left of it
-/// (the tag, the Blend tick, the name).
+/// (the tag, the side chips, the name).
 inline int layerRemoveReserve(const LayerCardMetrics &m = {})
 {
     return m.boxSide + m.gap;
@@ -70,20 +70,8 @@ inline QRect layerRemoveHitRect(const QRect &card, const LayerCardMetrics &m = {
     return hit;
 }
 
-/// The Blend tick on the first row, left of the "base" tag: the box, then its
-/// word, as one click target (the word is a tick's label, so clicking it
-/// ticks). @p reservedRight is the width the tag already takes at the right
-/// edge, @p labelWidth that of the word. The box is the left @c boxSide pixels.
-inline QRect layerBlendRect(const QRect &card, int reservedRight, int labelWidth,
-                            const LayerCardMetrics &m = {})
-{
-    const int width = m.boxSide + m.gap / 2 + labelWidth;
-    const int right = card.right() - m.paddingX - reservedRight;
-    return QRect(right - width + 1, card.top() + m.paddingY + 1, width, m.boxSide);
-}
-
-/// The two side chips of a Swipe on the first row, in the place the Blend tick has
-/// (they replace it while the swipe is on). Each is a little wider than the box so a
+/// The two side chips of a Swipe on the first row, left of the tag and the remove
+/// button (which is where the Blend tick sat before #881). Each is a little wider than the box so a
 /// letter fits; @p reservedRight is the width the tag and the remove button take.
 inline std::pair<QRect, QRect> layerSideChipRects(const QRect &card, int reservedRight,
                                                   const LayerCardMetrics &m = {})
@@ -95,11 +83,6 @@ inline std::pair<QRect, QRect> layerSideChipRects(const QRect &card, int reserve
     const QRect second(right - chipWidth + 1, top, chipWidth, m.boxSide);
     const QRect first(second.left() - gap - chipWidth, top, chipWidth, m.boxSide);
     return { first, second };
-}
-
-inline QRect layerBlendBoxRect(const QRect &blend, const LayerCardMetrics &m = {})
-{
-    return QRect(blend.left(), blend.top(), m.boxSide, m.boxSide);
 }
 
 /// The gradient strip, given the room left by the detail text to its right.
