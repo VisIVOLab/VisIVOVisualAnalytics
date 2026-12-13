@@ -1,4 +1,5 @@
 #include "BackendClient.h"
+#include "SessionDatasetEvents.h"
 #include "BackendHeaders.h"
 #include "DiagnosticsManager.h"
 #include "LineFitRequest.h"
@@ -194,6 +195,7 @@ BackendBaselineResult BackendClient::requestBaseline(const QString &datasetId,
     result.valid         = obj.value(QStringLiteral("valid")).toBool();
     result.error         = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId  = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.width         = obj.value(QStringLiteral("width")).toInt();
     result.height        = obj.value(QStringLiteral("height")).toInt();
     result.depth         = obj.value(QStringLiteral("depth")).toInt();
@@ -230,6 +232,7 @@ BackendDynspecDedisperseResult BackendClient::dedisperseDynspec(
     result.valid             = obj.value(QStringLiteral("valid")).toBool(false);
     result.error             = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId      = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.outputPath        = obj.value(QStringLiteral("output_path")).toString();
     result.workspaceFilename = obj.value(QStringLiteral("workspace_filename")).toString();
     result.width             = obj.value(QStringLiteral("width")).toInt();
@@ -306,6 +309,7 @@ BackendDynspecRfiMaskResult BackendClient::rfiMask(
     result.valid             = obj.value(QStringLiteral("valid")).toBool(false);
     result.error             = obj.value(QStringLiteral("error")).toString();
     result.newDatasetId      = obj.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);   // #885
     result.outputPath        = obj.value(QStringLiteral("output_path")).toString();
     result.workspaceFilename = obj.value(QStringLiteral("workspace_filename")).toString();
     result.width             = obj.value(QStringLiteral("width")).toInt();

@@ -220,6 +220,18 @@ inline Gate needsTwoLayers(int layerCount, const QString &what)
                         .arg(what));
 }
 
+// ── CO Isotopologues (LTE), issue #885 ───────────────────────────────────────
+
+/// The LTE analysis reads two lines (¹³CO and C¹⁸O): the session has to hold at least
+/// two inputs, cubes or line maps (visivo::lte::countInputs). @p inputs is that count.
+inline Gate lteInputs(int inputs)
+{
+    if (inputs >= 2)
+        return allow();
+    return deny(QStringLiteral("Needs \u00b9\u00b3CO and C\u00b9\u2078O cubes, or their "
+                               "integrated maps in K km/s, open in this session."));
+}
+
 // ── Applying a gate ─────────────────────────────────────────────────────────
 
 /// Greys @p action and puts the reason on its tooltip and status tip, or gives it

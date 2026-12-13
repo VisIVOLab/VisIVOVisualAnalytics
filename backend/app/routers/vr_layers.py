@@ -400,12 +400,16 @@ async def cube_catalogue_pixels(request: CubeCatalogueRequest, _: None = _auth,
             name = "VLKB " + ("filaments" if request.source == "vlkb_filaments"
                               else "compact sources")
         elif request.source == "crossmatch":
+            from ..catalogue_hosts import CatalogueUnavailable   # noqa: PLC0415
             from ..compute import worker_crossmatch   # noqa: PLC0415
             import pandas as pd   # noqa: PLC0415
             try:
                 res = await asyncio.to_thread(worker_crossmatch, path, request.radius_arcsec,
                                               request.crossmatch_catalogue, limit)
             except ImportError as exc:
+                raise HTTPException(503, str(exc)) from exc
+            except CatalogueUnavailable as exc:
+                # Every host of the service was tried; the text names each.
                 raise HTTPException(503, str(exc)) from exc
             srcs = res.get("sources") or []
             df = pd.DataFrame({"ra": [s.get("ra_deg") for s in srcs],

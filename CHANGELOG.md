@@ -40,6 +40,35 @@ through a default mask, and every tool takes its parameters in the Inspector.
   toggle. The Blend block's two buttons stand one under the other, so their text is not cut.
 - Recipes and sessions do not store the blend set, so old recipes read as before.
 
+### SIMBAD, VizieR and Sesame fall back to their mirrors (#888)
+
+- **A CDS outage no longer stops the cross-match, the name resolver or VizieR cone
+  searches.** Each tries the primary host, then the official mirror (VizieR at CfA,
+  SIMBAD at Harvard, Sesame through the CfA VizieR host). A host that does not connect in
+  6 s, times out, answers 5xx or 429, answers CDS's "This page is currently unavailable"
+  404, or returns a page that is not a table, counts as unavailable. The host that answered
+  is returned as `catalogue_host` by the cross-match. A host that failed is tried last for
+  two minutes.
+- **The outage message names every host and what it said**, in the cross-match (503), the
+  VR cross-match layer, the assistant's cross-match tool, the name field and the cone search.
+- **The host lists are configurable** with `VISIVO_VIZIER_HOSTS`, `VISIVO_SIMBAD_HOSTS`,
+  `VISIVO_SESAME_URLS`, `VISIVO_CATALOGUE_CONNECT_TIMEOUT` and
+  `VISIVO_CATALOGUE_READ_TIMEOUT` (backend environment; see Configuration).
+- **A name-resolver outage is no longer remembered.** A failed lookup was cached along with
+  the names no resolver knows, so a name stayed failed after CDS came back.
+
+### CO Isotopologues (LTE) waits for its data (#885)
+
+- **The command is greyed until the session holds two inputs.** *Tools ▸ Spectral ▸
+  CO Isotopologues (LTE)* needs two cubes, or line maps in K km/s or K; with continuum
+  images only, it was enabled and could not run. The tooltip says *Needs ¹³CO and C¹⁸O
+  cubes, or their integrated maps in K km/s, open in this session.* The same test fills
+  the lists of the Parameters block, and the command follows the session when a
+  dataset is opened or closed, in the image window and the cube window alike.
+- **The Parameters block starts with three steps:** open the two isotopologues, pick
+  which is which, fill what is missing (η_mb, for one) and Run. A short use case is in
+  the Spectral tools reference.
+
 ### Colour pickers return to the viewer (#886)
 
 - **Closing a colour picker no longer brings the Data Hub to the front.** The region,
@@ -51,6 +80,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Annotation give the key back to the image window the same way.
   Only one file or colour sheet is open at a time: asking for a second one (from a detached
   Inspector, say) raises the open one instead of nesting a second.
+
 ### Layers on the right sub-pixel (#880)
 
 - **A layer of another pixel size sits where its pixel edges are on the sky.** The
@@ -62,6 +92,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   reader, the backend reader (full and decimated layers) and the legacy add-by-path
   route now share one call, `AstroUtils::placeOnto`; Overlay, Additive blend and its
   PNG, Swipe, panels and blink follow.
+
 ### Image window: layers keep their own state when moved or put back (#879)
 
 - **A dragged layer keeps its name, role and range.** The layer names, Stokes roles,
@@ -79,6 +110,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   removed from the old window until the hand-over ends, and the two windows say which is
   which in their titles ("being replaced by...", "replacing..."; after a failed move "NOT
   replaced, nothing removed from it" and "incomplete").
+
 ### VR: the headset's GPU memory in the measurement record (#894)
 
 - **Every GPU texture and buffer the VR page makes is counted.** One module
@@ -200,6 +232,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Standard axis types in phase-diagram FITS (#864).** `CTYPEn` is now
   `LINEAR`, with the quantity in `CNAMEn` and the unit in `CUNITn`, so other
   tools no longer warn about 8-character limits. Old files still open.
+
 ### Image window: analysis and display kept apart (#860)
 
 - **One Compare control.** *Compare [Overlay | Additive | Swipe | Step]* in the left

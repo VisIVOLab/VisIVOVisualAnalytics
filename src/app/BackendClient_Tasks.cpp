@@ -1,6 +1,7 @@
 #include "BackendClient.h"
 #include "BackendTaskFollow.h"
 #include "DiagnosticsManager.h"
+#include "SessionDatasetEvents.h"
 #include "SofiaSuggest.h"
 #include "TaskQuitDrain.h"
 
@@ -1034,7 +1035,10 @@ bool BackendClient::closeDataset(const QString &datasetId, QString &error) const
     }
     const QString safeSeg = QString::fromUtf8(QUrl::toPercentEncoding(datasetId, "", "/"));
     QByteArray raw;
-    return sendBoundedDelete(QStringLiteral("/v1/datasets/") + safeSeg, 5000, raw, error);
+    const bool closed = sendBoundedDelete(QStringLiteral("/v1/datasets/") + safeSeg, 5000, raw, error);
+    if (closed)
+        visivo::SessionDatasetEvents::notify();   // the session holds one less (#885)
+    return closed;
 }
 
 BackendTaskStatusResult BackendClient::requestTaskStatus(const QString &taskId,
