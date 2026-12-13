@@ -88,7 +88,7 @@ the new base, because a window opened on it would be a cube window. A copy of
 the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so. Both windows carry a note in their title while this runs, and nothing can be removed from the old one until it ends.
-Dragging a card moves its name, colour map, range and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected.
+Dragging a card moves its name, colour map, range, unit and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected. The `base` tag stays on the image the window was built on, wherever its card is dragged: only *Remove Layer* on the base hands the role to another layer.
 Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
 the layers you had on come back. The *blend* ticks stay with their layers when
 one above is removed or the cards are dragged. A derived map (a
@@ -820,10 +820,10 @@ Both use only the first plane of data with more than two axes.
 ### File ▸ Save FITS As…
 
 Writes a layer of the window as a FITS file where you choose. With several layers it asks
-which one. When the window shows another brightness unit than the file carries, a note says
-that the base image is written in the unit shown (values and `BUNIT`). Another layer is written
-in that unit too when its own unit converts to it, and in its own unit as read when it does not;
-the message after the save names the unit written. A name without `.fits` gets it (typing
+which one. When the layer is shown in another brightness unit than its file carries (see
+[Display units](#display-units)), a note says that it is written in the unit shown (values and
+`BUNIT`); a layer left in its own unit is written as it is. The message after the save names the
+unit written. A name without `.fits` gets it (typing
 `ov.fits` gives `ov.fits`, not `ov.fits.fits`, in this and every other save panel: a name
 that ends in its extension twice is shortened to one, and when the shortened name is a file
 that exists the window asks before replacing it), and
@@ -857,8 +857,16 @@ file, `level[unit]` in the CSV heading), the peaks, background, residual rms and
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.
 
-The unit applies to the base image; another layer keeps its own file's unit (except in
-*File ▸ Save FITS As…*, which converts it when it can). A map
+*Show as* follows the selected layer, and each layer keeps its own choice (select another
+layer and the row shows that layer's unit and what its file can be shown in; a layer whose
+file has no `BUNIT`, and a map computed in the window, offer none). Choosing a unit for a layer
+other than the base multiplies its pixels, its colour range and its contours in place, so its
+colour bar, histogram, Colour map range, the blend and its RGB legend, *Save FITS As…* and the
+polarisation maps made from it all use that unit; the base image is read again in its unit, as
+above. The choice moves with the layer when its card is dragged and goes with it when it is
+removed; it is not remembered for the next window (only the base's choice is). The cursor
+readout, the region statistics, the profile and the other analysis tools read the base image
+and name its unit, whichever layer is selected. A map
 made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
 rotation measure) takes every layer in the unit the base is shown in, so P/I is the
 same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit

@@ -12,7 +12,7 @@ class TestSaveFitsAs : public QObject
 private slots:
     void aBaseImageInAnotherUnitIsAnnounced();
     void aFileWrittenAsItIsNeedsNoNote();
-    void aLayerIsWrittenAsReadAndSaysSo();
+    void aLayerIsAnnouncedInTheUnitItIsShownIn();
     void theSuggestedNameEndsInFits();
     void theChosenPathGetsTheSuffix();
 };

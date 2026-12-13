@@ -13,6 +13,7 @@
 
 #include "LayerCardRoles.h"
 #include "app/LayerSelection.h"
+#include "LayerValueUnit.h"
 #include "LutScale.h"
 
 struct ImageLayerLoadResult;
@@ -143,6 +144,21 @@ public:
    * @param gamma exponent for the Power mode (ignored otherwise)
    */
     void setScaleMode(int index, LutScale::Mode mode, double gamma);
+
+    /**
+   * @param index layer row
+   * @return the unit the layer's values are held in (issue #882); the file's own when it was
+   *         never changed
+   */
+    LayerValueUnit valueUnit(int index) const;
+
+    /**
+   * Show a layer in another brightness unit: its values and colour range times @p factor.
+   * @param index layer row
+   * @param factor new scale over the old one
+   * @param now the unit it holds from here on
+   */
+    void rescaleValues(int index, double factor, const LayerValueUnit &now);
 
     /**
    * @param index

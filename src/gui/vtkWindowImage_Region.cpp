@@ -1099,8 +1099,12 @@ void vtkWindowImage::analyzeRegion(int id)
                     if (idx < 0) continue;
                     auto *roleData = this->layers->getImageData(idx);
                     if (!roleData || roleData == imageData) continue;  // skip if same as master
-                    const auto roleStats = computeRegionStatistics2D(roleData, region, grid);
+                    auto roleStats = computeRegionStatistics2D(roleData, region, grid);
                     if (!roleStats.valid) continue;
+                    // The layer holds its values in the unit chosen for it (#882); the sum goes
+                    // to the file's unit, which the Jy conversion below assumes.
+                    if (const double held = this->layers->valueUnit(idx).scale; held > 0.0)
+                        roleStats.sum /= held;
                     const QString roleName = this->stokesRoleLabel(role);
                     if (role == StokesRole::DerivedPA) {
                         rows.append({ roleName + u" (mean)"_s,

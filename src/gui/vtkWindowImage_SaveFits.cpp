@@ -47,9 +47,8 @@ void vtkWindowImage::setupSaveFitsAs()
     m_actExportToWorkspace = new QAction(u"Save FITS As…"_s, this);
     m_actExportToWorkspace->setToolTip(
             u"Write a layer of this window as a FITS file where you choose. A copy stays in "
-            u"Workspace Exports. A brightness unit chosen under UNITS is written into the file "
-            u"(values and BUNIT), for another layer when its own unit converts to it; the dialog "
-            u"says so."_s);
+            u"Workspace Exports. The brightness unit a layer is shown in (UNITS) is written into "
+            u"its file (values and BUNIT); the dialog says so."_s);
     QObject::connect(m_actExportToWorkspace, &QAction::triggered, this,
                      &vtkWindowImage::saveFitsAs);
     if (ui->menuFile) {
@@ -93,12 +92,13 @@ void vtkWindowImage::saveFitsAs()
     const bool base = row == this->layers->getMasterIndex();
     const QString layerName = names.at(pick);
 
-    // The unit the file will be in, said before the sheet opens.
-    // For another layer the unit is asked for only if the layer's own unit offers it.
-    const QString unit = this->brightnessDisplayUnit();
+    // The unit the file will be in, said before the sheet opens: the one this layer is shown
+    // in (UNITS follows the selected layer, #882), converted by the backend when it is not the
+    // file's own.
+    const QString unit = base ? this->brightnessDisplayUnit()
+                              : QString::fromStdString(this->layers->valueUnit(row).fits);
     const bool unitIfOffered = !base;
-    const QString note = visivo::savefits::unitNote(base, this->remoteDatasetBunit,
-                                                    this->brightnessDisplayUnit());
+    const QString note = visivo::savefits::unitNote(this->layerFileUnit(row), unit);
     if (!note.isEmpty()) {
         QMessageBox ask(QMessageBox::Information, u"Save FITS As"_s,
                         u"%1\n\n%2"_s.arg(layerName, note), QMessageBox::Ok | QMessageBox::Cancel,

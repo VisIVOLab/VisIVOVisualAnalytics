@@ -321,6 +321,41 @@ inline void scaleFloat32Pixels(QByteArray &pixels, double scale)
     }
 }
 
+/// What the values shown are multiplied by when a layer goes from display scale @p oldScale to
+/// @p newScale (each: file value x scale = value shown). 1 for a scale that is not a positive
+/// number, so a bad one leaves the values alone.
+inline double rescaleFactor(double oldScale, double newScale)
+{
+    if (!(oldScale > 0.0) || !std::isfinite(oldScale) || !(newScale > 0.0) || !std::isfinite(newScale))
+        return 1.0;
+    return newScale / oldScale;
+}
+
+/// Whether the layer a Show-as choice would act on can be converted (issue #882): the base image
+/// always (its unit is the dataset's), another layer when it is a file whose header names a unit.
+/// A map computed in the window has no file and no unit of its own to convert from.
+inline bool layerConvertible(bool isBase, const QString &layerPath, const QString &fileUnit)
+{
+    return isBase || (!layerPath.isEmpty() && !fileUnit.trimmed().isEmpty());
+}
+
+/// The unit a layer's values are named in: the one chosen for it, else its file's own.
+inline QString layerShownUnit(const QString &chosen, const QString &fileUnit)
+{
+    return chosen.isEmpty() ? fileUnit : chosen;
+}
+
+/// float pixels held by a layer of the image window (a plain buffer, not a route's payload),
+/// times @p scale in place: a layer shown in another brightness unit holds its values in it,
+/// as the base image does (scaleFloat32Pixels). A blank (NaN) stays blank.
+inline void scaleFloats(float *values, qsizetype count, double scale)
+{
+    if (!values || scale == 1.0 || !(scale > 0.0) || !std::isfinite(scale))
+        return;
+    for (qsizetype i = 0; i < count; ++i)
+        values[i] = static_cast<float>(static_cast<double>(values[i]) * scale);
+}
+
 /// The metrics of POST /v1/products/image_quality that are brightnesses, in the file's
 /// unit (the others are fractions, ratios and counts).
 inline const QStringList &imageQualityBrightnessKeys()

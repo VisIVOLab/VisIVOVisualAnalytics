@@ -206,3 +206,58 @@ void TestBrightnessUnitPrefs::imageQualityBrightnessesFollowTheScale()
     QCOMPARE(sparse.size(), 1);
     QCOMPARE(sparse.value(u"max"_s).toDouble(), 20.0);
 }
+
+void TestBrightnessUnitPrefs::aLayerIsRescaledByTheRatioOfItsScales()
+{
+    using visivo::units::rescaleFactor;
+    // Jy/beam -> mJy/beam, then mJy -> uJy, then back to the file's own: each step multiplies
+    // what is held by new over old, so the three steps compose to the one from the file.
+    QCOMPARE(rescaleFactor(1.0, 1e3), 1e3);
+    QCOMPARE(rescaleFactor(1e3, 1e6), 1e3);
+    QCOMPARE(rescaleFactor(1e6, 1.0), 1e-6);
+    QCOMPARE(rescaleFactor(1e3, 1e3), 1.0);
+    // A scale that is not a positive number changes nothing.
+    QCOMPARE(rescaleFactor(0.0, 1e3), 1.0);
+    QCOMPARE(rescaleFactor(1.0, -2.0), 1.0);
+    QCOMPARE(rescaleFactor(std::nan(""), 1e3), 1.0);
+}
+
+void TestBrightnessUnitPrefs::aLayerBufferIsScaledInPlaceAndBlanksStayBlank()
+{
+    std::vector<float> v{ 1.0f, -2.5f, std::numeric_limits<float>::quiet_NaN(), 0.0f };
+    visivo::units::scaleFloats(v.data(), static_cast<qsizetype>(v.size()), 1e3);
+    QCOMPARE(v[0], 1000.0f);
+    QCOMPARE(v[1], -2500.0f);
+    QVERIFY(std::isnan(v[2]));
+    QCOMPARE(v[3], 0.0f);
+    // There and back again: one rounding each way, still the file's value to float precision.
+    visivo::units::scaleFloats(v.data(), static_cast<qsizetype>(v.size()), 1e-3);
+    QVERIFY(std::abs(v[0] - 1.0f) < 1e-6f);
+    // Scale 1, a bad scale and no buffer touch nothing.
+    std::vector<float> w{ 3.0f };
+    visivo::units::scaleFloats(w.data(), 1, 1.0);
+    visivo::units::scaleFloats(w.data(), 1, 0.0);
+    visivo::units::scaleFloats(w.data(), 1, std::nan(""));
+    visivo::units::scaleFloats(nullptr, 4, 10.0);
+    QCOMPARE(w[0], 3.0f);
+}
+
+void TestBrightnessUnitPrefs::onlyAFileWithAUnitIsConvertedAsALayer()
+{
+    using visivo::units::layerConvertible;
+    // The base always (its unit is the dataset's); a layer needs a file and a unit.
+    QVERIFY(layerConvertible(true, QString(), QString()));
+    QVERIFY(layerConvertible(false, u"/data/b.fits"_s, u"Jy/beam"_s));
+    QVERIFY(!layerConvertible(false, u"/data/b.fits"_s, QString()));
+    QVERIFY(!layerConvertible(false, u"/data/b.fits"_s, u"  "_s));
+    // A map computed in the window has no file.
+    QVERIFY(!layerConvertible(false, QString(), u"Jy/beam"_s));
+}
+
+void TestBrightnessUnitPrefs::aLayerIsNamedInItsChoiceElseItsFilesUnit()
+{
+    using visivo::units::layerShownUnit;
+    QCOMPARE(layerShownUnit(u"µJy/sr"_s, u"MJy/sr"_s), u"µJy/sr"_s);
+    QCOMPARE(layerShownUnit(QString(), u"MJy/sr"_s), u"MJy/sr"_s);
+    QCOMPARE(layerShownUnit(QString(), QString()), QString());
+}

@@ -150,6 +150,20 @@ void LayerListModel::setScaleMode(int index, LutScale::Mode mode, double gamma)
     emit this->dataChanged(this->index(index), this->index(index));
 }
 
+LayerValueUnit LayerListModel::valueUnit(int index) const
+{
+    return this->layerSet->valueUnit(index);
+}
+
+void LayerListModel::rescaleValues(int index, double factor, const LayerValueUnit &now)
+{
+    if (index < 0 || index >= this->rowCount()) {
+        return;
+    }
+    this->layerSet->rescaleValues(index, factor, now);
+    emit this->dataChanged(this->index(index), this->index(index));
+}
+
 std::string LayerListModel::getColorMapName(int index) const
 {
     return this->layerSet->colorMapName(index);

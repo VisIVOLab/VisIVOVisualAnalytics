@@ -852,7 +852,6 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
     if (!collectParts(*this->layers, this->userLayerVisibility(), src))
         return nullptr;
     auto composite = std::make_shared<visivo::figure::RgbComposite>();
-    const QString unit = this->shownBunit();
     // The worker gets its own copies of the tables: the window's go on changing.
     for (Part &p : src.parts) {
         p.lut = visivo::blend::copyTableForWorker(p.lut);
@@ -861,7 +860,7 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
         const double *range = p.lut->GetTableRange();
         channel.lo = range[0];
         channel.hi = range[1];
-        channel.unit = unit;
+        channel.unit = this->layerShownUnit(p.row);   // each layer in the unit it is shown in
         const vtkIdType last = p.lut->GetNumberOfTableValues() - 1;
         channel.lowColour = hexColour(p.lut, 0);
         channel.highColour = hexColour(p.lut, std::max<vtkIdType>(last, 0));

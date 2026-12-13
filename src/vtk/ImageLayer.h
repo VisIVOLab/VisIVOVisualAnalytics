@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "LayerValueUnit.h"
 #include "LutScale.h"
 
 struct ImageLayerLoadResult;
@@ -140,6 +141,18 @@ public:
     void applyLoadResult(const ImageLayerLoadResult &result);
     bool isPreviewActive() const;
 
+    /**
+   * @return the unit the layer's values are held in (the file's own until rescaleValues)
+   */
+    const LayerValueUnit &valueUnit() const;
+
+    /**
+   * Show the layer in another brightness unit: its pixels, the range of its data and its
+   * colour range are multiplied by @p factor in place (what a colour range the user fixed
+   * keeps is its physical value), and @p now is what it holds from here on.
+   */
+    void rescaleValues(double factor, const LayerValueUnit &now);
+
 private:
     void initializeDisplayPipeline();
     void updateDisplaySource();
@@ -152,6 +165,7 @@ private:
     LutScale::Mode m_scaleMode{ LutScale::Mode::Linear };
     double m_gamma{ 2.0 };
     double scalarRange[2];
+    LayerValueUnit m_valueUnit;
     std::string filepath;
     vtkSmartPointer<vtkImageData> imageData;
     vtkSmartPointer<vtkImageData> displayImageData;

@@ -390,8 +390,11 @@ visivo::removal::LayerDisplay vtkWindowImage::captureLayerDisplay(int row) const
     d.colourMap = QString::fromStdString(this->layers->getColorMapName(row));
     d.mode = static_cast<int>(this->layers->scaleMode(row));
     d.gamma = this->layers->scaleGamma(row);
-    d.lo = lut->GetTableRange()[0];
-    d.hi = lut->GetTableRange()[1];
+    // The layer is added again as its file reads, in the file's unit: a range kept in the
+    // unit it was shown in (#882) goes back to it.
+    const double held = row == this->layers->getMasterIndex() ? 1.0 : this->layers->valueUnit(row).scale;
+    d.lo = lut->GetTableRange()[0] / held;
+    d.hi = lut->GetTableRange()[1] / held;
     d.opacity = this->layers->getLayerOpacity(row);
     const QList<bool> shown = this->layers->visibility();
     d.visible = row < shown.size() ? shown.at(row) : true;

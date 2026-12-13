@@ -25,6 +25,20 @@ through a default mask, and every tool takes its parameters in the Inspector.
   which is which, fill what is missing (η_mb, for one) and Run. A short use case is in
   the Spectral tools reference.
 
+### Image window: Show as follows the selected layer (#882)
+
+- **Each layer has its own brightness unit.** *Show as* (UNITS in the left dock, also
+  *View ▸ Units*) used to change the base image only and stayed on the base when another
+  layer was selected. It now shows the selected layer and what its own file can be shown in
+  (µJy/beam for a Jy/beam layer, mJy/sr for an MJy/sr one), and converts that layer: its
+  colour bar and range, histogram, contours, the blend and its RGB legend, and the file *Save
+  FITS As…* writes (values and `BUNIT`). The choice moves with the layer when it is dragged
+  and goes with it when it is removed; the layer that is the base stays the base wherever its
+  card is. The polarisation maps made from several layers bring each to the base's unit by the
+  ratio of the two choices. A layer whose file has no `BUNIT`, and a map computed in the
+  window, offer no unit. The colour-bar unit label was checked for the lost micro sign: the
+  bundled font draws it and the label is the unit offered ("µJy/sr"); nothing was changed there.
+
 ### Colour pickers return to the viewer (#886)
 
 - **Closing a colour picker no longer brings the Data Hub to the front.** The region,

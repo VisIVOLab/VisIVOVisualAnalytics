@@ -2,6 +2,7 @@
 
 #include "ColorMaps.h"
 #include "ImageLayerLoadTask.h"
+#include "app/PhysicalUnits.h"
 #include "vtkFITSReader.h"
 
 #include <QDebug>
@@ -96,6 +97,27 @@ vtkSmartPointer<vtkImageData> buildPreviewImage(vtkImageData *sourceImage)
 
     preview->Modified();
     return preview;
+}
+
+/// The values of @p image times @p factor, in place. Float pixels (what every layer holds) go
+/// through the shared buffer scale; another type is scaled value by value.
+void scaleImageValues(vtkImageData *image, double factor)
+{
+    auto *scalars = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
+    if (!scalars)
+        return;
+    if (scalars->GetDataType() == VTK_FLOAT) {
+        visivo::units::scaleFloats(static_cast<float *>(scalars->GetVoidPointer(0)),
+                                   scalars->GetNumberOfValues(), factor);
+    } else {
+        const vtkIdType tuples = scalars->GetNumberOfTuples();
+        const int components = scalars->GetNumberOfComponents();
+        for (vtkIdType t = 0; t < tuples; ++t)
+            for (int c = 0; c < components; ++c)
+                scalars->SetComponent(t, c, scalars->GetComponent(t, c) * factor);
+    }
+    scalars->Modified();
+    image->Modified();
 }
 } // namespace
 
@@ -393,4 +415,28 @@ void ImageLayer::applyLoadResult(const ImageLayerLoadResult &result)
 bool ImageLayer::isPreviewActive() const
 {
     return this->previewModeActive;
+}
+
+const LayerValueUnit &ImageLayer::valueUnit() const
+{
+    return this->m_valueUnit;
+}
+
+void ImageLayer::rescaleValues(double factor, const LayerValueUnit &now)
+{
+    this->m_valueUnit = now;
+    if (factor == 1.0 || !(factor > 0.0) || !std::isfinite(factor))
+        return;
+    // The pixels the layer holds, and the smaller copy it draws when it is large.
+    scaleImageValues(this->imageData, factor);
+    if (this->displayImageData)
+        scaleImageValues(this->displayImageData, factor);
+    this->scalarRange[0] *= factor;
+    this->scalarRange[1] *= factor;
+    // What the user fixed keeps its physical value: the colour range follows the unit.
+    const double *range = this->lut->GetTableRange();
+    LutScale::build(this->lut, this->lut->GetObjectName(), this->m_scaleMode, range[0] * factor,
+                    range[1] * factor, this->m_gamma);
+    if (this->colors)
+        this->colors->Update();
 }

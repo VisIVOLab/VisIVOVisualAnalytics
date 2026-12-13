@@ -143,6 +143,17 @@ void ImageLayerSet::setScaleMode(int index, LutScale::Mode mode, double gamma)
     this->layers[index]->setScaleMode(mode, gamma);
 }
 
+LayerValueUnit ImageLayerSet::valueUnit(int index) const
+{
+    return this->isValidIndex(index) ? this->layers[index]->valueUnit() : LayerValueUnit{};
+}
+
+void ImageLayerSet::rescaleValues(int index, double factor, const LayerValueUnit &now)
+{
+    if (this->isValidIndex(index))
+        this->layers[index]->rescaleValues(factor, now);
+}
+
 std::string ImageLayerSet::colorMapName(int index) const
 {
     if (!this->isValidIndex(index)) {
