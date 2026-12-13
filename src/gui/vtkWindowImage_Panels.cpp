@@ -804,6 +804,11 @@ void vtkWindowImage::setPanelLayer(int panel, int row)
     if (!this->panelsActive() || !this->layers || row < 0 || row >= this->layers->rowCount())
         return;
     this->m_panelRows = visivo::panels::withPanel(this->m_panelRows, panel, row);
+    // A pick in a popped-out panel's header sends its window to that layer. A panel that swapped
+    // layers with it (picking one another panel shows) no longer shows what its window does:
+    // the sync after the frame docks it.
+    if (this->panelDetached(panel))
+        this->m_panelPopOuts[static_cast<std::size_t>(panel)].layer = this->layerIdentityOfPanel(panel);
     this->applyPanels();
 }
 
@@ -823,6 +828,8 @@ void vtkWindowImage::onPanelLayersRemoved(int first, int last)
     for (int row = last; row >= first; --row)
         this->m_panelRows = visivo::panels::afterRemoval(
                 this->m_panelRows, row, this->layers->rowCount() + (row - first));
+    // A panel popped out for the removed layer goes back to the grid before it can be re-pointed.
+    this->syncPoppedPanels();
     if (this->panelsActive())
         this->applyPanels();
 }

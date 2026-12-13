@@ -79,6 +79,14 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
     m_subtitleLabel->hide();
     headerLayout->addWidget(m_subtitleLabel);
 
+    m_staleLabel = new QLabel();
+    m_staleLabel->setStyleSheet(
+            u"font-size: 11px; color: %1; background: transparent;"_s.arg(
+                    QString::fromLatin1(VisivoTheme::kWarning())));
+    m_staleLabel->setWordWrap(true);
+    m_staleLabel->hide();
+    headerLayout->addWidget(m_staleLabel);
+
     outerLayout->addWidget(headerWidget);
 
     // ── Scrollable body ───────────────────────────────────────────────────────
@@ -200,6 +208,14 @@ void ToolResultDialog::setTitle(const QString &title)
     if (m_titleLabel) {
         m_titleLabel->setText(title);
         setWindowTitle(title);
+    }
+}
+
+void ToolResultDialog::setStaleNote(const QString &note)
+{
+    if (m_staleLabel) {
+        m_staleLabel->setText(note);
+        m_staleLabel->setVisible(!note.isEmpty());
     }
 }
 

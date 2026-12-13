@@ -31,10 +31,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Several plots in one tab: side by side or stacked.** A *Stacked* button in the row
   (and in a popped-out plot's window) arranges the row / column profile's two plots;
   the choice is remembered, and without one a tall window stacks them.
-- **Region statistics in one place.** *Analyse* on an area region opens its numbers as
-  a tab of the result row, one per region, instead of a floating window over the
-  Inspector. Provenance no longer repeats them: it says how they were made, and the
-  region's row in Session Data keeps its Σ / μ line.
+- **Region statistics as a tab.** *Analyse* on a region opens its numbers as a tab of
+  the result row, one per region, instead of a floating window over the Inspector. The
+  tab follows the region's name and says when the region was moved after the
+  measurement. The figures stay in Provenance and in an exported recipe.
 
 ### SIMBAD, VizieR and Sesame fall back to their mirrors (#888)
 

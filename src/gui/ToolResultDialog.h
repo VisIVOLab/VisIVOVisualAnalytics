@@ -32,6 +32,10 @@ public:
     /// Set the primary title shown in the header and window title bar.
     void setTitle(const QString &title);
 
+    /// A line under the subtitle in the warning colour (the region this measurement was made on
+    /// has changed since); empty hides it.
+    void setStaleNote(const QString &note);
+
     /// Set an optional subtitle / context line shown below the title.
     /// Pass an empty string to hide the subtitle area.
     void setSubtitle(const QString &subtitle);
@@ -83,6 +87,7 @@ protected:
 private:
     QLabel      *m_titleLabel    { nullptr };
     QLabel      *m_subtitleLabel { nullptr };
+    QLabel      *m_staleLabel    { nullptr };
     QVBoxLayout *m_bodyLayout    { nullptr };
     QWidget     *m_footer        { nullptr };
     bool         m_anchored      { false };

@@ -190,7 +190,7 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
     const AnalysisProduct gone = ProductRegistry::instance().product(id);
     // The statistics tab of a region's measurement goes with it (#883).
     if (m_plotRow && gone.regionId >= 0 && gone.kind == u"region"_s
-        && visivo::measure::isAreaStatistics(gone.params))
+        && visivo::measure::isRegionAnalysisRecord(gone.resultView))
         m_plotRow->closeKey(visivo::resultrow::regionStatisticsKey(gone.regionId));
     const QPointer<QWidget> kept = gone.window;
     ProductRegistry::instance().removeProduct(id);

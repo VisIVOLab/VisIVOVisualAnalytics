@@ -103,6 +103,9 @@ void TestResultPlots::regionStatisticsKey_isOnePerRegion()
 {
     QCOMPARE(rr::regionStatisticsKey(3), u"region-stats:3"_s);
     QVERIFY(rr::regionStatisticsKey(3) != rr::regionStatisticsKey(4));
+    QCOMPARE(rr::regionIdOfStatisticsKey(rr::regionStatisticsKey(12)), 12);
+    QCOMPARE(rr::regionIdOfStatisticsKey(u"histogram"_s), -1);
+    QCOMPARE(rr::regionIdOfStatisticsKey(u"region-stats:x"_s), -1);
 }
 
 void TestResultPlots::sample_smallRowIsTakenWhole()

@@ -22,6 +22,7 @@
 
 #include <functional>
 
+class QAction;
 class QFrame;
 class QMenu;
 class QSplitter;
@@ -72,6 +73,9 @@ public:
     QStringList openKeys() const;
     /// Add @p offers to @p menu: each is an action that opens its plot, or a greyed one that
     /// says why it cannot. The cube window's spectrum row uses the same.
+    /// Why @p action cannot be used now: empty while it is enabled, else the reason its gate
+    /// wrote as its tooltip (CommandGate::applyGate), or @p fallback when it has none.
+    static QString reasonOf(const QAction *action, const QString &fallback);
     static void addOfferActions(QMenu *menu, const QList<visivo::resultrow::PlotOffer> &offers);
 
     /// How the plots of a tab that holds several are arranged (a button in the row's bar, kept
@@ -106,6 +110,8 @@ private:
     /// of the place it is in (the row, or its window).
     void applyArrangement();
     void syncArrangeButton();
+    /// Stacked or not for a tab in @p place, from the user's choice or the place's shape.
+    bool stackedAt(const QWidget *place) const;
     QStringList openTitles() const;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -118,6 +124,7 @@ private:
     QPointer<QToolButton> m_titleBtn;
     QPointer<QToolButton> m_arrangeBtn;   ///< "Stacked": shown while the open tab has several plots
     std::function<QList<visivo::resultrow::PlotOffer>()> m_offers;
+    bool m_arrangePending{ false };   ///< a pass after a resize is queued
     visivo::resultrow::Arrangement m_arrangement{ visivo::resultrow::Arrangement::Auto };
     QList<Entry> m_entries;
     double m_fraction{ 0.25 };

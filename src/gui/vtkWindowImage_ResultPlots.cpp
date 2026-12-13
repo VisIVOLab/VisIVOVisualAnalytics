@@ -3,9 +3,12 @@
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
 #include "PixelHistogramWidget.h"
+#include "ProductOrigin.h"
+#include "RegionTreeRows.h"
 #include "ResultPlotRow.h"
 #include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
+#include "app/ProductRegistry.h"
 #include "ui_vtkWindowImage.h"
 #include "vtk/LutScale.h"
 
@@ -57,15 +60,9 @@ QList<visivo::resultrow::PlotOffer> vtkWindowImage::plotOffers()
     profile.title = u"Row / column profile"_s;
     profile.openKey = u"probe-profile"_s;
     profile.reason = !haveImage ? noImage
-            : (ui->actionProfile && ui->actionProfile->isEnabled() ? QString()
-                                                                    : u"not for this image"_s);
-    profile.open = [this]() {
-        // Probe mode may still be on with its plot closed: arming it again opens the plot.
-        if (ui->actionProfile->isChecked())
-            this->setProbeModeActive(true);
-        else
-            ui->actionProfile->setChecked(true);
-    };
+            : ResultPlotRow::reasonOf(ui->actionProfile, u"not for this image"_s);
+    // Closing the plot's tab switches the probe off, so it is never on without its plot.
+    profile.open = [this]() { ui->actionProfile->setChecked(true); };
     offers << profile;
 
     if (m_actPathProfile) {
@@ -74,7 +71,7 @@ QList<visivo::resultrow::PlotOffer> vtkWindowImage::plotOffers()
         path.openKey = u"path-profile:"_s;
         path.several = true;   // one plot per path
         path.reason = !haveImage ? noImage
-                : (m_actPathProfile->isEnabled() ? QString() : u"needs the image on a backend"_s);
+                : ResultPlotRow::reasonOf(m_actPathProfile, u"not available now"_s);
         path.open = [this]() {
             if (m_actPathProfile->isChecked())
                 this->refreshToolSettingsPanel(/*reveal=*/true);
@@ -92,7 +89,7 @@ QList<visivo::resultrow::PlotOffer> vtkWindowImage::plotOffers()
         power.openKey = u"power-spectrum:"_s;
         power.several = true;   // each run is a product of its own
         power.reason = !haveImage ? noImage
-                : (m_actAngularPower->isEnabled() ? QString() : u"needs the image on a backend"_s);
+                : ResultPlotRow::reasonOf(m_actAngularPower, u"not available now"_s);
         power.open = [this]() {
             if (m_actAngularPower->isChecked())
                 this->refreshToolSettingsPanel(/*reveal=*/true);
@@ -146,6 +143,29 @@ void vtkWindowImage::showRegionStatistics(int regionId, const QString &title,
     auto *dialog = new ToolResultDialog(this);
     dialog->applyRecord(record);
     this->addResultPlot(dialog, title, visivo::resultrow::regionStatisticsKey(regionId));
+    this->refreshRegionStatisticsTabs();   // a measurement of an earlier shape is marked at once
+}
+
+void vtkWindowImage::refreshRegionStatisticsTabs()
+{
+    if (!m_plotRow)
+        return;
+    for (const QString &key : m_plotRow->openKeys()) {
+        const int id = visivo::resultrow::regionIdOfStatisticsKey(key);
+        const visivo::regions::Region *now = id >= 0 ? this->m_regions.find(id) : nullptr;
+        QWidget *tab = now ? m_plotRow->plotForKey(key) : nullptr;
+        if (!tab)
+            continue;   // a deleted region's tab goes with its product
+        m_plotRow->setPlotTitle(tab, u"%1 stats"_s.arg(now->name));
+        const AnalysisProduct p = ProductRegistry::instance().product(
+                this->scopedProductId(u"region-%1"_s.arg(id)));
+        const bool stale = !p.productId.isEmpty()
+                && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
+        if (auto *dialog = qobject_cast<ToolResultDialog *>(tab))
+            dialog->setStaleNote(stale ? u"The region was moved or resized after this measurement: "
+                                         u"these numbers are of the earlier shape. Analyse it again."_s
+                                       : QString());
+    }
 }
 
 // ── Pixel histogram ──────────────────────────────────────────────────────────

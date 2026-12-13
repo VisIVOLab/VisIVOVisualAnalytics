@@ -235,15 +235,18 @@ QList<visivo::resultrow::PlotOffer> vtkWindowCube::spectrumOffers()
     PlotOffer probe;
     probe.title = u"Spectrum at the probe"_s;
     probe.openKey = u"probe-spectrum"_s;
-    probe.reason = ui->actionExtractSpectrum && ui->actionExtractSpectrum->isEnabled()
-            ? QString()
-            : u"not available for this cube"_s;
+    probe.reason = ResultPlotRow::reasonOf(ui->actionExtractSpectrum, u"not available for this cube"_s);
     probe.open = [this]() {
         // The probe may be on with its spectrum taken out of the row: it comes back.
-        if (!m_spectrumLiveId.isEmpty())
+        if (!m_spectrumLiveId.isEmpty()) {
             this->addSpectrumToRow(m_spectrumLiveId);
-        else
+        } else if (ui->actionExtractSpectrum->isChecked()) {
+            // On, with no live spectrum to bring back: switching it off and on makes one.
+            ui->actionExtractSpectrum->setChecked(false);
             ui->actionExtractSpectrum->setChecked(true);
+        } else {
+            ui->actionExtractSpectrum->setChecked(true);
+        }
     };
     offers << probe;
 
@@ -252,9 +255,7 @@ QList<visivo::resultrow::PlotOffer> vtkWindowCube::spectrumOffers()
     region.openKey = u"region-spectrum"_s;
     region.reason = m_regions.isEmpty() ? u"draw a region first"_s
             : !m_regions.selected() ? u"select a region first"_s
-            : (m_actLiveRegionSpectra && m_actLiveRegionSpectra->isEnabled()
-                       ? QString()
-                       : u"not available for this cube"_s);
+            : ResultPlotRow::reasonOf(m_actLiveRegionSpectra, u"not available for this cube"_s);
     region.open = [this]() {
         if (!m_regionLiveId.isEmpty())
             this->addSpectrumToRow(m_regionLiveId);

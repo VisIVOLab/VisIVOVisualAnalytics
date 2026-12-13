@@ -77,25 +77,12 @@ inline QString regionSummary(const QVariantMap &params)
     return {};
 }
 
-/// True for the parameters of an area region's statistics (Analyse): they carry the "Statistics"
-/// pointer to the result tab, which a profile along a path, kept under the same kind, does not.
-inline bool isAreaStatistics(const QVariantMap &params)
+/// True for the record of Analyse on a region with pixels (an area or a point), whose numbers
+/// are shown as a tab of the result row (#883). A profile along a path is kept under the same
+/// product kind with a record of its own ("Profile Along Path").
+inline bool isRegionAnalysisRecord(const QVariantMap &record)
 {
-    return params.contains(QStringLiteral("Statistics"));
-}
-
-/// The same line from the record of an area region's result window (the numbers are in the
-/// record and in the row's tab, not repeated in the product's parameters, #883): the rows
-/// "Sum" and "Mean" of its Statistics section.
-inline QString regionSummaryFromRecord(const QVariantMap &record)
-{
-    QVariantMap numbers;
-    for (const auto &section : visivo::decodeResultSections(record))
-        for (const auto &row : section.second)
-            if ((row.first == QLatin1String("Sum") || row.first == QLatin1String("Mean"))
-                && !numbers.contains(row.first))
-                numbers.insert(row.first, row.second);
-    return regionSummary(numbers);
+    return visivo::recordTitle(record) == QLatin1String("Region Analysis");
 }
 
 /// What the statistics rows need of a region's numbers.

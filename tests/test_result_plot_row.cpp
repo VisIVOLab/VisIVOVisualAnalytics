@@ -334,6 +334,18 @@ private slots:
         QVERIFY(!two->stacked && !another->stacked);
     }
 
+    void aFirstProfileInAWideShortRowIsSideBySide()
+    {
+        // Added before the row was ever shown, the tab had the default size of an unshown
+        // widget (640 x 480, taller than a row), which must not decide.
+        auto *two = new TwoPlots();
+        m_row->addPlot(two, u"Profile"_s);
+        QVERIFY(!two->stacked);
+        QTest::qWait(20);   // the row has its real size now
+        QVERIFY(m_row->frame()->width() > m_row->frame()->height() * 2);
+        QVERIFY(!two->stacked);
+    }
+
     void aTallWindowWithNoChoiceStacksItsPlots()
     {
         auto *two = new TwoPlots();

@@ -457,9 +457,10 @@ set in the WCS menu. For an unresolved source the peak in Jy/beam is its flux
 density. The window opens as a tab of the [result row](#result-plots) under the image,
 named *<region> stats*: one tab per region (measuring the region again replaces its tab,
 measuring another adds one, so regions can be compared), and deleting the region closes
-its tab. The numbers are there and nowhere else: the product's parameters in Session
-Data say how they were made (the region, the scope, where it was measured) and the
-region's row in Session Data keeps its Σ / μ line. A double-click on that row brings the
+its tab. The tab takes the region's new name when it is renamed, and says so when the
+region was moved or resized after the measurement. The same figures are in the product's
+parameters in Session Data (and in an exported recipe), and the region's row there keeps
+its Σ / μ line. A double-click on that row brings the
 tab back.
 When the view is reduced, or the region reaches beyond the loaded
 part of the image, these are computed on the full-resolution file, and the

@@ -283,23 +283,16 @@ void TestRegionMeasure::aRegionSummaryIsSumAndMeanToFourFigures()
     QVERIFY(regionSummary({}).isEmpty());
 }
 
-void TestRegionMeasure::aRegionSummaryIsReadFromTheResultRecord()
+void TestRegionMeasure::onlyRegionAnalysisRecordsOpenInTheRow()
 {
-    // The numbers live in the result window's record, not in the product's parameters (#883).
-    const QVariantMap record = visivo::encodeResultRecord(
-            u"Region Analysis"_s, QString(),
-            { { u"Statistics"_s,
-                { { u"Valid pixels"_s, u"10 / 10"_s },
-                  { u"Sum"_s, u"12.3456789 Jy/beam"_s },
-                  { u"Mean"_s, u"0.0412345678"_s } } },
-              { u"Flux"_s, { { u"Sum"_s, u"not this one"_s } } } });
-    QCOMPARE(regionSummaryFromRecord(record), u"Σ 12.35 Jy/beam  μ 0.04123"_s);
-    QVERIFY(regionSummaryFromRecord({}).isEmpty());
-    // Only an area's statistics point to the tab; a profile along a path does not.
-    QVariantMap area;
-    area.insert(u"Statistics"_s, u"in the tab"_s);
-    QVERIFY(isAreaStatistics(area));
-    QVERIFY(!isAreaStatistics(QVariantMap{ { u"Samples"_s, u"96"_s } }));
+    // Analyse on a region (an area or a point) is a tab of the result row (#883); a profile
+    // along a path, kept under the same product kind, is not.
+    const auto record = [](const QString &title) {
+        return visivo::encodeResultRecord(title, QString(), { { u"S"_s, { { u"Sum"_s, u"1"_s } } } });
+    };
+    QVERIFY(isRegionAnalysisRecord(record(u"Region Analysis"_s)));
+    QVERIFY(!isRegionAnalysisRecord(record(u"Profile Along Path"_s)));
+    QVERIFY(!isRegionAnalysisRecord({}));
 }
 
 void TestRegionMeasure::noiseWithoutABeamHasNoConversion()

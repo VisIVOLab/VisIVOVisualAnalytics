@@ -275,6 +275,7 @@ void vtkWindowImage::releaseStatsOfRemovedRegions()
 void vtkWindowImage::onRegionListChanged()
 {
     this->releaseStatsOfRemovedRegions();
+    this->refreshRegionStatisticsTabs();
     this->refreshRegionListOverlay();
     this->updateRegionReadout();
     // The component fit says which region it would fit inside.
@@ -332,9 +333,7 @@ void vtkWindowImage::refreshRegionSession()
         hooks.summary = [this](int id) {
             const AnalysisProduct p = ProductRegistry::instance().product(
                     this->scopedProductId(u"region-%1"_s.arg(id)));
-            // A profile keeps its samples in the parameters, an area its Σ / μ in the record.
-            const QString line = visivo::measure::regionSummary(p.params);
-            return line.isEmpty() ? visivo::measure::regionSummaryFromRecord(p.resultView) : line;
+            return visivo::measure::regionSummary(p.params);
         };
         // A moved or resized region keeps the numbers it was measured with, marked.
         hooks.measurementStale = [this](int id) {
@@ -360,8 +359,8 @@ void vtkWindowImage::refreshRegionSession()
             // second region.
             if (p.productId.isEmpty() || p.resultView.isEmpty())
                 return false;
-            // An area's statistics are a tab of the result row (#883).
-            if (visivo::measure::isAreaStatistics(p.params))
+            // The statistics of a region are a tab of the result row (#883).
+            if (visivo::measure::isRegionAnalysisRecord(p.resultView))
                 this->showRegionStatistics(id, p.label, p.resultView);
             else
                 this->showRecordedResult(productId, p.resultView);

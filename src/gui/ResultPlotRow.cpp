@@ -201,6 +201,8 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
         m_fraction = sr::fractionAfterDrag(sz[1], sz[0] + sz[1], m_fraction);
     });
     m_outer->installEventFilter(this);
+    // The row's own size decides the arrangement while the user has not chosen.
+    m_tabs->installEventFilter(this);
 }
 
 ResultPlotRow::~ResultPlotRow() = default;
@@ -240,6 +242,14 @@ void ResultPlotRow::setOfferProvider(std::function<QList<visivo::resultrow::Plot
     m_offers = std::move(provider);
 }
 
+QString ResultPlotRow::reasonOf(const QAction *action, const QString &fallback)
+{
+    if (!action || action->isEnabled())
+        return {};
+    const QString tip = action->toolTip().trimmed();
+    return tip.isEmpty() ? fallback : tip;
+}
+
 void ResultPlotRow::addOfferActions(QMenu *menu, const QList<visivo::resultrow::PlotOffer> &offers)
 {
     for (const visivo::resultrow::PlotOffer &offer : offers) {
@@ -271,9 +281,7 @@ void ResultPlotRow::applyArrangement()
         auto *arrangeable = dynamic_cast<ResultPlotArrangeable *>(e.plot.data());
         if (!arrangeable)
             continue;
-        const QWidget *place = e.window ? e.window.data() : static_cast<QWidget *>(m_tabs);
-        const bool stacked =
-                visivo::resultrow::stackedFor(m_arrangement, place->width(), place->height());
+        const bool stacked = this->stackedAt(e.window ? e.window.data() : static_cast<QWidget *>(m_tabs));
         arrangeable->setPlotsStacked(stacked);
         if (auto *win = static_cast<FloatingPlotWindow *>(e.window.data()); win && win->arrangeButton()) {
             const QSignalBlocker blocker(win->arrangeButton());
@@ -286,6 +294,16 @@ void ResultPlotRow::applyArrangement()
     QTimer::singleShot(0, this, [this]() { this->updateMinimumHeight(); });
 }
 
+bool ResultPlotRow::stackedAt(const QWidget *place) const
+{
+    // A place that is not on screen yet has the default size of an unshown widget, which says
+    // nothing about the row it will be: no shape, so side by side until it is laid out (the
+    // queued pass after it is shown, and every resize, ask again).
+    const bool known = place && place->isVisible();
+    return visivo::resultrow::stackedFor(m_arrangement, known ? place->width() : 0,
+                                         known ? place->height() : 0);
+}
+
 void ResultPlotRow::syncArrangeButton()
 {
     if (!m_arrangeBtn || !m_tabs)
@@ -296,8 +314,7 @@ void ResultPlotRow::syncArrangeButton()
     if (!m_arrangeBtn->isVisibleTo(m_header))
         return;
     const QSignalBlocker blocker(m_arrangeBtn);
-    m_arrangeBtn->setChecked(visivo::resultrow::stackedFor(
-            m_arrangement, m_tabs->width(), m_tabs->height()));
+    m_arrangeBtn->setChecked(this->stackedAt(m_tabs));
 }
 
 QStringList ResultPlotRow::openTitles() const
@@ -529,7 +546,10 @@ void ResultPlotRow::syncChrome()
         this->updateMinimumHeight();
     if (show && wasHidden) {
         // The splitter is laid out a moment later when the row has just been shown.
-        QTimer::singleShot(0, this, [this]() { this->applyHeight(); });
+        QTimer::singleShot(0, this, [this]() {
+            this->applyHeight();
+            this->applyArrangement();   // the row has its real size now
+        });
     }
 }
 
@@ -573,6 +593,14 @@ void ResultPlotRow::applyHeight()
 
 bool ResultPlotRow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_tabs.data() && event->type() == QEvent::Resize
+        && m_arrangement == visivo::resultrow::Arrangement::Auto && !m_arrangePending) {
+        m_arrangePending = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_arrangePending = false;
+            this->applyArrangement();
+        });
+    }
     if (watched == m_outer.data() && event->type() == QEvent::Resize) {
         QTimer::singleShot(0, this, [this]() { this->applyHeight(); });
     } else if (event->type() == QEvent::LayoutRequest && m_tabs

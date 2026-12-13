@@ -37,6 +37,17 @@ inline QString regionStatisticsKey(int regionId)
     return QStringLiteral("region-stats:%1").arg(regionId);
 }
 
+/// The region id in a statistics tab's key, or -1 for any other key.
+inline int regionIdOfStatisticsKey(const QString &key)
+{
+    const QString prefix = QStringLiteral("region-stats:");
+    if (!key.startsWith(prefix))
+        return -1;
+    bool ok = false;
+    const int id = key.mid(prefix.size()).toInt(&ok);
+    return ok ? id : -1;
+}
+
 // ── What the Plots menu offers (#883) ────────────────────────────────────────
 
 /// A plot the window can open, listed in the row's menu next to the ones that are open. A plot that

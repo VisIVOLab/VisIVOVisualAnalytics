@@ -1569,6 +1569,9 @@ protected:
     /// The statistics of an area region (Analyse) as a tab of the row, named @p title: one per
     /// region, a new measurement of it replaces its tab (#883).
     void showRegionStatistics(int regionId, const QString &title, const QVariantMap &record);
+    /// After the region list changed: each statistics tab takes its region's name, and says so
+    /// when the region was moved or resized since the measurement (as its Session Data row does).
+    void refreshRegionStatisticsTabs();
 
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
@@ -1858,6 +1861,8 @@ protected:
         QPointer<QWidget> window;
         QPointer<QObject> view;      ///< the Pane2DView inside it
         QString key;                 ///< what the view was last filled with
+        const void *filledFor{ nullptr };   ///< the layer its pixels are of: another one is framed afresh
+        const void *layer{ nullptr };   ///< identity (the layer's actor) of what it was popped out for; compared, never used
         QByteArray geometry;         ///< where the window was left, for the next pop-out
     };
     std::array<PanelPopOut, 4> m_panelPopOuts;
@@ -1872,6 +1877,8 @@ protected:
     /// and a panel whose layer is gone or that left the layout is docked.
     void syncPoppedPanels();
     void fillPanelPopOut(int panel);
+    /// The layer actor panel @p panel shows now, null for none.
+    const void *layerIdentityOfPanel(int panel) const;
     void onPanelLayersInserted(int first, int last);
     void onPanelLayersRemoved(int first, int last);
     void onPanelLayersMoved(int start, int destinationRow);

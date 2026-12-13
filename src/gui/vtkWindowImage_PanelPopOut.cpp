@@ -138,6 +138,7 @@ void vtkWindowImage::detachPanel(int panel)
     slot.window = win;
     slot.view = view;
     slot.key.clear();
+    slot.layer = this->layerIdentityOfPanel(panel);
     win->resize(640, 560);
     if (!slot.geometry.isEmpty())
         win->restoreGeometry(slot.geometry);   // where the user left it last time
@@ -159,6 +160,7 @@ void vtkWindowImage::dockPanel(int panel)
     slot.window = nullptr;
     slot.view = nullptr;
     slot.key.clear();
+    slot.layer = nullptr;
     if (win) {
         slot.geometry = win->saveGeometry();
         win->hide();
@@ -180,10 +182,17 @@ void vtkWindowImage::dockAllPanels()
         slot.window = nullptr;
         slot.view = nullptr;
         slot.key.clear();
+        slot.layer = nullptr;
         slot.geometry = win->saveGeometry();
         win->hide();
         win->deleteLater();
     }
+}
+
+const void *vtkWindowImage::layerIdentityOfPanel(int panel) const
+{
+    const int row = this->layerRowOfPanel(panel);
+    return row >= 0 && this->layers ? static_cast<const void *>(this->layers->getLayerActor(row)) : nullptr;
 }
 
 void vtkWindowImage::syncPoppedPanels()
@@ -194,6 +203,13 @@ void vtkWindowImage::syncPoppedPanels()
         // A panel that is no longer on screen, or whose layer is gone, has nothing to show.
         if (!this->panelsActive() || panel >= visivo::panels::panelCount(this->m_panelLayout)
             || this->layerRowOfPanel(panel) < 0) {
+            this->dockPanel(panel);
+            continue;
+        }
+        // Removing the layer a panel was popped out for hands the panel the next spare layer;
+        // that is another layer, not the one in the window: the panel goes back to the grid. (A
+        // layer picked in the panel's header re-targets it on purpose: setPanelLayer.)
+        if (this->layerIdentityOfPanel(panel) != m_panelPopOuts[static_cast<std::size_t>(panel)].layer) {
             this->dockPanel(panel);
             continue;
         }
@@ -219,29 +235,43 @@ void vtkWindowImage::fillPanelPopOut(int panel)
     const LutScale::Mode mode = this->layers->scaleMode(row);
     const double gamma = this->layers->scaleGamma(row);
     const QString map = QString::fromStdString(this->layers->getColorMapName(row));
-    QString name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    const QString name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
     const QString unit = this->layerValueUnit(row);
     // What the view was last filled with: nothing is touched while it is still current (this
-    // runs at every frame).
-    const QString key = u"%1|%2|%3|%4|%5|%6|%7|%8"_s.arg(row)
+    // runs after every frame). The axes' visibility is part of it, so the View-menu toggle
+    // reaches the window.
+    const QString key = u"%1|%2|%3|%4|%5|%6|%7|%8|%9"_s.arg(row)
                                 .arg(reinterpret_cast<quintptr>(image))
                                 .arg(image->GetMTime())
                                 .arg(map)
                                 .arg(static_cast<int>(mode))
                                 .arg(gamma, 0, 'g', 8)
                                 .arg(range[0], 0, 'g', 10)
-                                .arg(range[1], 0, 'g', 10);
+                                .arg(range[1], 0, 'g', 10)
+                                .arg(this->showWcsAxes ? 1 : 0);
     if (key == slot.key)
         return;
-    const bool sameImage = slot.key.section(u'|', 1, 2) == key.section(u'|', 1, 2) && !slot.key.isEmpty();
+    // The camera stays through a new image of the same layer (the main view's level-of-detail
+    // and crop swaps replace the pixels every few seconds of panning): both are in the same
+    // world coordinates. Only another layer is framed afresh.
+    const void *layerNow = this->layerIdentityOfPanel(panel);
+    const bool keepCamera = !slot.key.isEmpty() && slot.filledFor == layerNow;
+    double focal[2] = { 0.0, 0.0 };
+    double scale = 1.0;
+    if (keepCamera)
+        view->cameraState(focal, scale);
     slot.key = key;
+    slot.filledFor = layerNow;
     win->setLabels(name.size() > 48 ? name.left(45) + u"..."_s : name, unit);
     view->setBarTitle(unit);
+    view->setWcsAxesVisible(this->showWcsAxes);
     view->setImageData(image, range[0], range[1], mode);
     view->setColorMap(map, mode, gamma, /*clampOutliersTransparent=*/false);
-    if (sameImage)
-        view->refitForLut();   // only the colours changed: the user's pan and zoom stay
-    else
+    if (keepCamera) {
+        view->refitForLut();   // only the pixels or the colours changed: the user's pan and zoom stay
+        view->setCameraState(focal, scale);
+    } else {
         view->fit(true);
+    }
     view->render();
 }
