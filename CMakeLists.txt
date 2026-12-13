@@ -1394,7 +1394,7 @@ add_executable(catalogue_layer_release EXCLUDE_FROM_ALL
         tools/catalogue_layer_release.cpp
         src/gui/CatalogueOverlayLayer.cpp)
 target_include_directories(catalogue_layer_release PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/gui)
-target_link_libraries(catalogue_layer_release PRIVATE ${VTK_LIBRARIES} Qt::Core Qt::Concurrent)
+target_link_libraries(catalogue_layer_release PRIVATE ${VTK_LIBRARIES} Qt::Core Qt::Concurrent Qt::Network)
 vtk_module_autoinit(
         TARGETS catalogue_layer_release
         MODULES ${VTK_LIBRARIES}

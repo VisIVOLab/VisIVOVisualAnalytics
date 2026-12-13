@@ -2476,6 +2476,15 @@ void vtkWindowImage::onVlkbCatalogueReady()
 {
     // Moved out of the future, which would keep the whole answer (every column of every row)
     // until the next query, long after the overlay made from it was removed.
+    const bool memoryDebug = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") != 0;
+    const std::size_t heapAtAnswer = memoryDebug ? heapInUseBytes() : 0;
+    const QScopeGuard loadedLog([this, memoryDebug, heapAtAnswer]() {
+        if (memoryDebug)
+            qInfo().noquote() << QStringLiteral("[catalogue] query answer handled: heap in use %1 MB -> %2 MB (%3 overlays)")
+                                         .arg(double(heapAtAnswer) / 1e6, 0, 'f', 1)
+                                         .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1)
+                                         .arg(this->m_catalogueLayers.size());
+    });
     const std::shared_ptr<VlkbCatalogueRaw> held = this->m_vlkbCatWatcher.result();
     const VlkbCatalogueRaw raw = held ? std::move(*held) : VlkbCatalogueRaw{};
     visivo::closeToolProgressSheet(this->m_vlkbProgressSheet);
@@ -2637,6 +2646,12 @@ void vtkWindowImage::ensureVlkbBandPanel(bool reveal)
     if (ordered.isEmpty()) {
         releaseToolSettings(u"Catalogue overlay"_s);
         refreshToolSettingsPanel(/*reveal=*/false);
+        // The Inspector only parks a block it no longer shows; this one has no one left to
+        // reuse it, so it goes now and not at the next band overlay.
+        if (this->m_vlkbBandContent) {
+            this->m_vlkbBandContent->deleteLater();
+            this->m_vlkbBandContent = nullptr;
+        }
         return;
     }
 

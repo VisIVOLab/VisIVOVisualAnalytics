@@ -241,15 +241,15 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
     const bool catalogue = vo::kindOfKey(key) == vo::Kind::Catalogue;
     bool shown = false;
     bool labelsOn = false;
-    bool canColour = keys.size() == 1;
+    const bool single = keys.size() == 1;
+    bool byBand = false;
     if (catalogue) {
         const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
         if (!layer)
             return;
         shown = layer->visible;
         labelsOn = layer->labels;
-        if (layer->perBand())
-            canColour = false;   // coloured by band: each band's colour is in the Inspector
+        byBand = layer->perBand();
     } else {
         shown = this->contourTargetOfKey(key).visible;
     }
@@ -257,11 +257,13 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
     QMenu menu;
     menu.setToolTipsVisible(true);
     QAction *toggle = menu.addAction(shown ? u"Hide"_s : u"Show"_s);
-    QAction *colour = menu.addAction(u"Colour…"_s);
-    colour->setEnabled(canColour);
-    if (catalogue && !canColour && keys.size() == 1)
-        colour->setToolTip(u"The sources are coloured by band: change each band's colour in the "
-                           u"Catalogue overlay block of the Inspector."_s);
+    // Sources drawn by band have no single colour to pick: the entry takes the user to the
+    // band colours (the Inspector's Catalogue overlay block), where each band has its own.
+    QAction *colour = menu.addAction(byBand ? u"Band Colours…"_s : u"Colour…"_s);
+    colour->setEnabled(single);
+    if (byBand)
+        colour->setToolTip(u"The sources are coloured by band. Opens the Catalogue overlay block "
+                           u"of the Inspector, where each band's colour is changed."_s);
     QAction *labels = nullptr;
     if (catalogue) {
         labels = menu.addAction(u"Show Labels"_s);
@@ -282,9 +284,12 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
         return;
     if (chosen == toggle)
         this->setOverlaysVisible(keys, !shown);
-    else if (chosen == colour)
-        this->chooseOverlayColour(key);
-    else if (labels && chosen == labels) {
+    else if (chosen == colour) {
+        if (byBand)
+            this->activateOverlay(key);
+        else
+            this->chooseOverlayColour(key);
+    } else if (labels && chosen == labels) {
         for (const QString &k : keys)
             if (CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(k))
                 this->setCatalogueLayerLabels(*layer, !labelsOn);

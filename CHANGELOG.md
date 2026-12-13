@@ -25,7 +25,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Selection, hover, SED and *Export Catalogue…* work per overlay. The answer of a VLKB
   query (every column of every row, tens of MB for a band-merged field) is no longer
   kept by the query's future after the overlay is built, so removing the overlay gives
-  that memory back; `VISIVO_CATALOGUE_DEBUG=1` logs the heap in use around each removal.
+  that memory back; `VISIVO_CATALOGUE_DEBUG=1` logs the heap in use around each query answer
+  and each removal. In the *Overlays* row menu, a band-coloured overlay has *Band Colours…*,
+  which opens its band colours in the Inspector, instead of a greyed *Colour…*.
 - **The publication figure draws every visible catalogue overlay** (*Catalogue
   overlays* in its *Overlays* tab), each in its own colour.
 - **The Catalogue table keeps its columns to their contents.** The last column

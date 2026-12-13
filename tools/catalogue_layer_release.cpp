@@ -25,7 +25,14 @@
 #include <vtkWeakPointer.h>
 
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QFuture>
+#include <QFutureWatcher>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtConcurrentRun>
 
 #include <memory>
@@ -129,6 +136,56 @@ VlkbCatalogueRaw makeRaw(int sources)
     return raw;
 }
 
+// The worker of a VLKB query as the window runs it: one QNetworkAccessManager per request,
+// made and destroyed on the thread pool's thread (vlkbGet in vtkWindowImage_Catalogue.cpp).
+// A local server answers, so no network is needed. Returns the bytes read.
+QByteArray getOnWorkerThread(const QUrl &url)
+{
+    QNetworkAccessManager nam;
+    QEventLoop loop;
+    QNetworkReply *reply = nam.get(QNetworkRequest(url));
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+    const QByteArray body = reply->readAll();
+    reply->deleteLater();
+    return body;
+}
+
+// Heap in use after `queries` requests of that kind, sampled every `step`. Plain http: the
+// real service is https, whose TLS state this does not exercise.
+void measureQueryWorker(int queries, int step)
+{
+    QTcpServer server;
+    server.listen(QHostAddress::LocalHost, 0);
+    QObject::connect(&server, &QTcpServer::newConnection, [&server]() {
+        QTcpSocket *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket]() {
+            socket->readAll();
+            const QByteArray body(200000, 'x');
+            socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size())
+                          + "\r\nConnection: close\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        });
+        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    });
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/tap").arg(server.serverPort()));
+    std::size_t first = 0;
+    for (int q = 1; q <= queries; ++q) {
+        QFutureWatcher<QByteArray> watcher;
+        QEventLoop loop;
+        QObject::connect(&watcher, &QFutureWatcher<QByteArray>::finished, &loop, &QEventLoop::quit);
+        watcher.setFuture(QtConcurrent::run([url]() { return getOnWorkerThread(url); }));
+        loop.exec();
+        (void) watcher.result();
+        QCoreApplication::processEvents();
+        if (q == 2)
+            first = heapInUse();   // after the one-off start-up allocations
+        if (q % step == 0)
+            std::printf("query %d: heap in use %.2f MB (%.2f MB more than after query 2)\n", q,
+                        double(heapInUse()) / 1e6, q > 2 ? (double(heapInUse()) - double(first)) / 1e6 : 0.0);
+    }
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -140,6 +197,12 @@ int main(int argc, char **argv)
             cycles = std::atoi(argv[i + 1]);
     }
 
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--queries")) {
+            measureQueryWorker(i + 1 < argc ? std::atoi(argv[i + 1]) : 40, 10);
+            return 0;
+        }
+    }
     auto renderer = vtkSmartPointer<vtkRenderer>::New();
     int status = 0;
     const std::size_t before = heapInUse();
