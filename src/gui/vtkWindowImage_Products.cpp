@@ -42,6 +42,12 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QApplication>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QtConcurrent/QtConcurrent>
+#include "LayerSourceChoice.h"
+#include <optional>
 #include <QGuiApplication>
 #include <QMenu>
 #include <QUrl>
@@ -298,7 +304,8 @@ void vtkWindowImage::showSessionRowContextMenu(const QString &viewTag, const QSt
     menu.exec(globalPos);
 }
 
-void vtkWindowImage::recordPublicationFigure(const QString &outputPath, const QVariantMap &options)
+void vtkWindowImage::recordPublicationFigure(const QString &outputPath, const QVariantMap &options,
+                                             const QString &source)
 {
     // A FILE product: the row opens the PNG, and its menu copies the path. The
     // figure used to be announced in a message box and nowhere else.
@@ -307,9 +314,17 @@ void vtkWindowImage::recordPublicationFigure(const QString &outputPath, const QV
     params.insert(u"Format"_s, u"%1 (matplotlib, rendered on the backend)"_s.arg(
             QFileInfo(outputPath).suffix().toUpper()));
     params.insert(u"Storage"_s, u"Workspace Exports"_s);
+    // Which image the figure is of (#892): the layer's name, or the blend.
+    if (!source.isEmpty())
+        params.insert(u"Drawn from"_s, source);
     const QString id = this->scopedProductId(u"pubfig"_s);
-    if (!options.isEmpty())
-        m_figureOptions.insert(id, options);
+    if (!options.isEmpty() || !source.isEmpty()) {
+        // Kept with the options so that the row opens the dialog on the same image.
+        QVariantMap kept = options;
+        if (!source.isEmpty())
+            kept.insert(u"source layer"_s, source);
+        m_figureOptions.insert(id, kept);
+    }
     this->registerAnalysisProduct(u"figure"_s,
                                   u"Publication figure: %1"_s.arg(QFileInfo(outputPath).fileName()),
                                   params, id);
@@ -363,31 +378,127 @@ QJsonArray windowColourTable(vtkLookupTable *lut, LutScale::Mode mode, std::size
 }
 }   // namespace
 
-visivo::figure::Context vtkWindowImage::publicationFigureContext()
+std::optional<int> vtkWindowImage::askFigureSource()
+{
+    if (!this->layers)
+        return std::nullopt;
+    namespace ls = visivo::layersource;
+    const int master = this->layers->getMasterIndex();
+    QStringList names;
+    QList<bool> drawable;
+    for (int row = 0; row < this->layers->rowCount(); ++row) {
+        names << this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+        // A layer is drawn from its own file; one made in the window has none.
+        drawable << (row == master || !this->layers->layerFilepath(row).isEmpty());
+    }
+    const auto composite = this->rgbCompositeForFigure();
+    const auto entries = ls::figureSources(
+            names, drawable, composite ? static_cast<int>(composite->channels.size()) : 0);
+    if (entries.isEmpty())
+        return master;
+
+    const int preselected = ls::defaultFigureSource(entries, this->currentLayerIndex(),
+                                                    composite != nullptr);
+    // Opened again from a figure row: the image it was made of when it is still there,
+    // else the usual default. No question: the row is the answer.
+    if (!m_figureReopen.isEmpty()) {
+        const QString was = m_figureReopen.value(u"source layer"_s).toString();
+        for (const auto &e : entries)
+            if (!was.isEmpty() && e.label == was)
+                return e.row;
+        return entries.at(preselected).row;
+    }
+    if (entries.size() == 1)
+        return entries.first().row;
+
+    // Numbered, as Save FITS As does: two layers can share a name.
+    QStringList items;
+    for (qsizetype i = 0; i < entries.size(); ++i)
+        items << u"%1: %2"_s.arg(i + 1).arg(entries.at(i).label);
+    bool ok = false;
+    const QString chosen = QInputDialog::getItem(
+            this, u"Publication Figure"_s, u"Draw this layer:"_s, items, preselected,
+            /*editable=*/false, &ok);
+    if (!ok)
+        return std::nullopt;
+    return entries.at(std::max<qsizetype>(0, items.indexOf(chosen))).row;
+}
+
+visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<int> source)
 {
     namespace vf = visivo::figure;
     vf::Context ctx;
     ctx.overlays = std::make_shared<vf::Overlays>();
-    ctx.fileStem = QFileInfo(this->filepath).completeBaseName() + u"_figure"_s;
+    const int master = this->layers ? this->layers->getMasterIndex() : -1;
+    // The layer the figure is of: the window's own image unless another was asked for.
+    // A negative source is the blend, which is drawn over the window's own dataset.
+    const bool blend = source && *source < 0;
+    const int row = (source && *source >= 0) ? *source : master;
+    const bool other = this->layers && row != master && row >= 0 && row < this->layers->rowCount();
+    ctx.fileStem = QFileInfo(other ? this->layers->layerFilepath(row) : this->filepath)
+                           .completeBaseName() + u"_figure"_s;
+    if (source) {
+        if (blend) {
+            const auto composite = this->rgbCompositeForFigure();
+            ctx.sourceLabel = u"Blend of %1 layers"_s.arg(
+                    composite ? static_cast<int>(composite->channels.size()) : 0);
+        } else {
+            ctx.sourceLabel = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole)
+                                      .toString();
+        }
+    }
     vf::Options &o = ctx.defaults;
-    // The unit the window shows: the colour range read below is in it, so the backend is
-    // told the factor and the name and draws and labels the figure in that unit (#856).
-    if (const double scale = BackendClient::displayValueScale(this->remoteDatasetId);
-        scale != 1.0) {
+    if (other) {
+        // A layer that is not the base image is not a dataset of the backend session: it
+        // is opened for the figure, and closed again when the figure is done with
+        // (Context::keepAlive). Its values are in its own file's unit, not in the one
+        // the window shows the base image in.
+        const QString layerPath = this->layers->layerFilepath(row);
+        const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+        const QString session = this->remoteSessionId;
+        BackendClient client(url, token);
+        if (!session.isEmpty())
+            client.setSessionId(session);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const auto opened = client.openDataset(layerPath);
+        QApplication::restoreOverrideCursor();
+        if (!opened.valid || opened.datasetId.isEmpty()) {
+            QMessageBox::warning(this, u"Publication Figure"_s,
+                                 opened.error.isEmpty()
+                                         ? u"The backend could not open %1."_s.arg(ctx.sourceLabel)
+                                         : opened.error);
+            ctx.cancelled = true;
+            return ctx;
+        }
+        ctx.datasetId = opened.datasetId;
+        const QString id = opened.datasetId;
+        ctx.keepAlive = std::shared_ptr<void>(new int(0), [url, token, session, id](void *p) {
+            delete static_cast<int *>(p);
+            // The backend keeps nothing of it once the figure is made. Off the GUI thread:
+            // the last copy can go with a window.
+            (void)QtConcurrent::run([url, token, session, id]() {
+                BackendClient c(url, token);
+                if (!session.isEmpty())
+                    c.setSessionId(session);
+                QString ignored;
+                c.closeDataset(id, ignored);
+            });
+        });
+    } else if (const double scale = BackendClient::displayValueScale(this->remoteDatasetId);
+               scale != 1.0) {
+        // The unit the window shows: the colour range read below is in it, so the backend is
+        // told the factor and the name and draws and labels the figure in that unit (#856).
         o.valueScale = scale;
         o.valueUnit = this->shownBunit();
     }
 
     // The colours as the window shows them: the map's name, and its table, which the
     // dialog sends when the backend draws that map only approximately by name.
-    // The master layer is the window's own file (every other layer is aligned to it; see
-    // paths in the layer list rebuild), the one the figure draws and the display scale
-    // belongs to, whichever layer is active: its range and stretch are the ones to send.
-    const int master = this->layers ? this->layers->getMasterIndex() : -1;
-    if (master >= 0 && master < this->layers->rowCount()) {
-        if (auto *lut = this->layers->getLookupTable(master)) {
+    // The layer the figure draws: its own colours, range and stretch are the ones to send.
+    if (row >= 0 && this->layers && row < this->layers->rowCount()) {
+        if (auto *lut = this->layers->getLookupTable(row)) {
             ctx.windowColourMap = QString::fromStdString(lut->GetObjectName());
-            ctx.windowLut = windowColourTable(lut, this->layers->scaleMode(master));
+            ctx.windowLut = windowColourTable(lut, this->layers->scaleMode(row));
             const double *r = lut->GetTableRange();
             if (r && std::isfinite(r[0]) && std::isfinite(r[1]) && r[0] < r[1]) {
                 o.useRange = true;
@@ -395,21 +506,23 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
                 o.vmax = r[1];
             }
         }
-        switch (this->layers->scaleMode(master)) {
+        switch (this->layers->scaleMode(row)) {
         case LutScale::Mode::Log: o.stretch = u"log"_s; break;
         case LutScale::Mode::Sqrt: o.stretch = u"sqrt"_s; break;
         case LutScale::Mode::Square: o.stretch = u"squared"_s; break;
         case LutScale::Mode::Power:
             o.stretch = u"power"_s;
-            o.gamma = this->layers->scaleGamma(master);
+            o.gamma = this->layers->scaleGamma(row);
             break;
         case LutScale::Mode::Linear: break;
         }
     }
     o.frame = vf::frameForWindow(ui->actionGalactic->isChecked(), ui->actionEcliptic->isChecked());
     // Blended layers (the RGB composite): the figure draws that picture, with one bar
-    // per channel beside it, not the master layer's single colour map.
-    ctx.rgb = this->rgbCompositeForFigure();
+    // per channel beside it, not the master layer's single colour map. Only when the blend
+    // is what was asked for (no choice made = as before: the blend when it is on).
+    if (!source || blend)
+        ctx.rgb = this->rgbCompositeForFigure();
 
     // Over the image. The lines of a contour layer are taken here, on the GUI
     // thread, as the export does; they are joined later, off it.

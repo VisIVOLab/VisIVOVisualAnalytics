@@ -35,7 +35,17 @@ struct Context
     QString backendUrl;
     QString token;
     QString sessionId;
+    /// Empty = the dataset the caller passes to runPublicationFigure (the window's own
+    /// image). Set by a window that draws one of its other layers, which it opened for it.
     QString datasetId;
+    /// What the figure is of, when the window has more than one thing to draw: the layer's
+    /// name, or the blend. Shown at the top of the dialog and recorded with the figure.
+    QString sourceLabel;
+    /// Held until the figure has been rendered or given up: a layer opened on the
+    /// backend for it is closed when the last copy goes.
+    std::shared_ptr<void> keepAlive;
+    /// The window could not prepare what was asked for (it has said why): nothing to run.
+    bool cancelled{ false };
     QString fileStem;                    ///< output name without extension
     Options defaults;
     /// The viewer's colour-map registry (ColorMaps::GetColorMapNames); empty offers

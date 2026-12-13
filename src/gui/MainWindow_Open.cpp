@@ -1185,13 +1185,24 @@ void MainWindow::wireImageViewerProducts(vtkWindowImage *window,
     QPointer<vtkWindowImage> owner(window);
     QObject::connect(window, &vtkWindowImage::publicationFigureRequested, this,
                      [this, owner, backendUrl, backendToken, sessionId, datasetId]() {
+                         if (!owner)
+                             return;
+                         // Which image it draws is asked first (#892): the selected layer,
+                         // the base image or the blend, not always the base image.
+                         const auto source = owner->askFigureSource();
+                         // The question is modal: the window may be gone when it ends.
+                         if (!source || !owner)
+                             return;
+                         const visivo::figure::Context ctx = owner->publicationFigureContext(source);
+                         if (ctx.cancelled)
+                             return;
+                         const QString drawn = ctx.sourceLabel;
                          this->runPublicationFigure(
-                                 backendUrl, backendToken, sessionId, datasetId,
-                                 owner ? owner->publicationFigureContext()
-                                       : visivo::figure::Context{},
-                                 [owner](const QString &outputPath, const QVariantMap &options) {
+                                 backendUrl, backendToken, sessionId, datasetId, ctx,
+                                 [owner, drawn](const QString &outputPath,
+                                                const QVariantMap &options) {
                                      if (owner)
-                                         owner->recordPublicationFigure(outputPath, options);
+                                         owner->recordPublicationFigure(outputPath, options, drawn);
                                  });
                      });
     // "Open this file on its own", which is the one thing a viewer cannot do for

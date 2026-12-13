@@ -154,12 +154,20 @@ class vtkWindowImage : public QMainWindow
 public:
     /// Record what the host computed for THIS window, as products of this
     /// window. Public because MainWindow does the work and calls back.
-    void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {});
+    /// @p source names the layer, or the blend, the figure was drawn from (#892).
+    void recordPublicationFigure(const QString &outputPath, const QVariantMap &options = {},
+                                 const QString &source = {});
+    /// Which image the Publication Figure draws (#892): asked when there is a choice, with
+    /// the selected layer (or the blend, when it is on) preselected. Returns the layer row,
+    /// or -1 for the blend; nothing when the user cancelled.
+    std::optional<int> askFigureSource();
     /// What Tools > Publication Figure starts from (issue #41): the colour map,
     /// stretch, range and frame the window shows, and what it has over the image
     /// (its contours, the image's own and the external ones, its regions and its
     /// annotations). The backend, session and dataset are filled in by the caller.
-    visivo::figure::Context publicationFigureContext();
+    /// @p source is a layer row, or -1 for the blend; none = the window's own image, or the
+    /// blend when it is on. Another layer than the base is opened as a dataset for the figure.
+    visivo::figure::Context publicationFigureContext(std::optional<int> source = std::nullopt);
     /// The composite of the blended layers as the Publication Figure draws it, or null
     /// when the window is not showing one (Additive off, nothing in the blend set).
     std::shared_ptr<visivo::figure::RgbComposite> rgbCompositeForFigure();
@@ -527,6 +535,9 @@ private:
     /// Set by addLayerFromBackendPath before calling addLayerImage so that the
     /// layerLoadWatcher completion slot can rename the new layer to the VLKB label.
     QString m_pendingVlkbDisplayName;
+    /// What Smooth / Regrid recorded for each result file (by its backend path), until
+    /// the layer made from it is in the list and the product can be bound to it (#892).
+    QHash<QString, QVariantMap> m_derivedLayerParams;
     QTimer statusMessageClearTimer;
     QElapsedTimer statusMessageElapsed;
     int statusMessageMinDurationMs{ 0 };
@@ -1256,6 +1267,8 @@ protected:
     /// Tools ▸ Smooth / Regrid… — the legacy's *Filter FITS*, acting on this
     /// window's image and returning the result as a layer over it.
     void openFilterFitsDialog();
+    /// Bind the product of a Smooth / Regrid to the layer it just added (#892).
+    void recordDerivedLayer(const QString &backendPath);
 
     /// Tell the user why a layer was not added — non-modally, so no nested
     /// event loop runs while the pending-load queue is being put right. When

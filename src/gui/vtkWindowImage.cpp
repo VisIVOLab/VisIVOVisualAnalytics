@@ -19,6 +19,7 @@
 #include "DiagnosticsWindow.h"
 #include "ImageLayerController.h"
 #include "FilterFitsDialog.h"
+#include "LayerSourceChoice.h"
 #include "LayerCardDelegate.h"
 #include "ImageLayerImportService.h"
 #include "ImageLayerLoadTask.h"
@@ -1103,6 +1104,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              // the load back through the queue, and a layer that
                              // returns without its label loses its Stokes role
                              // with it.
+                             // A Smooth / Regrid result that did not load has no layer to bind to.
+                             m_derivedLayerParams.remove(QString::fromStdString(result.filepath));
                              const QString failedDisplayName = m_pendingVlkbDisplayName;
                              m_pendingVlkbDisplayName.clear();
                              m_pendingLoadDisplay = {};
@@ -1173,6 +1176,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              m_pendingVlkbDisplayName.clear();
                          }
 
+                         this->recordDerivedLayer(QString::fromStdString(result.filepath));
                          this->clearPersistentStatusMessage();
                          // A cube shows one plane of itself: the layer's name and
                          // the status line say which (#875).
@@ -2537,33 +2541,73 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
 
 void vtkWindowImage::openFilterFitsDialog()
 {
-    // The pixel scale is what turns "3 pixels" into something an astronomer can
-    // judge, so it is passed in rather than left for the dialog to guess.
-    const double cdeltX = std::abs(this->remoteDatasetCdelt[0]);
-    const double cdeltY = std::abs(this->remoteDatasetCdelt[1]);
-    const double scaleDeg = (std::isfinite(cdeltX) && cdeltX > 0
-                             && std::isfinite(cdeltY) && cdeltY > 0)
-            ? 0.5 * (cdeltX + cdeltY)
-            : 0.0;
+    if (!this->layers)
+        return;
+    // The images it can work on: every layer with a file of its own, the selected one
+    // first in the list (#892). It used to filter the base image whatever was selected.
+    namespace ls = visivo::layersource;
+    const int master = this->layers->getMasterIndex();
+    QList<ls::FilterInput> inputs;
+    int current = 0;
+    for (int row = 0; row < this->layers->rowCount(); ++row) {
+        const QString path = row == master ? this->filepath : this->layers->layerFilepath(row);
+        if (path.isEmpty())
+            continue;
+        // The pixel scale is what turns "3 pixels" into something an astronomer can
+        // judge, so the dialog is given it rather than left to guess. Read from the
+        // layer's own header: a layer need not share the base image's pixel size.
+        ls::FilterInput input = ls::geometryFromCards(this->layerCardsForPath(path));
+        if (row == master && input.pixelArcsec <= 0.) {
+            const double cdeltX = std::abs(this->remoteDatasetCdelt[0]);
+            const double cdeltY = std::abs(this->remoteDatasetCdelt[1]);
+            if (std::isfinite(cdeltX) && cdeltX > 0 && std::isfinite(cdeltY) && cdeltY > 0)
+                input.pixelArcsec = 0.5 * (cdeltX + cdeltY) * 3600.0;
+        }
+        input.label = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+        input.path = path;
+        if (row == this->currentLayerIndex())
+            current = static_cast<int>(inputs.size());
+        inputs.append(input);
+    }
+    if (inputs.isEmpty())
+        return;
 
-    int dims[3] = { 0, 0, 0 };
-    if (this->layers && this->layers->getImageData(this->layers->getMasterIndex()))
-        this->layers->getImageData(this->layers->getMasterIndex())->GetDimensions(dims);
-
-    auto *dialog = new FilterFitsDialog(this->filepath, scaleDeg * 3600.0, dims[0], dims[1],
-                                        this->remoteBackendUrl, this->remoteBackendToken, this);
+    auto *dialog = new FilterFitsDialog(inputs, current, this->remoteBackendUrl,
+                                        this->remoteBackendToken, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     QPointer<vtkWindowImage> self(this);
     QObject::connect(dialog, &FilterFitsDialog::filtered, this,
-                     [this, self](const QString &path) {
+                     [self](const QString &path, const QString &inputLabel, const QString &what,
+                            const QVariantMap &parameters) {
                          if (!self)
                              return;
                          // Same field, so it passes the overlap check by
-                         // construction — a regridded copy covers exactly the
+                         // construction: a regridded copy covers exactly the
                          // sky the original did.
-                         this->addLayerFromBackendPath(path, QFileInfo(path).fileName());
+                         const QString name = visivo::layersource::derivedLayerName(inputLabel, what);
+                         self->m_derivedLayerParams.insert(path, parameters);
+                         self->addLayerFromBackendPath(path, name);
                      });
     dialog->open();
+}
+
+void vtkWindowImage::recordDerivedLayer(const QString &backendPath)
+{
+    // The layer a Smooth / Regrid made: a product bound to it, so its parameters are in
+    // Session Data and removing either removes both. A layer that was not made by that
+    // tool has no entry here.
+    const auto it = m_derivedLayerParams.find(backendPath);
+    if (it == m_derivedLayerParams.end() || !this->layers)
+        return;
+    const QVariantMap params = it.value();
+    m_derivedLayerParams.erase(it);
+    const int row = this->layers->rowCount() - 1;
+    if (row < 1)
+        return;
+    const QString name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    this->registerAnalysisProduct(u"derived"_s, name, params,
+                                  this->scopedProductId(u"filtered-%1"_s.arg(backendPath)),
+                                  /*resultView=*/{}, /*layerIndex=*/row);
 }
 
 

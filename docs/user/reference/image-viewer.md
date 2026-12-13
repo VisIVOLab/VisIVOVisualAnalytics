@@ -795,7 +795,14 @@ is on [Polarimetry](polarimetry.md).
 
 - *Publication Figure…*: renders the map as a PNG on the backend, with a
   stretch (linear, log, sqrt, asinh, power), colour map, optional title, sky
-  grid and a colour bar labelled with `BUNIT`. Saved in Workspace Exports.
+  grid and a colour bar labelled with `BUNIT`. Saved in Workspace Exports. With
+  several layers it first asks which one to draw: the selected layer is
+  preselected, any other layer with a file can be picked (a smoothed or
+  regridded layer, for instance), and the blend is offered when Blend mode is on
+  (and preselected, as it draws what is on screen). The figure takes that layer's
+  own colour map, range and stretch, and the dialog says at its top what it is
+  drawing. The row it adds to Session Data records it (*Drawn from*), and opening
+  the row draws the same layer again.
 - *Image Quality / Artifacts*: blanked fraction, dynamic range, noise, and
   striping and negative-bowl indicators. A striping value of 1 000 000 is the
   ceiling, for perfectly uniform bands. The numbers open in a result window
@@ -809,7 +816,12 @@ Both use only the first plane of data with more than two axes.
 
 - *Smooth / Regrid…*: Gaussian smoothing (*FWHM* in pixels, shown in
   arcseconds) and/or *Regrid (shrink)* by an integer *Factor*, computed on the
-  backend and added as a layer. Blank pixels stay blank; the beam in the
+  backend and added as a layer. It works on the **selected layer**: the dialog
+  names the image it uses (with its size and pixel scale) and, with several
+  layers, lets you pick another one. The original is kept. The result is a new
+  layer named after what was done (`Hi-GAL 500 µm · smoothed 36″`,
+  `… · regrid ÷2`), with a row in Session Data that records the input and the
+  parameters; to go back, remove that layer like any other. Blank pixels stay blank; the beam in the
   header grows with the kernel (in quadrature), and a Jy/beam map is rescaled
   so its integrated flux is unchanged. *Combine* chooses mean (surface
   brightness) or sum (per-pixel units such as Jy/pixel) for the regrid;

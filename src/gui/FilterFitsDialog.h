@@ -14,11 +14,13 @@
 // how many pixels.
 
 #include "BackendClient.h"
+#include "LayerSourceChoice.h"
 
 #include <QDialog>
 #include <QFutureWatcher>
 #include <QPointer>
 #include <QString>
+#include <QVariantMap>
 
 class QCheckBox;
 class QComboBox;
@@ -39,22 +41,35 @@ public:
     FilterFitsDialog(const QString &path, double pixelArcsec, int width, int height,
                      const QString &backendUrl, const QString &backendToken,
                      QWidget *parent = nullptr);
+    /// The image viewer's form: the images it can work on (its layers), with the one
+    /// to start from. The dialog names the input it uses and lets the user change it.
+    FilterFitsDialog(const QList<visivo::layersource::FilterInput> &inputs, int current,
+                     const QString &backendUrl, const QString &backendToken,
+                     QWidget *parent = nullptr);
     ~FilterFitsDialog() override;
 
 signals:
     /// The filtered file, ready to open. The caller decides what that means:
     /// the image viewer adds it as a layer, the cube viewer opens a window.
-    void filtered(const QString &backendPath);
+    /// @p inputLabel names the image it was made from, @p what says what was done
+    /// ("smoothed 36″ · regrid ÷2"), @p parameters are the values for a provenance row.
+    void filtered(const QString &backendPath, const QString &inputLabel, const QString &what,
+                  const QVariantMap &parameters);
 
 private slots:
     void onFinished();
     void updateSummary();
+    void selectInput(int index);
 
 private:
     void buildUi();
     void accept() override;
 
+    QList<visivo::layersource::FilterInput> m_inputs;
+    int m_current{ 0 };
+    /// The input being worked on, copied out of m_inputs by selectInput().
     QString m_path;
+    QString m_inputLabel;
     double m_pixelArcsec{ 0. };
     int m_width{ 0 };
     int m_height{ 0 };
@@ -63,6 +78,9 @@ private:
 
     QFutureWatcher<BackendFilterFitsResult> m_watcher;
 
+    QPointer<QLabel> m_source;
+    QPointer<QLabel> m_keepNote;
+    QPointer<QComboBox> m_inputBox;
     QPointer<QCheckBox> m_smoothBox;
     QPointer<QDoubleSpinBox> m_fwhm;
     QPointer<QCheckBox> m_regridBox;

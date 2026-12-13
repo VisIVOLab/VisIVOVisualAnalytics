@@ -13,6 +13,18 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Smooth / Regrid and Publication Figure on the selected layer (#892)
+
+- **Smooth / Regrid works on the selected layer and says so.** The dialog names its
+  input (size and pixel scale included), offers the other layers in a list, and says
+  that the original is kept and the result is a new layer to remove like any other.
+  The new layer is named after what was done (`Hi-GAL 500 µm · smoothed 36″`,
+  `· regrid ÷2`) and has a Session Data row with the input and the parameters.
+- **The Publication Figure draws the layer you choose.** With several layers it asks
+  which: the selected layer is preselected, the blend is offered when Blend mode is on.
+  The figure uses that layer's colour map, range and stretch; its Session Data row
+  records what it was drawn from and reopens on the same layer.
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads

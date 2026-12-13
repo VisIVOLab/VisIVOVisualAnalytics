@@ -270,6 +270,13 @@ void PublicationFigureDialog::build()
     top->addWidget(tabs, 0);
     top->addLayout(right, 1);
     auto *root = new QVBoxLayout(this);
+    if (!m_ctx.sourceLabel.isEmpty()) {
+        // Which image this is a figure of: with several layers open the window's
+        // selection is not visible from here.
+        auto *drawing = new QLabel(u"Drawing: %1"_s.arg(m_ctx.sourceLabel), this);
+        drawing->setTextFormat(Qt::PlainText);
+        root->addWidget(drawing);
+    }
     root->addLayout(top);
     root->addWidget(buttons);
 
