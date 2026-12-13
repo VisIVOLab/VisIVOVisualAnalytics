@@ -169,7 +169,7 @@
 #include <QGuiApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QImage>
@@ -16392,10 +16392,11 @@ void vtkWindowCube::changeCubeColor()
 
         QColor color;
         color.setRgbF(rgb[0], rgb[1], rgb[2]);
-        QColorDialog dialog(color, this);
-        dialog.setOption(QColorDialog::ShowAlphaChannel, false);
-        if (dialog.exec() == QDialog::Accepted) {
-            const QColor selected = dialog.selectedColor();
+        // The surface may be swapped while the sheet is up: look it up again after.
+        const QPointer<vtkWindowCube> self(this);
+        const QColor selected = visivo::runColourSheet(this, color, u"Surface colour"_s);
+        if (self && selected.isValid() && this->viewingIsosurface()
+            && this->currentIsosurfaceActor) {
             this->currentIsosurfaceActor->GetProperty()->SetColor(selected.redF(),
                                                                   selected.greenF(),
                                                                   selected.blueF());

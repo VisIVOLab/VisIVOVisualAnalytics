@@ -35,6 +35,48 @@ through a default mask, and every tool takes its parameters in the Inspector.
   tick or double-click brings them back. Same in the cube window for products
   with a window of their own. *Remove* still deletes.
 
+### Colour pickers return to the viewer (#886)
+
+- **Closing a colour picker no longer brings the Data Hub to the front.** The region,
+  contour, surface, overlay and kinematic-model colour pickers are now a sheet of the
+  window they were opened from (the colour counterpart of the file panels fixed in
+  #836, #855 and #878), and that window is raised and activated when the picker
+  closes, with OK or Cancel. The picker is the Qt colour dialog on every platform, so it
+  looks the same in all viewers. The text boxes of Add Text Annotation and Add Arrow
+  Annotation give the key back to the image window the same way.
+  Only one file or colour sheet is open at a time: asking for a second one (from a detached
+  Inspector, say) raises the open one instead of nesting a second.
+
+### Layers on the right sub-pixel (#880)
+
+- **A layer of another pixel size sits where its pixel edges are on the sky.** The
+  placement fed 0-based pixel indices to libwcs, which counts from 1, so every layer
+  was drawn `1 - s` base pixels off, `s` being its pixel size over the base's (a shift
+  equal to the base pixel minus the layer pixel, in arcseconds). Hi-GAL 500 µm over a
+  160 µm base was 7″ off and 350 µm 3.5″ off, so a strip of the finer layer showed past
+  the coarser one. Layers of the base's own pixel size were unaffected. The local
+  reader, the backend reader (full and decimated layers) and the legacy add-by-path
+  route now share one call, `AstroUtils::placeOnto`; Overlay, Additive blend and its
+  PNG, Swipe, panels and blink follow.
+
+### Image window: layers keep their own state when moved or put back (#879)
+
+- **A dragged layer keeps its name, role and range.** The layer names, Stokes roles,
+  saved linear ranges and product bindings were kept by row, so after dragging a card
+  the layer that landed on a row was shown with another layer's name (panes, contour
+  rows, the Colour map panel title), and the colour bar, its stretch and unit and an
+  open histogram stayed on the old row. They follow the layer now (the shared
+  `layersel` row helpers also serve the blend ticks).
+- **A rebuilt window gives the new base its range in the unit shown.** Removing the
+  base layer carries the range the new base had as a layer (in its file's unit) to the
+  window opened on it; that window may open the file in the unit last chosen for it, and
+  the range is now put in that unit.
+- **The Colour map panel title and the contour sets follow a rename or a drag.**
+- **While a rebuilt window takes over, the old one stays as it was.** Layers cannot be
+  removed from the old window until the hand-over ends, and the two windows say which is
+  which in their titles ("being replaced by...", "replacing..."; after a failed move "NOT
+  replaced, nothing removed from it" and "incomplete").
+
 ### VR: the headset's GPU memory in the measurement record (#894)
 
 - **Every GPU texture and buffer the VR page makes is counted.** One module
@@ -156,6 +198,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Standard axis types in phase-diagram FITS (#864).** `CTYPEn` is now
   `LINEAR`, with the quantity in `CNAMEn` and the unit in `CUNITn`, so other
   tools no longer warn about 8-character limits. Old files still open.
+
 ### Image window: analysis and display kept apart (#860)
 
 - **One Compare control.** *Compare [Overlay | Additive | Swipe | Step]* in the left

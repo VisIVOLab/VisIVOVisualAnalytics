@@ -5,7 +5,7 @@
 
 #include <QCheckBox>
 #include <QColor>
-#include <QColorDialog>
+#include "ColourSheet.h"
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
@@ -287,8 +287,8 @@ void ContourSettingsPanel::syncRows()
 void ContourSettingsPanel::pickColour()
 {
     const QColor start(m_state.colour);
-    const QColor picked = QColorDialog::getColor(start.isValid() ? start : QColor(255, 102, 51),
-                                                 this, u"Contour colour"_s);
+    const QColor picked = visivo::runColourSheet(this, start.isValid() ? start : QColor(255, 102, 51),
+                                                   u"Contour colour"_s);
     if (!picked.isValid())
         return;
     m_state.colour = picked.name();

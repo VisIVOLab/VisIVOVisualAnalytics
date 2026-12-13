@@ -256,6 +256,11 @@ public:
     /// (#577) While on, this window is the source of a handover: it counts as busy
     /// (no load starts in it and it does not close) until the host settles it.
     void setHandoverActive(bool on);
+    /// A note after the window title ("being replaced by ..."), empty for none: two
+    /// windows on a rebuild look alike, and the one the user is in must say which it is.
+    void setWindowNote(const QString &note);
+    /// The name of the image this window is built on, as the title and path bar give it.
+    QString baseName() const;
 
     /// Set/clear the human-readable label for an existing layer row.
     void setLayerDisplayName(int row, const QString &name);
@@ -1390,6 +1395,14 @@ protected:
     /// aligned to (removeMasterLayer builds the window again without it), and for
     /// the only layer. The one place both the layer list and Session Data end in.
     bool removeLayerRow(int row);
+    /// The layer at @p start was dragged to the row @p destinationRow (insert-before,
+    /// as rowsMoved reports it). The state the window keeps by row goes with its
+    /// layer, and the stack, colour bar and histogram are put back on the layer the
+    /// list has selected (#879).
+    void onLayerRowsMoved(int start, int destinationRow);
+    /// The Colour map panel's title names the layer it edits: kept right when that layer
+    /// is renamed, also when a rebuild of the window gives it its name back.
+    void refreshLutPanelTitle();
     /// (#577) Removing the image the window is built on: its WCS, backend dataset
     /// and pixel grid are the frame every other layer, region and annotation sits
     /// in, so the window is rebuilt on the next image (rebuildOnLayerRequested)
