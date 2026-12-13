@@ -13,6 +13,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
+from ..catalogue_hosts import UnusableReply, query_with_mirrors, simbad_client, simbad_release, vizier_client
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
 from ._common import (  # noqa: F401
     logger,
@@ -592,6 +593,7 @@ def worker_crossmatch(
 
     cat_lower = catalogue.lower()
     sources: list[dict[str, Any]] = []
+    answered_by = ""
     truncated = False
 
     # Upstream row cap: query far more rows than the final display cap so the
@@ -604,7 +606,7 @@ def worker_crossmatch(
 
     if cat_lower == "simbad":
         try:
-            from astroquery.simbad import Simbad  # noqa: PLC0415
+            import astroquery.simbad  # noqa: PLC0415, F401
         except ImportError as exc:
             raise ImportError(
                 "astroquery is required for SIMBAD cross-matching. "
@@ -612,19 +614,24 @@ def worker_crossmatch(
             ) from exc
         import astropy.units as _u                # noqa: PLC0415
 
-        simbad = Simbad()
-        simbad.ROW_LIMIT = upstream_row_cap
-        # ra/dec (decimal degrees) are default outputs in recent astroquery;
-        # older versions need them requested explicitly. Best-effort either way.
-        for _fld in ("ra", "dec", "ra(d)", "dec(d)"):
+        def _ask_simbad(host: str):
+            simbad = simbad_client(host, upstream_row_cap)
             try:
-                simbad.add_votable_fields(_fld)
-            except Exception:  # noqa: BLE001
-                pass
-        result_table = simbad.query_region(
-            SkyCoord(ra_cen, dec_cen, unit="deg"),
-            radius=search_radius_deg * _u.deg,
-        )
+                # ra/dec (decimal degrees) are default outputs in recent astroquery;
+                # older versions need them requested explicitly. Best-effort either way.
+                for _fld in ("ra", "dec", "ra(d)", "dec(d)"):
+                    try:
+                        simbad.add_votable_fields(_fld)
+                    except Exception:  # noqa: BLE001
+                        pass
+                return simbad.query_region(
+                    SkyCoord(ra_cen, dec_cen, unit="deg"),
+                    radius=search_radius_deg * _u.deg,
+                )
+            finally:
+                simbad_release(simbad)
+
+        result_table, answered_by = query_with_mirrors("simbad", _ask_simbad)
         centre_coord = SkyCoord(ra_cen, dec_cen, unit="deg")
         sources = _sources_from_table(
             result_table,
@@ -643,7 +650,7 @@ def worker_crossmatch(
                 f"Supported: simbad, 2MASS, NVSS, FIRST."
             )
         try:
-            from astroquery.vizier import Vizier  # noqa: PLC0415
+            import astroquery.vizier  # noqa: PLC0415, F401
         except ImportError as exc:
             raise ImportError(
                 "astroquery is required for Vizier cross-matching. "
@@ -651,12 +658,22 @@ def worker_crossmatch(
             ) from exc
         import astropy.units as _u                # noqa: PLC0415
 
-        v = Vizier(columns=["*"], row_limit=upstream_row_cap)
-        result_list = v.query_region(
-            SkyCoord(ra_cen, dec_cen, unit="deg"),
-            radius=search_radius_deg * _u.deg,
-            catalog=vizier_cat,
-        )
+        def _ask_vizier(host: str):
+            # cache=False: astroquery would keep a maintenance page answered with
+            # 200 for a week and serve it again after the host is back.
+            result = vizier_client(host, upstream_row_cap).query_region(
+                SkyCoord(ra_cen, dec_cen, unit="deg"),
+                radius=search_radius_deg * _u.deg,
+                catalog=vizier_cat,
+                cache=False,
+            )
+            # An empty answer is an empty TableList; None is a reply that was not a
+            # VOTable (astroquery looks at its first bytes).
+            if result is None:
+                raise UnusableReply("an answer that is not a VOTable")
+            return result
+
+        result_list, answered_by = query_with_mirrors("vizier", _ask_vizier)
         if result_list and len(result_list) > 0:
             table = result_list[0]
             centre_coord = SkyCoord(ra_cen, dec_cen, unit="deg")
@@ -739,6 +756,9 @@ def worker_crossmatch(
         "centre_ra_deg": ra_cen,
         "centre_dec_deg": dec_cen,
         "search_radius_deg": search_radius_deg,
+        # The host that answered (a mirror when CDS was down): shown, and logged,
+        # so a result can be traced to its source.
+        "catalogue_host": answered_by,
         "sources": sources,
     }
 

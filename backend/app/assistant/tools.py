@@ -887,6 +887,7 @@ def _cross_match(path: str | None, params: dict[str, Any]) -> dict[str, Any]:
         "n_sources": int(res.get("n_sources", len(sources))),
         "centre_ra_deg": res.get("centre_ra_deg"),
         "centre_dec_deg": res.get("centre_dec_deg"),
+        "catalogue_host": res.get("catalogue_host", ""),
         "sources": _finite_rows(sources, max_sources),
         "truncated": bool(res.get("truncated", False)),
     }
