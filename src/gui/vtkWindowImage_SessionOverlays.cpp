@@ -98,6 +98,12 @@ void vtkWindowImage::refreshOverlayRows()
         view.rows.push_back(vo::contourRow(vo::contourSetKey(ext.layer.get()), ext.label,
                                            ext.layer->visible(), singleColour(ext.layer->settings())));
     }
+    // Rulers and angles that stay on the image (#884), then the notes and arrows (#891).
+    for (const auto &m : this->m_measurements.items())
+        view.rows.push_back(vo::measurementRow(m));
+    for (const auto &a : std::as_const(this->m_annotations))
+        view.rows.push_back(vo::annotationRow(a.id, a.type == Annotation::Arrow, a.number, a.text,
+                                              a.visible, m_annotationsVisible));
     tree->setOverlays(view);
 }
 
@@ -129,7 +135,16 @@ vc::Target vtkWindowImage::contourTargetOfKey(const QString &key) const
 
 void vtkWindowImage::setOverlaysVisible(const QStringList &keys, bool visible)
 {
+    QList<int> measurements, annotations;
     for (const QString &key : keys) {
+        if (vo::kindOfKey(key) == vo::Kind::Measurement) {
+            measurements << visivo::meas::idOfKey(key);
+            continue;
+        }
+        if (vo::kindOfKey(key) == vo::Kind::Annotation) {
+            annotations << vo::annotationIdOfKey(key);
+            continue;
+        }
         if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
             // The action owns it: the menu, the OVERLAYS block and this row follow it.
             if (this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isEnabled()
@@ -150,6 +165,12 @@ void vtkWindowImage::setOverlaysVisible(const QStringList &keys, bool visible)
             this->m_externalContourLayers.at(t.setIndex).layer->setVisible(visible);
         }
     }
+    if (!measurements.isEmpty())
+        this->setMeasurementsVisible(measurements, visible);
+    // With the Annotations switch off a tick changes nothing on the image; it is ignored, and
+    // the rows written below show them unticked again.
+    if (!annotations.isEmpty() && m_annotationsVisible)
+        this->setAnnotationRowsVisible(annotations, visible);
     this->refreshContourTargets();   // also rewrites the rows
     this->refreshOverlaysBlock();
     if (ui->vtk->renderWindow())
@@ -209,7 +230,16 @@ void vtkWindowImage::chooseOverlayColour(const QString &key)
 
 void vtkWindowImage::removeOverlays(const QStringList &keys)
 {
+    QList<int> measurements, annotations;
     for (const QString &key : keys) {
+        if (vo::kindOfKey(key) == vo::Kind::Measurement) {
+            measurements << visivo::meas::idOfKey(key);
+            continue;
+        }
+        if (vo::kindOfKey(key) == vo::Kind::Annotation) {
+            annotations << vo::annotationIdOfKey(key);
+            continue;
+        }
         if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
             // The same clearing as Tools: the sources, labels and polylines go, and
             // the arrays are released (clearCatalogueOverlay).
@@ -222,6 +252,10 @@ void vtkWindowImage::removeOverlays(const QStringList &keys)
         if (t.hasSet)
             this->removeContourSet(t);
     }
+    if (!measurements.isEmpty())
+        this->removeMeasurements(measurements);   // the actors go with them
+    if (!annotations.isEmpty())
+        this->removeAnnotations(annotations);
     this->refreshOverlayRows();
 }
 
@@ -235,7 +269,12 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
     QStringList keys = tree->selectedOverlayKeys();
     if (!keys.contains(key))
         keys = QStringList{ key };
-    const bool catalogue = vo::kindOfKey(key) == vo::Kind::Catalogue;
+    const vo::Kind kind = vo::kindOfKey(key);
+    if (kind == vo::Kind::Measurement || kind == vo::Kind::Annotation) {
+        this->showMarkMenu(key, keys, globalPos);
+        return;
+    }
+    const bool catalogue = kind == vo::Kind::Catalogue;
     bool shown = false;
     bool canColour = keys.size() == 1;
     if (catalogue) {
@@ -276,8 +315,51 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
         this->removeOverlays(keys);
 }
 
+void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
+                                  const QPoint &globalPos)
+{
+    // A ruler, an angle, a note or an arrow: hide or show, move (a note or an arrow), remove.
+    bool shown = true;
+    const int measId = visivo::meas::idOfKey(key);
+    const int annotId = vo::annotationIdOfKey(key);
+    if (measId > 0) {
+        if (const auto *m = this->m_measurements.find(measId))
+            shown = m->visible;
+    } else {
+        for (const Annotation &a : std::as_const(this->m_annotations))
+            if (a.id == annotId)
+                shown = a.visible;
+    }
+    QMenu menu;
+    menu.setToolTipsVisible(true);
+    QAction *toggle = menu.addAction(shown ? u"Hide"_s : u"Show"_s);
+    QAction *move = nullptr;
+    if (annotId > 0 && keys.size() == 1) {
+        move = menu.addAction(u"Move…"_s);
+        move->setToolTip(u"Click where it goes now; Esc leaves it where it is."_s);
+    }
+    menu.addSeparator();
+    QAction *remove = menu.addAction(keys.size() == 1 ? u"Delete"_s
+                                                      : u"Delete %1 Rows"_s.arg(keys.size()));
+    remove->setToolTip(u"Take it off the image."_s);
+
+    const QPointer<vtkWindowImage> self(this);
+    QAction *chosen = menu.exec(globalPos);
+    if (!self || !chosen)
+        return;
+    if (chosen == toggle)
+        this->setOverlaysVisible(keys, !shown);
+    else if (move && chosen == move)
+        this->beginMoveAnnotation(annotId);
+    else if (chosen == remove)
+        this->removeOverlays(keys);
+}
+
 void vtkWindowImage::activateOverlay(const QString &key)
 {
+    const vo::Kind kind = vo::kindOfKey(key);
+    if (kind == vo::Kind::Measurement || kind == vo::Kind::Annotation)
+        return;   // nothing to edit: a ruler, an angle, a note or an arrow has no settings
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
         // Its settings (labels, bands) are in the Inspector while the overlay is.
         this->refreshToolSettingsPanel(/*reveal=*/true);

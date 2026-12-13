@@ -1,6 +1,5 @@
 #include "LayerListModel.h"
 #include "app/DatasetName.h"
-#include "app/LayerSelection.h"
 #include "app/SessionRemoval.h"
 #include "ImageLayerSet.h"
 #include "ImageLayerLoadTask.h"
@@ -206,9 +205,6 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
                                                      : this->layerSet->isVisible(index.row());
         return visible ? Qt::Checked : Qt::Unchecked;
     }
-    case BlendTickRole: {
-        return m_rows.ticks.contains(index.row());
-    }
     // What the layer card draws on its second row (LayerCardRoles.h).
     case visivo::layercard::ColourMap:
         return QString::fromStdString(this->getColorMapName(index.row()));
@@ -263,39 +259,12 @@ bool LayerListModel::setData(const QModelIndex &index, const QVariant &value, in
         emit this->dataChanged(index, index, { role });
         return true;
     }
-    if (role == BlendTickRole) {
-        this->setBlendTicked(index.row(), value.toBool());
-        return true;
-    }
     if (role == visivo::layercard::CompareSide) {
         emit this->compareSideRequested(index.row(), value.toInt());
         return true;
     }
 
     return false;
-}
-
-void LayerListModel::setBlendTicked(int row, bool ticked)
-{
-    if (row < 0 || row >= this->rowCount() || m_rows.ticks.contains(row) == ticked) {
-        return;
-    }
-    if (ticked)
-        m_rows.ticks.insert(row);
-    else
-        m_rows.ticks.remove(row);
-    emit this->dataChanged(this->index(row), this->index(row), { BlendTickRole });
-}
-
-void LayerListModel::clearBlendTicks()
-{
-    if (m_rows.ticks.isEmpty()) {
-        return;
-    }
-    m_rows.ticks.clear();
-    if (this->rowCount() > 0) {
-        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1), { BlendTickRole });
-    }
 }
 
 void LayerListModel::setCompareSides(int firstRow, int secondRow, const QString &names)
@@ -449,7 +418,7 @@ bool LayerListModel::dropMimeData(const QMimeData *data, Qt::DropAction action, 
     }
     const bool moved = this->layerSet->moveLayer(sourceRow, destinationRow);
     if (moved) {
-        // The ticks and the names follow their layers, not their rows: a name left
+        // The names follow their layers, not their rows: a name left
         // on its row would label whichever layer lands there (#879).
         const int insertIndex = sourceRow < destinationRow ? destinationRow - 1 : destinationRow;
         m_rows.afterMove(sourceRow, insertIndex);

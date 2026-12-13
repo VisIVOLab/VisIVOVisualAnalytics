@@ -240,6 +240,11 @@ void vtkWindowImage::setupRenderer()
                                       &vtkWindowImage::toggleProbeFreeze);
     win->GetInteractor()->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                       &vtkWindowImage::endImageInteraction);
+    // A pending annotation sees the button before anything else does (#891): its release is
+    // where a dragged arrow ends, and a right click gives the placement up.
+    for (unsigned long event : { vtkCommand::LeftButtonReleaseEvent, vtkCommand::RightButtonPressEvent,
+                                 vtkCommand::LeftButtonDoubleClickEvent })
+        win->GetInteractor()->AddObserver(event, this, &vtkWindowImage::annotationPointerEvent);
     win->GetInteractor()->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                       &vtkWindowImage::finishRegionInteraction);
     win->GetInteractor()->AddObserver(vtkCommand::RightButtonPressEvent, this,
@@ -1134,7 +1139,7 @@ void vtkWindowImage::styleLayerDock()
     ui->labelLayerListHdr->hide();   // the section's header says it
     page->removeItem(ui->hboxLayerListHdr);
     layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
-    // How the layers are compared (#577, #48, #860): Overlay, Additive, Swipe or Step in
+    // How the layers are compared (#577, #48, #860): Overlay, Blend, Swipe or Step in
     // one control, with the controls of the mode that is on under it. Swipe's two layers
     // are picked on their cards.
     if (QWidget *compareRow = this->buildCompareRow(layers))
@@ -1196,13 +1201,13 @@ void vtkWindowImage::refreshOverlaysBlock()
 void vtkWindowImage::setAnnotationsVisible(bool visible)
 {
     m_annotationsVisible = visible;
-    for (auto &actor : m_annotTextActors) {
-        if (actor)
-            actor->SetVisibility(visible ? 1 : 0);
-    }
-    for (auto &actor : m_annotArrowActors) {
-        if (actor)
-            actor->SetVisibility(visible ? 1 : 0);
+    // A row hidden in Session Data stays hidden when the whole set is shown again.
+    for (std::size_t i = 0; i < m_annotations.size() && i < m_annotTextActors.size(); ++i) {
+        const bool show = visible && m_annotations[i].visible;
+        if (m_annotTextActors[i])
+            m_annotTextActors[i]->SetVisibility(show);
+        if (i < m_annotArrowActors.size() && m_annotArrowActors[i])
+            m_annotArrowActors[i]->SetVisibility(show);
     }
     if (ui->vtk && ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
@@ -1345,7 +1350,7 @@ void vtkWindowImage::setupInspector()
     // where the user guide sends people, and the Inspector list is where they
     // browse. Adding them only to the Inspector made the documented menu route
     // a dead end.
-    // Additive blend and the RGB composite built on it (issue #45).
+    // The Blend mode and colour by wavelength built on it (issues #45, #881).
     if (!this->m_blend)
         this->setupLayerBlend();
     if (!this->m_actPublicationFigure) {
@@ -1573,6 +1578,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Measure"_s, self->m_actRuler);
     add(u"Measure"_s, self->m_actAngle);
     add(u"Measure"_s, self->m_actClearMeas);
+    add(u"Measure"_s, self->m_actClearAllMeas);
 
     add(u"Statistics"_s, self->m_actHistogram);
     // Issue #493: Gaussian components fitted to a region (position, size, flux).
@@ -1599,8 +1605,8 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Polarisation"_s, self->m_actTogglePolVecs);
 
     // No Layers group (#860): Step, Swipe and Compare in Panels are in the left dock and the
-    // View menu (display, not analysis), Make RGB is beside the layer list, and Save Blended
-    // PNG is beside it and in File > Export.
+    // View menu (display, not analysis); Colour by wavelength and Save blend as PNG are the
+    // Blend block under the Compare control (and Save is in File > Export).
 
     add(u"Products"_s, self->m_actPublicationFigure);
     add(u"Products"_s, self->m_actImageQuality);
@@ -1798,6 +1804,7 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
         cl->addWidget(makeToolBtn(m_actClearMeas, card));
+        cl->addWidget(makeToolBtn(m_actClearAllMeas, card));
         toolsLayout->addWidget(card);
     }
 
@@ -2069,6 +2076,7 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
         cl->addWidget(makeToolBtn(m_actClearMeas, card));
+        cl->addWidget(makeToolBtn(m_actClearAllMeas, card));
         toolsLayout->addWidget(card);
     }
 

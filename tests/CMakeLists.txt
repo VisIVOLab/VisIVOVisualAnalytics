@@ -164,6 +164,8 @@ add_executable(VisIVOTests
     test_catalogue_tool_gate.cpp
     TestCommandGate.h
     TestSaveFitsAs.h
+    TestLayerSourceChoice.h
+    test_layer_source_choice.cpp
     test_command_gate.cpp
     TestToolClarity.h
     test_tool_clarity.cpp
@@ -345,6 +347,10 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestOverlayTreeRows.h
     test_overlay_tree_rows.cpp
+    TestMeasurementList.h
+    test_measurement_list.cpp
+    TestArrowGesture.h
+    test_arrow_gesture.cpp
     TestOpenSelection.h
     test_open_selection.cpp
     TestLayerSelection.h

@@ -9,8 +9,7 @@ Beam (synthesised beam)
   draws it as an ellipse in the bottom-left corner.
 
 Blink
-  Rapid alternation of the image viewer's layers ticked *blend* (or the
-  visible ones), one after the other (*View ▸ Blink Layers*), to spot changes
+  Rapid alternation of the image viewer's visible layers, one after the other (*View ▸ Blink Layers*), to spot changes
   between images. Step, Swipe and Panels are the other ways to compare
   layers. See [Image viewer](image-viewer.md#layer-sets-step-swipe-panels-blend-and-blink).
 

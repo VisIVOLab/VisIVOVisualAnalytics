@@ -31,6 +31,7 @@
 #include "TestCommandGate.h"
 #include "TestToolClarity.h"
 #include "TestSaveFitsAs.h"
+#include "TestLayerSourceChoice.h"
 #include "TestFileSheetPath.h"
 #include "TestFieldCardModel.h"
 #include "TestFieldSelection.h"
@@ -155,6 +156,8 @@
 #include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
 #include "TestOverlayTreeRows.h"
+#include "TestMeasurementList.h"
+#include "TestArrowGesture.h"
 #include "TestOpenSelection.h"
 #include "TestLayerSelection.h"
 #include "TestLayerSwipe.h"
@@ -220,6 +223,7 @@ int main(int argc, char *argv[])
     { TestCommandGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestToolClarity t; status |= QTest::qExec(&t, argc, argv); }
     { TestSaveFitsAs t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLayerSourceChoice t; status |= QTest::qExec(&t, argc, argv); }
     { TestFileSheetPath t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestFieldCardModel   t; status |= QTest::qExec(&t, argc, argv); }
@@ -335,6 +339,8 @@ int main(int argc, char *argv[])
     { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestOverlayTreeRows  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestMeasurementList  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestArrowGesture  t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenSelection    t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerSwipe       t; status |= QTest::qExec(&t, argc, argv); }

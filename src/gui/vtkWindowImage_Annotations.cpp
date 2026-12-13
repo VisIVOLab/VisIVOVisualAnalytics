@@ -1,5 +1,6 @@
 #include "vtkWindowImage.h"
 #include "FileSheet.h"
+#include "OverlayTreeRows.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
@@ -105,6 +106,8 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <set>
+#include <utility>
 #include <cmath>
 #include <cstring>
 #include <sstream>
@@ -169,6 +172,8 @@ void vtkWindowImage::addTextAnnotation()
     visivo::raiseHostWindow(this);   // the key goes back to the image window, not the Data Hub
     if (!ok || text.trimmed().isEmpty()) return;
 
+    this->disarmDrawingTools();
+    m_annotMoveId = 0;   // a new one, not the move of another that was waiting
     m_pendingAnnotText = text.trimmed();
     m_annotPlaceMode = AnnotPlaceMode::Text;
     ui->vtk->setCursor(Qt::CrossCursor);
@@ -188,6 +193,9 @@ void vtkWindowImage::addArrowAnnotation()
     visivo::raiseHostWindow(this);
     if (!ok) return;
 
+    this->disarmDrawingTools();
+    m_annotMoveId = 0;
+    m_arrowGesture.reset();
     m_pendingAnnotText = text.trimmed();
     m_annotPlaceMode = AnnotPlaceMode::ArrowTip;
     ui->vtk->setCursor(Qt::CrossCursor);
@@ -196,6 +204,27 @@ void vtkWindowImage::addArrowAnnotation()
 
 void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
 {
+    // The annotation made now: a new one, or (Move…) the one with m_annotMoveId, which it
+    // replaces and whose number, row and visibility it keeps.
+    const auto finish = [this](Annotation ann) {
+        bool replaced = false;
+        if (m_annotMoveId > 0) {
+            for (Annotation &old : m_annotations) {
+                if (old.id != m_annotMoveId)
+                    continue;
+                ann.id = old.id;
+                ann.number = old.number;
+                ann.visible = old.visible;
+                old = ann;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced)
+            m_annotations.push_back(ann);
+        cancelAnnotationPlacement();   // also ends the move
+        refreshAnnotationOverlay();
+    };
     switch (m_annotPlaceMode) {
     case AnnotPlaceMode::Text: {
         Annotation ann;
@@ -203,9 +232,7 @@ void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
         ann.text = m_pendingAnnotText;
         ann.worldX = worldX;
         ann.worldY = worldY;
-        m_annotations.push_back(ann);
-        cancelAnnotationPlacement();
-        refreshAnnotationOverlay();
+        finish(ann);
         break;
     }
     case AnnotPlaceMode::ArrowTip:
@@ -223,14 +250,95 @@ void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
         ann.worldY = worldY;
         ann.arrowEndX = m_pendingArrowTipX;
         ann.arrowEndY = m_pendingArrowTipY;
-        m_annotations.push_back(ann);
-        cancelAnnotationPlacement();
-        refreshAnnotationOverlay();
+        finish(ann);
         break;
     }
     default:
         break;
     }
+}
+
+void vtkWindowImage::annotationPointerEvent(vtkObject *, unsigned long eventId, void *)
+{
+    if (eventId == vtkCommand::LeftButtonReleaseEvent)
+        m_annotPressTaken = false;
+    if (m_annotPlaceMode == AnnotPlaceMode::None) {
+        m_arrowGesture.reset();
+        return;
+    }
+    // A right click gives the placement up (it is how this function was bound before the
+    // arrow had a drag, and the one gesture that never was a placement).
+    if (eventId == vtkCommand::RightButtonPressEvent) {
+        this->cancelAnnotationPlacement();
+        return;
+    }
+    if (!ui->vtk->renderWindow() || !ui->vtk->renderWindow()->GetInteractor())
+        return;
+    // A text or an arrow's tip clicked twice fast: VTK delivers the second press as a
+    // double-click, which would otherwise be swallowed here (the press observer never sees it).
+    if (eventId == vtkCommand::LeftButtonDoubleClickEvent
+        && (m_annotPlaceMode == AnnotPlaceMode::Text || m_annotPlaceMode == AnnotPlaceMode::ArrowTip)) {
+        // The guards of the press path: not while the window is busy or a catalogue box is drawn.
+        if (this->isBusy() || this->m_vlkbSelectActive)
+            return;
+        if (const int *at = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition())
+            this->annotationPress(at[0], at[1]);
+        return;
+    }
+    if (m_annotPlaceMode != AnnotPlaceMode::ArrowLabel)
+        return;
+    const int *position = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition();
+    if (!position)
+        return;
+    // The button of the tip press going up ends a drag (the label is here) or a click (the
+    // label is still to be clicked). A double-click is the second click of a click-click that
+    // came fast, which VTK may deliver as a double-click and not as a press.
+    bool place = false;
+    if (eventId == vtkCommand::LeftButtonReleaseEvent)
+        place = m_arrowGesture.releaseEndsDrag(position[0], position[1]);
+    else if (eventId == vtkCommand::LeftButtonDoubleClickEvent)
+        place = true;
+    if (!place) {
+        this->updateViewHint();   // after a click the hint asks for a click, not a release
+        return;
+    }
+    auto *ren = this->rendererAt(position[0], position[1]);
+    double wc[3];
+    if (ren && displayToWorldIn(ren, position[0], position[1], wc)) {
+        this->placeAnnotationAt(wc[0], wc[1]);
+        ui->vtk->renderWindow()->Render();
+    }
+}
+
+void vtkWindowImage::annotationPress(int x, int y)
+{
+    auto *ren = this->rendererAt(x, y);
+    double wc[3];
+    if (!ren || !displayToWorldIn(ren, x, y, wc))
+        return;
+    const bool tipPress = this->m_annotPlaceMode == AnnotPlaceMode::ArrowTip;
+    m_annotPressTaken = true;
+    this->placeAnnotationAt(wc[0], wc[1]);
+    // The button is down on the tip: its release tells a drag from a click (#891).
+    if (tipPress && this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
+        this->m_arrowGesture.tipPressed(x, y);
+        this->updateViewHint();
+    }
+    ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::disarmDrawingTools()
+{
+    // A region, ruler or angle that is armed acts on the same press (the region callback
+    // has priority), so a placement starts with them off, as the Annotate mode does.
+    const QPointer<QAction> armed[] = {
+        this->actionBoxRegion, this->actionCircleRegion, this->actionPolygonRegion,
+        this->actionAnnulusRegion, this->actionPointRegion, this->actionLineRegion,
+        this->actionPolylineRegion, this->m_actRuler, this->m_actAngle
+    };
+    for (const QPointer<QAction> &action : armed)
+        if (action && action->isChecked())
+            action->setChecked(false);
 }
 
 void vtkWindowImage::updateAnnotationPreview(double worldX, double worldY)
@@ -252,6 +360,8 @@ void vtkWindowImage::updateAnnotationPreview(double worldX, double worldY)
 void vtkWindowImage::cancelAnnotationPlacement()
 {
     m_annotPlaceMode = AnnotPlaceMode::None;
+    m_annotMoveId = 0;
+    m_arrowGesture.reset();
     this->syncModeStrip();
     m_pendingAnnotText.clear();
     m_annotPreviewActor->VisibilityOff();
@@ -269,9 +379,10 @@ QString vtkWindowImage::placementHint() const
     case AnnotPlaceMode::Text:
         return u"Click on the image to place the text"_s;
     case AnnotPlaceMode::ArrowTip:
-        return u"Click where the arrow points"_s;
+        return u"Press where the arrow points and drag to the label, or click the tip and then the label"_s;
     case AnnotPlaceMode::ArrowLabel:
-        return u"Move to where the label goes and click"_s;
+        return m_arrowGesture.buttonHeld() ? u"Release where the label goes"_s
+                                           : u"Click where the label goes"_s;
     case AnnotPlaceMode::None:
         break;
     }
@@ -313,10 +424,10 @@ void vtkWindowImage::cancelPendingPlacement()
     }
     if (m_measMode == MeasurementMode::None)
         return;
-    // The first Esc drops the measurement in hand, the next leaves the tool.
+    // The first Esc drops the measurement in hand (the ones finished stay, #884), the next
+    // leaves the tool.
     if (!m_measPoints.empty()) {
-        this->clearMeasurement();
-        this->syncModeStrip();
+        this->clearMeasurementDraft();
         return;
     }
     for (QAction *a : { m_actRuler.data(), m_actAngle.data() })
@@ -335,13 +446,73 @@ void vtkWindowImage::clearAnnotations()
     m_annotations.clear();
     m_annotTextActors.clear();
     m_annotArrowActors.clear();
+    if (m_annotMoveId > 0)
+        cancelAnnotationPlacement();
+    this->refreshOverlaysBlock();   // the count, and the rows of Session Data
     if (ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::removeAnnotations(const QList<int> &ids)
+{
+    const auto gone = std::remove_if(m_annotations.begin(), m_annotations.end(),
+                                     [&ids](const Annotation &a) { return ids.contains(a.id); });
+    if (gone == m_annotations.end())
+        return;
+    m_annotations.erase(gone, m_annotations.end());
+    // The one being moved went: what is placed next is a new one.
+    if (m_annotMoveId > 0 && ids.contains(m_annotMoveId))
+        cancelAnnotationPlacement();
+    refreshAnnotationOverlay();   // rebuilds the actors: the removed ones are released
+}
+
+void vtkWindowImage::setAnnotationRowsVisible(const QList<int> &ids, bool visible)
+{
+    bool any = false;
+    for (Annotation &a : m_annotations)
+        if (ids.contains(a.id) && a.visible != visible) {
+            a.visible = visible;
+            any = true;
+        }
+    if (any)
+        refreshAnnotationOverlay();
+}
+
+void vtkWindowImage::beginMoveAnnotation(int id)
+{
+    const auto it = std::find_if(m_annotations.cbegin(), m_annotations.cend(),
+                                 [id](const Annotation &a) { return a.id == id; });
+    if (it == m_annotations.cend())
+        return;
+    if (m_annotPlaceMode != AnnotPlaceMode::None)
+        cancelAnnotationPlacement();
+    this->disarmDrawingTools();
+    // The old one stays where it is until the new place is clicked; Esc keeps it there.
+    m_annotMoveId = id;
+    m_pendingAnnotText = it->text;
+    m_annotPlaceMode = it->type == Annotation::Arrow ? AnnotPlaceMode::ArrowTip : AnnotPlaceMode::Text;
+    ui->vtk->setCursor(Qt::CrossCursor);
+    this->syncModeStrip();
 }
 
 void vtkWindowImage::refreshAnnotationOverlay()
 {
     auto *ren = ui->vtk->renderWindow()
                 ? ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer() : nullptr;
+    // A note or an arrow is a row of Session Data, known by an id and numbered per type
+    // ("Arrow 2"). Those that came without (loaded from a file, handed over from another
+    // window) are numbered here, and a number or id met twice is given a new one. Ids never
+    // repeat in a window, also after a delete (m_annotLastId only goes up).
+    {
+        std::vector<visivo::overlays::AnnotationTag> tags;
+        for (const Annotation &a : m_annotations)
+            tags.push_back({ a.type == Annotation::Arrow, a.id, a.number });
+        m_annotLastId = visivo::overlays::numberAnnotations(tags, m_annotLastId);
+        for (std::size_t i = 0; i < m_annotations.size(); ++i) {
+            m_annotations[i].id = tags[i].id;
+            m_annotations[i].number = tags[i].number;
+        }
+    }
+
     if (!ren) return;
 
     for (auto &a : m_annotTextActors) if (a) ren->RemoveViewProp(a);
@@ -387,11 +558,11 @@ void vtkWindowImage::refreshAnnotationOverlay()
     // The actors are rebuilt from scratch here, so the visibility toggle has to
     // be re-applied: otherwise hiding the annotations and then adding one shows
     // the whole set again.
-    if (!m_annotationsVisible) {
-        for (auto &actor : m_annotTextActors)
-            if (actor) actor->SetVisibility(0);
-        for (auto &actor : m_annotArrowActors)
-            if (actor) actor->SetVisibility(0);
+    // A row hidden in Session Data hides its own.
+    for (std::size_t i = 0; i < m_annotations.size(); ++i) {
+        const bool show = m_annotationsVisible && m_annotations[i].visible;
+        if (m_annotTextActors[i]) m_annotTextActors[i]->SetVisibility(show);
+        if (m_annotArrowActors[i]) m_annotArrowActors[i]->SetVisibility(show);
     }
     this->refreshOverlaysBlock();
 
@@ -505,19 +676,18 @@ void vtkWindowImage::toggleBlink(bool active)
         // Step shows one layer by hand; Blink shows them by itself.
         if (m_actStepLayers && m_actStepLayers->isChecked())
             m_actStepLayers->setChecked(false);
-        // The additive sum is drawn over the layers and would hide the blink.
-        if (m_blendAdditive)
-            setBlendAdditive(false);
+        // The blend image is drawn over the layers and would hide the blink.
+        if (m_blendOn)
+            setBlendOn(false);
         // So does a swipe: it keeps two layers on screen.
         if (m_swipeActive && m_actSwipe)
             m_actSwipe->setChecked(false);
         // And panels: each layer is on its own panel, there is nothing to alternate.
         if (this->panelsActive() && m_actPanels)
             m_actPanels->setChecked(false);
-        // The ticked layers when there are two or more, else the visible ones
-        // (#577): fixed now, as the layers themselves, for the whole blink.
-        const QList<int> rows = visivo::layersel::blinkRows(this->layers->blendTicked(),
-                                                            this->layers->visibility());
+        // The visible layers (#881; every layer when fewer than two are shown): fixed now,
+        // as the layers themselves, for the whole blink.
+        const QList<int> rows = visivo::layersel::blinkRows(this->layers->visibility());
         m_blinkActors.clear();
         for (int row : rows)
             m_blinkActors.append(this->layers->getLayerActor(row));

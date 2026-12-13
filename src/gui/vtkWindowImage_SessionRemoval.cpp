@@ -120,7 +120,7 @@ bool vtkWindowImage::removeLayerRow(int row)
     if (!this->layers->removeLayer(row) || this->layers->rowCount() != before - 1)
         return false;
 
-    // The additive blend keeps each layer's resampled pixels and holds its image:
+    // The Blend mode keeps each layer's resampled pixels and holds its image:
     // a removed layer must not stay in it, in memory or in the next composite.
     this->dropBlendCache();
 
@@ -504,8 +504,8 @@ bool vtkWindowImage::removeMasterLayer()
 
     QString text = u"%1 is the image this window is built on: its coordinates, data and pixel "
                    u"grid are the frame of every other layer. The window is rebuilt on %2, "
-                   u"with %3 other layer(s) added on top of it; regions and annotations are "
-                   u"moved to its pixels through the sky."_s
+                   u"with %3 other layer(s) added on top of it; regions, measurements and "
+                   u"annotations are moved to its pixels through the sky."_s
                            .arg(nameOf(master), nameOf(next), QString::number(paths.size()));
     if (plan.duplicates > 0)
         text += u" %1 more layer(s) are copies of %2 itself and are not added again."_s.arg(
@@ -537,8 +537,8 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(b
             done(next == this);
         return;
     }
-    // The annotations are points of this image's pixels like any region's
-    // centre, so they travel with the regions and are told apart by a name no
+    // The annotations and the measurements are points of this image's pixels like any
+    // region's centre, so they travel with the regions and are told apart by a name no
     // region of the user's can have (a fresh token in front of it).
     const QString tag = u"annotation-anchor-%1-"_s.arg(
             QUuid::createUuid().toString(QUuid::WithoutBraces));
@@ -556,6 +556,16 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(b
         if (a.type == Annotation::Arrow)
             point(a.arrowEndX, a.arrowEndY, 1);
     }
+    // A ruler or an angle is its clicked points: each goes as a point named after the
+    // measurement ("m<id>.<index>") so it is read back whole.
+    for (const auto &m : m_measurements.items())
+        for (std::size_t j = 0; j < m.world.size(); ++j) {
+            vr::Region r;
+            r.shape = vr::Shape::Point;
+            r.center = { m.world[j][0], m.world[j][1] };
+            r.name = u"%1m%2.%3"_s.arg(tag).arg(m.id).arg(j);
+            moving.push_back(r);
+        }
     if (moving.empty()) {
         if (done)
             done(true);
@@ -563,6 +573,7 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(b
     }
 
     const std::vector<Annotation> annotations = m_annotations;
+    const std::vector<visivo::meas::Measurement> measurements = m_measurements.items();
     const QPointer<vtkWindowImage> target(next);
     // Run by the replacement, not by this window: the watcher and the report
     // belong to it, so the transfer does not end if this window is closed on the
@@ -570,7 +581,7 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(b
     vr::sendRegionsToDataset(
             next, moving, this->regionContext(), next->regionContext(),
             u"from %1"_s.arg(visivo::datasetDisplayName(this->filepath)),
-            [target, annotations, tag](const vr::ImportResult &result) {
+            [target, annotations, measurements, tag](const vr::ImportResult &result) {
                 if (!target)
                     return;
                 vr::ImportResult regionsOnly = result;
@@ -602,6 +613,24 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(b
                     target->m_annotations.push_back(a);
                 }
                 target->refreshAnnotationOverlay();
+                // A measurement with a point off the new image is left out, as an annotation is;
+                // the rest keep their order and visibility, and are numbered afresh in the new window.
+                for (const auto &m : measurements) {
+                    std::vector<visivo::meas::Point> world;
+                    for (std::size_t j = 0; j < m.world.size(); ++j) {
+                        const auto at = anchors.constFind(u"%1m%2.%3"_s.arg(tag).arg(m.id).arg(j));
+                        if (at == anchors.cend())
+                            break;
+                        world.push_back({ at->at(0), at->at(1) });
+                    }
+                    if (world.size() != m.world.size())
+                        continue;
+                    // The distance is read again on the new image: its sky scale may differ.
+                    const QString summary = target->measurementView(m.kind, world).summary;
+                    const auto &made = target->m_measurements.add(m.kind, std::move(world), summary);
+                    target->m_measurements.setVisible(made.id, m.visible);
+                }
+                target->syncMeasurementActors();
             },
             [target, done](const vr::ImportResult &result) {
                 // The new window was closed meanwhile: this one, which still has
