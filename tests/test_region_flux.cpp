@@ -288,6 +288,11 @@ void TestRegionFlux::aBackgroundRegionIsDrawnDashedAndTagged()
     const QJsonObject drawn = cmd.value(u"regions"_s).toArray().first().toObject();
     QCOMPARE(drawn.value(u"style"_s).toString(), u"dashed"_s);
     QCOMPARE(drawn.value(u"labels"_s).toArray().first().toObject().value(u"text"_s).toString(), u"bg"_s);
+    // The tag stands at the top-left corner, off the rotation handle on the middle of the edge.
+    const auto b = bounds(*list.find(id));
+    QCOMPARE(drawnLabelAt(*list.find(id))[0], b[0]);
+    QCOMPARE(drawnLabelAt(*list.find(id))[1], b[3]);
+    QCOMPARE(drawn.value(u"labels"_s).toArray().first().toObject().value(u"at"_s).toArray().first().toDouble(), b[0]);
     // The style the user chose wins, and a shown name keeps the tag after it.
     Region r = *list.find(id);
     r.lineStyle = LineStyle::Dotted;

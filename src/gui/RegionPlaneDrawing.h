@@ -94,10 +94,9 @@ inline QJsonObject planeDrawingCommand(const RegionList &list, const RegionColou
                 labels.append(QJsonObject{ { QStringLiteral("text"), r.text },
                                            { QStringLiteral("at"), detail::pointJson(r.center) } });
         } else if (const QString tag = drawnLabel(r); !tag.isEmpty()) {
-            const auto b = bounds(r);
             labels.append(QJsonObject{
                     { QStringLiteral("text"), tag },
-                    { QStringLiteral("at"), detail::pointJson({ (b[0] + b[1]) / 2.0, b[3] }) } });
+                    { QStringLiteral("at"), detail::pointJson(drawnLabelAt(r)) } });
         }
         if (!labels.isEmpty())
             o[QStringLiteral("labels")] = labels;

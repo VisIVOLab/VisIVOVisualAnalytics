@@ -58,6 +58,7 @@
 
 namespace visivo::figure { struct Context; struct RgbComposite; }
 class WorkspaceChrome;
+class LteInputGate;
 class RegionSessionController;
 class ImageLayerController;
 class ImageLayerImportService;
@@ -1538,6 +1539,7 @@ protected:
     /// answer in a window of its own. The block is made when the tool is first
     /// switched on and kept, so a run in flight still has somewhere to report.
     QPointer<QAction> m_actLteCo;
+    QPointer<LteInputGate> m_lteGate;   ///< greys it until the session holds two inputs (#885)
     void setupLteTool();
     void setLteToolOn(bool on);
     void showLteResult(const LteRun &run);

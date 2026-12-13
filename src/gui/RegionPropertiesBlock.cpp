@@ -306,9 +306,13 @@ void RegionPropertiesBlock::rebuildFields()
         m_vertices->setMinimumHeight(140);
         // A row as tall as the cell editor the theme gives a line edit: a shorter
         // row clips what is typed (#883).
+        // The theme pads a table item by 6 px above and below, and an editor is given
+        // the item's rect less that padding: the editor was 12 px shorter than the line
+        // edit it is, and clipped the digits. No vertical padding here.
+        m_vertices->setStyleSheet(u"QTableView::item { padding: 0px 4px; }"_s);
         {
             const QLineEdit sample(m_fieldsHost);
-            const int rowHeight = sample.sizeHint().height() + 4;
+            const int rowHeight = sample.sizeHint().height() + 2;
             m_vertices->verticalHeader()->setMinimumSectionSize(rowHeight);
             m_vertices->verticalHeader()->setDefaultSectionSize(rowHeight);
         }

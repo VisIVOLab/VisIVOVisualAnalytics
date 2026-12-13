@@ -288,8 +288,7 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
         if (r.shape == visivo::regions::Shape::Text) {
             label(r.text, r.center, rgb, isSel, r.labelSize);
         } else if (const QString tag = visivo::regions::drawnLabel(r); !tag.isEmpty()) {
-            const auto b = visivo::regions::bounds(r);
-            label(tag, { (b[0] + b[1]) / 2.0, b[3] }, rgb, isSel, r.labelSize);
+            label(tag, visivo::regions::drawnLabelAt(r), rgb, isSel, r.labelSize);
         }
         addLines(r, isSel, visivo::regions::openPaths(r), /*closed=*/false, rgb);
         if (r.shape == visivo::regions::Shape::Point) {

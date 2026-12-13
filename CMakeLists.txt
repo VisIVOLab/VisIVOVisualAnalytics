@@ -718,6 +718,8 @@ set(PROJECT_SOURCES
         src/gui/ParametersBadge.h
         src/gui/LteParamBlock.cpp
         src/gui/LteParamBlock.h
+        src/gui/LteInputGate.cpp
+        src/gui/LteInputGate.h
         src/gui/LteResultView.cpp
         src/gui/LteResultView.h
         src/gui/LinewidthBlock.cpp

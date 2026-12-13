@@ -655,6 +655,16 @@ inline std::array<double, 4> bounds(const Region &r)
     return { 0, 0, 0, 0 };
 }
 
+/// Where the label of a region is written (list pixels): above the middle of its
+/// bounds, as ds9 does. A background region's tag goes to the top-left corner
+/// instead: a selected region's rotation handle stands on the middle of the top
+/// edge and would be drawn over it.
+inline Vec2 drawnLabelAt(const Region &r)
+{
+    const auto b = bounds(r);
+    return isBackground(r) ? Vec2{ b[0], b[3] } : Vec2{ (b[0] + b[1]) / 2.0, b[3] };
+}
+
 /// The closed outlines to draw: one loop for most shapes, two for an annulus
 /// (outer, then inner; the inner one is empty at radius 0), none for a point,
 /// which the viewer marks itself. A loop does not repeat its first vertex.
