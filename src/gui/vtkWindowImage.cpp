@@ -2489,30 +2489,20 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
     const double scalingFactor = astroLayer.getSecPix() / astroMaster.getSecPix();
     result.spacing = { decim.scaleX * scalingFactor, decim.scaleY * scalingFactor, 1. };
 
-    // Origin: where the FIRST DISPLAYED pixel sits in master pixels. It is the
-    // source pixel decim.origin, not source (0,0) - on a decimated layer those
-    // are not the same place.
-    double pos[2];
-    double pix[2] = { decim.originX, decim.originY };
-    astroLayer.xy2sky(pix, pos, WCS_J2000);
-    astroMaster.sky2xy(pos, pix, WCS_J2000);
-    result.origin = { pix[0], pix[1], 0. };
-
-    // Rotation: the same measurement as the local path - the angle of the
-    // layer's +Y axis in the master's frame, signed - over a span of 100
-    // DISPLAYED pixels so a decimated layer measures the same arc.
-    pix[0] = decim.originX;
-    pix[1] = decim.originY + 100. * decim.scaleY;
-    astroLayer.xy2sky(pix, pos, WCS_J2000);
-    astroMaster.sky2xy(pos, pix, WCS_J2000);
-    const double dx = pix[0] - result.origin[0];
-    const double dy = pix[1] - result.origin[1];
-    // VTK's RotateWXYZ(theta, 0,0,1) maps the layer's +Y to (-sin theta, cos theta),
-    // so reaching the master-space direction (dx, dy) needs theta = atan2(-dx, dy).
-    // atan2(dx, dy) has the right magnitude and the WRONG SIGN: a layer rotated
-    // -30 deg was drawn at +30. (The formula it replaced, 90 - atan|dy/dx|, had
-    // no sign at all, so this was never right - it is now.)
-    result.rotationDegrees = std::atan2(-dx, dy) * 180. / vtkMath::Pi();
+    // Origin and rotation: where the FIRST DISPLAYED pixel sits in master pixels
+    // (the source pixel decim.origin, not source (0,0): on a decimated layer those
+    // are not the same place), and the tilt of the layer's +Y axis there, measured
+    // over 100 DISPLAYED pixels so a decimated layer measures the same arc. The
+    // same call as the local path.
+    AstroUtils::Placement placement;
+    if (astroLayer.placeOnto(astroMaster, decim.originX, decim.originY, 100. * decim.scaleY,
+                             placement)) {
+        result.origin = { placement.originX, placement.originY, 0. };
+        result.rotationDegrees = placement.rotationDegrees;
+    } else {
+        result.origin = { std::nan(""), std::nan(""), 0. };
+        result.rotationDegrees = std::nan("");
+    }
 
     if (!std::isfinite(result.spacing[0]) || !std::isfinite(result.spacing[1])
         || result.spacing[0] <= 0. || result.spacing[1] <= 0.

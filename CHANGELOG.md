@@ -13,6 +13,18 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Layers on the right sub-pixel (#880)
+
+- **A layer of another pixel size sits where its pixel edges are on the sky.** The
+  placement fed 0-based pixel indices to libwcs, which counts from 1, so every layer
+  was drawn `1 - s` base pixels off, `s` being its pixel size over the base's (a shift
+  equal to the base pixel minus the layer pixel, in arcseconds). Hi-GAL 500 µm over a
+  160 µm base was 7″ off and 350 µm 3.5″ off, so a strip of the finer layer showed past
+  the coarser one. Layers of the base's own pixel size were unaffected. The local
+  reader, the backend reader (full and decimated layers) and the legacy add-by-path
+  route now share one call, `AstroUtils::placeOnto`; Overlay, Additive blend and its
+  PNG, Swipe, panels and blink follow.
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads

@@ -291,24 +291,17 @@ void ImageLayerSet::registerLayerToMaster(ImageLayer &layer)
     AstroUtils astroMaster(this->layers[this->masterIdx]->getFilepath());
     AstroUtils astroNewLayer(layer.getFilepath());
 
+    // Placed first: a layer with no usable position keeps its own geometry
+    // rather than a new spacing at an old origin.
+    AstroUtils::Placement placement;
+    if (!astroNewLayer.placeOnto(astroMaster, 0., 0., 100., placement))
+        return;
     const double scalingFactor = astroNewLayer.getSecPix() / astroMaster.getSecPix();
     const double spacing[3] = { scalingFactor, scalingFactor, 1. };
     layer.setSpacing(spacing);
-
-    double posNewLayer[2];
-    double pix[2] = { 0., 0. };
-    astroNewLayer.xy2sky(pix, posNewLayer, WCS_J2000);
-    astroMaster.sky2xy(posNewLayer, pix, WCS_J2000);
-    const double origin[3] = { pix[0], pix[1], 0. };
+    const double origin[3] = { placement.originX, placement.originY, 0. };
     layer.setOrigin(origin);
-
-    pix[0] = 0.;
-    pix[1] = 100.;
-    astroNewLayer.xy2sky(pix, posNewLayer, WCS_J2000);
-    astroMaster.sky2xy(posNewLayer, pix, WCS_J2000);
-    const double m = std::abs((pix[1] - origin[1]) / (pix[0] - origin[0]));
-    const double angle = 90. - std::atan(m) * 180. / vtkMath::Pi();
-    layer.setRotation(angle);
+    layer.setRotation(placement.rotationDegrees);
 }
 
 void ImageLayerSet::refreshLayerNumbers()
