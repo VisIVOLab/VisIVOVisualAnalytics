@@ -21,6 +21,9 @@
 
 #include "ToolParamBlock.h"
 
+#include <QList>
+#include <QPersistentModelIndex>
+
 #include <functional>
 #include <vector>
 
@@ -68,6 +71,10 @@ private:
     void sortByWavelength();
     /// The same, once the event loop is back (see the .cpp for why not at once).
     void queueSort();
+    /// Asks the predicate again for the layers added since, once the event loop is back
+    /// (their images were not placed yet when they were added), and unticks those that
+    /// turn out not to overlap the base.
+    void queueTickCheck();
     static int rowOf(const QListWidgetItem *item);
 
     QAbstractItemModel *m_layers;
@@ -75,6 +82,8 @@ private:
     std::function<double(int)> m_wavelengthOf;
     std::function<bool(int)> m_tickedAtStart;
     bool m_sortQueued{ false };
+    bool m_tickCheckQueued{ false };
+    QList<QPersistentModelIndex> m_ticksToCheck;   ///< layers added, their tick not yet confirmed
     bool m_userOrdered{ false };   ///< a row was dragged: the order is the user's now
     std::vector<int> m_rowsBeforeReset;   ///< each item's layer row when a reset began
 };

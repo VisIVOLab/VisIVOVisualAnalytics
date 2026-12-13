@@ -1592,6 +1592,9 @@ protected:
     QPointer<QAction> m_actBlend;
     QPointer<QAction> m_actMakeRgb;
     QPointer<RgbToolBlock> m_rgbBlock;
+    /// The layers "Colour by wavelength" coloured, by actor: the map it gave and the hue
+    /// balance of that whole set (visivo::blend::HueMark). Dropped with a removed layer.
+    QHash<const vtkImageSlice *, visivo::blend::HueMark> m_hueMarks;
     QPointer<QAction> m_actSaveBlend;
     void setupLayerBlend();
     void setBlendOn(bool on);
@@ -1762,7 +1765,7 @@ protected:
     std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
     std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
     std::vector<LutColourBar *> m_rgbBars;                ///< one colour bar per blended layer
-    std::vector<const void *> m_rgbBarKey;                ///< the tables they were made for
+    std::vector<unsigned long long> m_rgbBarKey;          ///< the tables and gains they were made for
     std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
     std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
     std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for

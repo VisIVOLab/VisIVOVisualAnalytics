@@ -86,6 +86,14 @@ void LutColourBar::setTitle(const QString &title)
         m_bar->setTitle(title);
 }
 
+void LutColourBar::setChannelGain(const std::array<float, 3> &gain)
+{
+    if (gain == m_gain)
+        return;
+    m_gain = gain;
+    scheduleRefresh();
+}
+
 void LutColourBar::setNote(const QString &note)
 {
     if (note == m_note)
@@ -151,7 +159,11 @@ void LutColourBar::refresh()
             [=](double u) {
                 return vtkLog ? lo * std::pow(hi / lo, u) : LutScale::valueAt(mode, u, lo, hi, gamma);
             },
-            [lut](double value, double *rgb) { lut->GetColor(value, rgb); });
+            [lut, gain = m_gain](double value, double *rgb) {
+                lut->GetColor(value, rgb);
+                for (int c = 0; c < 3; ++c)
+                    rgb[c] *= gain[static_cast<std::size_t>(c)];
+            });
     m_bar->setTitle(m_title);
     m_bar->setNote(m_note);
     // The room for the labels: the widest of the whole range's, else the widest so far.

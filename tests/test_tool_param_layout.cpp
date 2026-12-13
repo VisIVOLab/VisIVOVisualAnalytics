@@ -362,6 +362,26 @@ private slots:
             QVERIFY(!b->text().contains(QStringLiteral("Add image")));
     }
 
+    void rgbListRechecksALayerAddedBeforeItWasPlaced()
+    {
+        QStringListModel layers(QStringList{ QStringLiteral("a"), QStringLiteral("b") });
+        // Row 2 cannot be told at insertion (not placed yet), then turns out not to overlap.
+        bool placed = false;
+        RgbToolBlock block(&layers, {}, [&placed](int row) { return row < 2 || !placed; });
+        QVERIFY(layers.insertRows(2, 1));
+        QVERIFY(layers.setData(layers.index(2), QStringLiteral("other field")));
+        std::vector<int> chosen, left;
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen.size(), size_t(3));   // ticked for now
+        placed = true;
+        QTest::qWait(20);   // the event loop comes back: the tick is asked again
+        chosen.clear();
+        left.clear();
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 0, 1 }));
+        QCOMPARE(left, (std::vector<int>{ 2 }));
+    }
+
     void rgbApplyNeedsTwoImages()
     {
         QStringListModel layers(QStringList{ QStringLiteral("a"), QStringLiteral("b") });

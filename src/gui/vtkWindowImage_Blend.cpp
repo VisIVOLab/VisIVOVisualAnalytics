@@ -133,7 +133,8 @@ struct Parts
 /// What the window's layers contribute right now: the visible layers (#881; the
 /// per-card tick of #577 is gone). False when nothing can be blended (no base
 /// image, no layer in the set).
-bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Parts &out)
+bool collectParts(const LayerListModel &layers, const QList<bool> &visible,
+                  const QHash<const vtkImageSlice *, HueMark> &marks, Parts &out)
 {
     const int master = layers.getMasterIndex();
     out.baseData = layers.getImageData(master);
@@ -171,19 +172,14 @@ bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Part
         p.row = row;
         out.parts.push_back(std::move(p));
     }
-    // The layers coloured by wavelength are balanced as a set (hueBalance); a layer on
-    // any other colour map keeps its own colours.
-    std::vector<int> hues;
-    for (const Part &p : out.parts)
-        hues.push_back(hueIndexOfMap(layers.getColorMapName(p.row)));
-    std::vector<int> used;
-    for (int h : hues)
-        if (h >= 0)
-            used.push_back(h);
-    const ChannelGain gain = hueBalance(used);
-    for (std::size_t k = 0; k < out.parts.size(); ++k)
-        if (hues[k] >= 0)
-            out.parts[k].gain = gain;
+    // The layers "Colour by wavelength" coloured carry the balance of the set it applied
+    // (not of what is visible now); a layer whose map was changed by hand, or that was
+    // never coloured by the tool, keeps its own colours.
+    for (Part &p : out.parts) {
+        const auto mark = marks.constFind(layers.getLayerActor(p.row));
+        if (mark != marks.constEnd() && mark->map == layers.getColorMapName(p.row))
+            p.gain = mark->gain;
+    }
     return !out.parts.empty();
 }
 
@@ -542,7 +538,7 @@ void vtkWindowImage::syncRgbBars()
     // channel only. Without a blend (or with one layer) the single bar is back.
     Parts src;
     const bool want = this->m_blendOn && this->layers && this->barColumn
-            && collectParts(*this->layers, this->userLayerVisibility(), src)
+            && collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)
             && src.parts.size() >= 2;
     const std::size_t count = want ? src.parts.size() : 0;
     while (this->m_rgbBars.size() < count) {
@@ -565,6 +561,7 @@ void vtkWindowImage::syncRgbBars()
                     : std::make_pair(LutScale::Mode::Linear, 2.0);
         });
         bar->setLookupTable(p.lut);
+        bar->setChannelGain(p.gain);   // the colours the picture adds, not the raw table's
         bar->setTitle(p.name);
         bar->setNote(this->layerValueUnit(row));
         bar->setShown(true);
@@ -658,7 +655,7 @@ void vtkWindowImage::onBlendRenderStart()
     BlendState &b = *this->m_blend;
     // The bars of the channels follow the blend set. They are made once the render is
     // over: widgets are not built inside a VTK render callback.
-    const auto followBars = [this](std::vector<const void *> key) {
+    const auto followBars = [this](std::vector<unsigned long long> key) {
         if (key == this->m_rgbBarKey)
             return;
         this->m_rgbBarKey = std::move(key);
@@ -676,15 +673,22 @@ void vtkWindowImage::onBlendRenderStart()
         return;
     }
     Parts src;
-    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
+    if (!collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)) {
         hide();
         return;
     }
 
     {
-        std::vector<const void *> key;
-        for (const Part &p : src.parts)
-            key.push_back(p.lut.Get());
+        // The tables, and the gain each bar is drawn with.
+        std::vector<unsigned long long> key;
+        for (const Part &p : src.parts) {
+            key.push_back(reinterpret_cast<std::uintptr_t>(p.lut.Get()));
+            for (float g : p.gain) {
+                unsigned int bits = 0;
+                std::memcpy(&bits, &g, sizeof(bits));
+                key.push_back(bits);
+            }
+        }
         followBars(std::move(key));
     }
     const int step = displayStep(src.width, src.height, kDisplayPixels);
@@ -890,11 +894,18 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
 void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std::vector<int> &left)
 {
     const int n = static_cast<int>(chosen.size());
+    // The balance is that of the set applied here and stays with it: hiding a band later does
+    // not recolour the others, and a map picked by hand afterwards drops out of it.
+    std::vector<int> hues;
+    for (int k = 0; k < n; ++k)
+        hues.push_back(hueIndex(k, n));
+    const ChannelGain gain = hueBalance(hues);
+    this->m_hueMarks.clear();
     for (int k = 0; k < n; ++k) {
         const int row = chosen[static_cast<std::size_t>(k)];
         this->layerController->setCurrentColorMap(row, hueMapName(k, n));
-        // Full weight: the sum, not the opacity, mixes the colours. (Where more than three
-        // hues are used, the Blend balances the three channels itself: hueBalance.)
+        this->m_hueMarks.insert(this->layers->getLayerActor(row), HueMark{ hueMapName(k, n), gain });
+        // Full weight: the sum, not the opacity, mixes the colours.
         this->layerController->setCurrentOpacity(row, 1.0);
         this->layers->setData(this->layers->index(row), true, Qt::CheckStateRole);
     }
@@ -919,7 +930,7 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
     if (!this->m_blendOn || !this->layers)
         return nullptr;
     Parts src;
-    if (!collectParts(*this->layers, this->userLayerVisibility(), src))
+    if (!collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src))
         return nullptr;
     auto composite = std::make_shared<visivo::figure::RgbComposite>();
     const QString unit = this->shownBunit();
@@ -967,7 +978,7 @@ void vtkWindowImage::saveBlendPng()
         return;
     // After the dialog, so the layers saved are the ones on screen now.
     Parts src;
-    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
+    if (!collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)) {
         this->statusBar()->showMessage(u"There is no layer in the blend to save: show the layers to blend."_s, 4000);
         return;
     }

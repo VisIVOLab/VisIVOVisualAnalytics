@@ -389,14 +389,17 @@ wavelength first. Layers you leave unticked are hidden.
 
 With more than three hues the primaries are not used equally: five hues (red,
 yellow, green, cyan, blue) put green in three of them, so a bright pixel would
-come out a washed-out green rather than white. The Blend therefore scales the
-colour channels of the visible layers that use these hue maps so that the red, green and
-blue totals are equal. If the hues' top colours add up to totals T_R, T_G, T_B,
-channel *c* is multiplied by min(T_R, T_G, T_B) / T_c, which never brightens a
-channel; with five hues green is scaled to 2/3. Three, four and six hues are
-already balanced and are not changed. Hiding one of them changes the balance of the others. Layers on any other colour map are not
-touched, and the same balance is used on screen, in the saved PNG and in the
-Publication Figure.
+come out a washed-out green rather than white. *Apply* therefore also fixes a
+balance for the set it coloured: if the hues' top colours add up to totals T_R,
+T_G, T_B, colour channel *c* of those layers is multiplied by
+min(T_R, T_G, T_B) / T_c, which never brightens a channel (with five hues green
+is scaled to 2/3), so the red, green and blue totals are equal. Three, four and
+six hues are already balanced and are not changed. The balance belongs to the
+applied set, so hiding a band to inspect it does not change the colours of the
+others; running *Apply* again recomputes it. A layer whose colour map you change
+by hand (even to another hue) or that the tool did not colour is not balanced.
+The colour bars beside the image, the saved PNG and the Publication Figure all
+use the balanced colours.
 
 Afterwards set each layer's range and
 stretch on its card (select the layer, then *Edit* or drag on the image); you

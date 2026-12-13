@@ -237,6 +237,12 @@ void vtkWindowImage::forgetGoneLayers()
         else
             it = this->m_visibilitySaved.erase(it);
     }
+    for (auto it = this->m_hueMarks.begin(); it != this->m_hueMarks.end();) {
+        if (live.contains(it.key()))
+            ++it;
+        else
+            it = this->m_hueMarks.erase(it);
+    }
     this->m_blinkActors.removeIf(
             [&live](const vtkImageSlice *actor) { return !live.contains(actor); });
     if (this->m_blinkShown && !live.contains(this->m_blinkShown))

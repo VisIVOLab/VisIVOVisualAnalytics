@@ -26,9 +26,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Switching Blend off closes *Colour by wavelength*. *Add image file…* is no longer in
   the tool: use *+ Add layer…*.
 - **Balanced hues for more than three images.** With five hues green was in three of them
-  and the sum washed out; the Blend now scales the colour channels of hue-coloured layers so
+  and the sum washed out; *Apply* now fixes a per-channel balance for the layers it coloured so
   the red, green and blue totals are equal (five hues: green at 2/3; three, four and six are
-  unchanged). Screen, saved PNG and Publication Figure agree.
+  unchanged). It belongs to that set (hiding a band does not recolour the others) and a layer
+  recoloured by hand drops out of it. Screen, colour bars, saved PNG and Publication Figure agree.
 - **Colour by wavelength pre-ticks only layers that overlap the base image**, not an image of
   another field.
 - Recipes and sessions do not store the blend set, so old recipes read as before.

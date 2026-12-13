@@ -104,6 +104,32 @@ void RgbToolBlock::queueSort()
             Qt::QueuedConnection);
 }
 
+void RgbToolBlock::queueTickCheck()
+{
+    if (!m_tickedAtStart || m_tickCheckQueued)
+        return;
+    m_tickCheckQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                m_tickCheckQueued = false;
+                const QList<QPersistentModelIndex> indices = std::exchange(m_ticksToCheck, {});
+                for (const QPersistentModelIndex &index : indices) {
+                    if (!index.isValid())
+                        continue;
+                    // Only the tick we gave is revisited: a row the user has since unticked
+                    // stays as they left it, and a layer that now says it overlaps stays ticked.
+                    for (int i = 0; i < m_list->count(); ++i) {
+                        QListWidgetItem *item = m_list->item(i);
+                        if (rowOf(item) == index.row() && item->checkState() == Qt::Checked
+                            && !m_tickedAtStart(index.row()))
+                            item->setCheckState(Qt::Unchecked);
+                    }
+                }
+            },
+            Qt::QueuedConnection);
+}
+
 void RgbToolBlock::sortByWavelength()
 {
     if (!m_wavelengthOf || m_list->count() < 2)
@@ -197,9 +223,14 @@ void RgbToolBlock::rows(std::vector<int> *chosen, std::vector<int> *left) const
 void RgbToolBlock::onRowsInserted(const QModelIndex &, int first, int last)
 {
     // A layer added while the tool is open joins ticked, unless it is known not to overlap
-    // the base: the user added it to use it.
-    for (int row = first; row <= last; ++row)
+    // the base: the user added it to use it. The window has not placed it yet (its image
+    // is not on the stack), so the predicate may only say "cannot tell"; it is asked again
+    // once the event loop is back.
+    for (int row = first; row <= last; ++row) {
         addRow(row, !m_tickedAtStart || m_tickedAtStart(row));
+        m_ticksToCheck.push_back(QPersistentModelIndex(m_layers->index(row, 0)));
+    }
+    queueTickCheck();
     // At its place by wavelength while the order is still the automatic one;
     // at the end once the user has dragged (their order is not rebuilt).
     if (!m_userOrdered)

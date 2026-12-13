@@ -137,7 +137,7 @@ inline int hueIndexOfMap(const std::string &name)
 /// to white, as in a multi-filter composite. Equal totals already hold for
 /// three, four and six hues (gain 1: nothing changes); five, seven, eight, ...
 /// are the ones that are corrected. \a hueIndices are the entries of hueTable()
-/// that the layers use; a channel no hue touches (two layers: red and blue)
+/// that the tool gave to the layers it coloured together (the applied set); a channel no hue touches (two layers: red and blue)
 /// has nothing to balance, so the gain is 1 for all three.
 inline ChannelGain hueBalance(const std::vector<int> &hueIndices)
 {
@@ -218,6 +218,17 @@ struct Affine2D
         r.f = c * first.e + d * first.f + f;
         return r;
     }
+};
+
+/// A layer coloured by "Colour by wavelength": the hue map the tool gave it and the
+/// gain of the whole set the tool coloured together (hueBalance over that set, not
+/// over what is visible later, so hiding a band does not recolour the others).
+/// The window keeps one per such layer; it applies only while the layer still has
+/// that map, so a map picked by hand, even another hue, is never balanced.
+struct HueMark
+{
+    std::string map;
+    ChannelGain gain{ 1.f, 1.f, 1.f };
 };
 
 /// Whether a layer of \a srcWidth x \a srcHeight pixels overlaps the base image
