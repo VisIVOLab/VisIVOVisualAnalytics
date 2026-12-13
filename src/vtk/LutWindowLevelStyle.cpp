@@ -22,6 +22,9 @@ void LutWindowLevelStyle::OnLeftButtonDown()
 {
     if (!setRange || !this->GetInteractor())
         return;
+    // The tool's drag (an arrow from its tip to its label) is not the display's.
+    if (toolOwnsPress && toolOwnsPress())
+        return;
     // A pan whose release was never seen: end it, or the base class stays in its pan state.
     if (m_panning) {
         m_panning = false;

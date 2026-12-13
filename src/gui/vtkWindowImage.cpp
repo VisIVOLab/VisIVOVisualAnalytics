@@ -1574,6 +1574,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     m_actAngle = ui->menuTools->addAction(u"Angle (3 Points)"_s);
     m_actAngle->setCheckable(true);
     m_actClearMeas = ui->menuTools->addAction(u"Clear Measurement"_s);
+    m_actClearMeas->setToolTip(u"Remove the measurement being placed, or the ruler or angle selected "
+                               u"in Session Data. Measurements stay on the image until removed."_s);
+    m_actClearMeas->setEnabled(false);
+    m_actClearAllMeas = ui->menuTools->addAction(u"Clear All Measurements"_s);
+    m_actClearAllMeas->setToolTip(u"Remove every ruler and angle from the image."_s);
+    m_actClearAllMeas->setEnabled(false);
 
     auto *measGroup = new QActionGroup(this);
     measGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
@@ -1585,6 +1591,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      [this](bool c) { setMeasurementMode(c ? MeasurementMode::Angle : MeasurementMode::None); });
     QObject::connect(m_actClearMeas, &QAction::triggered, this,
                      &vtkWindowImage::clearMeasurement);
+    QObject::connect(m_actClearAllMeas, &QAction::triggered, this,
+                     &vtkWindowImage::clearAllMeasurements);
 
     // ── Histogram ─────────────────────────────────────────────────────────
     ui->menuTools->addSeparator();
@@ -2141,6 +2149,12 @@ vtkSmartPointer<vtkInteractorStyleImage> vtkWindowImage::makeImageInteractorStyl
     style->panWithShift = [self]() {
         return self && self->currentViewerMode() == ViewerMode::Pan
                 && self->regionMode == RegionMode::None && !self->m_vlkbSelectActive;
+    };
+    // An annotation waiting for its click owns the press and the drag after it (#891): the
+    // arrow is pressed at the tip and dragged to the label, and a text is put down by the
+    // press itself; none of them must window the image.
+    style->toolOwnsPress = [self]() {
+        return self && (self->m_annotPlaceMode != AnnotPlaceMode::None || self->m_annotPressTaken);
     };
     style->dragFinished = [self]() {
         if (self)
