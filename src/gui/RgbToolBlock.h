@@ -2,12 +2,14 @@
 #define RgbToolBlock_h
 
 // RgbToolBlock.h
-// The parameters of "Make RGB Composite" (issues #45, #685) as a block of the
-// right Inspector, built on ToolParamBlock like the other image-window tools:
-// the layers to combine, ticked and dragged into colour order, the Add image file
-// button, and Apply. It holds no blend logic: Apply reports the ticked rows in
+// The parameters of "Colour by wavelength" (ex "Make RGB Composite", issues #45,
+// #685, #881) as a block of the right Inspector, built on ToolParamBlock like the
+// other image-window tools: the layers to colour, ticked and dragged into colour
+// order, and Apply. It holds no blend logic: Apply reports the ticked rows in
 // list order (the first is red, then green and blue, or red through blue by hue)
-// and the rows left out, and the window gives each its colour map and sums them.
+// and the rows left out, and the window gives each its colour map; the Blend
+// mode that is already on sums them. Images are added with "+ Add layer…" of the
+// layer list, not here.
 //
 // The list follows the window's layer list while the block is open: a removed
 // layer leaves, a renamed one is renamed, a layer added joins ticked; the user's
@@ -18,8 +20,6 @@
 // and the order is theirs.
 
 #include "ToolParamBlock.h"
-
-#include <QSet>
 
 #include <functional>
 #include <vector>
@@ -36,10 +36,12 @@ class RgbToolBlock : public ToolParamBlock
 public:
     /// @p layers the window's layer list (one row per image); @p wavelengthOf
     /// the header wavelength of a row in metres, NaN when it says none;
-    /// @p alreadyTicked the rows ticked for Blend on the layer cards (all of
-    /// them start ticked when none is), so this list and those ticks say one thing.
+    /// @p tickedAtStart whether a layer starts ticked: the window says true for
+    /// the layers that overlap the base image (an image of another field would
+    /// only add an empty channel) and when it cannot tell. Asked again for a
+    /// layer added while the block is open.
     RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)> wavelengthOf,
-                 const QSet<int> &alreadyTicked, QWidget *parent = nullptr);
+                 std::function<bool(int)> tickedAtStart, QWidget *parent = nullptr);
 
     /// The ticked rows in list order, and the rows left out.
     void rows(std::vector<int> *chosen, std::vector<int> *left) const;
@@ -47,8 +49,6 @@ public:
 signals:
     /// Apply with at least two images ticked.
     void applyRequested(const std::vector<int> &chosen, const std::vector<int> &left);
-    /// A file that is not a layer yet: it joins the list when it has loaded.
-    void addImageRequested();
     /// The tool window (a window without an Inspector) was closed with its X.
     void windowClosed();
 
@@ -61,8 +61,8 @@ private:
     void onRowsRemoved();
     void onModelReset();
     void onDataChanged(const QModelIndex &top, const QModelIndex &bottom);
-    /// Fills the list from every layer, all ticked unless \a alreadyTicked says which.
-    void fillFromLayers(const QSet<int> &alreadyTicked);
+    /// Fills the list from every layer, ticked as tickedAtStart says.
+    void fillFromLayers();
     /// Puts the items in the longest-wavelength-first order when every layer's
     /// header gives a wavelength; otherwise leaves them where they are.
     void sortByWavelength();
@@ -73,6 +73,7 @@ private:
     QAbstractItemModel *m_layers;
     QListWidget *m_list{ nullptr };
     std::function<double(int)> m_wavelengthOf;
+    std::function<bool(int)> m_tickedAtStart;
     bool m_sortQueued{ false };
     bool m_userOrdered{ false };   ///< a row was dragged: the order is the user's now
     std::vector<int> m_rowsBeforeReset;   ///< each item's layer row when a reset began

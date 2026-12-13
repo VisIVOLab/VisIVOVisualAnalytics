@@ -13,6 +13,26 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### One Blend mode for comparing layers (#881)
+
+- **Blend replaces Additive, and the per-card *blend* tick is gone.** *Compare ▸
+  Blend* (and *View ▸ Blend*) sums the visible layers; the visibility box is the only
+  selector. *Blink Layers* cycles the visible layers too. Nothing is lost: with no tick
+  the old behaviour already was "the visible layers".
+- **A Blend block under the Compare control.** While Blend is on it holds *Colour by
+  wavelength* (the former *RGB…* button; N images get N hues from red to blue) and *Save
+  blend as PNG…* (the former *Save PNG…*, which looked clickable in other modes). Neither is
+  shown in Overlay, Swipe or Step, and the *View* entries are greyed with the reason.
+  Switching Blend off closes *Colour by wavelength*. *Add image file…* is no longer in
+  the tool: use *+ Add layer…*.
+- **Balanced hues for more than three images.** With five hues green was in three of them
+  and the sum washed out; the Blend now scales the colour channels of hue-coloured layers so
+  the red, green and blue totals are equal (five hues: green at 2/3; three, four and six are
+  unchanged). Screen, saved PNG and Publication Figure agree.
+- **Colour by wavelength pre-ticks only layers that overlap the base image**, not an image of
+  another field.
+- Recipes and sessions do not store the blend set, so old recipes read as before.
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads

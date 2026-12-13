@@ -13,11 +13,9 @@ private slots:
     void removal_theSetFollowsTheLayersBelow();
     void removal_aRemovedTickIsGone();
     void move_theSetFollowsTheLayersThatMove();
-    void blend_theTickedSetWinsOverVisibility();
-    void blend_nothingTickedUsesTheVisibleLayers();
-    void blend_aStaleTickBeyondTheLayersIsIgnored();
-    void blink_twoOrMoreTickedAreCycled();
-    void blink_fewerThanTwoTickedFallsBackToVisibleThenAll();
+    void blend_sumsTheVisibleLayers();
+    void blink_cyclesTheVisibleLayers();
+    void blink_fewerThanTwoVisibleFallsBackToAll();
     void step_wrapsAtBothEnds();
     void step_aCurrentOutsideTheListStartsAtAnEnd();
     void step_onlyTheShownLayerIsOn();

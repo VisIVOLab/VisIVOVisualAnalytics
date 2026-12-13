@@ -2,9 +2,10 @@
 #define LAYERSELECTION_H
 
 // Which layers of an image window a mode acts on (issue #577, with the blink
-// part of #48): the layers ticked for Blend, the ones Blink cycles, and the one
-// Step mode shows. The window and the layer list hold the state; this is the
-// arithmetic that does not need either, so it is unit-tested.
+// part of #48; the tick of #577 went with #881): the layers Blend sums and
+// Blink cycles are the VISIBLE ones, the visibility box being the only selector,
+// and the one layer Step mode shows. The window and the layer list hold the
+// state; this is the arithmetic that does not need either, so it is unit-tested.
 //
 // Layers are numbered by ROW, as everywhere in the image window. A row moves
 // when a layer above it goes or the list is reordered, so a SET of rows has to
@@ -58,17 +59,6 @@ inline QSet<int> movedSet(const QSet<int> &rows, int source, int insertIndex)
     return out;
 }
 
-/// The rows of @p ticked that exist among @p rowCount rows, ascending.
-inline QList<int> tickedRows(const QSet<int> &ticked, int rowCount)
-{
-    QList<int> rows;
-    for (int r : ticked)
-        if (r >= 0 && r < rowCount)
-            rows.append(r);
-    std::sort(rows.begin(), rows.end());
-    return rows;
-}
-
 inline QList<int> visibleRows(const QList<bool> &visible)
 {
     QList<int> rows;
@@ -78,30 +68,25 @@ inline QList<int> visibleRows(const QList<bool> &visible)
     return rows;
 }
 
-/// The layers an Additive blend or an RGB composite sums: the ticked ones, or
-/// the visible ones when nothing is ticked (what the blend did before it had a
-/// set of its own). @p visible has one entry per layer.
-inline QList<int> blendRows(const QSet<int> &ticked, const QList<bool> &visible)
+/// The layers a Blend sums (and an RGB-style "colour by wavelength" colours):
+/// the visible ones. No tick of its own (#881): hide a layer to take it out.
+/// @p visible has one entry per layer.
+inline QList<int> blendRows(const QList<bool> &visible)
 {
-    const QList<int> chosen = tickedRows(ticked, static_cast<int>(visible.size()));
-    return chosen.isEmpty() ? visibleRows(visible) : chosen;
+    return visibleRows(visible);
 }
 
-/// The layers Blink cycles: the ticked ones when there are two or more, else
-/// the visible ones, else every layer (Blink used to flip layers 0 and 1
-/// whether or not they were shown). Fewer than two rows come back only when the
-/// window has fewer than two layers.
-inline QList<int> blinkRows(const QSet<int> &ticked, const QList<bool> &visible)
+/// The layers Blink cycles: the visible ones when there are two or more, else
+/// every layer (Blink used to flip layers 0 and 1 whether or not they were
+/// shown). Fewer than two rows come back only when the window has fewer than
+/// two layers.
+inline QList<int> blinkRows(const QList<bool> &visible)
 {
-    const int n = static_cast<int>(visible.size());
-    const QList<int> chosen = tickedRows(ticked, n);
-    if (chosen.size() >= 2)
-        return chosen;
     const QList<int> shown = visibleRows(visible);
     if (shown.size() >= 2)
         return shown;
     QList<int> all;
-    for (int r = 0; r < n; ++r)
+    for (int r = 0; r < visible.size(); ++r)
         all.append(r);
     return all;
 }
@@ -150,29 +135,29 @@ inline QList<bool> onlyShown(int count, int shown)
 }
 
 /// How the layers of the window are compared (issue #860): the one segmented
-/// control "Compare [Overlay | Additive | Swipe | Step]" of the layer list. The
+/// control "Compare [Overlay | Blend | Swipe | Step]" of the layer list. The
 /// three modes behind it stay separate switches (each undoes the others when it
 /// starts); Overlay is "none of them": the layers painted one over the other.
-enum class CompareMode { Overlay = 0, Additive, Swipe, Step };
+enum class CompareMode { Overlay = 0, Blend, Swipe, Step };
 
 /// The segment to show for the state of the three switches. They exclude each
 /// other, so at most one is on; if a state ever says two, the one that hides the
 /// most wins (Step shows a single layer, Swipe two, the sum covers the stack).
-inline CompareMode compareModeOf(bool additive, bool swipe, bool step)
+inline CompareMode compareModeOf(bool blend, bool swipe, bool step)
 {
     if (step)
         return CompareMode::Step;
     if (swipe)
         return CompareMode::Swipe;
-    if (additive)
-        return CompareMode::Additive;
+    if (blend)
+        return CompareMode::Blend;
     return CompareMode::Overlay;
 }
 
 /// The switches a segment asks for: only the chosen mode is on.
 struct CompareSwitches
 {
-    bool additive{ false };
+    bool blend{ false };
     bool swipe{ false };
     bool step{ false };
 };
@@ -180,7 +165,7 @@ struct CompareSwitches
 inline CompareSwitches compareSwitchesFor(CompareMode mode)
 {
     CompareSwitches s;
-    s.additive = mode == CompareMode::Additive;
+    s.blend = mode == CompareMode::Blend;
     s.swipe = mode == CompareMode::Swipe;
     s.step = mode == CompareMode::Step;
     return s;

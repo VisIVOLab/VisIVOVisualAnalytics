@@ -134,9 +134,9 @@ QWidget *vtkWindowImage::buildCompareRow(QWidget *parent)
     this->m_compareStrip = new SegmentedToggle(column);
     this->m_compareStrip->addItem(u"Overlay"_s, u"Each layer is painted over the one below."_s);
     this->m_compareStrip->addItem(
-            u"Additive"_s,
-            u"Add the colours of the layers ticked Blend (the visible ones when none is ticked), "
-            u"as in an RGB composite. A layer's opacity is its weight."_s);
+            u"Blend"_s,
+            u"Add the colours of the visible layers, as in an RGB composite (hide a layer to take "
+            u"it out). A layer's opacity is its weight."_s);
     this->m_compareStrip->addItem(
             u"Swipe"_s, u"Two layers split by a line you drag: one on each side."_s);
     this->m_compareStrip->addItem(
@@ -150,6 +150,9 @@ QWidget *vtkWindowImage::buildCompareRow(QWidget *parent)
     layout->addWidget(visivo::dock::makeKeyValueRow(u"Compare"_s, this->m_compareStrip, column));
 
     // The controls of the mode that is on, under the strip.
+    this->m_compareBlendRow = this->buildBlendRow(column);
+    if (this->m_compareBlendRow)
+        layout->addWidget(this->m_compareBlendRow);
     this->m_compareStepRow = this->buildStepRow(column);
     if (this->m_compareStepRow)
         layout->addWidget(this->m_compareStepRow);
@@ -170,14 +173,14 @@ void vtkWindowImage::requestCompareMode(visivo::layersel::CompareMode mode)
             action->setChecked(on);
     };
     // The modes that end go first, then the one that starts.
-    if (!want.additive)
-        set(this->m_actBlendAdditive, false);
+    if (!want.blend)
+        set(this->m_actBlend, false);
     if (!want.swipe)
         set(this->m_actSwipe, false);
     if (!want.step)
         set(this->m_actStepLayers, false);
-    if (want.additive)
-        set(this->m_actBlendAdditive, true);
+    if (want.blend)
+        set(this->m_actBlend, true);
     if (want.swipe)
         set(this->m_actSwipe, true);
     if (want.step)
@@ -190,18 +193,18 @@ void vtkWindowImage::syncCompareStrip()
     if (!this->m_compareStrip)
         return;
     using visivo::layersel::CompareMode;
-    const CompareMode mode = visivo::layersel::compareModeOf(this->m_blendAdditive,
+    const CompareMode mode = visivo::layersel::compareModeOf(this->m_blendOn,
                                                              this->m_swipeActive,
                                                              this->m_stepActive);
     const int layerCount = this->layers ? this->layers->rowCount() : 0;
     const QString tips[] = {
         {},
-        u"Add the colours of the layers ticked Blend (the visible ones when none is ticked), "
-        u"as in an RGB composite. A layer's opacity is its weight."_s,
+        u"Add the colours of the visible layers, as in an RGB composite (hide a layer to take "
+        u"it out). A layer's opacity is its weight."_s,
         u"Two layers split by a line you drag: one on each side."_s,
         u"One layer at a time, with Previous and Next (PgUp and PgDn)."_s,
     };
-    const QString names[] = { {}, u"Additive"_s, u"Swipe"_s, u"Step"_s };
+    const QString names[] = { {}, u"Blend"_s, u"Swipe"_s, u"Step"_s };
     m_syncingCompare = true;
     this->m_compareStrip->setCurrentIndex(static_cast<int>(mode));
     for (int i = 1; i <= 3; ++i) {
@@ -215,6 +218,8 @@ void vtkWindowImage::syncCompareStrip()
         this->m_compareStepRow->setVisible(mode == CompareMode::Step);
     if (this->m_swipeRow)
         this->m_swipeRow->setVisible(mode == CompareMode::Swipe);
+    if (this->m_compareBlendRow)
+        this->m_compareBlendRow->setVisible(mode == CompareMode::Blend);
 }
 
 void vtkWindowImage::forgetGoneLayers()
@@ -252,7 +257,7 @@ void vtkWindowImage::driveVisibility(const QList<bool> &visible)
 {
     if (!this->layers)
         return;
-    // The change renders at once, and a render can drive again (the additive
+    // The change renders at once, and a render can drive again (the blend
     // composite hiding the layers): the inner call must not end our guard early.
     const bool outer = this->m_driveVisibility;
     this->m_driveVisibility = true;
@@ -318,8 +323,8 @@ void vtkWindowImage::setStepMode(bool on)
         // One layer at a time excludes the other ways of showing several.
         if (this->m_actBlink && this->m_actBlink->isChecked())
             this->m_actBlink->setChecked(false);
-        if (this->m_blendAdditive)
-            this->setBlendAdditive(false);
+        if (this->m_blendOn)
+            this->setBlendOn(false);
         if (this->m_swipeActive && this->m_actSwipe)
             this->m_actSwipe->setChecked(false);
         if (this->panelsActive() && this->m_actPanels)

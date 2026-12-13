@@ -1,6 +1,6 @@
 #pragma once
 // TestLayerBlend.h
-// QTest class for the Additive blend arithmetic (LayerBlend.h): the sum of
+// QTest class for the Blend mode arithmetic (LayerBlend.h): the sum of
 // layer colours, clipping, weights, the hue given to each layer of a composite,
 // and the resampling of a layer onto the base image's grid.
 
@@ -22,6 +22,12 @@ private slots:
     void aSaturatedPixelGetsTheHueOfItsChannels();
     void fourAndFiveLayersRunRedToBlue();
     void moreThanFiveLayersCycle();
+    void hueTableMatchesTheMapNames();
+    void balancedHuesSumToEqualRedGreenBlueForThreeToSixLayers();
+    void fiveHuesNeedTheBalanceAndOthersAlreadyHaveIt();
+    void aBalanceNeedsAllThreeChannelsInPlay();
+    void aGainScalesEachChannelOfALayersColour();
+    void aLayerOfAnotherFieldDoesNotOverlapTheBase();
     void rgbListStartsLongestWavelengthFirst();
 
     void sameGridResamplesUnchanged();

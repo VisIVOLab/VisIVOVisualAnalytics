@@ -416,8 +416,8 @@ struct RgbChannel
     QString unit;
 };
 
-/// The composite the window shows when its layers are blended (Make RGB Composite,
-/// Additive): the figure draws that picture instead of one image's colour map, and
+/// The composite the window shows when its layers are blended (Blend mode, with
+/// Colour by wavelength): the figure draws that picture instead of one image's colour map, and
 /// one small bar per channel beside it instead of the single colour bar. The picture
 /// is made when first asked for, off the GUI thread, once per size.
 struct RgbComposite

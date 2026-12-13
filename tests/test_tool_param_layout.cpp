@@ -248,10 +248,11 @@ private slots:
         const auto wavelengthOf = [&lambda](int row) {
             return size_t(row) < lambda.size() ? lambda[size_t(row)] : std::nan("");
         };
-        RgbToolBlock block(&layers, wavelengthOf, { 2 });
+        // Only row 2 overlaps the base (and a layer added later is not known not to).
+        RgbToolBlock block(&layers, wavelengthOf, [](int row) { return row == 2 || row >= 3; });
         std::vector<int> chosen, left;
         block.rows(&chosen, &left);
-        // Only row 2 was ticked on the layer cards: it alone is in.
+        // Only row 2 starts ticked: it alone is in.
         QCOMPARE(chosen, (std::vector<int>{ 2 }));
         QCOMPARE(left, (std::vector<int>{ 1, 0 }));
 
@@ -330,7 +331,7 @@ private slots:
     {
         ResettableList layers(QStringList{ QStringLiteral("a"), QStringLiteral("b"),
                                            QStringLiteral("c") });
-        RgbToolBlock block(&layers, {}, { 0, 2 });
+        RgbToolBlock block(&layers, {}, [](int row) { return row == 0 || row == 2; });
         std::vector<int> chosen, left;
         block.rows(&chosen, &left);
         QCOMPARE(chosen, (std::vector<int>{ 0, 2 }));
@@ -341,18 +342,30 @@ private slots:
         block.rows(&chosen, &left);
         QCOMPARE(chosen, (std::vector<int>{ 0, 2 }));
         QCOMPARE(left, (std::vector<int>{ 1 }));
-        // A reset that changed the rows starts the list over, all ticked.
+        // A reset that changed the rows starts the list over, ticked as at the start.
         layers.setStringList(QStringList{ QStringLiteral("x"), QStringLiteral("y") });
         chosen.clear();
         left.clear();
         block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 0 }));
+    }
+
+    void rgbListStartsWithEveryLayerTickedWithoutAPredicate()
+    {
+        QStringListModel layers(QStringList{ QStringLiteral("a"), QStringLiteral("b") });
+        RgbToolBlock block(&layers, {}, {});
+        std::vector<int> chosen, left;
+        block.rows(&chosen, &left);
         QCOMPARE(chosen, (std::vector<int>{ 0, 1 }));
+        // There is no "Add image file…" in the block: images join through "+ Add layer…".
+        for (QPushButton *b : block.findChildren<QPushButton *>())
+            QVERIFY(!b->text().contains(QStringLiteral("Add image")));
     }
 
     void rgbApplyNeedsTwoImages()
     {
         QStringListModel layers(QStringList{ QStringLiteral("a"), QStringLiteral("b") });
-        RgbToolBlock block(&layers, {}, { 0 });
+        RgbToolBlock block(&layers, {}, [](int row) { return row == 0; });
         int applied = 0;
         QObject::connect(&block, &RgbToolBlock::applyRequested, &block,
                          [&applied](const std::vector<int> &chosen, const std::vector<int> &) {

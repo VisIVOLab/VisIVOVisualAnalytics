@@ -29,11 +29,6 @@ class LayerListModel : public QAbstractListModel
     Q_OBJECT
 
 public:
-    /// Role of the "Blend" tick of a layer (bool): whether the layer is in the
-    /// set that Additive Blend, RGB Composite and Blink act on (#577). Apart
-    /// from Qt::CheckStateRole, which is visibility.
-    static constexpr int BlendTickRole = visivo::layercard::BlendTick;
-
     /**
    * Layer List Model used in vtkWindowImage
    * @param filepath FITS absolute path for the Master Layer
@@ -164,12 +159,6 @@ public:
 
     vtkImageSlice *getLayerActor(int index) const;
 
-    /// The rows ticked for Blend, as the user left them (may name a row that
-    /// no longer exists only for the instant of a removal).
-    QSet<int> blendTicked() const { return m_blendTicks; }
-    void setBlendTicked(int row, bool ticked);
-    void clearBlendTicks();
-
     /// The two layers of a Swipe, shown as L / R (or T / B) chips on their cards
     /// (issue #860). @p names is two letters. A click on a chip is not applied here:
     /// the model says so with compareSideRequested() and the window moves the layer.
@@ -184,7 +173,7 @@ public:
     void applyVisibility(const QList<bool> &visible);
 
     /// What the visibility boxes show, when it is not what the actors do: the
-    /// additive composite hides every layer actor, and the boxes then keep
+    /// Blend image hides every layer actor, and the boxes then keep
     /// showing the user's own choice. @p shown answers for a row; empty = the
     /// actors. Clicks toggle what is shown, so the box follows the user's intent.
     using ShownVisibility = std::function<bool(int row)>;
@@ -218,7 +207,6 @@ private:
     QString layerMimeType;
     QHash<int, QString> m_displayNameOverrides; ///< row → human-readable label
     ShownVisibility m_shownVisibility;
-    QSet<int> m_blendTicks;                     ///< rows ticked for Blend
     bool m_compareSides{ false };               ///< a Swipe is on: the cards show side chips
     int m_sideFirstRow{ -1 };
     int m_sideSecondRow{ -1 };

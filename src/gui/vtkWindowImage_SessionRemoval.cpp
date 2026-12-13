@@ -105,7 +105,7 @@ bool vtkWindowImage::removeLayerRow(int row)
     if (!this->layers->removeLayer(row) || this->layers->rowCount() != before - 1)
         return false;
 
-    // The additive blend keeps each layer's resampled pixels and holds its image:
+    // The Blend mode keeps each layer's resampled pixels and holds its image:
     // a removed layer must not stay in it, in memory or in the next composite.
     this->dropBlendCache();
 

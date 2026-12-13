@@ -1,6 +1,5 @@
 #include "LayerListModel.h"
 #include "app/DatasetName.h"
-#include "app/LayerSelection.h"
 #include "app/SessionRemoval.h"
 #include "ImageLayerSet.h"
 #include "ImageLayerLoadTask.h"
@@ -80,7 +79,6 @@ bool LayerListModel::removeLayer(int row)
     if (removed) {
         // The names are keyed by row: those below the removed one move up.
         m_displayNameOverrides = visivo::removal::shiftedAfterRemoval(m_displayNameOverrides, row);
-        m_blendTicks = visivo::layersel::shiftedSetAfterRemoval(m_blendTicks, row);
     }
     this->endRemoveRows();
     return removed;
@@ -207,9 +205,6 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
                                                      : this->layerSet->isVisible(index.row());
         return visible ? Qt::Checked : Qt::Unchecked;
     }
-    case BlendTickRole: {
-        return m_blendTicks.contains(index.row());
-    }
     // What the layer card draws on its second row (LayerCardRoles.h).
     case visivo::layercard::ColourMap:
         return QString::fromStdString(this->getColorMapName(index.row()));
@@ -264,39 +259,12 @@ bool LayerListModel::setData(const QModelIndex &index, const QVariant &value, in
         emit this->dataChanged(index, index, { role });
         return true;
     }
-    if (role == BlendTickRole) {
-        this->setBlendTicked(index.row(), value.toBool());
-        return true;
-    }
     if (role == visivo::layercard::CompareSide) {
         emit this->compareSideRequested(index.row(), value.toInt());
         return true;
     }
 
     return false;
-}
-
-void LayerListModel::setBlendTicked(int row, bool ticked)
-{
-    if (row < 0 || row >= this->rowCount() || m_blendTicks.contains(row) == ticked) {
-        return;
-    }
-    if (ticked)
-        m_blendTicks.insert(row);
-    else
-        m_blendTicks.remove(row);
-    emit this->dataChanged(this->index(row), this->index(row), { BlendTickRole });
-}
-
-void LayerListModel::clearBlendTicks()
-{
-    if (m_blendTicks.isEmpty()) {
-        return;
-    }
-    m_blendTicks.clear();
-    if (this->rowCount() > 0) {
-        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1), { BlendTickRole });
-    }
 }
 
 void LayerListModel::setCompareSides(int firstRow, int secondRow, const QString &names)
@@ -449,11 +417,6 @@ bool LayerListModel::dropMimeData(const QMimeData *data, Qt::DropAction action, 
         return false;
     }
     const bool moved = this->layerSet->moveLayer(sourceRow, destinationRow);
-    if (moved) {
-        // The ticks follow their layers, not their rows.
-        const int insertIndex = sourceRow < destinationRow ? destinationRow - 1 : destinationRow;
-        m_blendTicks = visivo::layersel::movedSet(m_blendTicks, sourceRow, insertIndex);
-    }
     this->endMoveRows();
 
     if (!moved) {
