@@ -363,6 +363,9 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
     std::unique_ptr<CatalogueOverlayLayer> built = CatalogueOverlayLayer::create();
     CatalogueOverlayLayer &L = *built;
     L.name = parsed.sourceLabel.isEmpty() ? u"Catalogue"_s : parsed.sourceLabel;
+    // The same file again replaces its overlay; a file of the same name from another
+    // folder is another overlay and is told apart by its folder.
+    L.sourceKey = parsed.sourcePath.isEmpty() ? L.name : parsed.sourcePath;
     int skippedProjection = 0;
     // Sky-frame markers are drawn as a small cross in full-res world units. A fixed
     // 3-px cross is invisible on a multi-thousand-pixel image (and on a decimated LOD
@@ -430,10 +433,7 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
         // Per-polyline colour + band tag (parallel to catalogueOverlayPolylines).
         const bool custom = entry.color[0] >= 0.0;
         const std::array<unsigned char, 3> rgb = custom
-                ? std::array<unsigned char, 3>{
-                        static_cast<unsigned char>(std::clamp(entry.color[0], 0.0, 1.0) * 255.0),
-                        static_cast<unsigned char>(std::clamp(entry.color[1], 0.0, 1.0) * 255.0),
-                        static_cast<unsigned char>(std::clamp(entry.color[2], 0.0, 1.0) * 255.0) }
+                ? visivo::vlkb::toBytes({ entry.color[0], entry.color[1], entry.color[2] })
                 : std::array<unsigned char, 3>{ 255, 115, 38 };   // default overlay orange
         for (int p = firstPolyline;
              p < static_cast<int>(L.polylines.size()); ++p) {
@@ -447,7 +447,7 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
         // replaced goes as well. Leaving it drawn beside a message that says nothing was
         // found is the one state that says two things at once.
         for (const auto &other : this->m_catalogueLayers) {
-            if (other->name == L.name) {
+            if (other->sourceKey == L.sourceKey) {
                 this->removeCatalogueLayer(other->id);
                 break;
             }
@@ -461,11 +461,25 @@ CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const Catalog
     L.extraFields = parsed.extraFields;
     L.summary = u"%1 sources from %2 (%3)"_s.arg(L.pixels.size()).arg(parsed.sourceLabel,
                                                                        parsed.frameLabel);
-    L.labels = true;
-    L.visible = true;
+    L.computeBounds();
+    const bool replacing = std::any_of(this->m_catalogueLayers.cbegin(), this->m_catalogueLayers.cend(),
+                                       [&](const auto &other) { return other->sourceKey == L.sourceKey; });
+    if (!replacing) {
+        QStringList taken;
+        for (const auto &other : this->m_catalogueLayers)
+            taken << other->name;
+        const QString folder = parsed.sourcePath.isEmpty()
+                ? QString()
+                : QFileInfo(parsed.sourcePath).absoluteDir().dirName();
+        L.name = vo::uniqueOverlayName(taken, L.name, folder);
+    }
     CatalogueOverlayLayer *placed = this->installCatalogueLayer(std::move(built));
     this->rebuildCatalogueOverlay(*placed);
-    placed->actor->SetVisibility(1);
+    placed->actor->SetVisibility(placed->visible ? 1 : 0);
+    // A load shows the table; switching between overlays later does not reopen a dock the
+    // user closed.
+    if (this->catalogueDock && placed->visible)
+        this->catalogueDock->show();
     // The table, the Tools entries and the Inspector block are about the overlay just
     // loaded; its band panel (VLKB sources only) is mounted by that caller.
     this->setActiveCatalogue(placed->id);
@@ -654,13 +668,19 @@ CatalogueOverlayLayer *vtkWindowImage::installCatalogueLayer(
     this->detachCatalogueTable();
     CatalogueOverlayLayer *placed = nullptr;
     const auto same = std::find_if(this->m_catalogueLayers.begin(), this->m_catalogueLayers.end(),
-                                   [&](const auto &other) { return other->name == layer->name; });
+                                   [&](const auto &other) { return other->sourceKey == layer->sourceKey; });
     if (same != this->m_catalogueLayers.end()) {
         // The same catalogue again (a new query, the file reloaded): it takes the place, the
-        // row and the colour of the one on the image.
+        // row, the colour, the visibility, the labels and the bands switched off of the one
+        // on the image.
         CatalogueOverlayLayer &old = **same;
         layer->id = old.id;
+        layer->name = old.name;
         layer->colour = old.colour;
+        layer->visible = old.visible;
+        layer->labels = old.labels;
+        layer->hiddenBands = old.hiddenBands;
+        layer->replacedExisting = true;
         old.removeFrom(renderer);
         old.release();
         *same = std::move(layer);
@@ -677,6 +697,7 @@ CatalogueOverlayLayer *vtkWindowImage::installCatalogueLayer(
     placed->actor->GetProperty()->SetColor(placed->colour.redF(), placed->colour.greenF(),
                                            placed->colour.blueF());
     placed->addTo(renderer);
+    this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
     return placed;
 }
 
@@ -690,6 +711,7 @@ void vtkWindowImage::removeCatalogueLayer(int id)
     // is actually on screen.
     const QScopeGuard overlaysGuard([this]() { this->refreshOverlaysBlock(); });
     this->detachCatalogueTable();   // before the entries go
+    this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
     auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
     (*it)->removeFrom(renderer);
     // Removing the overlay frees what it held, not only its length (#861): a catalogue
@@ -781,7 +803,20 @@ void vtkWindowImage::setCatalogueLayerVisible(CatalogueOverlayLayer &layer, bool
             label->SetVisibility(0);
         layer.hoverActor->VisibilityOff();
         layer.selectionActor->VisibilityOff();
+        // A source in a hidden overlay is not selected: the info line, the table and a
+        // click that would point at it must not keep it.
+        layer.hovered = -1;
+        const bool hadSelection = layer.selected >= 0;
+        layer.selected = -1;
+        this->rebuildCatalogueHighlightOverlay(layer, layer.hoverPoints, layer.hoverCells,
+                                               layer.hoverData, -1);
+        this->rebuildCatalogueHighlightOverlay(layer, layer.selectionPoints, layer.selectionCells,
+                                               layer.selectionData, -1);
+        this->updateCatalogueInfoPanel();
+        if (hadSelection && this->activeCatalogue() == &layer)
+            emit this->catalogueSourceSelectionChanged(-1);
     }
+    this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
     // The labels and the two highlights are placed for every overlay that is shown.
     this->updateCatalogueOverlayLabels();
     if (this->activeCatalogue() == &layer)
@@ -940,9 +975,27 @@ void vtkWindowImage::updateCatalogueOverlayLabels()
     const bool anyHovered = std::any_of(this->m_catalogueLayers.cbegin(), this->m_catalogueLayers.cend(),
                                         [](const auto &l) { return l->visible && l->hovered >= 0; });
     if (eventPos && !anyHovered) {
-        const CataloguePick pick = this->pickCatalogueSource(eventPos[0], eventPos[1], renderer);
-        if (pick.layer)
-            pick.layer->hovered = pick.index;
+        // The pick walks every source of every overlay, on every render: when the pointer,
+        // the camera and the overlays are as they were when it last found nothing, it
+        // would find nothing again.
+        auto *camera = renderer->GetActiveCamera();
+        double focal[3] = { 0.0, 0.0, 0.0 };
+        if (camera)
+            camera->GetFocalPoint(focal);
+        const std::array<double, 6> stamp{ double(eventPos[0]), double(eventPos[1]),
+                                           camera ? camera->GetParallelScale() : 0.0, focal[0], focal[1],
+                                           double(size ? size[0] : 0) };
+        if (stamp != this->m_cataloguePickStamp) {
+            const CataloguePick pick = this->pickCatalogueSource(eventPos[0], eventPos[1], renderer);
+            if (pick.layer) {
+                pick.layer->hovered = pick.index;
+                this->rebuildCatalogueHighlightOverlay(*pick.layer, pick.layer->hoverPoints,
+                                                       pick.layer->hoverCells, pick.layer->hoverData,
+                                                       pick.index);
+            } else {
+                this->m_cataloguePickStamp = stamp;
+            }
+        }
     }
 
     for (const auto &layerPtr : this->m_catalogueLayers) {
@@ -1064,6 +1117,23 @@ int vtkWindowImage::catalogueSourceIndexNearDisplayPosition(const CatalogueOverl
         return -1;
     }
 
+    // An overlay the pointer is nowhere near has nothing to find: its extent, grown by the
+    // reach of a hover, is compared with the pointer in the image's pixels first.
+    if (L.bounds[0] <= L.bounds[1]) {
+        vtkNew<vtkCoordinate> reach;
+        reach->SetCoordinateSystemToDisplay();
+        const double T = catalogueHoverDisplayThresholdPx;
+        double lo[2], hi[2];
+        reach->SetValue(displayX - T, displayY - T, 0.0);
+        const double *a = reach->GetComputedWorldValue(renderer);
+        lo[0] = a[0]; lo[1] = a[1];
+        reach->SetValue(displayX + T, displayY + T, 0.0);
+        const double *b = reach->GetComputedWorldValue(renderer);
+        hi[0] = b[0]; hi[1] = b[1];
+        if (std::max(lo[0], hi[0]) < L.bounds[0] || std::min(lo[0], hi[0]) > L.bounds[1]
+            || std::max(lo[1], hi[1]) < L.bounds[2] || std::min(lo[1], hi[1]) > L.bounds[3])
+            return -1;
+    }
     vtkNew<vtkCoordinate> coordinate;
     coordinate->SetCoordinateSystemToWorld();
     int nearestIndex = -1;
@@ -1161,10 +1231,11 @@ void vtkWindowImage::updateCatalogueInfoPanel()
 vtkWindowImage::CataloguePick vtkWindowImage::selectedCatalogueSource() const
 {
     // The active overlay first: it is the one the table shows.
-    if (const CatalogueOverlayLayer *active = this->activeCatalogue(); active && active->selected >= 0)
+    if (const CatalogueOverlayLayer *active = this->activeCatalogue();
+        active && active->visible && active->selected >= 0)
         return { const_cast<CatalogueOverlayLayer *>(active), active->selected };
     for (const auto &layer : this->m_catalogueLayers)
-        if (layer->selected >= 0)
+        if (layer->visible && layer->selected >= 0)
             return { layer.get(), layer->selected };
     return {};
 }
@@ -1356,8 +1427,10 @@ void vtkWindowImage::refreshCatalogueTable()
         this->catalogueTableModel->setExtraFields(active ? active->extraFields : QStringList());
         this->catalogueTableModel->setEntries(active ? &active->entries : nullptr);
     }
-    if (this->catalogueDock)
-        this->catalogueDock->setVisible(active && !active->entries.empty());
+    // Shown by a load (applyCatalogueOverlayResult), hidden when nothing is left; a switch
+    // between overlays leaves it as the user has it.
+    if (this->catalogueDock && (!active || active->entries.empty()))
+        this->catalogueDock->hide();
     if (this->catalogueTableView) {
         // No expander column for a catalogue without children: a plain CSV or
         // ds9 file must look exactly like the flat table it always was.
@@ -2485,10 +2558,13 @@ void vtkWindowImage::onVlkbCatalogueReady()
     if (placed->perBand()) {
         // Legacy behaviour: show only the band-merged sources by default; the user
         // enables individual bands from the panel. Hide every present band except
-        // the merged one.
-        for (const QString &band : placed->polylineBand) {
-            if (!band.isEmpty() && band != kVlkbMergedBand)
-                placed->hiddenBands.insert(band);
+        // the merged one - for a new overlay: a query made again keeps the bands the
+        // user had switched on.
+        if (!placed->replacedExisting) {
+            for (const QString &band : placed->polylineBand) {
+                if (!band.isEmpty() && band != kVlkbMergedBand)
+                    placed->hiddenBands.insert(band);
+            }
         }
         this->rebuildCatalogueOverlay(*placed);
         if (ui && ui->vtk && ui->vtk->renderWindow())
@@ -2623,11 +2699,8 @@ void vtkWindowImage::applyVlkbBandColours()
         for (std::size_t p = 0; p < L.polylines.size() && p < L.polylineBand.size(); ++p) {
             if (L.polylineBand[p].isEmpty())
                 continue;
-            const QColor c = vlkbBandQColor(colours, L.polylineBand[p]);
             if (p < L.polylineColors.size())
-                L.polylineColors[p] = { static_cast<unsigned char>(c.red()),
-                                        static_cast<unsigned char>(c.green()),
-                                        static_cast<unsigned char>(c.blue()) };
+                L.polylineColors[p] = visivo::vlkb::toBytes(colours.colour(L.polylineBand[p]));
         }
         for (CatalogueOverlayEntry &e : L.entries) {
             if (e.band.isEmpty())

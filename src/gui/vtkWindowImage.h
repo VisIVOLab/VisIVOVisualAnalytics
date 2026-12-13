@@ -829,6 +829,9 @@ private:
     std::vector<std::unique_ptr<CatalogueOverlayLayer>> m_catalogueLayers;
     int m_activeCatalogueId{ -1 };
     int m_nextCatalogueId{ 1 };
+    /// Where the pointer, the camera and the overlays were when the last hover pick at
+    /// render time found nothing: until one changes, picking again finds nothing again.
+    std::array<double, 6> m_cataloguePickStamp{ std::numeric_limits<double>::quiet_NaN() };
     /// True while a selection change originated in the table, so the sync back
     /// does not scroll the view the user is clicking in.
     bool m_catalogueSelectionFromTable{ false };

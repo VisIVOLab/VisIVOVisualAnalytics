@@ -20,6 +20,7 @@ private slots:
     void overlaysAreSentOnlyWhenChosen();
     void annotationsAreCanonicalTextAndVectors();
     void cataloguesAreLinesAndPolygonsInTheirOwnColour();
+    void everyCatalogueOverlayAppearsWhenTheFigureIsOverBudget();
     void hiddenRegionsStayOut();
     void contourLinesKeepTheirColourWidthAndDash();
     void contourLinesAreJoinedOnceAndKept();

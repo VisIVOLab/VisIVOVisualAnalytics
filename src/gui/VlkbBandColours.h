@@ -5,7 +5,7 @@
 // The colour of each band of a band-merged VLKB source catalogue (#887): the
 // defaults the overlay always had, and the ones the user chose, remembered across
 // sessions. One place, so the overlay, its Inspector block, the table and the
-// publication figure read the same colour. Pure QtCore (tests/test_vlkb_band_colours.cpp).
+// publication figure read the same colour. Pure QtCore (tests/test_catalogue_overlays.cpp).
 
 #include <QHash>
 #include <QSettings>
@@ -35,6 +35,16 @@ inline Rgb defaultBandColour(const QString &band)
     if (band == QStringLiteral("870"))  return { 0.20, 0.85, 0.85 };
     if (band == QStringLiteral("1100")) return { 0.95, 0.45, 0.95 };
     return { 0.90, 0.90, 0.90 };
+}
+
+/// The 8-bit colour the overlay draws and the swatch shows: rounded, in one place, so the
+/// two never differ by one level.
+inline std::array<unsigned char, 3> toBytes(const Rgb &c)
+{
+    const auto byte = [](double v) {
+        return static_cast<unsigned char>(std::clamp(int(std::lround(v * 255.0)), 0, 255));
+    };
+    return { byte(c[0]), byte(c[1]), byte(c[2]) };
 }
 
 /// "#rrggbb" of a colour, and back; false for anything else.

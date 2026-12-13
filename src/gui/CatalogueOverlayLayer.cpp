@@ -56,6 +56,26 @@ bool CatalogueOverlayLayer::perBand() const
                        [](const QString &b) { return !b.isEmpty(); });
 }
 
+void CatalogueOverlayLayer::computeBounds()
+{
+    bool first = true;
+    for (const auto &poly : polylines) {
+        for (const auto &p : poly) {
+            if (first) {
+                bounds = { p[0], p[0], p[1], p[1] };
+                first = false;
+                continue;
+            }
+            bounds[0] = std::min(bounds[0], p[0]);
+            bounds[1] = std::max(bounds[1], p[0]);
+            bounds[2] = std::min(bounds[2], p[1]);
+            bounds[3] = std::max(bounds[3], p[1]);
+        }
+    }
+    if (first)
+        bounds = { 0.0, -1.0, 0.0, -1.0 };   // empty
+}
+
 QString CatalogueOverlayLayer::bandOfSource(std::size_t source) const
 {
     if (source >= sourceFirstPolyline.size())

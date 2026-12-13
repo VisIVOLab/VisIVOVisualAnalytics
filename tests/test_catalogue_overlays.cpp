@@ -100,3 +100,31 @@ void TestCatalogueOverlays::unreadableSavedColoursAreIgnored()
     QVERIFY(!loaded.hasCustom());
     QCOMPARE(vb::toHex(loaded.colour(u"70"_s)), vb::toHex(vb::defaultBandColour(u"70"_s)));
 }
+
+void TestCatalogueOverlays::twoFilesOfTheSameNameAreToldApartByTheirFolder()
+{
+    // A new name keeps its name.
+    QCOMPARE(vo::uniqueOverlayName({ u"a.csv"_s }, u"b.csv"_s, u"x"_s), u"b.csv"_s);
+    // cat.csv from another folder does not take the place of the first.
+    QStringList taken{ u"cat.csv"_s };
+    const QString second = vo::uniqueOverlayName(taken, u"cat.csv"_s, u"survey2"_s);
+    QCOMPARE(second, u"cat.csv (survey2)"_s);
+    taken << second;
+    // The same folder name again is numbered; no folder is numbered too.
+    QCOMPARE(vo::uniqueOverlayName(taken, u"cat.csv"_s, u"survey2"_s), u"cat.csv (survey2) #2"_s);
+    QCOMPARE(vo::uniqueOverlayName({ u"q"_s }, u"q"_s, QString()), u"q #2"_s);
+}
+
+void TestCatalogueOverlays::bandColoursAreRoundedTheSameWhereverTheyAreUsed()
+{
+    // 0.3 * 255 = 76.5: truncating gave 76 on the image and 77 in the swatch.
+    const vb::Rgb c{ 1.0, 0.3, 0.0 };
+    const auto bytes = vb::toBytes(c);
+    QCOMPARE(int(bytes[0]), 255);
+    QCOMPARE(int(bytes[1]), 77);
+    QCOMPARE(int(bytes[2]), 0);
+    QCOMPARE(vb::toHex(c), u"#ff4d00"_s);
+    // Out-of-range values are clamped, not wrapped.
+    QCOMPARE(int(vb::toBytes({ 2.0, -1.0, 0.5 })[0]), 255);
+    QCOMPARE(int(vb::toBytes({ 2.0, -1.0, 0.5 })[1]), 0);
+}

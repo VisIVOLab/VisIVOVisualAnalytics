@@ -562,12 +562,16 @@ Several catalogue overlays can be on the image at once, for example the VLKB
 compact sources on top of the VLKB filaments, or a file next to a cross-match. Each
 load is its own overlay with its own row under *Overlays* in Session Data (name,
 check box, colour, *Show Labels*, *Remove*) and its own tab above the table, in a
-colour of its own; loading the same catalogue again (the same name) replaces that
-overlay instead of adding a copy. *Selected overlay* means the tab that is current
+colour of its own; loading the same catalogue again (the same file, or the same query)
+replaces that overlay, keeping its row, colour, visibility, labels and the bands you
+switched on, instead of adding a copy. Two files of the same name from different folders
+are two overlays, the second named with its folder. *Selected overlay* means the tab that is current
 or the row that is selected: the Tools entries above, *Fit SED* and *Export
 Catalogue…* act on it. A click on the image selects the nearest source of any
 visible overlay and selects that overlay too. *Publication Figure…* draws every
-visible overlay (the *Catalogue overlays* option of its *Overlays* tab).
+visible overlay (the *Catalogue overlays* option of its *Overlays* tab); when together
+they have more outlines than the backend draws, the large ones are thinned evenly and the
+dialog says which. Hiding an overlay also deselects its source.
 
 In a band-merged VLKB catalogue the *Catalogue overlay* block of the Inspector lists
 the bands present. The check box shows or hides a band; click the swatch or the

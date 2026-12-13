@@ -33,6 +33,15 @@ struct CatalogueOverlayLayer
     /// Never reused while the window lives: Session Data knows the row by it.
     int id{ 0 };
     QString name;            ///< "VLKB compact sources", a file name, "Cross-match (simbad)"
+    /// What the overlay was made from: the file's full path, or the query's label. The same
+    /// source again replaces the overlay; the same name from another folder does not.
+    QString sourceKey;
+    /// Set when this overlay took the place of one of the same source (a re-query keeps what
+    /// the user had chosen for it, such as the bands switched on).
+    bool replacedExisting{ false };
+    /// Extent of the sources in image pixels (xmin, xmax, ymin, ymax): a hover or a pick
+    /// skips an overlay the pointer is nowhere near.
+    std::array<double, 4> bounds{ 0.0, -1.0, 0.0, -1.0 };
     bool visible{ true };
     bool labels{ true };
     QColor colour;           ///< the one colour of the sources (unused when drawn by band)
@@ -73,6 +82,7 @@ struct CatalogueOverlayLayer
     static std::unique_ptr<CatalogueOverlayLayer> create();
 
     bool perBand() const;
+    void computeBounds();
     int sourceCount() const { return static_cast<int>(entries.size()); }
     /// The band tag of a source, from its first polyline; empty for an overlay
     /// that is not coloured by band.

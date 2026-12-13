@@ -439,38 +439,62 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
         notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY, a.arrowEndX,
                           a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);
-    // Every catalogue overlay that is shown (#889), in its own colour. The cap keeps a
-    // catalogue of hundreds of thousands of sources from making a request nobody can draw.
+    // Every catalogue overlay that is shown (#889), in its own colour. The backend draws a
+    // limited number of vertices: past it the budget is shared out so that every overlay
+    // still appears (a small one whole, the large ones thinned evenly).
     {
-        // The backend refuses a figure with more than 3 million overlay vertices: stay under.
-        constexpr std::size_t kMaxFigureVertices = 2'500'000;
-        std::size_t vertices = 0;
-        std::vector<vf::CataloguePolyline> outlines;
-        bool capped = false;
+        constexpr std::size_t kMaxFigureVertices = 2'500'000;   // the backend refuses 3 million
+        struct Drawn
+        {
+            const CatalogueOverlayLayer *layer;
+            std::vector<std::size_t> polylines;   // the outlines of it that are on the image
+        };
+        std::vector<Drawn> drawn;
+        std::vector<std::vector<std::size_t>> sizes;
         for (const auto &layer : m_catalogueLayers) {
             if (!layer->visible)
                 continue;
-            for (std::size_t p = 0; p < layer->polylines.size() && !capped; ++p) {
+            Drawn d{ layer.get(), {} };
+            std::vector<std::size_t> vertexCounts;
+            for (std::size_t p = 0; p < layer->polylines.size(); ++p) {
                 if (p < layer->polylineBand.size() && !layer->polylineBand[p].isEmpty()
                     && layer->hiddenBands.contains(layer->polylineBand[p]))
                     continue;   // a band toggled off is not drawn
-                if (vertices + layer->polylines[p].size() > kMaxFigureVertices) {
-                    capped = true;
-                    break;
+                d.polylines.push_back(p);
+                vertexCounts.push_back(layer->polylines[p].size());
+            }
+            drawn.push_back(std::move(d));
+            sizes.push_back(std::move(vertexCounts));
+        }
+        const auto keep = vf::thinForBudget(sizes, kMaxFigureVertices);
+        std::vector<vf::CataloguePolyline> outlines;
+        QStringList thinned;
+        for (std::size_t l = 0; l < drawn.size(); ++l) {
+            const CatalogueOverlayLayer &layer = *drawn[l].layer;
+            bool thinnedHere = false;
+            for (std::size_t k = 0; k < drawn[l].polylines.size(); ++k) {
+                if (!keep[l][k]) {
+                    thinnedHere = true;
+                    continue;
                 }
-                vertices += layer->polylines[p].size();
-                QString colour = layer->effectiveColour().name();
-                if (layer->perBand() && p < layer->polylineColors.size()) {
-                    const auto &c = layer->polylineColors[p];
+                const std::size_t p = drawn[l].polylines[k];
+                QString colour = layer.effectiveColour().name();
+                if (layer.perBand() && p < layer.polylineColors.size()) {
+                    const auto &c = layer.polylineColors[p];
                     colour = QColor(c[0], c[1], c[2]).name();
                 }
-                outlines.push_back({ layer->polylines[p], colour });
+                outlines.push_back({ layer.polylines[p], colour });
             }
+            if (thinnedHere)
+                thinned << layer.name;
         }
         ctx.overlays->catalogues = vf::catalogueRegions(outlines);
-        if (capped)
-            statusBar()->showMessage(u"The catalogue overlays have too many sources for a figure; "
-                                     u"the first %1 outlines are drawn."_s.arg(outlines.size()), 8000);
+        if (!thinned.isEmpty()) {
+            ctx.overlays->cataloguesNote =
+                    u"Too many sources for one figure: %1 drawn with every n-th outline."_s.arg(
+                            thinned.join(u", "_s));
+            statusBar()->showMessage(ctx.overlays->cataloguesNote, 8000);
+        }
     }
     o.catalogues = !ctx.overlays->catalogues.isEmpty();
     o.contours = ctx.overlays->hasContours();

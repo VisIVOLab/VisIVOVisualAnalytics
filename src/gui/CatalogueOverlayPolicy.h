@@ -3,7 +3,7 @@
 
 // CatalogueOverlayPolicy.h
 // The small rules behind several catalogue overlays on one image (#889), kept
-// apart from the window so they are unit-tested (tests/test_catalogue_overlay_policy.cpp).
+// apart from the window so they are unit-tested (tests/test_catalogue_overlays.cpp).
 // Pure QtCore.
 
 #include <QString>
@@ -31,6 +31,25 @@ inline QString nextCatalogueColour(const QStringList &inUse)
         if (!inUse.contains(c, Qt::CaseInsensitive))
             return c;
     return palette.at(inUse.size() % palette.size());
+}
+
+/// The display name of a new overlay among those on the image. Two files of the same name
+/// from different folders must not take one another's place, so a clash is told apart by
+/// @p qualifier (the folder), and by a number when that clashes too.
+inline QString uniqueOverlayName(const QStringList &taken, const QString &name,
+                                 const QString &qualifier)
+{
+    if (!taken.contains(name))
+        return name;
+    const QString qualified = qualifier.isEmpty() ? name
+                                                  : QStringLiteral("%1 (%2)").arg(name, qualifier);
+    if (!taken.contains(qualified))
+        return qualified;
+    for (int n = 2;; ++n) {
+        const QString numbered = QStringLiteral("%1 #%2").arg(qualified).arg(n);
+        if (!taken.contains(numbered))
+            return numbered;
+    }
 }
 
 }   // namespace visivo::overlays

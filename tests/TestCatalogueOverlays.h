@@ -17,4 +17,6 @@ private slots:
     void aColourEqualToTheDefaultLeavesNothingBehind();
     void resetGivesBackTheDefaults();
     void unreadableSavedColoursAreIgnored();
+    void twoFilesOfTheSameNameAreToldApartByTheirFolder();
+    void bandColoursAreRoundedTheSameWhereverTheyAreUsed();
 };

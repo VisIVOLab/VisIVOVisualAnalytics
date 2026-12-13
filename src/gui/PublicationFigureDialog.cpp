@@ -209,12 +209,18 @@ void PublicationFigureDialog::build()
                                    over);
     w->annotations->setChecked(d.annotations && !ov.annotations.isEmpty());
     w->annotations->setEnabled(!ov.annotations.isEmpty());
-    w->catalogues = new QCheckBox(u"Catalogue overlays (%1 outlines)"_s.arg(ov.catalogues.size()), over);
+    w->catalogues = new QCheckBox((ov.cataloguesNote.isEmpty() ? u"Catalogue overlays (%1 outlines)"_s
+                                                       : u"Catalogue overlays (%1 outlines, thinned)"_s)
+                                         .arg(ov.catalogues.size()),
+                                 over);
     w->catalogues->setChecked(d.catalogues && !ov.catalogues.isEmpty());
     w->catalogues->setEnabled(!ov.catalogues.isEmpty());
     w->catalogues->setToolTip(ov.catalogues.isEmpty()
                                       ? u"Show a catalogue overlay in the window first."_s
-                                      : u"Every catalogue overlay that is shown, each in its colour."_s);
+                                      : u"Every catalogue overlay that is shown, each in its colour."_s
+                                              + (ov.cataloguesNote.isEmpty()
+                                                         ? QString()
+                                                         : u" "_s + ov.cataloguesNote));
     fo->addRow(w->beam, w->beamPosition);
     fo->addRow(w->scaleBar, w->scaleBarPosition);
     fo->addRow(u"   length"_s, w->scaleBarLength);

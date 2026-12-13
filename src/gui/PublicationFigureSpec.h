@@ -422,6 +422,50 @@ inline QJsonArray catalogueRegions(const std::vector<CataloguePolyline> &polylin
     return out;
 }
 
+/// Which outlines of each catalogue overlay a figure keeps when together they have more
+/// vertices than the backend draws. @p sizes holds the vertex count of every outline of
+/// every overlay. The budget is shared out so that each overlay is drawn: a small one is
+/// kept whole, the larger ones split what is left equally and are thinned evenly (every
+/// n-th outline, not the first ones).
+inline std::vector<std::vector<bool>> thinForBudget(
+        const std::vector<std::vector<std::size_t>> &sizes, std::size_t budget)
+{
+    const std::size_t layers = sizes.size();
+    std::vector<std::size_t> totals(layers, 0);
+    for (std::size_t l = 0; l < layers; ++l)
+        for (const std::size_t n : sizes[l])
+            totals[l] += n;
+    std::vector<std::size_t> order(layers);
+    for (std::size_t l = 0; l < layers; ++l)
+        order[l] = l;
+    std::sort(order.begin(), order.end(),
+              [&](std::size_t a, std::size_t b) { return totals[a] < totals[b]; });
+    std::vector<std::size_t> allowed(layers, 0);
+    std::size_t left = budget;
+    for (std::size_t k = 0; k < layers; ++k) {
+        const std::size_t l = order[k];
+        const std::size_t share = left / (layers - k);
+        allowed[l] = std::min(totals[l], share);
+        left -= allowed[l];
+    }
+    std::vector<std::vector<bool>> keep(layers);
+    for (std::size_t l = 0; l < layers; ++l) {
+        keep[l].assign(sizes[l].size(), true);
+        if (allowed[l] >= totals[l])
+            continue;
+        const double fraction = totals[l] ? double(allowed[l]) / double(totals[l]) : 0.0;
+        double credit = 0.0;   // vertices owed, in units of a kept outline's own size
+        for (std::size_t p = 0; p < sizes[l].size(); ++p) {
+            const double n = double(sizes[l][p]);
+            credit += fraction * n;
+            keep[l][p] = credit >= n;
+            if (keep[l][p])
+                credit -= n;
+        }
+    }
+    return keep;
+}
+
 /// What a request body may draw over the image. The contour lines are made on
 /// first use and kept, so a preview after each edit does not join them again.
 class Overlays
@@ -431,6 +475,9 @@ public:
     QJsonArray regions;
     QJsonArray annotations;
     QJsonArray catalogues;   ///< see catalogueRegions()
+    /// Which catalogue overlays a figure thinned to stay within what the backend draws;
+    /// empty when none was. The dialog says so beside the option.
+    QString cataloguesNote;
 
     QJsonArray contours() const
     {

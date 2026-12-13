@@ -19,7 +19,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   replaces the VLKB compact sources: each load is its own overlay, with its own row
   under *Overlays* in Session Data (name, check box, colour, *Show Labels*, *Remove*)
   and its own tab above the Catalogue table. Loading the same catalogue again
-  replaces that overlay. *Clear Catalogue Overlay* acts on the selected overlay;
+  replaces that overlay and keeps its colour, visibility, labels and bands; two files of
+  the same name from different folders stay two overlays. *Clear Catalogue Overlay* acts on the selected overlay;
   *Clear All Catalogue Overlays* takes every one off, and frees what each held.
   Selection, hover, SED and *Export Catalogue…* work per overlay.
 - **The publication figure draws every visible catalogue overlay** (*Catalogue
