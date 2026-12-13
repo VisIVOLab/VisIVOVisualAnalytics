@@ -147,6 +147,8 @@ detect the filament (Moment 0 mean 0.74 K km/s, about 2σ).
 *Tools ▸ Spectral ▸ CO Isotopologues (LTE)* (also in *Inspector ▸
 Analysis*) does the same computation, per region and as maps. Its settings are
 a block in *Inspector ▸ Parameters*, and the answer opens in its own window.
+The command is greyed until both cubes are open in the session, and the block
+starts with the three steps to follow.
 Run it from the
 ¹³CO window: pick the C¹⁸O cutout, set η_mb to 0.72 for both lines (CHIMPS,
 Rigby et al. 2016) and X(¹³CO)/X(C¹⁸O) to 7.4. The tool sums every channel

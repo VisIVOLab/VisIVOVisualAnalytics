@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "LteInputGate.h"
 #include "CommandGate.h"
 #include "HiMassBlock.h"
 #include "ImageFitController.h"
@@ -3012,6 +3013,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     m_actLteCo->setToolTip(
             u"Optical depth, T_ex, column densities, N(H₂) and mass from ¹³CO and C¹⁸O "
             u"(optionally ¹²CO) open in this session, per region and as maps."_s);
+    m_lteGate = new LteInputGate(m_actLteCo, this);   // greyed until two inputs (#885)
     this->setupLteTool();   // switched on in Tools, parameters in the Inspector (#685)
 
     m_actKinematicLasso = ui->menuTools->addAction(u"Kinematic Lasso (click to select)"_s);
@@ -15130,8 +15132,12 @@ void vtkWindowCube::setMomentActionsEnabled(bool enabled)
     ui->actionBaselineSubtract->setEnabled(spectralEnabled
                                            || ui->actionBaselineSubtract->isChecked());
     ui->actionStackCubes->setEnabled(available);   // stacking is never "busy"
-    if (this->m_actLteCo)
-        this->m_actLteCo->setEnabled(available);
+    // CO Isotopologues also needs two inputs in the session (#885): the gate lists it.
+    if (this->m_lteGate) {
+        this->m_lteGate->setSession(this->remoteBackendUrl, this->remoteBackendToken,
+                                    this->remoteSessionId);
+        this->m_lteGate->apply(available);
+    }
     // Source finding runs entirely on the backend over this window's cube, so
     // it follows the same rule. (In the Data Hub it was gated on "a dataset was
     // opened at some point", which is not the same question.)

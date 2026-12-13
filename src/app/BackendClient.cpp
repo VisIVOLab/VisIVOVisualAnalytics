@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QThread>
 #include "BackendHeaders.h"
+#include "SessionDatasetEvents.h"
 #include "ResponseHeaders.h"
 #include "BackendTaskFollow.h"
 #include "DiagnosticsManager.h"
@@ -1067,6 +1068,9 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.simulationVolume = object.value(QStringLiteral("simulation_volume")).toBool(false);
     result.physicalUnits = visivo::units::parsePhysicalUnits(
             object.value(QStringLiteral("physical_units")).toObject());
+    // A dataset joined the session: what depends on its contents looks again (#885).
+    if (result.valid)
+        visivo::SessionDatasetEvents::notify();
     return result;
 }
 

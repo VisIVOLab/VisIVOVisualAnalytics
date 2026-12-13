@@ -20,4 +20,5 @@ private slots:
     void applyingAGateKeepsTheOwnTooltip();
     void aToggleThatIsOnStaysClickable();
     void dataNeedsSaySkyBackendAndLayers();
+    void lteNeedsTwoInputsAndSaysWhichOnes();
 };
