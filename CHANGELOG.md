@@ -36,6 +36,18 @@ through a default mask, and every tool takes its parameters in the Inspector.
   tab follows the region's name and says when the region was moved after the
   measurement. The figures stay in Provenance and in an exported recipe.
 
+### Smooth / Regrid and Publication Figure on the selected layer (#892)
+
+- **Smooth / Regrid works on the selected layer and says so.** The dialog names its
+  input (size and pixel scale included), offers the other layers in a list, and says
+  that the original is kept and the result is a new layer to remove like any other.
+  The new layer is named after what was done (`Hi-GAL 500 µm · smoothed 36″`,
+  `· regrid ÷2`) and has a Session Data row with the input and the parameters.
+- **The Publication Figure draws the layer you choose.** With several layers it asks
+  which: the selected layer is preselected, the blend is offered when Blend mode is on.
+  The figure uses that layer's colour map, range and stretch; its Session Data row
+  records what it was drawn from and reopens on the same layer.
+
 ### SIMBAD, VizieR and Sesame fall back to their mirrors (#888)
 
 - **A CDS outage no longer stops the cross-match, the name resolver or VizieR cone

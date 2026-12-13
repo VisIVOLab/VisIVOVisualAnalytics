@@ -23,19 +23,28 @@ using namespace Qt::Literals::StringLiterals;
 FilterFitsDialog::FilterFitsDialog(const QString &path, double pixelArcsec, int width, int height,
                                    const QString &backendUrl, const QString &backendToken,
                                    QWidget *parent)
+    : FilterFitsDialog(QList<visivo::layersource::FilterInput>{
+                               { QFileInfo(path).fileName(), path, pixelArcsec, width, height } },
+                       0, backendUrl, backendToken, parent)
+{
+    // A cube has no layers to add to: the result opens as a window of its own.
+    m_keepNote->setText(u"The original is kept. The result is a new file, opened in its own "
+                        u"window."_s);
+}
+
+FilterFitsDialog::FilterFitsDialog(const QList<visivo::layersource::FilterInput> &inputs,
+                                   int current, const QString &backendUrl,
+                                   const QString &backendToken, QWidget *parent)
     : QDialog(parent),
-      m_path(path),
-      m_pixelArcsec(pixelArcsec),
-      m_width(width),
-      m_height(height),
+      m_inputs(inputs),
       m_backendUrl(backendUrl),
       m_backendToken(backendToken)
 {
     setWindowTitle(u"Smooth / Regrid"_s);
     buildUi();
+    selectInput(current);
     connect(&m_watcher, &QFutureWatcher<BackendFilterFitsResult>::finished, this,
             &FilterFitsDialog::onFinished);
-    updateSummary();
 }
 
 FilterFitsDialog::~FilterFitsDialog()
@@ -49,16 +58,19 @@ void FilterFitsDialog::buildUi()
 {
     auto *layout = new QVBoxLayout(this);
 
-    auto *source = new QLabel(
-            u"%1\n%2 × %3 pixels%4"_s.arg(QFileInfo(m_path).fileName())
-                    .arg(m_width)
-                    .arg(m_height)
-                    .arg(m_pixelArcsec > 0 ? u", %1/pixel"_s.arg(visivo::beam::formatAngularSize(
-                                                                       m_pixelArcsec / 3600.0))
-                                           : QString()),
-            this);
-    source->setWordWrap(true);
-    layout->addWidget(source);
+    // Which image this works on, said first: with several layers open it used to be
+    // the base image whatever was selected, and nothing in the dialog said so (#892).
+    layout->addWidget(new QLabel(u"Image to filter"_s, this));
+    if (m_inputs.size() > 1) {
+        m_inputBox = new QComboBox(this);
+        for (const auto &input : std::as_const(m_inputs))
+            m_inputBox->addItem(input.label);
+        layout->addWidget(m_inputBox);
+        connect(m_inputBox, &QComboBox::activated, this, &FilterFitsDialog::selectInput);
+    }
+    m_source = new QLabel(QString(), this);
+    m_source->setWordWrap(true);
+    layout->addWidget(m_source);
 
     auto *form = new QFormLayout;
     form->setLabelAlignment(Qt::AlignLeft);
@@ -118,6 +130,58 @@ void FilterFitsDialog::buildUi()
     connect(m_regridBox, &QCheckBox::toggled, this, &FilterFitsDialog::updateSummary);
     connect(m_fwhm, &QDoubleSpinBox::valueChanged, this, &FilterFitsDialog::updateSummary);
     connect(m_factor, &QSpinBox::valueChanged, this, &FilterFitsDialog::updateSummary);
+
+    // What happens to the original, before anything is run: it is never touched.
+    m_keepNote = new QLabel(u"The original is kept. The result is added as a new layer of "
+                            u"this window, named after what was done to it; remove that "
+                            u"layer to go back."_s,
+                            this);
+    m_keepNote->setWordWrap(true);
+    m_keepNote->setEnabled(false);
+    layout->insertWidget(layout->indexOf(m_summary) + 1, m_keepNote);
+}
+
+void FilterFitsDialog::setInputGeometry(int index, int width, int height, double pixelArcsec)
+{
+    if (index < 0 || index >= m_inputs.size())
+        return;
+    auto &input = m_inputs[index];
+    if (width > 0 && height > 0) {
+        input.width = width;
+        input.height = height;
+    }
+    if (pixelArcsec > 0)
+        input.pixelArcsec = pixelArcsec;
+    if (index == m_current)
+        selectInput(index);
+}
+
+void FilterFitsDialog::selectInput(int index)
+{
+    if (index < 0 || index >= m_inputs.size())
+        return;
+    m_current = index;
+    const auto &input = m_inputs.at(index);
+    m_path = input.path;
+    m_inputLabel = input.label;
+    m_pixelArcsec = input.pixelArcsec;
+    m_width = input.width;
+    m_height = input.height;
+    if (m_inputBox)
+        m_inputBox->setCurrentIndex(index);
+    if (m_source) {
+        QString size;
+        if (m_width > 0 && m_height > 0)
+            size = u"%1 × %2 pixels"_s.arg(m_width).arg(m_height);
+        if (m_pixelArcsec > 0) {
+            const QString scale = u"%1/pixel"_s.arg(
+                    visivo::beam::formatAngularSize(m_pixelArcsec / 3600.0));
+            size = size.isEmpty() ? scale : u"%1, %2"_s.arg(size, scale);
+        }
+        m_source->setText(size.isEmpty() ? QFileInfo(m_path).fileName()
+                                         : u"%1\n%2"_s.arg(QFileInfo(m_path).fileName(), size));
+    }
+    updateSummary();
 }
 
 void FilterFitsDialog::updateSummary()
@@ -140,7 +204,8 @@ void FilterFitsDialog::updateSummary()
     }
     if (regrid) {
         const int factor = m_factor->value();
-        parts << u"%1 × %2 pixels"_s.arg(m_width / factor).arg(m_height / factor);
+        if (m_width > 0 && m_height > 0)
+            parts << u"%1 × %2 pixels"_s.arg(m_width / factor).arg(m_height / factor);
         if (m_pixelArcsec > 0)
             parts << u"%1/pixel"_s.arg(
                     visivo::beam::formatAngularSize(m_pixelArcsec * factor / 3600.0));
@@ -223,6 +288,25 @@ void FilterFitsDialog::onFinished()
         box.exec();
     }
 
-    emit filtered(result.outputPath);
+    // The new layer's name and its provenance row carry the same words as this status.
+    const QString smoothText = result.smoothFwhmPixels <= 0
+            ? QString()
+            : result.smoothFwhmArcsec > 0
+                    ? visivo::beam::formatAngularSize(result.smoothFwhmArcsec / 3600.0)
+                    : u"%1 px"_s.arg(result.smoothFwhmPixels, 0, 'f', 2);
+    QVariantMap parameters;
+    parameters.insert(u"Input"_s, m_inputLabel);
+    parameters.insert(u"Input file"_s, m_path);
+    if (!smoothText.isEmpty())
+        parameters.insert(u"Smoothing FWHM"_s, smoothText);
+    if (result.regridFactor > 1) {
+        parameters.insert(u"Regrid factor"_s, u"÷%1"_s.arg(result.regridFactor));
+        parameters.insert(u"Combine"_s, result.combine);
+    }
+    parameters.insert(u"Output file"_s, result.workspaceFilename);
+    parameters.insert(u"Original"_s, u"kept; the result is a separate layer"_s);
+    emit filtered(result.outputPath, m_inputLabel,
+                  visivo::layersource::filterDescription(smoothText, result.regridFactor),
+                  parameters);
     QDialog::accept();
 }

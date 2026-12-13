@@ -19,6 +19,7 @@
 #include "DiagnosticsWindow.h"
 #include "ImageLayerController.h"
 #include "FilterFitsDialog.h"
+#include "LayerSourceChoice.h"
 #include "LayerCardDelegate.h"
 #include "ImageLayerImportService.h"
 #include "ImageLayerLoadTask.h"
@@ -1100,6 +1101,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              // the load back through the queue, and a layer that
                              // returns without its label loses its Stokes role
                              // with it.
+                             // A Smooth / Regrid result that failed for good has no layer to
+                             // bind to. One that only does not overlap can still be added
+                             // anyway (it is requeued below), and keeps its record.
+                             if (!result.noOverlap)
+                                 m_derivedLayerParams.remove(
+                                         QString::fromStdString(result.filepath));
                              const QString failedDisplayName = m_pendingVlkbDisplayName;
                              m_pendingVlkbDisplayName.clear();
                              m_pendingLoadDisplay = {};
@@ -1170,6 +1177,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              m_pendingVlkbDisplayName.clear();
                          }
 
+                         this->recordDerivedLayer(QString::fromStdString(result.filepath));
                          this->clearPersistentStatusMessage();
                          // A cube shows one plane of itself: the layer's name and
                          // the status line say which (#875).
@@ -2530,33 +2538,115 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
 
 void vtkWindowImage::openFilterFitsDialog()
 {
-    // The pixel scale is what turns "3 pixels" into something an astronomer can
-    // judge, so it is passed in rather than left for the dialog to guess.
-    const double cdeltX = std::abs(this->remoteDatasetCdelt[0]);
-    const double cdeltY = std::abs(this->remoteDatasetCdelt[1]);
-    const double scaleDeg = (std::isfinite(cdeltX) && cdeltX > 0
-                             && std::isfinite(cdeltY) && cdeltY > 0)
-            ? 0.5 * (cdeltX + cdeltY)
-            : 0.0;
+    if (!this->layers)
+        return;
+    // The images it can work on: every layer with a file of its own, starting on the
+    // selected one (#892). It used to filter the base image whatever was selected.
+    namespace ls = visivo::layersource;
+    const int master = this->layers->getMasterIndex();
+    QList<ls::FilterInput> inputs;
+    QList<int> unknownGeometry;   // indexes into inputs whose header is still to be read
+    int current = 0;
+    for (int row = 0; row < this->layers->rowCount(); ++row) {
+        const QString path = row == master ? this->filepath : this->layers->layerFilepath(row);
+        if (path.isEmpty())
+            continue;
+        // The pixel scale is what turns "3 pixels" into something an astronomer can
+        // judge, so the dialog is given it rather than left to guess. It is read from the
+        // layer's own header (a layer need not share the base image's pixel size), when
+        // that is already known; the rest is read in the background below.
+        ls::FilterInput input = ls::geometryFromCards(m_layerCards.value(path));
+        if (input.pixelArcsec <= 0. || input.width <= 0)
+            unknownGeometry << static_cast<int>(inputs.size());
+        if (row == master) {
+            // What the window already knows of its own image, until the header answers.
+            if (input.pixelArcsec <= 0.) {
+                const double cdeltX = std::abs(this->remoteDatasetCdelt[0]);
+                const double cdeltY = std::abs(this->remoteDatasetCdelt[1]);
+                if (std::isfinite(cdeltX) && cdeltX > 0 && std::isfinite(cdeltY) && cdeltY > 0)
+                    input.pixelArcsec = 0.5 * (cdeltX + cdeltY) * 3600.0;
+            }
+            if (input.width <= 0) {
+                int dims[3] = { 0, 0, 0 };
+                if (auto *image = this->layers->getImageData(master))
+                    image->GetDimensions(dims);
+                input.width = dims[0];
+                input.height = dims[1];
+            }
+        }
+        input.label = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+        input.path = path;
+        if (row == this->currentLayerIndex())
+            current = static_cast<int>(inputs.size());
+        inputs.append(input);
+    }
+    if (inputs.isEmpty())
+        return;
 
-    int dims[3] = { 0, 0, 0 };
-    if (this->layers && this->layers->getImageData(this->layers->getMasterIndex()))
-        this->layers->getImageData(this->layers->getMasterIndex())->GetDimensions(dims);
-
-    auto *dialog = new FilterFitsDialog(this->filepath, scaleDeg * 3600.0, dims[0], dims[1],
-                                        this->remoteBackendUrl, this->remoteBackendToken, this);
+    auto *dialog = new FilterFitsDialog(inputs, current, this->remoteBackendUrl,
+                                        this->remoteBackendToken, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     QPointer<vtkWindowImage> self(this);
     QObject::connect(dialog, &FilterFitsDialog::filtered, this,
-                     [this, self](const QString &path) {
+                     [self](const QString &path, const QString &inputLabel, const QString &what,
+                            const QVariantMap &parameters) {
                          if (!self)
                              return;
                          // Same field, so it passes the overlap check by
-                         // construction — a regridded copy covers exactly the
+                         // construction: a regridded copy covers exactly the
                          // sky the original did.
-                         this->addLayerFromBackendPath(path, QFileInfo(path).fileName());
+                         const QString name = visivo::layersource::derivedLayerName(inputLabel, what);
+                         self->m_derivedLayerParams.insert(path, parameters);
+                         self->addLayerFromBackendPath(path, name);
                      });
+
+    // The headers still to read, off the GUI thread. A failed read is not remembered: the
+    // next time the dialog opens it asks again.
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    QPointer<FilterFitsDialog> dlg(dialog);
+    for (const int index : std::as_const(unknownGeometry)) {
+        const QString path = inputs.at(index).path;
+        auto *watcher = new QFutureWatcher<QStringList>(dialog);
+        QObject::connect(watcher, &QFutureWatcher<QStringList>::finished, dialog,
+                         [self, dlg, watcher, index, path]() {
+                             const QStringList cards = watcher->result();
+                             watcher->deleteLater();
+                             if (cards.isEmpty())
+                                 return;
+                             if (self)
+                                 self->m_layerCards.insert(path, cards);
+                             const auto g = visivo::layersource::geometryFromCards(cards);
+                             if (dlg)
+                                 dlg->setInputGeometry(index, g.width, g.height, g.pixelArcsec);
+                         });
+        watcher->setFuture(QtConcurrent::run([url, token, path]() -> QStringList {
+            BackendClient client(url, token);
+            const auto header = client.fileHeader(path);
+            return header.valid ? header.cards : QStringList();
+        }));
+    }
     dialog->open();
+}
+
+void vtkWindowImage::recordDerivedLayer(const QString &backendPath)
+{
+    // The layer a Smooth / Regrid made: a product bound to it, so its parameters are in
+    // Session Data and removing either removes both. A layer that was not made by that
+    // tool has no entry here.
+    const auto it = m_derivedLayerParams.find(backendPath);
+    if (it == m_derivedLayerParams.end() || !this->layers)
+        return;
+    const QVariantMap params = it.value();
+    m_derivedLayerParams.erase(it);
+    const int row = this->layers->rowCount() - 1;
+    if (row < 1)
+        return;
+    const QString name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    // A counter in the id: the backend can hand the same output path back twice.
+    this->registerAnalysisProduct(u"derived"_s, name, params,
+                                  this->scopedProductId(u"filtered-%1-%2"_s.arg(backendPath)
+                                                                .arg(++m_derivedLayerCount)),
+                                  /*resultView=*/{}, /*layerIndex=*/row);
 }
 
 
