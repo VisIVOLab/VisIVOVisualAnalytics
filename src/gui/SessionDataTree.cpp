@@ -1175,8 +1175,9 @@ QStandardItem *SessionDataTree::overlaysNode(bool createIfMissing)
     node->setData(OverlaysRoot, kOverlayNodeRole);
     node->setEditable(false);
     node->setCheckable(true);
-    node->setToolTip(u"What is drawn over the image: the catalogue and sets of contours. Untick "
-                     u"to hide them; right-click a row to colour or remove it."_s);
+    node->setToolTip(u"What is drawn over the image: the catalogue, sets of contours, rulers, "
+                     u"angles and annotations. Untick to hide them; right-click a row to "
+                     u"colour, move or remove it."_s);
     node->setForeground(regionForeground(true));
     ds->insertRow(after, node);
     m_tree->expand(ds->index());

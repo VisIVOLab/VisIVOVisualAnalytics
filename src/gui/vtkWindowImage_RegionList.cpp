@@ -183,8 +183,8 @@ void vtkWindowImage::setupRegionListActions()
     m_actAnalyseRegion = make(u"Analyse Region"_s,
             u"Statistics of the selected region."_s);
     m_actDeleteRegion = make(u"Delete Region"_s,
-            u"Remove the selected region, or the ruler measurement when no region is selected "
-            u"(Delete or Backspace on the image)."_s);
+            u"Remove the selected region, or the ruler or angle being placed or selected in Session "
+            u"Data when no region is selected (Delete or Backspace on the image)."_s);
     m_actUndoRegion = make(u"Undo Region Edit"_s,
             u"Undo the last change to this window's regions (draw, move, reshape, delete)."_s);
     m_actRedoRegion = make(u"Redo Region Edit"_s, u"Redo the region change just undone."_s);
@@ -242,7 +242,9 @@ void vtkWindowImage::setupRegionListActions()
 
 bool vtkWindowImage::measurementDeletable() const
 {
-    return this->m_measMode != MeasurementMode::None && !this->m_measPoints.empty();
+    // One in hand, or some on the image: Delete clears the one in hand, the one selected in
+    // Session Data, or the only one (clearMeasurement() says which when it cannot choose).
+    return !this->m_measPoints.empty() || !this->m_measurements.empty();
 }
 
 void vtkWindowImage::updateDeleteAction()
@@ -252,7 +254,8 @@ void vtkWindowImage::updateDeleteAction()
                 m_actDeleteRegion,
                 this->m_regions.selectedVisible() != nullptr || this->measurementDeletable()
                         ? CommandGate::allow()
-                        : CommandGate::deny(u"Select a region first (click it on the image)."_s));
+                        : CommandGate::deny(u"Select a region first (click it on the image), or "
+                                            u"a measurement in Session Data."_s));
 }
 
 void vtkWindowImage::releaseStatsOfRemovedRegions()
@@ -737,10 +740,8 @@ void vtkWindowImage::deleteSelectedRegion()
     const Region *r = this->m_regions.selectedVisible();
     if (!r) {
         // No region selected: the key takes the ruler or angle measurement.
-        if (this->measurementDeletable()) {
-            this->clearMeasurement();
-            this->statusBar()->showMessage(u"Measurement deleted."_s, 4000);
-        }
+        if (this->measurementDeletable())
+            this->clearMeasurement();   // says what it cleared, or why it could not choose
         return;
     }
     const QString name = r->name;

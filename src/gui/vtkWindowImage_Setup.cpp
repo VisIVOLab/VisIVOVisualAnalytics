@@ -239,6 +239,11 @@ void vtkWindowImage::setupRenderer()
                                       &vtkWindowImage::toggleProbeFreeze);
     win->GetInteractor()->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                       &vtkWindowImage::endImageInteraction);
+    // A pending annotation sees the button before anything else does (#891): its release is
+    // where a dragged arrow ends, and a right click gives the placement up.
+    for (unsigned long event : { vtkCommand::LeftButtonReleaseEvent, vtkCommand::RightButtonPressEvent,
+                                 vtkCommand::LeftButtonDoubleClickEvent })
+        win->GetInteractor()->AddObserver(event, this, &vtkWindowImage::annotationPointerEvent);
     win->GetInteractor()->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                       &vtkWindowImage::finishRegionInteraction);
     win->GetInteractor()->AddObserver(vtkCommand::RightButtonPressEvent, this,
@@ -1195,13 +1200,13 @@ void vtkWindowImage::refreshOverlaysBlock()
 void vtkWindowImage::setAnnotationsVisible(bool visible)
 {
     m_annotationsVisible = visible;
-    for (auto &actor : m_annotTextActors) {
-        if (actor)
-            actor->SetVisibility(visible ? 1 : 0);
-    }
-    for (auto &actor : m_annotArrowActors) {
-        if (actor)
-            actor->SetVisibility(visible ? 1 : 0);
+    // A row hidden in Session Data stays hidden when the whole set is shown again.
+    for (std::size_t i = 0; i < m_annotations.size() && i < m_annotTextActors.size(); ++i) {
+        const bool show = visible && m_annotations[i].visible;
+        if (m_annotTextActors[i])
+            m_annotTextActors[i]->SetVisibility(show);
+        if (i < m_annotArrowActors.size() && m_annotArrowActors[i])
+            m_annotArrowActors[i]->SetVisibility(show);
     }
     if (ui->vtk && ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
@@ -1572,6 +1577,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Measure"_s, self->m_actRuler);
     add(u"Measure"_s, self->m_actAngle);
     add(u"Measure"_s, self->m_actClearMeas);
+    add(u"Measure"_s, self->m_actClearAllMeas);
 
     add(u"Statistics"_s, self->m_actHistogram);
     // Issue #493: Gaussian components fitted to a region (position, size, flux).
@@ -1792,6 +1798,7 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
         cl->addWidget(makeToolBtn(m_actClearMeas, card));
+        cl->addWidget(makeToolBtn(m_actClearAllMeas, card));
         toolsLayout->addWidget(card);
     }
 
@@ -2063,6 +2070,7 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
         cl->addWidget(makeToolBtn(m_actClearMeas, card));
+        cl->addWidget(makeToolBtn(m_actClearAllMeas, card));
         toolsLayout->addWidget(card);
     }
 

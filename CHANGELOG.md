@@ -13,6 +13,22 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Measurements that stay, and arrows that stay (#884, #891)
+
+- **Rulers and angles persist.** A finished ruler or angle stays on the image, drawn
+  solid, until you remove it; switching tools no longer clears it, and several can exist at
+  once. Each is a row under Overlays in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`)
+  with a check box to hide it and Delete in its menu and on the Delete key. *Esc* cancels only
+  the measurement being placed, *Clear Measurement* removes it or the selected one, and the new
+  *Clear All Measurements* removes every one.
+- **Arrow annotations stay.** A press-drag-release or a click then a click places an arrow.
+  Before, the release of the first press cancelled the pending arrow, so none was ever
+  placed. The hint line names both gestures, and a left-drag while an annotation waits no
+  longer windows the image. Notes and arrows are rows of Session Data too (hide, move, delete).
+- **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
+  is called *Clear Statistics*, with a tooltip saying the region stays and a double-click
+  measures it again; *Clear Measurement* is for rulers and angles only.
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads

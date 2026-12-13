@@ -474,10 +474,10 @@ QList<QPair<QString, QString>> regionFluxRows(const RegionStatistics &stats, con
 void vtkWindowImage::finishRegionInteraction()
 {
     if (this->m_vlkbSelectActive) return;
-    if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
-        this->cancelAnnotationPlacement();
+    // A placement in progress owns the button (annotationPointerEvent sees it): this used
+    // to cancel it on every release, which dropped an arrow as soon as its tip was set (#891).
+    if (this->m_annotPlaceMode != AnnotPlaceMode::None)
         return;
-    }
 
     if (this->isBusy() || this->regionMode == RegionMode::None || !this->regionDragging) {
         return;

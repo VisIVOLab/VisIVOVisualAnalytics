@@ -14,4 +14,5 @@ private slots:
     void aCatalogueColouredByBandHasNoSingleColour();
     void aContourSetIsKnownByItsLayerNotByItsPlace();
     void theViewIsUpdatedInPlaceWhenTheRowsAreTheSame();
+    void aMeasurementAndAnAnnotationAreRowsKnownByTheirKeys();
 };

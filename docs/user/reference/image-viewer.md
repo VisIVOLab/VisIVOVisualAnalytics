@@ -103,9 +103,11 @@ Shift click selects several rows.
 
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
-| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Measurement* (forgets the numbers, keeps the region), *Rename…*, *Hide*, *Delete*, *Export…* |
+| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; a double-click measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
 | *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
+| *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |
+| *Overlays* ▸ *Text 1 · …*, *Arrow 1 · …* | a note or an arrow placed on the image, with its text | nothing | *Hide* or *Show*, *Move…*, *Delete* |
 | *QUAL*, *FIGU*, *SED* rows | Image Quality, a publication figure, a SED fit | *Image Quality*: the result window again. *FIGU*: the Publication Figure dialog with the options the figure was made with (*Open the File* is in the menu). *SED*: the SED window with its photometry and fits | *Remove from Session* and the entries above |
 
 A region has no row of its own for its statistics: they are shown on the
@@ -672,11 +674,18 @@ cut there.
 - *Angle (3 Points)*: click A (the end of the first arm), B (the vertex) and C (the end
   of the second arm); the lines and the angle at B in degrees follow the pointer once
   A and B are placed.
+- A finished ruler or angle stays on the image, as a solid line, until you remove it: you can
+  measure again, switch tools or pan and the earlier ones remain, as many as you like. Each is a
+  row under *Overlays* in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`) with a check box to
+  hide it and *Delete* in its menu and on the Delete key.
 - While a ruler, an angle or an annotation waits for a click, a line at the top of the
-  image says which click is next. *Esc* cancels it (a second *Esc* leaves the tool).
-- *Clear Measurement*: removes the measurement. Delete or Backspace, with the
-  image in focus and no region selected, does the same (with a region selected
-  the key deletes the region).
+  image says which click is next. *Esc* cancels the one being placed and nothing else (a
+  second *Esc* leaves the tool); the ones already on the image stay.
+- *Clear Measurement*: removes the measurement being placed, else the ruler or angle selected
+  in Session Data (the only one, when there is just one). Delete or Backspace with the image
+  in focus and no region selected does the same (with a region selected the key deletes the
+  region).
+- *Clear All Measurements*: removes every ruler and angle.
 
 ### Tools ▸ Statistics
 
@@ -743,9 +752,15 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
 - *Add Text Annotation…*: type the text, then click to place it. The mode strip
   switches to *Annotate* and a line at the top of the image asks for the click; *Esc*
   cancels.
-- *Add Arrow Annotation…*: type an optional label, click the arrow tip, then
-  the label position (the arrow follows the pointer). The same line at the top says which
-  click is next; *Esc* cancels.
+- *Add Arrow Annotation…*: type an optional label, then place the arrow in either of two
+  ways: press at the tip, drag to where the label goes and release; or click the tip and then
+  click the label. The arrow follows the pointer in both. The line at the top of the image
+  says which gesture is expected; *Esc* or a right click cancels. A press and release within a few
+  pixels is a click, and the label is then placed by the next click.
+- Each note and arrow is a row under *Overlays* in Session Data (`Arrow 1 · bright knot`,
+  `Text 2 · …`) with a check box to hide it, *Move…* (click where it goes now; *Esc* leaves it
+  where it is) and *Delete* in its menu and on the Delete key. The *Annotations* count in the
+  Overlays block of the left dock counts them.
 - *Clear Annotations*: removes them all.
 - *Save Annotations…*, *Load Annotations…*: JSON file (default name
   `<fits-name>.annotations.json`).

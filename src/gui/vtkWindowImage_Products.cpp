@@ -436,8 +436,9 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext()
     ctx.overlays->regions = vf::regionRegions(m_regions.regions());
     std::vector<vf::Note> notes;
     for (const auto &a : m_annotations)
-        notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY, a.arrowEndX,
-                          a.arrowEndY });
+        if (a.visible)
+            notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY,
+                              a.arrowEndX, a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);
     o.contours = ctx.overlays->hasContours();
     o.regions = !ctx.overlays->regions.isEmpty();

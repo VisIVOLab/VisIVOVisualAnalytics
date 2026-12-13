@@ -27,6 +27,8 @@
 #include "app/LayerSelection.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
+#include "ArrowGesture.h"
+#include "MeasurementList.h"
 #include "RegionImport.h"
 
 #include <vtkImageSlice.h>
@@ -51,6 +53,7 @@
 #include <QTimer>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <limits>
 #include <memory>
@@ -587,6 +590,7 @@ private:
     /// Write the catalogue overlay and the sets of contours into the tree.
     void refreshOverlayRows();
     void setOverlaysVisible(const QStringList &keys, bool visible);
+    void showMarkMenu(const QString &key, const QStringList &keys, const QPoint &globalPos);
     void chooseOverlayColour(const QString &key);
     void removeOverlays(const QStringList &keys);
     void showOverlayMenu(const QString &key, const QPoint &globalPos);
@@ -1519,10 +1523,48 @@ protected:
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actAngle;
     QPointer<QAction> m_actClearMeas;
+    QPointer<QAction> m_actClearAllMeas;
     void setMeasurementMode(MeasurementMode mode);
     void addMeasurementPoint(int voxelX, int voxelY);
+    /// Draws the measurement in hand (the points placed and the pointer as the next one).
     void refreshMeasurementOverlay();
+    /// Clear Measurement: the one in hand, else the one selected in Session Data (the only
+    /// one when there is just one).
     void clearMeasurement();
+    /// Esc: drops the measurement in hand and nothing else.
+    void clearMeasurementDraft();
+    void clearAllMeasurements();
+    /// Removes these measurements: their actors, and the row of each.
+    void removeMeasurements(const QList<int> &ids);
+    void setMeasurementsVisible(const QList<int> &ids, bool visible);
+    /// The ids of the measurement rows selected in Session Data.
+    QList<int> selectedMeasurementIds() const;
+    /// The last click finished the measurement in hand: it joins the list and stays.
+    void commitMeasurement();
+    /// What a measurement of @p kind through @p world points looks like: the lines, the
+    /// label and its place, and the value the row shows.
+    struct MeasView
+    {
+        bool line1{ false };
+        bool line2{ false };
+        std::array<double, 2> a1{}, b1{}, a2{}, b2{};
+        QString label;
+        std::array<double, 2> labelAt{};
+        QString summary;
+    };
+    MeasView measurementView(visivo::meas::Kind kind,
+                             const std::vector<std::array<double, 2>> &world) const;
+    /// Draws the committed measurements that have no actors yet, drops the actors of those
+    /// gone, and applies each one's visibility.
+    void syncMeasurementActors();
+    visivo::meas::MeasurementList m_measurements;
+    struct MeasActors
+    {
+        vtkSmartPointer<vtkActor> line1;
+        vtkSmartPointer<vtkActor> line2;
+        vtkSmartPointer<vtkTextActor> label;
+    };
+    std::map<int, MeasActors> m_measActors;
     double angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const;
 
     // ── Histogram panel ──────────────────────────────────────────────────────
@@ -1550,6 +1592,9 @@ protected:
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
         enum Type { Text, Arrow };
+        int id{ 0 };       ///< 0 until refreshAnnotationOverlay() numbers it; the row is known by it
+        int number{ 0 };   ///< the "1" of "Arrow 1": per type, in the order placed
+        bool visible{ true };
         Type type{ Text };
         QString text;
         double worldX{ 0 };
@@ -1562,6 +1607,16 @@ protected:
     QString m_pendingAnnotText;
     double m_pendingArrowTipX{ 0 };
     double m_pendingArrowTipY{ 0 };
+    /// The press that set the arrow's tip: its release tells a drag from a click (#891).
+    visivo::annot::ArrowGesture m_arrowGesture;
+    /// The annotation being moved (its id), 0 when a new one is being placed: the one
+    /// placed next takes its place, and Esc leaves it where it was.
+    int m_annotMoveId{ 0 };
+    /// Press, release and double-click while an annotation waits for a click.
+    void annotationPointerEvent(vtkObject *caller, unsigned long eventId, void *callData);
+    void removeAnnotations(const QList<int> &ids);
+    void setAnnotationRowsVisible(const QList<int> &ids, bool visible);
+    void beginMoveAnnotation(int id);
     vtkNew<vtkPolyData> m_annotPreviewData;
     vtkNew<vtkActor> m_annotPreviewActor;
     void updateAnnotationPreview(double worldX, double worldY);

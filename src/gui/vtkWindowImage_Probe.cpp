@@ -207,7 +207,13 @@ void vtkWindowImage::toggleProbeFreeze()
         if (annotRen) {
             double wc[3];
             if (displayToWorldIn(annotRen, position[0], position[1], wc)) {
+                const bool tipPress = this->m_annotPlaceMode == AnnotPlaceMode::ArrowTip;
                 this->placeAnnotationAt(wc[0], wc[1]);
+                // The button is down on the tip: its release tells a drag from a click (#891).
+                if (tipPress && this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
+                    this->m_arrowGesture.tipPressed(position[0], position[1]);
+                    this->updateViewHint();
+                }
                 ui->vtk->renderWindow()->Render();
             }
         }
