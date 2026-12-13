@@ -16,6 +16,7 @@ import * as CP from './components.js';
 import { colormapTable } from './colormaps.js';
 import { niceTicks } from './volume.js';
 import { skyOf } from './pairing.js';
+import { gpuKind } from './gpu-mem.js';
 
 /** A reference to one field of a volume file (issue #317): a VBT volume's
  *  `<data>.bin::vbt-field=N`, a PLUTO output's `<data>::pluto-var=<name>`,
@@ -188,7 +189,7 @@ export function createLayers(ctx) {
   // The catalogue's lines: a line set of the renderer's own kind (its line
   // program and vertex layout), so neither the box's nor the selection's.
   function makeCatLines() {
-    const vao = gl.createVertexArray(), buf = gl.createBuffer();
+    const vao = gl.createVertexArray(), buf = gpuKind(gl, gl.createBuffer(), 'points');
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     const lp = gl.getAttribLocation(R.line.p, 'aPos'), lc = gl.getAttribLocation(R.line.p, 'aColor');
