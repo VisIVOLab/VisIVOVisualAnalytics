@@ -283,6 +283,18 @@ void PublicationFigureDialog::build()
     top->addWidget(tabs, 0);
     top->addLayout(right, 1);
     auto *root = new QVBoxLayout(this);
+    if (!m_ctx.sourceLabel.isEmpty()) {
+        // Which image this is a figure of: with several layers open the window's
+        // selection is not visible from here.
+        auto *drawing = new QLabel(m_ctx.sourceNote.isEmpty()
+                                           ? u"Drawing: %1"_s.arg(m_ctx.sourceLabel)
+                                           : u"Drawing: %1\n%2"_s.arg(m_ctx.sourceLabel,
+                                                                      m_ctx.sourceNote),
+                                   this);
+        drawing->setTextFormat(Qt::PlainText);
+        drawing->setWordWrap(true);
+        root->addWidget(drawing);
+    }
     root->addLayout(top);
     root->addWidget(buttons);
 
@@ -457,7 +469,9 @@ void PublicationFigureDialog::runPreview()
                 if (m_dirty)
                     runPreview();
             });
-    watcher->setFuture(QtConcurrent::run([make, url, token, session]() {
+    // The task holds the layer the figure is of open until it is done, even if the dialog
+    // is closed while a preview is still rendering.
+    watcher->setFuture(QtConcurrent::run([make, url, token, session, keep = m_ctx.keepAlive]() {
         BackendClient bc(url, token);
         bc.setSessionId(session);
         return bc.publicationFigure(make(true));
