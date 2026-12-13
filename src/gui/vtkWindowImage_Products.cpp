@@ -139,8 +139,10 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
         this->m_workspaceChrome->setSessionRailCount(mine);
     }
     // The region's row carries the summary of what was just measured on it.
-    if (regionId >= 0)
+    if (regionId >= 0) {
         this->refreshRegionSession();
+        this->updateRegionReadout();   // a region cleared and measured again gets its box back
+    }
     return id;
 }
 
@@ -571,9 +573,11 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
                                  u"left out: raise the lowest level or smooth the image."_s, 8000);
     ctx.overlays->regions = vf::regionRegions(m_regions.regions());
     std::vector<vf::Note> notes;
+    // What the image shows: the Annotations switch of the Overlays block and the row's tick.
     for (const auto &a : m_annotations)
-        notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY, a.arrowEndX,
-                          a.arrowEndY });
+        if (a.visible && m_annotationsVisible)
+            notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY,
+                              a.arrowEndX, a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);
     // Contours, regions and annotations are in the pixels of the base image. Another layer
     // has a grid of its own, so they would land in the wrong place on it: they are left

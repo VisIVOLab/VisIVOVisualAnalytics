@@ -474,10 +474,10 @@ QList<QPair<QString, QString>> regionFluxRows(const RegionStatistics &stats, con
 void vtkWindowImage::finishRegionInteraction()
 {
     if (this->m_vlkbSelectActive) return;
-    if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
-        this->cancelAnnotationPlacement();
+    // A placement in progress owns the button (annotationPointerEvent sees it): this used
+    // to cancel it on every release, which dropped an arrow as soon as its tip was set (#891).
+    if (this->m_annotPlaceMode != AnnotPlaceMode::None)
         return;
-    }
 
     if (this->isBusy() || this->regionMode == RegionMode::None || !this->regionDragging) {
         return;
@@ -684,7 +684,19 @@ void vtkWindowImage::updateRegionReadout()
     } else if (imageData && this->m_regions.selected()) {
         shown = *this->m_regions.selected();
         shapeLabel = shown->name;
+        if (m_readoutDismissed) {
+            // Cleared and left as it was: nothing to show until it is moved or measured again.
+            if (m_readoutDismissed->id == shown->id
+                && visivo::regions::sameGeometry(*shown, *m_readoutDismissed)
+                && !this->regionHasStatistics(shown->id)) {
+                this->hideRegionReadout();
+                return;
+            }
+            m_readoutDismissed.reset();
+        }
     }
+    if (!shown)
+        m_readoutDismissed.reset();   // deselected: selecting it again shows the box
     // A line has no pixels to sum: its numbers are the profile, on release.
     if (!shown || !visivo::regions::hasArea(shown->shape)) {
         this->hideRegionReadout();
