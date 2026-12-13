@@ -245,6 +245,23 @@ bool AstroUtils::pixelToPixel(AstroUtils &to, double px, double py, double &tx, 
     return true;
 }
 
+bool AstroUtils::placeOnto(AstroUtils &master, double px, double py, double spanPixels,
+                            Placement &out)
+{
+    double ox = 0.0, oy = 0.0, ux = 0.0, uy = 0.0;
+    if (!this->pixelToPixel(master, px, py, ox, oy)
+        || !this->pixelToPixel(master, px, py + spanPixels, ux, uy))
+        return false;
+    out.originX = ox;
+    out.originY = oy;
+    // RotateWXYZ(theta, 0,0,1) maps the layer's +Y to (-sin theta, cos theta), so
+    // reaching the master-frame direction (dx, dy) needs theta = atan2(-dx, dy).
+    // atan2(dx, dy) has the right size and the WRONG sign: a layer rotated -30
+    // degrees was drawn at +30.
+    out.rotationDegrees = std::atan2(-(ux - ox), uy - oy) * 180.0 / 3.14159265358979323846;
+    return std::isfinite(out.rotationDegrees);
+}
+
 bool AstroUtils::pixelToNative(double px, double py, double &lon, double &lat)
 {
     if (!this->hasSky() || nowcs(this->wcs))
