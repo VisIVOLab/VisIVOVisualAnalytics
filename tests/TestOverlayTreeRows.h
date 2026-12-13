@@ -15,4 +15,8 @@ private slots:
     void aContourSetIsKnownByItsLayerNotByItsPlace();
     void theViewIsUpdatedInPlaceWhenTheRowsAreTheSame();
     void severalCataloguesAreKnownByTheirOwnId();
+    void aMeasurementAndAnAnnotationAreRowsKnownByTheirKeys();
+    void annotationRowsFollowTheAnnotationsSwitch();
+    void annotationIdsAreNeverGivenTwice();
+    void annotationNumbersAreCountedPerKind();
 };

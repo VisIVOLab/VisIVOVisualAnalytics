@@ -28,6 +28,8 @@
 #include "app/LayerSelection.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
+#include "ArrowGesture.h"
+#include "MeasurementList.h"
 #include "RegionImport.h"
 
 #include <vtkImageSlice.h>
@@ -52,6 +54,7 @@
 #include <QTimer>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <limits>
 #include <memory>
@@ -599,6 +602,13 @@ private:
     void updateRegionReadout();
     void hideRegionReadout();
     QPointer<QLabel> m_regionReadout;
+    /// "Clear Statistics" forgets a region's numbers; the live box would otherwise draw them
+    /// again at once. The region it was cleared on, as it was: the box stays hidden until
+    /// another region is selected, this one is moved or measured again.
+    std::optional<visivo::regions::Region> m_readoutDismissed;
+    /// Clear Statistics, from the Session Data row menu and from the in-view menu.
+    void clearRegionStatistics(int id);
+    bool regionHasStatistics(int id) const;
     /// The backend is computing the region's full-resolution statistics: on a
     /// large region that takes seconds, and the readout says so (issue #95).
     bool m_regionStatsPending{ false };
@@ -616,6 +626,7 @@ private:
     /// Write the catalogue overlay and the sets of contours into the tree.
     void refreshOverlayRows();
     void setOverlaysVisible(const QStringList &keys, bool visible);
+    void showMarkMenu(const QString &key, const QStringList &keys, const QPoint &globalPos);
     void chooseOverlayColour(const QString &key);
     void removeOverlays(const QStringList &keys);
     void showOverlayMenu(const QString &key, const QPoint &globalPos);
@@ -1587,10 +1598,55 @@ protected:
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actAngle;
     QPointer<QAction> m_actClearMeas;
+    QPointer<QAction> m_actClearAllMeas;
     void setMeasurementMode(MeasurementMode mode);
     void addMeasurementPoint(int voxelX, int voxelY);
+    /// Draws the measurement in hand (the points placed and the pointer as the next one).
     void refreshMeasurementOverlay();
+    /// Clear Measurement: the one in hand, else the one selected in Session Data (the only
+    /// one when there is just one).
     void clearMeasurement();
+    /// Esc: drops the measurement in hand and nothing else.
+    void clearMeasurementDraft();
+    void clearAllMeasurements();
+    /// Removes these measurements: their actors, and the row of each.
+    void removeMeasurements(const QList<int> &ids);
+    void setMeasurementsVisible(const QList<int> &ids, bool visible);
+    /// The ids of the measurement rows selected in Session Data.
+    QList<int> selectedMeasurementIds() const;
+    /// The last click finished the measurement in hand: it joins the list and stays.
+    void commitMeasurement();
+    /// What a measurement of @p kind through @p world points looks like: the lines, the
+    /// label and its place, and the value the row shows.
+    struct MeasView
+    {
+        bool line1{ false };
+        bool line2{ false };
+        std::array<double, 2> a1{}, b1{}, a2{}, b2{};
+        QString label;
+        std::array<double, 2> labelAt{};
+        QString summary;
+    };
+    MeasView measurementView(visivo::meas::Kind kind,
+                             const std::vector<std::array<double, 2>> &world) const;
+    /// Draws the committed measurements that have no actors yet, drops the actors of those
+    /// gone, and applies each one's visibility.
+    void syncMeasurementActors();
+    /// Takes every measurement actor out of the scene and draws them all again: for when the
+    /// scene was rebuilt or the renderer changed, which sync alone (it adds only the missing
+    /// ones) would leave mapped but not in the scene.
+    void rebuildMeasurementActors();
+    /// The renderer the measurement actors were added to; syncMeasurementActors rebuilds when
+    /// the window's first renderer is not it.
+    vtkWeakPointer<vtkRenderer> m_measRenderer;
+    visivo::meas::MeasurementList m_measurements;
+    struct MeasActors
+    {
+        vtkSmartPointer<vtkActor> line1;
+        vtkSmartPointer<vtkActor> line2;
+        vtkSmartPointer<vtkTextActor> label;
+    };
+    std::map<int, MeasActors> m_measActors;
     double angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const;
 
     // ── Histogram panel ──────────────────────────────────────────────────────
@@ -1618,6 +1674,9 @@ protected:
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
         enum Type { Text, Arrow };
+        int id{ 0 };       ///< 0 until refreshAnnotationOverlay() numbers it; the row is known by it
+        int number{ 0 };   ///< the "1" of "Arrow 1": per type, in the order placed
+        bool visible{ true };
         Type type{ Text };
         QString text;
         double worldX{ 0 };
@@ -1630,10 +1689,30 @@ protected:
     QString m_pendingAnnotText;
     double m_pendingArrowTipX{ 0 };
     double m_pendingArrowTipY{ 0 };
+    /// The press that set the arrow's tip: its release tells a drag from a click (#891).
+    visivo::annot::ArrowGesture m_arrowGesture;
+    /// The annotation being moved (its id), 0 when a new one is being placed: the one
+    /// placed next takes its place, and Esc leaves it where it was.
+    int m_annotMoveId{ 0 };
+    /// Press, release and double-click while an annotation waits for a click.
+    void annotationPointerEvent(vtkObject *caller, unsigned long eventId, void *callData);
+    /// A press at screen (x, y) while an annotation waits for its click: places the text or
+    /// sets the arrow's tip. The press and the double-click of a fast second click both end here.
+    void annotationPress(int x, int y);
+    /// The press that placed (or began placing) an annotation is the tool's, whichever of
+    /// the observers ran first: a text is down before the display style sees its press, and
+    /// the style must not start a colour-range drag under it. Cleared at the release.
+    bool m_annotPressTaken{ false };
+    /// Switches off an armed region, Ruler or Angle tool: the press is the annotation's now.
+    void disarmDrawingTools();
+    void removeAnnotations(const QList<int> &ids);
+    void setAnnotationRowsVisible(const QList<int> &ids, bool visible);
+    void beginMoveAnnotation(int id);
     vtkNew<vtkPolyData> m_annotPreviewData;
     vtkNew<vtkActor> m_annotPreviewActor;
     void updateAnnotationPreview(double worldX, double worldY);
     std::vector<Annotation> m_annotations;
+    int m_annotLastId{ 0 };   ///< the highest annotation id given in this window; ids are never reused
     std::vector<vtkSmartPointer<vtkTextActor>> m_annotTextActors;
     std::vector<vtkSmartPointer<vtkActor>> m_annotArrowActors;
     void addTextAnnotation();

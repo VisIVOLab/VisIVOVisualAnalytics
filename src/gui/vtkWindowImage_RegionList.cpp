@@ -183,8 +183,8 @@ void vtkWindowImage::setupRegionListActions()
     m_actAnalyseRegion = make(u"Analyse Region"_s,
             u"Statistics of the selected region."_s);
     m_actDeleteRegion = make(u"Delete Region"_s,
-            u"Remove the selected region, or the ruler measurement when no region is selected "
-            u"(Delete or Backspace on the image)."_s);
+            u"Remove the selected region, or the ruler or angle being placed or selected in Session "
+            u"Data when no region is selected (Delete or Backspace on the image)."_s);
     m_actUndoRegion = make(u"Undo Region Edit"_s,
             u"Undo the last change to this window's regions (draw, move, reshape, delete)."_s);
     m_actRedoRegion = make(u"Redo Region Edit"_s, u"Redo the region change just undone."_s);
@@ -242,7 +242,9 @@ void vtkWindowImage::setupRegionListActions()
 
 bool vtkWindowImage::measurementDeletable() const
 {
-    return this->m_measMode != MeasurementMode::None && !this->m_measPoints.empty();
+    // One in hand, or some on the image: Delete clears the one in hand, the one selected in
+    // Session Data, or the only one (clearMeasurement() says which when it cannot choose).
+    return !this->m_measPoints.empty() || !this->m_measurements.empty();
 }
 
 void vtkWindowImage::updateDeleteAction()
@@ -252,7 +254,8 @@ void vtkWindowImage::updateDeleteAction()
                 m_actDeleteRegion,
                 this->m_regions.selectedVisible() != nullptr || this->measurementDeletable()
                         ? CommandGate::allow()
-                        : CommandGate::deny(u"Select a region first (click it on the image)."_s));
+                        : CommandGate::deny(u"Select a region first (click it on the image), or "
+                                            u"a measurement in Session Data."_s));
 }
 
 void vtkWindowImage::releaseStatsOfRemovedRegions()
@@ -270,6 +273,22 @@ void vtkWindowImage::releaseStatsOfRemovedRegions()
         if (!ProductRegistry::instance().product(productId).productId.isEmpty())
             this->forgetResultProduct(productId);
     }
+}
+
+bool vtkWindowImage::regionHasStatistics(int id) const
+{
+    return !ProductRegistry::instance()
+                    .product(this->scopedProductId(u"region-%1"_s.arg(id)))
+                    .productId.isEmpty();
+}
+
+void vtkWindowImage::clearRegionStatistics(int id)
+{
+    this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
+    // The corner box of the selected region is computed live: hide it too.
+    if (const Region *r = this->m_regions.find(id))
+        m_readoutDismissed = *r;
+    this->updateRegionReadout();
 }
 
 void vtkWindowImage::onRegionListChanged()
@@ -342,14 +361,8 @@ void vtkWindowImage::refreshRegionSession()
             return now && !p.productId.isEmpty()
                     && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
         };
-        hooks.hasMeasurement = [this](int id) {
-            return !ProductRegistry::instance()
-                            .product(this->scopedProductId(u"region-%1"_s.arg(id)))
-                            .productId.isEmpty();
-        };
-        hooks.clearMeasurement = [this](int id) {
-            this->forgetResultProduct(this->scopedProductId(u"region-%1"_s.arg(id)));
-        };
+        hooks.hasMeasurement = [this](int id) { return this->regionHasStatistics(id); };
+        hooks.clearMeasurement = [this](int id) { this->clearRegionStatistics(id); };
         hooks.openMeasurement = [this](int id) {
             const QString productId = this->scopedProductId(u"region-%1"_s.arg(id));
             const AnalysisProduct p = ProductRegistry::instance().product(productId);
@@ -561,6 +574,12 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     menu.setToolTipsVisible(true);
     QAction *props = menu.addAction(u"Properties…"_s);
     QAction *analyse = menu.addAction(u"Analyse"_s);
+    QAction *clearStats = nullptr;
+    if (this->regionHasStatistics(id)) {
+        clearStats = menu.addAction(u"Clear Statistics"_s);
+        clearStats->setToolTip(u"Forget the numbers measured on this region. The region stays; "
+                               u"Analyse, or a double-click on its Session Data row, measures it again."_s);
+    }
     QAction *background = menu.addAction(u"Background Region"_s);
     background->setCheckable(true);
     background->setChecked(visivo::regions::isBackground(*r));
@@ -597,6 +616,8 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     } else if (chosen == analyse) {
         this->onRegionListChanged();
         this->analyzeRegion(id);
+    } else if (clearStats && chosen == clearStats) {
+        this->clearRegionStatistics(id);
     } else if (addVertex && chosen == addVertex) {
         if (!m_regionDrag.active) {
             this->m_regions.replace(visivo::regions::withVertexInserted(*this->m_regions.find(id), at));
@@ -736,10 +757,8 @@ void vtkWindowImage::deleteSelectedRegion()
     const Region *r = this->m_regions.selectedVisible();
     if (!r) {
         // No region selected: the key takes the ruler or angle measurement.
-        if (this->measurementDeletable()) {
-            this->clearMeasurement();
-            this->statusBar()->showMessage(u"Measurement deleted."_s, 4000);
-        }
+        if (this->measurementDeletable())
+            this->clearMeasurement();   // says what it cleared, or why it could not choose
         return;
     }
     const QString name = r->name;

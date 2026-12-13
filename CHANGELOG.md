@@ -38,6 +38,31 @@ through a default mask, and every tool takes its parameters in the Inspector.
   across sessions and used on the image and in the figure. *Reset colours* restores
   the defaults. (The 3-D catalogue viewer has no per-band colours.)
 
+### Measurements that stay, and arrows that stay (#884, #891)
+
+- **Rulers and angles persist.** A finished ruler or angle stays on the image, drawn
+  solid, until you remove it; switching tools no longer clears it, and several can exist at
+  once. Each is a row under Overlays in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`)
+  with a check box to hide it and Delete in its menu and on the Delete key. *Esc* cancels only
+  the measurement being placed, *Clear Measurement* removes it or the selected one, and the new
+  *Clear All Measurements* removes every one.
+- **Arrow annotations stay.** A press-drag-release or a click then a click places an arrow.
+  Before, the release of the first press cancelled the pending arrow, so none was ever
+  placed. The hint line names both gestures, and a left-drag while an annotation waits no
+  longer windows the image. Notes and arrows are rows of Session Data too (hide, move, delete).
+- **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
+  is called *Clear Statistics*, with a tooltip saying the region stays and *Analyse*, or a
+  double-click on its Session Data row, measures it again; *Clear Measurement* is for rulers and angles only. It is in the right-click
+  menu of the region on the image as well as in Session Data, and it hides the Σ / μ box in the
+  corner too.
+- **A note no longer windows the image.** Placing a text by a press or a drag left the colour
+  range changed; no annotation press does that now.
+- **They travel with the image.** Removing the base layer, which rebuilds the window on the next one, re-projects the
+  measurements through the sky, as regions and annotations are; one with a point off the new
+  image is left out. Annotation rows follow the *Annotations* switch of the Overlays block
+  (unticked and greyed while it is off, and left out of figures), and a deleted annotation's id
+  is never reused.
+
 ### One Blend mode for comparing layers (#881)
 
 - **Blend replaces Additive, and the per-card *blend* tick is gone.** *Compare ▸
