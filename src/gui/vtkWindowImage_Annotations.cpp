@@ -163,6 +163,7 @@ void vtkWindowImage::addTextAnnotation()
     bool ok = false;
     const QString text = QInputDialog::getText(
             this, u"Add Text Annotation"_s, u"Text:"_s, QLineEdit::Normal, QString(), &ok);
+    visivo::raiseHostWindow(this);   // the key goes back to the image window, not the Data Hub
     if (!ok || text.trimmed().isEmpty()) return;
 
     m_pendingAnnotText = text.trimmed();
@@ -178,6 +179,7 @@ void vtkWindowImage::addArrowAnnotation()
     const QString text = QInputDialog::getText(
             this, u"Add Arrow Annotation"_s, u"Label (optional):"_s,
             QLineEdit::Normal, QString(), &ok);
+    visivo::raiseHostWindow(this);
     if (!ok) return;
 
     m_pendingAnnotText = text.trimmed();

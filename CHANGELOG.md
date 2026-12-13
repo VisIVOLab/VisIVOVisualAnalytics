@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Colour pickers return to the viewer (#886)
+
+- **Closing a colour picker no longer brings the Data Hub to the front.** The region,
+  contour, surface, overlay and kinematic-model colour pickers are now a sheet of the
+  window they were opened from (the colour counterpart of the file panels fixed in
+  #836, #855 and #878), and that window is raised and activated when the picker
+  closes, with OK or Cancel. The picker is the Qt colour dialog on every platform, so it
+  looks the same in all viewers. The text boxes of Add Text Annotation and Add Arrow
+  Annotation give the key back to the image window the same way.
+
 ### Measurement labels and save panels (#877)
 
 - **The Ruler label shows the arcminute sign.** A distance under one degree reads
