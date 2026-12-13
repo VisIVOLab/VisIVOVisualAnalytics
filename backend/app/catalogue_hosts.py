@@ -114,7 +114,8 @@ def _http_status(exc: BaseException) -> int | None:
     code = getattr(exc, "code", None)
     if code is None:
         code = getattr(getattr(exc, "response", None), "status_code", None)
-    return code if isinstance(code, int) else None
+    # pyvo's DALServiceError carries code=0 for a failed connection: no status.
+    return code if isinstance(code, int) and code > 0 else None
 
 
 def _is_service_error(exc: BaseException) -> bool:
@@ -201,7 +202,15 @@ _failed_at: dict[tuple[str, str], float] = {}
 _failed_lock = threading.Lock()
 
 
-def _note_failure(service: str, host: str) -> None:
+NOT_FOUND = "HTTP 404 (not found)"
+
+
+def _note_failure(service: str, host: str, reason: str = "") -> None:
+    """Remember that ``host`` failed. A bare 404 (no maintenance text) is not
+    remembered: it may be one bad path of a user's, not the host being down, and
+    must not reorder the hosts for everyone else."""
+    if reason == NOT_FOUND:
+        return
     with _failed_lock:
         _failed_at[(service, host)] = time.monotonic()
 
@@ -279,7 +288,7 @@ def host_failure(exc: BaseException) -> str | None:
         if status == 404 and _CDS_DOWN_TEXT.search(text):
             return "its maintenance page (HTTP 404, page unavailable)"
         if status == 404:
-            return "HTTP 404 (not found)"
+            return NOT_FOUND
         if status is not None:
             return f"HTTP {status}"
         if any(isinstance(e, UnusableReply) for e in chain):
@@ -335,7 +344,7 @@ def query_with_mirrors(service: str, call: Callable[[str], T]) -> tuple[T, str]:
             if reason is None:
                 raise
             logger.warning("[%s] %s unavailable: %s", service, host, reason)
-            _note_failure(service, host)
+            _note_failure(service, host, reason)
             attempts.append(HostAttempt(host, reason))
             last = exc
             continue

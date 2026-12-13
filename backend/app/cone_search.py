@@ -17,8 +17,10 @@ overlay, the thing the legacy's dead button was reaching for.
 from __future__ import annotations
 
 import csv
+import http.client
 import io
 import math
+import ssl
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -255,6 +257,12 @@ def _fetch(url: str, timeout: float) -> bytes:
         raise ConeSearchError(f"The service answered {exc.code} {exc.reason}.") from exc
     except urllib.error.URLError as exc:
         raise ConeSearchError(f"The service could not be reached: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise ConeSearchError("The service did not answer in time.") from exc
+    except (ConnectionError, http.client.HTTPException, ssl.SSLError) as exc:
+        # urllib wraps only what happens while connecting: a host that accepts
+        # and then drops the connection raises these as they are.
+        raise ConeSearchError(f"The service dropped the connection: {exc}") from exc
     try:
         with response:
             return response.read()
@@ -262,6 +270,8 @@ def _fetch(url: str, timeout: float) -> bytes:
         raise ConeSearchError(f"The service could not be reached: {exc.reason}") from exc
     except TimeoutError as exc:
         raise ConeSearchError("The service did not finish answering in time.") from exc
+    except (ConnectionError, http.client.HTTPException, ssl.SSLError) as exc:
+        raise ConeSearchError(f"The service dropped the connection: {exc}") from exc
 
 
 def _vizier_mirror_urls(service_url: str) -> list[str]:
@@ -309,7 +319,8 @@ def _fetch_with_mirrors(service_url: str, ra: float, dec: float, radius: float,
             # for a connection first, which a live host gives in a moment.
             if use_probe:
                 try:
-                    socket.create_connection((host, urlsplit(url).port or 443),
+                    socket.create_connection((host, urlsplit(url).port
+                                              or (80 if urlsplit(url).scheme == "http" else 443)),
                                              timeout=ch.connect_timeout()).close()
                 except OSError as exc:
                     raise ch.UnusableReply(
@@ -324,17 +335,18 @@ def _fetch_with_mirrors(service_url: str, ra: float, dec: float, radius: float,
                 # A mirror the guard or the allowlist refuses is not tried.
                 attempts.append(ch.HostAttempt(host, "not allowed (VISIVO_CONE_SEARCH_ALLOWED_HOSTS)"))
                 continue
-            if not isinstance(cause, (urllib.error.URLError, TimeoutError)):
+            if not isinstance(cause, (urllib.error.URLError, TimeoutError, ConnectionError,
+                                      http.client.HTTPException, ssl.SSLError)):
                 raise  # refused by the guard or the like: ours, not the host's
             reason = ch.host_failure(cause)
             if reason is None:
                 raise
             attempts.append(ch.HostAttempt(host, reason))
-            ch._note_failure("vizier", host)  # noqa: SLF001
+            ch._note_failure("vizier", host, reason)  # noqa: SLF001
             continue
         except ch.UnusableReply as exc:
             attempts.append(ch.HostAttempt(host, str(exc)))
-            ch._note_failure("vizier", host)  # noqa: SLF001
+            ch._note_failure("vizier", host, str(exc))  # noqa: SLF001
             continue
         ch._note_success("vizier", host)  # noqa: SLF001
         return url, payload

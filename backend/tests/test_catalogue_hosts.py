@@ -398,3 +398,57 @@ def test_cone_search_mirror_outside_the_allowlist_is_not_tried(tmp_path, no_prob
     with pytest.raises(ConeSearchError) as info:
         _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
     assert "vizier.cfa.harvard.edu: not allowed" in str(info.value)
+
+
+# ── review findings ──────────────────────────────────────────────────────────
+
+def test_a_bare_404_does_not_reorder_the_hosts():
+    def call(host):
+        if "cds" in host:
+            raise _http_error(404, "no such catalogue")
+        return "ok"
+
+    ch.query_with_mirrors("vizier", call)
+    assert ch.ordered_hosts("vizier")[0] == "vizier.cds.unistra.fr"
+    # the maintenance page does
+    ch.query_with_mirrors("vizier", lambda h: (_ for _ in ()).throw(_http_error(404, CDS_PAGE))
+                          if "cds" in h else "ok")
+    assert ch.ordered_hosts("vizier")[0] == "vizier.cfa.harvard.edu"
+
+
+def test_pyvo_connection_error_with_code_zero_reads_as_a_failed_connection():
+    from pyvo.dal.exceptions import DALServiceError
+
+    exc = DALServiceError("Connection failed", code=0,
+                          cause=requests.exceptions.ConnectionError("refused"))
+    assert ch.host_failure(exc) == "connection failed"
+
+
+def test_crossmatch_vizier_reply_that_is_not_a_votable_tries_the_mirror(synthetic_fits_image):
+    from app.compute.astrometry import worker_crossmatch
+
+    hosts = []
+
+    def fake_vizier(host, row_limit):
+        hosts.append(host)
+        client = MagicMock()
+        client.query_region.return_value = None if "cds" in host else []
+        return client
+
+    with patch("app.compute.astrometry.vizier_client", fake_vizier):
+        result = worker_crossmatch(str(synthetic_fits_image), 60.0, "2MASS", 50)
+    assert hosts == ["vizier.cds.unistra.fr", "vizier.cfa.harvard.edu"]
+    assert result["catalogue_host"] == "vizier.cfa.harvard.edu"
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("timed out"),
+                                     __import__("http.client").client.RemoteDisconnected("closed"),
+                                     ConnectionResetError("reset")])
+def test_cone_search_host_that_hangs_or_drops_the_connection_falls_back(tmp_path, no_probe, failure):
+    def fake_open(url, **kwargs):
+        if "vizier.cds" in url:
+            raise failure
+        return _response(VOTABLE)
+
+    result = _cone(tmp_path, "https://vizier.cds.unistra.fr/viz-bin/conesearch/II/246/out", fake_open)
+    assert "cfa.harvard.edu" in result["url"] and result["total_rows"] == 1

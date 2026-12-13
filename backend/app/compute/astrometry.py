@@ -13,7 +13,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
-from ..catalogue_hosts import query_with_mirrors, simbad_client, vizier_client
+from ..catalogue_hosts import UnusableReply, query_with_mirrors, simbad_client, vizier_client
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
 from ._common import (  # noqa: F401
     logger,
@@ -655,13 +655,22 @@ def worker_crossmatch(
             ) from exc
         import astropy.units as _u                # noqa: PLC0415
 
-        result_list, answered_by = query_with_mirrors(
-            "vizier",
-            lambda host: vizier_client(host, upstream_row_cap).query_region(
+        def _ask_vizier(host: str):
+            # cache=False: astroquery would keep a maintenance page answered with
+            # 200 for a week and serve it again after the host is back.
+            result = vizier_client(host, upstream_row_cap).query_region(
                 SkyCoord(ra_cen, dec_cen, unit="deg"),
                 radius=search_radius_deg * _u.deg,
                 catalog=vizier_cat,
-            ))
+                cache=False,
+            )
+            # An empty answer is an empty TableList; None is a reply that was not a
+            # VOTable (astroquery looks at its first bytes).
+            if result is None:
+                raise UnusableReply("an answer that is not a VOTable")
+            return result
+
+        result_list, answered_by = query_with_mirrors("vizier", _ask_vizier)
         if result_list and len(result_list) > 0:
             table = result_list[0]
             centre_coord = SkyCoord(ra_cen, dec_cen, unit="deg")
