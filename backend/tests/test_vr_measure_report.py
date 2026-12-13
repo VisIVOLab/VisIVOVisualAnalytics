@@ -116,3 +116,69 @@ def test_a_record_without_gpu_figures_still_reports(tmp_path) -> None:
     assert R.main([str(FIXTURE), "--out", str(tmp_path), "--no-plot"]) == 0
     assert "GPU memory: not in this record" in (tmp_path / "report.md").read_text()
     assert list(csv.DictReader(open(tmp_path / "gpu_by_kind.csv"))) == []
+
+
+def _phase_record(header_gpu=None, resets=(0, 0, 0, 0), events=(), windows=False) -> dict:
+    """Two phases in one record: phase A reaches 90 MB between its samples,
+    phase B holds 30 MB with a 35 MB transient between its samples; gpu.peak
+    is the record's running maximum, so B's samples still carry A's 90 MB.
+    With `windows`, each sample carries gpu.window_peak (the page's since
+    #894's review); without, the record is an older one."""
+    a = {"condition": "local", "phase": "move", "part": "measure"}
+    b = {"condition": "local", "phase": "still", "part": "measure"}
+    lead = {"condition": "local", "phase": "still", "part": "lead-in"}
+    seq = [(a, 40_000_000, 90_000_000, 90_000_000), (a, 50_000_000, 90_000_000, 50_000_000),
+           (lead, 30_000_000, 90_000_000, 50_000_000), (b, 30_000_000, 90_000_000, 30_000_000),
+           (b, 30_000_000, 90_000_000, 35_000_000)]
+    samples = []
+    for i, (p, by, pk, win) in enumerate(seq):
+        g = {"bytes": by, "peak": pk, "page_peak": pk, "kinds": {"volume": by}, "objects": 3,
+             "resets": resets[min(i, len(resets) - 1)]}
+        if windows:
+            g["window_peak"] = win
+        samples.append({"k": "s", "t": 1000.0 * (i + 1), "dur": 1000.0, "proto": p, "iv": [14] * 70,
+                        "frames": {"n": 70, "target_hz": 0}, "gpu": g})
+    return {"id": "r", "header": {"gpu": header_gpu} if header_gpu else {}, "samples": samples, "events": list(events)}
+
+
+def test_each_phase_reports_its_own_gpu_peak() -> None:
+    R = _report()
+    rows = {r["phase"]: r for r in R.summarise(_phase_record({"bytes": 20_000_000, "resets": 0}, windows=True))}
+    assert rows["move"]["gpu_peak_bytes"] == 90_000_000 and rows["move"]["gpu_peak_from"] == "window"
+    assert rows["still"]["gpu_peak_bytes"] == 35_000_000     # B's own transient, exact; A's 90 MB not in it
+    # An older record (no window_peak): a lower bound, still without A's peak.
+    rows = {r["phase"]: r for r in R.summarise(_phase_record({"bytes": 20_000_000, "resets": 0}))}
+    assert rows["move"]["gpu_peak_bytes"] == 90_000_000      # reached in A's first window
+    assert rows["still"]["gpu_peak_bytes"] == 30_000_000     # A's peak does not leak into B (B's 35 MB unseen)
+    assert rows["still"]["gpu_peak_from"] == "lower bound"
+    assert rows["still"]["gpu_bytes_max"] == 30_000_000
+    assert R.record_gpu(_phase_record())["peak"] == 90_000_000   # the record's own, kept apart
+    # Without the header's start, the first window's rise still counts.
+    rows = {r["phase"]: r for r in R.summarise(_phase_record())}
+    assert rows["move"]["gpu_peak_bytes"] == 90_000_000 and rows["still"]["gpu_peak_bytes"] == 30_000_000
+
+
+def test_a_transient_rise_in_a_later_phase_is_its_own() -> None:
+    R = _report()
+    rec = _phase_record({"bytes": 20_000_000, "resets": 0})
+    rec["samples"][4]["gpu"]["peak"] = 120_000_000           # B rose past A between its two samples
+    rows = {r["phase"]: r for r in R.summarise(rec)}
+    assert rows["move"]["gpu_peak_bytes"] == 90_000_000 and rows["still"]["gpu_peak_bytes"] == 120_000_000
+
+
+def test_context_losses_are_the_records_own() -> None:
+    R = _report()
+    # Two losses before the record (page counter 2 at its start), one within it.
+    assert R.record_gpu(_phase_record({"bytes": 0, "resets": 2}, resets=(2, 2, 3)))["context_losses"] == 1
+    # A loss before the first sample but after the start is seen through the header.
+    assert R.record_gpu(_phase_record({"bytes": 0, "resets": 2}, resets=(3,)))["context_losses"] == 1
+    # Older records without the header's count: last less first.
+    assert R.record_gpu(_phase_record(None, resets=(5, 5, 6, 7)))["context_losses"] == 2
+
+
+def test_a_refused_allocation_is_flagged(tmp_path) -> None:
+    R = _report()
+    ev = {"k": "e", "t": 1500.0, "name": "gpu-alloc-failed", "data": {"kind": "volume", "bytes": 404_750_336, "dims": [512, 512, 512]}}
+    g = R.record_gpu(_phase_record({"bytes": 0, "resets": 0}, events=[ev]))
+    assert g["alloc_failed"] == 1 and g["alloc_failed_max_bytes"] == 404_750_336
+    assert R.record_gpu(_phase_record())["alloc_failed"] == 0

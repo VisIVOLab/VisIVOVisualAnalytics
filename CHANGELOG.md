@@ -23,7 +23,16 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The measurement record logs it once a second** (`gpu`: total, kinds, the
   record's peak at any allocation, the page's peak, context losses), and
   `validation/vr_measure_report.py` reports the peak and the bytes by kind
-  (`gpu_by_kind.csv`, `gpu_memory.png`). Older records still report, with n/a.
+  (`gpu_by_kind.csv`, `gpu_memory.png`), each phase's own peak, the context
+  losses within the record and the capacity or overlay requests the GPU
+  refused (`gpu-alloc-failed`; the peaks count requested bytes). Older
+  records still report, with n/a.
+- **When the cube's GPU memory is fixed** is stated in the technical
+  reference: with automatic binning at a Max side whose capacity fits the
+  device's share (the default 256 on every headset) the volume bytes are the
+  capacity's whatever the cube's size; otherwise a cube in storage of its
+  own is bounded by the share. A cube in storage of its own is now given
+  back before the next one is allocated, so two are never held at once.
 - **The `?debug` HUD's memory line starts with the total and its peak.**
 
 ### Measurement labels and save panels (#877)

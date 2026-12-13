@@ -2155,7 +2155,7 @@ function gpuMemoryLine() {
   const g = R.gpuStats();
   const c = g.capacity;
   const m = R.gpuMem;
-  return `GPU all ${(m.total / 1e6).toFixed(1)} MB (peak ${(m.peak / 1e6).toFixed(1)}, ${m.recs.size} objects); `
+  return `GPU all ${(m.total / 1e6).toFixed(1)} MB (peak ${(m.peak / 1e6).toFixed(1)}, ${m.objects} objects); `
     + `textures ${(g.totalBytes / 1e6).toFixed(1)} MB: cube ${((g.volumeBytes + g.macroBytes) / 1e6).toFixed(1)}, `
     + `${g.panels} panels ${(g.panelBytes / 1e6).toFixed(1)}, mask ${(g.maskBytes / 1e6).toFixed(2)}; `
     + (c ? `VR capacity ${c.dims.join('×')} ${c.encoding === 'float16' ? '16-bit' : '8-bit'} × ${c.banks} banks + mask ${(c.totalBytes / 1e6).toFixed(1)} MB`
@@ -3909,6 +3909,8 @@ const measure = createMeasure({
 // What the record keeps besides the samples: the refinement's stop→refined
 // times and the page's own log events (scrubbed: no token, no path).
 refiner.observers.push((name, d) => measure.event(name, d));
+// A 3-D storage the GPU refused (out of memory): its request is in the peaks (#894).
+R.onGpuAllocFailed = (d) => measure.event('gpu-alloc-failed', d);
 shell.diag.onAdd((e) => { if (e.level !== 'debug' && !/^measure-/.test(e.event)) measure.event('log', { level: e.level, event: e.event, message: recordMessage(e.message) }); });
 
 function updateMeasureDom() {
@@ -5912,7 +5914,6 @@ let contextTimer = null;
 let contextLostInVR = false;
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
-  R.gpuMem.reset();            // #894: every texture and buffer went with the context
   spectator.contextLost();     // #281: its GL objects went with the context
   const wasInVR = !!xr;
   shell.log('error', 'webgl-context-lost', wasInVR ? 'in VR' : 'on the page');

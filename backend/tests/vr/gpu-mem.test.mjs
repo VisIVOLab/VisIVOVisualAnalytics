@@ -8,6 +8,8 @@ import { gpuFigures, buildSample } from '../../app/static/vr/js/measure.js';
 import { FrameStats } from '../../app/static/vr/js/volume.js';
 import { Renderer } from '../../app/static/vr/js/renderer.js';
 import { overlayBytes } from '../../app/static/vr/js/overlay.js';
+import { planCapacity, textureLimitBytes, capacityBytes, cubeBudget } from '../../app/static/vr/js/quality.js';
+import { autoFactors, reducedShape, fitsStore } from '../../app/static/vr/js/volume.js';
 
 /** A WebGL2 stand-in that keeps its bindings, as the browser does: per
  *  texture unit, per buffer target (the element buffer per vertex array),
@@ -139,6 +141,9 @@ test('bytes per texel, buffer sizes and source sizes', () => {
   assert.equal(bufferBytes(['ARRAY_BUFFER', new Float32Array(10), 'STATIC_DRAW', 2, 3]), 12, 'a length');
   assert.equal(bufferBytes(['ARRAY_BUFFER', new ArrayBuffer(7), 'STATIC_DRAW']), 7);
   assert.equal(bufferBytes(['ARRAY_BUFFER', null, 'STATIC_DRAW']), 0);
+  assert.equal(bufferBytes(['ARRAY_BUFFER', new Float32Array(10), 'STATIC_DRAW', 11]), null, 'an offset past the data: a GL error');
+  assert.equal(bufferBytes(['ARRAY_BUFFER', new Float32Array(10), 'STATIC_DRAW', 8, 3]), null, 'offset + length past the data');
+  assert.equal(bufferBytes(['ARRAY_BUFFER', new Float32Array(10), 'STATIC_DRAW', 10]), 0, 'an offset at the end: empty, valid');
   assert.deepEqual(sourceSize({ displayWidth: 640, displayHeight: 480, codedWidth: 648, codedHeight: 480 }), [640, 480], 'a VideoFrame');
   assert.deepEqual(sourceSize({ videoWidth: 320, videoHeight: 240, width: 10, height: 10 }), [320, 240], 'a video element');
   assert.deepEqual(sourceSize({ naturalWidth: 100, naturalHeight: 50, width: 10, height: 5 }), [100, 50], 'an image');
@@ -300,9 +305,161 @@ test('the sample carries the ledger\'s figures with the record\'s own peak', () 
   const m = L.mark();
   L.setPart(a, 'x', 700);
   L.setPart(a, 'x', 300);
-  assert.deepEqual(gpuFigures(L, m), { bytes: 300, peak: 700, page_peak: 5000, kinds: { volume: 300 }, objects: 1, resets: 0 });
+  const w = L.mark();
+  L.setPart(a, 'x', 650);
+  L.setPart(a, 'x', 300);
+  assert.deepEqual(gpuFigures(L, m, w), { bytes: 300, peak: 700, window_peak: 650, page_peak: 5000, kinds: { volume: 300 }, objects: 1, resets: 0 });
+  assert.equal(gpuFigures(L, m).window_peak, null, 'no window mark: none');
   assert.equal(gpuFigures(null, m), null);
   const s = buildSample({ t: 1000, dur: 1000, window: new FrameStats(10), iv: [], gpu: gpuFigures(L, m) });
   assert.equal(s.gpu.bytes, 300);
   assert.equal(buildSample({ t: 1000, dur: 1000, window: new FrameStats(10), iv: [] }).gpu, null, 'absent: null, as before');
+});
+
+test('a bufferData past its data leaves the buffer as it was; objects count once storage exists', () => {
+  const { gl } = bindingGL();
+  const L = trackGpuMemory(gl);
+  const b = gpuKind(gl, gl.createBuffer(), 'points');
+  assert.equal(L.objects, 0, 'tagged, no storage yet');
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(10), gl.STATIC_DRAW);
+  assert.equal(L.byKind().points, 40);
+  assert.equal(L.objects, 1);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(10), gl.STATIC_DRAW, 12);
+  assert.equal(L.byKind().points, 40, 'unchanged, not 0');
+  const t = gpuKind(gl, gl.createTexture(), 'ui');
+  gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.texStorage3D(gl.TEXTURE_3D, 2, gl.R8, 8, 8, 8);
+  assert.equal(L.objects, 2);
+  assert.equal(L.snapshot().objects, 2);
+  gl.deleteBuffer(b);
+  gl.deleteTexture(t);
+  assert.equal(L.objects, 0);
+});
+
+test('a sized format missing from the table: counted at 4 bytes, one warning per format', () => {
+  const { gl } = bindingGL();
+  const warn = console.warn;
+  const said = [];
+  console.warn = (m) => said.push(m);
+  try {
+    assert.equal(texelBytes(gl, 0x8C4C), 4);           // a compressed format the table has not
+    assert.equal(texelBytes(gl, 0x8C4C), 4);
+    assert.equal(texelBytes(gl, 'R8'), 1);
+    assert.equal(texelBytes(gl, 'RGBA', 'RGBA', 'UNSIGNED_BYTE'), 4);
+  } finally { console.warn = warn; }
+  assert.equal(said.length, 1);
+  assert.match(said[0], /not in the byte table/);
+});
+
+test('a lost context empties the count (the canvas event, registered by trackGpuMemory)', () => {
+  const { gl } = bindingGL();
+  gl.canvas = new EventTarget();
+  const R = new Renderer(gl);
+  const L = R.gpuMem;
+  R.allocCapacity([32, 32, 32], 'uint8');
+  const before = L.total;
+  assert.ok(before > 0 && L.objects > 0);
+  gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.equal(L.total, 0);
+  assert.equal(L.objects, 0);
+  assert.equal(L.resets, 1);
+  assert.equal(L.peak, before, 'the peak is kept');
+});
+
+test('a capacity the GPU refuses is reported with the bytes it asked for, then given back', () => {
+  const { gl } = bindingGL();
+  const R = new Renderer(gl);
+  const L = R.gpuMem;
+  const failed = [];
+  R.onGpuAllocFailed = (d) => failed.push(d);
+  const base = L.total;
+  let pending = 0;
+  const realStorage = gl.texStorage3D;
+  gl.texStorage3D = (...a) => { realStorage(...a); pending = 0x0505; };   // OUT_OF_MEMORY, no throw
+  gl.getError = () => { const e = pending; pending = 0; return e; };
+  assert.throws(() => R.allocCapacity([64, 64, 64], 'uint8'), /could not be allocated/);
+  const want = capacityBytes([64, 64, 64], 'uint8').totalBytes;
+  assert.deepEqual(failed, [{ kind: 'volume', bytes: want, dims: [64, 64, 64] }]);
+  assert.equal(L.total, base, 'deleted again');
+  assert.ok(L.peak >= base + want, 'the request is in the peak');
+  assert.throws(() => R.allocOverlay([32, 32, 16], 2, 'uint8'), /could not be allocated/);
+  assert.deepEqual(failed[1], { kind: 'overlay', bytes: overlayBytes([32, 32, 16], 2, 'uint8').totalBytes, dims: [32, 32, 16] });
+});
+
+// Issue #894's claim, in the page's own flow: the capacity is planned from the
+// Max side and the device's share (main.js ensureCapacity via planCapacity),
+// the backend bins every axis under the Max side whatever the cube's size
+// (cube_reduce.auto_factors; from a brick pyramid the factors are only rounded
+// up, test_vr_reduced_pyramid.py), so every cube is written into the capacity
+// and the volume bytes are the capacity's, whatever the cube.
+const QUEST3 = textureLimitBytes({ headset: true, deviceMemoryGB: 8 });
+const SOURCES = [[512, 512, 128], [1024, 1024, 300], [4096, 4096, 512], [30000, 30000, 8000], [2000, 300, 50000]];
+
+test('the claim: on a headset, cubes of any size at the Max sides whose capacity fits keep the volume bytes', () => {
+  for (const [side, encoding] of [[128, 'uint8'], [256, 'uint8'], [384, 'uint8'], [128, 'float16'], [256, 'float16']]) {
+    const { gl } = bindingGL();
+    const R = new Renderer(gl);
+    const L = R.gpuMem;
+    const plan = planCapacity({ side, encoding, maxTex3D: R.maxTex3D, limitBytes: QUEST3 });
+    assert.ok(plan && !plan.shrunk, `${side} ${encoding} fits the share`);
+    R.allocCapacity(plan.dims, plan.encoding, plan.cell);
+    const vol0 = L.byKind().volume, mask0 = L.byKind().mask;
+    assert.equal(vol0 + mask0 - 1, plan.totalBytes);
+    for (const src of SOURCES) {
+      const dims = reducedShape(src, autoFactors(src, side));
+      assert.ok(fitsStore(dims, plan.dims), `${src.join('x')} → ${dims.join('x')}`);
+      const n = dims[0] * dims[1] * dims[2];
+      const data = encoding === 'uint8' ? new Uint8Array(n) : new Uint16Array(n);
+      R.showVolume({ data, dims, encoding });
+      assert.equal(R.slot.cap, R.cap, 'written into the capacity');
+      assert.equal(L.byKind().volume, vol0, `${side} ${encoding}: ${src.join('x')} keeps the volume bytes`);
+      assert.equal(L.byKind().mask, mask0);
+    }
+  }
+});
+
+test('the claim\'s limit: where the capacity does not fit the share, a cube is held in storage of its own, bounded by the share', () => {
+  // 8-bit Max side 512 (and 16-bit 384) on a Quest 3: two banks of the side
+  // do not fit 256 MiB, the capacity shrinks, and a cube of that side takes
+  // storage of its own (setVolume) when it fits the share alone.
+  for (const [side, encoding] of [[512, 'uint8'], [384, 'float16']]) {
+    const plan = planCapacity({ side, encoding, maxTex3D: 2048, limitBytes: QUEST3 });
+    assert.ok(plan && plan.shrunk, `${side} ${encoding}: shrunk to ${plan && plan.dims[0]}`);
+  }
+  const { gl } = bindingGL();
+  const R = new Renderer(gl);
+  const L = R.gpuMem;
+  // The shrunk capacity first (Max side 512), given back when the cube
+  // will not fit beside it (ensureCapacity: reallocCapacity(null)).
+  const shrunk = planCapacity({ side: 512, encoding: 'uint8', maxTex3D: 2048, limitBytes: QUEST3 });
+  R.allocCapacity(shrunk.dims, shrunk.encoding, shrunk.cell);
+  const base = L.total - shrunk.totalBytes;
+  R.reallocCapacity(null);
+  assert.equal(L.total, base, 'the capacity is given back first');
+  const sizes = [];
+  for (const src of [[4096, 4096, 128], [8192, 8192, 256], [2048, 2048, 200]]) {
+    const dims = reducedShape(src, autoFactors(src, 512));
+    const own = cubeBudget({ dims, encoding: 'uint8' }, { headset: true, deviceMemoryGB: 8 });
+    assert.ok(own.ok, `${dims.join('x')} fits the share alone`);
+    // ensureCapacity: the shrunk capacity and the cube together exceed the share: no capacity.
+    const plan = planCapacity({ side: 512, encoding: 'uint8', atLeast: dims, maxTex3D: 2048, limitBytes: QUEST3 });
+    assert.ok(!fitsStore(dims, plan.dims) && plan.totalBytes + own.gpuBytes > QUEST3);
+    const n = dims[0] * dims[1] * dims[2];
+    const m = L.mark();
+    R.showVolume({ data: new Uint8Array(n), dims, encoding: 'uint8' });
+    assert.equal(R.cap, null);
+    const vol = L.byKind().volume || 0;
+    assert.equal(vol, own.gpuBytes - n, `${dims.join('x')}: its texture and skip grid`);
+    assert.equal(L.total - base, own.gpuBytes, 'with its mask: the cube alone, the one before given back');
+    // The previous cube goes before the new one is allocated: the peak while
+    // replacing is this cube's (or the one before), never both together.
+    assert.ok(m.peak - base <= Math.max(own.gpuBytes, sizes.length ? sizes[sizes.length - 1] : 0), `peak ${m.peak - base}`);
+    assert.ok(m.peak - base <= QUEST3, 'within the share at every allocation');
+    L.unmark(m);
+    sizes.push(L.total - base);
+  }
+  // Different sources, different own storages (not constant), each the cube
+  // shown only: the one before is given back.
+  assert.equal(new Set(sizes).size, 3);
 });

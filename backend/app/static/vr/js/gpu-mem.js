@@ -15,11 +15,27 @@
 // allocated (width × height × depth × bytes per texel, every level; a
 // buffer's size), not as the driver may pad or compress them.
 // Calls that are GL errors by their arguments (negative sizes, re-specifying
-// immutable storage) change nothing. An allocation that fails on the GPU
-// (out of memory) without throwing is counted as asked: reading getError
-// would stall each allocation and take the error from the page's own checks
-// (allocCapacity and allocOverlay delete what they made on a failure, so
-// those bytes go again).
+// immutable storage, a bufferData source offset past its data) change
+// nothing. An allocation that fails on the GPU (out of memory) without
+// throwing is counted as asked: reading getError would stall each
+// allocation and take the error from the page's own checks. The peaks
+// therefore count requested bytes. allocCapacity and allocOverlay (the
+// large 3-D storages) do check getError: on a failure they delete what they
+// made (those bytes go again) and the renderer reports the request
+// (onGpuAllocFailed: a gpu-alloc-failed event in the record), so a peak
+// raised by a failed request can be told apart.
+//
+// Not wrapped (the page does not call them; an allocation through them would
+// go uncounted): copyTexImage2D, compressedTexImage2D/3D. A sized format
+// missing from the byte table below is counted at 4 bytes a texel, with one
+// console warning per format.
+//
+// Objects are held by the ledger (a Map keyed by the GL object) until they
+// are deleted with deleteTexture/deleteBuffer/deleteRenderbuffer or the
+// context is lost. The rule: every allocated or tagged object must be
+// deleted, not just dropped. One dropped without a delete stays counted and
+// stays alive (the strong reference keeps the browser from collecting it),
+// so the count still matches what the GPU holds; the leak is the page's.
 //
 // Not counted (not the page's to allocate): the WebXR eye buffers and
 // composition-layer swapchains (the compositor's), the canvas' default
@@ -40,7 +56,7 @@ const SIZED = {
   RGBA8: 4, SRGB8_ALPHA8: 4, RGBA8_SNORM: 4, RGB5_A1: 2, RGBA4: 2, RGB10_A2: 4, RGB10_A2UI: 4,
   RGBA16F: 8, RGBA32F: 16, RGBA8UI: 4, RGBA8I: 4, RGBA16UI: 8, RGBA16I: 8, RGBA32UI: 16, RGBA32I: 16,
   DEPTH_COMPONENT16: 2, DEPTH_COMPONENT24: 4, DEPTH_COMPONENT32F: 4, DEPTH24_STENCIL8: 4, DEPTH32F_STENCIL8: 8,
-  STENCIL_INDEX8: 1,
+  STENCIL_INDEX8: 1, DEPTH_STENCIL: 4,
 };
 /** Components of the unsized formats, and bytes of a component by type. */
 const COMPONENTS = { RGBA: 4, RGB: 3, LUMINANCE_ALPHA: 2, LUMINANCE: 1, ALPHA: 1, RED: 1, RG: 2,
@@ -73,6 +89,7 @@ export class GpuLedger {
     this.total = 0;
     this.peak = 0;               // since the ledger was made (a context loss keeps it)
     this.resets = 0;             // context losses
+    this.objects = 0;            // objects holding storage (a part specified), not merely tagged
     this._marks = new Set();     // run peaks (mark())
   }
 
@@ -110,6 +127,7 @@ export class GpuLedger {
     if (!obj) return;
     const r = this._rec(obj);
     const old = r.parts.get(key);
+    if (!r.parts.size) this.objects++;
     r.parts.set(key, { bytes, ...(info || {}) });
     this._add(r, bytes - (old ? old.bytes : 0));
   }
@@ -119,10 +137,19 @@ export class GpuLedger {
     if (!obj) return;
     const r = this._rec(obj);
     const before = r.bytes;
+    const had = r.parts.size > 0;
     r.parts.clear();
     let sum = 0;
     for (const [key, bytes, info] of parts) { r.parts.set(key, { bytes, ...(info || {}) }); sum += bytes; }
+    this.objects += (r.parts.size > 0 ? 1 : 0) - (had ? 1 : 0);
     this._add(r, sum - before);
+  }
+
+  /** Bytes counted for these objects together (deleted or unknown ones: 0). */
+  bytesOf(objs) {
+    let b = 0;
+    for (const o of objs) { const r = o ? this.recs.get(o) : null; if (r) b += r.bytes; }
+    return b;
   }
 
   part(obj, key) {
@@ -143,6 +170,7 @@ export class GpuLedger {
     const r = obj ? this.recs.get(obj) : null;
     if (!r) return;
     this._add(r, -r.bytes);
+    if (r.parts.size) this.objects--;
     this.recs.delete(obj);
   }
 
@@ -151,6 +179,7 @@ export class GpuLedger {
     this.recs.clear();
     this.kinds.clear();
     this.total = 0;
+    this.objects = 0;
     this.resets++;
   }
 
@@ -174,7 +203,7 @@ export class GpuLedger {
   }
 
   snapshot() {
-    return { bytes: this.total, peak: this.peak, objects: this.recs.size, kinds: this.byKind(), resets: this.resets };
+    return { bytes: this.total, peak: this.peak, objects: this.objects, kinds: this.byKind(), resets: this.resets };
   }
 }
 
@@ -183,10 +212,19 @@ export function texelBytes(gl, internal, format, type) {
   const name = (v) => constName(gl, v);
   const i = name(internal);
   if (i && SIZED[i]) return SIZED[i];
+  if (!i || !COMPONENTS[i]) warnUnknown(internal);   // a sized format not in the table: guessed
   const t = name(type);
   if (t && PACKED[t]) return PACKED[t];
   const comps = COMPONENTS[i] || COMPONENTS[name(format)] || 4;
   return comps * (TYPE_BYTES[t] || 1);
+}
+
+/** Formats warned about already (one console warning each, not one a call). */
+const WARNED = new Set();
+function warnUnknown(internal) {
+  if (WARNED.has(internal)) return;
+  WARNED.add(internal);
+  try { console.warn(`gpu-mem: internal format ${internal} is not in the byte table; its texels are counted by their format and type (4 bytes when unknown)`); } catch { /* no console */ }
 }
 
 /** The constant's name on this context (a reverse map built once per context). */
@@ -217,16 +255,19 @@ export function sourceSize(src) {
   return [w, h];
 }
 
-/** Bytes a bufferData call gives its buffer. */
+/** Bytes a bufferData call gives its buffer; null when the call is a GL
+ *  error by its arguments (a source offset, or offset + length, past the
+ *  data), which leaves the buffer as it was. */
 export function bufferBytes(a) {
   const src = a[1];
   if (typeof src === 'number') return Math.max(0, src);
   if (!src) return 0;
   const bpe = src.BYTES_PER_ELEMENT || 1;
   const len = Number.isFinite(src.byteLength) ? src.byteLength : 0;
-  if (a.length >= 5 && a[4]) return a[4] * bpe;
-  if (a.length >= 4 && a[3]) return Math.max(0, len - a[3] * bpe);
-  return len;
+  const off = a.length >= 4 && a[3] ? a[3] * bpe : 0;
+  if (off > len) return null;
+  if (a.length >= 5 && a[4]) return off + a[4] * bpe > len ? null : a[4] * bpe;
+  return len - off;
 }
 
 /** Sizes a call may allocate with: whole numbers, none negative (others are GL errors). */
@@ -350,6 +391,10 @@ export function trackGpuMemory(gl) {
   wrap('renderbufferStorage', (a) => rbStorage(a[1], a[2], a[3], 1));
   wrap('renderbufferStorageMultisample', (a) => rbStorage(a[2], a[3], a[4], a[1]));
   for (const del of ['deleteTexture', 'deleteBuffer', 'deleteRenderbuffer']) wrap(del, (a) => L.remove(a[0]));
+  // A lost context takes every object with it: the count empties (the peaks
+  // are kept). Registered here so that no page can forget it.
+  const cv = gl.canvas;
+  if (cv && typeof cv.addEventListener === 'function') cv.addEventListener('webglcontextlost', () => L.reset());
 
   LEDGERS.set(gl, L);
   return L;

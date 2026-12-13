@@ -663,6 +663,7 @@ export class Renderer {
     this.xrActive = false;
     this.xrSession = null;         // the session that owns the flag (issue #305, main.js xrFlag)
     this.onTex3DInXR = null;       // (call name) => void: the page logs it
+    this.onGpuAllocFailed = null;  // ({kind, bytes, dims}) => void: a capacity or overlay storage the GPU refused (#894)
     this.tex3dGuard = guardTex3D(gl, () => this.xrActive, (name) => { if (this.onTex3DInXR) this.onTex3DInXR(name); });
     // Every texture and buffer made on this context, in bytes by kind (#894):
     // the measurement record's gpu figures and the HUD's total.
@@ -1025,6 +1026,12 @@ export class Renderer {
    * Returns the timings and the texture size.
    */
   setVolume({ data, dims, encoding }, cell = 8, prep = null) {
+    // A volume of its own on show is given back before the new one is
+    // allocated (#894): the GPU never holds two cubes' storages at once, so
+    // the device's share (quality.cubeBudget) bounds the peak too. Should the
+    // upload fail, nothing is drawn until the next cube. In VR prepareVolume
+    // refuses before allocating anything, and the cube on show stays.
+    if (!this.xrActive) this._dropShown();
     const slot = this.prepareVolume({ data, dims, encoding }, cell, { prep });
     const old = this.slot;
     this._volume = { data, dims, encoding, cell };
@@ -1070,7 +1077,11 @@ export class Renderer {
       banks = [0, 1].map(() => ({ volTex: make(dims, encoding, gl.LINEAR), macroTex: make(macroDims, 'float32', gl.NEAREST), slot: null }));
       maskTex = make(dims, 'uint8', gl.NEAREST, 'mask');
       const err = gl.getError();
-      if (err && err !== gl.NO_ERROR) throw new Error(`the capacity ${dims.join(' x ')} could not be allocated (GL error ${err})`);
+      if (err && err !== gl.NO_ERROR) {
+        // The request is in the GPU count's peak (gpu-mem.js counts what is asked): said so.
+        this._allocFailed('volume', made, dims);
+        throw new Error(`the capacity ${dims.join(' x ')} could not be allocated (GL error ${err})`);
+      }
     } catch (e) {
       for (const t of made) gl.deleteTexture(t);
       throw e;
@@ -1140,6 +1151,13 @@ export class Renderer {
     const gl = this.gl;
     for (const b of cap.banks) { gl.deleteTexture(b.volTex); gl.deleteTexture(b.macroTex); }
     gl.deleteTexture(cap.maskTex);
+  }
+
+  /** A 3-D storage the GPU refused: the bytes asked for (as the GPU count has
+   *  them) to onGpuAllocFailed, before they are deleted. */
+  _allocFailed(kind, made, dims) {
+    if (!this.onGpuAllocFailed) return;
+    try { this.onGpuAllocFailed({ kind, bytes: this.gpuMem.bytesOf(made), dims: dims.slice() }); } catch { /* reporting never breaks the cleanup */ }
   }
 
   /** Does a cube of `dims` and `encoding` fit the capacity (written into it, in VR too)? */
@@ -1364,7 +1382,10 @@ export class Renderer {
       volTex = make(dims, f, gl.LINEAR);
       macroTex = make(macroDims, fmtC(gl, 4, 'float32'), gl.NEAREST);
       const err = gl.getError();
-      if (err && err !== gl.NO_ERROR) throw new Error(`the overlay storage ${dims.join(' x ')} could not be allocated (GL error ${err})`);
+      if (err && err !== gl.NO_ERROR) {
+        this._allocFailed('overlay', made, dims);
+        throw new Error(`the overlay storage ${dims.join(' x ')} could not be allocated (GL error ${err})`);
+      }
     } catch (e) {
       for (const t of made) gl.deleteTexture(t);
       throw e;

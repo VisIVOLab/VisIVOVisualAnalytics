@@ -12,6 +12,8 @@ writes, in ``--out`` (default: next to the first record):
 - ``per_phase.csv``: the same rows as a table;
 - ``gpu_by_kind.csv``: per record, the GPU bytes the page held by kind (at
   the last sample and the most at any sample) and the record's peak (issue #894);
+  ``per_phase.csv``'s ``gpu_peak_bytes`` is each phase's own peak, not the record's
+  (``gpu_peak_from``: ``window``, exact, or ``lower bound`` for older records);
 - ``frame_time.png``: frame interval over time, one colour per condition;
 - ``gpu_memory.png``: the page's GPU bytes over time (records with GPU figures).
 
@@ -138,7 +140,54 @@ def _distinct(values) -> list:
     return out
 
 
+def _gpu_prev_peaks(rec: dict) -> dict[int, float | None]:
+    """For each sample with GPU figures (by id()), the record's peak before its
+    window: the previous such sample's gpu.peak in record order (lead-ins
+    included), for the first the header's gpu.bytes (the record's peak starts
+    there), else None."""
+    prev = ((rec.get("header") or {}).get("gpu") or {}).get("bytes")
+    prev = prev if isinstance(prev, (int, float)) and not isinstance(prev, bool) else None
+    out: dict[int, float | None] = {}
+    for s in rec["samples"]:
+        g = s.get("gpu")
+        if not isinstance(g, dict):
+            continue
+        out[id(s)] = prev
+        p = g.get("peak")
+        if isinstance(p, (int, float)) and not isinstance(p, bool):
+            prev = p if prev is None else max(prev, p)
+    return out
+
+
+def phase_gpu_peak(ss: list[dict], prev_peaks: dict[int, float | None]) -> tuple[float | None, str | None]:
+    """(the phase's own GPU peak, how it was had). With gpu.window_peak at
+    every sample (the most since the previous sample, at any allocation) it
+    is exact: their maximum ("window"). Records made before it: a lower
+    bound ("lower bound"): the most gpu.bytes at the phase's samples, and a
+    sample's gpu.peak when the record's peak rose within that sample's window;
+    a transient below a peak reached earlier in the record is not seen.
+    The record's peak is record_gpu's."""
+    gs = [s.get("gpu") for s in ss if isinstance(s.get("gpu"), dict)]
+    if not gs:
+        return None, None
+    wins = _numbers(g.get("window_peak") for g in gs)
+    if len(wins) == len(gs):
+        return max(wins), "window"
+    vals = []
+    for s in ss:
+        g = s.get("gpu")
+        if not isinstance(g, dict):
+            continue
+        vals.append(g.get("bytes"))
+        p = g.get("peak")
+        before = prev_peaks.get(id(s))
+        if isinstance(p, (int, float)) and (before is None or p > before):
+            vals.append(p)
+    return _max_or_none(vals), "lower bound"
+
+
 def summarise(rec: dict) -> list[dict]:
+    prev_peaks = _gpu_prev_peaks(rec)
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for s in rec["samples"]:
         k = group_key(s)
@@ -152,6 +201,7 @@ def summarise(rec: dict) -> list[dict]:
     rows = []
     for key in sorted(groups, key=_order):
         ss = groups[key]
+        gpu_peak, gpu_peak_from = phase_gpu_peak(ss, prev_peaks)
         iv = [v for s in ss for v in (s.get("iv") or [])]
         fs = frame_stats(iv)
         hz = _distinct([(s.get("frames") or {}).get("target_hz") or 0 for s in ss])
@@ -210,7 +260,8 @@ def summarise(rec: dict) -> list[dict]:
             held_equal="yes" if all(held.values()) else "no: " + ", ".join(k for k, v in held.items() if not v),
             look=looks[0] if len(looks) == 1 else "/".join(str(x) for x in looks),
             gpu_bytes_max=_max_or_none((s.get("gpu") or {}).get("bytes") for s in ss),
-            gpu_peak_bytes=_max_or_none((s.get("gpu") or {}).get("peak") for s in ss),
+            gpu_peak_bytes=gpu_peak,
+            gpu_peak_from=gpu_peak_from,
         ))
     return rows
 
@@ -230,10 +281,13 @@ def _min_or_none(values):
 
 
 def record_gpu(rec: dict) -> dict | None:
-    """The page's GPU bytes over a record (issue #894): the peak (the
+    """The page's GPU bytes over a record (issue #894): the record's peak (the
     samples' gpu.peak, which counts every allocation, not only the sampled
-    moments), the last sample's total and kinds, the most per kind at any
-    sample, context losses. None for a record without GPU figures."""
+    moments, as requested), the last sample's total and kinds, the most per
+    kind at any sample, the context losses within the record (the last
+    sample's count less the header's, else the first sample's), and the
+    allocations the GPU refused (gpu-alloc-failed events: their requests are
+    in the peak). None for a record without GPU figures."""
     gs = [s["gpu"] for s in rec["samples"] if isinstance(s.get("gpu"), dict)]
     if not gs:
         return None
@@ -243,6 +297,12 @@ def record_gpu(rec: dict) -> dict | None:
             if isinstance(v, (int, float)):
                 kinds_max[k] = max(kinds_max.get(k, 0), v)
     last = gs[-1]
+    start = ((rec.get("header") or {}).get("gpu") or {}).get("resets")
+    if not isinstance(start, int) or isinstance(start, bool):
+        start = gs[0].get("resets")
+    end = last.get("resets")
+    losses = end - start if isinstance(end, int) and isinstance(start, int) else 0
+    failed = [e.get("data") or {} for e in rec["events"] if e.get("name") == "gpu-alloc-failed"]
     return {
         "samples": len(gs),
         "peak": _max_or_none([g.get("peak") for g in gs] + [g.get("bytes") for g in gs]),
@@ -251,7 +311,9 @@ def record_gpu(rec: dict) -> dict | None:
         "last_bytes": last.get("bytes"),
         "kinds_last": dict(last.get("kinds") or {}),
         "kinds_max": dict(kinds_max),
-        "resets": _max_or_none(g.get("resets") for g in gs) or 0,
+        "context_losses": max(0, losses),
+        "alloc_failed": len(failed),
+        "alloc_failed_max_bytes": _max_or_none(d.get("bytes") for d in failed),
     }
 
 
@@ -329,7 +391,10 @@ def write_markdown(records: list[dict], rows: list[dict], path: Path) -> None:
         if g:
             out += [f"GPU memory (the page's own textures and buffers, {g['samples']} samples): peak {_mb(g['peak'])}, "
                     f"{_mb(g['bytes_min'])} to {_mb(g['bytes_max'])} at the samples, {_mb(g['last_bytes'])} at the last; "
-                    f"context losses {g['resets']}. By kind, most at any sample (last): "
+                    f"context losses in the record {g['context_losses']}. "
+                    + (f"Allocations the GPU refused: {g['alloc_failed']} (largest request {_mb(g['alloc_failed_max_bytes'])}); "
+                       "the peak counts requested bytes, so it may include them. " if g["alloc_failed"] else "")
+                    + "By kind, most at any sample (last): "
                     + ", ".join(f"{k} {_mb(v)} ({_mb(g['kinds_last'].get(k, 0))})" for k, v in g["kinds_max"].items()) + ".", ""]
         else:
             out += ["GPU memory: not in this record (recorded before issue #894).", ""]

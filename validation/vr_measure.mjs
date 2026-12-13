@@ -126,10 +126,22 @@ export async function runMeasureChecks({ c, check, waitFor, results, out, python
   check('measure: samples carry the frame figures and their raw intervals', motion.length > 0 && motion.every((s) => s.frames.n === s.iv.length && s.frames.n > 0),
     `${motion.length} local samples`);
   // The page's GPU memory (#894): every sample carries it, the kinds add up
-  // to the total, the record's peak is at least each total, the cube's
-  // storage is counted as volume.
+  // to the total, the cube's storage is counted as volume. The record's peak
+  // is one mark for the whole record: it never falls from a sample to the
+  // next, it is at least every total sampled before it (a mark replaced or
+  // reset mid-record breaks this), and never above the page's peak; the
+  // window's peak (since the previous sample) lies between bytes and peak.
   const gpuSamples = samples.filter((s) => s.gpu);
-  const gpuOk = gpuSamples.length === samples.length && gpuSamples.every((s) => s.gpu.bytes > 0 && s.gpu.peak >= s.gpu.bytes
+  let seenMax = 0, lastPeak = 0, peakOk = true;
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  for (const s of gpuSamples) {
+    const g = s.gpu;
+    if (![g.bytes, g.peak, g.window_peak, g.page_peak].every(num) || g.window_peak < g.bytes || g.window_peak > g.peak) { peakOk = false; continue; }
+    seenMax = Math.max(seenMax, s.gpu.bytes);
+    if (s.gpu.peak < lastPeak || s.gpu.peak < seenMax || s.gpu.peak > s.gpu.page_peak) peakOk = false;
+    lastPeak = s.gpu.peak;
+  }
+  const gpuOk = peakOk && gpuSamples.length === samples.length && gpuSamples.every((s) => s.gpu.bytes > 0
     && Object.values(s.gpu.kinds).reduce((a, v) => a + v, 0) === s.gpu.bytes && s.gpu.kinds.volume > 0);
   const lastGpu = gpuSamples.length ? gpuSamples[gpuSamples.length - 1].gpu : null;
   results.measure.gpu = lastGpu;
