@@ -42,4 +42,5 @@ private slots:
 
     void clampToRangeKeepsNanAndTakesEitherOrder();
     void noDataIsTransparentWhateverTheTableGaveNan();
+    void aBarsColourIsTheColourThePictureAdds();
 };

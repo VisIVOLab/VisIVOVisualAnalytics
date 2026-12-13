@@ -1,6 +1,7 @@
 #include "LutColourBar.h"
 
 #include "ColourBarLayout.h"
+#include "LayerBlend.h"
 #include "VolumeColorbar.h"
 
 #include <QFontMetrics>
@@ -91,7 +92,7 @@ void LutColourBar::setChannelGain(const std::array<float, 3> &gain)
     if (gain == m_gain)
         return;
     m_gain = gain;
-    scheduleRefresh();
+    refresh();   // now: a bar drawn once with the old gain would show colours the picture does not
 }
 
 void LutColourBar::setNote(const QString &note)
@@ -161,8 +162,7 @@ void LutColourBar::refresh()
             },
             [lut, gain = m_gain](double value, double *rgb) {
                 lut->GetColor(value, rgb);
-                for (int c = 0; c < 3; ++c)
-                    rgb[c] *= gain[static_cast<std::size_t>(c)];
+                visivo::blend::applyGain(rgb, gain);
             });
     m_bar->setTitle(m_title);
     m_bar->setNote(m_note);

@@ -32,6 +32,12 @@ through a default mask, and every tool takes its parameters in the Inspector.
   recoloured by hand drops out of it. Screen, colour bars, saved PNG and Publication Figure agree.
 - **Colour by wavelength pre-ticks only layers that overlap the base image**, not an image of
   another field.
+- **The colour bars of a Blend no longer crowd the picture out (#883, item 13).** Five layers
+  made five bars of about 355 pt each, filling the view; the strip is now held to a quarter of
+  the window's width: long layer names are shortened in the middle, then the bars go slim, then
+  stand in two or three rows. Each bar's top colour is the balanced colour the picture adds
+  (and the saved PNG's legend agrees), and the first Blend shows its picture without a second
+  toggle. The Blend block's two buttons stand one under the other, so their text is not cut.
 - Recipes and sessions do not store the blend set, so old recipes read as before.
 
 ### VR: the headset's GPU memory in the measurement record (#894)

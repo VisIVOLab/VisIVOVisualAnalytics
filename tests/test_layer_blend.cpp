@@ -445,3 +445,24 @@ void TestLayerBlend::noDataIsTransparentWhateverTheTableGaveNan()
     QCOMPARE(int(rgba[0]), 10);
     QCOMPARE(int(rgba[4]) + rgba[5] + rgba[6] + rgba[7], 0);
 }
+
+void TestLayerBlend::aBarsColourIsTheColourThePictureAdds()
+{
+    // Five hues: green is cut to 2/3. The bar's top colour goes through the same call as the
+    // picture's, so it shows that cut, not the table's full green.
+    std::vector<int> hues;
+    for (int k = 0; k < 5; ++k)
+        hues.push_back(hueIndex(k, 5));
+    const ChannelGain gain = hueBalance(hues);
+    double full[3] = { 0.2, 0.9, 0.4 };
+    double cut[3] = { full[0], full[1], full[2] };
+    applyGain(cut, gain);
+    QCOMPARE(cut[0], full[0] * gain[0]);
+    QVERIFY(std::fabs(cut[1] - full[1] * 2.0 / 3.0) < 1e-6);
+    QVERIFY(cut[1] < full[1]);
+    QCOMPARE(cut[2], full[2] * gain[2]);
+    // No gain: the table's colour as it is.
+    double same[3] = { full[0], full[1], full[2] };
+    applyGain(same, ChannelGain{ 1.f, 1.f, 1.f });
+    QCOMPARE(same[1], full[1]);
+}

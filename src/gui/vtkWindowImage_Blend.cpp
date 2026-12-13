@@ -10,6 +10,8 @@
 #include "LayerListModel.h"
 #include "LutColourBar.h"
 #include "ColourBarColumn.h"
+#include "ColourBarLayout.h"
+#include "VolumeColorbar.h"
 #include "PublicationFigureSpec.h"
 #include "RgbToolBlock.h"
 #include "ToolRowText.h"
@@ -22,6 +24,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFutureWatcher>
 #include <QBuffer>
 #include <QImage>
@@ -308,11 +311,12 @@ QString hexColour(vtkLookupTable *lut, vtkIdType entry, const ChannelGain &gain)
 {
     double rgba[4]{ 0.0, 0.0, 0.0, 1.0 };
     lut->GetTableValue(entry, rgba);
+    applyGain(rgba, gain);
     const auto byte = [](double v) { return std::clamp(static_cast<int>(std::lround(v * 255.0)), 0, 255); };
     return QStringLiteral("#%1%2%3")
-            .arg(byte(rgba[0] * gain[0]), 2, 16, QLatin1Char('0'))
-            .arg(byte(rgba[1] * gain[1]), 2, 16, QLatin1Char('0'))
-            .arg(byte(rgba[2] * gain[2]), 2, 16, QLatin1Char('0'));
+            .arg(byte(rgba[0]), 2, 16, QLatin1Char('0'))
+            .arg(byte(rgba[1]), 2, 16, QLatin1Char('0'))
+            .arg(byte(rgba[2]), 2, 16, QLatin1Char('0'));
 }
 
 }   // namespace
@@ -454,8 +458,10 @@ QWidget *vtkWindowImage::buildBlendRow(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(4);
 
-    auto *buttons = new QHBoxLayout;
-    buttons->setSpacing(6);
+    // One under the other, each as wide as the list: side by side they were cut in a narrow
+    // dock ("lour by wavelen").
+    auto *buttons = new QVBoxLayout;
+    buttons->setSpacing(4);
     auto *colour = new QPushButton(u"Colour by wavelength"_s, row);
     colour->setToolTip(this->m_actMakeRgb->toolTip());
     // The button switches the tool on, and shows its block again when it is already on
@@ -469,9 +475,10 @@ QWidget *vtkWindowImage::buildBlendRow(QWidget *parent)
     auto *save = new QPushButton(u"Save blend as PNG…"_s, row);
     save->setToolTip(this->m_actSaveBlend->toolTip());
     QObject::connect(save, &QPushButton::clicked, this->m_actSaveBlend, &QAction::trigger);
+    for (QPushButton *button : { colour, save })
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     buttons->addWidget(colour);
     buttons->addWidget(save);
-    buttons->addStretch();
     layout->addLayout(buttons);
 
     auto *hint = new QLabel(
@@ -525,6 +532,14 @@ void vtkWindowImage::setBlendOn(bool on)
         this->releaseLayersUnderBlend();
     this->syncRgbBars();
     this->vtkRender();
+    if (on) {
+        // The bars have just joined the strip and the layout is still settling around the view:
+        // one more frame once it has, so the first Blend does not wait for a second toggle (#899).
+        QTimer::singleShot(0, this, [this]() {
+            if (this->m_blendOn)
+                this->vtkRender();
+        });
+    }
     this->statusBar()->showMessage(
             on ? u"Blend: the colours of the visible layers are summed."_s
                : u"Overlay: each layer is drawn over the one below."_s,
@@ -541,6 +556,10 @@ void vtkWindowImage::syncRgbBars()
             && collectParts(*this->layers, this->userLayerVisibility(), this->m_hueMarks, src)
             && src.parts.size() >= 2;
     const std::size_t count = want ? src.parts.size() : 0;
+    const QFontMetrics titleFm(VolumeColorbar::barFont());
+    // The master bar goes first: the strip is planned for the bars that stay, not for it.
+    if (this->colourBar)
+        this->colourBar->setShown(count == 0);
     while (this->m_rgbBars.size() < count) {
         auto *bar = new LutColourBar(this->barColumn, this);
         bar->setShown(false);
@@ -562,14 +581,16 @@ void vtkWindowImage::syncRgbBars()
         });
         bar->setLookupTable(p.lut);
         bar->setChannelGain(p.gain);   // the colours the picture adds, not the raw table's
-        bar->setTitle(p.name);
+        // A file name is one long word, which the bar would not break: its own width would
+        // crowd the picture out (#883). The layer list has the whole name.
+        bar->setTitle(titleFm.elidedText(p.name, Qt::ElideMiddle, visivo::colourbar::kTextWrapPx));
         bar->setNote(this->layerValueUnit(row));
         bar->setShown(true);
     }
     // The bars stand side by side by themselves while the channels have their own.
     this->barColumn->setAutoStack(count > 0);
-    if (this->colourBar)
-        this->colourBar->setShown(count == 0);
+    // Many layers must not take the picture's room: slim bars, then rows (#883, item 13).
+    this->barColumn->setMaxShare(count > 0 ? visivo::colourbar::kCaptionShare : 0.0);
 }
 
 void vtkWindowImage::hideLayersUnderBlend(bool onlyJoined)

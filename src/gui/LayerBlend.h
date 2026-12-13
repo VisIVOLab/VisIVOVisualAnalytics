@@ -43,6 +43,14 @@ struct Accum
 /// for a layer of "Colour by wavelength".
 using ChannelGain = std::array<float, 3>;
 
+/// A colour (components 0..1) as the blend adds it: each channel times its gain. The colour
+/// bars use the same call, so a bar's top colour is what the picture shows at that value.
+inline void applyGain(double rgb[3], const ChannelGain &gain)
+{
+    for (int c = 0; c < 3; ++c)
+        rgb[c] *= gain[static_cast<std::size_t>(c)];
+}
+
 /// Adds a layer's colour (the lookup table's 8-bit RGBA) to \a acc, scaled by
 /// the layer's \a weight (its opacity), by the colour's own alpha and, per
 /// channel, by \a gain.

@@ -347,12 +347,17 @@ their own colour map, range and stretch; those are the channel controls of the
 blend, and changing any of them on a layer's card updates the picture.
 
 While *Blend* is on, a block under the *Compare* control holds *Colour by
-wavelength* and *Save blend as PNG…*, with a line saying what they do. They are
-not shown in the other modes (the *View* entries are greyed, with the reason).
+wavelength* and *Save blend as PNG…* (one under the other, each as wide as the
+list), with a line saying what they do. They are not shown in the other modes (the *View* entries are greyed, with the reason).
 Switching *Blend* off closes *Colour by wavelength*.
 
 The colour bar strip beside the image shows one small bar per blended layer,
-named after the layer, in place of the single bar. *Publication Figure…* draws
+named after the layer (a long file name is shortened in the middle), in place of
+the single bar. The strip never takes more than a quarter of the window's width:
+with many layers the bars go slim (no name, three labels) and, if that is still too
+much, stand in two or three rows one above the other. A bar's top colour is the
+colour the picture adds at that value, after the balance of *Colour by wavelength*.
+*Publication Figure…* draws
 the blend as it looks on screen, with the same bars beside the plot.
 While *Blend* is on the picture is the sum alone: the layers themselves are
 not drawn under it, so nothing outside the blend shows through where the
