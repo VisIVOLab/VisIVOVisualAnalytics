@@ -42,6 +42,7 @@
 
 import { apiUrl } from './base-path.js';
 import { pageFetch } from './transport.js';
+import { gpuKind } from './gpu-mem.js';
 
 export const DEFAULT_FPS = 15;
 export const MAX_FPS = 30;
@@ -265,7 +266,7 @@ export function createSpectator(ctx) {
   function ensureResources(w, h) {
     if (res && res.w === w && res.h === h) return res;
     freeResources();
-    const fbo = gl.createFramebuffer(), rb = gl.createRenderbuffer(), pbo = gl.createBuffer();
+    const fbo = gl.createFramebuffer(), rb = gpuKind(gl, gl.createRenderbuffer(), 'spectator'), pbo = gpuKind(gl, gl.createBuffer(), 'spectator');
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);

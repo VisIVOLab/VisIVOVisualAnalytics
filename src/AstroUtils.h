@@ -71,6 +71,30 @@ public:
    */
     bool pixelToPixel(AstroUtils &to, double px, double py, double &tx, double &ty);
 
+    /// Where an image goes on another one: its first displayed pixel and the tilt
+    /// of its +Y axis, in the other image's pixel frame (see placeOnto).
+    struct Placement
+    {
+        double originX{ 0.0 };
+        double originY{ 0.0 };
+        double rotationDegrees{ 0.0 };
+    };
+
+    /**
+   * Where this image lies on @p master, for a layer drawn with its pixel (px, py)
+   * (0-based, centre of the pixel) at @p out.originX/Y and its +Y axis turned by
+   * @p out.rotationDegrees (VTK's RotateWXYZ about z, so the layer's +Y reaches
+   * (-sin, cos)). The tilt is measured over @p spanPixels along the layer's Y.
+   *
+   * The one place that knows libwcs counts pixels from 1 while the viewers count
+   * from 0: a placement that fed 0-based pixels to libwcs put every layer
+   * (1 - s) master pixels off, s being the layer's pixel size over the master's,
+   * which is a 3" shift between a 350 and a 500 micron Hi-GAL layer (#880).
+   * @return false when either image has no celestial WCS or the pixel has no
+   *         position on the master's projection.
+   */
+    bool placeOnto(AstroUtils &master, double px, double py, double spanPixels, Placement &out);
+
     /**
    * The sky position of pixel (px, py) (0-based, a world of the viewers) in the
    * file's own coordinate system (its RADESYS / GLON / ELON frame), degrees,

@@ -193,3 +193,17 @@ void TestCommandGate::dataNeedsSaySkyBackendAndLayers()
     QVERIFY(one.reason.startsWith(QStringLiteral("Swipe")));
     QVERIFY(!needsTwoLayers(0, QStringLiteral("Step")).enabled);
 }
+
+void TestCommandGate::lteNeedsTwoInputsAndSaysWhichOnes()
+{
+    using namespace CommandGate;
+    QVERIFY(!lteInputs(0).enabled);
+    QVERIFY(!lteInputs(1).enabled);
+    QVERIFY(lteInputs(2).enabled);
+    QVERIFY(lteInputs(5).enabled);
+    const Gate g = lteInputs(1);
+    QVERIFY(g.reason.startsWith(QStringLiteral("Needs ")));
+    QVERIFY(g.reason.endsWith(QStringLiteral("open in this session.")));
+    QVERIFY(g.reason.contains(QStringLiteral("K km/s")));
+    QVERIFY(lteInputs(2).reason.isEmpty());
+}

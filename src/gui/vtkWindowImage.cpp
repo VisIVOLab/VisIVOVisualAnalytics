@@ -1031,10 +1031,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                        .arg(this->remoteDatasetCdelt[1], 0, 'g', 12);
     // The file path is shown in the Layout B path-pill toolbar. A copy another
     // application sent has no meaningful path: its sender's name is the title.
-    this->setWindowTitle(visivo::isReceivedCopy(this->filepath)
-                                 ? u"%1 - VisIVO Visual Analytics"_s.arg(
-                                           visivo::datasetDisplayName(this->filepath))
-                                 : u"VisIVO Visual Analytics"_s);
+    this->setWindowNote({});
     this->setAttribute(Qt::WA_DeleteOnClose);
     // The dataset this window shows is its own to free (#683).
     this->m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId,
@@ -1863,6 +1860,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // resets the model — neither emits dataChanged, so the scene stayed as it
     // was until an unrelated event (a click on the VTK widget) forced a render.
     QObject::connect(this->layers, &LayerListModel::rowsMoved, this, &vtkWindowImage::vtkRender);
+    QObject::connect(this->layers, &LayerListModel::rowsMoved, this,
+                     [this](const QModelIndex &, int start, int, const QModelIndex &, int row) {
+                         this->onLayerRowsMoved(start, row);
+                     });
     QObject::connect(this->layers, &LayerListModel::modelReset, this, &vtkWindowImage::vtkRender);
     // A layer taken out changes what is drawn without changing any row's data.
     QObject::connect(this->layers, &LayerListModel::rowsRemoved, this, &vtkWindowImage::vtkRender);
@@ -1879,8 +1880,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(this->layers, &LayerListModel::dataChanged, this,
                      [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
                          // Only a rename concerns it, not opacity or visibility.
-                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole))
+                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole)) {
                              this->refreshContourTargets();
+                             this->refreshLutPanelTitle();
+                         }
                      });
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
                      [this](const QModelIndex &, const QModelIndex &) {
@@ -2497,30 +2500,20 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
     const double scalingFactor = astroLayer.getSecPix() / astroMaster.getSecPix();
     result.spacing = { decim.scaleX * scalingFactor, decim.scaleY * scalingFactor, 1. };
 
-    // Origin: where the FIRST DISPLAYED pixel sits in master pixels. It is the
-    // source pixel decim.origin, not source (0,0) - on a decimated layer those
-    // are not the same place.
-    double pos[2];
-    double pix[2] = { decim.originX, decim.originY };
-    astroLayer.xy2sky(pix, pos, WCS_J2000);
-    astroMaster.sky2xy(pos, pix, WCS_J2000);
-    result.origin = { pix[0], pix[1], 0. };
-
-    // Rotation: the same measurement as the local path - the angle of the
-    // layer's +Y axis in the master's frame, signed - over a span of 100
-    // DISPLAYED pixels so a decimated layer measures the same arc.
-    pix[0] = decim.originX;
-    pix[1] = decim.originY + 100. * decim.scaleY;
-    astroLayer.xy2sky(pix, pos, WCS_J2000);
-    astroMaster.sky2xy(pos, pix, WCS_J2000);
-    const double dx = pix[0] - result.origin[0];
-    const double dy = pix[1] - result.origin[1];
-    // VTK's RotateWXYZ(theta, 0,0,1) maps the layer's +Y to (-sin theta, cos theta),
-    // so reaching the master-space direction (dx, dy) needs theta = atan2(-dx, dy).
-    // atan2(dx, dy) has the right magnitude and the WRONG SIGN: a layer rotated
-    // -30 deg was drawn at +30. (The formula it replaced, 90 - atan|dy/dx|, had
-    // no sign at all, so this was never right - it is now.)
-    result.rotationDegrees = std::atan2(-dx, dy) * 180. / vtkMath::Pi();
+    // Origin and rotation: where the FIRST DISPLAYED pixel sits in master pixels
+    // (the source pixel decim.origin, not source (0,0): on a decimated layer those
+    // are not the same place), and the tilt of the layer's +Y axis there, measured
+    // over 100 DISPLAYED pixels so a decimated layer measures the same arc. The
+    // same call as the local path.
+    AstroUtils::Placement placement;
+    if (astroLayer.placeOnto(astroMaster, decim.originX, decim.originY, 100. * decim.scaleY,
+                             placement)) {
+        result.origin = { placement.originX, placement.originY, 0. };
+        result.rotationDegrees = placement.rotationDegrees;
+    } else {
+        result.origin = { std::nan(""), std::nan(""), 0. };
+        result.rotationDegrees = std::nan("");
+    }
 
     if (!std::isfinite(result.spacing[0]) || !std::isfinite(result.spacing[1])
         || result.spacing[0] <= 0. || result.spacing[1] <= 0.
@@ -2977,8 +2970,15 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // The base of a window rebuilt on a layer of another one (#861) shows what that
     // layer showed: set now, so the autoscale below leaves it alone.
     if (m_pendingBaseDisplay.valid) {
-        this->applyLayerDisplay(this->layers->getMasterIndex(),
-                                std::exchange(m_pendingBaseDisplay, {}));
+        // The range was read off a layer, in its file's own unit; the base is shown
+        // in the unit chosen for it (View > Units), which a window opened on that
+        // file may already have restored (#879).
+        auto pending = std::exchange(m_pendingBaseDisplay, {});
+        if (m_brightness && m_brightness->scale() > 0.0 && std::isfinite(m_brightness->scale())) {
+            pending.lo *= m_brightness->scale();
+            pending.hi *= m_brightness->scale();
+        }
+        this->applyLayerDisplay(this->layers->getMasterIndex(), pending);
         this->displayStateInitialized = true;
         this->userAdjustedDisplayState = true;
     }
@@ -3133,6 +3133,21 @@ bool vtkWindowImage::isBusy() const
             // The source of a handover keeps its datasets and layers until the
             // replacement has what it needs (#577).
             || this->m_handoverActive;
+}
+
+QString vtkWindowImage::baseName() const
+{
+    return visivo::datasetDisplayName(this->filepath);
+}
+
+void vtkWindowImage::setWindowNote(const QString &note)
+{
+    QString title = visivo::isReceivedCopy(this->filepath)
+            ? u"%1 - VisIVO Visual Analytics"_s.arg(visivo::datasetDisplayName(this->filepath))
+            : u"VisIVO Visual Analytics"_s;
+    if (!note.isEmpty())
+        title += u" - %1"_s.arg(note);
+    this->setWindowTitle(title);
 }
 
 void vtkWindowImage::setHandoverActive(bool on)

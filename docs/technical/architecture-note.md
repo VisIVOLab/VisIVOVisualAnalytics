@@ -481,6 +481,14 @@ Three properties of the sheet are deliberate:
   put a modal sheet in the user's way. It is closed *after* the staleness check,
   so a superseded result cannot close the sheet of the request that replaced it.
 
+**File and colour pickers** a viewer opens go through two shared helpers, `runFileSheet`
+(`FileSheet.h`) and `runColourSheet` (`ColourSheet.h`). Each is a window-modal dialog of the
+viewer, run in a local event loop behind a `QPointer` guard on the host, and each raises and
+activates the host's window when it ends. An application-modal picker leaves the choice of the
+next key window to the system, which gave it to the Data Hub (#836, #855, #886). The colour
+picker is the Qt-drawn `QColorDialog` (the native macOS colour panel cannot be a sheet). A new
+colour picker in a viewer calls `runColourSheet`, not `QColorDialog::getColor`.
+
 A backend **task** gets a different sheet, `showTaskProgressSheet()`: the work
 can be stopped (`DELETE /v1/tasks/{id}`), so it has a Cancel button and shows
 the task's state and elapsed time, and it is a non-modal tool window, so the

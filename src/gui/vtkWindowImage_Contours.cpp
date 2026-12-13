@@ -449,6 +449,18 @@ QVector<vc::SetInfo> vtkWindowImage::contourSetInfos() const
 void vtkWindowImage::refreshContourTargets(bool standOnImage)
 {
     dropStaleContourSets();
+    // The contours of a layer carry the layer's name as it is now, not as it was
+    // when they were made: a rename or a drag must not leave another's name on them.
+    if (this->layers) {
+        for (ExternalContourLayer &ext : m_externalContourLayers) {
+            if (!ext.fromLayer)
+                continue;
+            const int row = this->layerRowOfActor(ext.source.GetPointer());
+            if (row >= 0)
+                ext.label = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole)
+                                    .toString();
+        }
+    }
     // The rows of Session Data (#861) list the same sets, whichever way this returns.
     const QScopeGuard rowsGuard([this]() { this->refreshOverlayRows(); });
     if (!m_contourBlock)

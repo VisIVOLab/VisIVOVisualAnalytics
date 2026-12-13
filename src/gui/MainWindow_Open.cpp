@@ -1839,7 +1839,13 @@ void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
     auto hand = std::make_shared<visivo::removal::Handover>(/*regions=*/true, haveLayers);
     auto settled = std::make_shared<bool>(false);
     oldWindow->setHandoverActive(true);
-    const auto settle = [oldWindow, hand, settled]() {
+    // Two windows on one field look alike for a while: each says which it is.
+    const QPointer<vtkWindowImage> newWindow(next);
+    const QString newName = visivo::datasetDisplayName(path);
+    const QString oldName = oldWindow->baseName();
+    oldWindow->setWindowNote(u"being replaced by the window on %1"_s.arg(newName));
+    next->setWindowNote(u"replacing the window on %1"_s.arg(oldName));
+    const auto settle = [oldWindow, newWindow, hand, settled, newName]() {
         using State = visivo::removal::Handover::State;
         // A failure waits for the region transfer too: the backend is still reading
         // this window's dataset until it answers, so the window is not released.
@@ -1849,6 +1855,10 @@ void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
         *settled = true;
         oldWindow->setHandoverActive(false);
         if (hand->state() == State::Failed) {
+            oldWindow->setWindowNote(u"NOT replaced, nothing removed from it"_s);
+            if (newWindow)
+                newWindow->setWindowNote(u"incomplete: not every layer or region of the old "
+                                         u"window reached it"_s);
             const QString why = u"Some of this window's layers or regions could not be moved to "
                                 u"the new window. This window stays open with everything it "
                                 u"had: nothing was removed from it."_s;
@@ -1859,6 +1869,8 @@ void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
             box->open();
             return;
         }
+        if (newWindow)
+            newWindow->setWindowNote({});
         // Out of sight at once, as for the next output of a timeline; shown again
         // if the window refuses to close (a load started in it meanwhile).
         oldWindow->setWindowOpacity(0.0);

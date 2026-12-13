@@ -3,10 +3,12 @@
 #include "BackendClient.h"
 #include "DiagnosticsManager.h"
 #include "RegionModel.h"
+#include "SessionDatasetEvents.h"
 #include "ToolBackgroundRun.h"
 #include "ToolProgressSheet.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
@@ -81,6 +83,7 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
             u"integrated over the velocity window. A 2-D map is taken as ∫T dv in K km/s "
             u"(a ¹²CO map as its peak T in K), on the T_A* scale unless η_mb = 1."_s);
 
+    addNote(lte::stepsText());
     addNote(lte::requiredFieldsText());
 
     addSection(u"Lines"_s);
@@ -211,6 +214,31 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
 
     refreshRegionsEnabled();
     listDatasets();
+
+    // The lists follow the session while the block is open: a dataset opened or closed
+    // anywhere is one more or one less to choose from (#885). Hop to the GUI thread, through
+    // the application object, as the command's own gate does (LteInputGate).
+    m_relist.setSingleShot(true);
+    m_relist.setInterval(300);
+    QObject::connect(&m_relist, &QTimer::timeout, this, [this]() {
+        if (!m_busy && isVisible())
+            listDatasets();
+    });
+    QPointer<LteParamBlock> self(this);
+    m_datasetNotices = visivo::SessionDatasetEvents::subscribe([self]() {
+        QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [self]() {
+                    if (self)
+                        self->m_relist.start();
+                },
+                Qt::QueuedConnection);
+    });
+}
+
+LteParamBlock::~LteParamBlock()
+{
+    visivo::SessionDatasetEvents::unsubscribe(m_datasetNotices);
 }
 
 void LteParamBlock::refreshHostContext(const Context &context)
@@ -262,7 +290,7 @@ void LteParamBlock::listDatasets()
                 QHash<QString, int> byPath;
                 int continuum = 0;
                 for (const auto &d : listing.datasets) {
-                    if (d.kind != u"cube"_s && d.kind != u"image"_s)
+                    if (!lte::isInputKind(d.kind))
                         continue;
                     // A continuum map has no line to measure: not offered (issue #863).
                     if (!lte::canHoldLine(d.kind, d.bunit)) {
@@ -279,7 +307,7 @@ void LteParamBlock::listDatasets()
                                      d.etaMbFromHeader };
                     // One row per file: a file opened twice is registered twice.
                     // The host's own id wins, so its regions stay usable.
-                    const QString key = d.path.isEmpty() ? d.datasetId : d.path;
+                    const QString key = lte::inputKey(d.path, d.datasetId);
                     const auto it = byPath.constFind(key);
                     if (it == byPath.cend()) {
                         byPath.insert(key, out.size());

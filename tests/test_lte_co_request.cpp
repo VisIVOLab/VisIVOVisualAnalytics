@@ -5,6 +5,7 @@
 
 #include "app/BackendClient.h"
 #include "app/LteCoRequest.h"
+#include "app/SessionDatasetEvents.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -470,4 +471,65 @@ void TestLteCoRequest::aRunThatSolvedNothingIsWarnedAbout()
     lte::Response fine;
     fine.warnings = { u"C18O was reprojected onto the 13CO grid (bilinear)."_s };
     QVERIFY(lte::noSignalWarning(fine).isEmpty());
+}
+
+void TestLteCoRequest::theCommandNeedsTwoInputsInTheSession()
+{
+    const auto entry = [](const QString &id, const QString &kind, const QString &bunit,
+                          const QString &path) {
+        BackendSessionDatasetEntry e;
+        e.datasetId = id;
+        e.kind = kind;
+        e.bunit = bunit;
+        e.path = path;
+        return e;
+    };
+    std::vector<BackendSessionDatasetEntry> session;
+    QCOMPARE(lte::countInputs(session), 0);
+    // A continuum image, a catalogue and a velocity map are not inputs.
+    session.push_back(entry(u"a"_s, u"image"_s, u"Jy/beam"_s, u"/d/cont.fits"_s));
+    session.push_back(entry(u"b"_s, u"catalogue"_s, QString(), u"/d/cat.vot"_s));
+    session.push_back(entry(u"c"_s, u"image"_s, u"km/s"_s, u"/d/mom1.fits"_s));
+    QCOMPARE(lte::countInputs(session), 0);
+    // A cube, and a map in K km/s: two.
+    session.push_back(entry(u"d"_s, u"cube"_s, u"K"_s, u"/d/13co.fits"_s));
+    QCOMPARE(lte::countInputs(session), 1);
+    session.push_back(entry(u"e"_s, u"image"_s, u"K km/s"_s, u"/d/c18o_mom0.fits"_s));
+    QCOMPARE(lte::countInputs(session), 2);
+    // The same file opened twice is one input, as in the lists.
+    session.push_back(entry(u"f"_s, u"image"_s, u"K km/s"_s, u"/d/c18o_mom0.fits"_s));
+    QCOMPARE(lte::countInputs(session), 2);
+    // No path: the id names it. A map with no unit stays on the list.
+    session.push_back(entry(u"g"_s, u"image"_s, QString(), QString()));
+    QCOMPARE(lte::countInputs(session), 3);
+    QVERIFY(lte::isInputKind(u"cube"_s));
+    QVERIFY(!lte::isInputKind(u"table"_s));
+}
+
+void TestLteCoRequest::theStepsNameTheThreeThingsToDo()
+{
+    const QString steps = lte::stepsText();
+    QCOMPARE(steps.count(QLatin1Char('\n')), 2);
+    for (const QString &word : { u"1. Open"_s, u"2. Pick"_s, u"3. Fill"_s, u"Run"_s })
+        QVERIFY2(steps.contains(word), qPrintable(word));
+}
+
+void TestLteCoRequest::sessionDatasetNoticesReachListenersUntilTheyLeave()
+{
+    int a = 0, b = 0;
+    const int ida = visivo::SessionDatasetEvents::subscribe([&a]() { ++a; });
+    const int idb = visivo::SessionDatasetEvents::subscribe([&b]() { ++b; });
+    visivo::SessionDatasetEvents::notify();
+    QCOMPARE(a, 1);
+    QCOMPARE(b, 1);
+    visivo::SessionDatasetEvents::unsubscribe(ida);
+    visivo::SessionDatasetEvents::notify();
+    QCOMPARE(a, 1);
+    QCOMPARE(b, 2);
+    // A result that names a new dataset is a notice; one that names none is not.
+    visivo::SessionDatasetEvents::notifyIfNew(QString());
+    QCOMPARE(b, 2);
+    visivo::SessionDatasetEvents::notifyIfNew(u"new-id"_s);
+    QCOMPARE(b, 3);
+    visivo::SessionDatasetEvents::unsubscribe(idb);
 }
