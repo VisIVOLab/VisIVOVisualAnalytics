@@ -13,6 +13,23 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### SIMBAD, VizieR and Sesame fall back to their mirrors (#888)
+
+- **A CDS outage no longer stops the cross-match, the name resolver or VizieR cone
+  searches.** Each tries the primary host, then the official mirror (VizieR at CfA,
+  SIMBAD at Harvard, Sesame through the CfA VizieR host). A host that does not connect in
+  6 s, times out, answers 5xx or 429, answers CDS's "This page is currently unavailable"
+  404, or returns a page that is not a table, counts as unavailable. The host that answered
+  is returned as `catalogue_host` by the cross-match. A host that failed is tried last for
+  two minutes.
+- **The outage message names every host and what it said**, in the cross-match (503), the
+  VR cross-match layer, the assistant's cross-match tool, the name field and the cone search.
+- **The host lists are configurable** with `VISIVO_VIZIER_HOSTS`, `VISIVO_SIMBAD_HOSTS`,
+  `VISIVO_SESAME_URLS`, `VISIVO_CATALOGUE_CONNECT_TIMEOUT` and
+  `VISIVO_CATALOGUE_READ_TIMEOUT` (backend environment; see Configuration).
+- **A name-resolver outage is no longer remembered.** A failed lookup was cached along with
+  the names no resolver knows, so a name stayed failed after CDS came back.
+
 ### CO Isotopologues (LTE) waits for its data (#885)
 
 - **The command is greyed until the session holds two inputs.** *Tools ▸ Spectral ▸
