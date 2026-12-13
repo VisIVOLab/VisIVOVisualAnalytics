@@ -16,12 +16,10 @@ private slots:
     void move_stateByRowFollowsItsLayer();
     void move_aShortListIsPaddedNotShifted();
     void rebuild_reAddAndReorderKeepEachLayersOwnState();
-    void listState_dragAndRemoveKeepNamesTicksAndBase();
-    void blend_theTickedSetWinsOverVisibility();
-    void blend_nothingTickedUsesTheVisibleLayers();
-    void blend_aStaleTickBeyondTheLayersIsIgnored();
-    void blink_twoOrMoreTickedAreCycled();
-    void blink_fewerThanTwoTickedFallsBackToVisibleThenAll();
+    void listState_dragAndRemoveKeepNamesAndBase();
+    void blend_sumsTheVisibleLayers();
+    void blink_cyclesTheVisibleLayers();
+    void blink_fewerThanTwoVisibleFallsBackToAll();
     void step_wrapsAtBothEnds();
     void step_aCurrentOutsideTheListStartsAtAnEnd();
     void step_onlyTheShownLayerIsOn();

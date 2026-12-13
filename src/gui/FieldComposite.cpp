@@ -21,8 +21,8 @@ namespace visivo::fields {
 
 namespace {
 
-/// \a img's values through \a lut as RGBA bytes: the image viewer's Additive
-/// blend maps its layers the same way (LayerBlendLut.h), clamping to the
+/// \a img's values through \a lut as RGBA bytes: the image viewer's Blend mode
+/// maps its layers the same way (LayerBlendLut.h), clamping to the
 /// table's range and leaving no-data pixels transparent.
 void mapThrough(vtkLookupTable *lut, vtkImageData *img, std::vector<std::uint8_t> &out)
 {

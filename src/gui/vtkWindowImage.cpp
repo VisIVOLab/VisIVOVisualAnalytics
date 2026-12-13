@@ -1724,7 +1724,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     ui->menuView->addSeparator();
     m_actBlink = new QAction(u"Blink Layers"_s, this);
     m_actBlink->setCheckable(true);
-    m_actBlink->setToolTip(u"Rapidly alternate between layers 0 and 1."_s);
+    m_actBlink->setToolTip(u"Rapidly alternate between the visible layers, one after the other (all of them when fewer than two are visible)."_s);
     ui->menuView->addAction(m_actBlink);
     QObject::connect(m_actBlink, &QAction::toggled, this, &vtkWindowImage::toggleBlink);
     m_blinkTimer.setInterval(m_blinkIntervalMs);

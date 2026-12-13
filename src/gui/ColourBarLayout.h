@@ -400,6 +400,82 @@ inline int columnWidth(const QVector<int> &widths)
     return kDataGap + total + kColumnMargin;
 }
 
+// Many bars in one strip (the image window's Blend, #881, #883): the strip takes at most
+// kCaptionShare of the view; past that the bars go slim, then stand in rows one above the other.
+inline constexpr int kMaxStackRows = 3;
+inline constexpr int kRowGap = 14;   ///< between two rows of bars (px)
+
+/// How the bars of one strip stand.
+struct StackPlan
+{
+    bool slim = false;   ///< the slim form of every bar
+    int rows = 1;        ///< rows one above the other
+    int perRow = 0;      ///< bars in a full row (the last row may hold fewer)
+    int strip = 0;       ///< the column's width this takes
+};
+
+/// The column's width for `widths` (bar widths, in order) stood in `rows` rows, `perRow` to a
+/// row (the first at the right edge): the widest row, the gap to the data and the margin.
+inline int stackStripWidth(const QVector<int> &widths, int rows, bool slim)
+{
+    if (widths.isEmpty() || rows < 1)
+        return 0;
+    const int perRow = (static_cast<int>(widths.size()) + rows - 1) / rows;
+    int widest = 0;
+    for (int first = 0; first < widths.size(); first += perRow) {
+        int row = 0;
+        const int last = std::min<int>(first + perRow, static_cast<int>(widths.size()));
+        for (int i = first; i < last; ++i)
+            row += widths[i] + (i > first ? kBarGap : 0);
+        widest = std::max(widest, row);
+    }
+    return (slim ? kSlimGap : kDataGap) + widest + (slim ? kSlimMargin : kColumnMargin);
+}
+
+/// The form of a strip of bars beside a view `viewWidth` wide so that it takes no more than
+/// `share` of it: the full bars in one row if they fit, else slim ones in one row, else full and
+/// slim ones in two rows, else slim in three (the narrowest there is, kept when nothing fits).
+/// `fullWidths` and `slimWidths` are each bar's width in its two forms. A view not laid out yet
+/// (no width) gets the full bars in one row. Never more rows than bars.
+inline StackPlan planStack(double viewWidth, const QVector<int> &fullWidths,
+                           const QVector<int> &slimWidths, double share = kCaptionShare)
+{
+    const int count = static_cast<int>(std::min(fullWidths.size(), slimWidths.size()));
+    StackPlan plan;
+    if (count < 1)
+        return plan;
+    const auto make = [&](bool slim, int rows) {
+        StackPlan p;
+        p.slim = slim;
+        p.perRow = (count + std::min(rows, count) - 1) / std::min(rows, count);
+        p.rows = (count + p.perRow - 1) / p.perRow;   // the rows that hold a bar (4 bars in 3: 2)
+        p.strip = stackStripWidth(slim ? slimWidths : fullWidths, p.rows, slim);
+        return p;
+    };
+    if (viewWidth <= 0.0)
+        return make(false, 1);
+    const double room = share * viewWidth;
+    const std::pair<bool, int> forms[] = { { false, 1 }, { true, 1 }, { false, 2 },
+                                           { true, 2 },  { true, kMaxStackRows } };
+    for (const auto &[slim, rows] : forms) {
+        const StackPlan p = make(slim, rows);
+        if (p.strip <= room)
+            return p;
+    }
+    return make(true, kMaxStackRows);
+}
+
+/// Where row `row` of `rows` stands in a strip `hostHeight` tall: (top, height), the rows
+/// sharing the bars' usual extent (verticalExtent) with kRowGap between them.
+inline QPair<int, int> stackRowSpan(int hostHeight, int rows, int row, int minTop = 44)
+{
+    const QPair<int, int> whole = verticalExtent(hostHeight, std::nullopt, minTop, 0);
+    if (rows <= 1)
+        return whole;
+    const int height = std::max(0, (whole.second - kRowGap * (rows - 1)) / rows);
+    return { whole.first + row * (height + kRowGap), height };
+}
+
 /// The width a column that keeps its widest form takes (#855): `needed` is what its bars need
 /// now, `widest` what it had, and it does not shrink while a bar is shown, so a picture beside
 /// it does not move when the labels of a layer are narrower than the layer before (`704` after

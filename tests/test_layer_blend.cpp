@@ -144,6 +144,140 @@ void TestLayerBlend::moreThanFiveLayersCycle()
     QCOMPARE(QString(hueMapName(0, 1)), QStringLiteral("PureRed"));
 }
 
+namespace {
+/// What the hue maps of \a count layers add up to at full value, per channel,
+/// with and without the balance: the sum of the hues' top colours.
+std::array<double, 3> fullValueTotals(int count, bool balanced)
+{
+    std::vector<int> hues;
+    for (int k = 0; k < count; ++k)
+        hues.push_back(hueIndex(k, count));
+    const ChannelGain gain = balanced ? hueBalance(hues) : ChannelGain{ 1.f, 1.f, 1.f };
+    std::array<double, 3> total{ 0, 0, 0 };
+    for (int h : hues)
+        for (std::size_t c = 0; c < 3; ++c)
+            total[c] += hueTable()[static_cast<std::size_t>(h)].rgb[c] * gain[c];
+    return total;
+}
+}   // namespace
+
+void TestLayerBlend::hueTableMatchesTheMapNames()
+{
+    for (int count : { 3, 4, 5, 6, 9 })
+        for (int k = 0; k < count; ++k)
+            QCOMPARE(hueIndexOfMap(hueMapName(k, count)), hueIndex(k, count));
+    QCOMPARE(hueIndexOfMap("Viridis"), -1);
+    QCOMPARE(hueIndexOfMap(""), -1);
+}
+
+void TestLayerBlend::balancedHuesSumToEqualRedGreenBlueForThreeToSixLayers()
+{
+    for (int count : { 3, 4, 5, 6 }) {
+        const auto t = fullValueTotals(count, true);
+        QVERIFY2(std::fabs(t[0] - t[1]) < 1e-6 && std::fabs(t[1] - t[2]) < 1e-6,
+                 qPrintable(QStringLiteral("N=%1: totals %2 %3 %4")
+                                    .arg(count).arg(t[0]).arg(t[1]).arg(t[2])));
+        QVERIFY(t[0] > 0.0);
+    }
+}
+
+void TestLayerBlend::fiveHuesNeedTheBalanceAndOthersAlreadyHaveIt()
+{
+    // Five hues (red, yellow, green, cyan, blue): green is in three of them.
+    const auto raw = fullValueTotals(5, false);
+    QCOMPARE(raw[0], 2.0);
+    QCOMPARE(raw[1], 3.0);
+    QCOMPARE(raw[2], 2.0);
+    const std::vector<int> five{ 0, 1, 2, 3, 4 };
+    const ChannelGain g = hueBalance(five);
+    QCOMPARE(g[0], 1.f);
+    QVERIFY(std::fabs(g[1] - 2.f / 3.f) < 1e-6);
+    QCOMPARE(g[2], 1.f);
+    // Three, four and six hues are balanced as they are: the gain changes nothing.
+    for (int count : { 3, 4, 6 }) {
+        std::vector<int> hues;
+        for (int k = 0; k < count; ++k)
+            hues.push_back(hueIndex(k, count));
+        const ChannelGain one = hueBalance(hues);
+        QCOMPARE(one[0], 1.f);
+        QCOMPARE(one[1], 1.f);
+        QCOMPARE(one[2], 1.f);
+    }
+    // Never a gain above 1: nothing is brightened.
+    for (int count = 2; count <= 12; ++count) {
+        std::vector<int> hues;
+        for (int k = 0; k < count; ++k)
+            hues.push_back(hueIndex(k, count));
+        const ChannelGain gain = hueBalance(hues);
+        for (float v : gain)
+            QVERIFY(v > 0.f && v <= 1.f);
+    }
+}
+
+void TestLayerBlend::aBalanceNeedsAllThreeChannelsInPlay()
+{
+    // Red and blue only (two layers): no green to balance against, so no change.
+    const ChannelGain two = hueBalance({ 0, 4 });
+    QCOMPARE(two[0], 1.f);
+    QCOMPARE(two[1], 1.f);
+    QCOMPARE(two[2], 1.f);
+    // Nothing at all, or only layers on other maps (-1): the identity.
+    const ChannelGain none = hueBalance({});
+    QCOMPARE(none[1], 1.f);
+    const ChannelGain other = hueBalance({ -1, -1, -1 });
+    QCOMPARE(other[0], 1.f);
+}
+
+void TestLayerBlend::aGainScalesEachChannelOfALayersColour()
+{
+    // Five hues at full value: with the balance the sum of the five is white (255 each,
+    // before clipping) in all three channels; without it green is 1.5 times the others.
+    const std::vector<int> five{ 0, 1, 2, 3, 4 };
+    const ChannelGain gain = hueBalance(five);
+    Accum balanced, raw;
+    for (int h : five) {
+        const auto &rgb = hueTable()[static_cast<std::size_t>(h)].rgb;
+        const std::uint8_t px[4] = { static_cast<std::uint8_t>(255 * rgb[0]),
+                                     static_cast<std::uint8_t>(255 * rgb[1]),
+                                     static_cast<std::uint8_t>(255 * rgb[2]), 255 };
+        accumulate(balanced, px, 0.5, gain);
+        accumulate(raw, px, 0.5);
+    }
+    QVERIFY(std::fabs(balanced.r - balanced.g) < 1e-4f && std::fabs(balanced.g - balanced.b) < 1e-4f);
+    QVERIFY(std::fabs(raw.g / raw.r - 1.5f) < 1e-4f);
+}
+
+void TestLayerBlend::aLayerOfAnotherFieldDoesNotOverlapTheBase()
+{
+    // Base 100 x 100. A layer on the same grid, one shifted to straddle the edge, one
+    // wholly beside it, one that only touches the edge, a rotated one, a degenerate one.
+    const Affine2D same;
+    QVERIFY(footprintOverlapsBase(same, 100, 100, 100, 100));
+    Affine2D straddle;
+    straddle.e = 60;
+    QVERIFY(footprintOverlapsBase(straddle, 100, 100, 100, 100));
+    Affine2D beside;
+    beside.e = 500;
+    QVERIFY(!footprintOverlapsBase(beside, 100, 100, 100, 100));
+    Affine2D touching;
+    touching.e = 100;   // its left edge (-0.5 + 100) is the base's right edge (99.5)
+    QVERIFY(!footprintOverlapsBase(touching, 100, 100, 100, 100));
+    Affine2D rotated;   // 90 degrees about the origin, then moved into view
+    rotated.a = 0;
+    rotated.b = -1;
+    rotated.c = 1;
+    rotated.d = 0;
+    rotated.e = 50;
+    QVERIFY(footprintOverlapsBase(rotated, 40, 40, 100, 100));
+    // A coarser layer (2 base pixels per layer pixel) covering the base.
+    Affine2D coarse;
+    coarse.a = 2;
+    coarse.d = 2;
+    QVERIFY(footprintOverlapsBase(coarse, 60, 60, 100, 100));
+    QVERIFY(!footprintOverlapsBase(same, 0, 100, 100, 100));
+    QVERIFY(!footprintOverlapsBase(same, 100, 100, 0, 0));
+}
+
 void TestLayerBlend::rgbListStartsLongestWavelengthFirst()
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
@@ -310,4 +444,25 @@ void TestLayerBlend::noDataIsTransparentWhateverTheTableGaveNan()
     QCOMPARE(int(rgba[3]), 255);   // data keeps its colour
     QCOMPARE(int(rgba[0]), 10);
     QCOMPARE(int(rgba[4]) + rgba[5] + rgba[6] + rgba[7], 0);
+}
+
+void TestLayerBlend::aBarsColourIsTheColourThePictureAdds()
+{
+    // Five hues: green is cut to 2/3. The bar's top colour goes through the same call as the
+    // picture's, so it shows that cut, not the table's full green.
+    std::vector<int> hues;
+    for (int k = 0; k < 5; ++k)
+        hues.push_back(hueIndex(k, 5));
+    const ChannelGain gain = hueBalance(hues);
+    double full[3] = { 0.2, 0.9, 0.4 };
+    double cut[3] = { full[0], full[1], full[2] };
+    applyGain(cut, gain);
+    QCOMPARE(cut[0], full[0] * gain[0]);
+    QVERIFY(std::fabs(cut[1] - full[1] * 2.0 / 3.0) < 1e-6);
+    QVERIFY(cut[1] < full[1]);
+    QCOMPARE(cut[2], full[2] * gain[2]);
+    // No gain: the table's colour as it is.
+    double same[3] = { full[0], full[1], full[2] };
+    applyGain(same, ChannelGain{ 1.f, 1.f, 1.f });
+    QCOMPARE(same[1], full[1]);
 }

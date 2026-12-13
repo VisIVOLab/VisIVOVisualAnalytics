@@ -185,7 +185,7 @@ field keeps a constant opacity in the slice, and in the box its own controls.
   where an upper field is at its lower limit (or below its threshold, when you
   typed one) it lets the field below show.
 - *Additive*: the colours added and clipped at white, as the image viewer's
-  Additive blend does, each weighted by its opacity and, with *Opacity by value* on, by
+  Blend mode does, each weighted by its opacity and, with *Opacity by value* on, by
   its ramp.
 - *Split*: the first field left of a seam, the second right of it. The seam is
   the middle, or the coordinate typed in the box beside it (in the units shown,

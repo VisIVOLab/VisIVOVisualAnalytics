@@ -37,6 +37,33 @@ through a default mask, and every tool takes its parameters in the Inspector.
   across sessions and used on the image and in the figure. *Reset colours* restores
   the defaults. (The 3-D catalogue viewer has no per-band colours.)
 
+### One Blend mode for comparing layers (#881)
+
+- **Blend replaces Additive, and the per-card *blend* tick is gone.** *Compare ▸
+  Blend* (and *View ▸ Blend*) sums the visible layers; the visibility box is the only
+  selector. *Blink Layers* cycles the visible layers too. Nothing is lost: with no tick
+  the old behaviour already was "the visible layers".
+- **A Blend block under the Compare control.** While Blend is on it holds *Colour by
+  wavelength* (the former *RGB…* button; N images get N hues from red to blue) and *Save
+  blend as PNG…* (the former *Save PNG…*, which looked clickable in other modes). Neither is
+  shown in Overlay, Swipe or Step, and the *View* entries are greyed with the reason.
+  Switching Blend off closes *Colour by wavelength*. *Add image file…* is no longer in
+  the tool: use *+ Add layer…*.
+- **Balanced hues for more than three images.** With five hues green was in three of them
+  and the sum washed out; *Apply* now fixes a per-channel balance for the layers it coloured so
+  the red, green and blue totals are equal (five hues: green at 2/3; three, four and six are
+  unchanged). It belongs to that set (hiding a band does not recolour the others) and a layer
+  recoloured by hand drops out of it. Screen, colour bars, saved PNG and Publication Figure agree.
+- **Colour by wavelength pre-ticks only layers that overlap the base image**, not an image of
+  another field.
+- **The colour bars of a Blend no longer crowd the picture out (#883, item 13).** Five layers
+  made five bars of about 355 pt each, filling the view; the strip is now held to a quarter of
+  the window's width: long layer names are shortened in the middle, then the bars go slim, then
+  stand in two or three rows. Each bar's top colour is the balanced colour the picture adds
+  (and the saved PNG's legend agrees), and the first Blend shows its picture without a second
+  toggle. The Blend block's two buttons stand one under the other, so their text is not cut.
+- Recipes and sessions do not store the blend set, so old recipes read as before.
+
 ### Smooth / Regrid and Publication Figure on the selected layer (#892)
 
 - **Smooth / Regrid works on the selected layer and says so.** The dialog names its

@@ -22,14 +22,19 @@ constexpr int kIndexRole = Qt::UserRole;
 }   // namespace
 
 RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)> wavelengthOf,
-                           const QSet<int> &alreadyTicked, QWidget *parent)
-    : ToolParamBlock(parent), m_layers(layers), m_wavelengthOf(std::move(wavelengthOf))
+                           std::function<bool(int)> tickedAtStart, QWidget *parent)
+    : ToolParamBlock(parent),
+      m_layers(layers),
+      m_wavelengthOf(std::move(wavelengthOf)),
+      m_tickedAtStart(std::move(tickedAtStart))
 {
     addSection(u"Layers"_s);
-    addNote(u"Tick the images to combine and drag them into order: the top one is red, then "
-            u"green and blue (with more, red through blue by hue). When the headers give a "
-            u"wavelength the list is sorted with the longest on top, until you drag a row yourself. "
-            u"The blend is additive; each layer's range and stretch are set on its own card."_s);
+    addNote(u"Gives each ticked image a hue, so that N images get N hues from red (the longest "
+            u"wavelength) to blue, and the Blend adds them up. Tick the images and drag them "
+            u"into order: the top one is red, then green and blue (with more, red through "
+            u"blue by hue). Images that do not overlap the base start unticked. When the "
+            u"headers give a wavelength the list is sorted with the longest on top, until you "
+            u"drag a row yourself. Each layer's range and stretch are set on its own card."_s);
 
     m_list = new QListWidget(this);
     m_list->setMinimumHeight(120);
@@ -41,11 +46,10 @@ RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)
     // A drag is the user taking the order over; the sort below moves items with
     // take/insert, which the list does not report as a move.
     connect(m_list->model(), &QAbstractItemModel::rowsMoved, this, [this]() { m_userOrdered = true; });
-    fillFromLayers(alreadyTicked);
+    fillFromLayers();
 
     QPushButton *apply = addButton(u"Apply"_s, /*primary=*/true);
-    QPushButton *addImage = addButton(u"Add image file…"_s);
-    apply->setToolTip(u"Give each ticked layer its colour, in list order, and add them up."_s);
+    apply->setToolTip(u"Give each ticked layer its hue, in list order; the Blend adds them up."_s);
     connect(apply, &QPushButton::clicked, this, [this]() {
         std::vector<int> chosen, left;
         rows(&chosen, &left);
@@ -56,7 +60,6 @@ RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)
         setStatus(QString());
         emit applyRequested(chosen, left);
     });
-    connect(addImage, &QPushButton::clicked, this, &RgbToolBlock::addImageRequested);
 
     connect(m_layers, &QAbstractItemModel::rowsInserted, this, &RgbToolBlock::onRowsInserted);
     connect(m_layers, &QAbstractItemModel::rowsRemoved, this, &RgbToolBlock::onRowsRemoved);
@@ -76,10 +79,10 @@ RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)
     sortByWavelength();
 }
 
-void RgbToolBlock::fillFromLayers(const QSet<int> &alreadyTicked)
+void RgbToolBlock::fillFromLayers()
 {
     for (int row = 0; row < m_layers->rowCount(); ++row)
-        addRow(row, alreadyTicked.isEmpty() || alreadyTicked.contains(row));
+        addRow(row, !m_tickedAtStart || m_tickedAtStart(row));
 }
 
 void RgbToolBlock::queueSort()
@@ -97,6 +100,32 @@ void RgbToolBlock::queueSort()
                 m_sortQueued = false;
                 if (!m_userOrdered)
                     sortByWavelength();
+            },
+            Qt::QueuedConnection);
+}
+
+void RgbToolBlock::queueTickCheck()
+{
+    if (!m_tickedAtStart || m_tickCheckQueued)
+        return;
+    m_tickCheckQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                m_tickCheckQueued = false;
+                const QList<QPersistentModelIndex> indices = std::exchange(m_ticksToCheck, {});
+                for (const QPersistentModelIndex &index : indices) {
+                    if (!index.isValid())
+                        continue;
+                    // Only the tick we gave is revisited: a row the user has since unticked
+                    // stays as they left it, and a layer that now says it overlaps stays ticked.
+                    for (int i = 0; i < m_list->count(); ++i) {
+                        QListWidgetItem *item = m_list->item(i);
+                        if (rowOf(item) == index.row() && item->checkState() == Qt::Checked
+                            && !m_tickedAtStart(index.row()))
+                            item->setCheckState(Qt::Unchecked);
+                    }
+                }
             },
             Qt::QueuedConnection);
 }
@@ -139,13 +168,13 @@ void RgbToolBlock::onModelReset()
 {
     // The layers are the same ones in the same rows: keep the user's order and
     // ticks and point each item at its row again. A reset that changed the row
-    // count has no such correspondence, so the list starts over, all ticked.
+    // count has no such correspondence, so the list starts over.
     const bool sameRows = m_layers->rowCount() == static_cast<int>(m_rowsBeforeReset.size())
             && static_cast<int>(m_rowsBeforeReset.size()) == m_list->count();
     if (!sameRows) {
         m_list->clear();
         m_userOrdered = false;
-        fillFromLayers({});
+        fillFromLayers();
         queueSort();
         return;
     }
@@ -193,9 +222,15 @@ void RgbToolBlock::rows(std::vector<int> *chosen, std::vector<int> *left) const
 
 void RgbToolBlock::onRowsInserted(const QModelIndex &, int first, int last)
 {
-    // A layer added while the tool is open joins ticked: the user added it to use it.
-    for (int row = first; row <= last; ++row)
-        addRow(row, true);
+    // A layer added while the tool is open joins ticked, unless it is known not to overlap
+    // the base: the user added it to use it. The window has not placed it yet (its image
+    // is not on the stack), so the predicate may only say "cannot tell"; it is asked again
+    // once the event loop is back.
+    for (int row = first; row <= last; ++row) {
+        addRow(row, !m_tickedAtStart || m_tickedAtStart(row));
+        m_ticksToCheck.push_back(QPersistentModelIndex(m_layers->index(row, 0)));
+    }
+    queueTickCheck();
     // At its place by wavelength while the order is still the automatic one;
     // at the end once the user has dragged (their order is not rebuilt).
     if (!m_userOrdered)
