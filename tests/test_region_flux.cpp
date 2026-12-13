@@ -5,8 +5,10 @@
 
 #include "RegionFlux.h"
 #include "RegionModel.h"
+#include "RegionPlaneDrawing.h"
 #include "RegionTreeRows.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QTest>
 
@@ -265,6 +267,37 @@ void TestRegionFlux::nearestBackgroundIsChosen()
     QVERIFY(other);
     QCOMPARE(other->id, 2);
     QVERIFY(!nearestBackground({ target, plain }, target));
+}
+
+void TestRegionFlux::aBackgroundRegionIsDrawnDashedAndTagged()
+{
+    using namespace visivo::regions;
+    visivo::regions::RegionList list;
+    const int id = list.add(circle(5, 5, 2));
+    // A source is drawn as it is styled; its name only when it shows it.
+    QCOMPARE(drawnLineStyle(*list.find(id)), LineStyle::Solid);
+    QVERIFY(drawnLabel(*list.find(id)).isEmpty());
+    QVERIFY(list.setBackground(id, true));
+    // A background region is dashed, and says "bg" even without a name shown.
+    QCOMPARE(drawnLineStyle(*list.find(id)), LineStyle::Dashed);
+    QCOMPARE(drawnLabel(*list.find(id)), u"bg"_s);
+    // The Remote plane gets the same style and tag.
+    const QJsonObject cmd = planeDrawingCommand(list, [](const Region &) {
+        return std::array<unsigned char, 3>{ 0, 255, 255 };
+    });
+    const QJsonObject drawn = cmd.value(u"regions"_s).toArray().first().toObject();
+    QCOMPARE(drawn.value(u"style"_s).toString(), u"dashed"_s);
+    QCOMPARE(drawn.value(u"labels"_s).toArray().first().toObject().value(u"text"_s).toString(), u"bg"_s);
+    // The style the user chose wins, and a shown name keeps the tag after it.
+    Region r = *list.find(id);
+    r.lineStyle = LineStyle::Dotted;
+    r.showLabel = true;
+    r.name = u"sky"_s;
+    QCOMPARE(drawnLineStyle(r), LineStyle::Dotted);
+    QCOMPARE(drawnLabel(r), u"sky · bg"_s);
+    // Not marked as a background any more: the source look is back.
+    QVERIFY(list.setBackground(id, false));
+    QCOMPARE(drawnLineStyle(*list.find(id)), LineStyle::Solid);
 }
 
 void TestRegionFlux::backgroundFlagRoundTripsAndUndoes()

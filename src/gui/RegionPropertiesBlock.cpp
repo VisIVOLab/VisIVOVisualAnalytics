@@ -57,6 +57,16 @@ RegionPropertiesBlock::RegionPropertiesBlock(const Backend &backend, QWidget *pa
     m_head->addRow(u"Name"_s, m_name);
     m_head->addRow(u"Shape"_s, m_shapeLabel);
     m_head->addRow(u"Frame"_s, m_frame);
+    // What the mark does (#883): it has no field of its own (it is set from the
+    // region's right-click menu), so the editor says so when it is on.
+    m_backgroundNote = new QLabel(
+            u"Background region: Analyse subtracts the mean of the nearest background region "
+            u"from a region's flux and takes its scatter as the noise; Estimate Noise reads "
+            u"it too. Drawn dashed, tagged \"bg\". Untick Background Region in its "
+            u"right-click menu to make it a source again."_s, m_headHost);
+    m_backgroundNote->setWordWrap(true);
+    m_backgroundNote->hide();
+    m_head->addRow(m_backgroundNote);
     addSection(u"Region"_s);
     addWidget(m_headHost);
 
@@ -206,6 +216,8 @@ void RegionPropertiesBlock::updateMode()
                         static_cast<QWidget *>(m_frame) })
         m_head->setRowVisible(w, !multi);
     m_fieldsHost->setVisible(!multi);
+    if (multi)
+        m_backgroundNote->hide();
     m_style->setVisible(!multi);
     m_multiStyle->setVisible(multi);
 }
@@ -216,6 +228,7 @@ void RegionPropertiesBlock::setRegion(const Region &region)
         return;
     const bool other = region.id != m_region.id;
     m_region = region;
+    m_backgroundNote->setVisible(isBackground(region));
     setWindowTitle(u"Region Properties: %1"_s.arg(region.name));
     if (other || !m_styleEdited) {
         m_styleEdited = false;
@@ -291,6 +304,14 @@ void RegionPropertiesBlock::rebuildFields()
         m_vertices->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         m_vertices->setToolTip(u"Vertices (%1). Edit a cell, or add and remove rows."_s.arg(hint));
         m_vertices->setMinimumHeight(140);
+        // A row as tall as the cell editor the theme gives a line edit: a shorter
+        // row clips what is typed (#883).
+        {
+            const QLineEdit sample(m_fieldsHost);
+            const int rowHeight = sample.sizeHint().height() + 4;
+            m_vertices->verticalHeader()->setMinimumSectionSize(rowHeight);
+            m_vertices->verticalHeader()->setDefaultSectionSize(rowHeight);
+        }
         connect(m_vertices, &QTableWidget::itemChanged, this, [this]() {
             if (!m_filling)
                 markEdited();
@@ -304,14 +325,22 @@ void RegionPropertiesBlock::rebuildFields()
         rb->addWidget(remove);
         rb->addStretch(1);
         connect(add, &QPushButton::clicked, this, [this]() {
-            const int row = m_vertices->currentRow() >= 0 ? m_vertices->currentRow() + 1
-                                                          : m_vertices->rowCount();
-            m_vertices->insertRow(row);
-            // Start from the vertex before, so the new one is somewhere sensible.
-            for (int c = 0; c < 2; ++c) {
-                const auto *src = m_vertices->item(std::max(0, row - 1), c);
-                m_vertices->setItem(row, c, new QTableWidgetItem(src ? src->text() : QString()));
+            // After the selected row, or the last one; at the middle of the edge
+            // that follows it, so no two vertices sit on the same point.
+            const int after = m_vertices->currentRow() >= 0 ? m_vertices->currentRow()
+                                                            : m_vertices->rowCount() - 1;
+            std::vector<std::array<QString, 2>> rows;
+            for (int i = 0; i < m_vertices->rowCount(); ++i) {
+                const auto *x = m_vertices->item(i, 0);
+                const auto *y = m_vertices->item(i, 1);
+                rows.push_back({ x ? x->text() : QString(), y ? y->text() : QString() });
             }
+            const auto vertex = insertedVertex(rows, after, m_region.shape != Shape::Line, currentFrame());
+            const QSignalBlocker block(m_vertices);   // one edit, not one per cell
+            m_vertices->insertRow(after + 1);
+            for (int c = 0; c < 2; ++c)
+                m_vertices->setItem(after + 1, c, new QTableWidgetItem(vertex[std::size_t(c)]));
+            m_vertices->setCurrentCell(after + 1, 0);
             markEdited();
         });
         connect(remove, &QPushButton::clicked, this, [this]() {

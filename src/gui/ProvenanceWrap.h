@@ -10,7 +10,11 @@
 // Header-only and Qt-core-only so that the rule can be tested without a window.
 
 #include <QChar>
+#include <QMetaType>
 #include <QString>
+#include <QVariant>
+
+#include <cmath>
 
 namespace visivo::provenance {
 
@@ -49,6 +53,31 @@ inline QString breakable(const QString &value)
         }
     }
     return out;
+}
+
+/// A recorded value as text. A number a tool stored as a double is cut to ten
+/// significant digits, which drops the binary noise of a computed value (11.5, not
+/// 11.499999999983999) and keeps a frequency or a coordinate whole; a whole number has no decimals. Anything
+/// else is its own text.
+inline QString valueText(const QVariant &value)
+{
+    const int type = value.metaType().id();
+    if (type != QMetaType::Double && type != QMetaType::Float)
+        return value.toString();
+    const double d = value.toDouble();
+    if (!std::isfinite(d))
+        return value.toString();
+    if (std::abs(d) < 1e15 && d == std::floor(d))
+        return QString::number(d, 'f', 0);
+    return QString::number(d, 'g', 10);
+}
+
+/// Whether a value is too long for the narrow value column beside its label,
+/// and is better written under the label across the whole width.
+constexpr int kLongValue = 24;
+inline bool isLongValue(const QString &text)
+{
+    return text.size() > kLongValue;
 }
 
 }   // namespace visivo::provenance

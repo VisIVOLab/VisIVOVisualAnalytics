@@ -32,6 +32,7 @@
 #include "CopilotActionRouter.h"
 #include "CubeUiAssembler.h"
 #include "RegionSessionController.h"
+#include "SessionDataTree.h"
 #include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
 #include "app/DatasetRelease.h"
@@ -1369,6 +1370,21 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         this->setupSessionRemoval();
         connect(this->m_workspaceChrome, &WorkspaceChrome::sessionProductReopen, this,
                 &vtkWindowCube::reopenProductFromFile);
+        // (#883) The box of every product row that has a window to put away.
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productVisibilityRequested,
+                this, &vtkWindowCube::setProductShown);
+        // A product that is not a measurement of a region is another object than the
+        // region the Inspector shows properties of: Provenance gets the place alone (#883).
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productSelected, this,
+                [this](const QString &productId) {
+                    if (!m_regionPropertiesBlock || productId.isEmpty())
+                        return;
+                    const AnalysisProduct p = ProductRegistry::instance().product(productId);
+                    // A spectrum or a statistics row measured on a region stays with it.
+                    if (!p.productId.isEmpty() && p.kind != u"region"_s
+                        && visivo::originKind(p.origin) != u"region"_s)
+                        this->closeRegionProperties();
+                });
         // Reverse sync: activating a pane by any route highlights its Session-tree row.
         connect(this, &vtkWindowCube::activePaneChanged, this, [this](int) {
             syncSessionTreeToActivePane();
@@ -8687,6 +8703,7 @@ QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QStrin
     }
     // A recompute in the active pane changes what its summary says.
     updateActiveProductSummary();
+    this->refreshProductChecks();
     return id;
 }
 
@@ -15425,6 +15442,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
         dlg->show();
         dlg->raise();
         dlg->activateWindow();
+        this->refreshProductChecks();
         return;
     }
 
@@ -15480,6 +15498,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     dlg->show();
     dlg->raise();
     dlg->activateWindow();
+    this->refreshProductChecks();
 }
 
 void vtkWindowCube::completeBaselineProduct(const QString &productId,

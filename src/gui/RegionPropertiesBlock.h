@@ -132,6 +132,7 @@ private:
     RegionStyleEditor *m_multiStyle{ nullptr };   ///< a multi-selection's, each field ticked to change
     QLineEdit *m_name{ nullptr };
     QLabel *m_shapeLabel{ nullptr };
+    QLabel *m_backgroundNote{ nullptr };   ///< what a background region is for; shown for one
     QComboBox *m_frame{ nullptr };
     QWidget *m_fieldsHost{ nullptr };
     QFormLayout *m_fieldsForm{ nullptr };

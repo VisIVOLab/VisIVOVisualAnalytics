@@ -375,6 +375,27 @@ void TestToolParams::provenanceWrap_breaksAWordWithNone()
              u"temporary file on the backend"_s);
 }
 
+void TestToolParams::provenanceValue_numbersAreCutToTenDigits()
+{
+    using visivo::provenance::valueText;
+    // The pixel scale of a power spectrum, as the backend returned it.
+    QCOMPARE(valueText(QVariant(11.499999999983999)), u"11.5"_s);
+    QCOMPARE(valueText(QVariant(0.123456789)), u"0.123456789"_s);
+    QCOMPARE(valueText(QVariant(1420405751.77)), u"1420405752"_s);
+    // A whole number has no decimals, however it was stored.
+    QCOMPARE(valueText(QVariant(64.0)), u"64"_s);
+    QCOMPARE(valueText(QVariant(64)), u"64"_s);
+    QCOMPARE(valueText(QVariant(u"11.499999999983999"_s)), u"11.499999999983999"_s);
+}
+
+void TestToolParams::provenanceValue_longTextGoesUnderItsLabel()
+{
+    using namespace visivo::provenance;
+    QVERIFY(!isLongValue(u"11.5"_s));
+    QVERIFY(!isLongValue(u"yes"_s));
+    QVERIFY(isLongValue(u"P ∝ ℓ^-2.31 ± 0.04 over 2953 – 5.441e+04 (12 bins)"_s));
+}
+
 void TestToolParams::provenanceWrap_escapesWithoutSplittingEntities()
 {
     const QString out = visivo::provenance::breakable(u"A&B <x> AAAAAAAAAAAAAAAAAAAA"_s);

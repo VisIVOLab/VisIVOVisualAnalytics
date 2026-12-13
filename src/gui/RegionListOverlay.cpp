@@ -227,7 +227,8 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
     const auto addLines = [&](const Region &r, bool isSel, const std::vector<std::vector<Vec2>> &lines,
                               bool closed, const std::array<unsigned char, 3> &rgb) {
         Builder &out = builderFor(r, isSel);
-        const auto [on, off] = visivo::regions::dashLengths(r.lineStyle, widthOf(r, isSel));
+        const auto [on, off] = visivo::regions::dashLengths(visivo::regions::drawnLineStyle(r),
+                                                            widthOf(r, isSel));
         for (const auto &line : lines) {
             if (on <= 0.0) {
                 appendLoops({ line }, toWorld, out.points, out.lines, out.colours, rgb, closed);
@@ -286,9 +287,9 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
         const bool isSel = r.id == selectedId;
         if (r.shape == visivo::regions::Shape::Text) {
             label(r.text, r.center, rgb, isSel, r.labelSize);
-        } else if (r.showLabel) {
+        } else if (const QString tag = visivo::regions::drawnLabel(r); !tag.isEmpty()) {
             const auto b = visivo::regions::bounds(r);
-            label(r.name, { (b[0] + b[1]) / 2.0, b[3] }, rgb, isSel, r.labelSize);
+            label(tag, { (b[0] + b[1]) / 2.0, b[3] }, rgb, isSel, r.labelSize);
         }
         addLines(r, isSel, visivo::regions::openPaths(r), /*closed=*/false, rgb);
         if (r.shape == visivo::regions::Shape::Point) {

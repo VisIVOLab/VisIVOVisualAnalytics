@@ -21,6 +21,7 @@
 #include "Pane2DView.h"
 #include "PathProfileTool.h"
 #include "ProfileWidget.h"
+#include "ProductShownWatch.h"
 #include "PvDiagramWidget.h"
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
@@ -308,4 +309,66 @@ void vtkWindowCube::appendSessionRemoveAction(QMenu &menu, const QString &produc
     if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree()
                                                         : nullptr)
         tree->appendRemoveAction(&menu, productId);
+}
+
+// ── The visibility box of a product row (#883) ───────────────────────────────
+// The window's result windows (a power spectrum, the numbers of a measurement)
+// are rows of Session Data with the box of a region row: untick closes the window
+// and keeps the product, tick or double-click opens it again. Products shown in a
+// pane, and files, have no window to put away and get no box.
+
+std::optional<bool> vtkWindowCube::productShown(const AnalysisProduct &p) const
+{
+    if (!p.renderer.isEmpty())
+        return std::nullopt;   // a pane shows it
+    if (m_momentPowerSpectra.contains(p.productId))
+        return p.window && p.window->isVisible();
+    if (p.window && p.window != this)
+        return p.window->isVisible();
+    if ((m_imageFit && m_imageFit->ownsProduct(p.productId)) || p.params.isEmpty()
+        || !p.params.value(u"Output path"_s).toString().isEmpty())
+        return std::nullopt;   // a fit opens its table, a file the desktop
+    const auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
+    return recorded && recorded->isVisible();
+}
+
+void vtkWindowCube::setProductShown(const QString &productId, bool shown)
+{
+    const AnalysisProduct p = ProductRegistry::instance().product(productId);
+    if (p.productId.isEmpty())
+        return;
+    if (shown) {
+        if (p.window && p.window != this) {
+            p.window->show();
+            p.window->raise();
+        } else {
+            this->reopenProductFromFile(productId);   // what a double-click does
+        }
+    } else {
+        // Put away, not deleted: Remove is what frees what the product holds.
+        if (p.window && p.window != this)
+            p.window->close();
+        if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + productId))
+            recorded->close();
+    }
+    this->refreshProductChecks();
+}
+
+void vtkWindowCube::refreshProductChecks()
+{
+    SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr;
+    if (!tree)
+        return;
+    const QPointer<vtkWindowCube> self(this);
+    tree->syncProductChecks([this, self](const AnalysisProduct &p) {
+        // A window the user closes with its own X must clear the box too.
+        QWidget *window = p.window && p.window != this
+                ? p.window.data()
+                : this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
+        visivo::watchShown(window, [self]() {
+            if (self)
+                self->refreshProductChecks();
+        });
+        return this->productShown(p);
+    });
 }

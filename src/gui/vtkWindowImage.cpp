@@ -39,6 +39,8 @@
 #include "LutColourBar.h"
 #include "InspectorPanel.h"
 #include "RegionSessionController.h"
+#include "ProductOrigin.h"
+#include "SessionDataTree.h"
 #include "WorkspaceChrome.h"
 #include "ProductRegistry.h"
 #include "ToolResultDialog.h"
@@ -1880,6 +1882,20 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     this->setupSessionRemoval();   // (#580) layer list menu + Delete, and Session Data's handler
     this->setupSessionOverlays();  // (#861) catalogue and contour rows of Session Data
+    if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr)
+        connect(tree, &SessionDataTree::productVisibilityRequested, this,
+                &vtkWindowImage::setProductShown);   // (#883) the box of every product row
+    if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr)
+        // A product that is not a measurement of a region is another object than the
+        // region the Inspector shows properties of: Provenance gets the place alone (#883).
+        connect(tree, &SessionDataTree::productSelected, this, [this](const QString &productId) {
+            if (!m_regionPropertiesBlock || productId.isEmpty())
+                return;
+            const AnalysisProduct p = ProductRegistry::instance().product(productId);
+            if (!p.productId.isEmpty() && p.regionId < 0 && p.kind != u"region"_s
+                && visivo::originKind(p.origin) != u"region"_s)
+                this->closeRegionProperties();
+        });
     // Keep a layer always selected: if the current row is cleared while layers
     // remain, re-select the first one (deferred to avoid reentrancy).
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,

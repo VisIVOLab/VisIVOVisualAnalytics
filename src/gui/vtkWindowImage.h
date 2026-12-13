@@ -682,6 +682,9 @@ private:
     /// drawn with the settings of Inspector > Parameters.
     std::unique_ptr<ContourLayer> m_contourLayer;
     bool                     m_contoursVisible{ false };
+    /// The image's own contours were turned on at least once (#883): until then the
+    /// layer holds the image but has drawn nothing, and Session Data lists no row.
+    bool                     m_contoursStarted{ false };
     /// True when the contour layer still points at stale data (placeholder
     /// or a previous master image). `setupContourPipeline()` clears it.
     /// Used so we can defer the expensive scalar-range read until the
@@ -1370,6 +1373,15 @@ protected:
     /// Put a product back on screen: select its layer, open its file, or replay
     /// its recorded result window.
     void openProduct(const QString &productId);
+    /// (#883) The visibility box of a product row. Whether the product is on
+    /// screen: a plot open in the row under the image, an overlay drawn on it, a
+    /// result window; nullopt when there is nothing to show or hide (a file, a
+    /// layer, which the layer list shows and hides).
+    std::optional<bool> productShown(const AnalysisProduct &product) const;
+    /// Untick: put the product away and keep it; tick: what a double-click does.
+    void setProductShown(const QString &productId, bool shown);
+    /// Write the boxes of Session Data from what is on screen.
+    void refreshProductChecks();
     void showSessionRowContextMenu(const QString &viewTag, const QString &productId,
                                    const QPoint &globalPos);
     /// (#580) Take layer @p row out of the window: the stack, the layer list,
