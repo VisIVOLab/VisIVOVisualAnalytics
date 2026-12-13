@@ -604,12 +604,23 @@ void InspectorPanel::showProvenance(const QString &title, const QVariantMap &par
     const auto breakable = [](const QString &value) { return visivo::provenance::breakable(value); };
     QString html = u"<table width='100%' cellspacing='0' cellpadding='2'>"_s;
     for (const QString &k : std::as_const(keys)) {
-        html += QStringLiteral(
-                        "<tr><td valign='top' style='color:%1; font-family:Lato; font-size:11px;"
-                        " white-space:nowrap;'>%2</td>"
-                        "<td align='right' style='color:%3;"
-                        " font-family:\"JetBrains Mono\",\"SF Mono\",monospace; font-size:11px;'>%4</td></tr>")
-                        .arg(muted, k.toHtmlEscaped(), ink, breakable(params.value(k).toString()));
+        const QString text = visivo::provenance::valueText(params.value(k));
+        const QString keyStyle = QStringLiteral(
+                "color:%1; font-family:Lato; font-size:11px; white-space:nowrap;").arg(muted);
+        const QString valueStyle = QStringLiteral(
+                "color:%1; font-family:\"JetBrains Mono\",\"SF Mono\",monospace; font-size:11px;")
+                                           .arg(ink);
+        if (visivo::provenance::isLongValue(text)) {
+            // A sentence beside its label wraps in a few characters a line: it
+            // goes under the label, across the whole width.
+            html += QStringLiteral("<tr><td colspan='2' valign='top' style='%1'>%2</td></tr>"
+                                   "<tr><td colspan='2' align='left' style='%3'>%4</td></tr>")
+                            .arg(keyStyle, k.toHtmlEscaped(), valueStyle, breakable(text));
+            continue;
+        }
+        html += QStringLiteral("<tr><td valign='top' style='%1'>%2</td>"
+                               "<td align='right' style='%3'>%4</td></tr>")
+                        .arg(keyStyle, k.toHtmlEscaped(), valueStyle, breakable(text));
     }
     html += u"</table>"_s;
     m_provBody->setText(html);

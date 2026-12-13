@@ -25,6 +25,28 @@ through a default mask, and every tool takes its parameters in the Inspector.
   data value at each. Where a stretch crowds the values (833.309, 833.310, 834.127) they are
   written with three digits, and a label that would repeat the one below is left out.
 
+### Regions and products in Session Data (#883, items 8-12)
+
+- **A background region looks like one.** It is drawn dashed with a `bg` tag
+  after its name (on the image, in the cube window's views and in the Remote
+  plane), its Session Data row is in italics as well as ending `· background`,
+  and *Region Properties…* says what the mark does.
+- **The polygon vertex table fits its text.** Rows are as tall as the cell
+  editor, and *Add vertex* inserts the new vertex halfway along the edge after
+  the selected row (the closing edge after the last), not a copy of the last
+  one.
+- **A contour row only after contours are started.** *Contours · image* shows in
+  *Overlays* once the contours were first turned on, not as soon as the image
+  opens.
+- **Power spectrum.** The x-axis title keeps its own height clear of the controls
+  row in the tab, the pop-out and the PNG. Provenance writes the pixel scale as
+  11.5, and a long value (the slope sentence) takes the width under its label.
+- **Every product with something on screen has a visibility box.** Power
+  spectra, extracted spectra, the skeleton overlay, the image-noise numbers and
+  result windows can be unticked to put them away without losing the product;
+  tick or double-click brings them back. Same in the cube window for products
+  with a window of their own. *Remove* still deletes.
+
 ### Measurements that stay, and arrows that stay (#884, #891)
 
 - **Rulers and angles persist.** A finished ruler or angle stays on the image, drawn

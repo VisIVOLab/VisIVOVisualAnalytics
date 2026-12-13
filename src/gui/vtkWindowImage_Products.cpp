@@ -32,6 +32,9 @@
 #include "ProductOrigin.h"
 #include "RegionMeasure.h"
 #include "ProductRegistry.h"
+#include "ProductShownWatch.h"
+#include "ResultPlotRow.h"
+#include "SessionDataTree.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
 
@@ -50,6 +53,7 @@
 #include <optional>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QTimer>
 #include <QUrl>
 #include <vtkImageData.h>
 #include "ProfileWidget.h"
@@ -143,7 +147,98 @@ QString vtkWindowImage::registerAnalysisProduct(const QString &kind, const QStri
         this->refreshRegionSession();
         this->updateRegionReadout();   // a region cleared and measured again gets its box back
     }
+    this->refreshProductChecks();
     return id;
+}
+
+std::optional<bool> vtkWindowImage::productShown(const AnalysisProduct &p) const
+{
+    const QString &id = p.productId;
+    // A measurement is carried by its region's row; a layer by the layer list.
+    if (p.regionId >= 0 || this->productLayerRow(id) >= 0)
+        return std::nullopt;
+    const auto plotOpen = [this](const QString &key) {
+        return m_plotRow && m_plotRow->plotForKey(key) != nullptr;
+    };
+    if (m_powerSpectra.contains(id))
+        return plotOpen(u"power-spectrum:"_s + id);
+    if (m_extractedSpectra.contains(id))
+        return plotOpen(u"spectrum:"_s + id);
+    if (m_skeletonMasks.contains(id))
+        return m_skeletonShownProduct == id && m_skeletonActor && m_skeletonActor->GetVisibility();
+    if (p.window)
+        return p.window->isVisible();
+    // The numbers of a measurement, in the window they were shown in: a fit has
+    // its own table, a file or a figure is opened by the desktop.
+    if ((m_imageFit && m_imageFit->ownsProduct(id)) || p.resultView.isEmpty()
+        || !p.params.value(u"Output path"_s).toString().isEmpty())
+        return std::nullopt;
+    const auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id);
+    return recorded && recorded->isVisible();
+}
+
+void vtkWindowImage::setProductShown(const QString &productId, bool shown)
+{
+    const AnalysisProduct p = ProductRegistry::instance().product(productId);
+    if (p.productId.isEmpty())
+        return;
+    if (shown) {
+        if (p.window) {
+            p.window->show();
+            p.window->raise();
+        } else
+            this->openProduct(productId);   // what a double-click does
+    } else {
+        // Put away, not deleted: the curves, the mask and the numbers stay with the
+        // product, and Remove is what frees them.
+        // A plot is parked, not closed: its zoom and fits come back with it.
+        if (m_plotRow) {
+            m_plotRow->parkKey(u"spectrum:"_s + productId);
+            m_plotRow->parkKey(u"power-spectrum:"_s + productId);
+        }
+        if (m_skeletonShownProduct == productId)
+            this->clearSkeletonOverlay();
+        if (p.window)
+            p.window->close();
+        if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + productId))
+            recorded->close();
+    }
+    this->refreshProductChecks();
+}
+
+void vtkWindowImage::refreshProductChecks()
+{
+    // One walk of the tree however many products registered or windows changed in
+    // this turn of the event loop.
+    if (m_productChecksQueued)
+        return;
+    m_productChecksQueued = true;
+    const QPointer<vtkWindowImage> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (!self)
+            return;
+        self->m_productChecksQueued = false;
+        self->applyProductChecks();
+    });
+}
+
+void vtkWindowImage::applyProductChecks()
+{
+    SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr;
+    if (!tree)
+        return;
+    const QPointer<vtkWindowImage> self(this);
+    tree->syncProductChecks([this, self](const AnalysisProduct &p) {
+        // A window the user closes with its own X must clear the box too.
+        QWidget *window = p.window
+                ? p.window.data()
+                : this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
+        visivo::watchShown(window, [self]() {
+            if (self)
+                self->refreshProductChecks();
+        });
+        return this->productShown(p);
+    });
 }
 
 int vtkWindowImage::productLayerRow(const QString &productId) const
@@ -191,11 +286,17 @@ void vtkWindowImage::showRecordedResult(const QString &productId, const QVariant
     dlg->show();
     dlg->raise();
     dlg->activateWindow();
+    this->refreshProductChecks();
 }
 
 void vtkWindowImage::openProduct(const QString &productId)
 {
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
+
+    // A plot put away with its box comes back as it was (#883).
+    if (m_plotRow && (m_plotRow->restoreKey(u"spectrum:"_s + productId)
+                      || m_plotRow->restoreKey(u"power-spectrum:"_s + productId)))
+        return;
 
     // A LAYER: select it, which is what "open" means for a map in a window that
     // shows one view.
