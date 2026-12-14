@@ -16,6 +16,7 @@ private slots:
     void everyOptionReachesTheBody();
     void theWindowsRangeIsSentOnlyWhenUsed();
     void theRangeTravelsWithTheUnitItIsIn();
+    void aLayerIsDrawnInTheUnitItIsShownIn();
     void aPreviewHasNoFileAndAFigureHasItsFormat();
     void overlaysAreSentOnlyWhenChosen();
     void annotationsAreCanonicalTextAndVectors();

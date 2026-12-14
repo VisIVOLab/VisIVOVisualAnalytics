@@ -23,6 +23,14 @@ through a default mask, and every tool takes its parameters in the Inspector.
   and when level 0 does not fit a GPU texture; MIP, isosurfaces and a clipping plane keep
   the GPU frame alone.
 
+### Publication Figure of a layer shown in another unit (#915)
+
+- **A layer set to Show as Jy/sr (or any unit other than its file's) exports a correct figure.**
+  The figure of a layer that is not the base image came out black, with the bar labelled in the
+  file's unit: the window's colour range was in the unit shown while the backend drew the file's
+  own values. The figure now asks the backend to draw and label the layer in the unit it is
+  shown in, as it already did for the base image.
+
 ### Colour bars level with the picture, and even ticks for every stretch (#883)
 
 - **A panel's colour bar is as tall as its picture.** In the 1x2, 2x1 and 2x2 views the bar
