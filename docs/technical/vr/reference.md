@@ -246,21 +246,75 @@ level 2)*. What this changes:
   the full cube's noise with coarse binning, and the refined frames would
   show that noise as fog.
 
-**Refinement.** The backend draws the headset's eyes from one whole level of
-the pyramid, the finest within its GPU budget (`VISIVO_RENDER_OOC_BUDGET_BYTES`,
-2 GiB) and the GPU's largest 3-D texture side on every axis: level 1
-(1200 × 1200 × 260) of the 2400 × 2400 × 520 cube. It reads it once, when
-the first pose arrives (0.4 to 0.7 s here), and keeps it for every pose, so a
-moving head never makes the backend read other blocks; after the headset's
-session stops, its mono view chooses its own blocks again. The placement,
-threshold, colours, spatial crop, velocity range and depth image are those of
-an in-core cube, and the ray step is in voxels of the level drawn; the HUD's
-*server* line adds *pyramid level 1*. At 1680 pixels per eye a level of about
-1000 voxels across already gives about one voxel per pixel for a cube at
-arm's length; leaning into the cube shows the level's voxels. The desktop's
-out-of-core view, which chooses finer blocks near the camera, is not used for
-the headset: its blocks change with the view, and a stereo frame takes its
-depth from one block.
+**Refinement.** The backend draws the headset's eyes from blocks of the
+pyramid chosen by the head's pose ([issue #895](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/895)),
+within its GPU budget (`VISIVO_RENDER_OOC_BUDGET_BYTES`, 2 GiB; the GPU's
+largest 3-D texture side holds on every axis). The first pose shows the whole
+level that fits the budget, the finest one (level 1, 1200 × 1200 × 260, of the
+2400 × 2400 × 520 cube), read once (0.4 to 0.7 s here); it stays on show while
+a finer set is read, a time budget per frame, and the set replaces it only when
+every block has arrived, so a frame never has holes. The set is what the
+desktop's out-of-core view chooses (`brick_lod.choose_nodes`: blocks by
+projected voxel size, the budget, at most `VISIVO_XR_MAX_BLOCKS` = 8 blocks),
+with two additions for the headset:
+
+- the **crop** (the clipping box, which also carries the velocity range) culls
+  every block outside it, so the budget goes inside the crop; a small crop
+  reaches level 0;
+- the **centre of the view** refines first: a block's priority is its projected
+  voxel size times a weight that falls with the angle from the view axis (the
+  middle of the head's view, a Gaussian of 20°). A Quest 3 has no eye tracking, so this
+  is view-dependent, not gaze-contingent. The blocks are chosen in the union of
+  the two eyes' frusta, padded by a quarter of the cube's side so that a turn
+  of the head does not show a hole before the set is chosen again.
+
+A set is chosen again only when the view is still (less than 1° and 1 % of the
+cube's side since the previous pose, or a pose that comes 0.4 s or more after the previous one: the page sends a pose only when the head changes, so a page that does not ask again still gets its set) and has moved more than 4° or 3 % of the
+cube's side since the last choice (or a frustum plane turned by more than 4°: a roll), or when the crop or the opacity floor
+changed: head jitter reads nothing. While a choice waits for the head to be still, and while blocks load, the frame says `refining`. If the blocks on show would leave the new view or crop empty or with holes, the whole level is shown until the new set is read. The page asks for another frame of the same
+view while a frame says `refining`, at most 40 times in a row, the count starting over when the head moves to a new pose. A set chosen is
+used only when it reaches a level finer than the whole level; otherwise the
+whole level stays. In **MIP and MinIP** the set is one block: the crop at the
+finest level that fits the budget (`region_level.finest_box_level`, the rule
+the page's crop detail and `POST /v1/cube/region_level_bin` use), or the whole
+level without a crop. With a clipping plane (#369) the whole level is drawn,
+because its section is drawn from one block's samples.
+
+**Depth from several blocks.** Each block has its own render-to-image colour
+and depth. The blocks do not overlap, so per pixel the colour is the nearer
+block's over the farther's (back to front for each eye, by the octree order),
+and the depth is the minimum of the blocks' window depths (the nearest first
+hit); the ray step is in voxels of each block's own level. The renderer's frustum
+cullers are taken off for the eyes: a block out of one eye's view would not be
+rendered for it, and its buffers would keep the other eye's picture and depth
+(measured with VTK on the Mac's GL); every block is rendered for every eye, an
+empty picture where it is out of view. On two blocks side
+by side against one block of the same samples both are identical in every pixel
+(`tests/test_render_stereo_blocks.py`). Where a block's depth cannot be read the
+frame goes without depth, as before (the rule of
+[Colour-only frames](../backend-api/render.md#stereo-frames-for-a-headset)).
+
+The frame header's `volume` says what a frame was drawn from: `level` (the
+finest level among the blocks), `level_range`, `blocks`, `bytes_read` (block
+data read from the pyramid for this frame, ghost samples included) and
+`refining`; the HUD's *server* line shows them (*pyramid level 0-2, 6 blocks,
+read 13.4 MB (loading)*) and the measurement recorder logs them
+(`out_of_core`). `VISIVO_XR_BLOCKS=0` draws the eyes from one whole level, as
+before. The placement, threshold, colours, spatial crop, velocity range and
+depth image are those of an in-core cube.
+
+*Measured* on a synthetic 400³ cube (a Gaussian blob and a compact clump, node
+64, a budget of 3.5 M voxels, whose finest whole level is level 2; 1024 pixels
+per eye, M5 Max, one frame after the other): the whole level drew a pose in 18
+ms (first pose 32 ms, with its read). With a crop of 15 % × 15 % × 15 % of the
+cube, 8 blocks at level 0 were read (13.4 MB) and a pose took 74 ms (first
+pose, with the read, 127 ms); without a crop, 15 blocks of levels 1 and 2
+(16 blocks allowed) took 145 ms. A block costs one render and two image
+readbacks per eye, so the frame time grows with the block count and the eye
+size: this is why the default is 8 blocks. On a synthetic sphere (64³, budget
+120 k voxels) the depth in the middle of the picture was within 0.41 voxel of
+the surface (median; 95th percentile 1.03) with blocks reaching level 0, against
+0.96 and 1.54 from the whole level 1.
 
 **Selections** run on the full cube through the same routes. Their memory
 does not grow with the cube: the lasso works in a window of at most 513³
@@ -364,7 +418,7 @@ or left (it is opened again when the browser brings the page back); otherwise
 the backend's idle timeout closes it. A synthetic cube has no session
 (*refine unavailable: no backend cube*). A cube the backend draws out of core
 (larger than its in-core limit, `VISIVO_RENDER_OUT_OF_CORE_BYTES`) is refined
-too, from one level of its brick pyramid: see [Large cubes](#large-cubes-from-the-brick-pyramid).
+too, from blocks of its brick pyramid: see [Large cubes](#large-cubes-from-the-brick-pyramid).
 A crop the backend would refuse is not sent (nor any
 pose with it), and the menu says why.
 

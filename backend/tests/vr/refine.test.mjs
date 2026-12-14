@@ -360,3 +360,26 @@ test('#300 review: the cover cache keeps one slot per eye index', () => {
   }
   assert.equal(cache.prepared, 3, 'one preparation per eye index');
 });
+
+test('an out-of-core frame says its levels, blocks and bytes read (#895)', () => {
+  // The header's volume of a frame drawn from blocks, and of the whole level (older backend).
+  const blocks = { out_of_core: true, level: 0, levels: 4, level_range: [0, 2], blocks: 6, bytes_read: 12_345_678, refining: true };
+  assert.deepEqual(F.outOfCoreSummary(blocks), { level: 0, level_max: 2, blocks: 6, bytes_read: 12_345_678, refining: true });
+  assert.equal(F.outOfCoreHud(blocks), '  pyramid level 0-2, 6 blocks, read 12.3 MB (loading)');
+  assert.equal(F.outOfCoreHud({ out_of_core: true, level: 1, levels: 3 }), '  pyramid level 1');
+  assert.equal(F.outOfCoreSummary(null), null);
+  assert.equal(F.outOfCoreHud(null), '');
+  assert.ok(F.MAX_REFINE_ASKS > 0);
+});
+
+test('the count of poses asked again starts over when the head moves to a new pose (#895)', () => {
+  const view = (x) => M.translation(x, 0, 0);
+  const a = view(0);
+  let r = F.refineAsksFor(7, null, a);                      // nothing asked yet: a new pose
+  assert.equal(r.asks, 0);
+  assert.ok(r.base);
+  r = F.refineAsksFor(39, r.base, a);                       // the same pose again: kept
+  assert.equal(r.asks, 39);
+  const moved = view(0.5);
+  assert.equal(F.refineAsksFor(40, r.base, moved).asks, 0);  // moved: a fresh allowance
+});

@@ -43,6 +43,7 @@ start. Every frame header says which reprojection its frame allows
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import logging
@@ -390,6 +391,98 @@ def eye_distance(window_depth: np.ndarray, projection: np.ndarray) -> np.ndarray
     return dist.astype(np.float32)
 
 
+#: How far outside the eyes' frusta a block is still chosen, as a fraction of
+#: the cube's longest side: the set stays on show while the head turns until a
+#: still view chooses again, and a block culled at the frustum's edge would
+#: show as a hole.
+BLOCK_VIEW_PAD = 0.25
+#: The angle (degrees) around the view axis within which the view centre
+#: weighs most when blocks are refined (``brick_lod.Focus``).
+BLOCK_FOCUS_SIGMA_DEG = 20.0
+
+
+def block_camera(pose: XRPose, cameras: list[dict], shape_xyz: tuple[int, int, int]):
+    """The camera and focus that choose a stereo frame's blocks
+    (:func:`app.brick_lod.choose_nodes`), in level-0 voxel coordinates.
+
+    One centre camera between the eyes (their mean position and view axis,
+    the first eye's field of view), with the frustum of each eye (the six
+    planes of its clip matrix, ``projection @ view @ stretch``, moved out by
+    :data:`BLOCK_VIEW_PAD`): a block is in view when either eye sees it. The
+    spectral stretch and a simulation's voxel aspect are undone for the
+    positions, so sizes are measured in voxels; their anisotropy (a stretch
+    of 3 makes a voxel three times longer in z on screen) is not modelled.
+    The view axis, the middle of the headset's view, is where the focus is: a
+    Quest 3 has no eye tracking."""
+    from ..brick_lod import Camera, Focus  # noqa: PLC0415
+
+    pad = BLOCK_VIEW_PAD * float(max(shape_xyz))
+    positions, axes, frusta = [], [], []
+    for geometry in cameras:
+        inv = np.linalg.inv(geometry["view"])
+        scale = np.diag(geometry["stretch"])[:3]
+        positions.append(inv[:3, 3] / scale)
+        axis = -inv[:3, 2] / scale
+        axes.append(axis / np.linalg.norm(axis))
+        m = geometry["projection"] @ geometry["view"] @ geometry["stretch"]
+        planes = []
+        for row in (m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] + m[2], m[3] - m[2]):
+            n = float(np.linalg.norm(row[:3]))
+            planes.append((float(row[0] / n), float(row[1] / n), float(row[2] / n),
+                           float(row[3] / n) + pad))
+        frusta.append(planes)
+    axis = np.mean(axes, axis=0)
+    axis = axis / np.linalg.norm(axis)
+    fov = math.degrees(2.0 * math.atan(1.0 / float(pose.eyes[0].projection[1, 1])))
+    camera = Camera(position=tuple(float(v) for v in np.mean(positions, axis=0)),
+                    viewport_height_px=int(pose.height), view_angle=fov,
+                    planes=frusta[0], direction=tuple(float(v) for v in axis),
+                    more_planes=tuple(frusta[1:]))
+    return camera, Focus(axis=tuple(float(v) for v in axis), sigma_deg=BLOCK_FOCUS_SIGMA_DEG)
+
+
+def composite_blocks(images: list[np.ndarray]) -> np.ndarray:
+    """One colour image from the volume mapper's render-to-image colours of
+    several blocks, given back to front: RGBA uint8, each block's colour
+    premultiplied over a clear value of transparent white (see
+    :func:`over_background`). The blocks do not overlap, so each ray's colour is
+    the nearer block's over the farther's, ``P = P_near + (1 - A_near) P_far``
+    and likewise for the opacity. A single image is given back as it is.
+
+    Only the rectangle a block drew in is touched, and 16-bit arithmetic is
+    used (the pixel's colour clamped to its opacity is ``min(rgba, A)`` in all
+    four channels; where a block drew nothing, A = 0 and the far colour is
+    kept): 8 blocks of a 1024-pixel eye took 100 ms with a boolean mask and
+    fancy indexing."""
+    if len(images) == 1:
+        return images[0]
+    out = np.zeros(images[0].shape, dtype=np.uint8)
+    for img in images:
+        alpha = img[..., 3]
+        rows = np.flatnonzero(alpha.any(axis=1))
+        if not rows.size:
+            continue
+        cols = np.flatnonzero(alpha.any(axis=0))
+        box = (slice(int(rows[0]), int(rows[-1]) + 1), slice(int(cols[0]), int(cols[-1]) + 1))
+        sub, far = img[box], out[box]
+        a = sub[..., 3:4]
+        x = far.astype(np.uint16) * (255 - a).astype(np.uint16)
+        x += 128
+        x += x >> 8                      # x / 255, rounded, exact up to 65025
+        x >>= 8
+        x += np.minimum(sub, a)
+        out[box] = np.minimum(x, 255).astype(np.uint8)
+    return out
+
+
+def nearest_depth(depths: list[np.ndarray]) -> np.ndarray:
+    """The window depth of several blocks drawn from one camera: the nearest
+    first hit of each pixel. Window depth grows with the distance and is 1
+    where a block has no sample, so the minimum is it; the blocks do not
+    overlap, so the nearest block's first hit is the ray's."""
+    return depths[0] if len(depths) == 1 else np.minimum.reduce(depths)
+
+
 def nearest_per_block(dist: np.ndarray, scale: int) -> np.ndarray:
     """``dist`` reduced ``scale`` times on both axes, keeping each block's
     nearest sample (+inf where a block has none)."""
@@ -667,12 +760,34 @@ def max_3d_texture_side(window) -> int | None:
 def _drawn_step(mapper) -> float | None:
     """The sample distance of the mapper that draws the volume: the one block's
     out of core (BlockVolumes), else the mapper's own."""
-    single = getattr(mapper, "_single_mapper", None)
-    real = single() if single is not None else mapper
+    drawn = getattr(mapper, "drawn_mappers", None)
+    mappers = drawn() if drawn is not None else [mapper]
     try:
-        return round(float(real.GetSampleDistance()), 6) if real is not None else None
+        # With several blocks, the finest one's step.
+        return round(min(float(m.GetSampleDistance()) for m in mappers), 6) if mappers else None
     except Exception:  # noqa: BLE001
         return None
+
+
+@contextlib.contextmanager
+def no_culling(renderer):
+    """The renderer's view-frustum cullers taken off for the block.
+
+    A volume the culler finds outside the frustum is not rendered, and its
+    mapper's render-to-image buffers then keep the previous eye's picture and
+    depth (measured: a block out of view still gave the colour and depth it
+    had in the eye before). The blocks of a stereo frame are chosen for both
+    eyes' frusta, so one eye can have a block out of view. Without the cullers
+    every block is rendered for every eye (an empty picture where it is out of
+    view), and its buffers are always this eye's."""
+    cullers = renderer.GetCullers()
+    saved = [cullers.GetItemAsObject(i) for i in range(cullers.GetNumberOfItems())]
+    cullers.RemoveAllItems()
+    try:
+        yield
+    finally:
+        for c in saved:
+            cullers.AddItem(c)
 
 
 class _NoRenderToImage(RuntimeError):
@@ -737,18 +852,19 @@ class StereoMixin:
         pose = self._xr_pose
         base = {"v": 1, "pose_id": pose.pose_id, "t_client": pose.t_client}
         t_start = time.time()
-        level = None
+        ooc_info = None
         if self._ooc is not None:
-            # Out of core: the eyes are drawn from one whole pyramid level, the
-            # finest within the GPU budget (read once, the first time; then
-            # kept until the mono view chooses its blocks again).
+            # Out of core: the eyes are drawn from the pyramid's blocks for this
+            # pose (_ooc.OutOfCoreCube.show_stereo): the whole level that fits
+            # the GPU budget first, then finer blocks where the crop and the
+            # view centre are, until the mono view chooses its blocks again.
             try:
                 # Asked until it is read (the window may have no context before
                 # its first render); the fallback is used meanwhile, not kept.
                 if getattr(self, "_xr_max_3d", None) is None:
                     self._xr_max_3d = max_3d_texture_side(self._render_window)
                 side = self._xr_max_3d or FALLBACK_3D_SIDE
-                level = self._ooc.show_whole_level(self._renderer, (pose.width, pose.height), side)
+                ooc_info = self._show_out_of_core(pose, side)
                 self._xr_show_failures = 0
             except ValueError as exc:
                 # No pyramid level fits: none ever will for this session.
@@ -767,9 +883,6 @@ class StereoMixin:
                                    code="out_of_core")
                 return XRFrame(base, error=f"No stereo frame for this pose: {exc}.")
         self._poll_cube_chunks()
-        # The ray step is in voxels of the volume drawn: a pyramid level's are
-        # 2^level of the cube's.
-        self._xr_voxel = float(2 ** level) if level is not None else 1.0
         self._xr_depth_check_mode()
         try:
             eyes, depth_src, per_eye, from_mapper, depth_problem = self._render_eyes_on_thread(pose)
@@ -843,10 +956,10 @@ class StereoMixin:
                        "render_end": t_render, "depth_end": t_depth, "encode_end": t_encode},
             "eye_ms": per_eye,
         })
-        if level is not None:
-            # Out of core: the pyramid level drawn, for the page to show.
-            header["volume"] = {"out_of_core": True, "level": level,
-                                "levels": len(self._ooc.layout.shapes)}
+        if ooc_info is not None:
+            # Out of core: the pyramid levels and blocks drawn and the bytes
+            # read for this frame, for the page to show and record.
+            header["volume"] = ooc_info.header(len(self._ooc.layout.shapes))
         if video_error:
             header["video_error"] = video_error   # taken off by the backend
         self.stats.frames_rendered += 1
@@ -854,6 +967,41 @@ class StereoMixin:
         self.stats.last_jpeg_kb = len(jpeg) / 1024.0
         self.stats.bytes_sent += len(jpeg) + len(depth_payload or b"")
         return XRFrame(header, jpeg, depth_payload)
+
+    def _show_out_of_core(self, pose: XRPose, side: int):
+        """Show the blocks of the out-of-core cube for ``pose`` and return what
+        was shown (:class:`_ooc.StereoInfo`). Raises what
+        ``OutOfCoreCube.show_stereo`` does."""
+        from ._ooc import StereoView  # noqa: PLC0415
+
+        shape = (self._nx, self._ny, self._nz)
+        cameras = [stereo_eye(e.view, e.projection, pose.model, shape, pose.z_stretch, pose.aspect)
+                   for e in pose.eyes]
+        camera, focus = block_camera(pose, cameras, shape)
+        crop = getattr(self, "_crop_voxel", None)
+        if crop is not None and all(crop[2 * i] <= -0.5 and crop[2 * i + 1] >= shape[i] - 0.5
+                                    for i in range(3)):
+            crop = None                       # the whole cube: no crop
+        view = StereoView(camera, focus, None if crop is None else tuple(crop),
+                          self._ooc_opacity_floor(),
+                          int(getattr(getattr(self, "view", None), "blend_mode", 0) or 0) == 0,
+                          getattr(self, "_clip_plane", None) is not None)
+        return self._ooc.show_stereo(self._renderer, (pose.width, pose.height), view, side)
+
+    def _volume_pixels(self, getter: str, shape: tuple[int, ...]) -> np.ndarray:
+        """The volume mapper's colour (``"GetColorImage"``) or depth
+        (``"GetDepthImage"``) image. Out of core, the blocks drawn each have
+        their own: combined as :func:`composite_blocks` and
+        :func:`nearest_depth` do; nothing drawn is a clear colour and depth 1."""
+        mapper = self._volume_mapper
+        drawn = getattr(mapper, "drawn_mappers", None)
+        if drawn is None:
+            return _image_pixels(getattr(mapper, getter), shape)
+        images = [_image_pixels(getattr(m, getter), shape) for m in drawn()]
+        if not images:
+            return (np.zeros(shape, np.uint8) if getter == "GetColorImage"
+                    else np.ones(shape, np.float32))
+        return composite_blocks(images) if getter == "GetColorImage" else nearest_depth(images)
 
     def _render_eyes_on_thread(self, pose: XRPose):
         """``(eyes, depth source, per-eye timings, colour from the volume
@@ -914,6 +1062,9 @@ class StereoMixin:
             self._xr_camera.UseExplicitProjectionTransformMatrixOn()
         cam = self._xr_camera
         out, per_eye = [], []
+        # Out of core: every block is rendered for every eye (no_culling).
+        culling = no_culling(ren) if getattr(self, "_ooc", None) is not None else contextlib.nullcontext()
+        culling.__enter__()
         try:
             for p, _ in placed:
                 p.SetUserMatrix(placement)
@@ -928,7 +1079,11 @@ class StereoMixin:
             self._set_render_to_image(use_volume)
             if sampling is not None:
                 mapper.SetAutoAdjustSampleDistances(0)
-                mapper.SetSampleDistance(pose.sample_distance * getattr(self, "_xr_voxel", 1.0))
+                if hasattr(mapper, "set_block_sample_distance"):
+                    # Out of core: the step in voxels of each block's own level.
+                    mapper.set_block_sample_distance(pose.sample_distance)
+                else:
+                    mapper.SetSampleDistance(pose.sample_distance)
                 mapper.SetImageSampleDistance(1.0)
             for eye, geometry in zip(pose.eyes, cameras):
                 position, focal, up = camera_from_view(geometry["view"])
@@ -937,16 +1092,19 @@ class StereoMixin:
                 cam.SetViewUp(*up)
                 cam.SetExplicitProjectionTransformMatrix(_vtk_matrix(geometry["projection"]))
                 cam.SetClippingRange(*geometry["clipping"])
+                if self._ooc is not None:
+                    # The blocks' colours are composited in this eye's order.
+                    self._ooc.sort_for_eye(np.asarray(position) / np.diag(geometry["stretch"])[:3])
                 t0 = time.perf_counter()
                 win.Render()
                 t1 = time.perf_counter()
                 depth = None
                 if use_volume:
-                    rgba = _image_pixels(self._volume_mapper.GetColorImage, (h, w, 4))
+                    rgba = self._volume_pixels("GetColorImage", (h, w, 4))
                     if want_depth and depth_problem is None:
                         # The colour came back; the depth may not (issue #187).
                         try:
-                            depth = _image_pixels(self._volume_mapper.GetDepthImage, (h, w))
+                            depth = self._volume_pixels("GetDepthImage", (h, w))
                             depth_problem = volume_depth_problem(depth, rgba[..., 3])
                         except _NoRenderToImage as exc:
                             depth_problem = DepthProblem(
@@ -970,6 +1128,7 @@ class StereoMixin:
                                 # cube's voxels, as the drawing mapper holds it.
                                 "sample_distance": _drawn_step(mapper)})
         finally:
+            culling.__exit__(None, None, None)
             if sampling is not None:
                 mapper.SetAutoAdjustSampleDistances(sampling[0])
                 mapper.SetSampleDistance(sampling[1])

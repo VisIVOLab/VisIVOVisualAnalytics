@@ -24,6 +24,12 @@ The block set is chosen again when the view has changed and the user is not
 dragging; the new blocks are read in the background of the frames (a time
 budget per frame) and replace the old set only when all have arrived, so the
 picture never shows holes or overlaps.
+
+The headset's stereo frames (``_stereo.py``) use the same blocks, chosen by the
+head's pose instead of the desktop camera (:meth:`OutOfCoreCube.show_stereo`,
+issue #895): the crop and the view centre get the budget, the whole level is
+shown while a finer set loads, and each eye composites its blocks' render-to-
+image colour and nearest depth (``BlockVolumes.drawn_mappers``).
 """
 from __future__ import annotations
 
@@ -35,7 +41,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..brick_lod import Camera, Node, PyramidLayout, choose_nodes, node_box, node_region
+from ..brick_lod import Camera, Focus, Node, PyramidLayout, choose_nodes, node_box, node_region
+from ..region_level import finest_box_level
 
 logger = logging.getLogger("visivo.render")
 
@@ -49,6 +56,23 @@ _PROXY_VOXELS = 256 ** 3
 _FACE_EPS = 1e-3
 # Time spent reading blocks per frame while a new set is loading.
 _LOAD_SECONDS_PER_FRAME = 0.15
+# The headset's blocks (issue #895). Off with VISIVO_XR_BLOCKS=0: the stereo
+# frames then come from one whole level, as before.
+STEREO_BLOCKS = os.environ.get("VISIVO_XR_BLOCKS", "1") != "0"
+# A stereo block is one ray-casting pass per eye and one image read back each.
+STEREO_MAX_BLOCKS = int(os.environ.get("VISIVO_XR_MAX_BLOCKS", "8"))
+# Hysteresis. A new block set is chosen only when the view is still (it moved
+# less than STILL since the previous pose) and has moved more than MOVE since
+# the set was chosen: degrees of the view axis, or a fraction of the cube's
+# longest side for the eye's position. The page sends poses only while the
+# head is still or slow, so a pose that arrives is already slow.
+STEREO_STILL_DEG, STEREO_STILL_FRAC = 1.0, 0.01
+STEREO_MOVE_DEG, STEREO_MOVE_FRAC = 4.0, 0.03
+# A pose that comes this long after the previous one is still, whatever it
+# moved since: the page sends a pose only when the head changes, so a head that
+# settled sends nothing, and a page that does not ask again (one from before
+# #895) must still get its finer set.
+STEREO_STILL_SECONDS = 0.4
 # Voxels of a block masked at a time (the boolean slab it needs, bytes).
 _MASK_SLAB = 1 << 24
 
@@ -96,6 +120,72 @@ def level0_sample(pyramid, voxels: int = 8_000_000) -> np.ndarray:
 class WholeLevel:
     """A whole pyramid level as one block (MIP and MinIP)."""
     level: int
+
+
+@dataclass(frozen=True)
+class RegionBlock:
+    """A box of one pyramid level as one block: the crop at the finest level
+    that fits (MIP and MinIP of a stereo frame, issue #895). ``box`` is
+    inclusive, (x0, x1, y0, y1, z0, z1) in voxels of the level
+    (:func:`app.region_level.finest_box_level`)."""
+    level: int
+    box: tuple[int, int, int, int, int, int]
+
+
+@dataclass(frozen=True)
+class StereoView:
+    """What the headset's pose asks of the blocks: the centre eye's camera with
+    the frusta of both eyes, where the view centre is, the crop box in
+    level-0 voxels (or None), the opacity floor of the transfer function
+    (blocks wholly below it are left out), and whether the blend is Composite
+    (a set of blocks) or MIP/MinIP (one region)."""
+    camera: Camera
+    focus: Focus
+    clip_box: tuple[float, float, float, float, float, float] | None
+    floor: float | None
+    composite: bool
+    # The page's clipping plane draws its section from one block's samples
+    # (``BlockVolumes.drawn_sample``): the whole level is drawn then.
+    whole_only: bool = False
+
+
+@dataclass(frozen=True)
+class StereoInfo:
+    """What a stereo frame is drawn from, for its header (``"volume"``)."""
+    level_min: int
+    level_max: int
+    blocks: int
+    bytes_read: int          # block data read from the pyramid for this frame
+    refining: bool           # a finer set is still loading: ask again
+
+    def header(self, levels: int) -> dict:
+        return {"out_of_core": True, "level": self.level_min, "levels": levels,
+                "level_range": [self.level_min, self.level_max], "blocks": self.blocks,
+                "bytes_read": self.bytes_read, "refining": self.refining}
+
+
+def _frusta(camera: Camera) -> list:
+    return [camera.planes, *camera.more_planes] if camera.planes else []
+
+
+def view_moved(a: Camera, b: Camera, angle_deg: float, extent_frac: float, extent: float) -> bool:
+    """Whether the view axis turned more than ``angle_deg``, a frustum plane
+    turned by more than that (a roll of the head, a change of the field of
+    view: the axis and the eye do not change then), or the eye moved more than
+    ``extent_frac`` of ``extent`` (level-0 voxels) from ``a`` to ``b``."""
+    def angle(u, v) -> float:
+        u, v = np.asarray(u, dtype=float), np.asarray(v, dtype=float)
+        cos = float(np.clip(np.dot(u, v) / (np.linalg.norm(u) * np.linalg.norm(v)), -1.0, 1.0))
+        return float(np.degrees(np.arccos(cos)))
+
+    if angle(a.direction, b.direction) > angle_deg:
+        return True
+    fa, fb = _frusta(a), _frusta(b)
+    if len(fa) != len(fb) or any(angle(pa[:3], pb[:3]) > angle_deg
+                                 for ga, gb in zip(fa, fb) for pa, pb in zip(ga, gb)):
+        return True
+    shift = np.asarray(b.position, dtype=float) - np.asarray(a.position, dtype=float)
+    return float(np.linalg.norm(shift)) > extent_frac * extent
 
 
 def _vtk_crop_planes(crop, origin, spacing: float, dims) -> tuple[float, ...]:
@@ -176,7 +266,7 @@ class BlockVolumes:
         self._geometry: dict = {}                 # key -> (origin, spacing, dims, own crop)
         self._s = {"auto": 1, "image_sd": 1.0, "sample_d": 1.0, "jitter": 1,
                    "blend": "composite", "visible": 1, "user_matrix": None,
-                   "to_image": 0}
+                   "to_image": 0, "per_block": False}
         # The VR page's clipping box (set_crop), level-0 world units
         # (x0, x1, y0, y1, z0, z1), or None: intersected with each block's own.
         self._user_crop = None
@@ -216,6 +306,14 @@ class BlockVolumes:
         return self._s["image_sd"]
 
     def SetSampleDistance(self, v):
+        self._s["per_block"] = False
+        self._set("sample_d", float(v))
+
+    def set_block_sample_distance(self, v):
+        """The ray step in voxels of each block's own level: a block of level l
+        steps ``v * 2^l`` (level-0 voxels), so blocks of different levels are
+        sampled alike per voxel drawn (a stereo frame's step, issue #895)."""
+        self._s["per_block"] = True
         self._set("sample_d", float(v))
 
     def GetSampleDistance(self):
@@ -250,8 +348,9 @@ class BlockVolumes:
     # -- render to image (stereo frames, _stereo.py) ----------------------
     # A stereo frame takes its colour and the depth of the first sample above
     # the threshold from the mapper's render-to-image buffers. One mapper's
-    # buffers hold only its own block, so stereo frames are drawn from one
-    # block, a whole pyramid level (OutOfCoreCube.update with whole=True).
+    # buffers hold only its own block: the frame reads each drawn block's
+    # (drawn_mappers) and combines them, per eye, in _stereo.composite_blocks
+    # (colour, back to front) and nearest_depth (the nearest first hit).
     def SetRenderToImage(self, v):
         self._set("to_image", int(v))
 
@@ -265,6 +364,14 @@ class BlockVolumes:
         if len(self._blocks) != 1:
             return None
         return next(iter(self._blocks.values()))[1]
+
+    def drawn_mappers(self) -> list:
+        """The mappers of the blocks drawn (visible and inside the page's box),
+        back to front in the order last set (:meth:`draw_in_order`)."""
+        keys = [k for k in self._order if k in self._blocks]
+        keys += [k for k in self._blocks if k not in keys]
+        return [self._blocks[k][1] for k in keys
+                if self._s["visible"] and self._crop_of(k) is not None]
 
     def GetColorImage(self, image):
         mapper = self._single_mapper()
@@ -425,7 +532,7 @@ class BlockVolumes:
         mapper.SetAutoAdjustSampleDistances(s["auto"])
         if not s["auto"]:
             mapper.SetImageSampleDistance(s["image_sd"])
-            mapper.SetSampleDistance(s["sample_d"])
+            mapper.SetSampleDistance(s["sample_d"] * (self._geometry[key][1] if s["per_block"] else 1.0))
         mapper.SetUseJittering(s["jitter"])
         {"max": mapper.SetBlendModeToMaximumIntensity,
          "min": mapper.SetBlendModeToMinimumIntensity,
@@ -483,6 +590,16 @@ class OutOfCoreCube:
         self._whole_side: int | None = None     # the 3-D texture side of the stereo block
         self.proxy_grid: tuple[tuple[float, float, float], float] | None = None
         self._closed = False
+        self.bytes_read = 0                     # block data read from the pyramid, ghosts included
+        # The headset's blocks (show_stereo): whether the set on show was chosen
+        # for a pose, the pose it was chosen for, the previous pose, and what
+        # the choice depended on besides the pose.
+        self._stereo_owned = False
+        self._stereo_baseline: int | None = None
+        self._stereo_chosen: Camera | None = None
+        self._stereo_last: Camera | None = None
+        self._stereo_last_t = 0.0
+        self._stereo_key = None
 
     # -- the coarse proxy ---------------------------------------------------
     def proxy(self) -> tuple[np.ndarray, tuple[float, float, float], float]:
@@ -564,6 +681,8 @@ class OutOfCoreCube:
         fits the budget, whatever the view (the headset's stereo frames)."""
         if self.blocks is None:
             return False
+        if not whole:
+            self._stereo_owned = False       # the mono view chooses its own blocks again
         cam = renderer.GetActiveCamera()
         if interactive and not whole:
             # The set stays while dragging; the drawing order follows the eye.
@@ -644,6 +763,114 @@ class OutOfCoreCube:
             raise RuntimeError(f"pyramid level {level} could not be shown for stereo frames")
         return level
 
+    # -- the headset's blocks (issue #895) -----------------------------------
+    def show_stereo(self, renderer, window_size, view: StereoView, max_side: int | None = None) -> StereoInfo:
+        """Show the blocks a stereo frame is drawn from, for the headset's
+        pose ``view``, and say which they are.
+
+        The whole level that fits the budget (:meth:`show_whole_level`) is
+        shown first and stays until a finer set is read: a frame is never
+        waiting for blocks. A set is chosen again only when the view is still
+        and has moved beyond a threshold since the last choice (so head
+        jitter reads nothing), or when the crop or the opacity floor changed.
+        Composite: :func:`app.brick_lod.choose_nodes` with the crop as clip
+        box and the view centre as focus, in at most ``STEREO_MAX_BLOCKS``
+        blocks; MIP and MinIP: one block, the crop at the finest level that
+        fits (:func:`app.region_level.finest_box_level`), or the whole level
+        without a crop. Missing blocks are read for at most
+        ``_LOAD_SECONDS_PER_FRAME`` per call; ``refining`` in the answer asks
+        the caller to come again. ValueError when no level fits (as
+        :meth:`show_whole_level`); RuntimeError when the whole level cannot be shown."""
+        read0 = self.bytes_read
+        budget = OOC_BUDGET_BYTES // 4
+        baseline = self._whole_level(budget, max_side).level
+        if not self._stereo_owned or self._stereo_baseline != baseline:
+            self.show_whole_level(renderer, window_size, max_side)
+            self._stereo_owned, self._stereo_baseline = True, baseline
+            self._stereo_chosen = self._stereo_last = self._stereo_key = None
+        self._whole_side = max_side
+        if STEREO_BLOCKS:
+            extent = float(max(self.shape))
+            key = (view.composite, view.clip_box, view.floor, view.whole_only)
+            moved = self._stereo_chosen is None or view_moved(
+                self._stereo_chosen, view.camera, STEREO_MOVE_DEG, STEREO_MOVE_FRAC, extent)
+            now = time.monotonic()
+            still = (self._stereo_last is None or now - self._stereo_last_t >= STEREO_STILL_SECONDS
+                     or not view_moved(self._stereo_last, view.camera, STEREO_STILL_DEG,
+                                       STEREO_STILL_FRAC, extent))
+            self._stereo_last, self._stereo_last_t = view.camera, now
+            deferred = moved and not still and key == self._stereo_key
+            if key != self._stereo_key or (moved and still):
+                self._stereo_key, self._stereo_chosen = key, view.camera
+                self._target = self._stereo_target(view, WholeLevel(baseline), budget, max_side)
+                self._view_key = ("stereo",)      # the mono view chooses again afterwards
+                if (not all(k in self._cache for k in self._target)
+                        and not self._covers(self.blocks.nodes, self._target)):
+                    # What is on show was culled for another view or crop and
+                    # would leave holes (or nothing) in this one: the whole
+                    # level meanwhile.
+                    self._show_baseline(WholeLevel(baseline))
+            deadline = time.perf_counter() + _LOAD_SECONDS_PER_FRAME
+            for k in self._target:
+                if k not in self._cache and time.perf_counter() <= deadline:
+                    self._load(k)
+            if all(k in self._cache for k in self._target):
+                if set(self._target) != self.blocks.nodes:
+                    self.blocks.replace({k: self._cache[k] for k in self._target})
+        keys = self.blocks.nodes
+        levels = [k.level for k in keys]
+        # Asked again while blocks load, and while a choice waits for the head
+        # to be still (the page sends no pose of a view that does not change).
+        refining = STEREO_BLOCKS and (deferred or any(k not in self._cache for k in self._target))
+        return StereoInfo(min(levels), max(levels), len(keys), self.bytes_read - read0, refining)
+
+    def _covers(self, shown, target) -> bool:
+        """Whether the blocks ``shown`` cover every block of ``target`` (boxes
+        in level-0 voxels; the shown blocks do not overlap each other)."""
+        boxes = [self._region(k)[2:] for k in shown]
+        for key in target:
+            lo, hi = self._region(key)[2:]
+            volume = float(np.prod(hi - lo))
+            inter = sum(float(np.prod(np.clip(np.minimum(hi, h) - np.maximum(lo, l), 0, None)))
+                        for l, h in boxes)
+            if inter < volume - 1e-6:
+                return False
+        return True
+
+    def _show_baseline(self, baseline: WholeLevel) -> None:
+        # The entry load gives back: reading it may evict it from the cache at once.
+        entry = self._cache.get(baseline) or self._load(baseline)
+        self.blocks.replace({baseline: entry})
+
+    def _stereo_target(self, view: StereoView, baseline: WholeLevel, budget: int,
+                       max_side: int | None) -> list:
+        """The blocks to show for ``view``; the whole level when no finer set
+        can be chosen."""
+        if view.whole_only:
+            return [baseline]
+        if view.composite:
+            try:
+                # halo=1: each block is uploaded with a ghost sample per side.
+                nodes = choose_nodes(self.layout, view.camera, budget_voxels=budget,
+                                     node_size=OOC_NODE, threshold=view.floor,
+                                     max_nodes=STEREO_MAX_BLOCKS, halo=1,
+                                     clip_box=view.clip_box, focus=view.focus)
+            except ValueError as exc:
+                logger.warning("[render-session %s] stereo blocks: %s", self.session_id, exc)
+                return [baseline]
+            # Blocks only where they show something finer than the whole level
+            # (a budget split into nodes with ghosts may not reach its level).
+            return nodes if nodes and min(n.level for n in nodes) < baseline.level else [baseline]
+        if view.clip_box is None:
+            return [baseline]
+        hit = finest_box_level(view.clip_box, self.layout.shapes, budget, 1, max_side)
+        return [RegionBlock(*hit)] if hit is not None and hit[0] < baseline.level else [baseline]
+
+    def sort_for_eye(self, eye) -> None:
+        """Order the blocks back to front for an eye at ``eye`` (level-0 voxel
+        coordinates): the composite of a stereo frame follows it."""
+        self._sort(eye)
+
     @property
     def whole_level(self) -> int | None:
         """The level shown as one whole block (MIP, MinIP, stereo frames), or
@@ -694,12 +921,19 @@ class OutOfCoreCube:
         if isinstance(key, Node):
             lo, hi = node_box(self.layout, OOC_NODE, key)
             return key.level, node_region(self.layout, OOC_NODE, key), lo, hi
+        if isinstance(key, RegionBlock):
+            x0, x1, y0, y1, z0, z1 = key.box
+            step = 2 ** key.level
+            z, y, x = self.shape
+            return (key.level, (slice(z0, z1 + 1), slice(y0, y1 + 1), slice(x0, x1 + 1)),
+                    np.array([x0 * step, y0 * step, z0 * step], dtype=float),
+                    np.minimum([(x1 + 1) * step, (y1 + 1) * step, (z1 + 1) * step], [x, y, z]).astype(float))
         nz, ny, nx = self.layout.shapes[key.level]
         z0, y0, x0 = self.shape
         return (key.level, (slice(0, nz), slice(0, ny), slice(0, nx)),
                 np.zeros(3), np.array([x0, y0, z0], dtype=float))
 
-    def _load(self, key) -> None:
+    def _load(self, key) -> tuple:
         """Read a block with one ghost sample on every side (repeating the edge
         at the cube's border) and the crop box of the region it owns: voxel i
         spans [i - 0.5, i + 0.5] in level-0 units, clipped to the cube's
@@ -715,8 +949,9 @@ class OutOfCoreCube:
         crop = []
         for a, b, n in zip(lo, hi, n0):
             crop += [max(float(a) - 0.5, 0.0), min(float(b) - 0.5, float(n - 1))]
-        self._cache[key] = (data, origin, spacing, tuple(crop))
+        entry = self._cache[key] = (data, origin, spacing, tuple(crop))
         self._cache_bytes += data.nbytes
+        self.bytes_read += data.nbytes
         # Bounded by twice the budget: the shown set and the one loading
         # (each within the budget, ghosts included).
         while self._cache_bytes > 2 * OOC_BUDGET_BYTES and len(self._cache) > 1:
@@ -728,6 +963,7 @@ class OutOfCoreCube:
                 continue
             self._cache.pop(old)
             self._cache_bytes -= array.nbytes
+        return entry
 
     def close(self) -> None:
         if self.blocks is not None:

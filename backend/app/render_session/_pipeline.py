@@ -81,6 +81,21 @@ class PipelineMixin:
         self._framed_shape = pane
         self.mark_dirty()
 
+    def _ooc_opacity_floor(self) -> float | None:
+        """The value below which an out-of-core block draws nothing, so the
+        view leaves it out: in Composite, where the opacity leaves zero; None
+        in MIP and MinIP (they draw one level or region, see _ooc.py). The mono
+        view and the headset's stereo frames choose their blocks by it."""
+        if self.view.blend_mode != 0:
+            return None
+        if self.view.explicit_tf is not None:
+            floor = _explicit_opacity_floor(self.view.explicit_tf[1])
+            # The bricks' statistics are values: a floor in log10 back to one.
+            if floor is not None and self.view.log_scalars:
+                floor = float(10.0 ** floor)
+            return floor
+        return _opacity_floor(self._vmin, self._vmax, self.view.threshold or self._vmin)
+
     def _apply_crop_on_thread(self, planes: tuple[float, ...] | None) -> None:
         """Crop the volume to ``planes``, the box's faces in voxel coordinates
         (None: the whole cube). Out of core, every block is cropped to the box
@@ -696,19 +711,8 @@ class PipelineMixin:
         # before drawing; while some are still missing, ask for another frame.
         self._ooc_more = False
         if self._ooc is not None:
-            # In Composite, blocks whose values are all fully transparent are
-            # left out (MIP and MinIP draw one whole level, see _ooc.py).
-            floor = None
-            if self.view.blend_mode == 0 and self.view.explicit_tf is not None:
-                floor = _explicit_opacity_floor(self.view.explicit_tf[1])
-                # The bricks' statistics are values: a floor in log10 back to one.
-                if floor is not None and self.view.log_scalars:
-                    floor = float(10.0 ** floor)
-            elif self.view.blend_mode == 0:
-                floor = _opacity_floor(self._vmin, self._vmax,
-                                       self.view.threshold or self._vmin)
             self._ooc_more = self._ooc.update(self._renderer, self._render_window.GetSize(),
-                                              floor, self.view.interactive)
+                                              self._ooc_opacity_floor(), self.view.interactive)
             if self._ooc_more:
                 self.mark_dirty()
 

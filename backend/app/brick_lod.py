@@ -56,6 +56,28 @@ class Camera:
     # it, the distance to the block's nearest point is used, which
     # underestimates blocks seen off-axis.
     direction: tuple[float, float, float] | None = None
+    # Further frusta (each a list of six planes as ``planes``): a box is in
+    # view when it is inside ``planes`` or inside any of these. The headset
+    # draws two eyes: the union of their frusta, from one centre camera.
+    more_planes: Sequence[Sequence[tuple[float, float, float, float]]] = ()
+
+
+@dataclass(frozen=True)
+class Focus:
+    """Where the view matters most, for a headset with no eye tracking: the
+    view axis (``axis``, unit vector from the eye) is "where the user looks".
+
+    A node's refinement priority is its projected voxel size times
+    ``floor + (1 - floor) * exp(-theta^2 / (2 sigma^2))``, theta being the
+    angle (degrees) between the view axis and the node, taken to its nearest
+    point (the node's angular radius is subtracted: a block that covers the
+    view centre counts as on the axis). The weight only orders the
+    refinements, so the budget goes to the centre first; it does not stop a
+    node from being refined when the budget is left (its voxels still have to
+    look larger than ``target_px``)."""
+    axis: tuple[float, float, float]
+    sigma_deg: float = 20.0
+    floor: float = 0.1
 
 
 @dataclass
@@ -154,11 +176,9 @@ def _node_max(layout: PyramidLayout, node_size: int, node: Node, halo: int = 0) 
     return layout._node_max[key]
 
 
-def _visible(camera: Camera, lo: np.ndarray, hi: np.ndarray) -> bool:
-    """False when the box is entirely outside one of the frustum planes."""
-    if not camera.planes:
-        return True
-    for a, b, c, d in camera.planes:
+def _inside(planes, lo: np.ndarray, hi: np.ndarray) -> bool:
+    """False when the box is entirely outside one of ``planes``."""
+    for a, b, c, d in planes:
         # The corner farthest along the plane's normal: if even it is
         # outside, the whole box is.
         px = hi[0] if a >= 0 else lo[0]
@@ -167,6 +187,38 @@ def _visible(camera: Camera, lo: np.ndarray, hi: np.ndarray) -> bool:
         if a * px + b * py + c * pz + d < 0:
             return False
     return True
+
+
+def _visible(camera: Camera, lo: np.ndarray, hi: np.ndarray) -> bool:
+    """False when the box is outside every frustum of the camera."""
+    if not camera.planes:
+        return True
+    return _inside(camera.planes, lo, hi) or any(_inside(p, lo, hi) for p in camera.more_planes)
+
+
+def _overlaps(clip_box, lo: np.ndarray, hi: np.ndarray) -> bool:
+    """Whether the box [lo, hi] meets ``clip_box`` (x0, x1, y0, y1, z0, z1)."""
+    return all(hi[i] > clip_box[2 * i] and lo[i] < clip_box[2 * i + 1] for i in range(3))
+
+
+def focus_weight(layout: PyramidLayout, node_size: int, node: Node, camera: Camera,
+                 focus: Focus) -> float:
+    """The weight in (0, 1] of the node under ``focus`` (see :class:`Focus`)."""
+    lo, hi = node_box(layout, node_size, node)
+    lo, hi = lo - 0.5, hi - 0.5
+    eye = np.asarray(camera.position, dtype=float)
+    centre = (lo + hi) / 2.0
+    radius = float(np.linalg.norm(hi - lo)) / 2.0
+    to_node = centre - eye
+    distance = float(np.linalg.norm(to_node))
+    if distance <= radius:                    # the eye is inside the node's sphere
+        return 1.0
+    axis = np.asarray(focus.axis, dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    cos = float(np.clip(np.dot(to_node, axis) / distance, -1.0, 1.0))
+    theta = math.degrees(math.acos(cos) - math.asin(min(1.0, radius / distance)))
+    theta = max(theta, 0.0)
+    return focus.floor + (1.0 - focus.floor) * math.exp(-theta * theta / (2.0 * focus.sigma_deg ** 2))
 
 
 def projected_voxel_px(layout: PyramidLayout, node_size: int, node: Node, camera: Camera) -> float:
@@ -196,7 +248,8 @@ def projected_voxel_px(layout: PyramidLayout, node_size: int, node: Node, camera
 def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
                  node_size: int = 256, target_px: float = 1.0,
                  threshold: float | None = None, max_nodes: int | None = None,
-                 halo: int = 0) -> list[Node]:
+                 halo: int = 0, clip_box: Sequence[float] | None = None,
+                 focus: Focus | None = None) -> list[Node]:
     """The nodes to draw: non-overlapping, covering what the view can show,
     each as fine as ``target_px`` asks while the total stays within
     ``budget_voxels`` (and ``max_nodes`` blocks, when given).
@@ -208,6 +261,15 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
     above the opacity ramp) or that hold no finite voxel are left out.
     A node costs its voxels plus ``halo`` samples on every side, as uploaded,
     and is kept if the bricks around it hold values above ``threshold``.
+
+    Both options are off by default, and then the choice is the desktop's.
+    ``clip_box`` (x0, x1, y0, y1, z0, z1, level-0 voxels, voxel i at i, as the
+    camera's coordinates) leaves out the nodes outside it, so the budget is
+    spent inside a crop or a velocity slab. ``focus`` orders the refinements by
+    projected voxel size times a weight that falls with the angle from the
+    view axis (:class:`Focus`), so the centre of the view is refined first;
+    whether a node is refined at all still depends on its own voxels
+    looking larger than ``target_px``.
     """
     if node_size % layout.brick:
         raise ValueError("node_size must be a multiple of the pyramid's brick")
@@ -216,6 +278,8 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
         lo, hi = node_box(layout, node_size, node)
         # Voxel i spans [i - 0.5, i + 0.5]: the node's extent, as drawn.
         if not _visible(camera, lo - 0.5, hi - 0.5):
+            return False
+        if clip_box is not None and not _overlaps(clip_box, lo - 0.5, hi - 0.5):
             return False
         if layout.brick_max is not None:
             peak = _node_max(layout, node_size, node, halo)
@@ -235,12 +299,16 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
         raise ValueError(f"the coarsest cover needs {used} voxels in {count} blocks, more than the "
                          f"budget ({budget_voxels} voxels, {max_nodes} blocks)")
 
-    heap = [(-projected_voxel_px(layout, node_size, n, camera), n) for n in chosen]
+    def priority(node: Node) -> float:
+        px = projected_voxel_px(layout, node_size, node, camera)
+        return -(px if focus is None else px * focus_weight(layout, node_size, node, camera, focus))
+
+    heap = [(priority(n), n) for n in chosen]
     heapq.heapify(heap)
     final: list[Node] = []
     while heap:
-        neg_px, node = heapq.heappop(heap)
-        if node.level == 0 or -neg_px <= target_px:
+        _, node = heapq.heappop(heap)
+        if node.level == 0 or projected_voxel_px(layout, node_size, node, camera) <= target_px:
             final.append(node)
             continue
         kids = [k for k in _children(layout, node_size, node) if keep(k)]
@@ -253,5 +321,5 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
         used += extra
         count += extra_count
         for kid in kids:
-            heapq.heappush(heap, (-projected_voxel_px(layout, node_size, kid, camera), kid))
+            heapq.heappush(heap, (priority(kid), kid))
     return sorted(final)

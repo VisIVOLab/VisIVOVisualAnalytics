@@ -54,6 +54,9 @@ export class Refiner {
     this.sentKey = null;
     this.keySentAt = 0;
     this.lastSentA = null;
+    this.outOfCore = null;     // the last frame's volume header, out of core (#895)
+    this.refineAsks = 0;       // poses asked again in a row while a finer set loads
+    this.refineBase = null;    // the pose they were asked for
     this.weight = 0;
     this.useDepth = true;
     this.incoming = null;
@@ -97,7 +100,8 @@ export class Refiner {
   /**
    * The cube on show changed: its dataset id (null for a synthetic one). A
    * cube the backend draws out of core gives stereo frames too, drawn from
-   * one level of its brick pyramid (the frames say which: outOfCoreLevel).
+   * blocks of its brick pyramid (the frames say which: outOfCore, and
+   * outOfCoreLevel, the finest level among them).
    * `lastSwitch` is the newest switch's promise: datasetId changes at once,
    * the old session is closed when it settles (layers.js waits for it
    * before closing a table the refiner may have been on, #305).
@@ -114,6 +118,8 @@ export class Refiner {
     const closing = this._closeSession();
     this.datasetId = datasetId || null;
     this.outOfCoreLevel = null;
+    this.outOfCore = null;
+    this.refineAsks = 0;
     this.unavailable = !datasetId ? 'no backend cube (synthetic)' : '';
     this.error = '';
     this.sentKey = null;
@@ -403,8 +409,19 @@ export class Refiner {
     if (!this._sameRequest(rec)) { this.stats.dropped++; return; }
 
     this.stats.lastServer = h.timing_ms || null;
-    // Out of core, the backend draws one level of the cube's brick pyramid.
-    this.outOfCoreLevel = h.volume && h.volume.out_of_core ? h.volume.level : null;
+    // Out of core, the backend draws blocks of the cube's brick pyramid: the
+    // levels (range), the block count and the bytes it read for this frame.
+    this.outOfCore = h.volume && h.volume.out_of_core ? h.volume : null;
+    this.outOfCoreLevel = this.outOfCore ? this.outOfCore.level : null;
+    // A finer set is still loading behind this frame: a still view sends no
+    // pose by itself, so ask again (a few times at most: a set that never
+    // arrives must not keep the backend busy).
+    if (this.outOfCore && this.outOfCore.refining && this.refineAsks < F.MAX_REFINE_ASKS) {
+      this.refineAsks++;
+      this.lastSentA = null;
+    } else if (!(this.outOfCore && this.outOfCore.refining)) {
+      this.refineAsks = 0;
+    }
     if (this.o.adaptLink) {
       this.link.push(tRecv - rec.tSent, h.timing_ms);
       this.linkState = this.link.decide();
@@ -548,6 +565,7 @@ export class Refiner {
     if (active && !this.paused && state !== 'moving' && this.sentKey === this.key
         && F.poseChanged(this.lastSentA, ctx.aCentre, 0.2, 0.0015)
         && this.book.outstanding(t) < this._window()) {
+      ({ asks: this.refineAsks, base: this.refineBase } = F.refineAsksFor(this.refineAsks, this.refineBase, ctx.aCentre));
       this._sendPose(ctx, t);
     }
 
@@ -666,7 +684,7 @@ export class Refiner {
     const srv = s.lastServer;
     if (srv) {
       lines.push(`  server ${f0(srv.render)} ms render  ${f0(srv.total)} total  ${s.lastKB.toFixed(0)} KB  upload ${s.upload.quantile(0.5).toFixed(1)} ms`
-        + (Number.isInteger(this.outOfCoreLevel) ? `  pyramid level ${this.outOfCoreLevel}` : ''));
+        + F.outOfCoreHud(this.outOfCore));
     }
     const via = this.rtc.hudLine();
     if (via) lines.push(via);
@@ -688,6 +706,7 @@ export class Refiner {
       lastServer: s.lastServer, lastKB: s.lastKB, sent: s.sent, received: s.received, dropped: s.dropped,
       skipped: this.book.skipped, error: this.error, transport: this.rtc.summary(),
       outOfCoreLevel: this.outOfCoreLevel ?? null,
+      outOfCore: F.outOfCoreSummary(this.outOfCore),
       reprojection: this.draw.shown ? frameReprojection(this.draw.shown.header) : null,
       link: { ...this.linkState, maxEyePx: Number.isFinite(this.linkState.maxEyePx) ? this.linkState.maxEyePx : null },
 
