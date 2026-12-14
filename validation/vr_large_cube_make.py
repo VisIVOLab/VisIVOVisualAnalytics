@@ -33,14 +33,10 @@ def discs(nx: int, ny: int, nz: int, rng):
     return out
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("out")
-    ap.add_argument("--nx", type=int, default=2400)
-    ap.add_argument("--ny", type=int, default=2400)
-    ap.add_argument("--nz", type=int, default=520)
-    a = ap.parse_args()
-    nx, ny, nz = a.nx, a.ny, a.nz
+def open_cube(out: str, nx: int, ny: int, nz: int, name: str):
+    """Write the FITS header of an ``nx`` x ``ny`` x ``nz`` float32 spectral cube
+    to ``out``, size the file for its data, and return the data as a writable
+    memory map of shape (nz, ny, nx) (also used by vr_refinement_cubes.py)."""
     hdr = fits.Header()
     hdr["SIMPLE"] = True
     hdr["BITPIX"] = -32
@@ -51,15 +47,27 @@ def main() -> None:
                  "CRVAL1": 150.0, "CRVAL2": -30.0, "CRVAL3": 500000.0,
                  "CDELT1": -6.0 / 3600, "CDELT2": 6.0 / 3600, "CDELT3": 4000.0,
                  "CUNIT1": "deg", "CUNIT2": "deg", "CUNIT3": "m/s", "SPECSYS": "BARYCENT",
-                 "BUNIT": "Jy/beam", "OBJECT": "synthetic large cube"}.items():
+                 "BUNIT": "Jy/beam", "OBJECT": name}.items():
         hdr[k] = v
     header_bytes = hdr.tostring().encode("ascii")
     data_bytes = nx * ny * nz * 4
     pad = (-data_bytes) % 2880
-    with open(a.out, "wb") as f:
+    with open(out, "wb") as f:
         f.write(header_bytes)
         f.truncate(len(header_bytes) + data_bytes + pad)
-    cube = np.memmap(a.out, dtype=">f4", mode="r+", offset=len(header_bytes), shape=(nz, ny, nx))
+    return np.memmap(out, dtype=">f4", mode="r+", offset=len(header_bytes), shape=(nz, ny, nx))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out")
+    ap.add_argument("--nx", type=int, default=2400)
+    ap.add_argument("--ny", type=int, default=2400)
+    ap.add_argument("--nz", type=int, default=520)
+    a = ap.parse_args()
+    nx, ny, nz = a.nx, a.ny, a.nz
+    cube = open_cube(a.out, nx, ny, nz, "synthetic large cube")
+    data_bytes = nx * ny * nz * 4
     rng = np.random.default_rng(166)
     gal = discs(nx, ny, nz, rng)
     yy, xx = np.mgrid[0:ny, 0:nx].astype(np.float32)

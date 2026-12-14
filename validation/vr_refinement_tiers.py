@@ -1,0 +1,428 @@
+"""Quality and cost of the VR refinement tiers against a level-0 reference
+(epic #897, phase 3, headless part).
+
+For fixed headset poses of one out-of-core cube, the frames of
+
+  1  whole level          VISIVO_XR_BLOCKS=0 (the old path: one pyramid level)
+  2  blocks               view-dependent pyramid blocks, tier 1 (#895)
+  3  blocks + crop        the same with the headset's clipping box
+  4  ray-traced inset     tier 2 (#896), alone in its rectangle and composited
+                          over the tier-1 frame as the page draws it
+  1c whole level + crop   (the fair baseline of 3)
+
+are compared with a level-0 reference of the same pose, look and crop: the
+backend's own whole-level stereo frame with the GPU budget raised until level 0
+fits as one block (so the only difference is the level). Everything is drawn by
+the backend's render session (``RenderSessionProcess``, the object the headset's
+WebSocket drives) from a pyramid the app's own writer built; this script sends
+``xr_pose`` commands as the page does (the same pose again while a frame says
+``refining``; the inset after the view has been still) and measures the frames.
+
+    VISIVO_TOKEN=test PYTHONPATH=backend python validation/vr_refinement_tiers.py run \\
+        --cube CUBE.fits --label multiscale --threshold 0.1 --vmax 1 --budget-mib 2048 \\
+        [--eye 1024] [--pyramid-dir DIR] [--out validation/out/local]
+    python validation/vr_refinement_tiers.py report [--out validation/out/local]
+
+``run`` writes ``OUT/LABEL/raw.json`` (and the images); ``report`` collects the
+``raw.json`` of every label into ``validation/out/vr_refinement_tiers.{md,csv}``.
+The reference's quality is JPEG 100, the compared frames' the page's 95.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import csv
+import io
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import vr_tiers_metrics as M  # noqa: E402
+
+DEFAULT_OUT = HERE / "out" / "local"
+SUMMARY = HERE / "out"
+INSET_DEG = 36.0              # the page's default (refine.js INSET_DEFAULTS)
+STILL_DWELL_MS = 600.0        # the page asks for the inset after this much stillness
+SIDE_M = 0.6
+
+#: The poses: where the cube is, and the clipping box of the "crop" variant
+#: (fractions of the cube along x, y, spectral z).
+POSES = {
+    "centre": dict(pose=dict(side=SIDE_M, dist=0.55, offset=(0.0, 0.0), yaw_deg=25.0),
+                   crop={"min": [0.25, 0.25, 0.25], "max": [0.75, 0.75, 0.75]}),
+    "off-centre": dict(pose=dict(side=SIDE_M, dist=0.55, offset=(-0.2, 0.05), yaw_deg=25.0),
+                       crop={"min": [0.55, 0.25, 0.25], "max": [1.0, 0.75, 0.75]}),
+    "close-up": dict(pose=dict(side=1.0, dist=0.45, offset=(0.0, 0.0), yaw_deg=15.0),
+                     crop={"min": [0.35, 0.35, 0.35], "max": [0.6, 0.6, 0.6]}),
+}
+
+
+def machine() -> dict:
+    def sysctl(k):
+        try:
+            return subprocess.run(["sysctl", "-n", k], capture_output=True, text=True).stdout.strip()
+        except OSError:
+            return ""
+    return {"system": platform.platform(), "cpu": sysctl("machdep.cpu.brand_string"),
+            "cores": os.cpu_count(), "ram_gib": round(int(sysctl("hw.memsize") or 0) / 2 ** 30)}
+
+
+def fits_shape(path: str) -> tuple[int, int, int]:
+    from astropy.io import fits
+    h = fits.getheader(path)
+    return tuple(int(h[f"NAXIS{i}"]) for i in (1, 2, 3))      # x, y, z
+
+
+def set_env(*, blocks: bool, budget_bytes: int, pyramid_dir: str | None, raytrace_gib: float | None,
+            extra: dict | None = None) -> None:
+    """What the render child reads when it starts (``extra``: further variables,
+    e.g. VISIVO_XR_MAX_BLOCKS, set for this session only)."""
+    for k in ("VISIVO_XR_MAX_BLOCKS", "VISIVO_RENDER_OOC_NODE"):
+        os.environ.pop(k, None)
+    os.environ.update(extra or {})
+    os.environ["VISIVO_RENDER_OUT_OF_CORE_BYTES"] = "1"
+    os.environ["VISIVO_RENDER_OOC_BUDGET_BYTES"] = str(int(budget_bytes))
+    os.environ["VISIVO_XR_BLOCKS"] = "1" if blocks else "0"
+    if pyramid_dir:
+        os.environ["VISIVO_PYRAMID_DIR"] = pyramid_dir
+    if raytrace_gib:
+        os.environ["VISIVO_VR_RAYTRACE_BYTES"] = str(int(raytrace_gib * 2 ** 30))
+
+
+class Frame:
+    """One decoded stereo frame and what it cost."""
+
+    def __init__(self, raw, ms: float):
+        from app.render_session import _stereo as S
+        if raw.error:
+            raise RuntimeError(f"frame error: {raw.error} ({raw.code})")
+        self.header = raw.header
+        self.ms = ms
+        self.nbytes = len(raw.to_bytes())
+        self.img = np.asarray(Image.open(io.BytesIO(raw.color)).convert("RGB"))
+        d = raw.header.get("depth")
+        self.depth = S.decode_depth(raw.depth, d["width"], d["height"], d["z_near"], d["z_far"]) if d and raw.depth else None
+        self.volume = raw.header.get("volume") or {}
+
+
+class Driver:
+    """One render session and the poses sent to it."""
+
+    def __init__(self, name: str, cube: str, env: dict, eye: int):
+        self.name, self.cube, self.env, self.eye = name, cube, env, eye
+        self.n = 0
+        self.session = None
+
+    async def __aenter__(self):
+        from app.render_session._process import RenderSessionProcess
+        set_env(**self.env)
+        self.session = RenderSessionProcess(f"tiers-{self.name}", self.cube)
+        await self.session.initialize()
+        return self
+
+    async def __aexit__(self, *_):
+        await self.session.close()
+
+    async def command(self, c: dict) -> None:
+        await self.session.apply_command(c)
+
+    def pose(self, pose_kw: dict, **extra) -> dict:
+        self.n += 1
+        return M.headset_pose(self.n, self.eye, **pose_kw, depth={"scale": 1}, **extra)
+
+    async def ask(self, pose_kw: dict, **extra) -> Frame:
+        cmd = self.pose(pose_kw, **extra)
+        t0 = time.perf_counter()
+        await self.session.apply_command(cmd)
+        raw = await self.session.render_frame()
+        return Frame(raw, 1000 * (time.perf_counter() - t0))
+
+    async def settle(self, pose_kw: dict, limit: int = 40, **extra) -> list[Frame]:
+        """The page's behaviour at a new still pose: ask again while the frame
+        says it is ``refining``."""
+        frames = [await self.ask(pose_kw, **extra)]
+        while frames[-1].volume.get("refining") and len(frames) < limit:
+            frames.append(await self.ask(pose_kw, **extra))
+        if frames[-1].volume.get("refining"):
+            raise RuntimeError(f"{self.name}: still refining after {limit} frames of the same pose")
+        return frames
+
+    async def inset(self, pose_kw: dict, quality: int = 95) -> Frame:
+        return await self.ask(pose_kw, quality=quality, frame_color="jpeg",
+                              inset={"angle_deg": INSET_DEG})
+
+
+def look(threshold: float, vmax: float) -> dict:
+    """The look every condition draws with, through the session's own
+    ``set_transfer_functions`` (what the VR page sends for a volume): nothing
+    below ``threshold``, then a warm colour ramp and an opacity ramp from 0.08
+    to 0.8 at ``vmax``. Bright enough that the frame is not mostly background."""
+    t, v = threshold, vmax
+    return {"type": "set_transfer_functions",
+            "color": [[0.0, 0, 0, 0], [t, 0.25, 0.05, 0.0], [t + 0.35 * (v - t), 0.9, 0.4, 0.05], [v, 1.0, 1.0, 0.8]],
+            "opacity": [[0.0, 0.0], [t, 0.0], [t * 1.001, 0.08], [v, 0.8]]}
+
+
+def tier1_record(frames: list[Frame]) -> dict:
+    last, first = frames[-1], frames[0]
+    return {"frames": len(frames), "t_first_ms": first.ms, "t_settled_ms": sum(f.ms for f in frames),
+            "level_range_first": first.volume.get("level_range"), "blocks_first": first.volume.get("blocks"),
+            "level_range": last.volume.get("level_range"), "blocks": last.volume.get("blocks"),
+            "bytes_read": sum(f.volume.get("bytes_read") or 0 for f in frames),
+            "frame_kb": last.nbytes / 1024, "bytes_sent_total": sum(f.nbytes for f in frames),
+            "refining_at_end": bool(last.volume.get("refining")), "tier": last.header.get("tier"),
+            "renderer": last.volume.get("renderer")}
+
+
+def inset_record(f: Frame) -> dict:
+    v = f.volume
+    # The region's size and whether it was read now (a kept region reads nothing).
+    return {"tier": f.header.get("tier"), "ms": f.ms, "level": v.get("level"),
+            "region_ms": v.get("region_ms"), "read_ms": v.get("read_ms"), "march_ms": v.get("march_ms"),
+            "frame_kb": f.nbytes / 1024, "unavailable": f.header.get("inset_unavailable"),
+            "region_bytes": v.get("bytes"), "cached": v.get("cached"),
+            "bytes_read": 0 if v.get("cached") else v.get("bytes")}
+
+
+def image_metrics(img, ref, rects, depth=None, ref_depth=None, voxel_m=1.0, composed=None) -> dict:
+    """PSNR / SSIM of ``img`` against ``ref`` over the whole frame, over the lit
+    pixels (either picture off the background, grown 4 px) and inside the inset's
+    rectangle, and the depth error inside the rectangle."""
+    from scipy import ndimage
+    lit = ndimage.binary_dilation(M.lit_mask(img, ref), iterations=4)
+    out = {"frame_psnr": M.per_eye(M.psnr, img, ref), "frame_ssim": M.per_eye(M.ssim, img, ref),
+           "lit_psnr": M.psnr(img, ref, lit), "lit_fraction": float(lit.mean()),
+           "rect_psnr": M.per_eye(M.psnr, img, ref, rects), "rect_ssim": M.per_eye(M.ssim, img, ref, rects)}
+    if depth is not None and ref_depth is not None:
+        errs = [M.depth_error(M.crop_rect(d, r), M.crop_rect(rd, r), voxel_m)
+                for d, rd, r in zip(M.split_eyes(depth), M.split_eyes(ref_depth), rects)]
+        out["depth_rect"] = {k: float(np.nanmean([e[k] for e in errs])) if any(np.isfinite(e[k]) for e in errs) else None
+                             for k in ("median_vox", "p95_vox", "missing", "extra")}
+    return out
+
+
+def save(path: Path, img) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.clip(np.rint(img), 0, 255).astype(np.uint8)).save(path)
+
+
+async def run_dataset(a) -> dict:
+    from app.render_session import _stereo as S
+    from app.render_session import _stereo_inset as I
+    nx, ny, nz = fits_shape(a.cube)
+    out_dir = Path(a.out) / a.label
+    ref_budget = (nx + 2) * (ny + 2) * (nz + 2) * 4 * 1.02
+    budget = a.budget_mib * 2 ** 20
+    common = dict(pyramid_dir=a.pyramid_dir, raytrace_gib=a.raytrace_gib)
+    tuned = dict(common, extra=dict(kv.split("=", 1) for kv in a.env))
+    raw = {"label": a.label, "cube": os.path.basename(a.cube), "shape_xyz": [nx, ny, nz], "eye_px": a.eye,
+           "threshold": a.threshold, "vmax": a.vmax, "env": a.env, "budget_mib": a.budget_mib, "machine": machine(), "inset_deg": INSET_DEG,
+           "records": []}
+    ref_env = dict(blocks=False, budget_bytes=ref_budget, **common)
+    whole_env = dict(blocks=False, budget_bytes=budget, **tuned)
+    blocks_env = dict(blocks=True, budget_bytes=budget, **tuned)
+    cube_names = list(POSES)
+    async with Driver("ref", a.cube, ref_env, a.eye) as ref:
+        await ref.command(look(a.threshold, a.vmax))
+        for pname, crop in [(p, c) for p in POSES for c in (False, True)]:
+            spec = POSES[pname]
+            pose_kw = spec["pose"]
+            box = spec["crop"] if crop else None
+            voxel = pose_kw["side"] / max(nx, ny, nz)
+            tag = f"{pname}_{'crop' if crop else 'full'}"
+            await ref.command({"type": "set_crop", "box": box})
+            rf = (await ref.settle(pose_kw, quality=100))[-1]
+            assert rf.volume.get("level_range") == [0, 0], f"reference is not level 0: {rf.volume}"
+            save(out_dir / "img" / f"{tag}_ref.png", rf.img)
+            # The floor of every comparison below: the same level-0 frame at the page's JPEG 95.
+            r95 = (await ref.settle(pose_kw, quality=95))[-1]
+            # Fresh whole-level and block sessions for each pose: nothing of an earlier pose
+            # in their block caches (the OS cache is warm: the pyramid was just built or read).
+            async with Driver("whole", a.cube, whole_env, a.eye) as whole, \
+                    Driver("blocks", a.cube, blocks_env, a.eye) as blocks:
+                for d in (whole, blocks):
+                    await d.command(look(a.threshold, a.vmax))
+                    await d.command({"type": "set_crop", "box": box})
+                rec = {"pose": pname, "crop": crop,
+                       "reference": {"level_range": rf.volume["level_range"], "ms": rf.ms, "kb": rf.nbytes / 1024}}
+                wf = await whole.settle(pose_kw, quality=95)
+                bf = await blocks.settle(pose_kw, quality=95)
+                rec["whole"], rec["blocks"] = tier1_record(wf), tier1_record(bf)
+                parsed = S.parse_pose(blocks.pose(pose_kw))
+                size = a.eye
+                rects = [dict(zip("xywh", r)) for r in I.inset_rects(parsed.eyes, size, size, INSET_DEG)]
+                i1 = await blocks.inset(pose_kw)
+                rec["inset_first"] = inset_record(i1)
+                i2 = await blocks.inset(pose_kw)
+                rec["inset_again"] = inset_record(i2)
+                rec["still_to_inset_ms"] = (max(STILL_DWELL_MS, rec["blocks"]["t_settled_ms"]) + i1.ms
+                                            if i1.header.get("tier") == 2 else None)
+                # The same pose again after another one: the sessions' block caches warm.
+                other = POSES[cube_names[(cube_names.index(pname) + 1) % len(cube_names)]]["pose"]
+                await whole.settle(other, quality=95)
+                await blocks.settle(other, quality=95)
+                rec["whole_revisit"] = tier1_record(await whole.settle(pose_kw, quality=95))
+                rec["blocks_revisit"] = tier1_record(await blocks.settle(pose_kw, quality=95))
+                hr = i1.header.get("inset", {}).get("eyes")
+                rec["rect_matches_header"] = bool(hr) and all(
+                    (h["x"], h["y"], h["w"], h["h"]) == (r["x"], r["y"], r["w"], r["h"]) for h, r in zip(hr, rects))
+                wl, bl = wf[-1], bf[-1]
+                rec["metrics"] = {"floor": image_metrics(r95.img, rf.img, rects, r95.depth, rf.depth, voxel),
+                                  "whole": image_metrics(wl.img, rf.img, rects, wl.depth, rf.depth, voxel),
+                                  "blocks": image_metrics(bl.img, rf.img, rects, bl.depth, rf.depth, voxel)}
+                save(out_dir / "img" / f"{tag}_whole.png", wl.img)
+                save(out_dir / "img" / f"{tag}_blocks.png", bl.img)
+                if i1.header.get("tier") == 2:
+                    # The inset alone against the reference's rectangle, and the page's composite.
+                    zero = [dict(x=0, y=0, w=r["w"], h=r["h"]) for r in rects]
+                    ref_rect = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(rf.img), rects)], axis=1)
+                    ref_dep = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(rf.depth), rects)], axis=1)
+                    m = image_metrics(i1.img, ref_rect, zero, i1.depth, ref_dep, voxel)
+                    rec["metrics"]["inset_alone"] = {k: v for k, v in m.items() if k not in ("lit_fraction",)}
+                    comp = M.composite_inset(bl.img, i1.img, rects, i1.header["inset"]["feather"])
+                    rec["metrics"]["inset_composite"] = image_metrics(comp, rf.img, rects)
+                    save(out_dir / "img" / f"{tag}_inset.png", i1.img)
+                    save(out_dir / "img" / f"{tag}_composite.png", comp)
+                print(f"[{a.label}] {tag}: whole L{wl.volume.get('level_range')} "
+                      f"{rec['metrics']['whole']['frame_psnr']:.1f} dB | blocks L{bl.volume.get('level_range')} "
+                      f"x{bl.volume.get('blocks')} {rec['metrics']['blocks']['frame_psnr']:.1f} dB, "
+                      f"{rec['blocks']['t_settled_ms']:.0f} ms | inset tier {i1.header.get('tier')} {i1.ms:.0f} ms "
+                      f"({rec['inset_again']['ms']:.0f} ms again)", flush=True)
+                raw["records"].append(rec)
+    (out_dir).mkdir(parents=True, exist_ok=True)
+    (out_dir / "raw.json").write_text(json.dumps(raw, indent=1, default=float))
+    return raw
+
+
+# -- the report ---------------------------------------------------------------------
+
+def rows_of(raw: dict) -> list[dict]:
+    """One row per (pose, crop, condition) of a dataset's first visit."""
+    rows = []
+    for rec in raw["records"]:
+        crop = rec["crop"]
+        base = {"dataset": raw["label"], "pose": rec["pose"], "crop": "crop" if crop else "full"}
+        fl = rec["metrics"]["floor"]
+        rows.append({**base, "cond": "0", "name": "level 0, JPEG 95 (floor)", "levels": "0", "blocks": 1,
+                     "bytes_read_mb": None, "frames": 1, "levels_first": "0", "t_first_ms": None, "t_tier1_ms": None,
+                     "t_revisit_ms": None, "frame_kb": None, "frame_psnr": fl["frame_psnr"], "frame_ssim": fl["frame_ssim"],
+                     "lit_psnr": fl["lit_psnr"], "rect_psnr": fl["rect_psnr"], "rect_ssim": fl["rect_ssim"],
+                     "depth_med_vox": (fl.get("depth_rect") or {}).get("median_vox"),
+                     "depth_p95_vox": (fl.get("depth_rect") or {}).get("p95_vox"),
+                     "depth_missing": (fl.get("depth_rect") or {}).get("missing"), "t_inset_ms": None, "t_inset_again_ms": None})
+        for cond, key, name in (("1c" if crop else "1", "whole", "whole level"),
+                                ("3" if crop else "2", "blocks", "blocks")):
+            t, m = rec[key], rec["metrics"][key]
+            d = m.get("depth_rect") or {}
+            rows.append({**base, "cond": cond, "name": name + (" + crop" if crop else ""),
+                         "levels": "-".join(str(x) for x in dict.fromkeys(t["level_range"] or [])), "blocks": t["blocks"],
+                         "bytes_read_mb": t["bytes_read"] / 2 ** 20,
+                         "frames": t["frames"], "levels_first": "-".join(str(x) for x in dict.fromkeys(t["level_range_first"] or [])),
+                         "t_first_ms": t["t_first_ms"], "t_tier1_ms": t["t_settled_ms"],
+                         "t_revisit_ms": rec[key + "_revisit"]["t_settled_ms"],
+                         "frame_kb": t["frame_kb"], "frame_psnr": m["frame_psnr"], "frame_ssim": m["frame_ssim"],
+                         "lit_psnr": m["lit_psnr"], "rect_psnr": m["rect_psnr"], "rect_ssim": m["rect_ssim"],
+                         "depth_med_vox": d.get("median_vox"), "depth_p95_vox": d.get("p95_vox"),
+                         "depth_missing": d.get("missing"), "t_inset_ms": None, "t_inset_again_ms": None})
+        for cond, key, name in (("4c" if crop else "4", "inset_alone", "inset alone"),
+                                ("4c" if crop else "4", "inset_composite", "inset composited")):
+            m = rec["metrics"].get(key)
+            if not m:
+                continue
+            i1, i2 = rec["inset_first"], rec["inset_again"]
+            d = m.get("depth_rect") or {}
+            rows.append({**base, "cond": cond, "name": name + (" (crop)" if crop else ""),
+                         "levels": str(i1["level"]), "blocks": None, "bytes_read_mb": (i1["bytes_read"] / 2 ** 20 if i1["bytes_read"] is not None else None),
+                         "frames": 1, "t_first_ms": None,
+                         "t_tier1_ms": None, "t_revisit_ms": None,
+                         "frame_kb": i1["frame_kb"], "frame_psnr": m.get("frame_psnr") if key == "inset_composite" else None,
+                         "frame_ssim": m.get("frame_ssim") if key == "inset_composite" else None,
+                         "lit_psnr": m.get("lit_psnr"), "rect_psnr": m["rect_psnr"], "rect_ssim": m["rect_ssim"],
+                         "depth_med_vox": d.get("median_vox"), "depth_p95_vox": d.get("p95_vox"),
+                         "depth_missing": d.get("missing"), "t_inset_ms": i1["ms"], "t_inset_again_ms": i2["ms"]})
+    return rows
+
+
+COLUMNS = [("pose", "pose"), ("crop", "view"), ("cond", "cond"), ("name", "frame"), ("levels", "level"),
+           ("blocks", "blocks"), ("bytes_read_mb", "read MB"), ("frames", "frames"),
+           ("t_first_ms", "first ms"), ("t_tier1_ms", "settled ms"), ("t_revisit_ms", "revisit ms"),
+           ("t_inset_ms", "inset ms"), ("t_inset_again_ms", "inset again ms"), ("frame_kb", "KB/frame"),
+           ("frame_psnr", "frame PSNR"), ("frame_ssim", "frame SSIM"), ("rect_psnr", "rect PSNR"),
+           ("rect_ssim", "rect SSIM"), ("depth_med_vox", "depth med (vox)"), ("depth_p95_vox", "depth p95 (vox)")]
+
+
+def report(out: Path) -> None:
+    raws = [json.loads(p.read_text()) for p in sorted(out.glob("*/raw.json"))]
+    lines = ["# VR refinement tiers against a level-0 reference (epic #897)", "",
+             "Frames drawn by the backend's render session for fixed headset poses (eye buffer "
+             "{eye} px, 90 degree field of view, quality 95; reference JPEG 100 at level 0, same pose, look and crop). "
+             "PSNR (dB) and SSIM are the mean of the two eyes. *frame*: the whole eye buffer; *rect*: the inset's "
+             "rectangle ({deg:g} degrees around the view axis). Depth error in level-0 voxels where both have a "
+             "sample. Each pose is measured in fresh whole-level and block sessions (nothing cached by the session; the OS "
+             "file cache is warm). *first ms*: pose to the first frame; *settled ms*: until the frame stopped saying "
+             "*refining* (the page asks the same pose again); *revisit ms*: the same pose again after another one, "
+             "the session's block cache warm; *inset ms*: the inset frame, first (region read) and again "
+             "(region kept). ""The page waits {dwell:g} ms of stillness before it asks for the inset.", ""]
+    lines[2] = lines[2].format(eye=raws[0]["eye_px"] if raws else "?", deg=raws[0]["inset_deg"] if raws else 0,
+                               dwell=STILL_DWELL_MS)
+    allrows = []
+    for raw in raws:
+        mc = raw["machine"]
+        lines += [f"## {raw['label']}: {raw['shape_xyz'][0]} x {raw['shape_xyz'][1]} x {raw['shape_xyz'][2]} "
+                  f"({raw['cube']})", "",
+                  f"{mc['cpu']}, {mc['cores']} cores, {mc['ram_gib']} GiB; GPU budget {raw['budget_mib']} MiB; "
+                  f"threshold {raw['threshold']:g}, ramps to {raw['vmax']:g}"
+                  + (f"; {' '.join(raw['env'])}" if raw.get("env") else "") + "; OS cache warm (the cube and its pyramid were just written or read).", "",
+                  "| " + " | ".join(c[1] for c in COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
+        for r in rows_of(raw):
+            allrows.append(r)
+            lines.append("| " + " | ".join(M.fmt(r[k], 1 if k not in ("frame_ssim", "rect_ssim") else 3)
+                                           if k not in ("pose", "crop", "cond", "name", "levels") else str(r[k])
+                                           for k, _ in COLUMNS) + " |")
+        lines.append("")
+    SUMMARY.mkdir(parents=True, exist_ok=True)
+    (SUMMARY / "vr_refinement_tiers.md").write_text("\n".join(lines) + "\n")
+    with open(SUMMARY / "vr_refinement_tiers.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["dataset"] + [k for k, _ in COLUMNS] + ["lit_psnr", "depth_missing"])
+        for r in allrows:
+            w.writerow([r["dataset"]] + [r[k] for k, _ in COLUMNS] + [r["lit_psnr"], r["depth_missing"]])
+    print("\n".join(lines))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--cube", required=True)
+    r.add_argument("--label", required=True)
+    r.add_argument("--threshold", type=float, required=True)
+    r.add_argument("--vmax", type=float, required=True, help="the value the colour and opacity ramps end at")
+    r.add_argument("--budget-mib", type=float, default=2048.0, help="the GPU budget of the tier-1 sessions (the backend's default is 2048)")
+    r.add_argument("--env", action="append", default=[], metavar="K=V",
+                   help="backend variables for the whole-level and blocks sessions, e.g. VISIVO_XR_MAX_BLOCKS=16 VISIVO_RENDER_OOC_NODE=128")
+    r.add_argument("--eye", type=int, default=1024)
+    r.add_argument("--pyramid-dir", default=None)
+    r.add_argument("--raytrace-gib", type=float, default=None)
+    r.add_argument("--out", default=str(DEFAULT_OUT))
+    p = sub.add_parser("report")
+    p.add_argument("--out", default=str(DEFAULT_OUT))
+    a = ap.parse_args()
+    if a.cmd == "report":
+        report(Path(a.out))
+        return 0
+    asyncio.run(run_dataset(a))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
