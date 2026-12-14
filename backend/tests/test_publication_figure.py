@@ -352,6 +352,53 @@ def test_horizontal_bar_ticks_follow_the_levelled_length(side):
     assert len(shown) <= max(2, length_pt // (8.0 * tick_size))
 
 
+@pytest.mark.parametrize("projection", ["plain", "wcs"])
+@pytest.mark.parametrize("shape", [(100, 400), (400, 100), (200, 200)])
+@pytest.mark.parametrize("side", ["right", "left", "top", "bottom"])
+def test_colour_bar_is_clear_of_the_axes_labels(shape, side, projection):
+    """A bar on any side stands beyond the tick labels and the axis label of that side, for
+    a wide picture (little room between its slot and its labels) as for a tall one (#883)."""
+    from astropy.wcs import WCS
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from app.publication_figure import _clear_of_labels, _level_with_image
+    fig = Figure(figsize=(6, 4), dpi=100)
+    FigureCanvasAgg(fig)
+    data = np.random.default_rng(1).random(shape)
+    if projection == "wcs":
+        wcs = WCS(naxis=2)
+        wcs.wcs.ctype = ["GLON-CAR", "GLAT-CAR"]
+        wcs.wcs.crval = [10.0, 0.0]
+        wcs.wcs.crpix = [shape[1] / 2, shape[0] / 2]
+        wcs.wcs.cdelt = [-0.0003, 0.0003]
+        ax = fig.add_subplot(1, 1, 1, projection=wcs)
+        ax.set_xlabel("Galactic longitude", fontsize=11)
+        ax.set_ylabel("Galactic latitude", fontsize=11)
+    else:
+        ax = fig.add_subplot(1, 1, 1)
+        ax.set_xlabel("Galactic longitude", fontsize=11)
+        ax.set_ylabel("Galactic latitude", fontsize=11)
+    ax.set_title("A long title over the picture", fontsize=12)
+    image = ax.imshow(data, origin="lower", aspect="equal")
+    pad = {"right": 0.04, "left": 0.16, "bottom": 0.14, "top": 0.04}[side]
+    bar = fig.colorbar(image, ax=ax, location=side, fraction=0.046, pad=pad)
+    bar.set_label("Jy/beam", fontsize=11)
+    _level_with_image(ax, [bar.ax], side)
+    _clear_of_labels(fig, ax, [bar.ax], side)
+    renderer = fig.canvas.get_renderer()
+    ax.title.set_visible(False)   # above a top bar the title stands beyond it, as drawn
+    plot = ax.get_tightbbox(renderer)
+    strip = bar.ax.get_window_extent(renderer)
+    both = bar.ax.get_tightbbox(renderer)
+    for name, box in (("bar", strip), ("bar and its labels", both)):
+        clear_x = box.x1 <= plot.x0 + 0.5 or box.x0 >= plot.x1 - 0.5
+        clear_y = box.y1 <= plot.y0 + 0.5 or box.y0 >= plot.y1 - 0.5
+        assert clear_x or clear_y, f"{name} runs into the axes labels: {box} vs {plot}"
+    # And the bar's own labels stay inside the figure at the default size.
+    figbox = fig.bbox
+    assert both.x0 >= -1 and both.y0 >= -1 and both.x1 <= figbox.x1 + 1 and both.y1 <= figbox.y1 + 1, both
+
+
 def test_format_of():
     from app.publication_figure import format_of
     assert [format_of(n) for n in ("a.PDF", "a.svg", "a.eps", "a.png", "a", "a.tif")] == [
