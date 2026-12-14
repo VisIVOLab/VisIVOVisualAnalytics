@@ -582,7 +582,8 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
         // A layer that is not the base image is not a dataset of the backend session: it
         // is opened for the figure, and closed again when the figure is done with
         // (Context::keepAlive). Its values are in its own file's unit, not in the one
-        // the window shows the base image in.
+        // the window shows the base image in; the unit it is shown in is its own choice
+        // (Show as on that layer), applied below with the colour range that is in it (#915).
         const QString layerPath = this->layers->layerFilepath(row);
         const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
         const QString session = this->remoteSessionId;
@@ -614,13 +615,15 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
                 c.closeDataset(id, ignored);
             });
         });
-    } else if (const double scale = BackendClient::displayValueScale(this->remoteDatasetId);
-               scale != 1.0) {
-        // The unit the window shows: the colour range read below is in it, so the backend is
-        // told the factor and the name and draws and labels the figure in that unit (#856).
-        o.valueScale = scale;
-        o.valueUnit = this->shownBunit();
     }
+    // The unit the window shows the layer in: the colour range read below is in it, so the
+    // backend is told the factor and the name and draws and labels the figure in that unit
+    // (#856). The base image follows the dataset's choice, another layer its own (#915).
+    vf::drawInShownUnit(o,
+                        vf::shownScaleOfFigureLayer(
+                                !other, BackendClient::displayValueScale(this->remoteDatasetId),
+                                other ? this->layers->valueUnit(row).scale : 1.0),
+                        other ? this->layerShownUnit(row) : this->shownBunit());
 
     // The colours as the window shows them: the map's name, and its table, which the
     // dialog sends when the backend draws that map only approximately by name.

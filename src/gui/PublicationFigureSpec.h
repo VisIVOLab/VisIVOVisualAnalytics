@@ -532,6 +532,28 @@ private:
     mutable std::map<int, QByteArray> m_cache;
 };
 
+/// Tells the figure to draw in the unit the window shows the layer in (Units > Show as,
+/// issues #856 and #915), when it is not the file's: @p scale is what the file's values are
+/// multiplied by, @p unit its name. The colour range already in @p o is in that unit, so
+/// pixels, range and bar label must all be taken from it. A scale that is no scale
+/// (1, zero, negative, not finite) leaves the file's own unit.
+inline void drawInShownUnit(Options &o, double scale, const QString &unit)
+{
+    if (scale == 1.0 || !(scale > 0.0) || !std::isfinite(scale))
+        return;
+    o.valueScale = scale;
+    o.valueUnit = unit;
+}
+
+/// The factor from the values of the dataset the backend draws to the values the window
+/// shows for the layer the figure is of: the base image follows the dataset's display
+/// scale; any other layer is a dataset opened for the figure (its file's own values) and
+/// keeps the scale of its own unit choice.
+inline double shownScaleOfFigureLayer(bool baseImage, double datasetScale, double layerScale)
+{
+    return baseImage ? datasetScale : layerScale;
+}
+
 /// The output name for @p stem in @p format ("field" + "pdf" = "field.pdf").
 inline QString outputName(const QString &stem, const QString &format)
 {
