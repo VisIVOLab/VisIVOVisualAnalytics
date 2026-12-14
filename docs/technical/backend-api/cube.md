@@ -427,7 +427,7 @@ channel's, `per_channel: true`), `bunit`,
 `pixel_scale_arcsec`, `render_out_of_core` (`true` when a render session draws
 this cube out of core from its brick pyramid, above
 `VISIVO_RENDER_OUT_OF_CORE_BYTES` as 32-bit floats; its stereo frames then
-come from one pyramid level, see
+come from blocks of the pyramid, see
 [Stereo frames for a headset](render.md#stereo-frames-for-a-headset)), `source`
 (`cube` or `pyramid`), `pyramid` (`null`, or `level`, `levels`, `level_shape`
 `[width, height, depth]`, `extra_factors`, `asked_factors`, `brick`, `reduction`), `modes`

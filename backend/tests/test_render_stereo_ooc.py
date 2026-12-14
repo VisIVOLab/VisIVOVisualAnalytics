@@ -154,7 +154,11 @@ async def test_out_of_core_stereo_frames_match_the_in_core_ones(tmp_path, monkey
     h_in, d_in = _depth(inside["stereo"])
     h_out, d_out = _depth(outside["stereo"])
     assert "volume" not in h_in
-    assert h_out["volume"] == {"out_of_core": True, "level": budget_level, "levels": 3}
+    volume = dict(h_out["volume"])
+    assert volume.pop("bytes_read") > 0            # the whole level, read for the first pose
+    assert volume == {"out_of_core": True, "level": budget_level, "levels": 3,
+                      "level_range": [budget_level, budget_level], "blocks": 1,
+                      "refining": False}
     # The ray step: half a voxel of the volume drawn, as the drawing mapper
     # holds it (level 1's voxels are two of the cube's).
     assert [e["sample_distance"] for e in h_in["eye_ms"]] == [0.5, 0.5]
@@ -230,20 +234,17 @@ def test_only_a_level_that_fits_nowhere_refuses_stereo_for_good():
     """A ValueError (no level fits) becomes an `out_of_core` refusal; a level
     that could not be shown this time is an error without a code, so the page
     keeps its session and asks again."""
-    class Stub:
-        def __init__(self, exc):
-            self.exc = exc
-
-        def show_whole_level(self, *_a):
-            raise self.exc
-
     class Session(S.StereoMixin):
         def __init__(self, exc):
+            self.exc = exc
             self._xr_error = None
             self._xr_pose = S.parse_pose(pose(3, 64))
-            self._ooc = Stub(exc)
+            self._ooc = object()
             self._xr_max_3d = 2048
             self._render_window = self._renderer = None
+
+        def _show_out_of_core(self, *_a):
+            raise self.exc
 
     gone = Session(ValueError("no level of the cube fits the budget")).\
         _render_xr_frame_on_thread()

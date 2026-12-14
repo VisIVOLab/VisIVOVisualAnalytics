@@ -4,7 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from app.brick_lod import Camera, Node, PyramidLayout, choose_nodes, node_box, projected_voxel_px
+from app.brick_lod import (Camera, Focus, Node, PyramidLayout, _node_voxels, choose_nodes, focus_weight,
+                           node_box, projected_voxel_px)
 from app.brick_pyramid import level_shapes
 
 BRICK, NODE = 16, 32
@@ -174,3 +175,119 @@ def test_culling_uses_the_extent_of_the_voxels():
                     planes=[(-1.0, 0.0, 0.0, 15.75)])
     nodes = choose_nodes(layout, camera, budget_voxels=10 ** 6, node_size=16)
     assert any(n.level == 0 and n.ix == 1 for n in nodes)
+
+
+# -- the headset's options (#895): off by default, the desktop's choice unchanged --
+
+def _keys(nodes):
+    return [(n.level, n.ix, n.iy, n.iz) for n in nodes]
+
+
+def test_without_the_options_the_choice_is_the_desktops():
+    """Two fixed choices, taken from the code before ``clip_box``, ``focus`` and
+    several frusta existed: a mixed-level cover under a budget, and a
+    perspective view with frustum planes, a direction, a halo and a block
+    limit."""
+    layout = _layout()
+    nodes = choose_nodes(layout, _near(layout), budget_voxels=120_000, node_size=NODE)
+    assert _keys(nodes) == [(0, 4, 0, 0), (0, 4, 0, 1), (0, 4, 0, 2), (0, 4, 0, 3), (0, 4, 1, 0),
+                            (0, 4, 1, 1), (0, 4, 1, 2), (0, 4, 1, 3), (1, 2, 1, 0), (1, 2, 1, 1),
+                            (2, 0, 0, 0)]
+    camera = Camera(position=(60.0, 60.0, -30.0), viewport_height_px=1500, view_angle=40,
+                    direction=(0.1, 0.1, 1.0),
+                    planes=[(1, 0, 0, -30), (-1, 0, 0, 100), (0, 1, 0, -20), (0, -1, 0, 120),
+                            (0, 0, 1, 50), (0, 0, -1, 300)])
+    nodes = choose_nodes(layout, camera, budget_voxels=300_000, node_size=NODE, max_nodes=14, halo=1)
+    assert _keys(nodes) == [(1, 0, 0, 0), (1, 0, 0, 1), (1, 0, 1, 0), (1, 0, 1, 1),
+                            (1, 1, 0, 0), (1, 1, 0, 1), (1, 1, 1, 0), (1, 1, 1, 1)]
+
+
+def _cube128():
+    """A 128-voxel cube (whole nodes at every level), seen from a distance
+    where every node's voxels look much larger than a pixel: the budget alone
+    decides how far the blocks are refined."""
+    layout = _layout((128, 128, 128))
+    eye = np.array((64.0, 64.0, -200.0))
+    axis = (np.array((110.0, 110.0, 30.0)) - eye)
+    axis /= np.linalg.norm(axis)
+    camera = Camera(position=tuple(eye), viewport_height_px=1000, view_angle=20,
+                    direction=tuple(axis))
+    return layout, camera, axis
+
+
+def test_a_clip_box_spends_the_budget_inside_it():
+    layout, camera, _ = _cube128()
+    budget = 600_000
+    free = choose_nodes(layout, camera, budget_voxels=budget, node_size=NODE)
+    box = (0.0, 40.0, 0.0, 40.0, 0.0, 40.0)           # a corner of the cube
+    clipped = choose_nodes(layout, camera, budget_voxels=budget, node_size=NODE, clip_box=box)
+    assert sum(_node_voxels(layout, NODE, n) for n in clipped) <= budget
+    for n in clipped:                                   # every block meets the box
+        lo, hi = node_box(layout, NODE, n)
+        assert all(hi[i] - 0.5 > box[2 * i] and lo[i] - 0.5 < box[2 * i + 1] for i in range(3))
+    # Without the box the budget leaves the cube in two levels; the crop gets level 0.
+    assert {n.level for n in free} == {0, 1}
+    assert {n.level for n in clipped} == {0} and len(clipped) < len(free)
+    # A box away from the cube leaves nothing.
+    assert choose_nodes(layout, camera, budget_voxels=budget, node_size=NODE,
+                        clip_box=(500, 600, 500, 600, 500, 600)) == []
+
+
+def test_a_node_is_in_view_when_either_frustum_has_it():
+    layout = _layout()
+    nz, ny, nx = layout.shapes[0]
+    left = [(1, 0, 0, -90), (-1, 0, 0, 120), (0, 1, 0, 1000), (0, -1, 0, 1000),
+            (0, 0, 1, 1000), (0, 0, -1, 1000)]          # x in [90, 120]
+    right = [(1, 0, 0, 0), (-1, 0, 0, 30), (0, 1, 0, 1000), (0, -1, 0, 1000),
+             (0, 0, 1, 1000), (0, 0, -1, 1000)]         # x in [0, 30]
+    base = dict(position=(70.0, 60.0, -5.0), viewport_height_px=4000)
+    one = choose_nodes(layout, Camera(**base, planes=left), budget_voxels=10 ** 9, node_size=NODE)
+    both = choose_nodes(layout, Camera(**base, planes=left, more_planes=(right,)),
+                        budget_voxels=10 ** 9, node_size=NODE)
+    xs = lambda nodes: {int(node_box(layout, NODE, n)[0][0]) for n in nodes}   # noqa: E731
+    assert max(xs(one)) >= 90 and min(xs(one)) >= 64
+    assert min(xs(both)) == 0 and max(xs(both)) >= 90 and len(both) > len(one)
+
+
+def test_the_focus_refines_the_view_centre_first():
+    layout, camera, axis = _cube128()
+    budget = 600_000
+    eye = np.asarray(camera.position)
+    plain = choose_nodes(layout, camera, budget_voxels=budget, node_size=NODE)
+    centred = choose_nodes(layout, camera, budget_voxels=budget, node_size=NODE,
+                           focus=Focus(axis=tuple(axis), sigma_deg=5.0, floor=0.05))
+
+    def mean_angle_of_finest(nodes):
+        finest = [n for n in nodes if n.level == min(m.level for m in nodes)]
+        out = []
+        for n in finest:
+            lo, hi = node_box(layout, NODE, n)
+            d = (lo + hi) / 2 - eye
+            out.append(np.degrees(np.arccos(np.dot(d, axis) / np.linalg.norm(d))))
+        return float(np.mean(out))
+
+    assert sum(_node_voxels(layout, NODE, n) for n in centred) <= budget
+    assert (_covered(layout, centred) == 1).all()             # still a complete cover
+    # The same number of finest blocks, but around the view axis (measured:
+    # 27 degrees from it without a focus, 6 with).
+    assert min(n.level for n in centred) == min(n.level for n in plain) == 0
+    assert mean_angle_of_finest(centred) < 0.5 * mean_angle_of_finest(plain)
+
+
+def test_the_focus_weight_falls_with_the_angle_and_counts_a_covering_node_whole():
+    layout = _layout()
+    camera = Camera(position=(-60.0, 60.0, 50.0), viewport_height_px=700, direction=(1.0, 0.0, 0.0))
+    focus = Focus(axis=(1.0, 0.0, 0.0), sigma_deg=10.0, floor=0.1)
+    on_axis = focus_weight(layout, NODE, Node(0, 2, 1, 1), camera, focus)       # x 64..96, y 32..64, z 32..64
+    off_axis = focus_weight(layout, NODE, Node(0, 2, 3, 0), camera, focus)      # y 96..120
+    assert on_axis == pytest.approx(1.0) and 0.1 <= off_axis < 0.5
+    inside = Camera(position=(70.0, 40.0, 40.0), viewport_height_px=700, direction=(0.0, 1.0, 0.0))
+    assert focus_weight(layout, NODE, Node(0, 2, 1, 1), inside, focus) == 1.0
+
+
+def test_the_focus_does_not_refine_a_node_that_is_already_fine_enough():
+    layout = _layout()
+    far = Camera(position=(70.0, 60.0, -1e6), viewport_height_px=1000, direction=(0.0, 0.0, 1.0))
+    focus = Focus(axis=(0.0, 0.0, 1.0))
+    nodes = choose_nodes(layout, far, budget_voxels=10 ** 9, node_size=NODE, focus=focus)
+    assert min(n.level for n in nodes) == len(layout.shapes) - 1

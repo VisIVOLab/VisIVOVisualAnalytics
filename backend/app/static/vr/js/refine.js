@@ -432,6 +432,38 @@ export function poseChanged(aSent, aNow, minDeg = 0.05, minMetres = 0.0005) {
   return d.angleDeg > minDeg || d.metres > minMetres;
 }
 
+// ── What an out-of-core frame was drawn from (issue #895) ───────────────────
+
+/** Poses asked again in a row while the backend says a finer set is loading. */
+export const MAX_REFINE_ASKS = 40;
+
+/**
+ * The count of poses asked again in a row, and the pose it counts for: back to
+ * zero when the head really moved to a new pose (the pose change the page asks
+ * a frame for), so a still head that settled after 40 asks gets its set again
+ * once it moves.
+ */
+export function refineAsksFor(asks, base, aNow) {
+  return poseChanged(base, aNow, 0.2, 0.0015) ? { asks: 0, base: Float32Array.from(aNow) } : { asks, base };
+}
+
+/** The frame header's `volume` (out of core): pyramid levels, blocks, bytes read. */
+export function outOfCoreSummary(v) {
+  if (!v) return null;
+  const range = Array.isArray(v.level_range) ? v.level_range : [v.level, v.level];
+  return { level: range[0], level_max: range[1], blocks: v.blocks ?? 1,
+    bytes_read: v.bytes_read ?? 0, refining: !!v.refining };
+}
+
+/** The HUD server line's tail for it: "  pyramid level 0-2, 6 blocks (loading)". */
+export function outOfCoreHud(v) {
+  const o = outOfCoreSummary(v);
+  if (!o || !Number.isInteger(o.level)) return '';
+  const levels = o.level === o.level_max ? `${o.level}` : `${o.level}-${o.level_max}`;
+  const mb = o.bytes_read ? `, read ${(o.bytes_read / 1e6).toFixed(1)} MB` : '';
+  return `  pyramid level ${levels}${o.blocks > 1 ? `, ${o.blocks} blocks` : ''}${mb}${o.refining ? ' (loading)' : ''}`;
+}
+
 // ── The page's look as session commands ─────────────────────────────────────
 
 /**

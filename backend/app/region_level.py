@@ -29,6 +29,7 @@ Nothing here builds a pyramid.
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import Any
 
@@ -47,15 +48,18 @@ def max_bytes() -> int:
     return int(os.environ.get("VISIVO_REGION_LEVEL_MAX_BYTES", str(DEFAULT_MAX_BYTES)))
 
 
+def box_dims(box, ghost: int) -> tuple[int, int, int]:
+    """Samples along x, y, z of the inclusive ``box`` ``(x0, x1, y0, y1, z0,
+    z1)`` with ``ghost`` samples on every side (0 along an inverted axis)."""
+    x0, x1, y0, y1, z0, z1 = (int(v) for v in box)
+    return tuple(max(0, b - a + 1 + 2 * int(ghost)) for a, b in ((x0, x1), (y0, y1), (z0, z1)))
+
+
 def box_bytes(box, ghost: int) -> int:
     """Bytes of the float32 answer for the inclusive ``box`` ``(x0, x1, y0,
     y1, z0, z1)`` with ``ghost`` samples on every side (0 for an inverted
     box, which is refused later as outside the level)."""
-    x0, x1, y0, y1, z0, z1 = (int(v) for v in box)
-    n = 4
-    for a, b in ((x0, x1), (y0, y1), (z0, z1)):
-        n *= max(0, b - a + 1 + 2 * int(ghost))
-    return n
+    return 4 * math.prod(box_dims(box, ghost))      # Python integers: a huge box must not wrap
 
 
 def cube_shape(full) -> tuple[int, ...]:
@@ -123,6 +127,41 @@ def strided_region(data, level: int, region, ghost: int) -> np.ndarray:
     repeat_edges(out, [a - (r.start - g) for r, a in zip(region, lo)],
                  [(r.stop + g) - b for r, b in zip(region, hi)])
     return out
+
+
+def finest_box_level(crop, shapes, budget_voxels: int, ghost: int = 1,
+                     max_side: int | None = None) -> tuple[int, tuple[int, ...]] | None:
+    """The finest level whose box for ``crop`` fits ``budget_voxels`` (ghosts
+    included) and, with ``max_side``, a 3-D texture side on every axis; with
+    that level's inclusive box ``(x0, x1, y0, y1, z0, z1)`` of level voxels.
+
+    ``crop`` is ``(x0, x1, y0, y1, z0, z1)`` in level-0 voxel coordinates with
+    voxel i at i (the faces of the VR page's clipping box, as
+    ``_pipeline.crop_planes`` gives them); ``shapes`` the (z, y, x) shapes of
+    the levels. Level voxel i covers cube voxels [i 2^l, (i + 1) 2^l), the rule
+    the VR page's crop detail uses (``crop-detail.js``, ``planRegion``) and
+    ``/v1/cube/region_level_bin`` serves. None when no level fits, or the
+    crop holds no voxel."""
+    n0 = (int(shapes[0][2]), int(shapes[0][1]), int(shapes[0][0]))      # x, y, z
+    first, last = [], []
+    for axis in range(3):
+        a = int(np.floor(float(crop[2 * axis]) + 0.5))
+        b = int(np.ceil(float(crop[2 * axis + 1]) - 0.5))
+        a, b = max(0, a), min(n0[axis] - 1, b)
+        if b < a:
+            return None
+        first.append(a)
+        last.append(b)
+    for level, shape in enumerate(shapes):
+        n = (int(shape[2]), int(shape[1]), int(shape[0]))
+        box = (first[0] >> level, min(n[0] - 1, last[0] >> level),
+               first[1] >> level, min(n[1] - 1, last[1] >> level),
+               first[2] >> level, min(n[2] - 1, last[2] >> level))
+        level_region(box, shape)                    # inside the level: the answer's own check
+        dims = box_dims(box, ghost)
+        if box_bytes(box, ghost) <= 4 * budget_voxels and (max_side is None or max(dims) <= max_side):
+            return level, box
+    return None
 
 
 def voxel_offset(level: int, source: str) -> float:

@@ -167,6 +167,8 @@ pyramid (`backend/app/render_session/_ooc.py`, block choice in
 `backend/app/brick_lod.py`). Smaller cubes, and every view on a local backend,
 keep the paths they had.
 
+The headset's stereo frames use the same block choice with two optional inputs, off for the desktop: `clip_box` (the crop, culling blocks outside it) and `focus` (the view axis, which orders the refinements by projected voxel size times a weight that falls with the angle from it), and a camera that holds the frusta of both eyes; see the [VR reference](../vr/reference.md#large-cubes-from-the-brick-pyramid).
+
 - **Pyramid, built automatically.** The view uses the cube's pyramid from the
   default location. When it is missing or out of date (the cube changed), the
   backend builds it there in a process of its own (`backend/app/pyramid_builds.py`),

@@ -481,10 +481,14 @@ async def test_a_real_peer_receives_every_frame_with_its_pose_id():
         for i in range(30):
             pid = 500 + 3 * i
             data, info = W.encode_eyes(sess, _rgba_bottom_up(_scene(eye_w, eye_h, i * 0.3)), pid)
-            header = {"pose_id": pid, "depth": None, "timing": {},
+            volume = {"out_of_core": True, "level": 0, "levels": 3, "level_range": [0, 2],
+                      "blocks": 6, "bytes_read": 1234, "refining": False}
+            header = {"pose_id": pid, "depth": None, "timing": {}, "volume": volume,
                       "color": {"format": "h264", "width": 2 * eye_w, "height": eye_h, **info}}
             msg = link.frame_message(S.XRFrame(header, data, None), None, None)
             assert S.parse_frame(msg)[0]["color"]["format"] == "h264-webrtc"
+            # What an out-of-core frame was drawn from (#895) travels with the video's header.
+            assert S.parse_frame(msg)[0]["volume"] == volume
             sent.append(pid)
             await asyncio.sleep(0.03)
         got = []

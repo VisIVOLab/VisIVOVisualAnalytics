@@ -17,6 +17,7 @@ import { MeasureRecorder, MeasureSender, recordId, linkKind, shortHash, refineFi
 import { MeasureProtocol, protocolPlan, planSeconds, CONDITIONS } from './measure-protocol.js';
 import { linkFigures } from './transport.js';
 import { stepInfo } from './volume.js';
+import { outOfCoreSummary } from './refine.js';
 
 /** A log message for the record: what scrubbing left of a path (its last
  *  component, after an ellipsis) goes too, so no file name is kept. */
@@ -68,6 +69,8 @@ export function createMeasure(ctx) {
       dims: c.dims, encoding: c.encoding, factors: c.factors, binning: c.mode, full_shape: c.fullShape || null,
       source: c.source || 'cube', pyramid_level: info && info.pyramid ? info.pyramid.level ?? null : null,
       out_of_core_level: Number.isInteger(ctx.refiner.outOfCoreLevel) ? ctx.refiner.outOfCoreLevel : null,
+      // The blocks of the last stereo frame: levels, count, bytes read (#895).
+      out_of_core: ctx.refiner.outOfCore ? outOfCoreSummary(ctx.refiner.outOfCore) : null,
     };
   }
 

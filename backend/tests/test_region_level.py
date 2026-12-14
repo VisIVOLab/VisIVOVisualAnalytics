@@ -512,3 +512,48 @@ async def test_pyramid_status_of_a_cube_with_a_degenerate_axis(client, auth_head
     assert resp.status_code == 200 and resp.headers["X-Visivo-Source"] == "strided"
     np.testing.assert_array_equal(_body_array(resp),
                                   _expected(cube[::2, ::2, ::2], (0, 1, 0, 1, 0, 1), 1))
+
+
+# -- the finest level a crop fits (the headset's MIP block, #895) ------------
+
+def test_the_finest_level_that_fits_the_crop_and_its_box_there():
+    from app.region_level import finest_box_level
+    shapes = [(100, 120, 140), (50, 60, 70), (25, 30, 35), (13, 15, 18)]
+    crop = (10.0, 29.0, 20.0, 49.0, 0.0, 99.0)           # voxels 10..29, 20..49, 0..99
+    # Level 0's box with ghosts: 22 * 32 * 102 = 71808 voxels.
+    assert finest_box_level(crop, shapes, 72_000, 1) == (0, (10, 29, 20, 49, 0, 99))
+    # A smaller budget goes one level up: level voxel i covers cube voxels 2i, 2i+1.
+    level, box = finest_box_level(crop, shapes, 71_807, 1)
+    assert (level, box) == (1, (5, 14, 10, 24, 0, 49))
+    # The side bound of the GPU's 3-D texture counts the ghosts too.
+    assert finest_box_level(crop, shapes, 10 ** 9, 1, max_side=101)[0] == 1
+    assert finest_box_level(crop, shapes, 10 ** 9, 1, max_side=102)[0] == 0
+    # Nothing fits, or the crop holds no voxel.
+    assert finest_box_level(crop, shapes, 10, 1) is None
+    assert finest_box_level((200.0, 210.0, 0.0, 5.0, 0.0, 5.0), shapes, 10 ** 9) is None
+
+
+def test_the_box_is_the_one_the_crop_detail_of_the_page_asks_for():
+    """``crop-detail.js`` (planRegion) takes the crop's fractions to cube
+    voxels floor(f0 * n) .. ceil(f1 * n) - 1 and level voxels a >> l .. b >> l;
+    the crop's faces (``crop_planes``) are those fractions as voxel
+    coordinates minus half a voxel."""
+    from app.region_level import finest_box_level
+    shapes = [(64, 64, 64), (32, 32, 32), (16, 16, 16)]
+    n = 64
+    for lo_f, hi_f in ((0.25, 0.5), (0.1, 0.9), (0.33, 0.34)):
+        a, b = int(np.floor(lo_f * n)), int(np.ceil(hi_f * n)) - 1
+        crop = (a - 0.5, b + 0.5) * 3
+        for budget in (10 ** 9, 40_000, 9_000):
+            got = finest_box_level(crop, shapes, budget, 1)
+            assert got is not None
+            level, box = got
+            assert box[:2] == (a >> level, min(shapes[level][2] - 1, b >> level))
+
+
+def test_the_size_of_a_huge_box_does_not_wrap_around():
+    """The route compares it with its limit: a 64-bit wrap would let it through."""
+    n = 2 ** 21
+    assert region_level.box_bytes((0, n - 1, 0, n - 1, 0, n - 1), 0) == 4 * n ** 3
+    assert region_level.box_bytes((0, 2 ** 40, 0, 2 ** 40, 0, 2 ** 40), 1) > region_level.max_bytes()
+    assert region_level.box_dims((5, 4, 0, 9, 0, 9), 1) == (2, 12, 12)       # inverted x: ghosts only
