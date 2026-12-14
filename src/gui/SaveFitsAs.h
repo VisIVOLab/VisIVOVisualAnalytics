@@ -5,10 +5,9 @@
 // (issue #860): which unit the file is written in, and a file name. Pure logic, no
 // widgets: unit-tested in tests/test_save_fits_as.cpp.
 //
-// The window's brightness unit (UNITS, #582) is the one the base image is shown in. The
-// command writes the copy in the unit shown (a layer too, when its own unit converts to
-// it), so a converted file is announced before the save sheet opens rather than found out
-// in the header afterwards.
+// The brightness unit of a layer (UNITS, #582 and #882) is the one the window shows it in.
+// The command writes the copy in that unit, so a converted file is announced before the save
+// sheet opens rather than found out in the header afterwards.
 
 #include <QFileInfo>
 #include <QString>
@@ -16,25 +15,12 @@
 namespace visivo::savefits {
 
 /// The sentence for the confirmation, or empty when the file is written as it is.
-/// @p baseLayer: the layer is the window's base image. @p fileUnit: the unit its file
-/// carries (BUNIT). @p writtenUnit: the unit the window shows for the base image, as the
-/// file offers it ("" when the window has not changed it).
-inline QString unitNote(bool baseLayer, const QString &fileUnit, const QString &writtenUnit)
+/// @p fileUnit: the unit the layer's file carries (BUNIT). @p writtenUnit: the unit the
+/// window shows that layer in, as the file offers it ("" when it was not changed).
+inline QString unitNote(const QString &fileUnit, const QString &writtenUnit)
 {
     const QString file = fileUnit.trimmed();
     const QString shown = writtenUnit.trimmed();
-    if (!baseLayer) {
-        // A layer is written in the unit the window shows when its own unit converts to it,
-        // and in its own unit when it does not; the window cannot tell which beforehand
-        // (@p fileUnit is the base image's, not this layer's), so the note says both and the
-        // message after the save names the unit written.
-        if (shown.isEmpty())
-            return {};
-        return QStringLiteral("The window shows brightness in %1. This layer is written in %1 "
-                              "if its own unit can be converted to it, and in its own unit "
-                              "as it was read if not; the message after the save says which.")
-                .arg(shown);
-    }
     if (shown.isEmpty() || shown == file)
         return {};
     return QStringLiteral("The values and BUNIT are converted: the file is written in %1, the "

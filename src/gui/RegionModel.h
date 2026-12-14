@@ -209,6 +209,24 @@ inline LineStyle lineStyleOfProps(const QJsonObject &props)
     return first > 0.0 && first <= 3.0 ? LineStyle::Dotted : LineStyle::Dashed;
 }
 
+/// How a region's outline is drawn: its own line style, except that a
+/// background region (#883) with a solid line is dashed, so it reads as
+/// "not a source" on the image and in the Remote plane without a legend.
+inline LineStyle drawnLineStyle(const Region &r)
+{
+    return r.lineStyle == LineStyle::Solid && isBackground(r) ? LineStyle::Dashed : r.lineStyle;
+}
+
+/// The label drawn with a region: its name when it shows it, and "bg" for a
+/// background region. Empty when there is nothing to write.
+inline QString drawnLabel(const Region &r)
+{
+    const QString name = r.showLabel ? r.name : QString();
+    if (!isBackground(r))
+        return name;
+    return name.isEmpty() ? QStringLiteral("bg") : name + QStringLiteral(" · bg");
+}
+
 /// The size a ds9 font string carries ("helvetica 10 normal roman"); 0 when
 /// there is none.
 inline int fontSizeOfDs9Font(const QString &font)
@@ -635,6 +653,16 @@ inline std::array<double, 4> bounds(const Region &r)
     }
     }
     return { 0, 0, 0, 0 };
+}
+
+/// Where the label of a region is written (list pixels): above the middle of its
+/// bounds, as ds9 does. A background region's tag goes to the top-left corner
+/// instead: a selected region's rotation handle stands on the middle of the top
+/// edge and would be drawn over it.
+inline Vec2 drawnLabelAt(const Region &r)
+{
+    const auto b = bounds(r);
+    return isBackground(r) ? Vec2{ b[0], b[3] } : Vec2{ (b[0] + b[1]) / 2.0, b[3] };
 }
 
 /// The closed outlines to draw: one loop for most shapes, two for an annulus

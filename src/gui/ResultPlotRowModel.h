@@ -7,8 +7,11 @@
 // is new: how tabs are named. Header-only, no Qt Widgets, no VTK, so the rules are unit-tested
 // (TestResultPlotRow). The widget side is ResultPlotRow.cpp.
 
+#include <QList>
 #include <QString>
 #include <QStringList>
+
+#include <functional>
 
 namespace visivo::resultrow {
 
@@ -25,6 +28,104 @@ inline QString uniqueTitle(const QStringList &open, const QString &wanted)
             return candidate;
     }
     return base;
+}
+
+/// The key of the tab that holds the statistics of region @p regionId: one tab per region, so a
+/// new measurement of it replaces the tab and deleting the region closes it.
+inline QString regionStatisticsKey(int regionId)
+{
+    return QStringLiteral("region-stats:%1").arg(regionId);
+}
+
+/// The region id in a statistics tab's key, or -1 for any other key.
+inline int regionIdOfStatisticsKey(const QString &key)
+{
+    const QString prefix = QStringLiteral("region-stats:");
+    if (!key.startsWith(prefix))
+        return -1;
+    bool ok = false;
+    const int id = key.mid(prefix.size()).toInt(&ok);
+    return ok ? id : -1;
+}
+
+// ── What the Plots menu offers (#883) ────────────────────────────────────────
+
+/// A plot the window can open, listed in the row's menu next to the ones that are open. A plot that
+/// cannot be opened now stays in the list, greyed, with the reason, so the user learns what
+/// the window can do and what it waits for.
+struct PlotOffer
+{
+    QString title;
+    /// Key prefix of the plot once open (the key the window gives it, e.g. "histogram" or
+    /// "power-spectrum:"): the offer is left out while such a plot is open, the menu lists it above.
+    QString openKey;
+    /// More than one of them may be open (extracted spectra): the offer stays.
+    bool several{ false };
+    /// Empty: it can be opened. Else why not, in a few words.
+    QString reason;
+    std::function<void()> open;
+
+    bool possible() const { return reason.isEmpty(); }
+};
+
+/// The offers to list: those whose plot is not open (a plot that may be opened several times is
+/// always offered), in the window's order.
+inline QList<PlotOffer> offersToList(const QList<PlotOffer> &offers, const QStringList &openKeys)
+{
+    QList<PlotOffer> out;
+    for (const PlotOffer &o : offers) {
+        bool isOpen = false;
+        if (!o.several && !o.openKey.isEmpty()) {
+            for (const QString &k : openKeys)
+                if (k == o.openKey || (o.openKey.endsWith(QLatin1Char(':')) && k.startsWith(o.openKey))) {
+                    isOpen = true;
+                    break;
+                }
+        }
+        if (!isOpen)
+            out.push_back(o);
+    }
+    return out;
+}
+
+/// The menu text of an offer: its title, and for one that cannot be opened the reason after it.
+inline QString offerText(const PlotOffer &offer)
+{
+    return offer.possible() ? offer.title
+                            : QStringLiteral("%1 (%2)").arg(offer.title, offer.reason);
+}
+
+// ── Several plots in one tab: side by side or stacked (#883) ─────────────────
+
+/// How the plots of a multi-plot tab are arranged. Auto is "no choice made yet": the shape of
+/// the place they are in decides.
+enum class Arrangement { Auto, SideBySide, Stacked };
+
+inline QString arrangementToken(Arrangement a)
+{
+    return a == Arrangement::Stacked ? QStringLiteral("stacked")
+                                     : (a == Arrangement::SideBySide ? QStringLiteral("side") : QString());
+}
+
+/// An unknown or empty token is no choice.
+inline Arrangement arrangementFromToken(const QString &token)
+{
+    const QString t = token.trimmed().toLower();
+    if (t == QLatin1String("stacked"))
+        return Arrangement::Stacked;
+    if (t == QLatin1String("side"))
+        return Arrangement::SideBySide;
+    return Arrangement::Auto;
+}
+
+/// Stacked or not for a tab @p width by @p height pixels. The user's choice wins; with none, a
+/// place that is wide and short (the row under the image) puts them side by side and a tall one
+/// (a popped-out window dragged tall) stacks them.
+inline bool stackedFor(Arrangement choice, int width, int height)
+{
+    if (choice != Arrangement::Auto)
+        return choice == Arrangement::Stacked;
+    return width > 0 && height * 4 >= width * 3;
 }
 
 }   // namespace visivo::resultrow

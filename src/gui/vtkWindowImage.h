@@ -74,6 +74,9 @@ class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
 class ResultPlotRow;
+namespace visivo::resultrow {
+struct PlotOffer;
+}
 class PixelHistogramWidget;
 class CatalogueTableModel;
 class QTabBar;
@@ -463,7 +466,6 @@ private:
     QPointer<LUTCustomizerDialog> lutCustomizer;
     QPointer<LutPanelDock> m_lutPanel;
     QPointer<ProfileWidget> profileWidget;
-    QPointer<ToolResultDialog> m_regionResultDialog;
     int m_regionDialogGeneration{ 0 };
     QPointer<QCheckBox> wcsAxesCheck;
     QPointer<QLabel> hoverReadoutLabel;
@@ -723,6 +725,9 @@ private:
     /// drawn with the settings of Inspector > Parameters.
     std::unique_ptr<ContourLayer> m_contourLayer;
     bool                     m_contoursVisible{ false };
+    /// The image's own contours were turned on at least once (#883): until then the
+    /// layer holds the image but has drawn nothing, and Session Data lists no row.
+    bool                     m_contoursStarted{ false };
     /// True when the contour layer still points at stale data (placeholder
     /// or a previous master image). `setupContourPipeline()` clears it.
     /// Used so we can defer the expensive scalar-range read until the
@@ -1440,6 +1445,17 @@ protected:
     /// Put a product back on screen: select its layer, open its file, or replay
     /// its recorded result window.
     void openProduct(const QString &productId);
+    /// (#883) The visibility box of a product row. Whether the product is on
+    /// screen: a plot open in the row under the image, an overlay drawn on it, a
+    /// result window; nullopt when there is nothing to show or hide (a file, a
+    /// layer, which the layer list shows and hides).
+    std::optional<bool> productShown(const AnalysisProduct &product) const;
+    /// Untick: put the product away and keep it; tick: what a double-click does.
+    void setProductShown(const QString &productId, bool shown);
+    /// Write the boxes of Session Data from what is on screen.
+    void refreshProductChecks();   ///< queued: many calls in one turn make one walk
+    void applyProductChecks();
+    bool m_productChecksQueued{ false };
     void showSessionRowContextMenu(const QString &viewTag, const QString &productId,
                                    const QPoint &globalPos);
     /// (#580) Take layer @p row out of the window: the stack, the layer list,
@@ -1669,9 +1685,18 @@ protected:
     // power spectrum. A tab can be popped out and docked back; closing one frees its plot.
     QPointer<ResultPlotRow> m_plotRow;
     void buildPlotRow(QSplitter *outer);
+    /// The plots this window can open, for the row's Plots menu (#883): each says whether it can
+    /// be opened now and, when not, why.
+    QList<visivo::resultrow::PlotOffer> plotOffers();
     /// Put @p plot in the row as a tab named @p title; a plot already there under @p key is
     /// replaced.
     void addResultPlot(QWidget *plot, const QString &title, const QString &key = {});
+    /// The statistics of an area region (Analyse) as a tab of the row, named @p title: one per
+    /// region, a new measurement of it replaces its tab (#883).
+    void showRegionStatistics(int regionId, const QString &title, const QVariantMap &record);
+    /// After the region list changed: each statistics tab takes its region's name, and says so
+    /// when the region was moved or resized since the measurement (as its Session Data row does).
+    void refreshRegionStatisticsTabs();
 
     // ── Annotations ──────────────────────────────────────────────────────────
     struct Annotation {
@@ -1980,6 +2005,33 @@ protected:
     void selectPanel(int panel);
     /// The header's maximise button: that panel fills the view, or the layout comes back.
     void toggleMaximisedPanel(int panel);
+    // ── Panels popped out to windows of their own (#883) ──
+    // A panel is a viewport, not a widget (PaneGrid cannot hold it), so what it pops out to is a
+    // display-only 2-D view of its layer (Pane2DView) under the pane's header; the panel stays
+    // in the grid, empty, until it is docked back.
+    struct PanelPopOut
+    {
+        QPointer<QWidget> window;
+        QPointer<QObject> view;      ///< the Pane2DView inside it
+        QString key;                 ///< what the view was last filled with
+        const void *filledFor{ nullptr };   ///< the layer its pixels are of: another one is framed afresh
+        const void *layer{ nullptr };   ///< identity (the layer's actor) of what it was popped out for; compared, never used
+        QByteArray geometry;         ///< where the window was left, for the next pop-out
+    };
+    std::array<PanelPopOut, 4> m_panelPopOuts;
+    bool m_popSyncQueued{ false };   ///< a sync after this frame is already waiting
+    bool panelDetached(int panel) const;
+    /// The header's pop-out button: pop the panel out, or dock it back.
+    void onPanelDetachToggled(int panel);
+    void detachPanel(int panel);
+    void dockPanel(int panel);
+    void dockAllPanels();
+    /// Each frame: a popped-out view follows its layer's image, colour map, stretch and range,
+    /// and a panel whose layer is gone or that left the layout is docked.
+    void syncPoppedPanels();
+    void fillPanelPopOut(int panel);
+    /// The layer actor panel @p panel shows now, null for none.
+    const void *layerIdentityOfPanel(int panel) const;
     void onPanelLayersInserted(int first, int last);
     void onPanelLayersRemoved(int first, int last);
     void onPanelLayersMoved(int start, int destinationRow);
@@ -2034,14 +2086,22 @@ private:
     void addBrightnessDisplaySection(QVBoxLayout *rootLay);
     /// The unit the values are named in: the one chosen, else the file's own.
     QString shownBunit() const;
-    /// The unit a layer's own values are in, for its colour bar: the shown
-    /// brightness unit for an intensity map, degrees for a polarisation angle,
-    /// none for a ratio or an index, rad/m^2 for a rotation measure.
+    /// The unit a layer's own values are in, for its colour bar: the brightness unit shown for
+    /// that layer for an intensity map, degrees for a polarisation angle, none for a ratio or
+    /// an index, rad/m^2 for a rotation measure.
     QString layerValueUnit(int layerRow);
-    /// The unit the values of layer @p layerRow have in memory: the base image's file unit,
-    /// or the BUNIT of another layer's own file (a brightness-unit choice rescales only the
-    /// base image).
+    /// The unit the values of layer @p layerRow are named in: the base image's choice, or the
+    /// one chosen for that layer (#882), else the unit of its file.
+    QString layerShownUnit(int layerRow);
+    /// The unit of the file of layer @p layerRow: the base image's, or the BUNIT of another
+    /// layer's own file, whatever the layer is shown in.
     QString layerFileUnit(int layerRow);
+    /// Point the Show-as row at the selected layer: the base image, another layer (its own
+    /// file unit and choice), or nothing for a map computed in this window (#882).
+    void syncBrightnessRow();
+    /// A unit was chosen for the selected layer, not the base: its values, colour range and
+    /// contours are rescaled in place and the layer keeps the unit.
+    void onLayerUnitChosen(const QString &unit, const QString &fits, double scale);
     /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
     void refreshColourBarTitle();
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export

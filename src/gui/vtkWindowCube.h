@@ -185,6 +185,9 @@ class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
 class ToolResultDialog;
+namespace visivo::resultrow {
+struct PlotOffer;
+}
 class ChannelOverlay;
 class VolumeColorbar;
 class IsoLegend;
@@ -850,6 +853,10 @@ private:
     void closeSpectrumRow();
     void closeSpectrumRowIfEmpty();
     bool spectrumInRow(const QString &id) const { return m_rowSpectra.contains(id); }
+    /// The spectra this window can make, for the row's menu (#883), and the keys of those
+    /// already in the row.
+    QList<visivo::resultrow::PlotOffer> spectrumOffers();
+    QStringList spectrumOfferKeys() const;
     bool spectrumRowOpen() const;
     /// Lay the row's curves out again (after a curve was added or removed, the mode or a unit
     /// changed) / push one curve's new data (a live update) without rebuilding what did not change.
@@ -988,7 +995,7 @@ private:
                                const QVector<double> &key, const QVector<double> &values,
                                const QString &xLabel, const QString &yLabel,
                                const QVariantMap &params);
-    // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum (live)"
+    // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum at the probe (live)"
     // product), NOT a floating window. Started/stopped with the probe tool; updated on hover.
     QString m_spectrumLiveId;   ///< the transitory live product id (empty when the tool is off)
     /// The current probed curve has already been promoted to a SPEC product by an
@@ -1714,6 +1721,15 @@ protected:
     /// be reopened from Session Data.
     /// Double-click on a product with no window: reopen the FITS it left behind.
     void reopenProductFromFile(const QString &productId);
+    /// (#883) The visibility box of a product row: whether the product has a window
+    /// on screen (nullopt: nothing to put away), what an untick and a tick do, and
+    /// the rewrite of the boxes from what is shown.
+    std::optional<bool> productShown(const AnalysisProduct &product) const;
+    void setProductShown(const QString &productId, bool shown);
+    void refreshProductChecks();   ///< queued: many calls in one turn make one walk
+    void applyProductChecks();
+    bool m_productChecksQueued{ false };
+    QSet<QString> m_recordedProducts;   ///< products whose numbers window was shown here
     /// Put a measurement's recorded numbers back on screen, rebuilt from the
     /// product's params. A statistics product has no file and no pane, so this
     /// is what "open" means for it.

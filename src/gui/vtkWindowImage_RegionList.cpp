@@ -294,6 +294,7 @@ void vtkWindowImage::clearRegionStatistics(int id)
 void vtkWindowImage::onRegionListChanged()
 {
     this->releaseStatsOfRemovedRegions();
+    this->refreshRegionStatisticsTabs();
     this->refreshRegionListOverlay();
     this->updateRegionReadout();
     // The component fit says which region it would fit inside.
@@ -371,7 +372,11 @@ void vtkWindowImage::refreshRegionSession()
             // second region.
             if (p.productId.isEmpty() || p.resultView.isEmpty())
                 return false;
-            this->showRecordedResult(productId, p.resultView);
+            // The statistics of a region are a tab of the result row (#883).
+            if (visivo::measure::isRegionAnalysisRecord(p.resultView))
+                this->showRegionStatistics(id, p.label, p.resultView);
+            else
+                this->showRecordedResult(productId, p.resultView);
             return true;
         };
         hooks.exportRegions = [this](const std::vector<int> &ids) {

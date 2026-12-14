@@ -83,7 +83,7 @@ void vtkWindowImage::refreshOverlayRows()
     }
 
     // The image's own contours, once started, then the sets of layers and files.
-    if (this->m_contourLayer && this->m_contourLayer->hasInput()) {
+    if (this->m_contoursStarted && this->m_contourLayer && this->m_contourLayer->hasInput()) {
         const QString name = this->layers
                 ? this->layers->data(this->layers->index(this->layers->getMasterIndex(), 0),
                                      Qt::DisplayRole).toString()
@@ -112,7 +112,7 @@ vc::Target vtkWindowImage::contourTargetOfKey(const QString &key) const
     vc::Target t;
     if (key == vo::ownContoursKey()) {
         t.master = true;
-        t.hasSet = this->m_contourLayer && this->m_contourLayer->hasInput();
+        t.hasSet = this->m_contoursStarted && this->m_contourLayer && this->m_contourLayer->hasInput();
         t.visible = this->m_contoursVisible;
         t.name = this->layers
                 ? this->layers->data(this->layers->index(this->layers->getMasterIndex(), 0),

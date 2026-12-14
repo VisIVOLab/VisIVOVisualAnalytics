@@ -4,12 +4,21 @@
 // it held is freed); one plot per key. A process of its own: it needs QtWidgets, which
 // VisIVOTests does not link.
 
+#include "ResultPlotArrangeable.h"
 #include "ResultPlotRow.h"
+#include "ToolResultDialog.h"
+#include "ToolResultRecord.h"
 
+#include <QAction>
 #include <QCoreApplication>
+#include <QDialogButtonBox>
 #include <QEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QPointer>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QToolButton>
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QTabWidget>
@@ -42,6 +51,16 @@ public:
     QSize minimumSizeHint() const override { return QSize(100, 400); }
 };
 
+/// A tab with two plots, as the profile of an image is: it says whether it is stacked.
+class TwoPlots : public FakePlot, public ResultPlotArrangeable
+{
+public:
+    bool hasSeveralPlots() const override { return several; }
+    void setPlotsStacked(bool s) override { stacked = s; }
+    bool several{ true };
+    bool stacked{ false };
+};
+
 /// Let queued deletions and the row's queued clean-up run.
 void drain()
 {
@@ -59,10 +78,20 @@ class TestResultPlotRow : public QObject
     QSplitter *m_split{ nullptr };
     QWidget *m_host{ nullptr };
     ResultPlotRow *m_row{ nullptr };
+    QTemporaryDir m_settingsDir;
 
 private slots:
+    void initTestCase()
+    {
+        // The row remembers its arrangement in QSettings: not in the user's.
+        QCoreApplication::setOrganizationName(u"VisIVOResultPlotRowTest"_s);
+        QCoreApplication::setApplicationName(u"resultplotrow"_s);
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
+    }
     void init()
     {
+        QSettings().remove(u"resultRow"_s);
         m_host = new QWidget();
         auto *l = new QVBoxLayout(m_host);
         l->setContentsMargins(0, 0, 0, 0);
@@ -238,6 +267,117 @@ private slots:
         m_row->closePlot(tall);
         drain();
         QCOMPARE(m_row->frame()->minimumHeight(), 200);
+    }
+
+    void theMenuListsWhatCanBeOpenedGreyedWithItsReason()
+    {
+        using visivo::resultrow::PlotOffer;
+        int opened = 0;
+        m_row->setOfferProvider([&opened]() {
+            PlotOffer hist;
+            hist.title = u"Pixel histogram"_s;
+            hist.openKey = u"histogram"_s;
+            hist.open = [&opened]() { ++opened; };
+            PlotOffer power;
+            power.title = u"Angular power spectrum"_s;
+            power.openKey = u"power-spectrum:"_s;
+            power.reason = u"needs the image on a backend"_s;
+            return QList<PlotOffer>{ hist, power };
+        });
+        m_row->addPlot(new FakePlot(), u"Row / column profile"_s, u"probe-profile"_s);
+        QToolButton *plots = nullptr;
+        for (auto *b : m_row->frame()->findChildren<QToolButton *>())
+            if (b->text() == u"Plots ▾"_s)
+                plots = b;
+        QVERIFY(plots && plots->menu());
+        emit plots->menu()->aboutToShow();
+        QAction *hist = nullptr, *power = nullptr;
+        for (QAction *a : plots->menu()->actions()) {
+            if (a->text() == u"Pixel histogram"_s)
+                hist = a;
+            if (a->text().startsWith(u"Angular power spectrum"_s))
+                power = a;
+        }
+        QVERIFY(hist && hist->isEnabled());
+        QVERIFY(power && !power->isEnabled());
+        QVERIFY(power->text().contains(u"needs the image on a backend"_s));
+        hist->trigger();
+        QCOMPARE(opened, 1);
+        // A plot that is open is in the list above, not offered again.
+        m_row->addPlot(new FakePlot(), u"Pixel histogram"_s, u"histogram"_s);
+        emit plots->menu()->aboutToShow();
+        for (QAction *a : plots->menu()->actions())
+            QVERIFY(a->text() != u"Pixel histogram"_s || a->isEnabled());
+        int histogramEntries = 0;
+        for (QAction *a : plots->menu()->actions())
+            histogramEntries += a->text() == u"Pixel histogram"_s ? 1 : 0;
+        QCOMPARE(histogramEntries, 1);   // the open tab's, not an offer as well
+    }
+
+    void severalPlotsFollowTheSwitchAndItIsRemembered()
+    {
+        auto *two = new TwoPlots();
+        m_row->addPlot(two, u"Profile"_s);
+        // A wide, short row with no choice: side by side.
+        QVERIFY(!two->stacked);
+        QCOMPARE(m_row->arrangement(), visivo::resultrow::Arrangement::Auto);
+        m_row->setArrangement(visivo::resultrow::Arrangement::Stacked);
+        QVERIFY(two->stacked);
+        QCOMPARE(QSettings().value(u"resultRow/arrangement"_s).toString(), u"stacked"_s);
+        // A tab popped out keeps the choice, and so does a new tab.
+        m_row->detach(two);
+        QVERIFY(two->stacked);
+        auto *another = new TwoPlots();
+        m_row->addPlot(another, u"Profile 2"_s);
+        QVERIFY(another->stacked);
+        m_row->setArrangement(visivo::resultrow::Arrangement::SideBySide);
+        QVERIFY(!two->stacked && !another->stacked);
+    }
+
+    void aFirstProfileInAWideShortRowIsSideBySide()
+    {
+        // Added before the row was ever shown, the tab had the default size of an unshown
+        // widget (640 x 480, taller than a row), which must not decide.
+        auto *two = new TwoPlots();
+        m_row->addPlot(two, u"Profile"_s);
+        QVERIFY(!two->stacked);
+        QTest::qWait(20);   // the row has its real size now
+        QVERIFY(m_row->frame()->width() > m_row->frame()->height() * 2);
+        QVERIFY(!two->stacked);
+    }
+
+    void aTallWindowWithNoChoiceStacksItsPlots()
+    {
+        auto *two = new TwoPlots();
+        m_row->addPlot(two, u"Profile"_s);
+        m_row->detach(two);
+        auto *win = two->window();
+        QVERIFY(win != m_host);
+        win->resize(500, 700);
+        QTest::qWait(5);
+        QVERIFY(two->stacked);
+        win->resize(900, 360);
+        QTest::qWait(5);
+        QVERIFY(!two->stacked);
+    }
+
+    void aResultWindowIsAPageWithoutItsCloseButton()
+    {
+        // The statistics of a region (#883): the dialog the other tools show, as a tab.
+        auto *dialog = new ToolResultDialog(m_host);
+        dialog->applyRecord(visivo::encodeResultRecord(
+                u"Region Analysis"_s, QString(), { { u"Statistics"_s, { { u"Sum"_s, u"1"_s } } } }));
+        m_row->addPlot(dialog, u"box stats"_s, u"region-stats:1"_s);
+        QVERIFY(!dialog->isWindow());
+        const auto *buttons = dialog->findChild<QDialogButtonBox *>();
+        QVERIFY(buttons && !buttons->isVisible());
+        // Enter or Esc must not hide the page: the tab's own close ends it.
+        dialog->accept();
+        dialog->reject();
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(m_row->count(), 1);
+        m_row->closeKey(u"region-stats:1"_s);
+        QCOMPARE(m_row->count(), 0);
     }
 
     void countChangedIsEmitted()

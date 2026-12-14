@@ -40,6 +40,8 @@
 #include "LutColourBar.h"
 #include "InspectorPanel.h"
 #include "RegionSessionController.h"
+#include "ProductOrigin.h"
+#include "SessionDataTree.h"
 #include "WorkspaceChrome.h"
 #include "ProductRegistry.h"
 #include "ToolResultDialog.h"
@@ -1915,6 +1917,26 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     this->setupSessionRemoval();   // (#580) layer list menu + Delete, and Session Data's handler
     this->setupSessionOverlays();  // (#861) catalogue and contour rows of Session Data
+    if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr)
+        connect(tree, &SessionDataTree::productVisibilityRequested, this,
+                &vtkWindowImage::setProductShown);   // (#883) the box of every product row
+    // A window attached to a product later (a SED fit's) gets its box and its watcher.
+    connect(&ProductRegistry::instance(), &ProductRegistry::productUpdated, this,
+            [this](const AnalysisProduct &p) {
+                if (p.ownerId == this->m_windowScope)
+                    this->refreshProductChecks();
+            });
+    if (SessionDataTree *tree = this->m_workspaceChrome ? this->m_workspaceChrome->sessionTree() : nullptr)
+        // A product that is not a measurement of a region is another object than the
+        // region the Inspector shows properties of: Provenance gets the place alone (#883).
+        connect(tree, &SessionDataTree::productPicked, this, [this](const QString &productId) {
+            if (!m_regionPropertiesBlock || productId.isEmpty())
+                return;
+            const AnalysisProduct p = ProductRegistry::instance().product(productId);
+            if (!p.productId.isEmpty() && p.regionId < 0 && p.kind != u"region"_s
+                && visivo::originKind(p.origin) != u"region"_s)
+                this->closeRegionProperties();
+        });
     // Keep a layer always selected: if the current row is cleared while layers
     // remain, re-select the first one (deferred to avoid reentrancy).
     QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
@@ -2956,6 +2978,9 @@ void vtkWindowImage::updateLargeImageMode(vtkImageData *imageData, const char *c
 void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display)
 {
     m_pendingBaseDisplay = display;
+    // The layer was shown in a unit of its own (#882): the base opens in it.
+    if (display.valid && !display.unit.isEmpty())
+        this->brightnessControl()->wantUnit(display.unit);
 }
 
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)
@@ -3000,10 +3025,16 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // The base of a window rebuilt on a layer of another one (#861) shows what that
     // layer showed: set now, so the autoscale below leaves it alone.
     if (m_pendingBaseDisplay.valid) {
-        // The range was read off a layer, in its file's own unit; the base is shown
-        // in the unit chosen for it (View > Units), which a window opened on that
-        // file may already have restored (#879).
+        // The range was read off a layer in the unit that layer was shown in; the base is shown
+        // in the unit chosen for it (View > Units), which a window opened on that file may
+        // already have restored (#879), or the one asked for (wantUnit, #882) and applied
+        // when its offers arrive, when the colour range is rescaled with the data. Through the
+        // file's unit, so it is right in either case.
         auto pending = std::exchange(m_pendingBaseDisplay, {});
+        if (pending.unitScale > 0.0 && std::isfinite(pending.unitScale)) {
+            pending.lo /= pending.unitScale;
+            pending.hi /= pending.unitScale;
+        }
         if (m_brightness && m_brightness->scale() > 0.0 && std::isfinite(m_brightness->scale())) {
             pending.lo *= m_brightness->scale();
             pending.hi *= m_brightness->scale();
@@ -4085,6 +4116,7 @@ void vtkWindowImage::readLayerCardsAsync(const QString &path)
 void vtkWindowImage::refreshUnitAndBeamRows()
 {
     this->refreshHiMassGate();   // the HI mass needs the beam of a per-beam map (#863)
+    this->syncBrightnessRow();   // the Show-as row follows the selected layer (#882)
     if (m_unitValueLabel) {
         // The note says how the BASE image's unit was inferred; it is not true of
         // another layer's, which shows its own BUNIT as the header gives it.

@@ -36,4 +36,6 @@ private slots:
     void provenanceWrap_breaksAfterSeparators();
     void provenanceWrap_breaksAWordWithNone();
     void provenanceWrap_escapesWithoutSplittingEntities();
+    void provenanceValue_numbersAreCutToTenDigits();
+    void provenanceValue_longTextGoesUnderItsLabel();
 };

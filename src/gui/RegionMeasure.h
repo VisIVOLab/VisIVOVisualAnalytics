@@ -8,6 +8,7 @@
 // the rows of the image noise, and the CSV of a line profile.
 
 #include "RegionModel.h"
+#include "ToolResultRecord.h"
 #include "app/BackendClient.h"
 
 #include <QList>
@@ -61,11 +62,17 @@ inline QString shortValue(const QString &text)
 }
 
 /// The one line a region's row in Session Data carries about what was measured on
-/// it (#861): sum and mean of an area, the samples of a profile along a line.
+/// it (#861): sum and mean of an area (the value of a point), the samples of a profile along a line.
 /// Empty when nothing was measured. @p params are those of the measurement's
 /// product ("Sum", "Mean", "Samples").
 inline QString regionSummary(const QVariantMap &params)
 {
+    // One valid pixel (a point region): sum, mean and median are the same number, so say it once.
+    if (params.contains(QStringLiteral("Sum"))
+        && params.value(QStringLiteral("Valid pixels")).toString().section(QLatin1String(" / "), 0, 0)
+                == QLatin1String("1"))
+        return QStringLiteral("value %1")
+                .arg(shortValue(params.value(QStringLiteral("Sum")).toString()));
     if (params.contains(QStringLiteral("Sum")) && params.contains(QStringLiteral("Mean")))
         return QStringLiteral("Σ %1  μ %2")
                 .arg(shortValue(params.value(QStringLiteral("Sum")).toString()),
@@ -74,6 +81,14 @@ inline QString regionSummary(const QVariantMap &params)
         return QStringLiteral("profile, %1 samples")
                 .arg(params.value(QStringLiteral("Samples")).toString());
     return {};
+}
+
+/// True for the record of Analyse on a region with pixels (an area or a point), whose numbers
+/// are shown as a tab of the result row (#883). A profile along a path is kept under the same
+/// product kind with a record of its own ("Profile Along Path").
+inline bool isRegionAnalysisRecord(const QVariantMap &record)
+{
+    return visivo::recordTitle(record) == QLatin1String("Region Analysis");
 }
 
 /// What the statistics rows need of a region's numbers.

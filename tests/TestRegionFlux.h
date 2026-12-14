@@ -21,6 +21,7 @@ private slots:
     void madSigmaIsRobust();
     void nearestBackgroundIsChosen();
     void backgroundFlagRoundTripsAndUndoes();
+    void aBackgroundRegionIsDrawnDashedAndTagged();
     void distancesAndMasses();
     void fluxAndMassText();
     void everyUnitKindIsRecognised();

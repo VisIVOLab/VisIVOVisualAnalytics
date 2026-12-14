@@ -39,6 +39,58 @@ through a default mask, and every tool takes its parameters in the Inspector.
   across sessions and used on the image and in the figure. *Reset colours* restores
   the defaults. (The 3-D catalogue viewer has no per-band colours.)
 
+### Image window: panes, plots menu and region statistics (#883)
+
+- **Panels pop out.** The header of each panel has the *⤴* button of the cube and
+  particle panes. It moves the panel's layer into a window of its own (colour map,
+  stretch, range and colour bar included); the panel keeps its place with a note and
+  *⤵* docks it back. The window is a display: it has its own pan and zoom and draws no
+  regions or tools.
+- **The mode strip no longer touches the image.** The same gap under it as above it,
+  as in the cube window.
+- **The Plots menu offers what the window can open.** Under the open plots it lists
+  *Pixel histogram*, *Row / column profile*, *Profile along a path*, *Angular power
+  spectrum* and, for a dynamic spectrum, *Extracted spectrum* and *Pulse profile*;
+  one that cannot be opened is greyed with its reason. The cube window's *Spectra ▾*
+  menu lists *Spectrum at the probe* and *Spectrum of the selected region* the same
+  way.
+- **Several plots in one tab: side by side or stacked.** A *Stacked* button in the row
+  (and in a popped-out plot's window) arranges the row / column profile's two plots;
+  the choice is remembered, and without one a tall window stacks them.
+- **Region statistics as a tab.** *Analyse* on a region opens its numbers as a tab of
+  the result row, one per region, instead of a floating window over the Inspector. The
+  tab follows the region's name and says when the region was moved after the
+  measurement. The figures stay in Provenance and in an exported recipe, with a line
+  that points to the tab. A point region reads "value" in Session Data.
+- **The row's height can be dragged.** The divider above the result row is a 7-pixel bar
+  (it was one pixel, so a drag landed on the image and changed its colour range).
+- **The row / column profile stays when you draw a region.** Moving to a region tool no
+  longer closes the probe's plot; its tab keeps the last values until it is closed.
+- **The cube's live probe spectrum is named *Spectrum at the probe (live)*,** as the
+  *Spectra ▾* menu calls it.
+
+### Regions and products in Session Data (#883, items 8-12)
+
+- **A background region looks like one.** It is drawn dashed with a `bg` tag
+  after its name (on the image, in the cube window's views and in the Remote
+  plane), its Session Data row is in italics as well as ending `· background`,
+  and *Region Properties…* says what the mark does.
+- **The polygon vertex table fits its text.** Rows are as tall as the cell
+  editor, and *Add vertex* inserts the new vertex halfway along the edge after
+  the selected row (the closing edge after the last), not a copy of the last
+  one.
+- **A contour row only after contours are started.** *Contours · image* shows in
+  *Overlays* once the contours were first turned on, not as soon as the image
+  opens.
+- **Power spectrum.** The x-axis title keeps its own height clear of the controls
+  row in the tab, the pop-out and the PNG. Provenance writes the pixel scale as
+  11.5, and a long value (the slope sentence) takes the width under its label.
+- **Every product with something on screen has a visibility box.** Power
+  spectra, extracted spectra, the skeleton overlay, the image-noise numbers and
+  result windows can be unticked to put them away without losing the product;
+  tick or double-click brings them back. Same in the cube window for products
+  with a window of their own. *Remove* still deletes.
+
 ### Measurements that stay, and arrows that stay (#884, #891)
 
 - **Rulers and angles persist.** A finished ruler or angle stays on the image, drawn
@@ -131,6 +183,22 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The Parameters block starts with three steps:** open the two isotopologues, pick
   which is which, fill what is missing (η_mb, for one) and Run. A short use case is in
   the Spectral tools reference.
+
+### Image window: Show as follows the selected layer (#882)
+
+- **Each layer has its own brightness unit.** *Show as* (UNITS in the left dock, also
+  *View ▸ Units*) used to change the base image only and stayed on the base when another
+  layer was selected. It now shows the selected layer and what its own file can be shown in
+  (µJy/beam for a Jy/beam layer, mJy/sr for an MJy/sr one), and converts that layer: its
+  colour bar and range, histogram, contours, the blend and its RGB legend, and the file *Save
+  FITS As…* writes (values and `BUNIT`). The choice moves with the layer when it is dragged
+  and goes with it when it is removed; the layer that is the base stays the base wherever its
+  card is. The polarisation maps made from several layers bring each to the base's unit by the
+  ratio of the two choices. A layer keeps its file's values while shown in another unit, so
+  returning to the file's unit gives them back exactly, and *Remove Layer* on the base keeps each
+  layer's unit, the one that becomes the new base included. A layer whose file has no `BUNIT`, and a map computed in the
+  window, offer no unit. The colour-bar unit label was checked for the lost micro sign: the
+  bundled font draws it and the label is the unit offered ("µJy/sr"); nothing was changed there.
 
 ### Colour pickers return to the viewer (#886)
 

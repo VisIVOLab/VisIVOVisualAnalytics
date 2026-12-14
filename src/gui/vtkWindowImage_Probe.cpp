@@ -484,9 +484,9 @@ void vtkWindowImage::setProbeModeActive(bool active)
     if (!active) {
         this->probeHorizontalActor->VisibilityOff();
         this->probeVerticalActor->VisibilityOff();
-        if (this->profileWidget) {
-            this->profileWidget->close();
-        }
+        // The profile stays as a tab of the result row with the values of the last probe (it
+        // is a page like any other; closing the tab ends it), so drawing or moving a region
+        // does not take away a plot being read. Nothing updates it until the probe is back.
         this->vtkRender();
         return;
     }

@@ -33,6 +33,7 @@
 #include "CopilotActionRouter.h"
 #include "CubeUiAssembler.h"
 #include "RegionSessionController.h"
+#include "SessionDataTree.h"
 #include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
 #include "app/DatasetRelease.h"
@@ -1370,6 +1371,27 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         this->setupSessionRemoval();
         connect(this->m_workspaceChrome, &WorkspaceChrome::sessionProductReopen, this,
                 &vtkWindowCube::reopenProductFromFile);
+        // A window attached to a product later gets its box and its watcher.
+        connect(&ProductRegistry::instance(), &ProductRegistry::productUpdated, this,
+                [this](const AnalysisProduct &p) {
+                    if (p.ownerId == this->m_windowScope)
+                        this->refreshProductChecks();
+                });
+        // (#883) The box of every product row that has a window to put away.
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productVisibilityRequested,
+                this, &vtkWindowCube::setProductShown);
+        // A product that is not a measurement of a region is another object than the
+        // region the Inspector shows properties of: Provenance gets the place alone (#883).
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productPicked, this,
+                [this](const QString &productId) {
+                    if (!m_regionPropertiesBlock || productId.isEmpty())
+                        return;
+                    const AnalysisProduct p = ProductRegistry::instance().product(productId);
+                    // A spectrum or a statistics row measured on a region stays with it.
+                    if (!p.productId.isEmpty() && p.kind != u"region"_s
+                        && visivo::originKind(p.origin) != u"region"_s)
+                        this->closeRegionProperties();
+                });
         // Reverse sync: activating a pane by any route highlights its Session-tree row.
         connect(this, &vtkWindowCube::activePaneChanged, this, [this](int) {
             syncSessionTreeToActivePane();
@@ -8690,6 +8712,7 @@ QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QStrin
     }
     // A recompute in the active pane changes what its summary says.
     updateActiveProductSummary();
+    this->refreshProductChecks();
     return id;
 }
 
@@ -12623,7 +12646,7 @@ void vtkWindowCube::releaseBorrowedPane(const QString &productId)
 
 void vtkWindowCube::startLiveSpectrum()
 {
-    // #5b: the live probe preview is a transitory "Spectrum (live)" product, shown in the spectrum
+    // #5b: the live probe preview is a transitory "Spectrum at the probe (live)" product, shown in the spectrum
     // row (#843) rather than a floating window or a pane of the grid.
     if (!m_spectrumLiveId.isEmpty())
         return;
@@ -12631,7 +12654,7 @@ void vtkWindowCube::startLiveSpectrum()
     Spectrum1D s;
     s.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s : this->spectralAxisTitle();
     s.yLabel = this->intensityAxisLabel();
-    s.label = u"Spectrum (live)"_s;
+    s.label = u"Spectrum at the probe (live)"_s;
     m_products1d.insert(m_spectrumLiveId, s);
     // No Provenance reveal: this product exists because the user just ARMED a tool
     // in Inspector ▸ Analysis, and jumping the panel to an empty Provenance page
@@ -12707,7 +12730,7 @@ void vtkWindowCube::updateLiveSpectrumPane(const QVector<double> &key,
             && m_paneSpectra[i]) {
             if (labelsChanged)
                 m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
-            m_paneSpectra[i]->updateSpectrumPlot(key, values, u"Spectrum (live)"_s, /*live=*/true);
+            m_paneSpectra[i]->updateSpectrumPlot(key, values, u"Spectrum at the probe (live)"_s, /*live=*/true);
             m_paneSpectra[i]->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
         }
     this->refreshSpectrumRowCurve(m_spectrumLiveId);   // …and the row, when it draws it
@@ -12732,7 +12755,7 @@ void vtkWindowCube::updateLiveSpectrumHeader()
         return;
     this->syncRowChrome();   // the row's qualifier carries the same state
     const QString px = u"pixel (%1, %2)"_s.arg(this->probeVoxel[0]).arg(this->probeVoxel[1]);
-    QStringList parts{ u"Spectrum (live)"_s, px };
+    QStringList parts{ u"Spectrum at the probe (live)"_s, px };
     if (!m_lastProbeContext.isEmpty())
         parts << m_lastProbeContext;
     // A pane's ProfileWidget runs in RegionStatic mode (its Live/Pinned pill and
@@ -15424,6 +15447,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     }
     auto *dlg = new ToolResultDialog(this);
     dlg->setObjectName(slot);
+    m_recordedProducts.insert(product.productId);   // its row keeps a box once the window is closed
 
     // The recorded window, replayed. Same record the tool showed, same code
     // path, so the two cannot drift apart.
@@ -15432,6 +15456,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
         dlg->show();
         dlg->raise();
         dlg->activateWindow();
+        this->refreshProductChecks();
         return;
     }
 
@@ -15487,6 +15512,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     dlg->show();
     dlg->raise();
     dlg->activateWindow();
+    this->refreshProductChecks();
 }
 
 void vtkWindowCube::completeBaselineProduct(const QString &productId,

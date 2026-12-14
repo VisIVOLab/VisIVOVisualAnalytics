@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "LayerValueUnit.h"
 #include "LutScale.h"
 
 struct ImageLayerLoadResult;
@@ -40,6 +41,11 @@ public:
     LutScale::Mode scaleMode(int index) const;
     double scaleGamma(int index) const;
     void setScaleMode(int index, LutScale::Mode mode, double gamma);
+
+    /// The unit the layer's values are held in, and a change of it (ImageLayer::rescaleValues);
+    /// the file's own for a row out of range.
+    LayerValueUnit valueUnit(int index) const;
+    bool rescaleValues(int index, const LayerValueUnit &now);
 
     std::string colorMapName(int index) const;
     void setColorMap(int index, const std::string &name);

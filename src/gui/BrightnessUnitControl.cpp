@@ -15,6 +15,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrent>
 
+#include <cmath>
+
 using namespace Qt::StringLiterals;
 namespace units = visivo::units;
 
@@ -35,8 +37,9 @@ void BrightnessUnitControl::addSection(QVBoxLayout *rootLay)
     rootLay->addWidget(m_section);
     m_combo = new QComboBox();
     m_combo->setToolTip(
-            u"Show the brightness in another unit. Only a scaling of what is displayed: "
-            u"the file is never changed, and an exported FITS carries the unit shown."_s);
+            u"Show the brightness of the selected layer in another unit. Only a scaling of what "
+            u"is displayed: the file is never changed, and an exported FITS carries the unit "
+            u"shown. Each layer keeps its own choice."_s);
     m_section->contentLayout()->addWidget(
             visivo::dock::makeKeyValueRow(u"Show as"_s, m_combo.data(), dockRoot));
     // Nothing to choose until the backend has said what the unit can be shown in.
@@ -62,6 +65,9 @@ void BrightnessUnitControl::setDataset(const QString &backendUrl, const QString 
     m_token = token;
     m_session = sessionId;
     m_datasetId = datasetId;
+    // Another dataset or session: what was asked before may not hold.
+    m_offerCache.clear();
+    m_offersPending.clear();
     m_memoryKey = units::brightnessPrefs::fileId(backendUrl,
                                                  BackendClient::isLocalBackendUrl(backendUrl), memoryKey);
 }
@@ -89,45 +95,115 @@ void BrightnessUnitControl::setFileUnit(const QString &bunit)
     this->requestOffers();
 }
 
-void BrightnessUnitControl::requestOffers()
+bool BrightnessUnitControl::fetchOffers(
+        const QString &bunit, const std::function<void(const units::BrightnessOffers &)> &done)
 {
-    if (m_datasetId.isEmpty() || m_fileUnit.trimmed().isEmpty() || !m_window)
-        return;
-    const QString url = m_url, token = m_token, session = m_session, bunit = m_fileUnit;
+    if (m_datasetId.isEmpty() || bunit.trimmed().isEmpty() || !m_window)
+        return false;
+    const QString url = m_url, token = m_token, session = m_session;
     auto *watcher = new QFutureWatcher<units::BrightnessOffers>(this);
-    QObject::connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, bunit]() {
+    QObject::connect(watcher, &QFutureWatcherBase::finished, this, [watcher, done]() {
         watcher->deleteLater();
-        // The unit may have changed while the answer was on its way.
-        if (bunit != m_fileUnit)
-            return;
-        m_offers = watcher->result();
-        this->rebuild();
-        // The unit this file was last shown in, once, when the answer says it can be.
-        if (!m_restored) {
-            m_restored = true;
-            QSettings settings;
-            const auto *option = units::brightnessPrefs::toRestore(
-                    units::brightnessPrefs::load(settings, m_memoryKey), m_offers);
-            if (option && m_choice.isEmpty())
-                this->apply(*option, /*remember=*/false);
-        }
+        done(watcher->result());
     });
     watcher->setFuture(QtConcurrent::run([=]() {
         BackendClient client(url, token);
         client.setSessionId(session);
         return client.brightnessUnits(bunit);
     }));
+    return true;
+}
+
+void BrightnessUnitControl::remember(const QString &bunit, const units::BrightnessOffers &offers)
+{
+    // An answer that names no file unit is a failed request, not "nothing to offer": it is
+    // asked again the next time the layer is selected.
+    if (!offers.fileUnit.isEmpty())
+        m_offerCache.insert(bunit.trimmed(), offers);
+}
+
+void BrightnessUnitControl::requestOffers()
+{
+    const QString bunit = m_fileUnit;
+    this->fetchOffers(bunit, [this, bunit](const units::BrightnessOffers &offers) {
+        // The unit may have changed while the answer was on its way.
+        if (bunit != m_fileUnit)
+            return;
+        m_offers = offers;
+        this->remember(bunit, offers);
+        this->rebuild();
+        // The unit asked for, else the one this file was last shown in: once, when the
+        // answer says it can be.
+        if (!m_restored) {
+            m_restored = true;
+            QSettings settings;
+            const auto *option = units::brightnessPrefs::toOpenIn(
+                    m_wanted, units::brightnessPrefs::load(settings, m_memoryKey), m_offers);
+            if (option && m_choice.isEmpty())
+                this->apply(*option, /*remember=*/!m_wanted.isEmpty());
+        }
+    });
+}
+
+void BrightnessUnitControl::wantUnit(const QString &unit)
+{
+    m_wanted = unit;
+    // The offers are here already: the file's own unit is what it is shown in until now.
+    if (!unit.isEmpty() && m_offers.offered() && m_choice != unit) {
+        m_restored = true;
+        this->choose(unit);
+    }
+}
+
+void BrightnessUnitControl::showBase()
+{
+    if (!m_onLayer)
+        return;
+    m_onLayer = false;
+    this->rebuild();
+}
+
+void BrightnessUnitControl::showLayer(const QString &fileUnit, const QString &unit)
+{
+    m_onLayer = true;
+    m_layerFileUnit = fileUnit;
+    m_layerChoice = unit;
+    const QString key = fileUnit.trimmed();
+    m_layerOffers = m_offerCache.value(key);
+    this->rebuild();
+    if (m_offerCache.contains(key) || m_offersPending.contains(key) || key.isEmpty())
+        return;
+    // Not asked yet: nothing is offered until the answer comes.
+    const bool asked = this->fetchOffers(
+            fileUnit, [this, fileUnit, key](const units::BrightnessOffers &offers) {
+                m_offersPending.remove(key);
+                this->remember(fileUnit, offers);
+                if (m_onLayer && m_layerFileUnit == fileUnit) {
+                    m_layerOffers = offers;
+                    this->rebuild();
+                }
+            });
+    if (asked)
+        m_offersPending.insert(key);
 }
 
 void BrightnessUnitControl::rebuild()
 {
-    const bool offered = m_offers.offered();
+    const units::BrightnessOffers &offers = this->activeOffers();
+    const QString &choice = this->activeChoice();
+    const bool offered = offers.offered();
     if (m_combo) {
         const QSignalBlocker block(m_combo);
         m_combo->clear();
-        for (const auto &option : m_offers.options)
+        for (const auto &option : offers.options)
             m_combo->addItem(option.unit, option.unit);
-        const int at = m_combo->findData(m_choice);
+        int at = m_combo->findData(choice);
+        if (at < 0 && !choice.isEmpty()) {
+            // A unit the offers no longer list (they changed under a choice that was made):
+            // shown as it is, so the row never names the file's unit over scaled values.
+            m_combo->addItem(choice, choice);
+            at = m_combo->count() - 1;
+        }
         m_combo->setCurrentIndex(at >= 0 ? at : 0);
         m_combo->setVisible(offered);
         if (m_section)
@@ -138,10 +214,10 @@ void BrightnessUnitControl::rebuild()
     m_menu->clear();
     m_menu->menuAction()->setVisible(offered);
     auto *group = new QActionGroup(m_menu);
-    for (const auto &option : m_offers.options) {
+    for (const auto &option : offers.options) {
         QAction *a = m_menu->addAction(option.unit);
         a->setCheckable(true);
-        a->setChecked(option.unit == (m_choice.isEmpty() ? m_offers.fileUnit : m_choice));
+        a->setChecked(option.unit == (choice.isEmpty() ? offers.fileUnit : choice));
         a->setData(option.unit);
         group->addAction(a);
     }
@@ -151,6 +227,17 @@ void BrightnessUnitControl::rebuild()
 
 void BrightnessUnitControl::choose(const QString &unit)
 {
+    if (m_onLayer) {
+        // Another layer: its values are the window's to rescale.
+        const auto *picked = m_layerOffers.find(unit);
+        if (!picked || !(picked->scale > 0.0) || !std::isfinite(picked->scale))
+            return;
+        const bool own = picked->scale == 1.0;
+        m_layerChoice = own ? QString() : picked->unit;
+        this->rebuild();
+        emit layerUnitChosen(m_layerChoice, own ? QString() : picked->fits, picked->scale);
+        return;
+    }
     const auto *option = m_offers.find(unit);
     if (!option || m_datasetId.isEmpty())
         return;

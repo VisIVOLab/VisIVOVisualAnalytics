@@ -71,6 +71,10 @@ for regions, [Regions](../use-cases/04-regions.md).
 - The *Regions* node lists the window's regions, grouped by the file they
   were imported from, each with a check box that shows or hides it; see
   [Regions in Session Data](region-pv-noise.md#regions-in-session-data).
+- A product that has a window of its own (a power spectrum of a moment map, the
+  numbers of a measurement) has the check box of a region row: untick closes the
+  window and keeps the product, tick or double-click opens it again. Products
+  shown in a pane have no box; *Remove from Session* deletes either.
 - *Remove from Session* (right-click, or Delete or Backspace on the selected
   rows; Cmd/Ctrl or Shift click selects several): takes a moment map, a PV
   diagram, a spectrum, a channel-map grid or any other product out of the
@@ -550,7 +554,7 @@ Rules that decide availability:
 ### Spectral
 
 - *Extract Spectrum*: the spectrum of the pixel under the cursor, as
-  *Spectrum (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
+  *Spectrum at the probe (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
@@ -767,7 +771,9 @@ whatever the layout.
 
 - The row is a pane of the grid: the same header with the active border, the
   *Spectra ▾* menu (tick the spectra it shows; they stay in Session Data when
-  unticked), *⤢* to maximise it and *✕* to close it. Closing the row gives the
+  unticked; below them *Open a spectrum* lists *Spectrum at the probe* and
+  *Spectrum of the selected region* when they are not in the row, greyed with the
+  reason, for example *(draw a region first)*, when they cannot be opened), *⤢* to maximise it and *✕* to close it. Closing the row gives the
   panes their height back exactly as they were; the spectra stay in Session
   Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
   its last spectrum leaves it.

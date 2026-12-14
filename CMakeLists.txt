@@ -965,6 +965,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Swipe.cpp
         src/gui/LayerSwipe.h
         src/gui/vtkWindowImage_Panels.cpp
+        src/gui/vtkWindowImage_PanelPopOut.cpp
         src/gui/ImagePanels.h
         src/gui/vtkWindowImage_Blend.cpp
         src/gui/LayerBlend.h

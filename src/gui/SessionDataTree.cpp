@@ -37,6 +37,7 @@ namespace {
 using namespace Qt::StringLiterals;
 constexpr int kParentKeyRole = Qt::UserRole;       // dataset roots
 constexpr int kProductIdRole = Qt::UserRole + 1;   // product children
+constexpr int kProductShownRole = Qt::UserRole + 20;   // the box as syncProductChecks last wrote it
 constexpr int kViewTagRole = Qt::UserRole + 2;     // intrinsic view rows ("view3d"/"slice2d")
 constexpr int kPaneNumbersRole = Qt::UserRole + 3; // (#4) QVariantList of pane numbers (1..4)
 // (#388) The Regions node and its rows: what the row is, and its region id or
@@ -349,6 +350,8 @@ SessionDataTree::SessionDataTree(QWidget *parent)
                 // showing that row, so the dock's DISPLAY section is about the thing
                 // that is highlighted. A programmatic one stays passive.
                 if (!m_selectingProgrammatically) {
+                    if (!productId.isEmpty())
+                        emit productPicked(productId);
                     const QString viewTag = it ? it->data(kViewTagRole).toString() : QString();
                     if (!viewTag.isEmpty() || !productId.isEmpty())
                         emit rowSelected(viewTag, productId);
@@ -372,6 +375,17 @@ SessionDataTree::SessionDataTree(QWidget *parent)
             onRegionCheckChanged(item);
         if (!m_updatingOverlays && item && item->data(kOverlayNodeRole).toInt() != NotOverlay)
             onOverlayCheckChanged(item);
+        // Only a change of the box: a new label or colour on a ticked row is not a tick.
+        if (!m_updatingProductChecks && item && item->isCheckable()
+            && !item->data(kProductIdRole).toString().isEmpty()
+            && item->data(kProductShownRole).toBool() != (item->checkState() == Qt::Checked)) {
+            // After the event: the window closes a plot or hides an overlay, and
+            // writes the boxes again, which must not happen inside this emission.
+            const QString id = item->data(kProductIdRole).toString();
+            const bool shown = item->checkState() == Qt::Checked;
+            item->setData(shown, kProductShownRole);
+            QTimer::singleShot(0, this, [this, id, shown]() { emit productVisibilityRequested(id, shown); });
+        }
     });
 
     ProductRegistry &reg = ProductRegistry::instance();
@@ -467,6 +481,39 @@ void SessionDataTree::upsertProduct(const AnalysisProduct &p)
     styleItem(child);
     ds->appendRow(child);
     m_tree->expand(ds->index());
+}
+
+void SessionDataTree::syncProductChecks(const ProductShownFn &shownOf)
+{
+    if (!shownOf)
+        return;
+    QScopedValueRollback<bool> guard(m_updatingProductChecks, true);
+    for (int r = 0; r < m_model->rowCount(); ++r) {
+        QStandardItem *ds = m_model->item(r);
+        for (int i = 0; ds && i < ds->rowCount(); ++i) {
+            QStandardItem *child = ds->child(i);
+            const QString id = child ? child->data(kProductIdRole).toString() : QString();
+            if (id.isEmpty())
+                continue;   // a view row (3D Volume / 2D Slice), the Regions or Overlays node
+            const AnalysisProduct p = ProductRegistry::instance().product(id);
+            const std::optional<bool> shown = p.productId.isEmpty() ? std::nullopt : shownOf(p);
+            if (!shown) {
+                if (child->isCheckable()) {
+                    child->setCheckable(false);
+                    child->setData(QVariant(), Qt::CheckStateRole);
+                    child->setToolTip(QStringLiteral("%1 - double-click to show it in a pane, "
+                                                     "right-click for “Show in ▸”").arg(p.kind));
+                }
+                continue;
+            }
+            child->setCheckable(true);
+            child->setCheckState(*shown ? Qt::Checked : Qt::Unchecked);
+            child->setData(*shown, kProductShownRole);
+            child->setToolTip(QStringLiteral("%1 - tick to show it, untick to put it away and keep it "
+                                             "(Remove deletes it); double-click also shows it.")
+                                      .arg(p.kind));
+        }
+    }
 }
 
 void SessionDataTree::onProductRemoved(const QString &productId)
@@ -1066,6 +1113,13 @@ void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)
         it->setIcon(swatchIcon(row.color));
         it->setCheckState(row.visible ? Qt::Checked : Qt::Unchecked);
         it->setForeground(regionForeground(row.visible));
+        if (row.background) {
+            QFont f = it->font();
+            f.setItalic(true);
+            it->setFont(f);
+        } else {
+            it->setData(QVariant(), Qt::FontRole);   // the tree's own font
+        }
     };
     const auto newRow = [&writeRow](const RegionTreeRow &row) {
         auto *it = new QStandardItem;

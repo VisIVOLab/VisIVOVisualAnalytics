@@ -44,17 +44,20 @@ void ImagePanelChrome::make(int panel)
     // plot, so only its bar may paint.
     p.barHost->setStyleSheet(u"QWidget#imagePanelBarHost { background: transparent; }"_s);
 
-    const PaneGrid::HeaderParts parts = PaneGrid::makeHeader(m_view, false);
+    const PaneGrid::HeaderParts parts = PaneGrid::makeHeader(m_view, /*withDetach=*/true);
     p.header = parts.header;
     p.dot = parts.dot;
     p.title = parts.titleBtn;
     p.qualifier = parts.qualifier;
     p.maxBtn = parts.maxBtn;
+    p.detachBtn = parts.detachBtn;
     // A press on the header makes the panel active, as in the grid; the view must not see
     // it (it is not on any panel's picture).
     p.header->installEventFilter(this);
     QObject::connect(parts.maxBtn, &QToolButton::clicked, this,
                      [this, panel]() { emit maximiseToggled(panel); });
+    QObject::connect(parts.detachBtn, &QToolButton::clicked, this,
+                     [this, panel]() { emit detachToggled(panel); });
 
     // The title is the layer's dropdown, as a pane's title picks what it shows.
     p.menu = new QMenu(p.title);
@@ -76,9 +79,19 @@ void ImagePanelChrome::make(int panel)
     p.frame->setAttribute(Qt::WA_TransparentForMouseEvents);
     p.frame->setFrameShape(QFrame::NoFrame);
 
+    // Where a popped-out panel's picture went: over its plot, painted text only.
+    p.note = new QLabel(u"In its own window"_s, m_view);
+    p.note->setObjectName(u"imagePanelNote"_s);
+    p.note->setAttribute(Qt::WA_TransparentForMouseEvents);
+    p.note->setAlignment(Qt::AlignCenter);
+    p.note->setStyleSheet(QStringLiteral("QLabel#imagePanelNote { background: transparent; color: %1; "
+                                         "font-family: 'Lato'; font-size: 11px; }")
+                                  .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
+
     p.barHost->hide();
     p.header->hide();
     p.frame->hide();
+    p.note->hide();
     this->restyle(panel);
 }
 
@@ -106,7 +119,8 @@ void ImagePanelChrome::setCount(int count)
         }
         Panel &p = m_panels[static_cast<std::size_t>(i)];
         p.shown = false;
-        for (QWidget *w : { p.barHost.data(), static_cast<QWidget *>(p.frame.data()), p.header.data() })
+        for (QWidget *w : { p.barHost.data(), static_cast<QWidget *>(p.frame.data()), p.header.data(),
+                            static_cast<QWidget *>(p.note.data()) })
             if (w)
                 w->hide();
     }
@@ -128,6 +142,7 @@ void ImagePanelChrome::place(int panel, const visivo::panels::PxRect &frame)
         p.barHost->hide();
         p.header->hide();
         p.frame->hide();
+        p.note->hide();
         return;
     }
     p.placed = frame;
@@ -135,6 +150,8 @@ void ImagePanelChrome::place(int panel, const visivo::panels::PxRect &frame)
     p.frame->setGeometry(frame.x, frame.y, frame.w, frame.h);
     p.header->setGeometry(frame.x, frame.y, frame.w, headerPx);
     p.barHost->setGeometry(frame.x, frame.y + headerPx, frame.w, frame.h - headerPx);
+    p.note->setGeometry(frame.x, frame.y + headerPx, frame.w, frame.h - headerPx);
+    p.note->setVisible(p.detached);
     p.barHost->show();
     p.header->show();
     p.frame->show();
@@ -144,6 +161,7 @@ void ImagePanelChrome::place(int panel, const visivo::panels::PxRect &frame)
     // before the new panels were made. A bar in its gutter would be painted over.
     if (m_backdrop)
         m_backdrop->lower();
+    p.note->raise();
     p.header->raise();
     p.frame->raise();
 }
@@ -185,7 +203,7 @@ void ImagePanelChrome::setLayerNames(const QStringList &names)
 }
 
 void ImagePanelChrome::setPanel(int panel, const QString &title, const QString &qualifier,
-                                int row, bool maximised)
+                                int row, bool maximised, bool detached)
 {
     if (panel < 0 || panel >= m_count)
         return;
@@ -198,6 +216,13 @@ void ImagePanelChrome::setPanel(int panel, const QString &title, const QString &
     p.qualifier->setText(qualifier);
     p.maxBtn->setText(maximised ? u"⤡"_s : u"⤢"_s);
     p.maxBtn->setToolTip(maximised ? u"Restore layout"_s : u"Maximize pane"_s);
+    // The glyphs and words of a pane of the grid (PaneGrid::detach / dock).
+    p.detachBtn->setText(detached ? u"⤵"_s : u"⤴"_s);
+    p.detachBtn->setToolTip(detached ? u"Dock back into the window"_s : u"Pop out to a window"_s);
+    if (p.detached != detached) {
+        p.detached = detached;
+        p.note->setVisible(detached && p.shown);
+    }
 }
 
 void ImagePanelChrome::setActive(int panel)

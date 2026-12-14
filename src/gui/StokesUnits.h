@@ -1,8 +1,8 @@
 #pragma once
 // StokesUnits.h
-// The maps of one polarisation computation can be shown in different units: the
-// image window rescales only the base layer when its brightness unit changes
-// (mJy/beam for Jy/beam, issue #582), while a companion layer stays as read. A
+// The maps of one polarisation computation can be shown in different units: each
+// layer of the image window has its own brightness unit (mJy/beam for Jy/beam,
+// issues #582 and #882), the base's and a companion layer's alike. A
 // ratio or an angle that mixes them (P/I, a position angle, a spectral index)
 // must first bring every layer to ONE unit, the one the base is shown in; the
 // factor is pure arithmetic, so it is pinned by tests here.
@@ -14,13 +14,15 @@
 namespace visivo::stokes {
 
 /// What a layer's values are multiplied by to be in the unit the base layer is
-/// shown in: 1 for the base itself, the base's display scale for a layer read
-/// as it is. A scale that is not a positive number leaves the values alone.
-inline double toBaseUnit(bool isBase, double baseDisplayScale)
+/// shown in: 1 for the base itself; for another layer the base's display scale over
+/// the layer's own (a layer holds its file's values times its own scale, #882, 1 while
+/// it is shown as read). A scale that is not a positive number leaves the values alone.
+inline double toBaseUnit(bool isBase, double baseDisplayScale, double layerScale = 1.0)
 {
-    if (isBase || !(baseDisplayScale > 0.0) || !std::isfinite(baseDisplayScale))
+    if (isBase || !(baseDisplayScale > 0.0) || !std::isfinite(baseDisplayScale)
+        || !(layerScale > 0.0) || !std::isfinite(layerScale))
         return 1.0;
-    return baseDisplayScale;
+    return baseDisplayScale / layerScale;
 }
 
 /// Fractional linear polarisation P/I from the values of I, Q and U as the
