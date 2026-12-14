@@ -2,6 +2,7 @@
 
 #include "ColorMaps.h"
 #include "ImageLayerLoadTask.h"
+#include "app/PhysicalUnits.h"
 #include "vtkFITSReader.h"
 
 #include <QDebug>
@@ -14,10 +15,12 @@
 #include <vtkLookupTable.h>
 #include <vtkPointData.h>
 #include <vtkDataArray.h>
+#include <vtkFloatArray.h>
 #include <vtkTrivialProducer.h>
 #include <vtkTransform.h>
 
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <vector>
 
@@ -96,6 +99,13 @@ vtkSmartPointer<vtkImageData> buildPreviewImage(vtkImageData *sourceImage)
 
     preview->Modified();
     return preview;
+}
+
+/// The float scalars of @p image, or null for any other pixel type.
+vtkFloatArray *floatScalars(vtkImageData *image)
+{
+    auto *data = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
+    return data && data->GetDataType() == VTK_FLOAT ? vtkFloatArray::SafeDownCast(data) : nullptr;
 }
 } // namespace
 
@@ -217,7 +227,7 @@ std::string ImageLayer::getFilepath() const
 float ImageLayer::getPixelValue(int x, int y) const
 {
     if (this->readerBacked) {
-        return this->reader->GetValue(x, y);
+        return static_cast<float>(this->reader->GetValue(x, y) * this->m_valueUnit.scale);
     }
 
     vtkImageData *source = this->imageData ? this->imageData.GetPointer() : this->displayImageData.GetPointer();
@@ -360,6 +370,9 @@ void ImageLayer::applyLoadResult(const ImageLayerLoadResult &result)
     this->readerBacked = false;
     this->filepath = result.filepath;
     this->imageData = result.imageData;
+    // New pixels, in the file's unit: nothing of a unit chosen for the old ones carries over.
+    this->m_valueUnit = LayerValueUnit{};
+    std::vector<float>().swap(this->m_fileValues);
     if (this->imageData) {
         this->imageData->SetSpacing(result.spacing[0], result.spacing[1], result.spacing[2]);
         this->imageData->SetOrigin(result.origin[0], result.origin[1], result.origin[2]);
@@ -393,4 +406,50 @@ void ImageLayer::applyLoadResult(const ImageLayerLoadResult &result)
 bool ImageLayer::isPreviewActive() const
 {
     return this->previewModeActive;
+}
+
+const LayerValueUnit &ImageLayer::valueUnit() const
+{
+    return this->m_valueUnit;
+}
+
+bool ImageLayer::rescaleValues(const LayerValueUnit &now)
+{
+    const double scale = now.scale;
+    if (!(scale > 0.0) || !std::isfinite(scale))
+        return false;
+    const double factor = scale / this->m_valueUnit.scale;
+    if (factor == 1.0) {
+        this->m_valueUnit = now;   // the same values under another name
+        return true;
+    }
+    auto *scalars = this->readerBacked ? nullptr : floatScalars(this->imageData);
+    if (!scalars)
+        return false;
+    float *live = scalars->GetPointer(0);
+    const std::size_t count = static_cast<std::size_t>(scalars->GetNumberOfValues());
+    // The file's values: the copy kept while the layer is in another unit, else the pixels
+    // themselves (the layer is in its own unit then, scale 1).
+    const bool hasCopy = !this->m_fileValues.empty();
+    const float *source = hasCopy ? this->m_fileValues.data() : live;
+    if (!visivo::units::scaledValuesFit(source, static_cast<qsizetype>(count), scale))
+        return false;   // a float cannot hold it: nothing is changed
+    if (!hasCopy)
+        this->m_fileValues.assign(live, live + count);
+    visivo::units::fillScaled(this->m_fileValues.data(), live, static_cast<qsizetype>(count), scale);
+    if (scale == 1.0)
+        std::vector<float>().swap(this->m_fileValues);   // back in its own unit: no copy to keep
+    scalars->Modified();
+    this->imageData->Modified();
+    // The smaller copy drawn for a large image is made from the new values.
+    this->rebuildPreviewImageIfNeeded("rescale");
+    this->updateDisplaySource();
+    this->scalarRange[0] *= factor;
+    this->scalarRange[1] *= factor;
+    // What the user fixed keeps its physical value: the colour range follows the unit.
+    const double *range = this->lut->GetTableRange();
+    LutScale::build(this->lut, this->lut->GetObjectName(), this->m_scaleMode, range[0] * factor,
+                    range[1] * factor, this->m_gamma);
+    this->m_valueUnit = now;
+    return true;
 }

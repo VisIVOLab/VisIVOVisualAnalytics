@@ -474,10 +474,10 @@ QList<QPair<QString, QString>> regionFluxRows(const RegionStatistics &stats, con
 void vtkWindowImage::finishRegionInteraction()
 {
     if (this->m_vlkbSelectActive) return;
-    if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
-        this->cancelAnnotationPlacement();
+    // A placement in progress owns the button (annotationPointerEvent sees it): this used
+    // to cancel it on every release, which dropped an arrow as soon as its tip was set (#891).
+    if (this->m_annotPlaceMode != AnnotPlaceMode::None)
         return;
-    }
 
     if (this->isBusy() || this->regionMode == RegionMode::None || !this->regionDragging) {
         return;
@@ -684,7 +684,19 @@ void vtkWindowImage::updateRegionReadout()
     } else if (imageData && this->m_regions.selected()) {
         shown = *this->m_regions.selected();
         shapeLabel = shown->name;
+        if (m_readoutDismissed) {
+            // Cleared and left as it was: nothing to show until it is moved or measured again.
+            if (m_readoutDismissed->id == shown->id
+                && visivo::regions::sameGeometry(*shown, *m_readoutDismissed)
+                && !this->regionHasStatistics(shown->id)) {
+                this->hideRegionReadout();
+                return;
+            }
+            m_readoutDismissed.reset();
+        }
     }
+    if (!shown)
+        m_readoutDismissed.reset();   // deselected: selecting it again shows the box
     // A line has no pixels to sum: its numbers are the profile, on release.
     if (!shown || !visivo::regions::hasArea(shown->shape)) {
         this->hideRegionReadout();
@@ -1096,6 +1108,9 @@ void vtkWindowImage::analyzeRegion(int id)
                     if (!roleData || roleData == imageData) continue;  // skip if same as master
                     const auto roleStats = computeRegionStatistics2D(roleData, region, grid);
                     if (!roleStats.valid) continue;
+                    // The layer holds its values in the unit chosen for it (#882): the Jy
+                    // conversion below needs the file's, the plain sum is named in the shown one.
+                    const double held = std::max(this->layers->valueUnit(idx).scale, 1e-300);
                     const QString roleName = this->stokesRoleLabel(role);
                     if (role == StokesRole::DerivedPA) {
                         rows.append({ roleName + u" (mean)"_s,
@@ -1111,10 +1126,14 @@ void vtkWindowImage::analyzeRegion(int id)
                                 QStringLiteral("%1 rad m⁻²").arg(roleStats.mean, 0, 'f', 1) });
                     } else if (Omega > 0.0) {
                         rows.append({ roleName,
-                                QStringLiteral("%1 Jy").arg(roleStats.sum / Omega, 0, 'g', 6) });
+                                QStringLiteral("%1 Jy").arg(roleStats.sum / held / Omega, 0, 'g', 6) });
                     } else {
+                        const QString shown = this->layerShownUnit(idx);
                         rows.append({ roleName + u" (sum)"_s,
-                                QStringLiteral("%1").arg(roleStats.sum, 0, 'g', 6) });
+                                shown.isEmpty()
+                                        ? QStringLiteral("%1").arg(roleStats.sum, 0, 'g', 6)
+                                        : QStringLiteral("%1 %2").arg(roleStats.sum, 0, 'g', 6)
+                                                  .arg(shown) });
                     }
                 }
                 if (!rows.isEmpty()) {

@@ -43,6 +43,9 @@ struct RegionTreeRow
     QString tooltip;
     QString color;     ///< as in the region; empty: the viewer's default cyan
     bool visible{ true };
+    /// A background region (#401): its row is in italics too, so the mark
+    /// survives a long name that elides the " · background" at the end.
+    bool background{ false };
 };
 
 /// One top-level entry under Regions: a region of its own, or the group of
@@ -150,6 +153,7 @@ inline RegionTreeRow regionTreeRow(const Region &r, const QString &summary = {},
     row.id = r.id;
     row.color = r.color;
     row.visible = r.visible;
+    row.background = isBackground(r);
     const QString shape = shapeLabel(r.shape);
     const QString name = r.name.isEmpty() ? shape : r.name;
     row.text = name.startsWith(shape, Qt::CaseInsensitive) ? name
@@ -159,7 +163,8 @@ inline RegionTreeRow regionTreeRow(const Region &r, const QString &summary = {},
     // background from it.
     if (isBackground(r)) {
         row.text += QStringLiteral(" · background");
-        tip += QStringLiteral(", background region");
+        tip += QStringLiteral(", background region (Analyse subtracts its mean from the flux of "
+                              "the regions nearest to it and takes its scatter as the noise)");
     }
     if (!r.sourceFile.isEmpty())
         tip += r.sourceLine > 0 ? QStringLiteral(", %1 line %2").arg(r.sourceFile).arg(r.sourceLine)

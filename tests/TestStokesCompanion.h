@@ -21,6 +21,7 @@ private slots:
     void pick_prefersThePbCompanionWhenBothExist();
     void aNameWithoutExtension_takesTheBareRoleSuffix();
     void aRatioOfLayersInDifferentUnits_isTakenInOne();
+    void aLayerShownInItsOwnUnit_isBroughtToTheBases();
     void colourBarTitle_followsWhatTheLayerMeasures();
     void eachDerivedMapHasItsOwnUnitOnItsColourBar();
 };

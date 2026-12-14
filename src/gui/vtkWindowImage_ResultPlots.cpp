@@ -38,6 +38,10 @@ void vtkWindowImage::buildPlotRow(QSplitter *outer)
         return;
     m_plotRow = new ResultPlotRow(outer, this);
     m_plotRow->setOfferProvider([this]() { return this->plotOffers(); });
+    // A plot that opens or closes (its tab's X, a pop-out closed) changes the
+    // boxes of the product rows that own plots (#883).
+    QObject::connect(m_plotRow, &ResultPlotRow::countChanged, this,
+                     [this](int) { this->refreshProductChecks(); });
 }
 
 QList<visivo::resultrow::PlotOffer> vtkWindowImage::plotOffers()

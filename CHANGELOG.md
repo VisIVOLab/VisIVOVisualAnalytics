@@ -43,6 +43,53 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The cube's live probe spectrum is named *Spectrum at the probe (live)*,** as the
   *Spectra ▾* menu calls it.
 
+### Regions and products in Session Data (#883, items 8-12)
+
+- **A background region looks like one.** It is drawn dashed with a `bg` tag
+  after its name (on the image, in the cube window's views and in the Remote
+  plane), its Session Data row is in italics as well as ending `· background`,
+  and *Region Properties…* says what the mark does.
+- **The polygon vertex table fits its text.** Rows are as tall as the cell
+  editor, and *Add vertex* inserts the new vertex halfway along the edge after
+  the selected row (the closing edge after the last), not a copy of the last
+  one.
+- **A contour row only after contours are started.** *Contours · image* shows in
+  *Overlays* once the contours were first turned on, not as soon as the image
+  opens.
+- **Power spectrum.** The x-axis title keeps its own height clear of the controls
+  row in the tab, the pop-out and the PNG. Provenance writes the pixel scale as
+  11.5, and a long value (the slope sentence) takes the width under its label.
+- **Every product with something on screen has a visibility box.** Power
+  spectra, extracted spectra, the skeleton overlay, the image-noise numbers and
+  result windows can be unticked to put them away without losing the product;
+  tick or double-click brings them back. Same in the cube window for products
+  with a window of their own. *Remove* still deletes.
+
+### Measurements that stay, and arrows that stay (#884, #891)
+
+- **Rulers and angles persist.** A finished ruler or angle stays on the image, drawn
+  solid, until you remove it; switching tools no longer clears it, and several can exist at
+  once. Each is a row under Overlays in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`)
+  with a check box to hide it and Delete in its menu and on the Delete key. *Esc* cancels only
+  the measurement being placed, *Clear Measurement* removes it or the selected one, and the new
+  *Clear All Measurements* removes every one.
+- **Arrow annotations stay.** A press-drag-release or a click then a click places an arrow.
+  Before, the release of the first press cancelled the pending arrow, so none was ever
+  placed. The hint line names both gestures, and a left-drag while an annotation waits no
+  longer windows the image. Notes and arrows are rows of Session Data too (hide, move, delete).
+- **Region *Clear Statistics*.** The region's right-click entry that forgot its numbers
+  is called *Clear Statistics*, with a tooltip saying the region stays and *Analyse*, or a
+  double-click on its Session Data row, measures it again; *Clear Measurement* is for rulers and angles only. It is in the right-click
+  menu of the region on the image as well as in Session Data, and it hides the Σ / μ box in the
+  corner too.
+- **A note no longer windows the image.** Placing a text by a press or a drag left the colour
+  range changed; no annotation press does that now.
+- **They travel with the image.** Removing the base layer, which rebuilds the window on the next one, re-projects the
+  measurements through the sky, as regions and annotations are; one with a point off the new
+  image is left out. Annotation rows follow the *Annotations* switch of the Overlays block
+  (unticked and greyed while it is off, and left out of figures), and a deleted annotation's id
+  is never reused.
+
 ### One Blend mode for comparing layers (#881)
 
 - **Blend replaces Additive, and the per-card *blend* tick is gone.** *Compare ▸
@@ -110,6 +157,22 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The Parameters block starts with three steps:** open the two isotopologues, pick
   which is which, fill what is missing (η_mb, for one) and Run. A short use case is in
   the Spectral tools reference.
+
+### Image window: Show as follows the selected layer (#882)
+
+- **Each layer has its own brightness unit.** *Show as* (UNITS in the left dock, also
+  *View ▸ Units*) used to change the base image only and stayed on the base when another
+  layer was selected. It now shows the selected layer and what its own file can be shown in
+  (µJy/beam for a Jy/beam layer, mJy/sr for an MJy/sr one), and converts that layer: its
+  colour bar and range, histogram, contours, the blend and its RGB legend, and the file *Save
+  FITS As…* writes (values and `BUNIT`). The choice moves with the layer when it is dragged
+  and goes with it when it is removed; the layer that is the base stays the base wherever its
+  card is. The polarisation maps made from several layers bring each to the base's unit by the
+  ratio of the two choices. A layer keeps its file's values while shown in another unit, so
+  returning to the file's unit gives them back exactly, and *Remove Layer* on the base keeps each
+  layer's unit, the one that becomes the new base included. A layer whose file has no `BUNIT`, and a map computed in the
+  window, offer no unit. The colour-bar unit label was checked for the lost micro sign: the
+  bundled font draws it and the label is the unit offered ("µJy/sr"); nothing was changed there.
 
 ### Colour pickers return to the viewer (#886)
 

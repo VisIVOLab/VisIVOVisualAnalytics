@@ -367,6 +367,8 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
         return;
     if (QWidget *old = plotForKey(key); old && old != plot)
         this->closePlot(old);
+    if (const auto parked = m_parked.constFind(key); parked != m_parked.cend() && parked->plot != plot)
+        this->dropParked(key);   // a new plot of the subject replaces the one put away
     if (contains(plot))
         return;
 
@@ -454,6 +456,55 @@ void ResultPlotRow::closeKey(const QString &key)
 {
     if (QWidget *plot = plotForKey(key))
         this->closePlot(plot);
+    this->dropParked(key);
+}
+
+void ResultPlotRow::dropParked(const QString &key)
+{
+    const Parked parked = m_parked.take(key);
+    if (parked.plot)
+        parked.plot->deleteLater();
+}
+
+bool ResultPlotRow::parkKey(const QString &key)
+{
+    QWidget *plot = plotForKey(key);
+    if (!plot || key.isEmpty())
+        return false;
+    this->dropParked(key);
+    this->dock(plot);   // out of its floating window first, which would take it along
+    const Entry *e = find(plot);
+    Parked parked;
+    parked.plot = plot;
+    parked.title = e ? e->title : QString();
+    const int tab = m_tabs->indexOf(plot);
+    for (int i = 0; i < m_entries.size(); ++i)
+        if (m_entries.at(i).plot == plot) {
+            m_entries.removeAt(i);
+            break;
+        }
+    if (tab >= 0)
+        m_tabs->removeTab(tab);
+    plot->hide();
+    plot->setParent(m_frame);   // a hidden child of the row: it goes with the row
+    plot->hide();
+    m_parked.insert(key, parked);
+    this->syncChrome();
+    emit countChanged(count());
+    return true;
+}
+
+bool ResultPlotRow::restoreKey(const QString &key)
+{
+    const auto it = m_parked.constFind(key);
+    if (it == m_parked.cend())
+        return false;
+    const Parked parked = it.value();
+    m_parked.erase(m_parked.find(key));
+    if (!parked.plot)
+        return false;
+    this->addPlot(parked.plot, parked.title, key);
+    return true;
 }
 
 void ResultPlotRow::closeAll()
@@ -464,6 +515,8 @@ void ResultPlotRow::closeAll()
     for (const QPointer<QWidget> &p : std::as_const(all))
         if (p)
             this->closePlot(p);
+    for (const QString &key : m_parked.keys())
+        this->dropParked(key);
 }
 
 void ResultPlotRow::detach(QWidget *plot)

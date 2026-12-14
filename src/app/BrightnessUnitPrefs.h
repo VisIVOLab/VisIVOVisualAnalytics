@@ -87,6 +87,19 @@ inline const BrightnessOption *toRestore(const Remembered &remembered,
     return (option && option->scale != 1.0) ? option : nullptr;
 }
 
+/// The option a window opens in: the unit it was asked to open in (a layer made the base by
+/// Remove Layer keeps the unit it was shown in, #882) when the backend offers it, else what was
+/// remembered for the file. Null: the file's own unit.
+inline const BrightnessOption *toOpenIn(const QString &wanted, const Remembered &remembered,
+                                        const BrightnessOffers &offers)
+{
+    if (!wanted.isEmpty() && offers.offered()) {
+        const BrightnessOption *option = offers.find(wanted);
+        return (option && option->scale != 1.0) ? option : nullptr;
+    }
+    return toRestore(remembered, offers);
+}
+
 }   // namespace visivo::units::brightnessPrefs
 
 #endif   // BrightnessUnitPrefs_h

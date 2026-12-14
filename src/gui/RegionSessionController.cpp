@@ -137,6 +137,7 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
     // No parent: a stack menu owned by the window would be deleted twice if
     // the window went away while the menu runs its loop.
     QMenu menu;
+    menu.setToolTipsVisible(true);
     menu.setTitle(r->name);
     QAction *props = menu.addAction(u"Properties…"_s);
     // Several region rows selected, this one among them: set their style together.
@@ -152,8 +153,11 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
     analyse->setEnabled(m_hooks.canAnalyse ? m_hooks.canAnalyse(*r)
                                            : visivo::regions::hasArea(r->shape));
     QAction *clearMeasure = nullptr;
-    if (m_hooks.clearMeasurement && m_hooks.hasMeasurement && m_hooks.hasMeasurement(id))
-        clearMeasure = menu.addAction(u"Clear Measurement"_s);
+    if (m_hooks.clearMeasurement && m_hooks.hasMeasurement && m_hooks.hasMeasurement(id)) {
+        clearMeasure = menu.addAction(u"Clear Statistics"_s);
+        clearMeasure->setToolTip(u"Forget the numbers measured on this region. The region stays; "
+                                 u"Analyse, or a double-click on its Session Data row, measures it again."_s);
+    }
     menu.addSeparator();
     QAction *rename = menu.addAction(u"Rename…"_s);
     QAction *toggle = menu.addAction(visible ? u"Hide"_s : u"Show"_s);

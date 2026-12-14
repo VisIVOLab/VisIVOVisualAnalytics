@@ -71,6 +71,10 @@ for regions, [Regions](../use-cases/04-regions.md).
 - The *Regions* node lists the window's regions, grouped by the file they
   were imported from, each with a check box that shows or hides it; see
   [Regions in Session Data](region-pv-noise.md#regions-in-session-data).
+- A product that has a window of its own (a power spectrum of a moment map, the
+  numbers of a measurement) has the check box of a region row: untick closes the
+  window and keeps the product, tick or double-click opens it again. Products
+  shown in a pane have no box; *Remove from Session* deletes either.
 - *Remove from Session* (right-click, or Delete or Backspace on the selected
   rows; Cmd/Ctrl or Shift click selects several): takes a moment map, a PV
   diagram, a spectrum, a channel-map grid or any other product out of the

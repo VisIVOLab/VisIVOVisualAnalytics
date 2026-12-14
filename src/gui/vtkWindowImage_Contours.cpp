@@ -353,10 +353,20 @@ void vtkWindowImage::exportContours()
         bool big = false;
         vc::LineSource source = layer->lineSource(
                 [](double x, double y) { return std::array<double, 2>{ x, y }; }, room, &big);
-        // The image's own levels are in the unit the window shows (#856); another file's
-        // are in its own, which is not known here, so the file says nothing of them.
-        if (layer == m_contourLayer.get())
+        // The image's own levels are in the unit the window shows (#856); a layer's set is in
+        // the unit that layer is shown in (#882); another file's are in its own, which is not
+        // known here, so the file says nothing of them.
+        if (layer == m_contourLayer.get()) {
             source.unit = this->shownBunit();
+        } else if (this->layers) {
+            for (const auto &ext : std::as_const(m_externalContourLayers)) {
+                if (ext.layer.get() != layer || !ext.fromLayer)
+                    continue;
+                for (int row = 0; row < this->layers->rowCount(); ++row)
+                    if (this->layers->getLayerActor(row) == ext.source.GetPointer())
+                        source.unit = this->layerShownUnit(row);
+            }
+        }
         if (big) {
             tooMany = true;
             return;
@@ -400,6 +410,8 @@ void vtkWindowImage::setContoursVisible(bool vis)
         setupContourPipeline();
     }
     m_contoursVisible = vis;
+    if (vis)
+        m_contoursStarted = true;
     if (m_contourLayer)
         m_contourLayer->setVisible(vis);
     // The tool's parameters appear with the tool and leave with it.
@@ -584,6 +596,7 @@ void vtkWindowImage::removeContourSet(const vc::Target t)
         // The image's own set goes back to what it was before it was first
         // shown: the next time it is turned on it is made again.
         m_contourLayer.reset();
+        m_contoursStarted = false;
         m_contourBoundsUserSet = false;
         m_contourPipelineDirty = true;
         if (m_actToggleContours)

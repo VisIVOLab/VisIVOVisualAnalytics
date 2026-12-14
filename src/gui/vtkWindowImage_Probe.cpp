@@ -203,14 +203,7 @@ void vtkWindowImage::toggleProbeFreeze()
 
     // ── Annotation placement click ────────────────────────────────────────
     if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
-        auto *annotRen = this->rendererAt(position[0], position[1]);
-        if (annotRen) {
-            double wc[3];
-            if (displayToWorldIn(annotRen, position[0], position[1], wc)) {
-                this->placeAnnotationAt(wc[0], wc[1]);
-                ui->vtk->renderWindow()->Render();
-            }
-        }
+        this->annotationPress(position[0], position[1]);
         return;
     }
 

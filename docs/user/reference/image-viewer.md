@@ -80,16 +80,16 @@ on the selected card, takes a layer out of the window: it leaves the stack and
 the list, and its data and contours are freed. The file it was loaded from is
 never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
-other layers are added again on top, and regions and annotations are moved to
-its pixels through the sky), after a message that lists what is kept and what
-is left behind. Each layer keeps its name, colour map, stretch, range, opacity
+other layers are added again on top, and regions, annotations and measurements are
+moved to its pixels through the sky), after a message that lists what is kept and what
+is left behind. Each layer keeps its name, colour map, stretch, range, unit, opacity
 and visibility, the new base's included; the contours and the derived maps are
 left behind. A cube added as a layer comes back as a layer: it never becomes
 the new base, because a window opened on it would be a cube window. A copy of
 the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so. Both windows carry a note in their title while this runs, and nothing can be removed from the old one until it ends.
-Dragging a card moves its name, colour map, range and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected.
+Dragging a card moves its name, colour map, range, unit and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected. The `base` tag stays on the image the window was built on, wherever its card is dragged: only *Remove Layer* on the base hands the role to another layer.
 Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
 the layers you had on come back. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
@@ -104,9 +104,11 @@ Shift click selects several rows.
 
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
-| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Measurement* (forgets the numbers, keeps the region), *Rename…*, *Hide*, *Delete*, *Export…* |
+| *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; *Analyse* or a double-click on the row measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
 | *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
+| *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |
+| *Overlays* ▸ *Text 1 · …*, *Arrow 1 · …* | a note or an arrow placed on the image, with its text | nothing | *Hide* or *Show*, *Move…*, *Delete* |
 | *QUAL*, *FIGU*, *SED* rows | Image Quality, a publication figure, a SED fit | *Image Quality*: the result window again. *FIGU*: the Publication Figure dialog with the options the figure was made with (*Open the File* is in the menu). *SED*: the SED window with its photometry and fits | *Remove from Session* and the entries above |
 
 A region has no row of its own for its statistics: they are shown on the
@@ -114,6 +116,24 @@ region's row and opened from it. The Inspector's *Provenance* follows the
 selected row: select a region on the image or in the list and it shows what was
 measured on that region (or nothing, when nothing was), not the last tool that
 ran.
+
+*Contours · name* for the image's own contours appears when you first turn
+contours on (*Tools ▸ Contours*); a window that has not drawn any shows no such
+row. Unticking it later keeps the row, *Remove* takes it away.
+
+Every other product row that has something on screen to put away has the same
+check box as a region or an overlay: a power spectrum, an extracted spectrum, the
+skeleton overlay, the numbers of an image-noise estimate, a SED window. Untick a
+plot or a result window and its tab or window closes while the product stays in
+the list; tick it, or double-click the row, and it comes back. Untick the
+skeleton overlay and it is hidden. *Remove from Session* is still the only way to
+delete a product and free what it holds. A layer has no second box here: the
+layer list shows and hides it, and a file or a figure has nothing to put away.
+
+In the Inspector, *Provenance* writes a number with the same significant digits
+as the rest of the window (a pixel scale of 11.5, not 11.499999999983999), and a
+long value, such as the slope of a power spectrum, takes the full width under its
+label instead of wrapping in a narrow column.
 
 Each overlay row has a check box (the *Overlays* node ticks or clears all of
 them), a colour swatch, and *Remove* in its menu or on Delete or Backspace.
@@ -709,11 +729,23 @@ cut there.
 - *Angle (3 Points)*: click A (the end of the first arm), B (the vertex) and C (the end
   of the second arm); the lines and the angle at B in degrees follow the pointer once
   A and B are placed.
+- A finished ruler or angle stays on the image, as a solid line, until you remove it: you can
+  measure again, switch tools or pan and the earlier ones remain, as many as you like. Each is a
+  row under *Overlays* in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`) with a check box to
+  hide it and *Delete* in its menu and on the Delete key.
 - While a ruler, an angle or an annotation waits for a click, a line at the top of the
-  image says which click is next. *Esc* cancels it (a second *Esc* leaves the tool).
-- *Clear Measurement*: removes the measurement. Delete or Backspace, with the
-  image in focus and no region selected, does the same (with a region selected
-  the key deletes the region).
+  image says which click is next. *Esc* cancels the one being placed and nothing else (a
+  second *Esc* leaves the tool); the ones already on the image stay.
+- *Clear Measurement*: removes the measurement being placed, else the ruler or angle selected
+  in Session Data (the only one, when there is just one). Delete or Backspace with the image
+  in focus and no region selected does the same (with a region selected the key deletes the
+  region).
+- *Clear All Measurements*: removes every ruler and angle.
+- Placing a note or an arrow never changes the colour range, whether you click or drag.
+- *Clear Statistics* on a region (its row in Session Data, or a right click on the region in the
+  image) forgets its numbers and hides the Σ / μ box in the bottom-left corner; the box returns
+  when the region is moved, another is selected and this one selected again, or it is measured
+  again.
 
 ### Tools ▸ Statistics
 
@@ -795,9 +827,17 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
 - *Add Text Annotation…*: type the text, then click to place it. The mode strip
   switches to *Annotate* and a line at the top of the image asks for the click; *Esc*
   cancels.
-- *Add Arrow Annotation…*: type an optional label, click the arrow tip, then
-  the label position (the arrow follows the pointer). The same line at the top says which
-  click is next; *Esc* cancels.
+- *Add Arrow Annotation…*: type an optional label, then place the arrow in either of two
+  ways: press at the tip, drag to where the label goes and release; or click the tip and then
+  click the label. The arrow follows the pointer in both. The line at the top of the image
+  says which gesture is expected; *Esc* or a right click cancels. A press and release within a few
+  pixels is a click, and the label is then placed by the next click.
+- Each note and arrow is a row under *Overlays* in Session Data (`Arrow 1 · bright knot`,
+  `Text 2 · …`) with a check box to hide it, *Move…* (click where it goes now; *Esc* leaves it
+  where it is) and *Delete* in its menu and on the Delete key. The *Annotations* count in the
+  Overlays block of the left dock counts them. With *Annotations* switched off there, the rows
+  are unticked and greyed (a tick would change nothing), and exported figures leave the
+  annotations out.
 - *Clear Annotations*: removes them all.
 - *Save Annotations…*, *Load Annotations…*: JSON file (default name
   `<fits-name>.annotations.json`).
@@ -888,10 +928,10 @@ Both use only the first plane of data with more than two axes.
 ### File ▸ Save FITS As…
 
 Writes a layer of the window as a FITS file where you choose. With several layers it asks
-which one. When the window shows another brightness unit than the file carries, a note says
-that the base image is written in the unit shown (values and `BUNIT`). Another layer is written
-in that unit too when its own unit converts to it, and in its own unit as read when it does not;
-the message after the save names the unit written. A name without `.fits` gets it (typing
+which one. When the layer is shown in another brightness unit than its file carries (see
+[Display units](#display-units)), a note says that it is written in the unit shown (values and
+`BUNIT`); a layer left in its own unit is written as it is. The message after the save names the
+unit written. A name without `.fits` gets it (typing
 `ov.fits` gives `ov.fits`, not `ov.fits.fits`, in this and every other save panel: a name
 that ends in its extension twice is shortened to one, and when the shortened name is a file
 that exists the window asks before replacing it), and
@@ -925,8 +965,18 @@ file, `level[unit]` in the CSV heading), the peaks, background, residual rms and
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.
 
-The unit applies to the base image; another layer keeps its own file's unit (except in
-*File ▸ Save FITS As…*, which converts it when it can). A map
+*Show as* follows the selected layer, and each layer keeps its own choice (select another
+layer and the row shows that layer's unit and what its file can be shown in; a layer whose
+file has no `BUNIT`, and a map computed in the window, offer none). Choosing a unit for a layer
+other than the base multiplies its pixels, its colour range and its contours in place, so its
+colour bar, histogram, Colour map range, the blend and its RGB legend, *Save FITS As…* and the
+polarisation maps made from it all use that unit; the base image is read again in its unit, as
+above. While a layer is in another unit the window keeps a copy of its file's values, so any
+chain of choices ends on exact values when you return to the file's unit; a unit in which a
+value would overflow is refused with a message. The choice moves with the layer when its card is dragged and goes with it when it is
+removed; it is not remembered for the next window (only the base's choice is). The cursor
+readout, the region statistics, the profile and the other analysis tools read the base image
+and name its unit, whichever layer is selected. A map
 made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
 rotation measure) takes every layer in the unit the base is shown in, so P/I is the
 same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit

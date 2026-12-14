@@ -12,6 +12,7 @@
 #include <QDoubleValidator>
 #include <QFile>
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -296,6 +297,12 @@ PowerSpectrumWindow::PowerSpectrumWindow(const BackendAngularPowerResult &spectr
                                     : u"Wavenumber k (pixel⁻¹): no celestial pixel "
                                       u"scale, ℓ not defined"_s);
     m_plot->yAxis->setLabel(u"P (relative, map units²)"_s);
+    // The long title of the x axis was cut by the row of controls below the plot
+    // (#883): the axis margin counts the tick labels and the title, but not what
+    // a log axis's exponents add under them. One text line of blank below the
+    // title, in the plot's own layout, so the docked tab, the window and the PNG
+    // (which are all this plot drawn again) have it alike.
+    m_plot->xAxis->setPadding(QFontMetrics(m_plot->xAxis->labelFont()).height());
     m_plot->legend->setVisible(true);
     m_plot->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
     layout->addWidget(m_plot, 1);
