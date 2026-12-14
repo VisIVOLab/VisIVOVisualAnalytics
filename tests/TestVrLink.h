@@ -40,6 +40,7 @@ private slots:
     void packageListedNeedsTheExactName();
     void viewStartedReadsAmOutput();
     void findsAdbOnPathThenInSdk();
+    void adbEnvironmentCarriesOnlyWhatFindAdbReads();
 
     // Next-step guidance (epic #166)
     void installCommandPerPlatform();

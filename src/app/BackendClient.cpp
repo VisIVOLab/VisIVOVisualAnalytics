@@ -28,7 +28,6 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QProcessEnvironment>
 #include <QSet>
 #include <QThreadStorage>
 #include <QDebug>
@@ -219,9 +218,14 @@ QString BackendClient::readTokenFile()
     // consulted — while BackendLauncher, which trims first, treated the same
     // value as absent and pinned a real token in the child. The two disagreed
     // and every request came back 401.
+    //
+    // qEnvironmentVariable() is a plain getenv(). systemEnvironment() builds a
+    // whole dictionary of the process environment, and on macOS that goes
+    // through NSProcessInfo.environment, whose Swift objects are never freed on
+    // the polling threads: this runs on every request, so the idle client grew
+    // by about 3 MB a minute (#911).
     const QString envToken =
-            QProcessEnvironment::systemEnvironment()
-                    .value(QStringLiteral("VISIVO_TOKEN")).trimmed();
+            qEnvironmentVariable("VISIVO_TOKEN").trimmed();
     if (!envToken.isEmpty()) {
         return envToken;
     }
@@ -230,14 +234,55 @@ QString BackendClient::readTokenFile()
     const QString tokenPath =
             QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
                     .absoluteFilePath(QStringLiteral(".visivo_token"));
-    QFile tokenFile(tokenPath);
-    if (tokenFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
-        tokenFile.close();
-        return token;
-    }
 
-    return {};
+    // The file is re-read only when it changed (path, size, permissions,
+    // modification, metadata-change or birth time; an atomic rename changes
+    // the last two); a stat per call is cheap and allocates nothing that outlives it. Several threads
+    // poll, hence the mutex. The cache is leaked on purpose: a polling thread
+    // can still be running while statics are destroyed at exit.
+    struct TokenFileCache {
+        QString path;
+        qint64 size = -1;
+        QDateTime modified;
+        QDateTime changed;
+        QDateTime born;
+        QFileDevice::Permissions permissions;
+        QString token;
+    };
+    static QMutex cacheMutex;
+    static TokenFileCache *const cache = new TokenFileCache;
+
+    const QFileInfo info(tokenPath);
+    if (!info.isFile()) {
+        QMutexLocker lock(&cacheMutex);
+        *cache = TokenFileCache{};
+        return {};
+    }
+    const qint64 size = info.size();
+    const QDateTime modified = info.lastModified();
+    const QDateTime changed = info.metadataChangeTime();
+    const QDateTime born = info.birthTime();
+    const QFileDevice::Permissions permissions = info.permissions();
+    {
+        QMutexLocker lock(&cacheMutex);
+        if (cache->path == tokenPath && cache->size == size && cache->modified == modified
+            && cache->changed == changed && cache->born == born
+            && cache->permissions == permissions)
+            return cache->token;
+    }
+    // The read happens outside the lock. The stat above was taken first, so a
+    // file that changes meanwhile is read again on the next call.
+    QFile tokenFile(tokenPath);
+    if (!tokenFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMutexLocker lock(&cacheMutex);
+        *cache = TokenFileCache{};
+        return {};
+    }
+    const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
+    tokenFile.close();
+    QMutexLocker lock(&cacheMutex);
+    *cache = TokenFileCache{tokenPath, size, modified, changed, born, permissions, token};
+    return token;
 }
 
 // ── Request builder ───────────────────────────────────────────────────────────

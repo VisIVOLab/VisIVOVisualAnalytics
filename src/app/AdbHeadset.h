@@ -84,6 +84,19 @@ inline QStringList candidateDirs(Platform platform, const QString &home,
     return dirs;
 }
 
+/// The few variables findAdb() reads, taken one by one with getenv. The dialog
+/// looks for adb on every poll tick, and QProcessEnvironment::systemEnvironment()
+/// builds the whole environment each time, which on macOS leaks (#911).
+inline QProcessEnvironment adbEnvironment()
+{
+    QProcessEnvironment env;
+    for (const char *var : { "PATH", "ANDROID_HOME", "ANDROID_SDK_ROOT", "LOCALAPPDATA" }) {
+        if (qEnvironmentVariableIsSet(var))
+            env.insert(QString::fromLatin1(var), qEnvironmentVariable(var));
+    }
+    return env;
+}
+
 /// The adb to run: the PATH's first (what the user gets in a terminal), else
 /// the first of candidateDirs(). Empty when there is none.
 inline QString findAdb(Platform platform, const QString &home, const QProcessEnvironment &env)

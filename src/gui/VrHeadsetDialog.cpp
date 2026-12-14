@@ -1371,7 +1371,7 @@ void VrHeadsetDialog::refreshDevices(bool background)
     if (m_process)
         return;
     m_adb = AdbHeadset::findAdb(AdbHeadset::currentPlatform(), QDir::homePath(),
-                                QProcessEnvironment::systemEnvironment());
+                                AdbHeadset::adbEnvironment());
     if (m_adb.isEmpty()) {
         m_deviceReady = false;
         m_noDevice = false;
@@ -1636,7 +1636,7 @@ void VrHeadsetDialog::showApp()
     if (!m_app.ok) {
         // An APK the user named but cannot be used is worth saying; a build
         // without one is the ordinary case.
-        const bool named = !QProcessEnvironment::systemEnvironment().value(u"VISIVO_QUEST_APK"_s).isEmpty();
+        const bool named = !qEnvironmentVariableIsEmpty("VISIVO_QUEST_APK");
         m_appLabel->setText(named ? m_app.error + u" Open on Headset opens the page in the Quest Browser."_s
                                   : u"The VisIVO VR app does not come with this build: Open on Headset "
                                     u"opens the page in the Quest Browser."_s);

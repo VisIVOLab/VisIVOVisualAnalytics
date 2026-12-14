@@ -478,6 +478,21 @@ void TestVrLink::viewStartedReadsAmOutput()
     QVERIFY(!AdbHeadset::viewStarted(1, QString()));
 }
 
+void TestVrLink::adbEnvironmentCarriesOnlyWhatFindAdbReads()
+{
+    const QByteArray savedPath = qgetenv("PATH");
+    const QByteArray savedHome = qgetenv("ANDROID_HOME");
+    qputenv("PATH", "/a:/b");
+    qunsetenv("ANDROID_HOME");
+    const QProcessEnvironment env = AdbHeadset::adbEnvironment();
+    QCOMPARE(env.value(u"PATH"_s), u"/a:/b"_s);
+    QVERIFY(!env.contains(u"ANDROID_HOME"_s));
+    QVERIFY(!env.contains(u"HOME"_s));  // nothing else leaks in
+    qputenv("PATH", savedPath);
+    if (!savedHome.isNull())
+        qputenv("ANDROID_HOME", savedHome);
+}
+
 void TestVrLink::findsAdbOnPathThenInSdk()
 {
 #ifdef Q_OS_WIN

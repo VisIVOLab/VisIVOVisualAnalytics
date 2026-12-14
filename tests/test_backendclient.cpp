@@ -3,11 +3,15 @@
 #include "TestBackendClient.h"
 #include "app/BackendClient.h"
 
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cmath>
@@ -709,6 +713,132 @@ void TestBackendClient::noLocalBackend_aTunnelKeepsItsToken()
 
     BackendClient::setNoLocalBackend(false);
     QVERIFY(BackendClient::isLocalBackendUrl(QStringLiteral("http://localhost:18910")));
+}
+
+
+namespace {
+// Points HOME at a scratch directory (so ~/.visivo_token is the test's own) and
+// clears VISIVO_TOKEN; restores both however the test ends.
+struct TokenHomeGuard {
+    QByteArray savedHome = qgetenv("HOME");
+    QByteArray savedProfile = qgetenv("USERPROFILE");  // the home directory on Windows
+    QByteArray savedToken = qgetenv("VISIVO_TOKEN");
+    QTemporaryDir dir;
+    TokenHomeGuard()
+    {
+        qputenv("HOME", dir.path().toUtf8());
+        qputenv("USERPROFILE", dir.path().toUtf8());
+        qunsetenv("VISIVO_TOKEN");
+    }
+    ~TokenHomeGuard()
+    {
+        if (savedHome.isNull()) qunsetenv("HOME"); else qputenv("HOME", savedHome);
+        if (savedProfile.isNull()) qunsetenv("USERPROFILE"); else qputenv("USERPROFILE", savedProfile);
+        if (savedToken.isNull()) qunsetenv("VISIVO_TOKEN"); else qputenv("VISIVO_TOKEN", savedToken);
+    }
+    QString file() const { return QDir(dir.path()).absoluteFilePath(QStringLiteral(".visivo_token")); }
+    void write(const QByteArray &bytes) const
+    {
+        QFile f(file());
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(bytes);
+    }
+};
+}  // namespace
+
+void TestBackendClient::readTokenFile_envBeatsFileAndBlankEnvFallsThrough()
+{
+    TokenHomeGuard home;
+    QVERIFY(home.dir.isValid());
+    QVERIFY(BackendClient::readTokenFile().isEmpty());  // neither source set
+
+    home.write("file-token\n");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("file-token"));
+
+    qputenv("VISIVO_TOKEN", "  env-token ");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("env-token"));
+
+    // A blank variable counts as unset, so the file is consulted.
+    qputenv("VISIVO_TOKEN", " ");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("file-token"));
+
+    // A change of the variable is honoured on the next call.
+    qputenv("VISIVO_TOKEN", "second");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("second"));
+    qunsetenv("VISIVO_TOKEN");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("file-token"));
+}
+
+void TestBackendClient::readTokenFile_cachedUntilTheFileChanges()
+{
+    TokenHomeGuard home;
+    QVERIFY(home.dir.isValid());
+
+    home.write("aaaaaaaa\n");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("aaaaaaaa"));
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("aaaaaaaa"));  // from the cache
+
+    // The backend restarted and wrote a new token of the same length: the
+    // modification time moves even though the size does not.
+    home.write("bbbbbbbb\n");
+    QFile f(home.file());
+    QVERIFY(f.open(QIODevice::ReadWrite));
+    QVERIFY(f.setFileTime(QDateTime::currentDateTimeUtc().addSecs(5),
+                          QFileDevice::FileModificationTime));
+    f.close();
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("bbbbbbbb"));
+
+    // A longer token is seen through the size alone.
+    home.write("cccccccccccc\n");
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("cccccccccccc"));
+
+    // Removing the file drops the cached token.
+    QVERIFY(QFile::remove(home.file()));
+    QVERIFY(BackendClient::readTokenFile().isEmpty());
+}
+
+void TestBackendClient::readTokenFile_renameAndUnreadableFile()
+{
+#ifdef Q_OS_WIN
+    QSKIP("POSIX rename and permissions");
+#else
+    TokenHomeGuard home;
+    QVERIFY(home.dir.isValid());
+
+    home.write("aaaaaaaa\n");
+    const QDateTime stamp = QDateTime::currentDateTimeUtc().addSecs(-30);
+    const auto pin = [&](const QString &path) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(stamp, QFileDevice::FileModificationTime));
+    };
+    pin(home.file());
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("aaaaaaaa"));
+
+    // How the backend replaces the file: a new file of the same size and the
+    // same modification time moved over the old one. Only the metadata-change
+    // time tells them apart.
+    const QString fresh = home.file() + QStringLiteral(".new");
+    QFile f(fresh);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("bbbbbbbb\n");
+    f.close();
+    pin(fresh);
+    QTest::qSleep(20);  // let the change time differ on coarse-grained file systems
+    QVERIFY(QFile::rename(fresh, home.file() + QStringLiteral(".tmp")));
+    QVERIFY(QFile::remove(home.file()));
+    QVERIFY(QFile::rename(home.file() + QStringLiteral(".tmp"), home.file()));
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("bbbbbbbb"));
+
+    // A file that cannot be read gives no token, not the cached one (a
+    // superuser can read anything, so the check is skipped for it).
+    QFile::setPermissions(home.file(), QFileDevice::Permissions());
+    if (!QFile(home.file()).open(QIODevice::ReadOnly)) {
+        QVERIFY(BackendClient::readTokenFile().isEmpty());
+        QFile::setPermissions(home.file(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("bbbbbbbb"));
+    }
+#endif
 }
 
 
