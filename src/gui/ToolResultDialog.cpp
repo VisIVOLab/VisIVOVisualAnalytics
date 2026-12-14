@@ -1,8 +1,11 @@
 #include "ToolResultDialog.h"
+#include "ResultPlotRow.h"
 #include "ToolResultRecord.h"
 #include "theme/VisivoTheme.h"
 
 #include <QDialogButtonBox>
+#include <QDynamicPropertyChangeEvent>
+#include <QKeyEvent>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -76,6 +79,14 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
     m_subtitleLabel->hide();
     headerLayout->addWidget(m_subtitleLabel);
 
+    m_staleLabel = new QLabel();
+    m_staleLabel->setStyleSheet(
+            u"font-size: 11px; color: %1; background: transparent;"_s.arg(
+                    QString::fromLatin1(VisivoTheme::kWarning())));
+    m_staleLabel->setWordWrap(true);
+    m_staleLabel->hide();
+    headerLayout->addWidget(m_staleLabel);
+
     outerLayout->addWidget(headerWidget);
 
     // ── Scrollable body ───────────────────────────────────────────────────────
@@ -96,6 +107,7 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
 
     // ── Footer ────────────────────────────────────────────────────────────────
     auto *footer = new QWidget();
+    m_footer = footer;
     footer->setStyleSheet(
             u"QWidget { background: %1; border-top: 1px solid %2; }"_s
                     .arg(tHeaderBg(), tBorder()));
@@ -109,9 +121,44 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
     outerLayout->addWidget(footer);
 }
 
+bool ToolResultDialog::event(QEvent *event)
+{
+    if (event->type() == QEvent::DynamicPropertyChange) {
+        auto *change = static_cast<QDynamicPropertyChangeEvent *>(event);
+        if (change->propertyName() == ResultPlotRow::kHostedProperty
+            && property(ResultPlotRow::kHostedProperty).toBool()) {
+            if (m_footer)
+                m_footer->hide();
+            setSizeGripEnabled(false);
+            setMinimumWidth(0);
+        }
+    }
+    return QDialog::event(event);
+}
+
+void ToolResultDialog::done(int result)
+{
+    if (property(ResultPlotRow::kHostedProperty).toBool())
+        return;
+    QDialog::done(result);
+}
+
+void ToolResultDialog::keyPressEvent(QKeyEvent *event)
+{
+    if (property(ResultPlotRow::kHostedProperty).toBool()
+        && (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Return
+            || event->key() == Qt::Key_Enter)) {
+        event->ignore();
+        return;
+    }
+    QDialog::keyPressEvent(event);
+}
+
 void ToolResultDialog::showEvent(QShowEvent *event)
 {
     QDialog::showEvent(event);
+    if (property(ResultPlotRow::kHostedProperty).toBool())
+        return;                        // a tab of the row: placed by it
     if (m_anchored) return;            // only on first show
     if (!parentWidget()) return;       // free-floating fallback if parentless
 
@@ -161,6 +208,14 @@ void ToolResultDialog::setTitle(const QString &title)
     if (m_titleLabel) {
         m_titleLabel->setText(title);
         setWindowTitle(title);
+    }
+}
+
+void ToolResultDialog::setStaleNote(const QString &note)
+{
+    if (m_staleLabel) {
+        m_staleLabel->setText(note);
+        m_staleLabel->setVisible(!note.isEmpty());
     }
 }
 

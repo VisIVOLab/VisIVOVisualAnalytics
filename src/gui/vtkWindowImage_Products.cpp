@@ -345,6 +345,12 @@ void vtkWindowImage::openProduct(const QString &productId)
                             u"spectrum:"_s + productId);
         return;
     }
+    // A region's statistics: its tab of the row again (#883).
+    if (!p.resultView.isEmpty() && p.regionId >= 0 && p.kind == u"region"_s
+        && visivo::measure::isRegionAnalysisRecord(p.resultView)) {
+        this->showRegionStatistics(p.regionId, p.label, p.resultView);
+        return;
+    }
     if (!p.resultView.isEmpty()) {
         this->showRecordedResult(productId, p.resultView);
         return;

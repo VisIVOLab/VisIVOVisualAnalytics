@@ -54,9 +54,11 @@ public:
     /// The layers a title dropdown offers, in list order.
     void setLayerNames(const QStringList &names);
     /// What panel @p panel says: the layer's name (@p row is its row, -1 for none, ticked in
-    /// the dropdown), the unit beside it, and whether it fills the view (the button restores).
+    /// the dropdown), the unit beside it, whether it fills the view (the button restores) and
+    /// whether it is popped out to a window of its own (the pop-out button then docks it back,
+    /// and a note over its plot says where it went).
     void setPanel(int panel, const QString &title, const QString &qualifier, int row,
-                  bool maximised);
+                  bool maximised, bool detached = false);
     /// The panel the Inspector edits: brand-blue border and dot.
     void setActive(int panel);
 
@@ -67,6 +69,8 @@ signals:
     void layerPicked(int panel, int row);
     /// The maximise or restore button.
     void maximiseToggled(int panel);
+    /// The pop-out button: the window pops the panel out, or docks it back.
+    void detachToggled(int panel);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -81,8 +85,11 @@ private:
         QPointer<QToolButton> title;
         QPointer<QLabel> qualifier;
         QPointer<QToolButton> maxBtn;
+        QPointer<QToolButton> detachBtn;
+        QPointer<QLabel> note;   ///< over the plot of a popped-out panel: where it went
         QPointer<QMenu> menu;
         int row{ -1 };
+        bool detached{ false };
         bool shown{ false };
         visivo::panels::PxRect placed;   ///< where it stands while shown
     };

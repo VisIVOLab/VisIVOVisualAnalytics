@@ -2161,7 +2161,8 @@ void ProfileWidget::applyHostedLayout()
     // buttons take a slim strip instead of a band of their own.
     if (auto *v = qobject_cast<QVBoxLayout *>(this->layout()); v && ui->plot1 && ui->plot2) {
         auto *host = new QWidget(this);
-        auto *h = new QHBoxLayout(host);
+        auto *h = new QBoxLayout(QBoxLayout::LeftToRight, host);
+        m_plotsLayout = h;
         h->setContentsMargins(0, 0, 0, 0);
         h->setSpacing(4);
         v->removeWidget(ui->plot1);
@@ -2172,6 +2173,25 @@ void ProfileWidget::applyHostedLayout()
     }
     if (m_specFooter && m_specFooter->layout())
         m_specFooter->layout()->setContentsMargins(8, 2, 8, 2);
+}
+
+bool ProfileWidget::hasSeveralPlots() const
+{
+    return m_plotsLayout && ui->plot2 && !ui->plot2->isHidden();
+}
+
+void ProfileWidget::setPlotsStacked(bool stacked)
+{
+    if (!m_plotsLayout)
+        return;
+    const auto direction = stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+    if (m_plotsLayout->direction() == direction)
+        return;
+    m_plotsLayout->setDirection(direction);
+    // The row reads the least height this tab needs from its size hint.
+    if (this->layout())
+        this->layout()->invalidate();
+    this->updateGeometry();
 }
 
 void ProfileWidget::resizeEvent(QResizeEvent *e)
@@ -2208,8 +2228,8 @@ QSize ProfileWidget::minimumSizeHint() const
     chrome += v->spacing() > 0 ? v->spacing() * std::max(0, items - 1) : 0;
     int plotRows = 1;
     // Two plots one above the other need a readable height each; side by side they share one.
-    if (ui->plot2 && !ui->plot2->isHidden() && ui->plot1->parentWidget()
-        && !qobject_cast<QHBoxLayout *>(ui->plot1->parentWidget()->layout()))
+    if (ui->plot2 && !ui->plot2->isHidden() && m_plotsLayout
+        && m_plotsLayout->direction() == QBoxLayout::TopToBottom)
         plotRows = 2;
     s.setHeight(std::max(s.height(), chrome + plotRows * kReadablePlotHeight));
     return s;

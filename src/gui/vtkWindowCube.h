@@ -185,6 +185,9 @@ class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
 class ToolResultDialog;
+namespace visivo::resultrow {
+struct PlotOffer;
+}
 class ChannelOverlay;
 class VolumeColorbar;
 class IsoLegend;
@@ -850,6 +853,10 @@ private:
     void closeSpectrumRow();
     void closeSpectrumRowIfEmpty();
     bool spectrumInRow(const QString &id) const { return m_rowSpectra.contains(id); }
+    /// The spectra this window can make, for the row's menu (#883), and the keys of those
+    /// already in the row.
+    QList<visivo::resultrow::PlotOffer> spectrumOffers();
+    QStringList spectrumOfferKeys() const;
     bool spectrumRowOpen() const;
     /// Lay the row's curves out again (after a curve was added or removed, the mode or a unit
     /// changed) / push one curve's new data (a live update) without rebuilding what did not change.
@@ -988,7 +995,7 @@ private:
                                const QVector<double> &key, const QVector<double> &values,
                                const QString &xLabel, const QString &yLabel,
                                const QVariantMap &params);
-    // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum (live)"
+    // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum at the probe (live)"
     // product), NOT a floating window. Started/stopped with the probe tool; updated on hover.
     QString m_spectrumLiveId;   ///< the transitory live product id (empty when the tool is off)
     /// The current probed curve has already been promoted to a SPEC product by an

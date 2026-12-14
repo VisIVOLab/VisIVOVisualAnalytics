@@ -25,6 +25,8 @@
 #include "ui_vtkWindowCube.h"
 
 #include "ProfileWidget.h"
+#include "ResultPlotRow.h"
+#include "ResultPlotRowModel.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -144,6 +146,15 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
             }
             if (all.isEmpty())
                 menu->addAction(u"No spectra yet"_s)->setEnabled(false);
+            // The spectra this window can make, as the image window's Plots menu lists its own
+            // (#883): the live ones that are not in the row, greyed with the reason when not
+            // possible.
+            const auto offers = visivo::resultrow::offersToList(this->spectrumOffers(), this->spectrumOfferKeys());
+            if (!offers.isEmpty()) {
+                menu->addSeparator();
+                menu->addAction(u"Open a spectrum"_s)->setEnabled(false);
+                ResultPlotRow::addOfferActions(menu, offers);
+            }
             menu->addSeparator();
             QObject::connect(menu->addAction(u"Close the row"_s), &QAction::triggered, this,
                              [this]() { this->closeSpectrumRow(); });
@@ -205,6 +216,57 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
 }
 
 // ── Opening, closing, laying out ─────────────────────────────────────────────
+
+QStringList vtkWindowCube::spectrumOfferKeys() const
+{
+    QStringList keys;
+    if (!m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId))
+        keys << u"probe-spectrum"_s;
+    if (!m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId))
+        keys << u"region-spectrum"_s;
+    return keys;
+}
+
+QList<visivo::resultrow::PlotOffer> vtkWindowCube::spectrumOffers()
+{
+    using visivo::resultrow::PlotOffer;
+    QList<PlotOffer> offers;
+
+    PlotOffer probe;
+    probe.title = u"Spectrum at the probe"_s;
+    probe.openKey = u"probe-spectrum"_s;
+    probe.reason = ResultPlotRow::reasonOf(ui->actionExtractSpectrum, u"not available for this cube"_s);
+    probe.open = [this]() {
+        // The probe may be on with its spectrum taken out of the row: it comes back.
+        if (!m_spectrumLiveId.isEmpty()) {
+            this->addSpectrumToRow(m_spectrumLiveId);
+        } else if (ui->actionExtractSpectrum->isChecked()) {
+            // On, with no live spectrum to bring back: switching it off and on makes one.
+            ui->actionExtractSpectrum->setChecked(false);
+            ui->actionExtractSpectrum->setChecked(true);
+        } else {
+            ui->actionExtractSpectrum->setChecked(true);
+        }
+    };
+    offers << probe;
+
+    PlotOffer region;
+    region.title = u"Spectrum of the selected region"_s;
+    region.openKey = u"region-spectrum"_s;
+    region.reason = m_regions.isEmpty() ? u"draw a region first"_s
+            : !m_regions.selected() ? u"select a region first"_s
+            : ResultPlotRow::reasonOf(m_actLiveRegionSpectra, u"not available for this cube"_s);
+    region.open = [this]() {
+        if (!m_regionLiveId.isEmpty())
+            this->addSpectrumToRow(m_regionLiveId);
+        else if (m_liveRegionSpectra)
+            this->updateLiveRegionSpectrum(/*dragging=*/false);
+        else
+            this->setLiveRegionSpectra(true);
+    };
+    offers << region;
+    return offers;
+}
 
 bool vtkWindowCube::addSpectrumToRow(const QString &id)
 {

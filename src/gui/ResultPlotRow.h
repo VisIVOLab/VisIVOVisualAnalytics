@@ -11,6 +11,8 @@
 // drag remembered as a share). What differs is the content: not spectra of one cube but any
 // widget that used to open a window of its own.
 
+#include "ResultPlotRowModel.h"
+
 #include <QByteArray>
 #include <QHash>
 #include <QList>
@@ -20,7 +22,9 @@
 
 #include <functional>
 
+class QAction;
 class QFrame;
+class QMenu;
 class QSplitter;
 class QTabWidget;
 class QToolButton;
@@ -69,6 +73,23 @@ public:
     void detach(QWidget *plot);
     void dock(QWidget *plot);
 
+    /// The plots the window can open, listed in the Plots menu below the open ones (#883).
+    /// Asked each time the menu opens, so what it says is what the window can do now.
+    void setOfferProvider(std::function<QList<visivo::resultrow::PlotOffer>()> provider);
+    /// The keys of the plots open now, docked or floating.
+    QStringList openKeys() const;
+    /// Add @p offers to @p menu: each is an action that opens its plot, or a greyed one that
+    /// says why it cannot. The cube window's spectrum row uses the same.
+    /// Why @p action cannot be used now: empty while it is enabled, else the reason its gate
+    /// wrote as its tooltip (CommandGate::applyGate), or @p fallback when it has none.
+    static QString reasonOf(const QAction *action, const QString &fallback);
+    static void addOfferActions(QMenu *menu, const QList<visivo::resultrow::PlotOffer> &offers);
+
+    /// How the plots of a tab that holds several are arranged (a button in the row's bar, kept
+    /// in QSettings); Auto until the user chooses.
+    visivo::resultrow::Arrangement arrangement() const { return m_arrangement; }
+    void setArrangement(visivo::resultrow::Arrangement a);
+
     /// The tab's name, when the plot's subject changed.
     void setPlotTitle(QWidget *plot, const QString &title);
 
@@ -92,6 +113,12 @@ private:
     void syncChrome();
     void applyHeight();
     void updateMinimumHeight(bool onlyIfChanged = false);
+    /// Give every tab that holds several plots its arrangement: the user's choice, or the shape
+    /// of the place it is in (the row, or its window).
+    void applyArrangement();
+    void syncArrangeButton();
+    /// Stacked or not for a tab in @p place, from the user's choice or the place's shape.
+    bool stackedAt(const QWidget *place) const;
     QStringList openTitles() const;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -102,6 +129,10 @@ private:
     QPointer<QTabWidget> m_tabs;
     QPointer<QToolButton> m_detachBtn;
     QPointer<QToolButton> m_titleBtn;
+    QPointer<QToolButton> m_arrangeBtn;   ///< "Stacked": shown while the open tab has several plots
+    std::function<QList<visivo::resultrow::PlotOffer>()> m_offers;
+    bool m_arrangePending{ false };   ///< a pass after a resize is queued
+    visivo::resultrow::Arrangement m_arrangement{ visivo::resultrow::Arrangement::Auto };
     QList<Entry> m_entries;
     struct Parked
     {
