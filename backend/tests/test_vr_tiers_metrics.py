@@ -135,7 +135,7 @@ def _fake_raw(tier2: bool = True) -> dict:
           "level_range": [0, 1], "blocks": 8, "bytes_read": 2 * 2 ** 20, "frame_kb": 120.0, "bytes_sent_total": 1,
           "refining_at_end": False, "tier": 1, "renderer": "gpu"}
     m = {"frame_psnr": 40.0, "frame_ssim": 0.99, "lit_psnr": 35.0, "lit_fraction": 0.1, "rect_psnr": 38.0,
-         "rect_ssim": 0.97, "depth_rect": {"median_vox": 0.5, "p95_vox": 2.0, "missing": 0.0, "extra": 0.0}}
+         "rect_ssim": 0.97, "depth_rect": {"median_vox": 0.5, "p95_vox": 2.0, "missing": 0.0, "extra": 0.0, "n": 4000}}
     rec = {"pose": "centre", "crop": False, "whole": t1, "blocks": t1, "whole_revisit": t1, "blocks_revisit": t1,
            "inset_first": {"tier": 2, "ms": 900.0, "level": 0, "region_ms": 800.0, "march_ms": [50, 50], "frame_kb": 60.0,
                            "unavailable": None, "region_bytes": 4 * 2 ** 20, "cached": False, "bytes_read": 4 * 2 ** 20},
@@ -157,6 +157,7 @@ def test_the_report_has_a_row_per_condition_and_survives_an_unavailable_inset(tm
     blocks = rows[2]
     assert blocks["levels"] == "0-1" and blocks["blocks"] == 8 and blocks["bytes_read_mb"] == pytest.approx(2.0)
     assert rows[3]["bytes_read_mb"] == pytest.approx(4.0)
+    assert rows[1]["depth_note"] == "" and rows[1]["depth_n"] == 4000
     assert blocks["t_revisit_ms"] == 300.0 and rows[3]["t_inset_ms"] == 900.0 and rows[3]["t_inset_again_ms"] == 90.0
     assert [r["cond"] for r in T.rows_of(_fake_raw(tier2=False))] == ["0", "1", "2"]
     out = tmp_path / "local" / "fake"
@@ -175,12 +176,13 @@ def test_inset_record_reads_the_backends_header_fields_and_a_kept_region_reads_n
     import types
     def frame(cached):
         return types.SimpleNamespace(
-            ms=30.0, nbytes=2048, header={"tier": 2},
+            ms=30.0, nbytes=2048, header={"tier": 2}, depth_share=0.7, depth_unavailable=None, lit_share=0.1,
             volume={"level": 0, "bytes": 3 * 2 ** 20, "cached": cached, "read_ms": 0.0 if cached else 9.0,
                     "region_ms": 12.0, "march_ms": [1.0, 2.0]})
     assert T.inset_record(frame(False))["bytes_read"] == 3 * 2 ** 20
     assert T.inset_record(frame(True))["bytes_read"] == 0
-    assert T.inset_record(types.SimpleNamespace(ms=1.0, nbytes=1, header={"tier": 1}, volume={}))["bytes_read"] is None
+    assert T.inset_record(types.SimpleNamespace(ms=1.0, nbytes=1, header={"tier": 1}, volume={}, depth_share=None,
+                                                  depth_unavailable="not requested", lit_share=0.0))["bytes_read"] is None
 
 
 def test_settle_gives_up_instead_of_calling_a_refining_frame_settled() -> None:
@@ -196,3 +198,73 @@ def test_settle_gives_up_instead_of_calling_a_refining_frame_settled() -> None:
 
     with pytest.raises(RuntimeError, match="still refining"):
         asyncio.run(T.Driver.settle(Fake(), {}, limit=3))
+
+
+def test_the_feather_is_the_pages_and_the_backends() -> None:
+    """The composite's feather is the one the backend puts in the header and the
+    page's shader falls back to; at known points it is the shader's smoothstep."""
+    import re
+    M = _m()
+    js = (REPO / "backend" / "app" / "static" / "vr" / "js" / "refine-gl.js").read_text()
+    fallback = float(re.search(r"header\.inset && header\.inset\.feather\) \|\| ([0-9.]+)", js).group(1))
+    py = (REPO / "backend" / "app" / "render_session" / "_stereo_inset.py").read_text()
+    header = float(re.search(r"^INSET_FEATHER = ([0-9.]+)", py, re.M).group(1))
+    assert fallback == header == 0.15
+    # A 200 x 100 rectangle: the feather is 15 % of the shorter side (100 px) = 15 px on each edge.
+    a = M.feather_alpha(200, 100, header)
+    ex = lambda i: min(i + 0.5, 200 - i - 0.5) / 15.0           # noqa: E731
+    ey = lambda j: min(j + 0.5, 100 - j - 0.5) / 15.0           # noqa: E731
+    for i, j in ((0, 50), (3, 50), (7, 50), (14, 50), (100, 0), (100, 5), (100, 50), (2, 2)):
+        t = min(1.0, min(ex(i), ey(j)))
+        assert a[j, i] == pytest.approx(t * t * (3 - 2 * t))
+    assert a[50, 100] == 1.0
+
+
+def test_depth_with_too_few_samples_or_mostly_missing_is_no_depth() -> None:
+    T = _driver()
+    ok = T.depth_cells({"median_vox": 0.5, "p95_vox": 2.0, "missing": 0.1, "extra": 0.0, "n": 5000})
+    assert ok["depth_note"] == "" and ok["depth_med_vox"] == 0.5 and ok["depth_n"] == 5000
+    assert T.depth_cells({"median_vox": 0.2, "p95_vox": 0.2, "missing": 0.1, "extra": 0, "n": 12})["depth_note"] == "no depth"
+    assert T.depth_cells({"median_vox": 0.2, "p95_vox": 0.2, "missing": 0.9, "extra": 0, "n": 9000})["depth_note"] == "no depth"
+    assert T.depth_cells({"median_vox": None, "p95_vox": None, "missing": 1.0, "extra": None, "n": 0})["depth_note"] == "no depth"
+    assert T.depth_cells(None)["depth_note"] == ""                   # nothing was compared
+
+
+def test_the_headline_gives_every_cell_its_own_baseline_and_counts_the_served_insets(tmp_path) -> None:
+    import json
+    T = _driver()
+    full, crop = _fake_raw(), _fake_raw()
+    crop["records"][0]["crop"] = True
+    crop["records"][0]["metrics"]["whole"] = {**crop["records"][0]["metrics"]["whole"], "rect_psnr": 30.0}
+    crop["records"][0]["inset_first"] = {**crop["records"][0]["inset_first"], "tier": 1, "unavailable": "MIP is not ray-traced"}
+    raw = _fake_raw()
+    raw["records"] = full["records"] + crop["records"]
+    raw["env"] = []
+    raw["eye_px"] = 1024
+    lines = "\n".join(T.headline([raw]))
+    assert "| fake | full | 38.0 | 38.0 | 38.0 | 38.0 | 38.0 | 1/1 / 1/1 |" in lines
+    assert "| fake | crop | 30.0 | 38.0 | 38.0 | 38.0 | 38.0 | 0/1 / 1/1 |" in lines
+    out = tmp_path / "local" / "fake"
+    out.mkdir(parents=True)
+    (out / "raw.json").write_text(json.dumps(raw))
+    T.SUMMARY = tmp_path
+    T.report(tmp_path / "local")
+    assert "MIP is not ray-traced" in (tmp_path / "vr_refinement_tiers.md").read_text()
+
+
+def test_a_pose_whose_inset_failed_does_not_move_the_baselines_of_the_others() -> None:
+    import json
+    T = _driver()
+    raw = _fake_raw()
+    good = raw["records"][0]
+    bad = json.loads(json.dumps(good))
+    bad["metrics"].pop("inset_alone")
+    bad["metrics"].pop("inset_composite")
+    bad["inset_first"]["tier"] = 1
+    bad["inset_first"]["unavailable"] = "MIP is not ray-traced"
+    for k in ("whole", "blocks", "floor"):
+        bad["metrics"][k] = {**bad["metrics"][k], "rect_psnr": 10.0}
+    raw["records"] = [bad, good, good]
+    raw["env"], raw["eye_px"] = [], 1024
+    line = [row for row in T.headline([raw]) if row.startswith("| fake | full")][0]
+    assert line == "| fake | full | 38.0 | 38.0 | 38.0 | 38.0 | 38.0 | 2/3 / 3/3 |", line

@@ -112,6 +112,11 @@ class Frame:
         d = raw.header.get("depth")
         self.depth = S.decode_depth(raw.depth, d["width"], d["height"], d["z_near"], d["z_far"]) if d and raw.depth else None
         self.volume = raw.header.get("volume") or {}
+        # What the header says about the depth, and how much of the picture has a sample.
+        self.depth_unavailable = raw.header.get("depth_unavailable")
+        self.depth_source = (raw.header.get("depth") or {}).get("source")
+        self.depth_share = float(np.isfinite(self.depth).mean()) if self.depth is not None else None
+        self.lit_share = float((self.img.max(axis=2) > 6).mean())
 
 
 class Driver:
@@ -180,7 +185,8 @@ def tier1_record(frames: list[Frame]) -> dict:
             "bytes_read": sum(f.volume.get("bytes_read") or 0 for f in frames),
             "frame_kb": last.nbytes / 1024, "bytes_sent_total": sum(f.nbytes for f in frames),
             "refining_at_end": bool(last.volume.get("refining")), "tier": last.header.get("tier"),
-            "renderer": last.volume.get("renderer")}
+            "renderer": last.volume.get("renderer"), "depth_unavailable": last.depth_unavailable,
+            "depth_source": last.depth_source, "depth_share": last.depth_share, "lit_share": last.lit_share}
 
 
 def inset_record(f: Frame) -> dict:
@@ -189,7 +195,8 @@ def inset_record(f: Frame) -> dict:
     return {"tier": f.header.get("tier"), "ms": f.ms, "level": v.get("level"),
             "region_ms": v.get("region_ms"), "read_ms": v.get("read_ms"), "march_ms": v.get("march_ms"),
             "frame_kb": f.nbytes / 1024, "unavailable": f.header.get("inset_unavailable"),
-            "region_bytes": v.get("bytes"), "cached": v.get("cached"),
+            "region_bytes": v.get("bytes"), "cached": v.get("cached"), "depth_share": f.depth_share,
+            "depth_unavailable": f.depth_unavailable, "lit_share": f.lit_share,
             "bytes_read": 0 if v.get("cached") else v.get("bytes")}
 
 
@@ -203,10 +210,10 @@ def image_metrics(img, ref, rects, depth=None, ref_depth=None, voxel_m=1.0, comp
            "lit_psnr": M.psnr(img, ref, lit), "lit_fraction": float(lit.mean()),
            "rect_psnr": M.per_eye(M.psnr, img, ref, rects), "rect_ssim": M.per_eye(M.ssim, img, ref, rects)}
     if depth is not None and ref_depth is not None:
-        errs = [M.depth_error(M.crop_rect(d, r), M.crop_rect(rd, r), voxel_m)
-                for d, rd, r in zip(M.split_eyes(depth), M.split_eyes(ref_depth), rects)]
-        out["depth_rect"] = {k: float(np.nanmean([e[k] for e in errs])) if any(np.isfinite(e[k]) for e in errs) else None
-                             for k in ("median_vox", "p95_vox", "missing", "extra")}
+        # Both eyes' rectangles pooled: one error, one missing share, one count.
+        d = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(depth), rects)], axis=1)
+        rd = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(ref_depth), rects)], axis=1)
+        out["depth_rect"] = M.depth_error(d, rd, voxel_m)
     return out
 
 
@@ -225,7 +232,7 @@ async def run_dataset(a) -> dict:
     common = dict(pyramid_dir=a.pyramid_dir, raytrace_gib=a.raytrace_gib)
     tuned = dict(common, extra=dict(kv.split("=", 1) for kv in a.env))
     raw = {"label": a.label, "cube": os.path.basename(a.cube), "shape_xyz": [nx, ny, nz], "eye_px": a.eye,
-           "threshold": a.threshold, "vmax": a.vmax, "env": a.env, "budget_mib": a.budget_mib, "machine": machine(), "inset_deg": INSET_DEG,
+           "threshold": a.threshold, "vmax": a.vmax, "env": a.env, "budget_mib": a.budget_mib, "machine": machine(), "loadavg": [round(x, 1) for x in os.getloadavg()], "inset_deg": INSET_DEG,
            "records": []}
     ref_env = dict(blocks=False, budget_bytes=ref_budget, **common)
     whole_env = dict(blocks=False, budget_bytes=budget, **tuned)
@@ -275,6 +282,8 @@ async def run_dataset(a) -> dict:
                 hr = i1.header.get("inset", {}).get("eyes")
                 rec["rect_matches_header"] = bool(hr) and all(
                     (h["x"], h["y"], h["w"], h["h"]) == (r["x"], r["y"], r["w"], r["h"]) for h, r in zip(hr, rects))
+                if i1.header.get("tier") == 2:
+                    assert rec["rect_matches_header"], f"inset rectangles differ from the header's: {hr} vs {rects}"
                 wl, bl = wf[-1], bf[-1]
                 rec["metrics"] = {"floor": image_metrics(r95.img, rf.img, rects, r95.depth, rf.depth, voxel),
                                   "whole": image_metrics(wl.img, rf.img, rects, wl.depth, rf.depth, voxel),
@@ -298,6 +307,7 @@ async def run_dataset(a) -> dict:
                       f"{rec['blocks']['t_settled_ms']:.0f} ms | inset tier {i1.header.get('tier')} {i1.ms:.0f} ms "
                       f"({rec['inset_again']['ms']:.0f} ms again)", flush=True)
                 raw["records"].append(rec)
+    raw["loadavg_end"] = [round(x, 1) for x in os.getloadavg()]
     (out_dir).mkdir(parents=True, exist_ok=True)
     (out_dir / "raw.json").write_text(json.dumps(raw, indent=1, default=float))
     return raw
@@ -305,50 +315,61 @@ async def run_dataset(a) -> dict:
 
 # -- the report ---------------------------------------------------------------------
 
+#: A depth error over fewer samples than this, or with more than this share of the
+#: reference's samples missing, is not a measurement: the table says "no depth".
+MIN_DEPTH_SAMPLES = 200
+MAX_DEPTH_MISSING = 0.5
+
+
+def depth_cells(d: dict | None) -> dict:
+    """The depth columns of a row from ``M.depth_error``'s dict (None: no depth
+    was compared). ``note`` is "no depth" when the error rests on too few samples."""
+    d = d or {}
+    n, missing = d.get("n"), d.get("missing")
+    few = d.get("median_vox") is None or (n is not None and n < MIN_DEPTH_SAMPLES) or \
+        (missing is not None and missing > MAX_DEPTH_MISSING)
+    return {"depth_med_vox": d.get("median_vox"), "depth_p95_vox": d.get("p95_vox"), "depth_missing": missing,
+            "depth_extra": d.get("extra"), "depth_n": n, "depth_note": "no depth" if (d and few) else ""}
+
+
+_EMPTY = {"bytes_read_mb": None, "frames": 1, "t_first_ms": None, "t_tier1_ms": None, "t_revisit_ms": None,
+          "frame_kb": None, "frame_psnr": None, "frame_ssim": None, "lit_psnr": None, "t_inset_ms": None,
+          "t_inset_again_ms": None, "blocks": None}
+
+
 def rows_of(raw: dict) -> list[dict]:
-    """One row per (pose, crop, condition) of a dataset's first visit."""
+    """One row per (pose, crop, condition) of a dataset."""
     rows = []
     for rec in raw["records"]:
         crop = rec["crop"]
         base = {"dataset": raw["label"], "pose": rec["pose"], "crop": "crop" if crop else "full"}
         fl = rec["metrics"]["floor"]
-        rows.append({**base, "cond": "0", "name": "level 0, JPEG 95 (floor)", "levels": "0", "blocks": 1,
-                     "bytes_read_mb": None, "frames": 1, "levels_first": "0", "t_first_ms": None, "t_tier1_ms": None,
-                     "t_revisit_ms": None, "frame_kb": None, "frame_psnr": fl["frame_psnr"], "frame_ssim": fl["frame_ssim"],
-                     "lit_psnr": fl["lit_psnr"], "rect_psnr": fl["rect_psnr"], "rect_ssim": fl["rect_ssim"],
-                     "depth_med_vox": (fl.get("depth_rect") or {}).get("median_vox"),
-                     "depth_p95_vox": (fl.get("depth_rect") or {}).get("p95_vox"),
-                     "depth_missing": (fl.get("depth_rect") or {}).get("missing"), "t_inset_ms": None, "t_inset_again_ms": None})
+        rows.append({**_EMPTY, **base, "cond": "0", "name": "level 0, JPEG 95 (floor)", "levels": "0", "blocks": 1,
+                     "frame_psnr": fl["frame_psnr"], "frame_ssim": fl["frame_ssim"], "lit_psnr": fl["lit_psnr"],
+                     "rect_psnr": fl["rect_psnr"], "rect_ssim": fl["rect_ssim"], **depth_cells(fl.get("depth_rect"))})
         for cond, key, name in (("1c" if crop else "1", "whole", "whole level"),
                                 ("3" if crop else "2", "blocks", "blocks")):
             t, m = rec[key], rec["metrics"][key]
-            d = m.get("depth_rect") or {}
             rows.append({**base, "cond": cond, "name": name + (" + crop" if crop else ""),
                          "levels": "-".join(str(x) for x in dict.fromkeys(t["level_range"] or [])), "blocks": t["blocks"],
                          "bytes_read_mb": t["bytes_read"] / 2 ** 20,
-                         "frames": t["frames"], "levels_first": "-".join(str(x) for x in dict.fromkeys(t["level_range_first"] or [])),
-                         "t_first_ms": t["t_first_ms"], "t_tier1_ms": t["t_settled_ms"],
+                         "frames": t["frames"], "t_first_ms": t["t_first_ms"], "t_tier1_ms": t["t_settled_ms"],
                          "t_revisit_ms": rec[key + "_revisit"]["t_settled_ms"],
                          "frame_kb": t["frame_kb"], "frame_psnr": m["frame_psnr"], "frame_ssim": m["frame_ssim"],
                          "lit_psnr": m["lit_psnr"], "rect_psnr": m["rect_psnr"], "rect_ssim": m["rect_ssim"],
-                         "depth_med_vox": d.get("median_vox"), "depth_p95_vox": d.get("p95_vox"),
-                         "depth_missing": d.get("missing"), "t_inset_ms": None, "t_inset_again_ms": None})
-        for cond, key, name in (("4c" if crop else "4", "inset_alone", "inset alone"),
-                                ("4c" if crop else "4", "inset_composite", "inset composited")):
+                         "t_inset_ms": None, "t_inset_again_ms": None, **depth_cells(m.get("depth_rect"))})
+        for key, name in (("inset_alone", "inset alone"), ("inset_composite", "inset composited")):
             m = rec["metrics"].get(key)
             if not m:
                 continue
             i1, i2 = rec["inset_first"], rec["inset_again"]
-            d = m.get("depth_rect") or {}
-            rows.append({**base, "cond": cond, "name": name + (" (crop)" if crop else ""),
-                         "levels": str(i1["level"]), "blocks": None, "bytes_read_mb": (i1["bytes_read"] / 2 ** 20 if i1["bytes_read"] is not None else None),
-                         "frames": 1, "t_first_ms": None,
-                         "t_tier1_ms": None, "t_revisit_ms": None,
+            rows.append({**_EMPTY, **base, "cond": "4c" if crop else "4", "name": name + (" (crop)" if crop else ""),
+                         "levels": str(i1["level"]),
+                         "bytes_read_mb": (i1["bytes_read"] / 2 ** 20 if i1["bytes_read"] is not None else None),
                          "frame_kb": i1["frame_kb"], "frame_psnr": m.get("frame_psnr") if key == "inset_composite" else None,
                          "frame_ssim": m.get("frame_ssim") if key == "inset_composite" else None,
                          "lit_psnr": m.get("lit_psnr"), "rect_psnr": m["rect_psnr"], "rect_ssim": m["rect_ssim"],
-                         "depth_med_vox": d.get("median_vox"), "depth_p95_vox": d.get("p95_vox"),
-                         "depth_missing": d.get("missing"), "t_inset_ms": i1["ms"], "t_inset_again_ms": i2["ms"]})
+                         "t_inset_ms": i1["ms"], "t_inset_again_ms": i2["ms"], **depth_cells(m.get("depth_rect"))})
     return rows
 
 
@@ -357,7 +378,63 @@ COLUMNS = [("pose", "pose"), ("crop", "view"), ("cond", "cond"), ("name", "frame
            ("t_first_ms", "first ms"), ("t_tier1_ms", "settled ms"), ("t_revisit_ms", "revisit ms"),
            ("t_inset_ms", "inset ms"), ("t_inset_again_ms", "inset again ms"), ("frame_kb", "KB/frame"),
            ("frame_psnr", "frame PSNR"), ("frame_ssim", "frame SSIM"), ("rect_psnr", "rect PSNR"),
-           ("rect_ssim", "rect SSIM"), ("depth_med_vox", "depth med (vox)"), ("depth_p95_vox", "depth p95 (vox)")]
+           ("rect_ssim", "rect SSIM"), ("depth_med_vox", "depth med (vox)"), ("depth_p95_vox", "depth p95 (vox)"),
+           ("depth_missing", "depth missing %"), ("depth_n", "depth n")]
+_TEXT = ("pose", "crop", "cond", "name", "levels")
+
+
+def cell(r: dict, key: str) -> str:
+    if key in ("depth_med_vox", "depth_p95_vox") and r.get("depth_note"):
+        return r["depth_note"]
+    if key == "depth_missing":
+        return M.fmt(None if r[key] is None else 100.0 * r[key], 0)
+    if key in _TEXT:
+        return str(r[key])
+    return M.fmt(r[key], 3 if key in ("frame_ssim", "rect_ssim") else 1)
+
+
+def is_base(raw: dict) -> bool:
+    """A run at the backend's defaults (no variable changed, 1024 px eyes)."""
+    return not raw.get("env") and raw["eye_px"] == 1024
+
+
+def headline(raws: list[dict]) -> list[str]:
+    """The tables at the head of the report: absolute PSNR in the inset rectangle
+    (mean of the three poses, so every cell has its own baseline), full views and
+    crops apart, the composite (what the page shows) and the inset alone, and
+    how many insets were served as tier 2."""
+    def mean(recs, key):
+        v = [r["metrics"][key]["rect_psnr"] for r in recs]
+        return float(np.mean(v)) if v else None
+
+    def table(selected):
+        out = ["| run | view | whole level | blocks | inset composited | inset alone | level 0, JPEG 95 (floor) | insets tier 2 (first / again) |",
+               "|---|---|---|---|---|---|---|---|"]
+        for raw in selected:
+            for crop in (False, True):
+                every = [r for r in raw["records"] if r["crop"] == crop]
+                # Only the poses whose inset was served count, in every column: a tier that failed
+                # on a pose must not change the baseline the others are read against.
+                recs = [r for r in every if "inset_composite" in r["metrics"]]
+                served = (sum(1 for r in every if r["inset_first"]["tier"] == 2),
+                          sum(1 for r in every if r["inset_again"]["tier"] == 2))
+                out.append(f"| {raw['label']} | {'crop' if crop else 'full'} | "
+                           + " | ".join(M.fmt(mean(recs, k)) for k in ("whole", "blocks", "inset_composite", "inset_alone", "floor"))
+                           + f" | {served[0]}/{len(every)} / {served[1]}/{len(every)} |")
+        return out
+    lines = ["## Headline: PSNR (dB) in the inset rectangle", "",
+             "Mean of the three poses; each cell is absolute, so a gain is the difference of two cells of the same row "
+             "(the full views and the crops have different baselines). *inset composited* is what the page shows (the "
+             "feathered inset over the tier-1 frame); *inset alone* is the CPU marcher's rectangle, hard-edged. "
+             "The floor column is the level-0 frame itself at JPEG 95 against the JPEG 100 reference: the "
+             "score of a perfect tier, not a bound (another JPEG encoding can land a little higher). Only poses whose inset "
+             "was served as tier 2 enter a row.", "",
+             "Backend defaults (2 GiB GPU budget unless the cube's section says otherwise, 8 blocks, 256-voxel nodes, 1024 px eyes):", ""]
+    lines += table([r for r in raws if is_base(r)])
+    other = [r for r in raws if not is_base(r)]
+    if other:
+        lines += ["", "Other settings (the variables are in each cube's section):", ""] + table(other)
+    return lines + [""]
 
 
 def report(out: Path) -> None:
@@ -366,36 +443,52 @@ def report(out: Path) -> None:
              "Frames drawn by the backend's render session for fixed headset poses (eye buffer "
              "{eye} px, 90 degree field of view, quality 95; reference JPEG 100 at level 0, same pose, look and crop). "
              "PSNR (dB) and SSIM are the mean of the two eyes. *frame*: the whole eye buffer; *rect*: the inset's "
-             "rectangle ({deg:g} degrees around the view axis). Depth error in level-0 voxels where both have a "
-             "sample. Each pose is measured in fresh whole-level and block sessions (nothing cached by the session; the OS "
-             "file cache is warm). *first ms*: pose to the first frame; *settled ms*: until the frame stopped saying "
-             "*refining* (the page asks the same pose again); *revisit ms*: the same pose again after another one, "
-             "the session's block cache warm; *inset ms*: the inset frame, first (region read) and again "
-             "(region kept). ""The page waits {dwell:g} ms of stillness before it asks for the inset.", ""]
+             "rectangle ({deg:g} degrees around the view axis). Depth error in level-0 voxels where both frames have a "
+             "sample, both eyes pooled; *depth missing*: the share of the reference's samples the frame lacks; "
+             "*depth n*: samples compared; \"no depth\" where fewer than {mins} samples were compared or more than "
+             "{maxm:.0%} are missing. Each pose is measured in fresh whole-level and block sessions (nothing cached by the "
+             "session; the OS file cache is warm). *first ms*: pose to the first frame; *settled ms*: until the frame "
+             "stopped saying *refining* (the page asks the same pose again); *revisit ms*: the same pose again after "
+             "another one, the session's block cache warm; *inset ms*: the inset frame, first (region read) and again "
+             "(region kept). The page waits {dwell:g} ms of stillness before it asks for the inset. Timings were taken "
+             "on a machine that was not otherwise idle (load average in each section).", ""]
     lines[2] = lines[2].format(eye=raws[0]["eye_px"] if raws else "?", deg=raws[0]["inset_deg"] if raws else 0,
-                               dwell=STILL_DWELL_MS)
+                               dwell=STILL_DWELL_MS, mins=MIN_DEPTH_SAMPLES, maxm=MAX_DEPTH_MISSING)
+    lines += headline(raws)
     allrows = []
     for raw in raws:
         mc = raw["machine"]
+        recs = raw["records"]
         lines += [f"## {raw['label']}: {raw['shape_xyz'][0]} x {raw['shape_xyz'][1]} x {raw['shape_xyz'][2]} "
                   f"({raw['cube']})", "",
-                  f"{mc['cpu']}, {mc['cores']} cores, {mc['ram_gib']} GiB; GPU budget {raw['budget_mib']} MiB; "
+                  f"{mc['cpu']}, {mc['cores']} cores, {mc['ram_gib']} GiB; GPU budget {raw['budget_mib']:g} MiB; "
                   f"threshold {raw['threshold']:g}, ramps to {raw['vmax']:g}"
-                  + (f"; {' '.join(raw['env'])}" if raw.get("env") else "") + "; OS cache warm (the cube and its pyramid were just written or read).", "",
-                  "| " + " | ".join(c[1] for c in COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
+                  + (f"; {' '.join(raw['env'])}" if raw.get("env") else "")
+                  + f"; OS cache warm (the cube and its pyramid were just written or read); load average "
+                  f"{raw.get('loadavg', ['?'])[0]} at the start, {raw.get('loadavg_end', ['?'])[0]} at the end.", ""]
+        notes = [f"{r['pose']} {'crop' if r['crop'] else 'full'}: {r['inset_first']['unavailable']}"
+                 for r in recs if r["inset_first"]["tier"] != 2]
+        if notes:
+            lines += ["Insets not served as tier 2 (the GPU frame came back with the reason): " + "; ".join(notes) + ".", ""]
+        blank = [f"{r['pose']} {'crop' if r['crop'] else 'full'}" for r in recs
+                 if (r["whole"].get("depth_share") or 0.0) < 1e-4 and r["whole"].get("depth_share") is not None]
+        if blank:
+            lines += ["The whole-level frame has a first hit in under 0.01 % of its pixels (the depth is valid, "
+                      "`depth_unavailable` is null; there is nothing to hit), so it has no depth: "
+                      + "; ".join(blank) + ".", ""]
+        lines += ["| " + " | ".join(c[1] for c in COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
         for r in rows_of(raw):
             allrows.append(r)
-            lines.append("| " + " | ".join(M.fmt(r[k], 1 if k not in ("frame_ssim", "rect_ssim") else 3)
-                                           if k not in ("pose", "crop", "cond", "name", "levels") else str(r[k])
-                                           for k, _ in COLUMNS) + " |")
+            lines.append("| " + " | ".join(cell(r, k) for k, _ in COLUMNS) + " |")
         lines.append("")
     SUMMARY.mkdir(parents=True, exist_ok=True)
     (SUMMARY / "vr_refinement_tiers.md").write_text("\n".join(lines) + "\n")
+    extra = ["lit_psnr", "depth_extra", "depth_note"]
     with open(SUMMARY / "vr_refinement_tiers.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["dataset"] + [k for k, _ in COLUMNS] + ["lit_psnr", "depth_missing"])
+        w.writerow(["dataset"] + [k for k, _ in COLUMNS] + extra)
         for r in allrows:
-            w.writerow([r["dataset"]] + [r[k] for k, _ in COLUMNS] + [r["lit_psnr"], r["depth_missing"]])
+            w.writerow([r["dataset"]] + [r[k] for k, _ in COLUMNS] + [r[k] for k in extra])
     print("\n".join(lines))
 
 

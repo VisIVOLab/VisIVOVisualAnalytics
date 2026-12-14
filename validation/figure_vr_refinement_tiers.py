@@ -2,7 +2,7 @@
 numbers and images ``vr_refinement_tiers.py run`` left in ``validation/out/local``.
 
     python validation/figure_vr_refinement_tiers.py [--out validation/out/local] \\
-        [--labels multiscale,hidisc,large,apertif] [--montage multiscale:close-up_crop]
+        [--labels multiscale,hidisc,large,hcg44] [--montage multiscale:close-up_crop]
 
 Drawn at the journal's double-column print width (7 in), fonts at their final
 size: ``vr_refinement_tiers_montage.pdf`` (the inset's rectangle of the left eye:
@@ -76,7 +76,7 @@ def bars(out: Path, labels: list[str]) -> Path:
         x = np.arange(len(recs))
         top, bottom = axes[0, j], axes[1, j]
         w = 0.27
-        for k, (key, name) in enumerate((("whole", "whole level"), ("blocks", "blocks"), ("inset_alone", "inset"))):
+        for k, (key, name) in enumerate((("whole", "whole level"), ("blocks", "blocks"), ("inset_composite", "inset (as shown)"))):
             vals = [r["metrics"][key]["rect_psnr"] if key in r["metrics"] else np.nan for r in recs]
             top.bar(x + (k - 1) * w, vals, w, color=COLOURS[key.split("_")[0]], label=name, linewidth=0)
         lo = np.nanmin([r["metrics"]["whole"]["rect_psnr"] for r in recs])
@@ -107,7 +107,7 @@ def bars(out: Path, labels: list[str]) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=str(HERE / "out" / "local"))
-    ap.add_argument("--labels", default="multiscale,hidisc,large,apertif")
+    ap.add_argument("--labels", default="multiscale,hidisc,large,hcg44")
     ap.add_argument("--montage", default="multiscale:close-up_crop")
     a = ap.parse_args()
     out = Path(a.out)
