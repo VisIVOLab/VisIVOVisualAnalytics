@@ -695,7 +695,7 @@ void vtkWindowCube::applyProbeSpectrum(const QVector<double> &spectral,
                                        const QVector<double> &values,
                                        const std::array<int, 3> &voxel, bool fetched)
 {
-    // #5b: the live preview is rendered IN A PANE (the "Spectrum (live)" product), never a
+    // #5b: the live preview is rendered IN A PANE (the "Spectrum at the probe (live)" product), never a
     // floating window that would cover the very slice being hovered. Build the WCS pixel
     // label for the pane header + provenance, then push the data into the live pane.
     QString wcsLabel;

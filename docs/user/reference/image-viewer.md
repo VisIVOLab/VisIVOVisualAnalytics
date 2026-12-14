@@ -27,7 +27,8 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   *File ▸ Replay Recipe…* reads back.
 - Mode strip, in the row above the image, to the right of the *1 / 2 / 4* strip (the
   same row as the cube and particle windows' controls): *Pan*, *Probe*, *Region*,
-  *Ruler*, *Annotate*. One mode is armed at a time and decides what a click on the
+  *Ruler*, *Annotate*, with the same gap under it as above it, so it does not touch the
+  image. One mode is armed at a time and decides what a click on the
   image does; *Region* adds a shape strip (*Box*, *Circle*, *Poly*,
   *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects.
   With nothing armed (*Pan*) the line reads: drag for the colour range,
@@ -81,14 +82,14 @@ never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
 other layers are added again on top, and regions, annotations and measurements are
 moved to its pixels through the sky), after a message that lists what is kept and what
-is left behind. Each layer keeps its name, colour map, stretch, range, opacity
+is left behind. Each layer keeps its name, colour map, stretch, range, unit, opacity
 and visibility, the new base's included; the contours and the derived maps are
 left behind. A cube added as a layer comes back as a layer: it never becomes
 the new base, because a window opened on it would be a cube window. A copy of
 the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so. Both windows carry a note in their title while this runs, and nothing can be removed from the old one until it ends.
-Dragging a card moves its name, colour map, range and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected.
+Dragging a card moves its name, colour map, range, unit and role with it, and the colour bar, the Colour map panel and an open histogram stay on the layer that is selected. The `base` tag stays on the image the window was built on, wherever its card is dragged: only *Remove Layer* on the base hands the role to another layer.
 Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
 the layers you had on come back. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
@@ -104,7 +105,7 @@ Shift click selects several rows.
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
 | *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; *Analyse* or a double-click on the row measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
-| *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
+| *Overlays* ▸ *name · N sources* | one catalogue overlay (a file, a cross-match, *VLKB compact sources*, *VLKB filaments*…); each one has its own row | selects it: the Catalogue table shows its tab and its settings are in the Inspector | *Hide* or *Show*, *Colour…* (*Band Colours…* for VLKB compact sources, which opens the band colours in the Inspector), *Show Labels*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
 | *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |
 | *Overlays* ▸ *Text 1 · …*, *Arrow 1 · …* | a note or an arrow placed on the image, with its text | nothing | *Hide* or *Show*, *Move…*, *Delete* |
@@ -141,7 +142,8 @@ sources and labels, the contour lines and the pixels read for a file's
 contours); the file is never touched. *Colour…* gives a set of contours one
 colour for all its lines (the colour map and per-level colours stay in the
 contour panel); a catalogue loaded from the VLKB is coloured by band, so it has
-no single colour to set. A SED window stays alive, hidden, while a row of its
+no single colour to set (each band's colour is in the Catalogue overlay block of the
+Inspector, see below). A SED window stays alive, hidden, while a row of its
 fits exists, so the row can show it again; removing the last of its rows closes
 it and frees its data.
 
@@ -351,8 +353,14 @@ driven by the layers' own boxes in the list.
   with fewer layers than panels the extra panels stay empty, and with fewer than
   two layers the mode ends. The panels turn Step, Blink, Swipe and Blend
   off, and the other way round; the other layers are hidden while it is on and come
-  back when it ends. Panels cannot be popped out into windows (they are views of one
-  render window). Viewport streaming of a very large image follows the view of
+  back when it ends. Each panel's header has the *⤴* pop-out button of the cube and
+  particle panes: it moves the panel's layer into a window of its own, with the layer's
+  colour map, stretch, range and colour bar, and the panel keeps its place in the grid
+  with a note saying *In its own window* (the layout does not re-flow). *⤵* in the panel
+  or in the window, or closing the window, docks it back. The window is a display of that
+  layer: it has its own pan and zoom, and the regions, contours, annotations and tools of
+  the main view are not drawn in it. Changing the layout, ending the mode or removing the
+  layer docks the panel. Viewport streaming of a very large image follows the view of
   the top-left panel.
 - *Blend*: *Blend* in the *Compare* control, or *View ▸ Blend*. The visible
   layers are added in colour; see below.
@@ -498,7 +506,14 @@ well above its standard deviation) and σ_MAD (1.4826 × the median absolute
 deviation). A *Peak* section gives the maximum and its position: the pixel
 (0-based, as in the probe readout) and the sky position in the frame and format
 set in the WCS menu. For an unresolved source the peak in Jy/beam is its flux
-density. The same figures are in the product's parameters in Session Data.
+density. The window opens as a tab of the [result row](#result-plots) under the image,
+named *<region> stats*: one tab per region (measuring the region again replaces its tab,
+measuring another adds one, so regions can be compared), and deleting the region closes
+its tab. The tab takes the region's new name when it is renamed, and says so when the
+region was moved or resized after the measurement. The same figures are in the product's
+parameters in Session Data (and in an exported recipe), and the region's row there keeps
+its Σ / μ line. A double-click on that row brings the
+tab back.
 When the view is reduced, or the region reaches beyond the loaded
 part of the image, these are computed on the full-resolution file, and the
 subtitle says what they were computed on. Quote these figures, not the live
@@ -595,11 +610,12 @@ Needs a celestial WCS.
   have network access. Catalogue coordinates are equatorial: switch *WCS ▸
   FK5* to compare them with the table.
 - *Show Catalogue Overlay*, *Show Catalogue Labels*: show or hide the markers
-  and the names without unloading. The source selected in the table or on the
+  and the names of the selected overlay without unloading. The source selected in the table or on the
   image always shows its name, in the colour of the selection ring, bold and on a
   dark plate, whatever *Show Catalogue Labels* says; the other labels keep the
   overlay's colour.
-- *Clear Catalogue Overlay*: removes the catalogue, its markers and its table.
+- *Clear Catalogue Overlay*: removes the selected overlay, its markers and its table
+  tab; the other overlays stay. *Clear All Catalogue Overlays* removes every one.
 - *Overlay VLKB Compact Sources*, *Overlay VLKB Filaments*, *Overlay VLKB
   Bubbles*: query the VLKB over the image footprint, or over a rectangle you
   drag, and overlay the result.
@@ -608,7 +624,29 @@ Needs a celestial WCS.
 - *Export Catalogue…*: writes the overlay to CSV, with the sky frame named in
   the header.
 
-The sources are listed in a table under the image. Click a row to highlight
+Several catalogue overlays can be on the image at once, for example the VLKB
+compact sources on top of the VLKB filaments, or a file next to a cross-match. Each
+load is its own overlay with its own row under *Overlays* in Session Data (name,
+check box, colour, *Show Labels*, *Remove*) and its own tab above the table, in a
+colour of its own; loading the same catalogue again (the same file, or the same query)
+replaces that overlay, keeping its row, colour, visibility, labels and the bands you
+switched on, instead of adding a copy. Two files of the same name from different folders
+are two overlays, the second named with its folder. *Selected overlay* means the tab that is current
+or the row that is selected: the Tools entries above, *Fit SED* and *Export
+Catalogue…* act on it. A click on the image selects the nearest source of any
+visible overlay and selects that overlay too. *Publication Figure…* draws every
+visible overlay (the *Catalogue overlays* option of its *Overlays* tab); when together
+they have more outlines than the backend draws, the large ones are thinned evenly and the
+dialog says which. Hiding an overlay also deselects its source.
+
+In a band-merged VLKB catalogue the *Catalogue overlay* block of the Inspector lists
+the bands present. The check box shows or hides a band; click the swatch or the
+band's name to choose its colour. The choice is remembered for the next session and
+is used on the image and in the publication figure. *Reset colours* gives every band
+its default again.
+
+The sources are listed in a table under the image. The columns are as wide as
+their contents and the free width stays empty after the last one. Click a row to highlight
 the source, double-click to zoom to it, right-click for *Fit SED of this
 source…* and *Zoom to this source*. The table, the file formats and the VLKB
 catalogues are described in [Catalogues, HiPS, and SAMP](catalogues-hips.md);
@@ -770,7 +808,8 @@ image, the row the cube window uses for its spectra: the row / column profile of
 the pixel probe, the profile along a path, the pixel histogram, an extracted
 spectrum, the angular power spectrum and a pulse profile. The row stays hidden
 until the first plot, takes about a quarter of the window and keeps the height
-you drag it to.
+you drag it to: grab the divider above the row (a thin bar that turns blue under
+the pointer) and move it.
 
 - A tab is switched to with a click. Its **✕** closes it, and a closed plot is
   deleted with the curves it held; its Session Data row stays. Removing the
@@ -781,7 +820,19 @@ you drag it to.
   title menu, puts it back as a tab. Closing the window closes the plot.
 - One plot per subject: asking again for the histogram, or for the profile of
   the same path, replaces the tab. Two different paths give two tabs.
-- The row's title menu lists the open plots and has *Close all plots*.
+- The row's title menu (*Plots ▾*) lists the open plots, then the plots this window can
+  open but has not: *Pixel histogram*, *Row / column profile*, *Profile along a path*,
+  *Angular power spectrum* and, for a dynamic spectrum, *Extracted spectrum* and *Pulse
+  profile*. Choosing one runs what the Tools menu entry of that plot does (for the
+  profile along a path and the power spectrum, that switches the tool on and its
+  settings appear in *Inspector ▸ Parameters*). One that cannot be opened now is
+  greyed with the reason after it, for example *(no image)*, *(needs the image on a
+  backend)* or *(set a period first)*. The menu ends with *Close all plots*.
+- A tab that holds several plots (the row / column profile of an image) has a
+  **Stacked** button in the row's title bar (and in its window's bar when it is
+  popped out): the plots go side by side or one above the other. The choice is kept
+  between sessions and applies to every such tab. Until you choose, the shape of the
+  place decides: side by side in the row, stacked in a window you make tall.
 
 **Row / column profile.** The probe (*Tools ▸ Measure ▸ Profile*) plots the
 pixel values along the row and along the column through the pointer, side by
@@ -792,7 +843,9 @@ reads like the image. When the image is shown in another frame, or its header
 rotates it, a row cuts across both coordinates: the axis is then the angular
 offset from the pointer along the row (negative one way, positive the other, in
 degrees, arcminutes or arcseconds as fits), and the title names only the pointer's
-position. Without a celestial WCS the axes are in pixels.
+position. Without a celestial WCS the axes are in pixels. Leaving the probe for a region tool
+keeps the plot as a tab, frozen at its last position, and the probe brings it back;
+close the tab to end it.
 
 ### Tools ▸ Structure
 
@@ -908,10 +961,10 @@ Both use only the first plane of data with more than two axes.
 ### File ▸ Save FITS As…
 
 Writes a layer of the window as a FITS file where you choose. With several layers it asks
-which one. When the window shows another brightness unit than the file carries, a note says
-that the base image is written in the unit shown (values and `BUNIT`). Another layer is written
-in that unit too when its own unit converts to it, and in its own unit as read when it does not;
-the message after the save names the unit written. A name without `.fits` gets it (typing
+which one. When the layer is shown in another brightness unit than its file carries (see
+[Display units](#display-units)), a note says that it is written in the unit shown (values and
+`BUNIT`); a layer left in its own unit is written as it is. The message after the save names the
+unit written. A name without `.fits` gets it (typing
 `ov.fits` gives `ov.fits`, not `ov.fits.fits`, in this and every other save panel: a name
 that ends in its extension twice is shortened to one, and when the shortened name is a file
 that exists the window asks before replacing it), and
@@ -945,8 +998,18 @@ file, `level[unit]` in the CSV heading), the peaks, background, residual rms and
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.
 
-The unit applies to the base image; another layer keeps its own file's unit (except in
-*File ▸ Save FITS As…*, which converts it when it can). A map
+*Show as* follows the selected layer, and each layer keeps its own choice (select another
+layer and the row shows that layer's unit and what its file can be shown in; a layer whose
+file has no `BUNIT`, and a map computed in the window, offer none). Choosing a unit for a layer
+other than the base multiplies its pixels, its colour range and its contours in place, so its
+colour bar, histogram, Colour map range, the blend and its RGB legend, *Save FITS As…* and the
+polarisation maps made from it all use that unit; the base image is read again in its unit, as
+above. While a layer is in another unit the window keeps a copy of its file's values, so any
+chain of choices ends on exact values when you return to the file's unit; a unit in which a
+value would overflow is refused with a message. The choice moves with the layer when its card is dragged and goes with it when it is
+removed; it is not remembered for the next window (only the base's choice is). The cursor
+readout, the region statistics, the profile and the other analysis tools read the base image
+and name its unit, whichever layer is selected. A map
 made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
 rotation measure) takes every layer in the unit the base is shown in, so P/I is the
 same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit

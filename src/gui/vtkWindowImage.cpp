@@ -1484,6 +1484,16 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionShowCatalogueLabels->setEnabled(false);
     this->actionShowCatalogueLabels->setChecked(false); // no catalogue loaded yet
     this->actionClearCatalogueOverlay->setEnabled(false);
+    // Several overlays can be on the image (#889): the Tools entries above act on the one
+    // selected in the table or in Session Data, this one takes them all off.
+    this->actionClearAllCatalogueOverlays = ui->menuTools->addAction(u"Clear All Catalogue Overlays"_s);
+    this->actionClearAllCatalogueOverlays->setEnabled(false);
+    this->actionShowCatalogueOverlay->setToolTip(
+            u"Show or hide the selected catalogue overlay (the tab of the Catalogue table, or the "
+            u"row of Session Data)."_s);
+    this->actionShowCatalogueLabels->setToolTip(u"Names beside the sources of the selected overlay."_s);
+    this->actionClearCatalogueOverlay->setToolTip(
+            u"Take the selected catalogue overlay off the image; the others stay."_s);
     QObject::connect(this->actionLoadCatalogueOverlay, &QAction::triggered, this,
                      &vtkWindowImage::loadCatalogueOverlay);
     QObject::connect(this->actionCrossmatch, &QAction::triggered, this,
@@ -1491,12 +1501,18 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(&this->m_crossmatchWatcher,
                      &QFutureWatcher<CatalogueOverlayParseResult>::finished, this,
                      &vtkWindowImage::onCrossmatchReady);
-    QObject::connect(this->actionShowCatalogueOverlay, &QAction::toggled, this,
-                     &vtkWindowImage::setCatalogueOverlayVisible);
-    QObject::connect(this->actionShowCatalogueLabels, &QAction::toggled, this,
-                     [this](bool) { this->updateCatalogueOverlayLabels(); this->vtkRender(); });
+    QObject::connect(this->actionShowCatalogueOverlay, &QAction::toggled, this, [this](bool on) {
+        if (CatalogueOverlayLayer *active = this->activeCatalogue())
+            this->setCatalogueLayerVisible(*active, on);
+    });
+    QObject::connect(this->actionShowCatalogueLabels, &QAction::toggled, this, [this](bool on) {
+        if (CatalogueOverlayLayer *active = this->activeCatalogue())
+            this->setCatalogueLayerLabels(*active, on);
+    });
     QObject::connect(this->actionClearCatalogueOverlay, &QAction::triggered, this,
                      &vtkWindowImage::clearCatalogueOverlay);
+    QObject::connect(this->actionClearAllCatalogueOverlays, &QAction::triggered, this,
+                     &vtkWindowImage::clearAllCatalogueOverlays);
     this->ensureCatalogueDock();
     // …and a way back to it: the dock shows itself when a catalogue loads and
     // hides when the overlay is cleared, but nothing could reopen it once the
@@ -2962,6 +2978,9 @@ void vtkWindowImage::updateLargeImageMode(vtkImageData *imageData, const char *c
 void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay &display)
 {
     m_pendingBaseDisplay = display;
+    // The layer was shown in a unit of its own (#882): the base opens in it.
+    if (display.valid && !display.unit.isEmpty())
+        this->brightnessControl()->wantUnit(display.unit);
 }
 
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)
@@ -3006,10 +3025,16 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // The base of a window rebuilt on a layer of another one (#861) shows what that
     // layer showed: set now, so the autoscale below leaves it alone.
     if (m_pendingBaseDisplay.valid) {
-        // The range was read off a layer, in its file's own unit; the base is shown
-        // in the unit chosen for it (View > Units), which a window opened on that
-        // file may already have restored (#879).
+        // The range was read off a layer in the unit that layer was shown in; the base is shown
+        // in the unit chosen for it (View > Units), which a window opened on that file may
+        // already have restored (#879), or the one asked for (wantUnit, #882) and applied
+        // when its offers arrive, when the colour range is rescaled with the data. Through the
+        // file's unit, so it is right in either case.
         auto pending = std::exchange(m_pendingBaseDisplay, {});
+        if (pending.unitScale > 0.0 && std::isfinite(pending.unitScale)) {
+            pending.lo /= pending.unitScale;
+            pending.hi /= pending.unitScale;
+        }
         if (m_brightness && m_brightness->scale() > 0.0 && std::isfinite(m_brightness->scale())) {
             pending.lo *= m_brightness->scale();
             pending.hi *= m_brightness->scale();
@@ -4091,6 +4116,7 @@ void vtkWindowImage::readLayerCardsAsync(const QString &path)
 void vtkWindowImage::refreshUnitAndBeamRows()
 {
     this->refreshHiMassGate();   // the HI mass needs the beam of a per-beam map (#863)
+    this->syncBrightnessRow();   // the Show-as row follows the selected layer (#882)
     if (m_unitValueLabel) {
         // The note says how the BASE image's unit was inferred; it is not true of
         // another layer's, which shows its own BUNIT as the header gives it.

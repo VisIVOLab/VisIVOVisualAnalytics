@@ -294,6 +294,7 @@ void vtkWindowImage::clearRegionStatistics(int id)
 void vtkWindowImage::onRegionListChanged()
 {
     this->releaseStatsOfRemovedRegions();
+    this->refreshRegionStatisticsTabs();
     this->refreshRegionListOverlay();
     this->updateRegionReadout();
     // The component fit says which region it would fit inside.
@@ -371,7 +372,11 @@ void vtkWindowImage::refreshRegionSession()
             // second region.
             if (p.productId.isEmpty() || p.resultView.isEmpty())
                 return false;
-            this->showRecordedResult(productId, p.resultView);
+            // The statistics of a region are a tab of the result row (#883).
+            if (visivo::measure::isRegionAnalysisRecord(p.resultView))
+                this->showRegionStatistics(id, p.label, p.resultView);
+            else
+                this->showRecordedResult(productId, p.resultView);
             return true;
         };
         hooks.exportRegions = [this](const std::vector<int> &ids) {
@@ -508,9 +513,8 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
     const int id = this->m_regions.regionAt(p, tolerance, this->m_regionKnobOffset, &hit);
     // A catalogue source under the cursor keeps its click: it is selected by
     // clicking on it, and a region drawn around it must not swallow that.
-    if (id >= 0 && hit.kind == Hit::Body && this->catalogueOverlayLoaded
-        && this->catalogueSourceIndexNearDisplayPosition(pos[0], pos[1], this->rendererAt(pos[0], pos[1]))
-                   >= 0)
+    if (id >= 0 && hit.kind == Hit::Body && this->hasCatalogueOverlays()
+        && this->pickCatalogueSource(pos[0], pos[1], this->rendererAt(pos[0], pos[1])).layer)
         return false;
 
     if (eventId == vtkCommand::LeftButtonPressEvent) {

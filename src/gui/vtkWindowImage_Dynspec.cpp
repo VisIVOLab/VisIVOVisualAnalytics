@@ -134,6 +134,7 @@ void vtkWindowImage::setDynamicSpectrumMode(bool enabled)
     setActionEnabled(actionShowCatalogueOverlay);
     setActionEnabled(actionShowCatalogueLabels);
     setActionEnabled(actionClearCatalogueOverlay);
+    setActionEnabled(actionClearAllCatalogueOverlays);
     setActionEnabled(m_actLoadStokesCompanions);
     setActionEnabled(m_actComputeStokesP);
     setActionEnabled(m_actComputeStokesPA);

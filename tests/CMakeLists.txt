@@ -347,6 +347,8 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestOverlayTreeRows.h
     test_overlay_tree_rows.cpp
+    TestCatalogueOverlays.h
+    test_catalogue_overlays.cpp
     TestMeasurementList.h
     test_measurement_list.cpp
     TestArrowGesture.h
@@ -775,6 +777,7 @@ if (TARGET Qt6::Widgets)
         add_executable(VisIVOResultPlotRowTest
             test_result_plot_row.cpp
             ${VISIVO_ROOT}/src/gui/ResultPlotRow.cpp
+            ${VISIVO_ROOT}/src/gui/ToolResultDialog.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )

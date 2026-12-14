@@ -345,6 +345,12 @@ void vtkWindowImage::openProduct(const QString &productId)
                             u"spectrum:"_s + productId);
         return;
     }
+    // A region's statistics: its tab of the row again (#883).
+    if (!p.resultView.isEmpty() && p.regionId >= 0 && p.kind == u"region"_s
+        && visivo::measure::isRegionAnalysisRecord(p.resultView)) {
+        this->showRegionStatistics(p.regionId, p.label, p.resultView);
+        return;
+    }
     if (!p.resultView.isEmpty()) {
         this->showRecordedResult(productId, p.resultView);
         return;
@@ -680,14 +686,72 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
             notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY,
                               a.arrowEndX, a.arrowEndY });
     ctx.overlays->annotations = vf::noteRegions(notes);
+    // Every catalogue overlay that is shown (#889), in its own colour. The backend draws a
+    // limited number of vertices: past it the budget is shared out so that every overlay
+    // still appears (a small one whole, the large ones thinned evenly).
+    {
+        constexpr std::size_t kMaxFigureVertices = 2'500'000;   // the backend refuses 3 million
+        struct Drawn
+        {
+            const CatalogueOverlayLayer *layer;
+            std::vector<std::size_t> polylines;   // the outlines of it that are on the image
+        };
+        std::vector<Drawn> drawn;
+        std::vector<std::vector<std::size_t>> sizes;
+        for (const auto &layer : m_catalogueLayers) {
+            if (!layer->visible)
+                continue;
+            Drawn d{ layer.get(), {} };
+            std::vector<std::size_t> vertexCounts;
+            for (std::size_t p = 0; p < layer->polylines.size(); ++p) {
+                if (p < layer->polylineBand.size() && !layer->polylineBand[p].isEmpty()
+                    && layer->hiddenBands.contains(layer->polylineBand[p]))
+                    continue;   // a band toggled off is not drawn
+                d.polylines.push_back(p);
+                vertexCounts.push_back(layer->polylines[p].size());
+            }
+            drawn.push_back(std::move(d));
+            sizes.push_back(std::move(vertexCounts));
+        }
+        const auto keep = vf::thinForBudget(sizes, kMaxFigureVertices);
+        std::vector<vf::CataloguePolyline> outlines;
+        QStringList thinned;
+        for (std::size_t l = 0; l < drawn.size(); ++l) {
+            const CatalogueOverlayLayer &layer = *drawn[l].layer;
+            bool thinnedHere = false;
+            for (std::size_t k = 0; k < drawn[l].polylines.size(); ++k) {
+                if (!keep[l][k]) {
+                    thinnedHere = true;
+                    continue;
+                }
+                const std::size_t p = drawn[l].polylines[k];
+                QString colour = layer.effectiveColour().name();
+                if (layer.perBand() && p < layer.polylineColors.size()) {
+                    const auto &c = layer.polylineColors[p];
+                    colour = QColor(c[0], c[1], c[2]).name();
+                }
+                outlines.push_back({ layer.polylines[p], colour });
+            }
+            if (thinnedHere)
+                thinned << layer.name;
+        }
+        ctx.overlays->catalogues = vf::catalogueRegions(outlines);
+        if (!thinned.isEmpty()) {
+            ctx.overlays->cataloguesNote =
+                    u"Too many sources for one figure: %1 drawn with every n-th outline."_s.arg(
+                            thinned.join(u", "_s));
+            statusBar()->showMessage(ctx.overlays->cataloguesNote, 8000);
+        }
+    }
     // Contours, regions and annotations are in the pixels of the base image. Another layer
     // has a grid of its own, so they would land in the wrong place on it: they are left
     // out, and the dialog says so.
     if (other) {
         ctx.overlays = std::make_shared<vf::Overlays>();
-        ctx.sourceNote = u"The window's contours, regions and annotations are drawn on the "
-                         u"base image only."_s;
+        ctx.sourceNote = u"The window's contours, regions, annotations and catalogues are "
+                         u"drawn on the base image only."_s;
     }
+    o.catalogues = !ctx.overlays->catalogues.isEmpty();
     o.contours = ctx.overlays->hasContours();
     o.regions = !ctx.overlays->regions.isEmpty();
     o.annotations = !ctx.overlays->annotations.isEmpty();
@@ -698,6 +762,7 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
         back.contours = back.contours && o.contours;
         back.regions = back.regions && o.regions;
         back.annotations = back.annotations && o.annotations;
+        back.catalogues = back.catalogues && o.catalogues;
         if (m_figureReopenFallback) {
             // Another image than the row was made of: its range and colours do not fit it.
             back.cmap = o.cmap;

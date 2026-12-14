@@ -27,6 +27,62 @@ through a default mask, and every tool takes its parameters in the Inspector.
   data value at each. Where a stretch crowds the values (833.309, 833.310, 834.127) they are
   written with three digits, and a label that would repeat the one below is left out.
 
+### Several catalogue overlays and VLKB band colours (#889, #887)
+
+- **More than one catalogue overlay on an image.** Loading VLKB filaments no longer
+  replaces the VLKB compact sources: each load is its own overlay, with its own row
+  under *Overlays* in Session Data (name, check box, colour, *Show Labels*, *Remove*)
+  and its own tab above the Catalogue table. Loading the same catalogue again
+  replaces that overlay and keeps its colour, visibility, labels and bands; two files of
+  the same name from different folders stay two overlays. *Clear Catalogue Overlay* acts on the selected overlay;
+  *Clear All Catalogue Overlays* takes every one off, and frees what each held.
+  Selection, hover, SED and *Export Catalogue…* work per overlay. The answer of a VLKB
+  query (every column of every row, tens of MB for a band-merged field) is no longer
+  kept by the query's future after the overlay is built, so removing the overlay gives
+  that memory back; `VISIVO_CATALOGUE_DEBUG=1` logs the heap in use around each query answer
+  and each removal. The colour swatches of the band block and of the Session Data rows are one icon per
+  colour, reused: a new pixmap at every rebuild left its painted copies in Qt's pixmap cache,
+  about 1.4 MB for each VLKB query. In the *Overlays* row menu, a band-coloured overlay has *Band Colours…*,
+  which opens its band colours in the Inspector, instead of a greyed *Colour…*.
+- **The publication figure draws every visible catalogue overlay** (*Catalogue
+  overlays* in its *Overlays* tab), each in its own colour.
+- **The Catalogue table keeps its columns to their contents.** The last column
+  (*Length (arcmin)*) no longer stretches over the free width.
+- **Each VLKB band can have its own colour.** In the Catalogue overlay block of the
+  Inspector, click a band's swatch or name to choose its colour; it is remembered
+  across sessions and used on the image and in the figure. *Reset colours* restores
+  the defaults. (The 3-D catalogue viewer has no per-band colours.)
+
+### Image window: panes, plots menu and region statistics (#883)
+
+- **Panels pop out.** The header of each panel has the *⤴* button of the cube and
+  particle panes. It moves the panel's layer into a window of its own (colour map,
+  stretch, range and colour bar included); the panel keeps its place with a note and
+  *⤵* docks it back. The window is a display: it has its own pan and zoom and draws no
+  regions or tools.
+- **The mode strip no longer touches the image.** The same gap under it as above it,
+  as in the cube window.
+- **The Plots menu offers what the window can open.** Under the open plots it lists
+  *Pixel histogram*, *Row / column profile*, *Profile along a path*, *Angular power
+  spectrum* and, for a dynamic spectrum, *Extracted spectrum* and *Pulse profile*;
+  one that cannot be opened is greyed with its reason. The cube window's *Spectra ▾*
+  menu lists *Spectrum at the probe* and *Spectrum of the selected region* the same
+  way.
+- **Several plots in one tab: side by side or stacked.** A *Stacked* button in the row
+  (and in a popped-out plot's window) arranges the row / column profile's two plots;
+  the choice is remembered, and without one a tall window stacks them.
+- **Region statistics as a tab.** *Analyse* on a region opens its numbers as a tab of
+  the result row, one per region, instead of a floating window over the Inspector. The
+  tab follows the region's name and says when the region was moved after the
+  measurement. The figures stay in Provenance and in an exported recipe, with a line
+  that points to the tab. A point region reads "value" in Session Data.
+- **The row's height can be dragged.** The divider above the result row is a 7-pixel bar
+  (it was one pixel, so a drag landed on the image and changed its colour range).
+- **The row / column profile stays when you draw a region.** Moving to a region tool no
+  longer closes the probe's plot; its tab keeps the last values until it is closed.
+- **The cube's live probe spectrum is named *Spectrum at the probe (live)*,** as the
+  *Spectra ▾* menu calls it.
+
 ### Regions and products in Session Data (#883, items 8-12)
 
 - **A background region looks like one.** It is drawn dashed with a `bg` tag
@@ -141,6 +197,22 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The Parameters block starts with three steps:** open the two isotopologues, pick
   which is which, fill what is missing (η_mb, for one) and Run. A short use case is in
   the Spectral tools reference.
+
+### Image window: Show as follows the selected layer (#882)
+
+- **Each layer has its own brightness unit.** *Show as* (UNITS in the left dock, also
+  *View ▸ Units*) used to change the base image only and stayed on the base when another
+  layer was selected. It now shows the selected layer and what its own file can be shown in
+  (µJy/beam for a Jy/beam layer, mJy/sr for an MJy/sr one), and converts that layer: its
+  colour bar and range, histogram, contours, the blend and its RGB legend, and the file *Save
+  FITS As…* writes (values and `BUNIT`). The choice moves with the layer when it is dragged
+  and goes with it when it is removed; the layer that is the base stays the base wherever its
+  card is. The polarisation maps made from several layers bring each to the base's unit by the
+  ratio of the two choices. A layer keeps its file's values while shown in another unit, so
+  returning to the file's unit gives them back exactly, and *Remove Layer* on the base keeps each
+  layer's unit, the one that becomes the new base included. A layer whose file has no `BUNIT`, and a map computed in the
+  window, offer no unit. The colour-bar unit label was checked for the lost micro sign: the
+  bundled font draws it and the label is the unit offered ("µJy/sr"); nothing was changed there.
 
 ### Colour pickers return to the viewer (#886)
 

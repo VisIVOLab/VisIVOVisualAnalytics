@@ -477,39 +477,7 @@ void vtkWindowImage::setupRenderer()
     ren->AddActor(this->regionPolygonFillActor);
     // The regions the user keeps (issue #341), drawn over the one being drawn.
     this->setupRegionList(ren);
-    this->catalogueOverlayData->SetPoints(this->catalogueOverlayPoints);
-    this->catalogueOverlayData->SetLines(this->catalogueOverlayCells);
-    vtkNew<vtkPolyDataMapper> catalogueOverlayMapper;
-    catalogueOverlayMapper->SetInputData(this->catalogueOverlayData);
-    this->catalogueOverlayActor->SetMapper(catalogueOverlayMapper);
-    this->catalogueOverlayActor->GetProperty()->SetColor(1.0, 0.45, 0.15);
-    this->catalogueOverlayActor->GetProperty()->SetLineWidth(1.5);
-    this->catalogueOverlayActor->VisibilityOff();
-    // An overlay is drawn on the image, it does not frame it: filaments or sources reach
-    // well past the picture, and a camera reset taking them into its bounds left the image
-    // small in the middle of the view (#855).
-    this->catalogueOverlayActor->UseBoundsOff();
-    ren->AddActor(this->catalogueOverlayActor);
-    this->catalogueHoverOverlayData->SetPoints(this->catalogueHoverOverlayPoints);
-    this->catalogueHoverOverlayData->SetLines(this->catalogueHoverOverlayCells);
-    vtkNew<vtkPolyDataMapper> catalogueHoverMapper;
-    catalogueHoverMapper->SetInputData(this->catalogueHoverOverlayData);
-    this->catalogueHoverOverlayActor->SetMapper(catalogueHoverMapper);
-    this->catalogueHoverOverlayActor->GetProperty()->SetColor(1.0, 0.95, 0.45);
-    this->catalogueHoverOverlayActor->GetProperty()->SetLineWidth(2.5);
-    this->catalogueHoverOverlayActor->VisibilityOff();
-    this->catalogueHoverOverlayActor->UseBoundsOff();
-    ren->AddActor(this->catalogueHoverOverlayActor);
-    this->catalogueSelectionOverlayData->SetPoints(this->catalogueSelectionOverlayPoints);
-    this->catalogueSelectionOverlayData->SetLines(this->catalogueSelectionOverlayCells);
-    vtkNew<vtkPolyDataMapper> catalogueSelectionMapper;
-    catalogueSelectionMapper->SetInputData(this->catalogueSelectionOverlayData);
-    this->catalogueSelectionOverlayActor->SetMapper(catalogueSelectionMapper);
-    this->catalogueSelectionOverlayActor->GetProperty()->SetColor(0.15, 0.95, 1.0);
-    this->catalogueSelectionOverlayActor->GetProperty()->SetLineWidth(3.2);
-    this->catalogueSelectionOverlayActor->VisibilityOff();
-    this->catalogueSelectionOverlayActor->UseBoundsOff();
-    ren->AddActor(this->catalogueSelectionOverlayActor);
+    // The catalogue overlays make their own actors when they are loaded (#889).
     this->overlayXAxis->GetTitleTextProperty()->SetFontSize(16);
     this->overlayXAxis->GetTitleTextProperty()->SetBold(false);
     this->overlayYAxis->GetTitleTextProperty()->SetFontSize(16);
@@ -1040,9 +1008,9 @@ void vtkWindowImage::setupOverlaysBlock()
     };
 
     m_overlayCatalogue = addRow(u"Catalogue sources"_s,
-                                u"The loaded catalogue overlay."_s);
+                                u"The selected catalogue overlay (each one is a row of Session Data)."_s);
     m_overlayLabels = addRow(u"Source labels"_s,
-                             u"Names beside the catalogue sources."_s);
+                             u"Names beside the sources of the selected catalogue overlay."_s);
     m_overlayPolVectors = addRow(u"Polarisation vectors"_s,
                                  u"Vectors computed from the Stokes companions."_s);
     m_overlayWcsGrid = addRow(u"WCS axes"_s, u"Coordinate ticks around the image."_s);
@@ -1177,7 +1145,8 @@ void vtkWindowImage::refreshOverlaysBlock()
             label->setText(count >= 0 ? QString::number(count) : QString());
     };
 
-    const int sources = static_cast<int>(this->catalogueOverlayEntries.size());
+    const CatalogueOverlayLayer *activeOverlay = this->activeCatalogue();
+    const int sources = activeOverlay ? activeOverlay->sourceCount() : 0;
     sync(m_overlayCatalogue, this->actionShowCatalogueOverlay, sources);
     // No count on the labels row: there is one label per source, so repeating
     // the number says nothing the row above did not already say.
@@ -1559,6 +1528,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Catalogue"_s, self->actionShowCatalogueOverlay);
     add(u"Catalogue"_s, self->actionShowCatalogueLabels);
     add(u"Catalogue"_s, self->actionClearCatalogueOverlay);
+    add(u"Catalogue"_s, self->actionClearAllCatalogueOverlays);
     add(u"Catalogue"_s, self->m_actVlkbSources);
     add(u"Catalogue"_s, self->m_actVlkbFilaments);
     add(u"Catalogue"_s, self->m_actVlkbBubbles);
@@ -1785,6 +1755,7 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(this->actionShowCatalogueOverlay,  card));
         cl->addWidget(makeToolBtn(this->actionShowCatalogueLabels,   card));
         cl->addWidget(makeToolBtn(this->actionClearCatalogueOverlay, card));
+        cl->addWidget(makeToolBtn(this->actionClearAllCatalogueOverlays, card));
         toolsLayout->addWidget(card);
         m_dynspecHiddenCards.append(QPointer<QFrame>(card));
     }
@@ -2582,7 +2553,7 @@ void vtkWindowImage::setupSidebar()
         QObject::connect(m_actVlkbQuery, &QAction::triggered, this,
                          &vtkWindowImage::openVlkbQueryComposer);
     }
-    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<VlkbCatalogueRaw>::finished, this,
+    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::finished, this,
                      &vtkWindowImage::onVlkbCatalogueReady);
 
     // Design #1d: no rail in the central widget. Stash the setting pages for the

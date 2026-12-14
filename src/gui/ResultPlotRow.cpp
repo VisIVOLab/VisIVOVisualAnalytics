@@ -3,6 +3,7 @@
 #include "PaneGrid.h"
 #include "ResultPlotRowModel.h"
 #include "SpectrumRowModel.h"
+#include "ResultPlotArrangeable.h"
 
 #include <QAction>
 #include <QCloseEvent>
@@ -11,6 +12,8 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QResizeEvent>
+#include <QSettings>
 #include <QSplitter>
 #include <QTabBar>
 #include <QTabWidget>
@@ -31,8 +34,9 @@ namespace {
 class FloatingPlotWindow : public QWidget
 {
 public:
-    FloatingPlotWindow(QWidget *parent, const QString &title, std::function<void()> dockIt)
-        : QWidget(parent, Qt::Window)
+    FloatingPlotWindow(QWidget *parent, const QString &title, std::function<void()> dockIt,
+                       std::function<void()> resized)
+        : QWidget(parent, Qt::Window), m_resized(std::move(resized))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(title);
@@ -43,6 +47,15 @@ public:
         auto *h = new QHBoxLayout(bar);
         h->setContentsMargins(8, 2, 8, 2);
         h->addStretch(1);
+        // The row's switch for the plots of a tab, for a plot that is out of the row.
+        m_arrange = new QToolButton(bar);
+        m_arrange->setText(u"Stacked"_s);
+        m_arrange->setCheckable(true);
+        m_arrange->setCursor(Qt::PointingHandCursor);
+        m_arrange->setToolTip(u"Put the plots of this tab one above the other instead of side by "
+                              u"side. The choice is kept."_s);
+        m_arrange->hide();
+        h->addWidget(m_arrange);
         auto *dock = new QToolButton(bar);
         dock->setText(u"Dock in the window"_s);
         dock->setToolTip(u"Put this plot back as a tab under the image"_s);
@@ -55,9 +68,20 @@ public:
         v->addLayout(m_body, 1);
     }
     QVBoxLayout *body() const { return m_body; }
+    QToolButton *arrangeButton() const { return m_arrange; }
+
+protected:
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QWidget::resizeEvent(e);
+        if (m_resized)
+            m_resized();
+    }
 
 private:
     QVBoxLayout *m_body{ nullptr };
+    QToolButton *m_arrange{ nullptr };
+    std::function<void()> m_resized;
 };
 
 }   // namespace
@@ -92,9 +116,34 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
                     this->raisePlot(plot);
             });
         }
+        // What else the window can open (#883): the plots that are not open, greyed with the
+        // reason when they cannot be.
+        if (m_offers) {
+            const auto offers = visivo::resultrow::offersToList(m_offers(), this->openKeys());
+            if (!offers.isEmpty()) {
+                menu->addSeparator();
+                menu->addAction(u"Open a plot"_s)->setEnabled(false);
+                addOfferActions(menu, offers);
+            }
+        }
         menu->addSeparator();
         QObject::connect(menu->addAction(u"Close all plots"_s), &QAction::triggered, this,
                          [this]() { this->closeAll(); });
+    });
+    // Several plots in one tab: one switch for every such tab, kept between sessions.
+    m_arrangement = visivo::resultrow::arrangementFromToken(
+            QSettings().value(u"resultRow/arrangement"_s).toString());
+    m_arrangeBtn = new QToolButton(parts.header);
+    m_arrangeBtn->setText(u"Stacked"_s);
+    m_arrangeBtn->setCheckable(true);
+    m_arrangeBtn->setCursor(Qt::PointingHandCursor);
+    m_arrangeBtn->setToolTip(u"Put the plots of this tab one above the other instead of side by "
+                             u"side. The choice is kept."_s);
+    m_arrangeBtn->hide();
+    parts.controls->addWidget(m_arrangeBtn);
+    QObject::connect(m_arrangeBtn, &QToolButton::clicked, this, [this](bool stacked) {
+        this->setArrangement(stacked ? visivo::resultrow::Arrangement::Stacked
+                                     : visivo::resultrow::Arrangement::SideBySide);
     });
     PaneGrid::styleChrome(m_frame, parts.dot, parts.header, /*active=*/false);
     m_header = parts.header;
@@ -109,8 +158,10 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     v->addWidget(m_tabs, 1);
 
     // The row is never shorter than the tab on show needs to stay readable.
-    QObject::connect(m_tabs, &QTabWidget::currentChanged, this,
-                     [this]() { this->updateMinimumHeight(); });
+    QObject::connect(m_tabs, &QTabWidget::currentChanged, this, [this]() {
+        this->syncArrangeButton();
+        this->updateMinimumHeight();
+    });
     QObject::connect(m_tabs, &QTabWidget::tabCloseRequested, this, [this](int i) {
         if (QWidget *plot = m_tabs->widget(i))
             this->closePlot(plot);
@@ -149,7 +200,14 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
             return;
         m_fraction = sr::fractionAfterDrag(sz[1], sz[0] + sz[1], m_fraction);
     });
+    // The theme draws a splitter's divider one pixel thick, which cannot be caught with a
+    // mouse: the drag lands on the image and changes its colour range. This divider is the
+    // row's height control, so it gets a grabbable one (the split cursor comes with it).
+    m_outer->setStyleSheet(u"QSplitter::handle:vertical { height: 7px; background-color: palette(midlight); }"
+                           u"QSplitter::handle:vertical:hover { background-color: palette(highlight); }"_s);
     m_outer->installEventFilter(this);
+    // The row's own size decides the arrangement while the user has not chosen.
+    m_tabs->installEventFilter(this);
 }
 
 ResultPlotRow::~ResultPlotRow() = default;
@@ -173,6 +231,95 @@ const ResultPlotRow::Entry *ResultPlotRow::find(const QWidget *plot) const
         if (e.plot == plot)
             return &e;
     return nullptr;
+}
+
+QStringList ResultPlotRow::openKeys() const
+{
+    QStringList keys;
+    for (const Entry &e : m_entries)
+        if (e.plot && !e.key.isEmpty())
+            keys << e.key;
+    return keys;
+}
+
+void ResultPlotRow::setOfferProvider(std::function<QList<visivo::resultrow::PlotOffer>()> provider)
+{
+    m_offers = std::move(provider);
+}
+
+QString ResultPlotRow::reasonOf(const QAction *action, const QString &fallback)
+{
+    if (!action || action->isEnabled())
+        return {};
+    const QString tip = action->toolTip().trimmed();
+    return tip.isEmpty() ? fallback : tip;
+}
+
+void ResultPlotRow::addOfferActions(QMenu *menu, const QList<visivo::resultrow::PlotOffer> &offers)
+{
+    for (const visivo::resultrow::PlotOffer &offer : offers) {
+        QAction *a = menu->addAction(visivo::resultrow::offerText(offer));
+        if (!offer.possible()) {
+            a->setEnabled(false);
+            a->setToolTip(offer.reason);
+            continue;
+        }
+        QObject::connect(a, &QAction::triggered, menu, [open = offer.open]() {
+            if (open)
+                open();
+        });
+    }
+}
+
+void ResultPlotRow::setArrangement(visivo::resultrow::Arrangement a)
+{
+    m_arrangement = a;
+    QSettings().setValue(u"resultRow/arrangement"_s, visivo::resultrow::arrangementToken(a));
+    this->applyArrangement();
+}
+
+void ResultPlotRow::applyArrangement()
+{
+    // The place a tab is in decides while the user has not chosen: the row (wide and short) or
+    // the window it was popped out to.
+    for (const Entry &e : std::as_const(m_entries)) {
+        auto *arrangeable = dynamic_cast<ResultPlotArrangeable *>(e.plot.data());
+        if (!arrangeable)
+            continue;
+        const bool stacked = this->stackedAt(e.window ? e.window.data() : static_cast<QWidget *>(m_tabs));
+        arrangeable->setPlotsStacked(stacked);
+        if (auto *win = static_cast<FloatingPlotWindow *>(e.window.data()); win && win->arrangeButton()) {
+            const QSignalBlocker blocker(win->arrangeButton());
+            win->arrangeButton()->setVisible(arrangeable->hasSeveralPlots());
+            win->arrangeButton()->setChecked(stacked);
+        }
+    }
+    this->syncArrangeButton();
+    // The least height a tab needs changed with it.
+    QTimer::singleShot(0, this, [this]() { this->updateMinimumHeight(); });
+}
+
+bool ResultPlotRow::stackedAt(const QWidget *place) const
+{
+    // A place that is not on screen yet has the default size of an unshown widget, which says
+    // nothing about the row it will be: no shape, so side by side until it is laid out (the
+    // queued pass after it is shown, and every resize, ask again).
+    const bool known = place && place->isVisible();
+    return visivo::resultrow::stackedFor(m_arrangement, known ? place->width() : 0,
+                                         known ? place->height() : 0);
+}
+
+void ResultPlotRow::syncArrangeButton()
+{
+    if (!m_arrangeBtn || !m_tabs)
+        return;
+    // Only while the tab on show holds several plots.
+    const auto *arrangeable = dynamic_cast<const ResultPlotArrangeable *>(m_tabs->currentWidget());
+    m_arrangeBtn->setVisible(arrangeable && arrangeable->hasSeveralPlots());
+    if (!m_arrangeBtn->isVisibleTo(m_header))
+        return;
+    const QSignalBlocker blocker(m_arrangeBtn);
+    m_arrangeBtn->setChecked(this->stackedAt(m_tabs));
 }
 
 QStringList ResultPlotRow::openTitles() const
@@ -244,6 +391,7 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
     m_tabs->setCurrentIndex(index);
     plot->installEventFilter(this);   // its minimum height can change (a layout request)
     plot->show();
+    this->applyArrangement();
     this->syncChrome();
     emit countChanged(count());
 }
@@ -384,8 +532,16 @@ void ResultPlotRow::detach(QWidget *plot)
     auto *win = new FloatingPlotWindow(m_floatParent, e->title, [this, keep]() {
         if (keep)
             this->dock(keep);
+    }, [this, keep]() {
+        // Dragged tall, a window with no chosen arrangement stacks its plots.
+        if (keep && m_arrangement == visivo::resultrow::Arrangement::Auto)
+            this->applyArrangement();
     });
     win->body()->addWidget(plot);
+    QObject::connect(win->arrangeButton(), &QToolButton::clicked, this, [this](bool stacked) {
+        this->setArrangement(stacked ? visivo::resultrow::Arrangement::Stacked
+                                     : visivo::resultrow::Arrangement::SideBySide);
+    });
     win->resize(std::max(640, size.width()), std::max(380, size.height() + 30));
     if (!m_floatGeometry.isEmpty())
         win->restoreGeometry(m_floatGeometry);
@@ -393,6 +549,7 @@ void ResultPlotRow::detach(QWidget *plot)
     plot->show();
     win->show();
     win->raise();
+    this->applyArrangement();
     this->syncChrome();
 }
 
@@ -413,6 +570,7 @@ void ResultPlotRow::dock(QWidget *plot)
         window->hide();
         window->deleteLater();
     }
+    this->applyArrangement();
     this->syncChrome();
 }
 
@@ -446,7 +604,10 @@ void ResultPlotRow::syncChrome()
         this->updateMinimumHeight();
     if (show && wasHidden) {
         // The splitter is laid out a moment later when the row has just been shown.
-        QTimer::singleShot(0, this, [this]() { this->applyHeight(); });
+        QTimer::singleShot(0, this, [this]() {
+            this->applyHeight();
+            this->applyArrangement();   // the row has its real size now
+        });
     }
 }
 
@@ -490,6 +651,14 @@ void ResultPlotRow::applyHeight()
 
 bool ResultPlotRow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_tabs.data() && event->type() == QEvent::Resize
+        && m_arrangement == visivo::resultrow::Arrangement::Auto && !m_arrangePending) {
+        m_arrangePending = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_arrangePending = false;
+            this->applyArrangement();
+        });
+    }
     if (watched == m_outer.data() && event->type() == QEvent::Resize) {
         QTimer::singleShot(0, this, [this]() { this->applyHeight(); });
     } else if (event->type() == QEvent::LayoutRequest && m_tabs

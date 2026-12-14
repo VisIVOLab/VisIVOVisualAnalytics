@@ -572,6 +572,16 @@ def labelled_number(texts: list[str], label: str) -> float | None:
     return None
 
 
+def region_stats_texts() -> list[str]:
+    """The labels of the region statistics, now a tab of the result row (#883).
+
+    They used to be a window titled "Region Analysis"; the numbers are a page of the row under
+    the image in the main window, so they are read from the windows' labels as a whole. The
+    page on show is the newest measurement; pages of older ones are hidden tabs.
+    """
+    return window_texts("")
+
+
 def set_text_field(title_fragment: str, value: str, position: int = 1) -> bool:
     """Type into a dialog's text field, through accessibility.
 
@@ -1180,9 +1190,10 @@ def _region(app: App) -> None:
     """
     app.click(MODE_X["Region"], MODE_STRIP_Y)
     app.drag(700, 400, 950, 620)
-    if not wait_for(lambda: "Region Analysis" in " ".join(windows()), timeout=15):
-        raise AssertionError("the region statistics window never opened")
-    texts = window_texts("Region Analysis")
+    if not wait_for(lambda: labelled_number(region_stats_texts(), "Valid pixels") is not None,
+                    timeout=15):
+        raise AssertionError("the region statistics tab never opened")
+    texts = region_stats_texts()
     valid = labelled_number(texts, "Valid pixels")
     minimum = labelled_number(texts, "Min")
     maximum = labelled_number(texts, "Max")
@@ -1197,10 +1208,6 @@ def _region(app: App) -> None:
     if scatter <= 0:
         raise AssertionError("a region of real data was reported with no scatter")
     app.screenshot("region-readout")
-    for index, title in enumerate(windows(), start=1):
-        if "Region Analysis" in title:
-            close_window(index)
-            break
 
 
 @scenario("ruler", "image")
@@ -1714,19 +1721,16 @@ def _circle_region(app: App) -> None:
     def measure(entry: str, x0: float, y0: float, x1: float, y1: float) -> float:
         arm_mode(["Tools", "Regions", entry], "Region")
         app.drag(x0, y0, x1, y1)
-        if not wait_for(lambda: "Region Analysis" in " ".join(windows()), timeout=20):
-            raise AssertionError(f"{entry}: the region statistics window never opened")
-        texts = window_texts("Region Analysis")
+        if not wait_for(lambda: labelled_number(region_stats_texts(), "Valid pixels") is not None,
+                        timeout=20):
+            raise AssertionError(f"{entry}: the region statistics tab never opened")
+        texts = region_stats_texts()
         count = labelled_number(texts, "Valid pixels")
         shape = entry.split()[0].lower()
         if not any(shape in value.lower() for value in texts):
             raise AssertionError(f"{entry}: not reported as a {shape}: {texts[:6]}")
         if not count or count <= 0:
             raise AssertionError(f"{entry}: no valid pixels ({texts[:6]})")
-        for index, title in enumerate(windows(), start=1):
-            if "Region Analysis" in title:
-                close_window(index)
-                break
         return count
 
     box = measure("Box Region Stats",

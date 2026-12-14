@@ -554,7 +554,7 @@ Rules that decide availability:
 ### Spectral
 
 - *Extract Spectrum*: the spectrum of the pixel under the cursor, as
-  *Spectrum (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
+  *Spectrum at the probe (live)* in the [spectrum row](#spectrum-row). Hover to follow the cursor; click to freeze it, click
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
@@ -771,7 +771,9 @@ whatever the layout.
 
 - The row is a pane of the grid: the same header with the active border, the
   *Spectra ▾* menu (tick the spectra it shows; they stay in Session Data when
-  unticked), *⤢* to maximise it and *✕* to close it. Closing the row gives the
+  unticked; below them *Open a spectrum* lists *Spectrum at the probe* and
+  *Spectrum of the selected region* when they are not in the row, greyed with the
+  reason, for example *(draw a region first)*, when they cannot be opened), *⤢* to maximise it and *✕* to close it. Closing the row gives the
   panes their height back exactly as they were; the spectra stay in Session
   Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
   its last spectrum leaves it.

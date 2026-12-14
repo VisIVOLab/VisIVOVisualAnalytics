@@ -206,3 +206,109 @@ void TestBrightnessUnitPrefs::imageQualityBrightnessesFollowTheScale()
     QCOMPARE(sparse.size(), 1);
     QCOMPARE(sparse.value(u"max"_s).toDouble(), 20.0);
 }
+
+void TestBrightnessUnitPrefs::aLayerIsRescaledByTheRatioOfItsScales()
+{
+    using visivo::units::rescaleFactor;
+    // Jy/beam -> mJy/beam, then mJy -> uJy, then back to the file's own: each step multiplies
+    // what is held by new over old, so the three steps compose to the one from the file.
+    QCOMPARE(rescaleFactor(1.0, 1e3), 1e3);
+    QCOMPARE(rescaleFactor(1e3, 1e6), 1e3);
+    QCOMPARE(rescaleFactor(1e6, 1.0), 1e-6);
+    QCOMPARE(rescaleFactor(1e3, 1e3), 1.0);
+    // A scale that is not a positive number changes nothing.
+    QCOMPARE(rescaleFactor(0.0, 1e3), 1.0);
+    QCOMPARE(rescaleFactor(1.0, -2.0), 1.0);
+    QCOMPARE(rescaleFactor(std::nan(""), 1e3), 1.0);
+}
+
+void TestBrightnessUnitPrefs::aLayerBufferIsScaledInPlaceAndBlanksStayBlank()
+{
+    std::vector<float> v{ 1.0f, -2.5f, std::numeric_limits<float>::quiet_NaN(), 0.0f };
+    visivo::units::scaleFloats(v.data(), static_cast<qsizetype>(v.size()), 1e3);
+    QCOMPARE(v[0], 1000.0f);
+    QCOMPARE(v[1], -2500.0f);
+    QVERIFY(std::isnan(v[2]));
+    QCOMPARE(v[3], 0.0f);
+    // There and back again: one rounding each way, still the file's value to float precision.
+    visivo::units::scaleFloats(v.data(), static_cast<qsizetype>(v.size()), 1e-3);
+    QVERIFY(std::abs(v[0] - 1.0f) < 1e-6f);
+    // Scale 1, a bad scale and no buffer touch nothing.
+    std::vector<float> w{ 3.0f };
+    visivo::units::scaleFloats(w.data(), 1, 1.0);
+    visivo::units::scaleFloats(w.data(), 1, 0.0);
+    visivo::units::scaleFloats(w.data(), 1, std::nan(""));
+    visivo::units::scaleFloats(nullptr, 4, 10.0);
+    QCOMPARE(w[0], 3.0f);
+}
+
+void TestBrightnessUnitPrefs::onlyAFileWithAUnitIsConvertedAsALayer()
+{
+    using visivo::units::layerConvertible;
+    // The base always (its unit is the dataset's); a layer needs a file and a unit.
+    QVERIFY(layerConvertible(true, QString(), QString()));
+    QVERIFY(layerConvertible(false, u"/data/b.fits"_s, u"Jy/beam"_s));
+    QVERIFY(!layerConvertible(false, u"/data/b.fits"_s, QString()));
+    QVERIFY(!layerConvertible(false, u"/data/b.fits"_s, u"  "_s));
+    // A map computed in the window has no file.
+    QVERIFY(!layerConvertible(false, QString(), u"Jy/beam"_s));
+}
+
+void TestBrightnessUnitPrefs::aLayerIsNamedInItsChoiceElseItsFilesUnit()
+{
+    using visivo::units::layerShownUnit;
+    QCOMPARE(layerShownUnit(u"µJy/sr"_s, u"MJy/sr"_s), u"µJy/sr"_s);
+    QCOMPARE(layerShownUnit(QString(), u"MJy/sr"_s), u"MJy/sr"_s);
+    QCOMPARE(layerShownUnit(QString(), QString()), QString());
+}
+
+void TestBrightnessUnitPrefs::aLayerThatWouldOverflowIsRefused()
+{
+    using visivo::units::scaledValuesFit;
+    // An MJy/sr layer with 700 MJy/sr as uJy/sr is 7e14: fine. 1e30 as uJy/sr (x1e12) is not.
+    const std::vector<float> ok{ 700.0f, -3.0f, std::numeric_limits<float>::quiet_NaN() };
+    QVERIFY(scaledValuesFit(ok.data(), 3, 1e12));
+    const std::vector<float> big{ 1e30f, 1.0f };
+    QVERIFY(!scaledValuesFit(big.data(), 2, 1e12));
+    // Blanks and infinities already in the data do not count; a bad scale never fits.
+    const std::vector<float> inf{ std::numeric_limits<float>::infinity(), 2.0f };
+    QVERIFY(scaledValuesFit(inf.data(), 2, 1e3));
+    QVERIFY(!scaledValuesFit(ok.data(), 3, 0.0));
+    QVERIFY(!scaledValuesFit(ok.data(), 3, std::nan("")));
+    QVERIFY(!scaledValuesFit(nullptr, 3, 1.0));
+}
+
+void TestBrightnessUnitPrefs::aChainOfUnitsReturnsTheFilesValuesExactly()
+{
+    // A layer keeps the file's values while it is in another unit and always scales from them:
+    // Jy -> mJy -> uJy -> mJy -> Jy gives back the file's floats bit for bit.
+    const std::vector<float> file{ 0.1f, 1.0f / 3.0f, 12345.678f, -7.77e-5f, 3.3f };
+    std::vector<float> live(file.size());
+    for (double scale : { 1e3, 1e6, 1e3 })
+        visivo::units::fillScaled(file.data(), live.data(), static_cast<qsizetype>(file.size()), scale);
+    QCOMPARE(live[0], static_cast<float>(0.1f * 1e3));
+    visivo::units::fillScaled(file.data(), live.data(), static_cast<qsizetype>(file.size()), 1.0);
+    for (std::size_t i = 0; i < file.size(); ++i)
+        QCOMPARE(live[i], file[i]);
+}
+
+void TestBrightnessUnitPrefs::aLayerMadeTheBaseOpensInTheUnitItWasShownIn()
+{
+    // Remove Layer on the base makes another layer the base (#882): it opens in the unit it was
+    // shown in, over what was remembered for its file, and in the remembered one without a wish.
+    const BrightnessOffers offers = jyOffers();
+    bp::Remembered remembered;
+    remembered.fileUnit = u"Jy/beam"_s;
+    remembered.unit = u"µJy/beam"_s;
+    const auto *wished = bp::toOpenIn(u"mJy/beam"_s, remembered, offers);
+    QVERIFY(wished);
+    QCOMPARE(wished->unit, u"mJy/beam"_s);
+    const auto *kept = bp::toOpenIn(QString(), remembered, offers);
+    QVERIFY(kept);
+    QCOMPARE(kept->unit, u"µJy/beam"_s);
+    // A unit the backend does not offer, the file's own, or no offers at all: the file's own unit
+    // when asked, else nothing remembered applies either way it did before.
+    QVERIFY(!bp::toOpenIn(u"kJy/beam"_s, remembered, offers));
+    QVERIFY(!bp::toOpenIn(u"Jy/beam"_s, remembered, offers));
+    QVERIFY(!bp::toOpenIn(u"mJy/beam"_s, remembered, BrightnessOffers{}));
+}

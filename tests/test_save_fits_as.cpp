@@ -11,31 +11,29 @@ using namespace visivo::savefits;
 
 void TestSaveFitsAs::aBaseImageInAnotherUnitIsAnnounced()
 {
-    const QString note = unitNote(true, QStringLiteral("Jy/beam"), QStringLiteral("mJy/beam"));
+    const QString note = unitNote(QStringLiteral("Jy/beam"), QStringLiteral("mJy/beam"));
     QVERIFY(note.contains(QStringLiteral("mJy/beam")));
     QVERIFY(note.contains(QStringLiteral("Jy/beam")));
     QVERIFY(note.contains(QStringLiteral("converted")));
     // The file states no unit: the note says so rather than printing an empty one.
-    QVERIFY(unitNote(true, QString(), QStringLiteral("K")).contains(QStringLiteral("does not state")));
+    QVERIFY(unitNote(QString(), QStringLiteral("K")).contains(QStringLiteral("does not state")));
 }
 
 void TestSaveFitsAs::aFileWrittenAsItIsNeedsNoNote()
 {
-    QVERIFY(unitNote(true, QStringLiteral("Jy/beam"), QString()).isEmpty());
-    QVERIFY(unitNote(true, QStringLiteral("Jy/beam"), QStringLiteral("Jy/beam")).isEmpty());
-    QVERIFY(unitNote(false, QStringLiteral("K"), QString()).isEmpty());
+    QVERIFY(unitNote(QStringLiteral("Jy/beam"), QString()).isEmpty());
+    QVERIFY(unitNote(QStringLiteral("Jy/beam"), QStringLiteral("Jy/beam")).isEmpty());
+    QVERIFY(unitNote(QStringLiteral("K"), QString()).isEmpty());
 }
 
-void TestSaveFitsAs::aLayerIsWrittenAsReadAndSaysSo()
+void TestSaveFitsAs::aLayerIsAnnouncedInTheUnitItIsShownIn()
 {
-    // A layer saved while the window shows another unit: converted when its own unit
-    // allows, else written as read. The note says both, and says nothing when the window
-    // has not changed the unit.
-    const QString note = unitNote(false, QStringLiteral("K"), QStringLiteral("mK"));
+    // A layer has its own unit (#882): the note names the unit of ITS file and the unit
+    // shown for it, whatever the base image is shown in.
+    const QString note = unitNote(QStringLiteral("K"), QStringLiteral("mK"));
     QVERIFY(note.contains(QStringLiteral("mK")));
-    QVERIFY(note.contains(QStringLiteral("as it was read")));
-    QVERIFY(note.contains(QStringLiteral("can be converted")));
-    QVERIFY(unitNote(false, QStringLiteral("K"), QString()).isEmpty());
+    QVERIFY(note.contains(QStringLiteral("converted")));
+    QVERIFY(note.contains(QStringLiteral("original is in K")));
 }
 
 void TestSaveFitsAs::theSuggestedNameEndsInFits()

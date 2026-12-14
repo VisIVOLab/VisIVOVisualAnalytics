@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QMenu>
 #include <QPalette>
+#include <QLabel>
 #include <QSignalSpy>
 #include <QTest>
 #include <QToolButton>
@@ -184,6 +185,41 @@ private slots:
         QCOMPARE(pressed.first().first().toInt(), 1);
     }
 
+    void thePopOutButtonAsksTheWindowAndTheNoteSaysWhereThePanelWent()
+    {
+        QWidget view;
+        view.resize(800, 600);
+        view.show();
+        ImagePanelChrome chrome(&view);
+        placeTwo(chrome);
+        chrome.setPanel(1, u"PMW.fits"_s, u"Jy/beam"_s, 1, false);
+        QWidget *header = headerAt(view, { 400, 0, 400, 600 });
+        QVERIFY(header);
+        QToolButton *pop = nullptr;
+        for (auto *b : header->findChildren<QToolButton *>())
+            if (b->toolTip() == u"Pop out to a window"_s)
+                pop = b;
+        QVERIFY(pop);
+        QSignalSpy asked(&chrome, &ImagePanelChrome::detachToggled);
+        pop->click();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().toInt(), 1);
+        // Out: the button docks, and a note stands over the panel's plot.
+        auto noteShown = [&view]() {
+            for (auto *l : view.findChildren<QLabel *>(u"imagePanelNote"_s))
+                if (l->isVisible())
+                    return true;
+            return false;
+        };
+        QVERIFY(!noteShown());
+        chrome.setPanel(1, u"PMW.fits"_s, u"Jy/beam"_s, 1, false, /*detached=*/true);
+        QCOMPARE(pop->toolTip(), u"Dock back into the window"_s);
+        QVERIFY(noteShown());
+        chrome.setPanel(1, u"PMW.fits"_s, u"Jy/beam"_s, 1, false, /*detached=*/false);
+        QCOMPARE(pop->toolTip(), u"Pop out to a window"_s);
+        QVERIFY(!noteShown());
+    }
+
     void theTitleIsADropdownOfTheLayers()
     {
         QWidget view;
@@ -223,10 +259,9 @@ private slots:
         QWidget *header = headerAt(view, { 400, 0, 400, 600 });
         QVERIFY(header);
         const QList<QToolButton *> buttons = header->findChildren<QToolButton *>();
-        // The title and the maximise button; no pop-out, the panels are viewports of one
-        // render window.
-        QCOMPARE(buttons.size(), 2);
-        QToolButton *maxBtn = buttons.last();
+        // The title, the maximise button and the pop-out button (#883).
+        QCOMPARE(buttons.size(), 3);
+        QToolButton *maxBtn = buttons.at(1);
         QSignalSpy maximise(&chrome, &ImagePanelChrome::maximiseToggled);
         maxBtn->click();
         QCOMPARE(maximise.size(), 1);

@@ -203,10 +203,12 @@ QString vtkWindowImage::stokesRoleLabel(StokesRole r) const
 
 double vtkWindowImage::layerUnitFactor(int layer) const
 {
-    // Only the base layer follows the brightness unit chosen for the window; a
-    // companion layer is as read, so it is brought to the base's unit.
+    // Each layer holds its values in the unit chosen for it; they are brought to the unit the
+    // base image is shown in.
     const bool isBase = this->layers && layer == this->layers->getMasterIndex();
-    return visivo::stokes::toBaseUnit(isBase, BackendClient::displayValueScale(this->remoteDatasetId));
+    const double layerScale = (this->layers && !isBase) ? this->layers->valueUnit(layer).scale : 1.0;
+    return visivo::stokes::toBaseUnit(isBase, BackendClient::displayValueScale(this->remoteDatasetId),
+                                      layerScale);
 }
 
 void vtkWindowImage::refreshPolarisationActions()
@@ -1113,6 +1115,9 @@ bool vtkWindowImage::rebuildPolarizationVectors()
 
     int ext[6];
     qData->GetExtent(ext);
+    // Q and U may be shown in different units (each layer has its own, #882): the angle is
+    // taken from both in the base's.
+    const double fq = this->layerUnitFactor(qIdx), fu = this->layerUnitFactor(uIdx);
 
     m_polVecPoints->Reset();
     m_polVecCells->Reset();
@@ -1122,8 +1127,8 @@ bool vtkWindowImage::rebuildPolarizationVectors()
     std::vector<double> pSamples;
     for (int y = ext[2]; y <= ext[3]; y += m_polVecGridStep) {
         for (int x = ext[0]; x <= ext[1]; x += m_polVecGridStep) {
-            const float q = qData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float u = uData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const double q = fq * qData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const double u = fu * uData->GetScalarComponentAsFloat(x, y, 0, 0);
             if (std::isfinite(q) && std::isfinite(u)) {
                 const double p = std::sqrt(q * q + u * u);
                 pSamples.push_back(p);
@@ -1152,8 +1157,8 @@ bool vtkWindowImage::rebuildPolarizationVectors()
     int nDrawn = 0;
     for (int y = ext[2]; y <= ext[3]; y += m_polVecGridStep) {
         for (int x = ext[0]; x <= ext[1]; x += m_polVecGridStep) {
-            const float q = qData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float u = uData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const double q = fq * qData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const double u = fu * uData->GetScalarComponentAsFloat(x, y, 0, 0);
             if (!std::isfinite(q) || !std::isfinite(u)) continue;
             const double p = std::sqrt(q * q + u * u);
             if (p < pThreshold) continue;
@@ -1162,8 +1167,7 @@ bool vtkWindowImage::rebuildPolarizationVectors()
             // In image pixel coords with +y = north and +x = east (typical
             // for FITS with CDELT1<0), the vector orientation is:
             //   dx = -sin(PA), dy = +cos(PA)
-            const double pa_rad = 0.5 * std::atan2(static_cast<double>(u),
-                                                    static_cast<double>(q));
+            const double pa_rad = 0.5 * std::atan2(u, q);
             const double len = 0.5 * (p / pMax) * maxLen;
             const double dx = -len * std::sin(pa_rad);
             const double dy = +len * std::cos(pa_rad);

@@ -6,6 +6,12 @@
 // statistics, a profile and a noise, so every number on screen arrives in the unit
 // shown; what this window does with a new unit is here: what the user fixed keeps
 // its physical value (colour range, contours) and the image is read again.
+//
+// Every layer has its own choice (issue #882). The control follows the selected layer
+// (syncBrightnessRow). The base image is read again in its unit, as above; another layer
+// is already in the window, so its pixels, colour range and contours are multiplied in
+// place (onLayerUnitChosen) and the layer remembers the unit (ImageLayer::valueUnit),
+// so the choice follows the layer when it moves.
 
 #include "vtkWindowImage.h"
 
@@ -47,6 +53,8 @@ BrightnessUnitControl *vtkWindowImage::brightnessControl()
                                      u"file is unchanged."_s.arg(unit),
                                      6000);
                          });
+        QObject::connect(m_brightness, &BrightnessUnitControl::layerUnitChosen, this,
+                         &vtkWindowImage::onLayerUnitChosen);
     }
     return m_brightness;
 }
@@ -75,9 +83,8 @@ QString vtkWindowImage::shownBunit() const
 
 QString vtkWindowImage::layerFileUnit(int layerRow)
 {
-    // A layer that is not the base is not rescaled by a brightness-unit choice (only the base
-    // image is reloaded in it): its values are in the unit of its own file, and a derived layer
-    // that has no file in the base file's.
+    // The unit of a layer's own file, whatever it is shown in. A derived layer that has no file
+    // is in the base file's.
     const QString path = this->layers && layerRow >= 0 && layerRow != this->layers->getMasterIndex()
             ? this->layers->layerFilepath(layerRow) : QString();
     if (path.isEmpty() || path == this->filepath)
@@ -90,14 +97,90 @@ QString vtkWindowImage::layerFileUnit(int layerRow)
     return bunit;
 }
 
+QString vtkWindowImage::layerShownUnit(int layerRow)
+{
+    // The base image follows the choice of the dataset; another layer has its own.
+    if (!this->layers || layerRow < 0 || layerRow == this->layers->getMasterIndex())
+        return this->shownBunit();
+    return visivo::units::layerShownUnit(
+            QString::fromStdString(this->layers->valueUnit(layerRow).unit),
+            this->layerFileUnit(layerRow));
+}
+
 QString vtkWindowImage::layerValueUnit(int layerRow)
 {
-    // The base image is shown in the chosen brightness unit; any other layer in the unit its
-    // values really have, so a bar or a plot never pairs another layer's numbers with the base
-    // image's display unit.
-    const bool base = !this->layers || layerRow < 0 || layerRow == this->layers->getMasterIndex();
+    // Each layer is named in the unit its values are held in, so a bar or a plot never pairs
+    // one layer's numbers with another's unit.
     return visivo::stokes::roleValueTitle(m_stokesRoles.value(layerRow, StokesRole::None),
-                                          base ? this->shownBunit() : this->layerFileUnit(layerRow));
+                                          this->layerShownUnit(layerRow));
+}
+
+void vtkWindowImage::syncBrightnessRow()
+{
+    if (!m_brightness || !this->layers)
+        return;
+    // The row acts on the selected layer: the base image through the dataset, any other layer
+    // through its own unit.
+    const int row = this->currentLayerIndex();
+    if (row < 0 || row == this->layers->getMasterIndex()) {
+        m_brightness->showBase();
+        return;
+    }
+    const QString fileUnit = this->layerFileUnit(row);
+    if (!visivo::units::layerConvertible(false, this->layers->layerFilepath(row), fileUnit)) {
+        m_brightness->showLayer(QString(), QString());   // a map computed here: nothing to offer
+        return;
+    }
+    m_brightness->showLayer(fileUnit, QString::fromStdString(this->layers->valueUnit(row).unit));
+}
+
+void vtkWindowImage::onLayerUnitChosen(const QString &unit, const QString &fits, double scale)
+{
+    const int row = this->currentLayerIndex();
+    if (!this->layers || row < 0 || row == this->layers->getMasterIndex())
+        return;
+    const double factor = visivo::units::rescaleFactor(this->layers->valueUnit(row).scale, scale);
+    // The pixels, the range of the data and the colour range, from the file's values; the
+    // layer keeps the unit, so a reorder cannot separate them.
+    if (!this->layers->rescaleValues(row, { unit.toStdString(), fits.toStdString(), scale })) {
+        // Refused (a value would overflow, or the layer is not float): nothing changed, and the
+        // row goes back to what the layer is in.
+        this->syncBrightnessRow();
+        this->statusBar()->showMessage(
+                u"This layer cannot be shown in %1: its values do not fit."_s.arg(
+                        unit.isEmpty() ? this->layerFileUnit(row) : unit),
+                7000);
+        return;
+    }
+    // What the user fixed is in the unit it was typed in: it keeps its physical value.
+    if (row < static_cast<int>(this->savedLinearDisplayRanges.size())) {
+        for (double &v : this->savedLinearDisplayRanges[static_cast<std::size_t>(row)])
+            v *= factor;
+    }
+    // ...and so do the contours drawn from the layer.
+    vtkImageSlice *actor = this->layers->getLayerActor(row);
+    for (auto &set : m_externalContourLayers) {
+        if (!set.fromLayer || set.source.GetPointer() != actor || !set.layer)
+            continue;
+        const vc::Settings s = vc::rescaled(set.layer->settings(), factor);
+        const QString problem = set.layer->setSettings(s);
+        if (m_contourPanel && this->editedContourLayer() == set.layer.get()) {
+            m_contourPanel->setSettings(s);
+            m_contourPanel->setProblem(problem);
+        }
+    }
+    this->dropBlendCache();   // a blend holds the old values
+    if (m_polVecsVisible)
+        this->rebuildPolarizationVectors();   // drawn from Q and U in their units
+    this->refreshShownUnit();
+    this->updateLUTCustomizer();
+    this->syncHistogramPanel(/*resample=*/true);
+    this->statusBar()->showMessage(
+            u"%1 shown in %2. Only the display is scaled; the file is unchanged."_s.arg(
+                    this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString(),
+                    this->layerShownUnit(row)),
+            6000);
+    this->vtkRender();
 }
 
 void vtkWindowImage::refreshColourBarTitle()

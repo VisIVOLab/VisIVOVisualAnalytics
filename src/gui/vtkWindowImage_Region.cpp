@@ -982,11 +982,6 @@ void vtkWindowImage::analyzeRegion(int id)
         return;
     }
 
-    // Close any previous result dialog (its stale generation prevents cleanup races)
-    if (this->m_regionResultDialog) {
-        this->m_regionResultDialog->close();
-    }
-
     auto *imageData = this->layers->getImageData(this->layers->getMasterIndex());
     // What a displayed pixel is (issue #95): at full resolution the displayed
     // pixels are the file's and their statistics are exact; below it they are
@@ -1113,6 +1108,9 @@ void vtkWindowImage::analyzeRegion(int id)
                     if (!roleData || roleData == imageData) continue;  // skip if same as master
                     const auto roleStats = computeRegionStatistics2D(roleData, region, grid);
                     if (!roleStats.valid) continue;
+                    // The layer holds its values in the unit chosen for it (#882): the Jy
+                    // conversion below needs the file's, the plain sum is named in the shown one.
+                    const double held = std::max(this->layers->valueUnit(idx).scale, 1e-300);
                     const QString roleName = this->stokesRoleLabel(role);
                     if (role == StokesRole::DerivedPA) {
                         rows.append({ roleName + u" (mean)"_s,
@@ -1128,10 +1126,14 @@ void vtkWindowImage::analyzeRegion(int id)
                                 QStringLiteral("%1 rad m⁻²").arg(roleStats.mean, 0, 'f', 1) });
                     } else if (Omega > 0.0) {
                         rows.append({ roleName,
-                                QStringLiteral("%1 Jy").arg(roleStats.sum / Omega, 0, 'g', 6) });
+                                QStringLiteral("%1 Jy").arg(roleStats.sum / held / Omega, 0, 'g', 6) });
                     } else {
+                        const QString shown = this->layerShownUnit(idx);
                         rows.append({ roleName + u" (sum)"_s,
-                                QStringLiteral("%1").arg(roleStats.sum, 0, 'g', 6) });
+                                shown.isEmpty()
+                                        ? QStringLiteral("%1").arg(roleStats.sum, 0, 'g', 6)
+                                        : QStringLiteral("%1 %2").arg(roleStats.sum, 0, 'g', 6)
+                                                  .arg(shown) });
                     }
                 }
                 if (!rows.isEmpty()) {
@@ -1147,15 +1149,14 @@ void vtkWindowImage::analyzeRegion(int id)
 
         const QVariantMap record =
                 ToolResultDialog::makeRecord(u"Region Analysis"_s, subtitle, sections);
-        auto *dlg = new ToolResultDialog(this);
-        this->m_regionResultDialog = dlg;
-        dlg->applyRecord(record);
-
         // One row per REGION of the list: re-measuring a region replaces its row,
-        // another region adds one, so regions can be compared.
+        // another region adds one, so regions can be compared. The numbers are in the
+        // region's tab of the row under the image too (#883); Provenance keeps them so a
+        // recipe export carries what was measured.
         QVariantMap params;
         params.insert(u"Region"_s, region.name);
         params.insert(u"Scope"_s, scope);
+        params.insert(u"Statistics"_s, u"A tab of the plots row under the image"_s);
         if (stats.valid) {
             params.insert(u"Valid pixels"_s,
                           u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));
@@ -1185,9 +1186,9 @@ void vtkWindowImage::analyzeRegion(int id)
                 this->scopedProductId(u"region-%1"_s.arg(region.id)),
                 record, /*layerIndex=*/-1, origin, /*replay=*/{}, region.id);
 
-        // The region stays in the list when the dialog closes, and the tool that
+        // The region stays in the list when the tab closes, and the tool that
         // drew it stays armed: closing the numbers is not deleting the shape.
-        dlg->show();
+        this->showRegionStatistics(region.id, u"%1 stats"_s.arg(region.name), record);
     };
 
     // The region can reach past the pixels loaded (a zoomed-in view holds the
