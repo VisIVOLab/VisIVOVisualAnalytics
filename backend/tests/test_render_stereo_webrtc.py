@@ -344,6 +344,14 @@ def test_with_the_link_up_poses_are_encoded_and_their_colour_goes_as_video(ws_rt
         header, color, _ = S.parse_frame(ws.receive_bytes())
         assert header["pose_id"] == 8 and color == b"\xff\xd8JPEG"
         assert "frame_color" not in sess.commands[-1]
+        # A ray-traced inset (#896) asks for a JPEG like a reference: its pose,
+        # inset included, reaches the session; a bad one is refused here.
+        ws.send_text(json.dumps(pose(9, 256, frame_color="jpeg", inset={"angle_deg": 30})))
+        _eventually(lambda: sess.commands[-1].get("pose_id") == 9)
+        assert sess.commands[-1]["inset"] == {"angle_deg": 30} and "frame_color" not in sess.commands[-1]
+        ws.send_text(json.dumps(pose(10, 256, inset={"angle_deg": 3})))
+        refusal = json.loads(ws.receive_text())
+        assert refusal["type"] == "xr_error" and refusal["pose_id"] == 10 and "inset" in refusal["error"]
     # Closed with the connection, and the render process back to JPEG.
     _eventually(lambda: _FakeLink.made[0].closed)
     _eventually(lambda: {"type": "xr_video", "off": True} in sess.commands)

@@ -141,6 +141,7 @@ backend, each in a process of its own.
 | `VISIVO_RENDER_OOC_NODE` | `256` | Out of core: voxels per side of a block. |
 | `VISIVO_XR_BLOCKS` | `1` | `0` draws a headset's stereo frames of an out-of-core cube from one whole pyramid level, not from view-dependent blocks ([VR reference](vr/reference.md#large-cubes-from-the-brick-pyramid)). |
 | `VISIVO_XR_MAX_BLOCKS` | `8` | Out-of-core stereo frames: blocks drawn at once (each costs a render and two image readbacks per eye). |
+| `VISIVO_VR_RAYTRACE_BYTES` | 4 GiB | The ray-traced inset of a still headset view ([VR reference](vr/reference.md#the-ray-traced-inset-tier-2)): the most host memory its region of the cube may take, as float32 with a ghost sample on every side. An out-of-core cube is read at the finest pyramid level whose region fits, and the region never takes more than 60 % of the memory the process may still allocate; a value that is not a positive integer is ignored. |
 | `VISIVO_POINT_RENDER_MAX_POINTS` | `100000000` | Points a remote point or catalogue view draws at most; a larger table is drawn from an even sample of its rows. |
 | `VISIVO_POINT_RENDER_LOD_POINTS` | `1000000` | Points a remote point or catalogue view draws while it is being dragged. |
 

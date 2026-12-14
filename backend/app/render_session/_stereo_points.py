@@ -24,15 +24,14 @@ block's light-weighted mean (``"source": "medium"``).
 """
 from __future__ import annotations
 
-import io
 import logging
 import time
 from typing import Any
 
 import numpy as np
 
-from ._stereo import (XRFrame, _matrix, clip_range, encode_depth, eye_distance,
-                      nearest_per_block, parse_pose, with_depth_range)
+from ._stereo import (XRFrame, _matrix, clip_range, eye_distance, eyes_jpeg, nearest_per_block,
+                      pack_depth, parse_pose, with_depth_range)
 
 logger = logging.getLogger("visivo.render")
 
@@ -194,22 +193,13 @@ class PointStereoMixin:
         depth_info = depth_payload = None
         if pose.depth_scale is not None and depth_src != "none":
             # A medium's depth comes in metres per block already.
-            dist = np.concatenate([d if depth_src == "medium" else
-                                   eye_distance(nearest_per_block(d, pose.depth_scale), proj)
-                                   for _, d, proj in eyes], axis=1)
-            depth_payload, z0, z1 = encode_depth(dist[::-1])
-            depth_info = {"format": "u16-zlib", "width": int(dist.shape[1]),
-                          "height": int(dist.shape[0]), "scale": pose.depth_scale,
-                          "z_near": z0, "z_far": z1, "source": depth_src,
-                          "units": "m, along each eye's -z"}
+            depth_payload, depth_info = pack_depth(
+                [d if depth_src == "medium" else
+                 eye_distance(nearest_per_block(d, pose.depth_scale), proj)
+                 for _, d, proj in eyes], pose.depth_scale, depth_src)
         t_depth = time.time()
-        from PIL import Image
-        rgba = np.ascontiguousarray(np.concatenate([c for c, _, _ in eyes], axis=1))
-        img = Image.frombuffer("RGBX", (2 * w, h), rgba, "raw", "RGBX", 0, -1)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=pose.quality or self.view.jpeg_quality,
-                 optimize=False, progressive=False)
-        jpeg = buf.getvalue()
+        jpeg = eyes_jpeg(np.concatenate([c for c, _, _ in eyes], axis=1),
+                         pose.quality or self.view.jpeg_quality)
         t_encode = time.time()
         header = dict(base)
         header.update({

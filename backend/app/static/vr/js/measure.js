@@ -59,6 +59,8 @@ export const UNITS = {
   'gpu.resets': 'WebGL context losses since the page was loaded (each empties the count); the record\'s own: the last sample\'s less the header\'s gpu.resets',
   'header gpu': 'the GPU count when the record started: bytes, resets',
   'event gpu-alloc-failed': 'a capacity (kind volume) or overlay storage the GPU refused: bytes requested (counted in gpu.peak, then deleted), kind, dims',
+  'refine.inset': 'the ray-traced inset, tier 2 (issue #896): on (asked for when the view has been still), off (why none is asked), pending (one is being drawn), weight (0..1 on show), tier (2 when one is on show), w/h (its size in pixels), level (pyramid level it was drawn from, 0 = full resolution), region_mb (the voxels it read), march_ms (the marcher\'s time per eye), server_ms (the backend\'s total), stop_inset (ms from the end of a motion to the inset at full weight)',
+  'event refined-raytraced': 'the inset reached full weight: ms from the end of a motion (the stop->full-detail time), w, h, level, region_bytes, march_ms, server_ms',
   'event refined-first, refined-full': 'ms from the end of a motion (moving → slow or still) to the first refined frame shown / shown at full weight: the wrist\'s stop->refined',
   'event load-end': 'ms from the load\'s start to the cube on show; mb: bytes transferred / 1e6',
 };
@@ -405,10 +407,26 @@ export function buildSample(s) {
 }
 
 /**
+ * The ray-traced inset's part of the refinement figures (Refiner._insetFigures()):
+ * tier 2 when one is on show, its size, level and times; null without the feature.
+ */
+export function insetFigures(i) {
+  if (!i) return null;
+  const sh = i.shown || null;
+  return {
+    on: !!i.on, off: i.off || null, pending: !!i.pending, weight: r2(i.weight), tier: sh ? 2 : null,
+    w: sh ? sh.w : null, h: sh ? sh.h : null, level: sh ? sh.level : null,
+    region_mb: sh && Number.isFinite(sh.region_bytes) ? r1(sh.region_bytes / 1e6) : null,
+    march_ms: sh ? sh.march_ms.map(r1) : null, server_ms: r1(i.serverMs), kb: r1(i.kb),
+    stop_inset: r1(i.lastStopInset),
+  };
+}
+
+/**
  * The refinement's part of a sample from Refiner.summary() and its state:
  * `r`: {enabled, suspended, status, motion, weight, transport (rtc.summary()),
  * mode, scale, quality, depth, latency {n, p50, p95}, remoteFps,
- * lastStopFirst, lastStopFull, lastServer, lastKB, window}, `pf`: the new
+ * lastStopFirst, lastStopFull, lastServer, lastKB, window, inset (Refiner.summary().inset)}, `pf`: the new
  * pose→frame values.
  */
 export function refineFigures(r, pf = []) {
@@ -422,6 +440,7 @@ export function refineFigures(r, pf = []) {
     pose_frame: r.latency ? { n: r.latency.n, p50: r1(r.latency.p50), p95: r1(r.latency.p95) } : null,
     pf: pf.slice(-MAX_POSE_FRAME).map(r1),
     stop_first: r1(r.lastStopFirst), stop_full: r1(r.lastStopFull),
+    inset: insetFigures(r.inset),
     server_ms: r.lastServer ? r1(r.lastServer.total) : null, render_ms: r.lastServer ? r1(r.lastServer.render) : null,
     kb: r1(r.lastKB), window: r.window ?? null,
   };

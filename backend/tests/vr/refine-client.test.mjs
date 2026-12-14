@@ -353,3 +353,155 @@ test('review (#305): lastSwitch is the newest setDataset\'s promise; datasetId c
   assert.equal(r.lastSwitch, q);
   await Promise.all([p, q]);
 });
+
+// ── The ray-traced inset (#896) ─────────────────────────────────────────────
+
+/** A VXR1 message with a JPEG-sized payload of `n` zero bytes, for any header. */
+function vxr1(header, n = 4) {
+  const h = { ...header, color: { ...(header.color || {}), format: 'jpeg', offset: 0, length: n } };
+  const json = new TextEncoder().encode(JSON.stringify(h));
+  const buf = new Uint8Array(8 + json.length + n);
+  buf.set([0x56, 0x58, 0x52, 0x31]);
+  new DataView(buf.buffer).setUint32(4, json.length, true);
+  buf.set(json, 8);
+  return buf.buffer;
+}
+
+const insetHeader = (id) => ({ v: 1, pose_id: id, tier: 2, depth: null, timing_ms: { total: 900 },
+  eyes: [], reprojection: null,
+  inset: { of: { width: 64, height: 64 }, angle_deg: 36, feather: 0.15, eyes: [{ eye: 'left', x: 20, y: 20, w: 24, h: 24 }, { eye: 'right', x: 20, y: 20, w: 24, h: 24 }] },
+  volume: { renderer: 'raytrace', level: 0, levels: 4, bytes: 1e6, cached: false, march_ms: [10, 11], region_ms: 5 } });
+
+/** A refiner over JPEG whose draw keeps what it is given, with a still view to drive. */
+async function stillWithDraw() {
+  sockets.length = 0; deleted.length = 0;
+  globalThis.createImageBitmap = async () => ({ close() {} });
+  const b = slowBackend();
+  const draw = {
+    shown: null, insetShown: null, uploads: [], insetUploads: [], drawn: [], forgotten: 0, insetForgotten: 0,
+    forget() { this.shown = null; this.forgotten++; },
+    upload(f) { this.shown = f; this.uploads.push(f); return 0; },
+    uploadInset(f) { this.insetShown = f; this.insetUploads.push(f); return 0; },
+    forgetInset() { this.insetShown = null; this.insetForgotten++; },
+    draw() { return true; },
+    drawInset(...a) { this.drawn.push(a); },
+  };
+  const r = new Refiner(null, () => b, { draw, transport: 'jpeg' });
+  const events = [];
+  r.observers.push((name, data) => events.push([name, data]));
+  r.setEnabled(true);
+  await r.setDataset('A');
+  await tick();
+  b.pending[0].resolve({ valid: true, session_id: 'sA' });
+  await tick(); await tick();
+  const ws = sockets[0];
+  ws.open();
+  for (const f of ws.l.message || []) f({ data: JSON.stringify({ stream: 'on' }) });
+  const ident = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -0.75, 1]);
+  const eye = (e) => ({ eye: e, view: ident(), proj: ident(), width: 64, height: 64 });
+  const ctx = (t, aCentre = ident()) => ({ t, eyes: [eye('left'), eye('right')], aCentre, model: ident(), zStretch: 1,
+    lookKey: 'k', look: { tf: { type: 'set_transfer_functions' }, crop: { type: 'set_crop' } } });
+  let t = 1000;
+  const h = {
+    r, ws, draw, events, ctx,
+    poses: () => ws.sent.filter((m) => m.type === 'xr_pose'),
+    insetPoses: () => ws.sent.filter((m) => m.type === 'xr_pose' && m.inset),
+    still: (n, a) => { for (let i = 0; i < n; i++, t += 16) r.frame(ctx(t, a)); },
+    now: () => t,
+  };
+  // The first still pose is answered by a GPU frame, which settles on show.
+  h.still(10);
+  assert.equal(h.poses().length, 1);
+  r._onMessage(vxr1({ v: 1, pose_id: h.poses()[0].pose_id, depth: null, timing_ms: { total: 4 }, tier: 1, eyes: [] }));
+  await tick(); await tick();
+  return h;
+}
+
+test('a still view with a settled GPU frame asks for the inset once, as a JPEG (#896)', async () => {
+  const { r, ws, poses, insetPoses, still, events, draw } = await stillWithDraw();
+  still(20);                                       // 0.3 s: the GPU frame fades in, nothing more asked
+  assert.equal(draw.uploads.length, 1);
+  assert.equal(insetPoses().length, 0, 'not before the view has been still for 0.6 s');
+  still(60);
+  assert.equal(insetPoses().length, 1);
+  assert.equal(insetPoses()[0].inset.angle_deg, 36);
+  assert.equal(insetPoses()[0].frame_color, 'jpeg');
+  assert.ok(events.some(([n]) => n === 'inset-asked'));
+  still(120);
+  assert.equal(insetPoses().length, 1, 'asked once for this pose, while it waits and after');
+  assert.ok(ws);
+  r.setEnabled(false);
+});
+
+test('the inset frame goes to its own slot, and the GPU frame stays (#896)', async () => {
+  const { r, insetPoses, still, draw, events } = await stillWithDraw();
+  still(80);
+  const id = insetPoses()[0].pose_id;
+  r._onMessage(vxr1(insetHeader(id)));
+  await tick(); await tick();
+  assert.ok(draw.shown, 'the GPU frame is still there');
+  assert.equal(draw.uploads.length, 1, 'the inset took no GPU frame slot');
+  still(2);
+  assert.equal(draw.insetUploads.length, 1);
+  assert.equal(draw.insetShown.header.tier, 2);
+  still(60);
+  assert.ok(r.insetWeight >= 1);
+  assert.ok(events.some(([n, d]) => n === 'refined-raytraced' && d.tier === 2 && d.level === 0 && d.w === 24));
+  const ev = events.filter(([n]) => n === 'refined-raytraced');
+  assert.equal(ev.length, 1, 'said once per stop');
+  assert.ok(r._insetHud(0).includes('full resolution (level 0)'));
+  assert.equal(r.summary().inset.shown.level, 0);
+  r.setEnabled(false);
+});
+
+test('a GPU frame answering the inset pose means the backend draws none: it is not asked again (#896)', async () => {
+  const { r, insetPoses, poses, still } = await stillWithDraw();
+  still(80);
+  const id = insetPoses()[0].pose_id;
+  r._onMessage(vxr1({ v: 1, pose_id: id, depth: null, timing_ms: { total: 4 }, tier: 1, eyes: [], inset_unavailable: 'MIP has no ray-traced rendering' }));
+  await tick(); await tick();
+  assert.match(r.insetOff, /MIP/);
+  assert.match(r._insetHud(0), /inset off/);
+  const n = poses().length;
+  still(200);
+  assert.equal(insetPoses().length, 1);
+  assert.equal(poses().length, n, 'no pose of any kind either');
+  r.setEnabled(false);
+});
+
+test('a look change or a cube change drops the inset, and a moving view fades it (#896)', async () => {
+  const { r, insetPoses, still, draw, ctx, now } = await stillWithDraw();
+  still(80);
+  r._onMessage(vxr1(insetHeader(insetPoses()[0].pose_id)));
+  await tick(); await tick();
+  still(60);
+  assert.ok(draw.insetShown && r.insetWeight >= 1);
+  // The head moves: the inset fades out with the GPU frame, then is forgotten.
+  const far = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1.5, 0, -0.75, 1]);
+  let t = now();
+  for (let i = 0; i < 40; i++, t += 16) r.frame(ctx(t, far));
+  assert.equal(r.insetWeight, 0);
+  assert.equal(draw.insetShown, null);
+  assert.ok(draw.insetForgotten >= 1);
+  // A different look drops what is waiting and clears the reason none was drawn.
+  r.insetOff = 'MIP has no ray-traced rendering';
+  r.frame({ ...ctx(t + 16), lookKey: 'other' });
+  assert.equal(r.insetOff, '');
+  await r.setDataset('B');
+  assert.equal(r.insetAsk, null);
+  assert.equal(r.incomingInset, null);
+  r.setEnabled(false);
+});
+
+test('an inset with a malformed rectangle is dropped, not drawn (#896)', async () => {
+  const { r, insetPoses, still, draw } = await stillWithDraw();
+  still(80);
+  const h = insetHeader(insetPoses()[0].pose_id);
+  h.inset.eyes = [];
+  r._onMessage(vxr1(h));
+  await tick(); await tick();
+  still(2);
+  assert.equal(draw.insetUploads.length, 0);
+  assert.ok(r.stats.dropped >= 1);
+  r.setEnabled(false);
+});

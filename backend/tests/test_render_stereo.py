@@ -95,6 +95,8 @@ def test_the_eyes_may_come_in_any_order_and_a_projection_replaces_the_fov():
     (lambda c: c.update(quality=101), "quality"),
     (lambda c: c.update(background=[0, 0]), "background"),
     (lambda c: c.update(sample_distance=0.01), "sample_distance"),
+    (lambda c: c.update(inset={"angle_deg": 500}), "inset"),
+    (lambda c: c.update(inset="big"), "inset"),
 ])
 def test_a_malformed_pose_is_refused_with_the_field_named(change, message):
     c = pose()

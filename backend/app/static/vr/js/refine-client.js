@@ -24,7 +24,7 @@ export const REFINE_DEFAULTS = {
   transport: 'auto',   // 'auto' | 'webrtc' | 'jpeg': the colour as H.264 video (issue #189)
   adaptLink: true,     // the window (and, if `link` asks, the eye size) from the measured round trip
   link: {},            // LinkPolicy options (link-policy.js LINK_DEFAULTS)
-
+  inset: {},           // the ray-traced inset (tier 2, issue #896): refine.js INSET_DEFAULTS
 };
 
 export class Refiner {
@@ -57,6 +57,15 @@ export class Refiner {
     this.outOfCore = null;     // the last frame's volume header, out of core (#895)
     this.refineAsks = 0;       // poses asked again in a row while a finer set loads
     this.refineBase = null;    // the pose they were asked for
+    // The ray-traced inset (tier 2, issue #896): asked once for a still pose
+    // when the GPU frame has settled, shown over it, faded as it is.
+    this.inset = { ...F.INSET_DEFAULTS, ...this.o.inset };
+    this.insetAsk = null;      // {id, t}: the inset in flight
+    this.insetPoseA = null;    // the pose the last inset was asked for
+    this.insetOff = '';        // why no inset is asked for now ('' : it is)
+    this.insetWeight = 0;
+    this.incomingInset = null; // a decoded inset waiting for upload
+    this.stillSince = null;    // when the view became still (ms)
     this.weight = 0;
     this.useDepth = true;
     this.incoming = null;
@@ -65,10 +74,11 @@ export class Refiner {
     this.stats = {
       arrivals: new F.Rolling(120), latency: new F.Rolling(120), network: new F.Rolling(120),
       stopFirst: new F.Rolling(50), stopFull: new F.Rolling(50), upload: new F.Rolling(60),
+      stopInset: new F.Rolling(50), lastStopInset: NaN, insetServerMs: NaN, insetKB: 0,
       decode: new F.Rolling(60), lastServer: null, lastKB: 0, lastStopFirst: NaN, lastStopFull: NaN,
       sent: 0, received: 0, dropped: 0,
     };
-    this.stop = { at: null, first: false };
+    this.stop = { at: null, first: false, full: false, inset: false };
     this.lastT = 0;
     this._keepalive = null;
     this.gen = 0;              // bumped when the session is closed: late events of the old one are ignored
@@ -120,6 +130,7 @@ export class Refiner {
     this.outOfCoreLevel = null;
     this.outOfCore = null;
     this.refineAsks = 0;
+    this._dropInset(true);
     this.unavailable = !datasetId ? 'no backend cube (synthetic)' : '';
     this.error = '';
     this.sentKey = null;
@@ -295,6 +306,7 @@ export class Refiner {
           // headset's own rendering is shown until a new one arrives.
           this.draw.forget();
           this.weight = 0;
+          this._dropInset(false);
           this.status = 'reconnecting';
           const ms = this._backoffMs();
           if (this.onLifecycle) this.onLifecycle('refine-ws-closed', `code ${e.code}${opened ? '' : ' (handshake refused)'}, retry in ${(ms / 1000).toFixed(0)} s`);
@@ -337,6 +349,7 @@ export class Refiner {
     this.rtc.close();
     this.draw.forget();
     this.weight = 0;
+    this._dropInset(true);
     // A new session is measured afresh (it may be another backend's).
     this.link.reset();
     this.linkState = this.link.decide();
@@ -382,6 +395,7 @@ export class Refiner {
       if (typeof m.type === 'string' && m.type.startsWith('xr_rtc_')) { this.rtc.onMessage(m); return; }
       if (m.type === 'xr_error') {
         if (Number.isInteger(m.pose_id)) this.book.take(m.pose_id);
+        if (this.insetAsk && m.pose_id >= this.insetAsk.id) this.insetAsk = null;
         this.error = m.error || 'stereo frame refused';
         if (stereoRefused(m)) {
           // This session can give no stereo frames: its slot is freed.
@@ -406,7 +420,15 @@ export class Refiner {
     }
     const rec = this.book.take(h.pose_id);
     this.stats.received++;
+    // The inset asked for is answered by this frame (or superseded by a later pose's).
+    const asked = this.insetAsk;
+    if (asked && h.pose_id >= asked.id) this.insetAsk = null;
     if (!this._sameRequest(rec)) { this.stats.dropped++; return; }
+    if (h.tier === 2) { this._onInsetFrame(parsed, rec, tRecv); return; }
+    if (asked && h.pose_id === asked.id) {
+      // The backend answered the inset's pose with the GPU's frame: it draws none (and says why).
+      this.insetOff = h.inset_unavailable || 'this backend sends no ray-traced inset';
+    }
 
     this.stats.lastServer = h.timing_ms || null;
     // Out of core, the backend draws blocks of the cube's brick pyramid: the
@@ -475,7 +497,7 @@ export class Refiner {
 
   /** The frame's JPEG (or its video frame, `bitmap`, whose top `vScale` is
    *  the eyes) and its depth decoded, then shown. */
-  async _decode(parsed, rec, tRecv, bitmap0 = null, vScale = 1) {
+  async _decode(parsed, rec, tRecv, bitmap0 = null, vScale = 1, inset = false) {
 
     const h = parsed.header;
     const [bm, dp] = await Promise.allSettled([
@@ -494,11 +516,45 @@ export class Refiner {
     // Checked again after the decode: the cube, the session or the look may
     // have changed while it ran.
     if (rec.id < this.newestDecoded || !this._sameRequest(rec)) { bitmap.close(); this.stats.dropped++; return; }
+    if (inset) {
+      // Tier 2: kept apart. A newer GPU frame than its pose has dropped it above.
+      if (this.incomingInset && this.incomingInset.bitmap) this.incomingInset.bitmap.close();
+      this.incomingInset = { bitmap, depth, header: h, rec, tRecv, tDone, vScale };
+      return;
+    }
     this.newestDecoded = rec.id;
     if (this.incoming && this.incoming.bitmap) this.incoming.bitmap.close();
     this.incoming = { bitmap, depth, header: h, rec, tRecv, tDone, vScale };
     this.stats.decode.push(tDone - tRecv);
     this.stats.latency.push(tDone - rec.tSent);
+  }
+
+  /**
+   * A ray-traced inset (tier 2) arrived for the pose asked: decoded like a GPU
+   * frame, kept in a slot of its own. It always comes as a JPEG (the video
+   * carries the GPU frames), and takes no part in the link's measurements: it
+   * is a still, seconds of work on the backend by design.
+   */
+  _onInsetFrame(parsed, rec, tRecv) {
+    const h = parsed.header;
+    if (!h.color || h.color.format !== 'jpeg' || !F.insetRect(h, 0)) { this.stats.dropped++; return; }
+    this.stats.insetServerMs = h.timing_ms ? h.timing_ms.total : NaN;
+    this.stats.insetKB = (parsed.color.byteLength + (parsed.depth ? parsed.depth.byteLength : 0)) / 1024;
+    this.decoding++;
+    this._decode(parsed, rec, tRecv, null, 1, true)
+      .catch((err) => { this.error = `decode: ${err.message || err}`; })
+      .finally(() => { this.decoding--; });
+  }
+
+  /** Forgets the inset: the one on show, one waiting, and the one asked for; `reason` too when `clearOff`. */
+  _dropInset(clearOff) {
+    if (this.incomingInset && this.incomingInset.bitmap) this.incomingInset.bitmap.close();
+    this.incomingInset = null;
+    if (this.draw.forgetInset) this.draw.forgetInset();
+    this.insetWeight = 0;
+    this.insetAsk = null;
+    this.insetPoseA = null;
+    if (clearOff) this.insetOff = '';
   }
 
   // ── Every displayed frame ─────────────────────────────────────────────────
@@ -518,7 +574,9 @@ export class Refiner {
     this.lastT = t;
     const was = this.motion.state;
     const state = this.motion.push(t, ctx.aCentre);
-    if (was === 'moving' && state !== 'moving') this.stop = { at: t, first: false, full: false };
+    if (was === 'moving' && state !== 'moving') this.stop = { at: t, first: false, full: false, inset: false };
+    // How long the view has been still: the ray-traced inset waits for it.
+    if (state === 'still') { if (this.stillSince === null) this.stillSince = t; } else this.stillSince = null;
 
     // The look: a change makes every frame in flight or on show stale.
     if (ctx.lookKey !== this.key) {
@@ -527,6 +585,9 @@ export class Refiner {
       this.book.clear();
       this.lastSentA = null;
       if (this.incoming) { if (this.incoming.bitmap) this.incoming.bitmap.close(); this.incoming = null; }
+      // An inset of the old look is stale too, and a backend that drew none
+      // for it may draw one for the new.
+      this._dropInset(true);
     }
     const active = this.enabled && this.ws && this.streaming && !this.unavailable;
     if (active) this.rtc.tick(t);
@@ -560,6 +621,10 @@ export class Refiner {
       this.stats.upload.push(up);
       this.incoming = null;
     }
+    if (this.incomingInset && this.draw.uploadInset) {
+      this.stats.upload.push(this.draw.uploadInset(this.incomingInset));
+      this.incomingInset = null;
+    }
 
     // Ask for a frame of this pose: still or slow, the look sent, few in flight.
     if (active && !this.paused && state !== 'moving' && this.sentKey === this.key
@@ -579,6 +644,7 @@ export class Refiner {
       this.draw.forget();
       this.lastSentA = null;
     }
+    this._frameInset(ctx, t, dt, state, active, shown);
     if (this.weight > 0 && this.stop.at !== null && shown && shown.rec.tSent >= this.stop.at) {
       if (!this.stop.first) {
         this.stop.first = true;
@@ -593,9 +659,52 @@ export class Refiner {
         this._emit('refined-full', { ms: this.stats.lastStopFull });
       }
     }
+    this._insetEvent(t);
     if (!this.enabled) this.status = 'off';
     else if (this.unavailable) this.status = 'unavailable';
     else if (this.ws && this.streaming) this.status = this.weight > 0 ? 'refined' : 'waiting';
+  }
+
+  /**
+   * The ray-traced inset's part of a displayed frame: asked for once the view
+   * has been still long enough and the GPU frame is settled on show, drawn
+   * over it with a weight that follows the same validity window as the GPU
+   * frame (and falls with it), forgotten when it fades out.
+   */
+  _frameInset(ctx, t, dt, state, active, shown) {
+    const ins = this.draw.insetShown || null;
+    if (this.insetAsk && t - this.insetAsk.t > this.inset.timeoutMs) this.insetAsk = null;   // never came
+    if (F.shouldAskInset({
+      enabled: this.inset.enabled, active, paused: this.paused, off: this.insetOff, motion: state,
+      stillForMs: this.stillSince === null ? 0 : t - this.stillSince, stillMs: this.inset.stillMs,
+      shown: !!shown && shown.rec.version === this.version, weight: this.weight,
+      refining: !!(this.outOfCore && this.outOfCore.refining), pending: !!this.insetAsk,
+      askedForPose: this.insetPoseA !== null && !F.poseChanged(this.insetPoseA, ctx.aCentre, 0.2, 0.0015),
+    }) && this.book.outstanding(t) < this._window()) {
+      // The same pose again, as an inset, as a JPEG even over the video (the inset is a still).
+      const id = this._sendPose(ctx, t, { inset: { angle_deg: this.inset.angleDeg }, frame_color: 'jpeg' });
+      this.insetAsk = { id, t };
+      this.insetPoseA = Float32Array.from(ctx.aCentre);
+      this._emit('inset-asked', { angle_deg: this.inset.angleDeg });
+    }
+    const usable = !!(ins && this.enabled && ins.rec.version === this.version && this.weight > 0
+      && F.frameUsable(ins.rec.aCentre, ctx.aCentre, state, showLimits(ins.header, F.SHOW_DEFAULTS)));
+    this.insetWeight = F.fadeStep(this.insetWeight, usable, dt);
+    if (ins && !usable && this.insetWeight <= 0) {
+      this.draw.forgetInset();
+      // The pose it was for is asked for again if the view is still there.
+      this.insetPoseA = null;
+    }
+  }
+
+  /** `refined-raytraced` (for the recorder): the inset reached full weight, ms after the view's stop. */
+  _insetEvent(t) {
+    const ins = this.draw.insetShown || null;
+    if (!ins || this.stop.at === null || this.stop.inset || !(this.insetWeight >= 1) || ins.rec.tSent < this.stop.at) return;
+    this.stop.inset = true;
+    this.stats.lastStopInset = t - this.stop.at;
+    this.stats.stopInset.push(this.stats.lastStopInset);
+    this._emit('refined-raytraced', { ms: this.stats.lastStopInset, tier: 2, ...F.insetSummary(ins.header) });
   }
 
   /** Poses in flight, and the backend's ack window. */
@@ -662,7 +771,12 @@ export class Refiner {
   /** Blends the refined frame into eye `eyeIndex` (after the local volume). */
   composite(view, model, eyeIndex) {
     if (!this.showing) return false;
-    return this.draw.draw(view, model, eyeIndex, this.weight, this.useDepth);
+    const drawn = this.draw.draw(view, model, eyeIndex, this.weight, this.useDepth);
+    // Tier 2 over it: the middle of the view at full resolution, feathered.
+    if (drawn && this.insetWeight > 0 && this.draw.drawInset) {
+      this.draw.drawInset(view, model, eyeIndex, this.insetWeight, this.useDepth);
+    }
+    return drawn;
   }
 
   // ── HUD ───────────────────────────────────────────────────────────────────
@@ -690,9 +804,33 @@ export class Refiner {
     if (via) lines.push(via);
     if (this.o.adaptLink) lines.push(this.link.hudLine(this.linkState));
     if (shown) lines.push(...reprojectionHud(shown.header));
+    const insetLine = this._insetHud(t);
+    if (insetLine) lines.push(insetLine);
 
     if (this.error && this.status !== 'refined') lines.push(`  ${this.error}`.slice(0, 60));
     return lines;
+  }
+
+  _insetHud(t) {
+    const ins = this.draw.insetShown || null;
+    if (ins && this.insetWeight > 0) {
+      const sum = F.insetSummary(ins.header) || {};
+      const ms = Number.isFinite(this.stats.insetServerMs) ? `  ${(this.stats.insetServerMs / 1000).toFixed(1)} s` : '';
+      return `  ${F.insetLevelText(ins.header.volume)}  inset ${sum.w}x${sum.h}${ms}`;
+    }
+    if (this.insetAsk) return `  ray-traced inset: rendering ${((t - this.insetAsk.t) / 1000).toFixed(1)} s`;
+    if (this.insetOff) return `  ray-traced inset off: ${this.insetOff}`.slice(0, 60);
+    return '';
+  }
+
+  /** The inset's figures for the recorder: its state, the frame on show, the stop->inset time. */
+  _insetFigures() {
+    const ins = this.draw.insetShown || null;
+    const s = this.stats;
+    const q = (r) => ({ n: r.length, p50: r.quantile(0.5), p95: r.quantile(0.95) });
+    return { on: !!this.inset.enabled, off: this.insetOff || null, pending: !!this.insetAsk,
+      weight: this.insetWeight, shown: ins ? F.insetSummary(ins.header) : null,
+      stopInset: q(s.stopInset), lastStopInset: s.lastStopInset, serverMs: s.insetServerMs, kb: s.insetKB };
   }
 
   /** Numbers for measurements (debug hooks). */
@@ -708,6 +846,7 @@ export class Refiner {
       outOfCoreLevel: this.outOfCoreLevel ?? null,
       outOfCore: F.outOfCoreSummary(this.outOfCore),
       reprojection: this.draw.shown ? frameReprojection(this.draw.shown.header) : null,
+      inset: this._insetFigures(),
       link: { ...this.linkState, maxEyePx: Number.isFinite(this.linkState.maxEyePx) ? this.linkState.maxEyePx : null },
 
     };

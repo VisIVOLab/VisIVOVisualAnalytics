@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Full-resolution inset in the VR view (#896)
+
+- **A still headset view gets its centre ray-traced from level-0 data.** After about 0.6 s
+  without motion the backend ray-traces the middle of the view (about 36 degrees, both eyes)
+  on the CPU, through the page's own colour and opacity, from the finest level of the
+  cube's pyramid that fits `VISIVO_VR_RAYTRACE_BYTES` (4 GiB), and the page draws it over the
+  GPU frame with a feathered edge and the same reprojection and fading. The ray tracing runs on
+  the CPU, so level 0 needs no GPU texture, however large the cube; MIP, isosurfaces and a clipping plane keep
+  the GPU frame alone.
+
 ### Publication Figure of a layer shown in another unit (#915)
 
 - **A layer set to Show as Jy/sr (or any unit other than its file's) exports a correct figure.**

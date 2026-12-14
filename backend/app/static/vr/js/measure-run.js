@@ -111,7 +111,8 @@ export function createMeasure(ctx) {
     const refine = refineFigures({ enabled: r.enabled, suspended: r.suspended, status: sum.status, motion: sum.motion,
       weight: sum.weight, transport: sum.transport, mode: r.o.transport, scale: r.o.scale, quality: r.o.quality,
       depth: r.useDepth, latency: sum.latency, remoteFps: sum.remoteFps, lastStopFirst: r.stats.lastStopFirst,
-      lastStopFull: r.stats.lastStopFull, lastServer: sum.lastServer, lastKB: sum.lastKB, window: r._window() }, pf);
+      lastStopFull: r.stats.lastStopFull, lastServer: sum.lastServer, lastKB: sum.lastKB, window: r._window(),
+      inset: sum.inset }, pf);
     const st = ctx.state;
     const c = st.cube;
     const spv = ctx.effectiveSpv();

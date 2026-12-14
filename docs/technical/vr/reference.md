@@ -469,6 +469,68 @@ headset.
 Over a cluster backend the page also keeps more poses in flight: see
 [Refined frames over the tunnel](../deployment/vr-cluster.md#refined-frames-over-the-tunnel).
 
+### The ray-traced inset (tier 2)
+
+Two tiers of backend frames precede it: the headset's reduced copy (tier 0) and
+the GPU's stereo frames drawn from view-dependent pyramid blocks (tier 1, above).
+When the view has been **still for 0.6 s** and the tier-1 frame is on show at full
+weight (and its blocks are not still loading), the page asks the backend for a
+**ray-traced inset** of the centre of the view, about 36° wide, drawn from level-0
+data of the part of the cube the view sees and the crop keeps (issue
+[#896](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/896), epic #897).
+It asks once for that pose, with the same pose again, `inset` and
+`frame_color: "jpeg"` ([protocol](../backend-api/render.md#stereo-frames-for-a-headset)).
+The backend ray-traces both eyes on the CPU, so level 0 needs no GPU texture and
+no GPU memory, however large the cube (the session itself still needs a render
+window, as every render session does; no run without one is claimed). The page draws the inset only inside its
+rectangle, the edge feathered over 15 % of its side, over the tier-1 frame,
+reprojected from its own pose, within the same validity window, fading out when
+the head moves exactly as tier 1 does.
+
+- **What it draws.** The colour and opacity the session holds (the page's look),
+  emission-absorption, the crop. Not drawn, and the answer is the ordinary tier-1
+  frame with `inset_unavailable`: MIP or MinIP, an isosurface, a clipping plane, no
+  volume on show. The page then asks no more insets until the look changes.
+- **Memory.** An out-of-core cube is read at the finest pyramid level whose region
+  fits `VISIVO_VR_RAYTRACE_BYTES` (4 GiB by default, float32, ghost samples
+  included); the HUD says *full resolution (level 0)* or *level N (CPU budget)*.
+  The region is kept for the next inset of the same box and look, one at a time,
+  and released when stereo stops and when the cube closes.
+- **Cancelling.** A newer pose or command in the render process's pipe drops the
+  inset (the pose keeps it, to be drawn by the next poll, unless the command was a
+  change of look: then the page asks again). The pipe is looked at between slabs of
+  up to 256 MB (at most an eighth of the budget) while the region is read (log and line mask applied slab by slab, so no
+  second copy of the region is made) and between bands of rows while marching, so
+  a pose waits for at most one slab read (tens to hundreds of milliseconds on a
+  warm file, longer from a cold disk) or one band (a few milliseconds to tens of them). The
+  marcher's first compile is started on the first pose of the session, in the
+  background. An inset that fails (a read error, memory) is answered by the GPU
+  frame with `inset_unavailable: "the inset failed: ..."`, never by closing the
+  headset's link; a region, with the two slabs of its read, is also bounded to 60 % of the
+  memory the process may still allocate (a full node allows no inset).
+- **Transport.** The inset always comes as a JPEG over the WebSocket, also when
+  the tier-1 colour travels as H.264 video: it is a still, a few tens of kilobytes,
+  and the video carries the GPU frames.
+- **Recorder.** `refine.inset` in the samples (`on`, `off` (why not), `pending`,
+  `weight`, `tier`, size, `level`, `region_mb`, `march_ms`, `server_ms`, `kb`,
+  `stop_inset`); the events `inset-asked` and `refined-raytraced` (stop → inset on
+  show, with its size, level, region bytes and times).
+
+Measured on a synthetic 1024³ float32 cube (4.3 GB, five pyramid levels) of 250
+Gaussian blobs in noise, on an 18-core Apple M-series Mac (CPU only, numba); region
+read from the OS cache, not a cold disk. Per inset, both eyes:
+
+| Eye buffer | Inset per eye | Region | Read | March (left, right) | Server total |
+|---|---|---|---|---|---|
+| 1024 px | 333 px | level 0, 4.06 GB (1026 × 963 × 1026) | 0.9 s | 60 + 54 ms | 1.1 s first, 0.12 s the same region again |
+| 1680 px (Quest 3) | 546 px | level 0, 4.06 GB | 0.9 s | 140 + 121 ms | 1.3 s first, 0.29 s again |
+| 1680 px | 546 px | level 1, 543 MB (budget 4 GiB, cube too big at level 0) | 0.12 s | 65 + 66 ms | 0.37 s first |
+
+The same inset at level 1 against level 0 has a PSNR of 29.9 dB. The march time
+depends on the opacity: a mostly transparent cube with a few features is the
+slowest case measured (no empty-space skipping is done); a nearly opaque cube
+stops each ray early and takes 6 to 30 ms per eye.
+
 ### Over Wi-Fi: refined frames as video (WebRTC)
 
 Over a slow link the JPEG frames limit how soon and how often a refined frame
@@ -652,7 +714,7 @@ number of lines):
   offer-raced, busy, stuck, permission, activation, unsupported, paused, failed; and the
   browser's error `name`, #291), `load-start` and `load-end` (ms, MB, reduction,
   transfer and upload ms, dimensions, binning), `refined-first` and
-  `refined-full` (stop→refined, ms), `change` (transport, refinement on or
+  `refined-full` (stop→refined, ms), `inset-asked` and `refined-raytraced` (stop→ray-traced inset, ms; [above](#the-ray-traced-inset-tier-2)), `change` (transport, refinement on or
   off, refined size, JPEG quality, binning, eye buffer or display rate:
   `from`, `to`), `link` (the pairing's link down, up, lost), `log` (the
   page's own diagnostic events: backend unreachable and back, render socket
