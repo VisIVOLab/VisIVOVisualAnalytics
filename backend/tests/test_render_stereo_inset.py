@@ -444,7 +444,7 @@ def test_an_inset_dropped_for_a_read_is_asked_again_by_the_next_poll():
 
     from app.render_session import RenderSession
 
-    class Session(S.StereoMixin):
+    class Session(S.StereoMixin, I.InsetMixin):
         render_frame_if_changed = RenderSession.render_frame_if_changed
         _render_streamed_frame_on_thread = RenderSession._render_streamed_frame_on_thread
         abortable = False
@@ -580,6 +580,182 @@ def test_the_region_is_drawn_through_the_blocks_log_and_mask(pyramid):
 
 
 # ── Against the volume mapper's own frame (a GPU) ──────────────────────────────
+
+
+def test_the_region_is_read_in_slabs_that_can_be_given_up_and_leave_nothing_kept(pyramid, monkeypatch):
+    whole = pyramid.raytrace_region((0, N - 1, 0, N - 1, 0, N - 1), 10 ** 9)
+    ref = whole.array.copy()
+    pyramid.release_raytrace()
+    # Slabs of 5 planes: the region is the one read whole, ghosts and borders included.
+    monkeypatch.setattr(_ooc, "RAYTRACE_SLAB_BYTES", 4 * (N + 2) * (N + 2) * 5)
+    reads = []
+    real = pyramid.pyramid.read_region
+    pyramid.pyramid.read_region = lambda *a, **k: (reads.append(a[1][0]), real(*a, **k))[1]
+    slabbed = pyramid.raytrace_region((0, N - 1, 0, N - 1, 0, N - 1), 10 ** 9)
+    assert len(reads) > 5
+    np.testing.assert_array_equal(slabbed.array, ref)
+    assert slabbed.origin == whole.origin and slabbed.level == whole.level
+    # Given up after two slabs: None, nothing kept, and the next call is a whole new read.
+    pyramid.release_raytrace()
+    reads.clear()
+    answers = iter([False, False, True])
+    assert pyramid.raytrace_region((0, N - 1, 0, N - 1, 0, N - 1), 10 ** 9,
+                                   abort=lambda: next(answers)) is None
+    assert len(reads) == 2 and pyramid._rt_region is None
+    again = pyramid.raytrace_region((0, N - 1, 0, N - 1, 0, N - 1), 10 ** 9)
+    assert not again.cached
+    np.testing.assert_array_equal(again.array, ref)
+
+
+def test_the_levels_choice_leaves_room_for_the_two_slabs_of_the_read(pyramid):
+    """Region plus the slab read and its log copy is within the budget, also for a
+    region that is wide and shallow (one plane of it is most of the budget)."""
+    box = (0, N - 1, 0, N - 1, 0, N - 1)
+    whole = pyramid.raytrace_region(box, 10 ** 9)
+    region_bytes = whole.array.nbytes
+    pyramid.release_raytrace()
+    # A budget that holds the region at level 0 but not the region and two slabs:
+    # the level is coarser than 0, where it fits.
+    tight = pyramid.raytrace_region(box, region_bytes + 4 * (N + 2) * (N + 2))
+    assert tight.level > 0
+    assert tight.array.nbytes + 2 * 12 * (N // 2 + 3) ** 2 <= region_bytes + 4 * (N + 2) * (N + 2) + 1
+    pyramid.release_raytrace()
+    # Plenty: level 0 as before.
+    assert pyramid.raytrace_region(box, 8 * region_bytes).level == 0
+
+
+def test_a_region_read_given_up_drops_the_inset_and_a_failed_one_is_a_reason_not_an_error(pyramid):
+    session = _Session(ooc=pyramid)
+    session.abortable = True
+    session.abort_probe = lambda: True
+    assert _frame(session)[0] is None                      # dropped in the region read
+    assert pyramid._rt_region is None
+    session.abort_probe = lambda: False
+    p = S.parse_pose(pose(5, 64, inset=True))
+    frame, why = session._try_inset_frame_on_thread(p)
+    assert frame is not None and why is None
+    assert pyramid._rt_region is not None
+    for error in (OSError("disk"), MemoryError(), RuntimeError("numba")):
+        def boom(_p, error=error):
+            raise error
+        session._render_inset_frame_on_thread = boom
+        assert session._try_inset_frame_on_thread(p) == (None, f"the inset failed: {type(error).__name__}")
+        assert pyramid._rt_region is None, "what the failure left is let go"
+    session._render_inset_frame_on_thread = lambda _p: (_ for _ in ()).throw(I.InsetUnavailable("no volume is on show"))
+    assert session._try_inset_frame_on_thread(p) == (None, "no volume is on show")
+    session._render_inset_frame_on_thread = lambda _p: None
+    assert session._try_inset_frame_on_thread(p) == (None, None)       # dropped: no reason
+
+
+def test_a_region_never_takes_more_than_its_share_of_the_memory_left(monkeypatch):
+    from app import node_status
+    monkeypatch.setenv("VISIVO_VR_RAYTRACE_BYTES", str(4 << 30))
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 1 << 30)
+    assert I.raytrace_budget() == int(I.MEMORY_SHARE * (1 << 30))
+    assert I.raytrace_budget(kept_bytes=1 << 30) == int(I.MEMORY_SHARE * (2 << 30))   # the kept region is let go first
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 0)
+    assert I.raytrace_budget() == 1                         # a full node: nothing fits
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 64 << 30)
+    assert I.raytrace_budget() == 4 << 30                   # the setting, when there is room
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: None)
+    assert I.raytrace_budget() == 4 << 30                   # unknown: the setting
+
+
+def test_a_command_that_changes_the_look_takes_the_inset_off_the_waiting_pose():
+    from app.render_session._pipeline import PipelineMixin
+
+    class Stub:
+        session_id = "stub"
+        _xr_pose = S.parse_pose(pose(3, 64, inset=True))
+
+    stub = Stub()
+    PipelineMixin._apply_command_on_thread(stub, {"type": "an_unknown_command"})
+    assert stub._xr_pose.inset is None and stub._xr_pose.pose_id == 3
+
+
+class ServeProbe:
+    """A session for ``_process._serve``: a frame that takes up to 4 s, looking
+    at ``abort_probe`` as the inset's marcher does, and says what it applied."""
+
+    def __init__(self, session_id, dataset_path, **_):
+        self.session_id = session_id
+        self.stats = SessionStats()
+        self.view = types.SimpleNamespace(width=0, height=0)
+        self.abort_probe = None
+        self.applied = []
+
+    def levels(self):
+        return {"applied": list(self.applied)}
+
+    async def initialize(self):
+        pass
+
+    async def apply_command(self, command):
+        self.applied.append(command.get("pose_id", command.get("type")))
+
+    async def render_frame_if_changed(self, since):
+        import time as _t
+        deadline = _t.time() + 4.0
+        while _t.time() < deadline:
+            if self.abort_probe():
+                return None, since
+            _t.sleep(0.005)
+        return "frame", since + 1
+
+    async def close(self):
+        pass
+
+
+def test_the_render_process_gives_its_pipe_to_the_probe_a_pose_and_a_run_of_them_drop_the_frame():
+    """The wiring of ``session.abort_probe`` in ``_process._serve``: a frame in
+    progress is dropped when a pose arrives (alone or as a run, which is merged),
+    and runs to its end when nothing is waiting."""
+    import multiprocessing
+    import time
+
+    from app.render_session._process import _COMMAND, _serve
+
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe(duplex=True)
+    proc = ctx.Process(target=_serve, args=(child, "serve-probe", "none",
+                                            "tests.test_render_stereo_inset:ServeProbe"), daemon=True)
+    proc.start()
+    child.close()
+    try:
+        parent.send(("init",))
+        assert parent.poll(60), "the child did not start"
+        parent.recv()
+
+        def ask(*after):
+            parent.send(("frame_if_changed", 0))
+            time.sleep(0.3)                        # the frame is being made
+            t0 = time.time()
+            for m in after:
+                parent.send(m)
+            assert parent.poll(10)
+            reply = parent.recv()
+            return reply, time.time() - t0
+
+        # One pose arrives while the frame is made: dropped within a poll, not 4 s.
+        reply, took = ask((_COMMAND, {"type": "xr_pose", "pose_id": 1}))
+        assert reply[0] == "ok" and reply[1] == (None, 0) and took < 1.5
+        # A run of poses: the frame is dropped too, and the newest of the run is the one applied.
+        reply, took = ask((_COMMAND, {"type": "xr_pose", "pose_id": 2}),
+                          (_COMMAND, {"type": "xr_pose", "pose_id": 3}),
+                          (_COMMAND, {"type": "xr_pose", "pose_id": 4}))
+        assert reply[1] == (None, 0) and took < 1.5
+        parent.send(("levels",))
+        applied = parent.recv()[4]["applied"]
+        assert applied[0] == 1 and applied[-1] == 4
+        # Nothing waiting: the frame is made to its end.
+        parent.send(("frame_if_changed", 0))
+        assert parent.poll(10)
+        assert parent.recv()[1] == ("frame", 1)
+        parent.send(("close",))
+    finally:
+        proc.join(10)
+        if proc.is_alive():
+            proc.kill()
 
 
 @pytest.mark.skipif(not _can_render(), reason="needs macOS with a logged-in user, or "

@@ -480,8 +480,9 @@ data of the part of the cube the view sees and the crop keeps (issue
 [#896](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/896), epic #897).
 It asks once for that pose, with the same pose again, `inset` and
 `frame_color: "jpeg"` ([protocol](../backend-api/render.md#stereo-frames-for-a-headset)).
-The backend ray-traces both eyes on the CPU, so it works on a host without a GPU
-and when level 0 never fits a GPU texture. The page draws the inset only inside its
+The backend ray-traces both eyes on the CPU, so level 0 needs no GPU texture and
+no GPU memory, however large the cube (the session itself still needs a render
+window, as every render session does; no run without one is claimed). The page draws the inset only inside its
 rectangle, the edge feathered over 15 % of its side, over the tier-1 frame,
 reprojected from its own pose, within the same validity window, fading out when
 the head moves exactly as tier 1 does.
@@ -495,8 +496,18 @@ the head moves exactly as tier 1 does.
   included); the HUD says *full resolution (level 0)* or *level N (CPU budget)*.
   The region is kept for the next inset of the same box and look, one at a time,
   and released when stereo stops and when the cube closes.
-- **Cancelling.** The marcher works in bands of rows and looks at the pipe between
-  two bands; a newer pose abandons the inset, so the head moving never waits for it.
+- **Cancelling.** A newer pose or command in the render process's pipe drops the
+  inset (the pose keeps it, to be drawn by the next poll, unless the command was a
+  change of look: then the page asks again). The pipe is looked at between slabs of
+  up to 256 MB (at most an eighth of the budget) while the region is read (log and line mask applied slab by slab, so no
+  second copy of the region is made) and between bands of rows while marching, so
+  a pose waits for at most one slab read (tens to hundreds of milliseconds on a
+  warm file, longer from a cold disk) or one band (a few milliseconds to tens of them). The
+  marcher's first compile is started on the first pose of the session, in the
+  background. An inset that fails (a read error, memory) is answered by the GPU
+  frame with `inset_unavailable: "the inset failed: ..."`, never by closing the
+  headset's link; a region, with the two slabs of its read, is also bounded to 60 % of the
+  memory the process may still allocate (a full node allows no inset).
 - **Transport.** The inset always comes as a JPEG over the WebSocket, also when
   the tier-1 colour travels as H.264 video: it is a still, a few tens of kilobytes,
   and the video carries the GPU frames.

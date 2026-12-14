@@ -846,6 +846,11 @@ class StereoMixin:
             try:
                 self._xr_pose = parse_pose(command)
                 self._xr_error = None
+                # The first compile of the inset's marcher, off the render thread
+                # and before any pose asks for an inset (a cube session only).
+                if getattr(self, "_volume", None) is not None:
+                    from .. import volume_raytrace as _vr  # noqa: PLC0415
+                    _vr.warm_marcher()
             except ValueError as exc:
                 # The backend checks a pose before it is sent here; this is
                 # for a caller that drives the session directly.
@@ -885,16 +890,14 @@ class StereoMixin:
             # Tier 2 (issue #896): a ray-traced inset of this pose instead of
             # the GPU frame. Answered once: the pose goes on without it, so a
             # command that redraws the scene does not trace it again.
-            from ._stereo_inset import InsetUnavailable, inset_pose_served  # noqa: PLC0415
+            from ._stereo_inset import inset_pose_served  # noqa: PLC0415
             self._xr_pose = inset_pose_served(pose)
-            try:
-                frame = self._render_inset_frame_on_thread(pose)
+            frame, inset_unavailable = self._try_inset_frame_on_thread(pose)
+            if inset_unavailable is None:
                 if frame is None:
                     self._xr_pose = pose          # dropped for a request: not served yet
                 return frame
-            except InsetUnavailable as exc:
-                # The ordinary frame answers, with the reason for the page.
-                inset_unavailable = str(exc)
+            # The ordinary frame answers, with the reason for the page.
         t_start = time.time()
         ooc_info = None
         if self._ooc is not None:

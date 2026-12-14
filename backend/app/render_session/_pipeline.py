@@ -187,6 +187,13 @@ class PipelineMixin:
             # The headset's stereo mode (_stereo.py, issue #169).
             self._apply_xr_command_on_thread(command)
             return
+        xr = getattr(self, "_xr_pose", None)
+        if xr is not None and getattr(xr, "inset", None) is not None:
+            # A command that changes the scene (the look, the crop) makes the
+            # inset of the pose in waiting a picture of the old one: the page
+            # asks again, as it does after any change of look (#896).
+            from ._stereo_inset import inset_pose_served  # noqa: PLC0415
+            self._xr_pose = inset_pose_served(xr)
         if ctype == "set_interactive" and getattr(self, "_xr_pose", None) is not None:
             # The drag level of detail is the mono view's: in stereo it would
             # save the eye's window size as the view's and give it back on

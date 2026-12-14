@@ -76,6 +76,29 @@ class InsetUnavailable(RuntimeError):
     reason the page is told."""
 
 
+class InsetDropped(Exception):
+    """The inset was given up for a newer request while its region was read
+    (the frame is then None, as when the marcher is stopped between bands)."""
+
+
+#: The share of the memory the process may still allocate that a region may take.
+MEMORY_SHARE = 0.6
+
+
+def raytrace_budget(kept_bytes: int = 0) -> int:
+    """The bytes a region may take now: ``VISIVO_VR_RAYTRACE_BYTES``, and no
+    more than :data:`MEMORY_SHARE` of what the process may still allocate
+    (``node_status.available_memory_bytes``; the region kept from before is
+    let go first, so it counts as free). A host that cannot say, or a cluster
+    node already full, is not asked for more than it has."""
+    budget = raytrace_bytes()
+    from ..node_status import available_memory_bytes  # noqa: PLC0415
+    room = available_memory_bytes()
+    if room is not None:          # 0 is a full node, not an unknown one
+        budget = min(budget, max(1, int(MEMORY_SHARE * (room + kept_bytes))))
+    return budget
+
+
 def raytrace_bytes() -> int:
     """``VISIVO_VR_RAYTRACE_BYTES``, by default 4 GiB (a bad value: the default)."""
     try:
@@ -313,6 +336,21 @@ class InsetMixin:
             return "no transfer function yet"
         return None
 
+    def _try_inset_frame_on_thread(self, pose) -> tuple[XRFrame | None, str | None]:
+        """``(frame, None)``: the inset (``frame`` None: it was dropped for a
+        newer request); or ``(None, reason)``: it cannot be drawn and the
+        ordinary frame answers with that reason. Any failure is that, never an
+        exception: one from here would end the render process's request and
+        close the headset's WebSocket, for a picture that is a luxury."""
+        try:
+            return self._render_inset_frame_on_thread(pose), None
+        except InsetUnavailable as exc:
+            return None, str(exc)
+        except Exception as exc:   # noqa: BLE001 - a read error, memory, the compiler
+            logger.exception("[render-session %s] inset failed", self.session_id)
+            self._release_inset_on_thread()
+            return None, f"the inset failed: {type(exc).__name__}"
+
     def _render_inset_frame_on_thread(self, pose) -> XRFrame | None:
         """The ray-traced inset of ``pose`` (tier 2), None when it was dropped
         for a newer request, ``InsetUnavailable`` when this session cannot
@@ -341,7 +379,12 @@ class InsetMixin:
         info = {"renderer": "raytrace"}
         region = None
         if want is not None:
-            region, sample = self._inset_samples(want, info)
+            try:
+                region, sample = self._inset_samples(want, info)
+            except InsetDropped:
+                logger.info("[render-session %s] inset dropped for a newer request (region read)",
+                            self.session_id)
+                return None
         t_region = time.time()
         w, h = rects[0][2], rects[0][3]
         eyes, dists, march_ms = [], [], []
@@ -418,11 +461,16 @@ class InsetMixin:
             info.update(out_of_core=False, level=0, levels=1, cached=True,
                         region_voxels=[int(n) for n in array.shape[::-1]], bytes=int(array.nbytes))
             return None, (array, tuple(float(o) for o in origin), float(spacing))
+        kept = getattr(ooc, "_rt_region", None)
+        kept_bytes = 0 if kept is None else int(kept.array.nbytes)
+        del kept                                    # the cube lets it go before it reads
         try:
             region = ooc.raytrace_region(tuple(v for k in range(3) for v in (want[0][k], want[1][k])),
-                                         raytrace_bytes())
+                                         raytrace_budget(kept_bytes), abort=self._inset_abort)
         except ValueError as exc:
             raise InsetUnavailable(str(exc)) from exc
+        if region is None:
+            raise InsetDropped
         info.update(out_of_core=True, level=region.level, levels=len(ooc.layout.shapes),
                     cached=region.cached, region_voxels=[int(n) for n in region.array.shape[::-1]],
                     bytes=int(region.array.nbytes), read_ms=region.read_ms)

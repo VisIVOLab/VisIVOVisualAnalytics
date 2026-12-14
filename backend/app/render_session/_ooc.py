@@ -164,6 +164,10 @@ class StereoInfo:
                 "bytes_read": self.bytes_read, "refining": self.refining}
 
 
+#: The size of one slab of a ray-traced inset's region read: the unit of its cancellation.
+RAYTRACE_SLAB_BYTES = 256 << 20
+
+
 @dataclass
 class RaytraceRegion:
     """A box of the pyramid's finest level that fits the CPU budget, as the
@@ -994,7 +998,7 @@ class OutOfCoreCube:
             self._cache_bytes -= array.nbytes
         return entry
 
-    def raytrace_region(self, want, max_bytes: int) -> RaytraceRegion:
+    def raytrace_region(self, want, max_bytes: int, abort=None) -> RaytraceRegion | None:
         """The region for a ray-traced inset (issue #896): the finest level of
         the pyramid whose box for ``want`` (``(x0, x1, y0, y1, z0, z1)``
         faces in level-0 voxels, from ``_stereo_inset.view_box``) fits
@@ -1004,11 +1008,26 @@ class OutOfCoreCube:
         next call that wants the same level, box and look. ValueError when
         no level fits.
 
-        The kept region is let go before another is read, so the memory is
-        at most one region (and, drawing in log10, a transient second copy
-        while it is made)."""
-        hit = finest_box_level(want, self.layout.shapes, max(1, int(max_bytes) // 4), 1)
-        if hit is None:
+        The region is read in slabs of about :data:`RAYTRACE_SLAB_BYTES`, each
+        made ready (non-finite to the minimum, log, mask) on its own, so the
+        memory is the region and one slab, never a second copy of it, and
+        ``abort()`` (the render process's pipe probe) is asked between slabs:
+        True gives up with None, nothing kept (the previous region was let
+        go before the read, and a partial one is never stored)."""
+        # The peak is the region and two slabs (the one read and its log
+        # copy): the level is chosen for what is left of the budget after them,
+        # a slab being at least one plane (and its two ghost planes).
+        reserve = min(RAYTRACE_SLAB_BYTES, max(1, int(max_bytes) // 8))
+        for _ in range(8):
+            hit = finest_box_level(want, self.layout.shapes, max(0, int(max_bytes) - 2 * reserve) // 4, 1)
+            if hit is None:
+                raise ValueError(f"no pyramid level's region for the inset fits {max_bytes} bytes "
+                                 "(VISIVO_VR_RAYTRACE_BYTES)")
+            floor = 12 * (hit[1][3] - hit[1][2] + 3) * (hit[1][1] - hit[1][0] + 3)   # 3 planes
+            if floor <= reserve:
+                break
+            reserve = floor
+        else:
             raise ValueError(f"no pyramid level's region for the inset fits {max_bytes} bytes "
                              "(VISIVO_VR_RAYTRACE_BYTES)")
         level, box = hit
@@ -1023,17 +1042,28 @@ class OutOfCoreCube:
         del kept                                    # ... and not held by this frame either
         t0 = time.perf_counter()
         x0, x1, y0, y1, z0, z1 = box
-        zs, ys, xs = slice(z0, z1 + 1), slice(y0, y1 + 1), slice(x0, x1 + 1)
-        data = self.pyramid.read_region(level, (zs, ys, xs), ghost=1, edge="repeat")
-        np.copyto(data, np.float32(self.vmin), where=~np.isfinite(data))
+        ys, xs = slice(y0, y1 + 1), slice(x0, x1 + 1)
         spacing = float(2 ** level)
         offset = (spacing - 1.0) / 2.0
-        origin = tuple((r.start - 1) * spacing + offset for r in (xs, ys, zs))
-        shape = data.shape
-        flat = blocks.drawn_values(data, origin, spacing, own=True) if blocks is not None else data.ravel()
-        region = RaytraceRegion(key, flat.reshape(shape), origin, spacing, level, tuple(box), False,
+        nz, ny, nx = z1 - z0 + 1, y1 - y0 + 1, x1 - x0 + 1
+        out = np.empty((nz + 2, ny + 2, nx + 2), dtype=np.float32)
+        step = max(1, int(reserve // (4 * (ny + 2) * (nx + 2))) - 2)           # planes, ghosts apart
+        for a in range(0, nz, step):
+            if abort is not None and abort():
+                return None
+            m = min(step, nz - a)
+            # Planes a .. a+m+1 of ``out`` are the level's planes z0+a-1 .. z0+a+m (ghosts included).
+            slab = self.pyramid.read_region(level, (slice(z0 + a, z0 + a + m), ys, xs),
+                                            ghost=1, edge="repeat")
+            np.copyto(slab, np.float32(self.vmin), where=~np.isfinite(slab))
+            origin = tuple(float(v) for v in ((x0 - 1) * spacing + offset, (y0 - 1) * spacing + offset,
+                                              (z0 + a - 1) * spacing + offset))
+            flat = blocks.drawn_values(slab, origin, spacing, own=True) if blocks is not None else slab.ravel()
+            out[a:a + m + 2] = flat.reshape(slab.shape)
+            del slab, flat
+        origin = tuple((r - 1) * spacing + offset for r in (x0, y0, z0))
+        region = RaytraceRegion(key, out, origin, spacing, level, tuple(box), False,
                                 round(1000 * (time.perf_counter() - t0), 1))
-        del data, flat
         self._rt_region = region
         return region
 

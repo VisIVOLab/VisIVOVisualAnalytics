@@ -104,8 +104,11 @@ export class RefineDraw {
     this.grids = new Map();
     this.slots = [this._slot(), this._slot()];
     this.current = -1;          // index of the slot shown
-    // The inset's own slot (tier 2): allocated here, outside XR, and written
-    // with texSubImage2D afterwards (no allocation in a session).
+    // The inset's own slot (tier 2), made here, outside XR, like the frame
+    // slots: its textures are given their storage (texImage2D) by the first
+    // upload and again when the rectangle's or the depth's size changes, as
+    // the frame slots' are, and written with texSubImage2D otherwise. A 2-D
+    // texture, not the 3-D one the Quest's GPU process cannot take in XR.
     this.inset = this._slot();
     this.insetOn = false;
   }

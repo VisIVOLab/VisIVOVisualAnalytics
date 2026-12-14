@@ -19,8 +19,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   without motion the backend ray-traces the middle of the view (about 36 degrees, both eyes)
   on the CPU, through the page's own colour and opacity, from the finest level of the
   cube's pyramid that fits `VISIVO_VR_RAYTRACE_BYTES` (4 GiB), and the page draws it over the
-  GPU frame with a feathered edge and the same reprojection and fading. It works without a GPU
-  and when level 0 does not fit a GPU texture; MIP, isosurfaces and a clipping plane keep
+  GPU frame with a feathered edge and the same reprojection and fading. The ray tracing runs on
+  the CPU, so level 0 needs no GPU texture, however large the cube; MIP, isosurfaces and a clipping plane keep
   the GPU frame alone.
 
 ### Publication Figure of a layer shown in another unit (#915)

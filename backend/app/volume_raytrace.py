@@ -43,7 +43,9 @@ between two of them.
 """
 from __future__ import annotations
 
+import logging
 import math
+import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -573,3 +575,33 @@ def velocity_range(velocity: np.ndarray, emission: np.ndarray, *, lo: float | No
     if not hi > lo:
         hi = lo + (abs(lo) or 1.0)
     return lo, hi
+
+
+_WARM = threading.Lock()
+_warmed = False
+
+
+def warm_marcher() -> None:
+    """Compile the transfer-function marcher in the background, once: the
+    first compile of a kernel takes about a second (kept on disk afterwards,
+    ``cache=True``), which an inset must not add to a pose that waits for
+    it. A tiny picture under :data:`PARALLEL` like any other; never raises."""
+    global _warmed
+    if njit is None or _warmed:
+        return
+    with _WARM:
+        if _warmed:
+            return
+        _warmed = True
+
+    def run() -> None:
+        try:
+            tables = TransferTables(0.0, 1.0, np.ones((2, 3), np.float32), np.array([0.0, 1.0], np.float32), 0.0)
+            fan = RayFan(np.array([1.5, 1.5, 10.0]), np.array([0.0, 0.0, -1.0]), np.zeros(3), np.zeros(3),
+                         1.0, 100.0, 2, 2)
+            render_transfer(np.ones((4, 4, 4), np.float32), tables, fan, grid_origin=(0, 0, 0), spacing=1.0,
+                            box=(0, 3, 0, 3, 0, 3), step=0.5)
+        except Exception:   # noqa: BLE001 - a warm-up only
+            logging.getLogger("visivo.render").exception("marcher warm-up failed")
+
+    threading.Thread(target=run, name="marcher-warmup", daemon=True).start()
