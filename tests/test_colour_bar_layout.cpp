@@ -190,6 +190,64 @@ void TestColourBarLayout::ticksFollowTheScale()
     QCOMPARE(power[2].second.toDouble(), 2.0);
 }
 
+void TestColourBarLayout::bunchedTicksOfAStretchAreDroppedNotRewritten()
+{
+    // Power 0.1 over 833.309..1673.3 (#883): the places stay the quarters of the bar, each
+    // labelled with the value there; the second quarter reads like the first and is left out.
+    const auto power = cb::scaleTicks([](double u) { return 833.309 + 840.0 * std::pow(u, 10.0); });
+    QCOMPARE(power.size(), 4);
+    const QVector<double> places{ 0.0, 0.5, 0.75, 1.0 };
+    const QStringList labels{ u"833"_s, u"834"_s, u"881"_s, u"1673"_s };
+    for (int i = 0; i < 4; ++i) {
+        QCOMPARE(power[i].first, places[i]);
+        QCOMPARE(power[i].second, labels[i]);
+    }
+    // Every other stretch keeps its five ticks.
+    for (const double exponent : { 0.5, 1.0, 2.0, 3.0 })
+        QCOMPARE(cb::scaleTicks([exponent](double u) { return 2.0 + 98.0 * std::pow(u, 1.0 / exponent); })
+                         .size(),
+                 5);
+}
+
+void TestColourBarLayout::aBarOverNoRangeKeepsOneLabelInTheMiddle()
+{
+    const auto flat = cb::scaleTicks([](double) { return 3.5; });
+    QCOMPARE(flat.size(), 1);
+    QCOMPARE(flat[0].first, 0.5);
+    QCOMPARE(flat[0].second, u"3.5"_s);
+}
+
+void TestColourBarLayout::theTopOfABunchedBarKeepsItsLabel()
+{
+    // Power 10 bunches the values at the top: 1.0000, 1.0001, 1.0010, 1.01, 2: the end keeps its tick.
+    const auto ticks = cb::scaleTicks([](double u) { return 1.0 + std::pow(u, 0.1) * 1.0; });
+    QCOMPARE(ticks.last().first, 1.0);
+    QCOMPARE(ticks.first().first, 0.0);
+    QCOMPARE(ticks.last().second, u"2"_s);
+}
+
+void TestColourBarLayout::theReservedWidthCoversAStretchedBar()
+{
+    // The width a bar keeps (#841, #855) is the widest label of its range; a stretched bar's
+    // labels are never wider.
+    const auto advance = [](const QString &text) { return int(text.size()); };
+    for (const auto &range : { std::pair<double, double>(833.309, 1673.3),
+                               std::pair<double, double>(-1.0, 5.0),
+                               std::pair<double, double>(0.01, 0.02),
+                               std::pair<double, double>(0.0, 1000.0) }) {
+        const QString reserve = cb::labelReserve(range.first, range.second, advance);
+        for (const double exponent : { 0.1, 0.5, 2.0, 3.0, 10.0 }) {
+            const auto ticks = cb::scaleTicks([&](double u) {
+                return range.first + (range.second - range.first) * std::pow(u, 1.0 / exponent);
+            });
+            for (const auto &tick : ticks)
+                QVERIFY2(tick.second.size() <= reserve.size(),
+                         qPrintable(u"%1 over %2..%3, power %4 (reserve %5)"_s.arg(tick.second)
+                                            .arg(range.first).arg(range.second).arg(exponent).arg(reserve)));
+        }
+    }
+}
+
 void TestColourBarLayout::thresholdCaptionSaysWhenOutsideTheRange()
 {
     QCOMPARE(cb::thresholdCaption(0.25, 0.0, 1.0), u"threshold 0.25"_s);

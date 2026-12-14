@@ -281,6 +281,13 @@ the cube viewer):
   selected layer back to a linear stretch and to the autoscaled range it opened
   with. The colour map, the opacity and the camera are kept.
 
+The colour bar's labels are the data values at five evenly spaced places along it, for
+every scale (Linear, Log, Sqrt, Square, Power). A scale that crowds most of the colours into a
+small part of the range, such as a Power of 0.1, crowds the values too: they are written with
+three digits (as many decimals as a narrow range needs, so a Power over 833 to 834 still reads
+833.6, 833.8, 833.9) and a label that would repeat the one below it is left out, so the bar reads
+*833, 834, 881, 1673* and not *833.309, 833.310, 834.127, ...*.
+
 The *Color map* list includes the single-hue maps *Purples*, *Blues*, *Greens*,
 *Reds*, *Greys* and *Oranges*, which run from white to the hue, and the same
 names ending in `_r`, which run from the hue to white. They are the ColorBrewer
@@ -335,7 +342,9 @@ driven by the layers' own boxes in the list.
   axes and the probe cursor are drawn in every panel; the axes keep a right margin of half
   the widest x label, so the last x label is whole however narrow the panel. The mouse readout reports the base
   image under the pointer, in whatever panel it is. Each panel has its own colour bar
-  right of its plot, inside the panel and never over the data, titled with its own unit
+  right of its plot, inside the panel and never over the data, as tall as the picture (so it
+  stays clear of the x axis and its labels, in a wide panel as well as a tall one; at least 60 px
+  long, and it follows the picture as the panel is fitted, not a zoom or a pan you make afterwards), titled with its own unit
   (the brightness unit for an intensity map, degrees for a polarisation angle, rad/m^2
   for a rotation measure, none for a ratio or a spectral index); the plots are all the
   same size, so a panel whose bar is narrower keeps the room of the widest. A panel too

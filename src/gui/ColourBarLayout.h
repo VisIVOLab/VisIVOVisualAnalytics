@@ -486,7 +486,10 @@ inline int steadyColumnWidth(int needed, int widest)
 }
 
 /// The bar's ticks over `valueAt` (position 0 bottom, 1 top to value): five
-/// labelled values at the quarters, in the one notation of tickLabels().
+/// labelled values at the quarters, in the one notation of tickLabels(). The places are even
+/// along the bar for every stretch, each labelled with the data value there; where a stretch
+/// bunches the values so that two ticks read alike, the later of them is left out rather than
+/// written out to digits nobody reads (a power stretch, #883); the top end always keeps a tick.
 inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(double)> &valueAt)
 {
     const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
@@ -495,8 +498,18 @@ inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(dou
         values << valueAt(u);
     const QStringList labels = tickLabels(values);
     QVector<QPair<double, QString>> ticks;
-    for (int i = 0; i < at.size(); ++i)
+    for (int i = 0; i < at.size(); ++i) {
+        if (!ticks.isEmpty() && ticks.last().second == labels[i]) {
+            // The top of the bar keeps its label: it takes the place of the tick it repeats.
+            if (i == at.size() - 1)
+                ticks.last().first = at[i];
+            continue;
+        }
         ticks << qMakePair(at[i], labels[i]);
+    }
+    // A bar over no range at all (every value alike) keeps its one label in the middle.
+    if (ticks.size() == 1)
+        ticks.first().first = 0.5;
     return ticks;
 }
 

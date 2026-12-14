@@ -60,8 +60,6 @@ namespace {
 
 /// The space left between two panels, in logical pixels of the view.
 constexpr int kPanelGapPx = 3;
-/// A panel's bar stands this far from the top and the bottom of the panel's body.
-constexpr int kBarInsetPx = 6;
 /// The Y axis labels keep this much of a panel's width before the bar takes the rest.
 constexpr double kAxisRoomPx = 88.0;
 
@@ -718,9 +716,15 @@ void vtkWindowImage::layoutPanels()
         const int viewport[2] = { static_cast<int>(std::lround(plotPx.w * dpr)),
                                   static_cast<int>(std::lround(plotPx.h * dpr)) };
         const CubeGeom::ImageGutter room = this->wcsGutter(viewport);
-        const double right = visivo::panels::pictureRight(
+        const visivo::panels::PictureBox picture = visivo::panels::pictureBox(
                 this->m_panelKept, viewport[0], viewport[1], { room.left, room.right, room.bottom, room.top });
-        ColourBarColumn::standBesidePicture(host, pixels[at].w, (plotPx.x - pixels[at].x) + right / dpr);
+        ColourBarColumn::standBesidePicture(host, pixels[at].w, (plotPx.x - pixels[at].x) + picture.right / dpr);
+        // As tall as the picture and level with it, so the bar never runs down past the x axis
+        // over its labels and title, whatever the panel's shape (#883). The host starts under
+        // the panel's header.
+        const double hostTop = pixels[at].y + std::min(PaneGrid::kHeaderHeight, pixels[at].h);
+        const auto [barTop, barHeight] = visivo::panels::pictureSpan(picture, plotPx.y - hostTop, dpr);
+        ColourBarColumn::setSpanOnAll(host, QPair<int, int>(barTop, barHeight));
     }
     // The renderers of panels that are not on screen draw nothing.
     if (maximised >= 0)
@@ -747,9 +751,6 @@ int vtkWindowImage::panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx)
     // same, ColourBarColumn::fitToPane). A standard gutter of 0 asks for the plan.
     const auto fit = ColourBarColumn::fitToPane(host, bodyWidthPx, kAxisRoomPx, 0.0);
     const int gutter = room > 0 ? static_cast<int>(std::lround(fit.right)) : 0;
-    // The bar is as tall as the plot, from just under the header.
-    const int span = std::max(0, panelHeightPx - PaneGrid::kHeaderHeight - 2 * kBarInsetPx);
-    ColourBarColumn::setSpanOnAll(host, QPair<int, int>(kBarInsetPx, span));
     this->m_panelGutterPx[at] = gutter;
     this->m_panelGutterKey[at] = key;
     return gutter;

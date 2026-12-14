@@ -6,6 +6,7 @@
 //
 // No widgets, so it can be tested.
 
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -20,6 +21,11 @@ namespace visivo {
 /// reach a thousand (a velocity in km/s), with the decimals their spacing
 /// needs; else in exponents when any needs one ("0.000183" over "5.31e-06"
 /// reads as two scales).
+///
+/// Ticks that a stretch has bunched (a power stretch puts the first three quarters of the bar
+/// within a hair of Min: 833.309, 833.310, 834.127 over 833..1673) are not told apart with more
+/// digits: each reads as the three digits of its value, the decimals come from the spacing the
+/// whole bar has, and two ticks that then read alike are one label (scaleTicks drops the later).
 ///
 /// The notation follows the range, not the one tick that happens to be small:
 /// a bar over -9.88e-4..1.06e-3 has a tick at 3.6e-5, and that alone must not
@@ -45,8 +51,35 @@ inline QStringList tickLabels(const QVector<double> &raw)
         for (double &v : values)
             if (std::abs(v) < largest * 1e-6)
                 v = 0.0;
+    // A stretched bar: ticks at even places along it whose values are not evenly spaced (a power
+    // or square stretch). Where its ticks read alike, more digits would only write the bunching
+    // out; an even range that is simply narrow does need them. Only when three digits still tell
+    // at least three of the ticks apart (a bar over 833..834 does not: its ticks need the
+    // decimals) and the bar does not run over decades (a log bar keeps its own notation).
+    double span = 0.0, nearest = std::numeric_limits<double>::infinity();
+    int gaps = 0;
+    for (int i = 1; i < values.size(); ++i) {
+        if (values[i] != values[i - 1]) {
+            step = std::min(step, std::abs(values[i] - values[i - 1]));
+            ++gaps;
+        }
+        span += std::abs(values[i] - values[i - 1]);
+    }
+    for (const double v : values)
+        if (v != 0.0)
+            nearest = std::min(nearest, std::abs(v));
+    QSet<QString> readAs;
+    for (const double v : values)
+        readAs.insert(QString::number(v, 'g', 3));
+    const double evenStep = values.size() > 1 ? span / (values.size() - 1) : 0.0;
+    const bool stretched = values.size() > 2 && gaps > 1 && step < 0.5 * evenStep
+            && readAs.size() >= 3 && nearest >= largest * 1e-3;
+    if (stretched)
+        step = evenStep;   // the decimals the bar's own spacing needs, not its most bunched pair
     // Whether two neighbouring ticks that differ read alike in `format` with `d` digits.
-    const auto alike = [&values](char format, int d) {
+    const auto alike = [&values, stretched](char format, int d) {
+        if (stretched)
+            return false;
         for (int i = 1; i < values.size(); ++i)
             if (values[i] != values[i - 1]
                 && QString::number(values[i], format, d) == QString::number(values[i - 1], format, d))
@@ -61,8 +94,6 @@ inline QStringList tickLabels(const QVector<double> &raw)
         exponent = exponent || labels.back().contains(u'e');
         if (values[i] != 0.0)
             smallest = std::min(smallest, std::abs(values[i]));
-        if (i > 0 && values[i] != values[i - 1])
-            step = std::min(step, std::abs(values[i] - values[i - 1]));
     }
     if (!exponent) {
         // A range so narrow that three digits write every tick alike (0.0100003 to
@@ -106,7 +137,8 @@ inline QStringList tickLabels(const QVector<double> &raw)
         }
         bool distinct = true;
         for (int i = 1; i < fixed.size(); ++i)
-            distinct = distinct && (values[i] == values[i - 1] || fixed[i] != fixed[i - 1]);
+            distinct = distinct
+                    && (stretched || values[i] == values[i - 1] || fixed[i] != fixed[i - 1]);
         if (distinct)
             return fixed;
     }
@@ -119,7 +151,7 @@ inline QStringList tickLabels(const QVector<double> &raw)
             // Not when two ticks read alike, or a value reads as nothing (a
             // log bar over many decades): exponents then.
             readable = readable && (values[i] == 0.0 || fixed.back().toDouble() != 0.0)
-                    && (i == 0 || values[i] == values[i - 1] || fixed[i] != fixed[i - 1]);
+                    && (stretched || i == 0 || values[i] == values[i - 1] || fixed[i] != fixed[i - 1]);
         }
         if (readable)
             return fixed;

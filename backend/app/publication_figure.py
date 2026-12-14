@@ -362,6 +362,82 @@ def decode_rgb(req, drawn_side: int) -> np.ndarray | None:
         raise ValueError(f"The RGB composite could not be read: {exc}") from exc
 
 
+def _level_with_image(ax, bars, side: str) -> None:
+    """Make each colour bar as long as the image beside it, not as long as the slot the
+    axes were given. A picture that is wider than tall in a slot (or taller than wide) is
+    drawn smaller than its axes box, and a bar laid along the whole box runs past the
+    picture, under the x axis and over its labels. The bar keeps its place across the
+    figure and takes the picture's extent along it."""
+    ax.apply_aspect()   # the picture's own position, which matplotlib settles only at draw time
+    pic = ax.get_position()
+    for bar_ax in bars:
+        # fig.colorbar gives the bar a 20:1 box aspect, which would shrink it again inside
+        # the position set here when the figure is drawn.
+        bar_ax.set_box_aspect(None)
+        box = bar_ax.get_position()
+        if side in ("left", "right"):
+            bar_ax.set_position([box.x0, pic.y0, box.width, pic.height])
+        else:
+            bar_ax.set_position([pic.x0, box.y0, pic.width, box.height])
+
+
+def _clear_of_labels(fig, ax, bars, side: str, gap_pt: float = 5.0) -> None:
+    """Move each colour bar outward until it is clear of the axes' tick labels and axis
+    label on its side (and of the bars nearer the picture, with their own labels). The gap
+    matplotlib leaves is a fraction of the slot, which a long y label or sexagesimal ticks
+    can exceed: the "Galactic latitude" label ran through a bar on the left. The title is
+    left out: above a top bar it is placed beyond the bar on purpose."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
+    canvas = fig.canvas if isinstance(fig.canvas, FigureCanvasAgg) else FigureCanvasAgg(fig)
+    renderer = canvas.get_renderer()
+    to_fig = fig.transFigure.inverted()
+
+    def extent(artist_ax):
+        title_shown = ax.title.get_visible()
+        ax.title.set_visible(False)
+        try:
+            return to_fig.transform_bbox(artist_ax.get_tightbbox(renderer))
+        finally:
+            ax.title.set_visible(title_shown)
+
+    fw, fh = fig.get_size_inches() * 72.0
+    boundary = extent(ax)
+    for bar_ax in bars:
+        box = bar_ax.get_position()
+        if side == "left":
+            shift = boundary.x0 - gap_pt / fw - box.x1
+            if shift < 0.0:
+                bar_ax.set_position([box.x0 + shift, box.y0, box.width, box.height])
+        elif side == "right":
+            shift = boundary.x1 + gap_pt / fw - box.x0
+            if shift > 0.0:
+                bar_ax.set_position([box.x0 + shift, box.y0, box.width, box.height])
+        elif side == "top":
+            shift = boundary.y1 + gap_pt / fh - box.y0
+            if shift > 0.0:
+                bar_ax.set_position([box.x0, box.y0 + shift, box.width, box.height])
+        else:
+            shift = boundary.y0 - gap_pt / fh - box.y1
+            if shift < 0.0:
+                bar_ax.set_position([box.x0, box.y0 + shift, box.width, box.height])
+        boundary = to_fig.transform_bbox(bar_ax.get_tightbbox(renderer))   # the next bar clears its labels
+
+    # What moving the bars out took of the margin: the whole block (picture, labels, bars and
+    # their labels, the title too) is brought back into the figure when it has the room.
+    block = to_fig.transform_bbox(ax.get_tightbbox(renderer))
+    for bar_ax in bars:
+        block = type(block).union([block, to_fig.transform_bbox(bar_ax.get_tightbbox(renderer))])
+    dx = max(0.0, -block.x0) if block.x0 < 0.0 else min(0.0, 1.0 - block.x1)
+    dy = max(0.0, -block.y0) if block.y0 < 0.0 else min(0.0, 1.0 - block.y1)
+    # Not past the room the other side has.
+    dx = min(dx, 1.0 - block.x1) if dx > 0.0 else max(dx, -block.x0)
+    dy = min(dy, 1.0 - block.y1) if dy > 0.0 else max(dy, -block.y0)
+    if dx or dy:
+        for target in [ax, *bars]:
+            at = target.get_position()
+            target.set_position([at.x0 + dx, at.y0 + dy, at.width, at.height])
+
+
 def _channel_bars(fig, ax, channels, req, family: str) -> None:
     """One small colour bar per channel, side by side to the right of the plot (or on
     the side the figure's colour bar is set to), outside the axes: never over the data."""
@@ -370,6 +446,7 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
 
     side = req.colorbar_position
     parents = [ax]   # each bar is placed beyond the plot and the bars already there
+    placed = []
     for index, channel in enumerate(channels):
         lo, hi = float(channel.vmin), float(channel.vmax)
         if not (np.isfinite(lo) and np.isfinite(hi)) or lo == hi:
@@ -383,15 +460,21 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
                if index == 0 else {"right": 0.16, "left": 0.16, "bottom": 0.2, "top": 0.14}[side])
         cbar = fig.colorbar(mappable, ax=parents, location=side, fraction=0.04, pad=pad)
         parents.append(cbar.ax)
+        placed.append(cbar)
         label = channel.name or f"Channel {index + 1}"
         if channel.unit:
             label = f"{label} ({channel.unit})"
         cbar.set_label(label, fontsize=req.colorbar_label_size, fontfamily=family)
         cbar.ax.tick_params(labelsize=req.tick_size)
+    # Level first: a horizontal bar's ticks are chosen for its length, and levelling
+    # changes it.
+    _level_with_image(ax, [cbar.ax for cbar in placed], side)
+    for cbar in placed:
         if side in ("bottom", "top"):
             _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
         for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
             lab.set_fontfamily(family)
+    _clear_of_labels(fig, ax, [cbar.ax for cbar in placed], side)
 
 
 def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
@@ -559,10 +642,13 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
             cbar.set_label(colorbar_text(req, header),
                            fontsize=req.colorbar_label_size, fontfamily=family)
             cbar.ax.tick_params(labelsize=req.tick_size)
+            # Level first: a horizontal bar's ticks are chosen for its length.
+            _level_with_image(ax, [cbar.ax], req.colorbar_position)
             if req.colorbar_position in ("bottom", "top"):
                 _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
             for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
                 lab.set_fontfamily(family)
+            _clear_of_labels(fig, ax, [cbar.ax], req.colorbar_position)
 
         buf = io.BytesIO()
         kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}

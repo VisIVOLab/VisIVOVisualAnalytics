@@ -16,4 +16,8 @@ private slots:
     void comparableRangesShareANotation();
     void noiseAroundZeroReadsZero();
     void narrowRangesKeepTheirTicksApart();
+    void aBunchedStretchIsNotWrittenOutToDigits();
+    void everyStretchGivesPlainLabelsAtEvenPlaces();
+    void aNarrowStretchedRangeKeepsItsDecimals();
+    void aLogBarKeepsItsNotation();
 };

@@ -4,6 +4,8 @@
 
 #include <QtTest>
 
+#include <cmath>
+
 using namespace Qt::Literals::StringLiterals;
 
 void TestColourBarTicks::smallValuesKeepThreeDigits()
@@ -88,4 +90,68 @@ void TestColourBarTicks::narrowRangesKeepTheirTicksApart()
     }
     QCOMPARE(five(0.0101, 0.0109),
              QStringList({ u"0.0101"_s, u"0.0103"_s, u"0.0105"_s, u"0.0107"_s, u"0.0109"_s }));
+}
+
+namespace {
+// The value at position u of a bar over lo..hi whose colours run along t^exponent (LutScale::valueAt).
+double stretchedValue(double lo, double hi, double exponent, double u)
+{
+    return lo + (hi - lo) * std::pow(u, 1.0 / exponent);
+}
+}   // namespace
+
+void TestColourBarTicks::aBunchedStretchIsNotWrittenOutToDigits()
+{
+    // The image window's Power 0.1 over 833.309..1673.3: the first three quarters of the bar
+    // lie within 0.9 of Min. They used to read 833.309, 833.310, 834.127 (#883).
+    QVector<double> values;
+    for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+        values << stretchedValue(833.309, 1673.3, 0.1, u);
+    QCOMPARE(visivo::tickLabels(values),
+             QStringList({ u"833"_s, u"833"_s, u"834"_s, u"881"_s, u"1673"_s }));
+    // A bar over a narrow range that is evenly spaced still gets its digits.
+    const QStringList even = visivo::tickLabels({ 833.0, 833.25, 833.5, 833.75, 834.0 });
+    QCOMPARE(QSet<QString>(even.begin(), even.end()).size(), 5);
+}
+
+void TestColourBarTicks::everyStretchGivesPlainLabelsAtEvenPlaces()
+{
+    for (const double exponent : { 0.1, 0.5, 2.0, 3.0, 10.0 }) {
+        QVector<double> values;
+        for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+            values << stretchedValue(-0.0123, 4.56, exponent, u);
+        const QStringList labels = visivo::tickLabels(values);
+        for (const QString &label : labels)
+            QVERIFY2(label.size() <= 8, qPrintable(u"%1 (power %2)"_s.arg(label).arg(exponent)));
+        // Rounded to what the labels say, the ticks still rise.
+        for (int i = 1; i < labels.size(); ++i)
+            QVERIFY(labels[i].toDouble() >= labels[i - 1].toDouble());
+    }
+}
+
+void TestColourBarTicks::aNarrowStretchedRangeKeepsItsDecimals()
+{
+    // Power 3 over 833..834: three digits would read 833, 834, 834, 834, 834; the decimals stay.
+    QVector<double> values;
+    for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+        values << stretchedValue(833.0, 834.0, 3.0, u);
+    const QStringList labels = visivo::tickLabels(values);
+    QVERIFY2(QSet<QString>(labels.begin(), labels.end()).size() >= 3, qPrintable(labels.join(u' ')));
+    QCOMPARE(labels, QStringList({ u"833"_s, u"833.6"_s, u"833.8"_s, u"833.9"_s, u"834"_s }));
+}
+
+void TestColourBarTicks::aLogBarKeepsItsNotation()
+{
+    const auto log = [](double lo, double hi) {
+        QVector<double> v;
+        for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+            v << lo * std::pow(hi / lo, u);
+        return visivo::tickLabels(v);
+    };
+    // Six decades through a thousandth: written out as it always was, not turned to exponents.
+    QCOMPARE(log(1e-3, 1e3),
+             QStringList({ u"0.001"_s, u"0.032"_s, u"1.000"_s, u"31.623"_s, u"1000.000"_s }));
+    QCOMPARE(log(1.0, 1e4),
+             QStringList({ u"1.0"_s, u"10.0"_s, u"100.0"_s, u"1000.0"_s, u"10000.0"_s }));
+    QVERIFY(log(1e-6, 1.0).first().contains(u'e'));
 }
