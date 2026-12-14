@@ -13,6 +13,15 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Quality of the VR refinement tiers against a level-0 reference (#897)
+
+- **Measured, not assumed.** `validation/vr_refinement_tiers.py` sends the headset's poses to the
+  backend's render session and compares whole-level, block (with and without a crop) and ray-traced
+  inset frames with a level-0 frame of the same pose: PSNR, SSIM, depth error, levels, blocks, bytes
+  read, time to the tier-1 and tier-2 frames. Blocks beat the whole level mainly with a crop; the
+  inset gains 3 to 8 dB where level 0 fits its memory limit. The table and its reading are in the
+  technical VR reference.
+
 ### Full-resolution inset in the VR view (#896)
 
 - **A still headset view gets its centre ray-traced from level-0 data.** After about 0.6 s

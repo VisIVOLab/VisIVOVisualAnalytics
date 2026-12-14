@@ -918,6 +918,104 @@ Everything here was measured in a desktop browser (or by script) on the Mac,
 or on a cluster node from the Mac; the headset's own figures come from the
 [checks](#what-to-check-on-the-quest-3).
 
+### Refinement tiers against a level-0 reference (headless, local backend)
+
+What tiers 1 and 2 add to the quality of a still view, measured through the
+backend's own render session with the poses a headset sends (no browser, no
+headset): `validation/vr_refinement_tiers.py` (driver and report),
+`validation/vr_tiers_metrics.py` (pose, the page's feathered composite, PSNR,
+SSIM, depth error), `validation/vr_refinement_cubes.py` (synthetic cubes and
+their pyramids, built with the app's writer), `validation/figure_vr_refinement_tiers.py`
+(figures at print width). The full table, every pose and variant, is
+`validation/out/vr_refinement_tiers.md` (and `.csv`); the images and raw numbers
+stay in the git-ignored `validation/out/local/`.
+
+For each of three poses (cube centred, 0.2 m off the line of sight, close-up) with
+and without a clipping box, the frames of the whole level (`VISIVO_XR_BLOCKS=0`),
+of the blocks, and of the inset are compared with a **level-0 frame of the same
+pose, look and crop**: the backend's whole-level frame with the GPU budget raised
+until level 0 fits as one block, so only the level differs. Eyes 1024 px, 90 degree
+field of view, JPEG 95 (reference 100); the *floor* row is the reference itself at
+JPEG 95, the score of a perfect tier (not a strict bound: another JPEG encoding can land a little higher). PSNR is inside the inset's rectangle
+(36 degrees around the view axis) and on the whole frame, SSIM likewise, depth error
+in level-0 voxels. The inset is also composited over the tier-1 frame as the page
+draws it. Each pose is drawn by fresh sessions (nothing cached by the session; the
+OS file cache is warm).
+
+Apple M5 Max, 18 cores, 64 GiB, the backend's defaults (2 GiB GPU budget unless noted, 8 blocks of 256-voxel
+nodes, 1024 px eyes). PSNR (dB) in the inset rectangle, absolute, the mean of the three poses; the full
+views and the crops have their own baselines, so a gain is the difference of two cells of one row. *Inset*
+is what the page shows (the feathered inset over the tier-1 frame); the hard-edged inset alone is in the
+full table. The floor is the level-0 frame itself at JPEG 95, the score of a perfect tier. Only poses whose inset
+was served (all of them here) enter a row:
+
+| Cube | View | Whole level | Blocks | Inset (composited) | Floor |
+|---|---|---|---|---|---|
+| multiscale 1024³ (noise and blobs of 1.5 to 128 voxels) | full | 37.0 | 37.0 | 40.5 | 44.9 |
+| | crop | 43.0 | 48.5 | 48.4 | 48.7 |
+| HI-like thin disc 1024² × 256, 256 MiB budget | full | 41.9 | 41.9 | 45.2 | 46.3 |
+| | crop | 42.8 | 45.3 | 46.7 | 47.8 |
+| discs in noise 2000² × 520 (7.8 GiB) | full | 42.9 | 42.9 | 47.9 | 53.5 |
+| | crop | 44.4 | 44.7 | 52.6 | 54.8 |
+| Apertif DR1 cube 661² × 1218 (noise-dominated), 512 MiB budget | full | 37.3 | 37.8 | 41.2 | 46.1 |
+| | crop | 47.3 | 48.6 | 50.7 | 53.7 |
+| HCG 44 700² × 158 (real emission), 64 MiB budget | full | 47.8 | 47.8 | 53.4 | 56.2 |
+| | crop | 51.3 | 51.3 | 58.6 | 59.7 |
+
+Every inset was served as tier 2 (30 of 30, and again with the region kept). What the numbers say:
+
+- **Blocks help where the budget can hold them, and only with a crop.** With a crop they reach level 0 and come within
+  0.2 dB of the floor on the multiscale cube (48.5 against 48.7), 2.5 dB on the thin disc, 5.1 dB on the
+  Apertif cube. On the 2000² cube a crop needs more than 8 level-0 blocks, so the blocks are the whole level
+  except in the close-up (+0.3 dB on average), and on HCG 44 the frames match the whole level's to 0.1 dB although
+  the block set reaches level 0. **Without a crop they do not beat the whole level** (Apertif +0.5 dB,
+  the rest +0.0): when the whole level already uses the block count or the budget (a 1024³ cube in 256³ nodes is
+  eight blocks at level 1) no node can be refined and the frame *is* the whole level (the full table shows one
+  block at the same level). More blocks help a little: 16 on the multiscale cube gain 0.4 dB in the full view, 32 on
+  the 2000² cube gain 3.3 dB with a crop and nothing without; smaller nodes (128³, up to 24 blocks) lose 2.9 dB
+  against 256³ with a crop on the multiscale cube.
+- **The inset is the larger and steadier gain**: +3.3 to +8.2 dB over the whole level, 0.3 to 5.6 dB under the floor,
+  and it needs no GPU. It is **no better than the whole level when level 0 does not fit
+  `VISIVO_VR_RAYTRACE_BYTES`** (4 GiB): the centred full views of the 2000² cube (7.8 GiB) and of the multiscale cube
+  (whose region, the whole cube with its ghosts, is 4.3 GB) are drawn from level 1 (`inset.level` 1: 39.9 dB
+  against 39.9 for the whole level, 35.2 against 35.1). The feathered edge lets some of the coarse frame back in:
+  the composite is between 3.5 dB under and 1.1 dB over the inset alone.
+- **Depth.** For each pose, the median and the 95th percentile of |depth error| against the level-0 depth, in
+  level-0 voxels, where both frames have a first hit, and the share of the reference's samples the frame lacks;
+  the cells are the median over the six poses of each pose's median and of its 95th percentile, and the range of
+  the missing share.
+  "No depth" where fewer than 200 samples were compared or over half are missing.
+
+  | Cube | Whole level | Blocks | Inset alone |
+  |---|---|---|---|
+  | multiscale | 0.65 / 16.7, 8 to 24 % missing | 0.48 / 13.9, 1 to 24 % | 0.25 / 1.8, 1 to 9 % |
+  | thin disc | 0.35 / 1.1, 2 to 8 % | 0.34 / 1.1, 0 to 8 % | 0.16 / 0.5, 0 to 1 % |
+  | 2000² | 0.65 / 3.7, 11 to 30 % | 0.65 / 3.7, 11 to 30 % | 0.23 / 0.7, 1 to 12 % |
+  | HCG 44 | 0.32 / 1.0, 18 to 40 % | 0.32 / 1.0, 18 to 40 % | 0.18 / 0.5, 1 to 2 % |
+  | Apertif | no depth, 100 % missing | no depth in 5 of 6 poses, 39 to 100 % missing | 0.22 / 38, 27 to 32 % |
+
+  The Apertif cube is nearly all noise, and its whole level has almost no first hit (one pixel in six frames): the
+  pyramid's level 1 lowers the noise's standard deviation (0.0018 to 0.0011 in a middle slab) and only 2.5 × 10⁻⁶ of its
+  voxels exceed the 3.4 σ threshold the look starts at (1.7 × 10⁻⁴ at level 0), so there is next to nothing to hit. The frames carry valid depth (`depth_unavailable` is null, no readback failure); there is just
+  nothing to hit. The blocks hit only in the level-0 nodes they drew. The inset's 95th percentile of 38 voxels is
+  where one renderer hits a noise speckle and the other does not.
+- **Time from the still pose** (OS cache warm, fresh sessions, 1024 px eyes, five cubes, six views each, on a machine
+  that was not otherwise idle: load average 1.3 to 6.4 across the runs): whole level 0.30 to 1.6 s (median 0.44 s, the
+  read of the level included); blocks 0.32 to 2.1 s (median 0.63 s; two frames in 4 of 30 views, where the first shows
+  the whole level while the blocks load), and 0.05 to 0.30 s when the session has the blocks cached; inset 0.03 to
+  1.7 s the first time (median 0.22 s, the region read) and 0.02 to 0.31 s for the same region again. The page waits
+  600 ms of stillness before it asks, so the inset is on show 0.6 to 2.6 s (median 1.1 s) after the view stopped.
+- **Bytes**: a tier-1 JPEG with depth is 51 to 1480 KB (the structure of the cube sets it), an inset 13 to 409 KB;
+  the first frames of a pose read 38 to 1528 MB of blocks from a fresh session.
+
+At 1680 px per eye (Quest 3) on the multiscale cube the crops' blocks come within 0.4 dB of the floor and the
+composited inset within 0.8 dB (full views: 2.7 to 10.7 dB under); the tier-1 frame is 0.2 to 3.7 MB, settles
+in 0.6 to 1.3 s (whole level 0.60 to 0.68 s), the inset takes 0.11 to 1.1 s.
+
+Not measured here: a cold disk (every run reads the OS file cache; `purge` needs root), a GPU node, the headset's
+own decode and reprojection (the Quest checks of #185), and cubes of 2048 samples or more on a side (the level-0
+reference is one GPU texture of at most 2048 samples per side, so a 2400-pixel cube has no GPU reference).
+
 ### Refined frames on the Mac (desktop browser, local backend)
 
 HCG 44 (700 × 700 × 158), headless Chrome on an M5 Max (ANGLE Metal), a

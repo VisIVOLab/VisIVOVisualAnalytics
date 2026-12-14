@@ -16,6 +16,7 @@ Heavy/regenerable outputs are git-ignored; reproduce via the commands below.
 | §5 comparator's fit on discs of known kinematics | [README.md](README.md#the-method-on-its-own-synthetic-discs) | `kinematic_fit_synthetic.py` | `out/kinematic_fit_synthetic.{md,csv}` |
 | Default 3-D threshold from the noise (issue #93) | `out/threshold_from_noise.md` | `threshold_from_noise.py [--extra CUBE ...]` | `out/threshold_from_noise.{md,csv}` |
 | Splat brightness independent of the particle count (issue #457) | `out/splat_brightness_after.md` (before: `out/splat_brightness_before.md`) | `splat_brightness.py [--label NAME]` | `out/splat_brightness[_NAME].{md,csv}` |
+| VR refinement tiers against a level-0 reference (epic #897): PSNR/SSIM, depth error, times, bytes | [../docs/technical/vr/reference.md](../docs/technical/vr/reference.md#refinement-tiers-against-a-level-0-reference-headless-local-backend) | `vr_refinement_cubes.py`, `vr_refinement_tiers.py run/report`, `figure_vr_refinement_tiers.py` (helpers `vr_tiers_metrics.py`) | `out/vr_refinement_tiers.{md,csv}` (images and raw numbers in git-ignored `out/local/`) |
 | Fidelity of the headset's reduced cube (issue #167) | `out/vr_reduction_fidelity.md` | `vr_reduction_fidelity.py [--sofia-out DIR]` | `out/vr_reduction_fidelity.{md,csv}` |
 | **Figure 3** panels b/c/e/f (lasso on real HI galaxy) | — | `figure3_lasso_hgc44.py` | `out/figure3_lasso.png` |
 | **Figure 7** (cosmic flows: streamlines + basins) | [velocity_field.md](velocity_field.md) | `velocity_field_demo.py` | `out/velocity_field.png` |
