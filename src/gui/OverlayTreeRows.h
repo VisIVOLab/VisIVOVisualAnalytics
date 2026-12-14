@@ -30,6 +30,18 @@ enum class Kind { Catalogue, Contours, Measurement, Annotation };
 /// The keys the window and the tree know a row by. A contour set is known by
 /// the address of its layer: its position in the list moves when another goes.
 inline QString catalogueKey() { return QStringLiteral("catalogue"); }
+/// One of several catalogue overlays (#889) is known by the id it was given when it
+/// was loaded, which does not move when another is removed.
+inline QString catalogueKey(int id) { return QStringLiteral("catalogue:%1").arg(id); }
+/// The id inside a catalogue key, or -1 for the old single key and for any other row.
+inline int catalogueIdOfKey(const QString &key)
+{
+    if (!key.startsWith(QStringLiteral("catalogue:")))
+        return -1;
+    bool ok = false;
+    const int id = key.mid(10).toInt(&ok);
+    return ok ? id : -1;
+}
 inline QString ownContoursKey() { return QStringLiteral("contours:own"); }
 inline QString contourSetKey(const void *set)
 {
@@ -106,6 +118,23 @@ inline OverlayRow catalogueRow(int sources, bool visible, const QString &color, 
     row.visible = visible;
     row.tooltip = QStringLiteral("The catalogue overlay of this image. Untick to hide it; "
                                  "right-click to colour or remove it (Delete).");
+    return row;
+}
+
+/// One catalogue overlay of several (#889): "VLKB filaments · 12 sources". The row
+/// carries the overlay's own name, colour and visibility. @p perBand as above.
+inline OverlayRow catalogueRow(int id, const QString &name, int sources, bool visible,
+                               const QString &color, bool perBand)
+{
+    OverlayRow row = catalogueRow(sources, visible, color, perBand);
+    row.key = catalogueKey(id);
+    row.text = QStringLiteral("%1 · %2 source%3")
+                       .arg(name.isEmpty() ? QStringLiteral("Catalogue") : name)
+                       .arg(sources)
+                       .arg(sources == 1 ? QStringLiteral("") : QStringLiteral("s"));
+    row.tooltip = QStringLiteral("%1, a catalogue overlay of this image. Untick to hide it; "
+                                 "right-click to colour, label or remove it (Delete).")
+                          .arg(name.isEmpty() ? QStringLiteral("This catalogue") : name);
     return row;
 }
 

@@ -10,6 +10,7 @@
 #include "app/SessionRemoval.h"
 
 #include <QHash>
+#include <QIcon>
 #include <QList>
 #include <QString>
 #include <QWidget>
@@ -84,6 +85,7 @@ public:
     void selectForView(const QString &viewTag, const QString &productId);
 
 private:
+    QIcon swatchIcon(const QString &color);
     /// True while the code, not the user, moves the selection: such a move must
     /// stay passive (a product registering itself must never steal a pane).
     bool m_selectingProgrammatically = false;
@@ -133,6 +135,8 @@ signals:
     void productVisibilityRequested(const QString &productId, bool shown);
     /// (#861) A check box of an overlay row, or of the Overlays node (every row).
     void overlayVisibilityRequested(const QStringList &keys, bool visible);
+    /// (#889) An overlay row became the current row (a click, the arrow keys).
+    void overlaySelected(const QString &key);
     /// (#861) Double-click on an overlay row.
     void overlayActivated(const QString &key);
     /// (#861) Right-click on an overlay row.
@@ -240,6 +244,7 @@ private:
     bool m_updatingOverlays = false;   ///< setOverlays() is writing rows
     bool m_updatingProductChecks = false;   ///< syncProductChecks() is writing boxes
     bool m_regionProvenance = false;   ///< see setProvenanceFollowsRegions()
+    QHash<QString, QIcon> m_swatchIcons;   ///< one icon per colour, reused by every row written
     QString m_overlaySignature;        ///< rows shown now (OverlayTreeView::signature)
     QStandardItemModel *m_model = nullptr;
     QString m_ownerScope;              ///< this tree's window scope; empty = unscoped (show all)

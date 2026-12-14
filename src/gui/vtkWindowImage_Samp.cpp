@@ -101,8 +101,7 @@ void vtkWindowImage::sampMouseReleased()
     // user means to point at.
     if (this->m_sampPressTaken || this->isInteractionToolActive())
         return;
-    if (this->catalogueOverlayLoaded && this->actionShowCatalogueOverlay
-        && this->actionShowCatalogueOverlay->isChecked() && this->selectedCatalogueSourceIndex >= 0)
+    if (const auto picked = this->selectedCatalogueSource(); picked.layer && picked.layer->visible)
         return;
     auto *renderer = this->rendererAt(p[0], p[1]);
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex())

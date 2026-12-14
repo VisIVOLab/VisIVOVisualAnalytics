@@ -347,6 +347,8 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestOverlayTreeRows.h
     test_overlay_tree_rows.cpp
+    TestCatalogueOverlays.h
+    test_catalogue_overlays.cpp
     TestMeasurementList.h
     test_measurement_list.cpp
     TestArrowGesture.h

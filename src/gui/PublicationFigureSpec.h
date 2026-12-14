@@ -225,6 +225,7 @@ struct Options
     bool contours{ false };
     bool regions{ false };
     bool annotations{ false };
+    bool catalogues{ false };   ///< every catalogue overlay the window shows (#889)
     // Output
     double widthIn{ 8.0 };
     double heightIn{ 6.5 };
@@ -273,6 +274,7 @@ inline QVariantMap optionsToMap(const Options &o)
     m.insert(QStringLiteral("contours"), o.contours);
     m.insert(QStringLiteral("regions"), o.regions);
     m.insert(QStringLiteral("annotations"), o.annotations);
+    m.insert(QStringLiteral("catalogues"), o.catalogues);
     m.insert(QStringLiteral("widthIn"), o.widthIn);
     m.insert(QStringLiteral("heightIn"), o.heightIn);
     m.insert(QStringLiteral("dpi"), o.dpi);
@@ -314,7 +316,7 @@ inline Options optionsFromMap(const QVariantMap &m, const Options &base = {})
     str("scaleBarUnit", o.scaleBarUnit); str("scaleBarPosition", o.scaleBarPosition);
     flag("compass", o.compass);        str("compassPosition", o.compassPosition);
     flag("contours", o.contours);      flag("regions", o.regions);
-    flag("annotations", o.annotations);
+    flag("annotations", o.annotations);   flag("catalogues", o.catalogues);
     num("widthIn", o.widthIn);         num("heightIn", o.heightIn);
     if (m.contains(QStringLiteral("dpi")))
         o.dpi = m.value(QStringLiteral("dpi")).toInt();
@@ -382,6 +384,88 @@ inline QJsonArray contourRegions(const std::vector<visivo::contours::LineSource>
     return out;
 }
 
+/// One outline of a catalogue overlay (a source's ellipse or filament, one arm of a
+/// marker's cross) in the image's 0-based pixels, with the colour it is drawn in.
+struct CataloguePolyline
+{
+    std::vector<std::array<double, 2>> pts;
+    QString colour;   ///< "#rrggbb"
+};
+
+/// The visible catalogue overlays as canonical image-frame lines and polygons (1-based
+/// pixels), each in its own colour, so a figure shows every overlay the window does. A
+/// run that comes back to its first point is a polygon (the repeated vertex dropped).
+inline QJsonArray catalogueRegions(const std::vector<CataloguePolyline> &polylines,
+                                   double lineWidth = 1.2)
+{
+    QJsonArray out;
+    for (const CataloguePolyline &pl : polylines) {
+        std::vector<std::array<double, 2>> pts = pl.pts;
+        const bool closed = pts.size() >= 4 && pts.front() == pts.back();
+        if (closed)
+            pts.pop_back();
+        if (pts.size() < 2)
+            continue;
+        const bool whole = std::all_of(pts.begin(), pts.end(), [](const std::array<double, 2> &p) {
+            return std::isfinite(p[0]) && std::isfinite(p[1]);
+        });
+        if (!whole)
+            continue;
+        QJsonArray points;
+        for (const auto &p : pts)
+            points.append(QJsonArray{ p[0] + 1.0, p[1] + 1.0 });
+        out.append(QJsonObject{
+                { "shape", closed ? "polygon" : "line" }, { "frame", "image" }, { "unit", "pix" },
+                { "points", points },
+                { "props", QJsonObject{ { "color", pl.colour }, { "width", lineWidth } } } });
+    }
+    return out;
+}
+
+/// Which outlines of each catalogue overlay a figure keeps when together they have more
+/// vertices than the backend draws. @p sizes holds the vertex count of every outline of
+/// every overlay. The budget is shared out so that each overlay is drawn: a small one is
+/// kept whole, the larger ones split what is left equally and are thinned evenly (every
+/// n-th outline, not the first ones).
+inline std::vector<std::vector<bool>> thinForBudget(
+        const std::vector<std::vector<std::size_t>> &sizes, std::size_t budget)
+{
+    const std::size_t layers = sizes.size();
+    std::vector<std::size_t> totals(layers, 0);
+    for (std::size_t l = 0; l < layers; ++l)
+        for (const std::size_t n : sizes[l])
+            totals[l] += n;
+    std::vector<std::size_t> order(layers);
+    for (std::size_t l = 0; l < layers; ++l)
+        order[l] = l;
+    std::sort(order.begin(), order.end(),
+              [&](std::size_t a, std::size_t b) { return totals[a] < totals[b]; });
+    std::vector<std::size_t> allowed(layers, 0);
+    std::size_t left = budget;
+    for (std::size_t k = 0; k < layers; ++k) {
+        const std::size_t l = order[k];
+        const std::size_t share = left / (layers - k);
+        allowed[l] = std::min(totals[l], share);
+        left -= allowed[l];
+    }
+    std::vector<std::vector<bool>> keep(layers);
+    for (std::size_t l = 0; l < layers; ++l) {
+        keep[l].assign(sizes[l].size(), true);
+        if (allowed[l] >= totals[l])
+            continue;
+        const double fraction = totals[l] ? double(allowed[l]) / double(totals[l]) : 0.0;
+        double credit = 0.0;   // vertices owed, in units of a kept outline's own size
+        for (std::size_t p = 0; p < sizes[l].size(); ++p) {
+            const double n = double(sizes[l][p]);
+            credit += fraction * n;
+            keep[l][p] = credit >= n;
+            if (keep[l][p])
+                credit -= n;
+        }
+    }
+    return keep;
+}
+
 /// What a request body may draw over the image. The contour lines are made on
 /// first use and kept, so a preview after each edit does not join them again.
 class Overlays
@@ -390,6 +474,10 @@ public:
     std::vector<visivo::contours::LineSource> contourSources;
     QJsonArray regions;
     QJsonArray annotations;
+    QJsonArray catalogues;   ///< see catalogueRegions()
+    /// Which catalogue overlays a figure thinned to stay within what the backend draws;
+    /// empty when none was. The dialog says so beside the option.
+    QString cataloguesNote;
 
     QJsonArray contours() const
     {
@@ -498,6 +586,8 @@ inline QJsonObject requestBody(const QString &datasetId, const Options &o, const
         add(ov.regions);
     if (o.annotations)
         add(ov.annotations);
+    if (o.catalogues)
+        add(ov.catalogues);
     b["regions"] = regions;
     if (rgb && rgb->makePng && !rgb->channels.empty()) {
         // A preview needs no more pixels than it draws, and a file no more than the

@@ -10,7 +10,10 @@
 #include "app/BackendClient.h"
 #include "app/DiagnosticsManager.h"
 #include "app/ThemeManager.h"
+#include "CatalogueOverlayPolicy.h"
 #include "CatalogueTableModel.h"
+#include "OverlayTreeRows.h"
+#include "VlkbBandColours.h"
 #include "WorkspaceChrome.h"
 #include "InspectorPanel.h"
 #include "ColorMaps.h"
@@ -135,25 +138,53 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTableView>
+#include "ColourSheet.h"
+#include <QScopedValueRollback>
+#include <QTabBar>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <memory>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <sstream>
 
 using namespace Qt::StringLiterals;
 using namespace CubeGeom;  // shared viewport-geometry helpers (deduplicated)
+namespace vo = visivo::overlays;
 
 // ── Catalogue overlay ────────────────────────────────────────────────────────
 // Extracted verbatim from vtkWindowImage.cpp. DS9/CSV/CRTF source catalogues as
 // an interactive overlay (table, labels, hover, selection). Geometry helpers
 // (computeVisibleImageBounds2D, pointInVisibleBounds) come from CubeGeom.
 
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#elif defined(__linux__)
+#include <malloc.h>
+#endif
+
 namespace {
+/// What the program has allocated and not freed (not the resident size, which the allocator
+/// keeps above it after a free): with VISIVO_CATALOGUE_DEBUG=1 removing an overlay logs it,
+/// so memory the allocator merely keeps is told from memory the program still holds (#889).
+std::size_t heapInUseBytes()
+{
+#ifdef __APPLE__
+    malloc_statistics_t s;
+    malloc_zone_statistics(nullptr, &s);
+    return s.size_in_use;
+#elif defined(__linux__) && defined(__GLIBC__)
+    return static_cast<std::size_t>(mallinfo().uordblks);
+#else
+    return 0;
+#endif
+}
 constexpr double catalogueMarkerHalfSize = 3.0;
 constexpr int maxCatalogueLabelCount = 200;
 constexpr int smartCatalogueLabelMaxVisible = 24;
@@ -317,7 +348,7 @@ void vtkWindowImage::loadCatalogueOverlay()
 
 // Project a parsed/queried catalogue onto the current image WCS and display it —
 // the shared back end for both file overlays and the catalogue cross-match.
-void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResult &parsed)
+CatalogueOverlayLayer *vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResult &parsed)
 {
     // However this returns, the overlays block ends up showing the count that
     // is actually on screen.
@@ -335,7 +366,7 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
                         return entry.frame != CatalogueOverlayEntry::Frame::Image;
                     })
         && this->catalogueBlockedByFrame(u"Catalogue Overlay"_s))
-        return;
+        return nullptr;
     if (!this->remoteHasCelestialAxes()) {
         const bool hasImageEntries = std::any_of(
                 parsed.entries.cbegin(), parsed.entries.cend(), [](const CatalogueOverlayEntry &entry) {
@@ -346,22 +377,18 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
         } else {
         QMessageBox::warning(this, u"Catalogue Overlay"_s,
                              u"Catalogue overlay requires celestial WCS information."_s);
-        return;
+        return nullptr;
         }
     }
 
-    this->catalogueOverlayEntries.clear();
-    this->catalogueOverlayPixels.clear();
-    this->catalogueOverlayPolylines.clear();
-    this->catalogueOverlayPolylineColors.clear();
-    this->catalogueOverlayPolylineBand.clear();
-    this->m_vlkbHiddenBands.clear();
-    this->catalogueOverlaySourceFirstPolyline.clear();
-    this->catalogueOverlaySourcePolylineCount.clear();
-    this->catalogueOverlayLabels.clear();
-    this->catalogueOverlayLabelIndices.clear();
-    this->hoveredCatalogueSourceIndex = -1;
-    this->selectedCatalogueSourceIndex = -1;
+    // Built apart and put on the image only when something landed on it: the overlays
+    // already there stay as they are until this one is ready.
+    std::unique_ptr<CatalogueOverlayLayer> built = CatalogueOverlayLayer::create();
+    CatalogueOverlayLayer &L = *built;
+    L.name = parsed.sourceLabel.isEmpty() ? u"Catalogue"_s : parsed.sourceLabel;
+    // The same file again replaces its overlay; a file of the same name from another
+    // folder is another overlay and is told apart by its folder.
+    L.sourceKey = parsed.sourcePath.isEmpty() ? L.name : parsed.sourcePath;
     int skippedProjection = 0;
     // Sky-frame markers are drawn as a small cross in full-res world units. A fixed
     // 3-px cross is invisible on a multi-thousand-pixel image (and on a decimated LOD
@@ -383,7 +410,7 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
     for (const CatalogueOverlayEntry &entry : parsed.entries) {
         CatalogueOverlayEntry storedEntry = entry;
         std::array<double, 2> anchor{ 0.0, 0.0 };
-        const int firstPolyline = static_cast<int>(this->catalogueOverlayPolylines.size());
+        const int firstPolyline = static_cast<int>(L.polylines.size());
         if (entry.frame == CatalogueOverlayEntry::Frame::Image) {
             anchor = { entry.pixelX, entry.pixelY };
             if (entry.shape == CatalogueOverlayEntry::Shape::Ellipse) {
@@ -393,7 +420,7 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
                     ++skippedProjection;
                     continue;
                 }
-                this->catalogueOverlayPolylines.push_back(std::move(ellipse));
+                L.polylines.push_back(std::move(ellipse));
             } else if (entry.shape == CatalogueOverlayEntry::Shape::Polyline) {
                 if (entry.polyline.size() < 2) {
                     ++skippedProjection;
@@ -403,7 +430,7 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
                 double cx = 0.0, cy = 0.0;
                 for (const auto &p : entry.polyline) { cx += p[0]; cy += p[1]; }
                 anchor = { cx / entry.polyline.size(), cy / entry.polyline.size() };
-                this->catalogueOverlayPolylines.push_back(entry.polyline);
+                L.polylines.push_back(entry.polyline);
             }
         } else {
             if (!this->catalogueWorldToPixel(entry.raDeg, entry.decDeg, anchor)) {
@@ -411,98 +438,92 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
                 continue;
             }
 
-            this->catalogueOverlayPolylines.push_back(
+            L.polylines.push_back(
                     { { anchor[0] - markerHalfSize, anchor[1] },
                       { anchor[0] + markerHalfSize, anchor[1] } });
-            this->catalogueOverlayPolylines.push_back(
+            L.polylines.push_back(
                     { { anchor[0], anchor[1] - markerHalfSize },
                       { anchor[0], anchor[1] + markerHalfSize } });
         }
         storedEntry.pixelX = anchor[0];
         storedEntry.pixelY = anchor[1];
-        this->catalogueOverlayEntries.push_back(storedEntry);
-        this->catalogueOverlayPixels.push_back(anchor);
-        this->catalogueOverlaySourceFirstPolyline.push_back(firstPolyline);
-        this->catalogueOverlaySourcePolylineCount.push_back(
-                static_cast<int>(this->catalogueOverlayPolylines.size()) - firstPolyline);
-        this->catalogueOverlayLabels.push_back(entry.label);
+        L.entries.push_back(storedEntry);
+        L.pixels.push_back(anchor);
+        L.sourceFirstPolyline.push_back(firstPolyline);
+        L.sourcePolylineCount.push_back(
+                static_cast<int>(L.polylines.size()) - firstPolyline);
+        L.labelTexts.push_back(entry.label);
         // Per-polyline colour + band tag (parallel to catalogueOverlayPolylines).
         const bool custom = entry.color[0] >= 0.0;
         const std::array<unsigned char, 3> rgb = custom
-                ? std::array<unsigned char, 3>{
-                        static_cast<unsigned char>(std::clamp(entry.color[0], 0.0, 1.0) * 255.0),
-                        static_cast<unsigned char>(std::clamp(entry.color[1], 0.0, 1.0) * 255.0),
-                        static_cast<unsigned char>(std::clamp(entry.color[2], 0.0, 1.0) * 255.0) }
+                ? visivo::vlkb::toBytes({ entry.color[0], entry.color[1], entry.color[2] })
                 : std::array<unsigned char, 3>{ 255, 115, 38 };   // default overlay orange
         for (int p = firstPolyline;
-             p < static_cast<int>(this->catalogueOverlayPolylines.size()); ++p) {
-            this->catalogueOverlayPolylineColors.push_back(rgb);
-            this->catalogueOverlayPolylineBand.push_back(entry.band);
+             p < static_cast<int>(L.polylines.size()); ++p) {
+            L.polylineColors.push_back(rgb);
+            L.polylineBand.push_back(entry.band);
         }
     }
 
-    if (this->catalogueOverlayPixels.empty()) {
-        // Nothing landed on the image: take the PREVIOUS overlay down as well.
-        // Clearing only the table left the old actors drawn over the image with
-        // an empty list beside them - the one state that says two things at once.
-        // clearCatalogueOverlay() is the single place that knows what an overlay
-        // consists of (actors, labels, highlights, band panel, re-render).
-        this->catalogueOverlayExtraFields.clear();
-        this->clearCatalogueOverlay();
-        this->refreshCatalogueTable();
+    if (L.pixels.empty()) {
+        // Nothing landed on the image: the overlay of the same name this load would have
+        // replaced goes as well. Leaving it drawn beside a message that says nothing was
+        // found is the one state that says two things at once.
+        for (const auto &other : this->m_catalogueLayers) {
+            if (other->sourceKey == L.sourceKey) {
+                this->removeCatalogueLayer(other->id);
+                break;
+            }
+        }
         QMessageBox::warning(this, u"Catalogue Overlay"_s,
                              u"No sources could be projected onto the current image WCS."_s);
-        return;
+        return nullptr;
     }
 
-    this->catalogueOverlayLoaded = true;
-    this->catalogueOverlayFrameLabel = parsed.frameLabel;
-    this->catalogueOverlayExtraFields = parsed.extraFields;
-    this->catalogueOverlaySummary =
-            u"%1 sources from %2 (%3)"_s.arg(this->catalogueOverlayPixels.size())
-                    .arg(parsed.sourceLabel, parsed.frameLabel);
-    this->rebuildCatalogueOverlay();
-    // The VLKB band dock only applies to multi-band source overlays: hide it for
-    // any overlay without band tags (CSV/ds9/cross-match/filaments). For VLKB
-    // sources onVlkbCatalogueReady re-shows it via ensureVlkbBandPanel().
-    const bool hasBands =
-            std::any_of(this->catalogueOverlayPolylineBand.cbegin(),
-                        this->catalogueOverlayPolylineBand.cend(),
-                        [](const QString &b) { return !b.isEmpty(); });
-    if (!hasBands) {
-        releaseToolSettings(u"Catalogue overlay"_s);
-        refreshToolSettingsPanel(/*reveal=*/false);
+    L.frameLabel = parsed.frameLabel;
+    L.extraFields = parsed.extraFields;
+    L.summary = u"%1 sources from %2 (%3)"_s.arg(L.pixels.size()).arg(parsed.sourceLabel,
+                                                                       parsed.frameLabel);
+    L.computeBounds();
+    const bool replacing = std::any_of(this->m_catalogueLayers.cbegin(), this->m_catalogueLayers.cend(),
+                                       [&](const auto &other) { return other->sourceKey == L.sourceKey; });
+    if (!replacing) {
+        QStringList taken;
+        for (const auto &other : this->m_catalogueLayers)
+            taken << other->name;
+        const QString folder = parsed.sourcePath.isEmpty()
+                ? QString()
+                : QFileInfo(parsed.sourcePath).absoluteDir().dirName();
+        L.name = vo::uniqueOverlayName(taken, L.name, folder);
     }
-    this->refreshCatalogueTable();
-    this->updateCatalogueInfoPanel();
-    if (this->actionShowCatalogueOverlay) {
-        this->actionShowCatalogueOverlay->setEnabled(true);
-        this->actionShowCatalogueOverlay->setChecked(true);
-    }
-    if (this->actionShowCatalogueLabels) {
-        this->actionShowCatalogueLabels->setEnabled(true);
-        this->actionShowCatalogueLabels->setChecked(true);
-    }
-    if (this->actionClearCatalogueOverlay) {
-        this->actionClearCatalogueOverlay->setEnabled(true);
-    }
-    this->setCatalogueOverlayVisible(true);
+    CatalogueOverlayLayer *placed = this->installCatalogueLayer(std::move(built));
+    this->rebuildCatalogueOverlay(*placed);
+    placed->actor->SetVisibility(placed->visible ? 1 : 0);
+    // A load shows the table; switching between overlays later does not reopen a dock the
+    // user closed.
+    if (this->catalogueDock && placed->visible)
+        this->catalogueDock->show();
+    // The table, the Tools entries and the Inspector block are about the overlay just
+    // loaded; its band panel (VLKB sources only) is mounted by that caller.
+    this->setActiveCatalogue(placed->id);
+    this->updateCatalogueOverlayLabels();
     // One message, caveat included: a warning shown before this line was
     // overwritten by it in the same synchronous flow.
     const QString loaded =
             u"Catalogue overlay loaded: %1 sources (%2)."_s
-                    .arg(this->catalogueOverlayPixels.size())
+                    .arg(placed->pixels.size())
                     .arg(parsed.frameLabel);
     this->showPersistentStatusMessage(
             parsed.errorMessage.isEmpty() ? loaded : loaded + u" "_s + parsed.errorMessage,
             parsed.errorMessage.isEmpty() ? 3000 : 8000);
     if (skippedProjection > 0 || parsed.skippedEntries > 0) {
         qDebug().noquote() << QStringLiteral("[catalogue] loaded=%1 skipped_parse=%2 skipped_wcs=%3")
-                                          .arg(this->catalogueOverlayPixels.size())
+                                          .arg(L.pixels.size())
                                           .arg(parsed.skippedEntries)
                                           .arg(skippedProjection);
     }
     ui->vtk->renderWindow()->Render();
+    return placed;
 }
 
 void vtkWindowImage::crossmatchCatalogue()
@@ -644,91 +665,158 @@ void vtkWindowImage::recordCrossmatch(int matches)
                                   record);
 }
 
-void vtkWindowImage::clearCatalogueOverlay()
+CatalogueOverlayLayer *vtkWindowImage::catalogueLayerById(int id) const
 {
+    for (const auto &layer : this->m_catalogueLayers)
+        if (layer->id == id)
+            return layer.get();
+    return nullptr;
+}
+
+CatalogueOverlayLayer *vtkWindowImage::activeCatalogue() const
+{
+    return this->catalogueLayerById(this->m_activeCatalogueId);
+}
+
+CatalogueOverlayLayer *vtkWindowImage::catalogueLayerOfKey(const QString &key) const
+{
+    return this->catalogueLayerById(vo::catalogueIdOfKey(key));
+}
+
+CatalogueOverlayLayer *vtkWindowImage::installCatalogueLayer(
+        std::unique_ptr<CatalogueOverlayLayer> layer)
+{
+    auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+    // The table reads the entries of the active overlay: it lets go before they go.
+    this->detachCatalogueTable();
+    CatalogueOverlayLayer *placed = nullptr;
+    const auto same = std::find_if(this->m_catalogueLayers.begin(), this->m_catalogueLayers.end(),
+                                   [&](const auto &other) { return other->sourceKey == layer->sourceKey; });
+    if (same != this->m_catalogueLayers.end()) {
+        // The same catalogue again (a new query, the file reloaded): it takes the place, the
+        // row, the colour, the visibility, the labels and the bands switched off of the one
+        // on the image.
+        CatalogueOverlayLayer &old = **same;
+        layer->id = old.id;
+        layer->name = old.name;
+        layer->colour = old.colour;
+        layer->visible = old.visible;
+        layer->labels = old.labels;
+        layer->hiddenBands = old.hiddenBands;
+        layer->replacedExisting = true;
+        old.removeFrom(renderer);
+        old.release();
+        *same = std::move(layer);
+        placed = same->get();
+    } else {
+        layer->id = this->m_nextCatalogueId++;
+        QStringList inUse;
+        for (const auto &other : this->m_catalogueLayers)
+            inUse << other->colour.name();
+        layer->colour = QColor(vo::nextCatalogueColour(inUse));
+        this->m_catalogueLayers.push_back(std::move(layer));
+        placed = this->m_catalogueLayers.back().get();
+    }
+    placed->actor->GetProperty()->SetColor(placed->colour.redF(), placed->colour.greenF(),
+                                           placed->colour.blueF());
+    placed->addTo(renderer);
+    this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
+    return placed;
+}
+
+void vtkWindowImage::removeCatalogueLayer(int id)
+{
+    const auto it = std::find_if(this->m_catalogueLayers.begin(), this->m_catalogueLayers.end(),
+                                 [id](const auto &layer) { return layer->id == id; });
+    if (it == this->m_catalogueLayers.end())
+        return;
     // However this returns, the overlays block ends up showing the count that
     // is actually on screen.
     const QScopeGuard overlaysGuard([this]() { this->refreshOverlaysBlock(); });
-    this->catalogueOverlayLoaded = false;
-    this->catalogueOverlayPixels.clear();
-    this->catalogueOverlayEntries.clear();
-    this->catalogueOverlayPolylines.clear();
-    this->catalogueOverlayPolylineColors.clear();
-    this->catalogueOverlayPolylineBand.clear();
-    this->m_vlkbHiddenBands.clear();
-    releaseToolSettings(u"Catalogue overlay"_s);
-    refreshToolSettingsPanel(/*reveal=*/false);
-    this->catalogueOverlayData->GetCellData()->SetScalars(nullptr);
-    if (auto *m = this->catalogueOverlayActor->GetMapper())
-        m->ScalarVisibilityOff();
-    this->catalogueOverlaySourceFirstPolyline.clear();
-    this->catalogueOverlaySourcePolylineCount.clear();
-    this->catalogueOverlayLabels.clear();
-    this->catalogueOverlayLabelIndices.clear();
-    this->catalogueOverlaySummary.clear();
-    this->hoveredCatalogueSourceIndex = -1;
-    this->selectedCatalogueSourceIndex = -1;
-    // Initialize(), not Reset(): Reset keeps the allocated buffers, and removing the
-    // overlay is meant to give them back (#861).
-    this->catalogueOverlayPoints->Initialize();
-    this->catalogueOverlayCells->Initialize();
-    this->catalogueOverlayData->Modified();
-    this->catalogueHoverOverlayPoints->Initialize();
-    this->catalogueHoverOverlayCells->Initialize();
-    this->catalogueHoverOverlayData->Modified();
-    this->catalogueSelectionOverlayPoints->Initialize();
-    this->catalogueSelectionOverlayCells->Initialize();
-    this->catalogueSelectionOverlayData->Modified();
-    if (auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer()) {
-        for (const auto &actor : this->catalogueOverlayLabelActors) {
-            renderer->RemoveViewProp(actor);
-        }
-    }
-    this->catalogueOverlayLabelActors.clear();
-    this->catalogueOverlayActor->VisibilityOff();
-    this->catalogueHoverOverlayActor->VisibilityOff();
-    this->catalogueSelectionOverlayActor->VisibilityOff();
+    this->detachCatalogueTable();   // before the entries go
+    this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
+    const bool memoryDebug = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") != 0;
+    const std::size_t heapBefore = memoryDebug ? heapInUseBytes() : 0;
+    const QString removedName = (*it)->name;
+    auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+    (*it)->removeFrom(renderer);
     // Removing the overlay frees what it held, not only its length (#861): a catalogue
     // of a few hundred thousand sources keeps its capacity after clear().
-    this->catalogueOverlayPixels.shrink_to_fit();
-    this->catalogueOverlayEntries.shrink_to_fit();
-    this->catalogueOverlayPolylines.shrink_to_fit();
-    this->catalogueOverlayPolylineColors.shrink_to_fit();
-    this->catalogueOverlayPolylineBand.shrink_to_fit();
-    this->catalogueOverlaySourceFirstPolyline.shrink_to_fit();
-    this->catalogueOverlaySourcePolylineCount.shrink_to_fit();
-    this->catalogueOverlayLabels.squeeze();
-    this->catalogueOverlayLabelIndices.shrink_to_fit();
-    // The colour chosen for it goes with it: the next catalogue starts orange.
-    if (this->m_catalogueOverlayColour.isValid()) {
-        this->m_catalogueOverlayColour = QColor();
-        this->catalogueOverlayActor->GetProperty()->SetColor(1.0, 0.45, 0.15);
+    (*it)->release();
+    this->m_catalogueLayers.erase(it);
+    if (memoryDebug)
+        qInfo().noquote() << QStringLiteral("[catalogue] removed '%1': heap in use %2 MB -> %3 MB")
+                                     .arg(removedName)
+                                     .arg(double(heapBefore) / 1e6, 0, 'f', 1)
+                                     .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1);
+    if (this->m_activeCatalogueId == id) {
+        this->m_activeCatalogueId = this->m_catalogueLayers.empty()
+                ? -1
+                : this->m_catalogueLayers.back()->id;
     }
-    if (this->actionShowCatalogueOverlay) {
-        const QSignalBlocker blocker(this->actionShowCatalogueOverlay);
-        this->actionShowCatalogueOverlay->setChecked(false);
-        this->actionShowCatalogueOverlay->setEnabled(false);
-    }
-    if (this->actionShowCatalogueLabels) {
-        const QSignalBlocker blocker(this->actionShowCatalogueLabels);
-        this->actionShowCatalogueLabels->setChecked(false);
-        this->actionShowCatalogueLabels->setEnabled(false);
-    }
-    if (this->actionClearCatalogueOverlay) {
-        this->actionClearCatalogueOverlay->setEnabled(false);
-    }
-    this->refreshCatalogueTable();
-    this->updateCatalogueInfoPanel();
+    this->setActiveCatalogue(this->m_activeCatalogueId);
     ui->vtk->renderWindow()->Render();
 }
 
-void vtkWindowImage::setCatalogueOverlayColour(const QColor &colour)
+void vtkWindowImage::clearCatalogueOverlay()
 {
-    if (!colour.isValid() || !this->catalogueOverlayLoaded)
+    if (const CatalogueOverlayLayer *active = this->activeCatalogue())
+        this->removeCatalogueLayer(active->id);
+}
+
+void vtkWindowImage::clearAllCatalogueOverlays()
+{
+    std::vector<int> ids;
+    for (const auto &layer : this->m_catalogueLayers)
+        ids.push_back(layer->id);
+    for (const int id : ids)
+        this->removeCatalogueLayer(id);
+}
+
+void vtkWindowImage::setActiveCatalogue(int id)
+{
+    if (!this->catalogueLayerById(id) && !this->m_catalogueLayers.empty())
+        id = this->m_catalogueLayers.back()->id;
+    this->m_activeCatalogueId = this->m_catalogueLayers.empty() ? -1 : id;
+    this->refreshCatalogueTabs();
+    this->refreshCatalogueTable();
+    this->syncCatalogueActions();
+    this->refreshCatalogueSettings();
+    this->updateCatalogueInfoPanel();
+    this->refreshOverlaysBlock();
+}
+
+void vtkWindowImage::syncCatalogueActions()
+{
+    const CatalogueOverlayLayer *active = this->activeCatalogue();
+    // Without the signals: the toggles only show the state, the overlay holds it.
+    const auto show = [&](QAction *action, bool enabled, bool checked, bool checkable) {
+        if (!action)
+            return;
+        const QSignalBlocker blocker(action);
+        action->setEnabled(enabled);
+        if (checkable)
+            action->setChecked(checked);
+    };
+    show(this->actionShowCatalogueOverlay, active != nullptr, active && active->visible, true);
+    show(this->actionShowCatalogueLabels, active != nullptr, active && active->labels, true);
+    show(this->actionClearCatalogueOverlay, active != nullptr, false, false);
+    show(this->actionClearAllCatalogueOverlays, !this->m_catalogueLayers.empty(), false, false);
+    this->refreshOverlaysBlock();
+}
+
+QColor vtkWindowImage::askOverlayColour(const QColor &initial, const QString &title)
+{
+    // The one place a catalogue colour is asked: the overlay's and each VLKB band's.
+    return visivo::runColourSheet(this, initial, title);
+}
+
+void vtkWindowImage::setCatalogueOverlayColour(CatalogueOverlayLayer &layer, const QColor &colour)
+{
+    if (!colour.isValid())
         return;
-    this->m_catalogueOverlayColour = colour;
-    this->catalogueOverlayActor->GetProperty()->SetColor(colour.redF(), colour.greenF(),
-                                                         colour.blueF());
+    layer.colour = colour;
+    layer.actor->GetProperty()->SetColor(colour.redF(), colour.greenF(), colour.blueF());
     // The labels take the colour at the next update (the selected one keeps its own).
     this->updateCatalogueOverlayLabels();
     this->refreshOverlaysBlock();
@@ -736,50 +824,76 @@ void vtkWindowImage::setCatalogueOverlayColour(const QColor &colour)
         ui->vtk->renderWindow()->Render();
 }
 
-void vtkWindowImage::setCatalogueOverlayVisible(bool visible)
+void vtkWindowImage::setCatalogueLayerVisible(CatalogueOverlayLayer &layer, bool visible)
 {
-    const bool effectiveVisible = visible && this->catalogueOverlayLoaded;
-    this->catalogueOverlayActor->SetVisibility(effectiveVisible ? 1 : 0);
-    if (effectiveVisible) {
-        this->updateCatalogueOverlayLabels();
-    } else {
-        for (const auto &actor : this->catalogueOverlayLabelActors) {
-            actor->SetVisibility(0);
-        }
-        this->catalogueHoverOverlayActor->VisibilityOff();
-        this->catalogueSelectionOverlayActor->VisibilityOff();
+    layer.visible = visible;
+    layer.actor->SetVisibility(visible ? 1 : 0);
+    if (!visible) {
+        // Hidden at once, whether or not the labels are being updated just now.
+        for (const auto &label : layer.labelActors)
+            label->SetVisibility(0);
+        layer.hoverActor->VisibilityOff();
+        layer.selectionActor->VisibilityOff();
+        // A source in a hidden overlay is not selected: the info line, the table and a
+        // click that would point at it must not keep it.
+        layer.hovered = -1;
+        const bool hadSelection = layer.selected >= 0;
+        layer.selected = -1;
+        this->rebuildCatalogueHighlightOverlay(layer, layer.hoverPoints, layer.hoverCells,
+                                               layer.hoverData, -1);
+        this->rebuildCatalogueHighlightOverlay(layer, layer.selectionPoints, layer.selectionCells,
+                                               layer.selectionData, -1);
+        this->updateCatalogueInfoPanel();
+        if (hadSelection && this->activeCatalogue() == &layer)
+            emit this->catalogueSourceSelectionChanged(-1);
     }
+    this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
+    // The labels and the two highlights are placed for every overlay that is shown.
+    this->updateCatalogueOverlayLabels();
+    if (this->activeCatalogue() == &layer)
+        this->syncCatalogueActions();
+    else
+        this->refreshOverlaysBlock();
     if (ui && ui->vtk && ui->vtk->renderWindow()) {
         ui->vtk->renderWindow()->Render();
     }
 }
 
-void vtkWindowImage::rebuildCatalogueOverlay()
+void vtkWindowImage::setCatalogueLayerLabels(CatalogueOverlayLayer &layer, bool on)
 {
-    this->catalogueOverlayPoints->Reset();
-    this->catalogueOverlayCells->Reset();
-    this->catalogueOverlayLabelIndices.clear();
+    layer.labels = on;
+    this->updateCatalogueOverlayLabels();
+    if (this->activeCatalogue() == &layer)
+        this->syncCatalogueActions();
+    this->vtkRender();
+}
+
+void vtkWindowImage::rebuildCatalogueOverlay(CatalogueOverlayLayer &L)
+{
+    L.points->Reset();
+    L.cells->Reset();
+    L.labelIndices.clear();
     auto cellColors = vtkSmartPointer<vtkUnsignedCharArray>::New();
     cellColors->SetNumberOfComponents(3);
     cellColors->SetName("colors");
-    for (std::size_t p = 0; p < this->catalogueOverlayPolylines.size(); ++p) {
-        const auto &polyline = this->catalogueOverlayPolylines[p];
+    for (std::size_t p = 0; p < L.polylines.size(); ++p) {
+        const auto &polyline = L.polylines[p];
         if (polyline.size() < 2) {
             continue;
         }
         // Skip polylines whose band is toggled off.
-        if (p < this->catalogueOverlayPolylineBand.size()) {
-            const QString &band = this->catalogueOverlayPolylineBand[p];
-            if (!band.isEmpty() && this->m_vlkbHiddenBands.contains(band))
+        if (p < L.polylineBand.size()) {
+            const QString &band = L.polylineBand[p];
+            if (!band.isEmpty() && L.hiddenBands.contains(band))
                 continue;
         }
-        this->catalogueOverlayCells->InsertNextCell(static_cast<vtkIdType>(polyline.size()));
+        L.cells->InsertNextCell(static_cast<vtkIdType>(polyline.size()));
         for (const auto &point : polyline) {
-            const vtkIdType id = this->catalogueOverlayPoints->InsertNextPoint(point[0], point[1], 0.0);
-            this->catalogueOverlayCells->InsertCellPoint(id);
+            const vtkIdType id = L.points->InsertNextPoint(point[0], point[1], 0.0);
+            L.cells->InsertCellPoint(id);
         }
-        const std::array<unsigned char, 3> rgb = (p < this->catalogueOverlayPolylineColors.size())
-                ? this->catalogueOverlayPolylineColors[p]
+        const std::array<unsigned char, 3> rgb = (p < L.polylineColors.size())
+                ? L.polylineColors[p]
                 : std::array<unsigned char, 3>{ 255, 115, 38 };
         cellColors->InsertNextTypedTuple(rgb.data());
     }
@@ -789,15 +903,15 @@ void vtkWindowImage::rebuildCatalogueOverlay()
     // unchanged. (catalogueOverlayPolylineColors is always populated with a default
     // orange, so it cannot be used to distinguish the two cases.)
     const bool usePerCellColor =
-            std::any_of(this->catalogueOverlayPolylineBand.cbegin(),
-                        this->catalogueOverlayPolylineBand.cend(),
+            std::any_of(L.polylineBand.cbegin(),
+                        L.polylineBand.cend(),
                         [](const QString &b) { return !b.isEmpty(); });
     if (usePerCellColor) {
-        this->catalogueOverlayData->GetCellData()->SetScalars(cellColors);
+        L.data->GetCellData()->SetScalars(cellColors);
     } else {
-        this->catalogueOverlayData->GetCellData()->SetScalars(nullptr);
+        L.data->GetCellData()->SetScalars(nullptr);
     }
-    if (auto *m = this->catalogueOverlayActor->GetMapper()) {
+    if (auto *m = L.actor->GetMapper()) {
         if (usePerCellColor) {
             m->SetScalarModeToUseCellData();
             m->SetColorModeToDirectScalars();
@@ -806,46 +920,45 @@ void vtkWindowImage::rebuildCatalogueOverlay()
             m->ScalarVisibilityOff();
         }
     }
-    for (std::size_t i = 0; i < this->catalogueOverlayPixels.size(); ++i) {
-        if (!this->catalogueOverlayLabels.value(static_cast<qsizetype>(i)).trimmed().isEmpty()
-            && static_cast<int>(this->catalogueOverlayLabelIndices.size()) < maxCatalogueLabelCount) {
-            this->catalogueOverlayLabelIndices.push_back(static_cast<int>(i));
+    for (std::size_t i = 0; i < L.pixels.size(); ++i) {
+        if (!L.labelTexts.value(static_cast<qsizetype>(i)).trimmed().isEmpty()
+            && static_cast<int>(L.labelIndices.size()) < maxCatalogueLabelCount) {
+            L.labelIndices.push_back(static_cast<int>(i));
         }
     }
-    this->catalogueOverlayData->SetPoints(this->catalogueOverlayPoints);
-    this->catalogueOverlayData->SetLines(this->catalogueOverlayCells);
-    this->catalogueOverlayData->Modified();
+    L.data->SetPoints(L.points);
+    L.data->SetLines(L.cells);
+    L.data->Modified();
 
     auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
     if (!renderer) {
         return;
     }
-    for (const auto &actor : this->catalogueOverlayLabelActors) {
+    for (const auto &actor : L.labelActors) {
         renderer->RemoveViewProp(actor);
     }
-    this->catalogueOverlayLabelActors.clear();
-    for (int index : this->catalogueOverlayLabelIndices) {
+    L.labelActors.clear();
+    for (int index : L.labelIndices) {
         auto actor = vtkSmartPointer<vtkTextActor>::New();
-        actor->SetInput(this->catalogueOverlayLabels.value(index).toUtf8().constData());
+        actor->SetInput(L.labelTexts.value(index).toUtf8().constData());
         actor->GetTextProperty()->SetFontSize(12);
         actor->GetTextProperty()->SetShadow(true);
         CubeWcs::applyOverlayFont(actor->GetTextProperty());
-        styleCatalogueLabel(actor, index == this->selectedCatalogueSourceIndex,
-                            this->m_catalogueOverlayColour);
-        actor->SetVisibility(this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isChecked());
+        styleCatalogueLabel(actor, index == L.selected, L.perBand() ? QColor() : L.colour);
+        actor->SetVisibility(L.visible ? 1 : 0);
         renderer->AddViewProp(actor);
-        this->catalogueOverlayLabelActors.push_back(actor);
+        L.labelActors.push_back(actor);
     }
-    this->rebuildCatalogueHighlightOverlay(this->catalogueHoverOverlayPoints,
-                                           this->catalogueHoverOverlayCells,
-                                           this->catalogueHoverOverlayData,
-                                           this->hoveredCatalogueSourceIndex);
-    this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
-                                           this->catalogueSelectionOverlayCells,
-                                           this->catalogueSelectionOverlayData,
-                                           this->selectedCatalogueSourceIndex);
-    this->catalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->catalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
+    this->rebuildCatalogueHighlightOverlay(L, L.hoverPoints,
+                                           L.hoverCells,
+                                           L.hoverData,
+                                           L.hovered);
+    this->rebuildCatalogueHighlightOverlay(L, L.selectionPoints,
+                                           L.selectionCells,
+                                           L.selectionData,
+                                           L.selected);
+    L.hoverActor->SetVisibility(L.hovered >= 0 ? 1 : 0);
+    L.selectionActor->SetVisibility(L.selected >= 0 ? 1 : 0);
     this->updateCatalogueOverlayLabels();
 }
 
@@ -854,15 +967,20 @@ void vtkWindowImage::updateCatalogueOverlayLabels()
     if (this->suspendHeavyOverlayUpdates) {
         return;
     }
-    if (!this->catalogueOverlayLoaded || !this->actionShowCatalogueOverlay
-        || !this->actionShowCatalogueOverlay->isChecked()) {
-        for (const auto &actor : this->catalogueOverlayLabelActors) {
-            actor->SetVisibility(0);
+    // An overlay that is not shown draws nothing: no label, no ring.
+    bool anyShown = false;
+    for (const auto &layer : this->m_catalogueLayers) {
+        if (layer->visible) {
+            anyShown = true;
+            continue;
         }
-        this->catalogueHoverOverlayActor->VisibilityOff();
-        this->catalogueSelectionOverlayActor->VisibilityOff();
-        return;
+        for (const auto &actor : layer->labelActors)
+            actor->SetVisibility(0);
+        layer->hoverActor->VisibilityOff();
+        layer->selectionActor->VisibilityOff();
     }
+    if (!anyShown)
+        return;
     auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
     if (!renderer) {
         return;
@@ -879,75 +997,89 @@ void vtkWindowImage::updateCatalogueOverlayLabels()
             (visible.valid && size && (visible.ymax - visible.ymin) > 0.0)
             ? static_cast<double>(size[1]) / (visible.ymax - visible.ymin)
             : 0.0;
-    int visibleSources = 0;
-    for (const auto &point : this->catalogueOverlayPixels) {
-        if (pointInVisibleBounds(point, visible)) {
-            ++visibleSources;
-        }
-    }
-    const bool labelsEnabled = this->actionShowCatalogueLabels && this->actionShowCatalogueLabels->isChecked();
-    const bool smartVisible = labelsEnabled && visibleSources <= smartCatalogueLabelMaxVisible
-            && std::max(pixelsPerUnitX, pixelsPerUnitY) >= smartCatalogueLabelMinPixelsPerUnit;
 
     auto *interactor = ui->vtk->renderWindow()->GetInteractor();
     const int *eventPos = interactor ? interactor->GetEventPosition() : nullptr;
     vtkNew<vtkCoordinate> coordinate;
     coordinate->SetCoordinateSystemToWorld();
-    if (eventPos && this->hoveredCatalogueSourceIndex < 0) {
-        double distancePx = 0.0;
-        this->hoveredCatalogueSourceIndex =
-                this->catalogueSourceIndexNearDisplayPosition(eventPos[0], eventPos[1], renderer, &distancePx);
-    }
-    const bool showHoveredLabel = this->hoveredCatalogueSourceIndex >= 0;
-
-    for (std::size_t i = 0; i < this->catalogueOverlayLabelActors.size()
-                             && i < this->catalogueOverlayLabelIndices.size();
-         ++i) {
-        const int pointIndex = this->catalogueOverlayLabelIndices[i];
-        if (pointIndex < 0 || static_cast<std::size_t>(pointIndex) >= this->catalogueOverlayPixels.size()) {
-            this->catalogueOverlayLabelActors[i]->SetVisibility(0);
-            continue;
-        }
-        // Suppress labels of sources whose band is toggled off.
-        if (static_cast<std::size_t>(pointIndex) < this->catalogueOverlaySourceFirstPolyline.size()) {
-            const int first = this->catalogueOverlaySourceFirstPolyline[pointIndex];
-            if (first >= 0 && first < static_cast<int>(this->catalogueOverlayPolylineBand.size())) {
-                const QString &band = this->catalogueOverlayPolylineBand[first];
-                if (!band.isEmpty() && this->m_vlkbHiddenBands.contains(band)) {
-                    this->catalogueOverlayLabelActors[i]->SetVisibility(0);
-                    continue;
-                }
+    // The source under the pointer, in whichever overlay it is: one hover at a time.
+    const bool anyHovered = std::any_of(this->m_catalogueLayers.cbegin(), this->m_catalogueLayers.cend(),
+                                        [](const auto &l) { return l->visible && l->hovered >= 0; });
+    if (eventPos && !anyHovered) {
+        // The pick walks every source of every overlay, on every render: when the pointer,
+        // the camera and the overlays are as they were when it last found nothing, it
+        // would find nothing again.
+        auto *camera = renderer->GetActiveCamera();
+        double focal[3] = { 0.0, 0.0, 0.0 };
+        if (camera)
+            camera->GetFocalPoint(focal);
+        const std::array<double, 6> stamp{ double(eventPos[0]), double(eventPos[1]),
+                                           camera ? camera->GetParallelScale() : 0.0, focal[0], focal[1],
+                                           double(size ? size[0] : 0) };
+        if (stamp != this->m_cataloguePickStamp) {
+            const CataloguePick pick = this->pickCatalogueSource(eventPos[0], eventPos[1], renderer);
+            if (pick.layer) {
+                pick.layer->hovered = pick.index;
+                this->rebuildCatalogueHighlightOverlay(*pick.layer, pick.layer->hoverPoints,
+                                                       pick.layer->hoverCells, pick.layer->hoverData,
+                                                       pick.index);
+            } else {
+                this->m_cataloguePickStamp = stamp;
             }
         }
-        coordinate->SetValue(this->catalogueOverlayPixels[pointIndex][0],
-                             this->catalogueOverlayPixels[pointIndex][1], 0.0);
-        int *display = coordinate->GetComputedDisplayValue(renderer);
-        if (!display) {
-            this->catalogueOverlayLabelActors[i]->SetVisibility(0);
-            continue;
-        }
-        // Counted from the corner of the panel the label is drawn in (the first renderer's).
-        const int *panelOrigin = renderer->GetOrigin();
-        CubeWcs::placeInViewport(this->catalogueOverlayLabelActors[i], display[0] + 4 - panelOrigin[0],
-                                 display[1] + 4 - panelOrigin[1]);
-        const bool selectedHere = pointIndex == this->selectedCatalogueSourceIndex;
-        const bool showThis = smartVisible || (showHoveredLabel && pointIndex == this->hoveredCatalogueSourceIndex)
-                || selectedHere;
-        styleCatalogueLabel(this->catalogueOverlayLabelActors[i], selectedHere,
-                            this->m_catalogueOverlayColour);
-        this->catalogueOverlayLabelActors[i]->SetVisibility(showThis ? 1 : 0);
     }
-    this->catalogueHoverOverlayActor->SetVisibility(
-            this->hoveredCatalogueSourceIndex >= 0 && this->hoveredCatalogueSourceIndex != this->selectedCatalogueSourceIndex
-                    ? 1
-                    : 0);
-    this->catalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
+
+    for (const auto &layerPtr : this->m_catalogueLayers) {
+        CatalogueOverlayLayer &L = *layerPtr;
+        if (!L.visible)
+            continue;
+        int visibleSources = 0;
+        for (const auto &point : L.pixels) {
+            if (pointInVisibleBounds(point, visible)) {
+                ++visibleSources;
+            }
+        }
+        const bool smartVisible = L.labels && visibleSources <= smartCatalogueLabelMaxVisible
+                && std::max(pixelsPerUnitX, pixelsPerUnitY) >= smartCatalogueLabelMinPixelsPerUnit;
+        const bool showHoveredLabel = L.hovered >= 0;
+
+        for (std::size_t i = 0; i < L.labelActors.size() && i < L.labelIndices.size(); ++i) {
+            const int pointIndex = L.labelIndices[i];
+            if (pointIndex < 0 || static_cast<std::size_t>(pointIndex) >= L.pixels.size()) {
+                L.labelActors[i]->SetVisibility(0);
+                continue;
+            }
+            // Suppress labels of sources whose band is toggled off.
+            if (L.sourceHiddenByBand(static_cast<std::size_t>(pointIndex))) {
+                L.labelActors[i]->SetVisibility(0);
+                continue;
+            }
+            coordinate->SetValue(L.pixels[pointIndex][0], L.pixels[pointIndex][1], 0.0);
+            int *display = coordinate->GetComputedDisplayValue(renderer);
+            if (!display) {
+                L.labelActors[i]->SetVisibility(0);
+                continue;
+            }
+            // Counted from the corner of the panel the label is drawn in (the first renderer's).
+            const int *panelOrigin = renderer->GetOrigin();
+            CubeWcs::placeInViewport(L.labelActors[i], display[0] + 4 - panelOrigin[0],
+                                     display[1] + 4 - panelOrigin[1]);
+            const bool selectedHere = pointIndex == L.selected;
+            const bool showThis = smartVisible || (showHoveredLabel && pointIndex == L.hovered)
+                    || selectedHere;
+            styleCatalogueLabel(L.labelActors[i], selectedHere, L.perBand() ? QColor() : L.colour);
+            L.labelActors[i]->SetVisibility(showThis ? 1 : 0);
+        }
+        L.hoverActor->SetVisibility(L.hovered >= 0 && L.hovered != L.selected ? 1 : 0);
+        L.selectionActor->SetVisibility(L.selected >= 0 ? 1 : 0);
+    }
 }
 
 void vtkWindowImage::refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick)
 {
-    if (!this->catalogueOverlayLoaded || !this->actionShowCatalogueOverlay
-        || !this->actionShowCatalogueOverlay->isChecked()) {
+    const bool anyShown = std::any_of(this->m_catalogueLayers.cbegin(), this->m_catalogueLayers.cend(),
+                                      [](const auto &l) { return l->visible; });
+    if (!anyShown) {
         return;
     }
 
@@ -957,29 +1089,56 @@ void vtkWindowImage::refreshCatalogueOverlayInteraction(int displayX, int displa
     }
 
     double hoverDistance = 0.0;
-    const int hoveredIndex =
-            this->catalogueSourceIndexNearDisplayPosition(displayX, displayY, renderer, &hoverDistance);
-    if (hoveredIndex != this->hoveredCatalogueSourceIndex) {
-        qDebug().noquote() << QStringLiteral("[catalogue:image] hover index=%1 distance_px=%2")
+    const CataloguePick pick = this->pickCatalogueSource(displayX, displayY, renderer, &hoverDistance);
+    for (const auto &layerPtr : this->m_catalogueLayers) {
+        CatalogueOverlayLayer &L = *layerPtr;
+        const int hoveredIndex = pick.layer == &L ? pick.index : -1;
+        if (hoveredIndex == L.hovered)
+            continue;
+        qDebug().noquote() << QStringLiteral("[catalogue:image] hover layer=%1 index=%2 distance_px=%3")
+                                      .arg(L.name)
                                       .arg(hoveredIndex)
                                       .arg(hoverDistance, 0, 'f', 2);
-        this->hoveredCatalogueSourceIndex = hoveredIndex;
-        this->rebuildCatalogueHighlightOverlay(this->catalogueHoverOverlayPoints,
-                                               this->catalogueHoverOverlayCells,
-                                               this->catalogueHoverOverlayData,
-                                               this->hoveredCatalogueSourceIndex);
+        L.hovered = hoveredIndex;
+        this->rebuildCatalogueHighlightOverlay(L, L.hoverPoints, L.hoverCells, L.hoverData, L.hovered);
     }
 
     if (fromClick) {
-        qDebug().noquote() << QStringLiteral("[catalogue:image] select index=%1").arg(hoveredIndex);
-        this->setSelectedCatalogueSourceIndex(hoveredIndex);
+        qDebug().noquote() << QStringLiteral("[catalogue:image] select index=%1").arg(pick.index);
+        this->selectCatalogueSource(pick.layer, pick.index);
     }
 
     this->updateCatalogueOverlayLabels();
 }
 
-int vtkWindowImage::catalogueSourceIndexNearDisplayPosition(int displayX, int displayY,
-                                                            vtkRenderer *renderer,
+vtkWindowImage::CataloguePick vtkWindowImage::pickCatalogueSource(int displayX, int displayY,
+                                                                  vtkRenderer *renderer,
+                                                                  double *distancePx) const
+{
+    CataloguePick best;
+    double bestDistance = std::numeric_limits<double>::quiet_NaN();
+    for (const auto &layer : this->m_catalogueLayers) {
+        if (!layer->visible)
+            continue;
+        double distance = 0.0;
+        const int index = this->catalogueSourceIndexNearDisplayPosition(*layer, displayX, displayY,
+                                                                        renderer, &distance);
+        if (index < 0)
+            continue;
+        // Where overlays lie over one another the nearest source wins, the later overlay
+        // (drawn on top) when two are as near.
+        if (!best.layer || distance <= bestDistance) {
+            best = { layer.get(), index };
+            bestDistance = distance;
+        }
+    }
+    if (distancePx)
+        *distancePx = bestDistance;
+    return best;
+}
+
+int vtkWindowImage::catalogueSourceIndexNearDisplayPosition(const CatalogueOverlayLayer &L, int displayX,
+                                                            int displayY, vtkRenderer *renderer,
                                                             double *distancePx) const
 {
     if (distancePx) {
@@ -989,21 +1148,32 @@ int vtkWindowImage::catalogueSourceIndexNearDisplayPosition(int displayX, int di
         return -1;
     }
 
+    // An overlay the pointer is nowhere near has nothing to find: its extent, grown by the
+    // reach of a hover, is compared with the pointer in the image's pixels first.
+    if (L.bounds[0] <= L.bounds[1]) {
+        vtkNew<vtkCoordinate> reach;
+        reach->SetCoordinateSystemToDisplay();
+        const double T = catalogueHoverDisplayThresholdPx;
+        double lo[2], hi[2];
+        reach->SetValue(displayX - T, displayY - T, 0.0);
+        const double *a = reach->GetComputedWorldValue(renderer);
+        lo[0] = a[0]; lo[1] = a[1];
+        reach->SetValue(displayX + T, displayY + T, 0.0);
+        const double *b = reach->GetComputedWorldValue(renderer);
+        hi[0] = b[0]; hi[1] = b[1];
+        if (std::max(lo[0], hi[0]) < L.bounds[0] || std::min(lo[0], hi[0]) > L.bounds[1]
+            || std::max(lo[1], hi[1]) < L.bounds[2] || std::min(lo[1], hi[1]) > L.bounds[3])
+            return -1;
+    }
     vtkNew<vtkCoordinate> coordinate;
     coordinate->SetCoordinateSystemToWorld();
     int nearestIndex = -1;
     double nearestDistance2 = std::numeric_limits<double>::max();
-    for (std::size_t i = 0; i < this->catalogueOverlayPixels.size(); ++i) {
+    for (std::size_t i = 0; i < L.pixels.size(); ++i) {
         // Sources of a band toggled off are not pickable/hoverable.
-        if (i < this->catalogueOverlaySourceFirstPolyline.size()) {
-            const int first = this->catalogueOverlaySourceFirstPolyline[i];
-            if (first >= 0 && first < static_cast<int>(this->catalogueOverlayPolylineBand.size())) {
-                const QString &band = this->catalogueOverlayPolylineBand[first];
-                if (!band.isEmpty() && this->m_vlkbHiddenBands.contains(band))
-                    continue;
-            }
-        }
-        coordinate->SetValue(this->catalogueOverlayPixels[i][0], this->catalogueOverlayPixels[i][1], 0.0);
+        if (L.sourceHiddenByBand(i))
+            continue;
+        coordinate->SetValue(L.pixels[i][0], L.pixels[i][1], 0.0);
         int *display = coordinate->GetComputedDisplayValue(renderer);
         if (!display) {
             continue;
@@ -1026,7 +1196,7 @@ int vtkWindowImage::catalogueSourceIndexNearDisplayPosition(int displayX, int di
     return nearestIndex;
 }
 
-void vtkWindowImage::rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellArray *cells, vtkPolyData *data,
+void vtkWindowImage::rebuildCatalogueHighlightOverlay(const CatalogueOverlayLayer &L, vtkPoints *points, vtkCellArray *cells, vtkPolyData *data,
                                                       int sourceIndex)
 {
     if (!points || !cells || !data) {
@@ -1035,27 +1205,24 @@ void vtkWindowImage::rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCell
     points->Reset();
     cells->Reset();
 
-    if (sourceIndex >= 0 && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlayEntries.size()
-        && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourceFirstPolyline.size()
-        && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourcePolylineCount.size()) {
-        const int first = this->catalogueOverlaySourceFirstPolyline[sourceIndex];
-        const int count = this->catalogueOverlaySourcePolylineCount[sourceIndex];
+    if (sourceIndex >= 0 && static_cast<std::size_t>(sourceIndex) < L.entries.size()
+        && static_cast<std::size_t>(sourceIndex) < L.sourceFirstPolyline.size()
+        && static_cast<std::size_t>(sourceIndex) < L.sourcePolylineCount.size()) {
+        const int first = L.sourceFirstPolyline[sourceIndex];
+        const int count = L.sourcePolylineCount[sourceIndex];
         // Do not highlight a source whose band is toggled off.
-        if (first >= 0 && first < static_cast<int>(this->catalogueOverlayPolylineBand.size())) {
-            const QString &band = this->catalogueOverlayPolylineBand[first];
-            if (!band.isEmpty() && this->m_vlkbHiddenBands.contains(band)) {
-                data->SetPoints(points);
-                data->SetLines(cells);
-                data->Modified();
-                return;
-            }
+        if (L.sourceHiddenByBand(static_cast<std::size_t>(sourceIndex))) {
+            data->SetPoints(points);
+            data->SetLines(cells);
+            data->Modified();
+            return;
         }
         for (int polylineIndex = first; polylineIndex < first + count; ++polylineIndex) {
             if (polylineIndex < 0
-                || static_cast<std::size_t>(polylineIndex) >= this->catalogueOverlayPolylines.size()) {
+                || static_cast<std::size_t>(polylineIndex) >= L.polylines.size()) {
                 continue;
             }
-            const auto &polyline = this->catalogueOverlayPolylines[polylineIndex];
+            const auto &polyline = L.polylines[polylineIndex];
             if (polyline.size() < 2) {
                 continue;
             }
@@ -1077,27 +1244,42 @@ void vtkWindowImage::updateCatalogueInfoPanel()
     if (!this->catalogueInfoLabel) {
         return;
     }
-    if (this->selectedCatalogueSourceIndex < 0
-        || static_cast<std::size_t>(this->selectedCatalogueSourceIndex) >= this->catalogueOverlayEntries.size()) {
+    const CataloguePick selected = this->selectedCatalogueSource();
+    if (!selected.layer) {
         this->catalogueInfoLabel->setText(u"Source: none"_s);
         this->catalogueInfoLabel->setToolTip(u"No source selected"_s);
         return;
     }
 
-    const QString summary = this->catalogueSourceSummary(this->selectedCatalogueSourceIndex);
+    QString summary = this->catalogueSourceSummary(*selected.layer, selected.index);
+    // With several overlays on the image, which one the source is in.
+    if (this->m_catalogueLayers.size() > 1)
+        summary = selected.layer->name + u" | "_s + summary;
     this->catalogueInfoLabel->setText(summary);
     this->catalogueInfoLabel->setToolTip(summary);
 }
 
-QString vtkWindowImage::catalogueSourceSummary(int sourceIndex) const
+vtkWindowImage::CataloguePick vtkWindowImage::selectedCatalogueSource() const
 {
-    if (sourceIndex < 0 || static_cast<std::size_t>(sourceIndex) >= this->catalogueOverlayEntries.size()
-        || static_cast<std::size_t>(sourceIndex) >= this->catalogueOverlayPixels.size()) {
+    // The active overlay first: it is the one the table shows.
+    if (const CatalogueOverlayLayer *active = this->activeCatalogue();
+        active && active->visible && active->selected >= 0)
+        return { const_cast<CatalogueOverlayLayer *>(active), active->selected };
+    for (const auto &layer : this->m_catalogueLayers)
+        if (layer->visible && layer->selected >= 0)
+            return { layer.get(), layer->selected };
+    return {};
+}
+
+QString vtkWindowImage::catalogueSourceSummary(const CatalogueOverlayLayer &L, int sourceIndex) const
+{
+    if (sourceIndex < 0 || static_cast<std::size_t>(sourceIndex) >= L.entries.size()
+        || static_cast<std::size_t>(sourceIndex) >= L.pixels.size()) {
         return QStringLiteral("Source: none");
     }
 
-    const CatalogueOverlayEntry &entry = this->catalogueOverlayEntries[sourceIndex];
-    const auto &pixel = this->catalogueOverlayPixels[sourceIndex];
+    const CatalogueOverlayEntry &entry = L.entries[sourceIndex];
+    const auto &pixel = L.pixels[sourceIndex];
     QString summary = u"Source %1"_s.arg(sourceIndex + 1);
     if (!entry.label.trimmed().isEmpty()) {
         summary += u" [%1]"_s.arg(entry.label.trimmed());
@@ -1134,7 +1316,19 @@ void vtkWindowImage::ensureCatalogueDock()
     // with parts: the band-merged row carries the arrow, the bands sit under it.
     // For a catalogue with no such relation the model stays flat and this looks
     // and behaves exactly like the table it replaces.
-    this->catalogueTableView = new QTreeView(this->catalogueDock);
+    // One tab per catalogue overlay (#889), above the one table: the table shows the
+    // sources of the overlay whose tab is current.
+    auto *container = new QWidget(this->catalogueDock);
+    auto *containerLayout = new QVBoxLayout(container);
+    containerLayout->setContentsMargins(0, 0, 0, 0);
+    containerLayout->setSpacing(0);
+    this->catalogueTabs = new QTabBar(container);
+    this->catalogueTabs->setExpanding(false);
+    this->catalogueTabs->setDrawBase(true);
+    this->catalogueTabs->setTabsClosable(true);   // closing a tab removes that overlay
+    this->catalogueTabs->setUsesScrollButtons(true);
+    containerLayout->addWidget(this->catalogueTabs);
+    this->catalogueTableView = new QTreeView(container);
     this->catalogueTableModel = new CatalogueTableModel(this->catalogueDock);
     this->catalogueTableView->setModel(this->catalogueTableModel);
     this->catalogueTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1145,11 +1339,25 @@ void vtkWindowImage::ensureCatalogueDock()
     this->catalogueTableView->setUniformRowHeights(true);
     this->catalogueTableView->setAllColumnsShowFocus(true);
     this->catalogueTableView->setExpandsOnDoubleClick(false);   // double-click zooms
-    this->catalogueTableView->header()->setStretchLastSection(true);
-    this->catalogueDock->setWidget(this->catalogueTableView);
+    // The columns are as wide as their contents and the free width stays empty after
+    // the last one: stretching it put the numbers of "Length (arcmin)" flush at the far
+    // edge of the window (#889).
+    this->catalogueTableView->header()->setStretchLastSection(false);
+    containerLayout->addWidget(this->catalogueTableView, 1);
+    this->catalogueDock->setWidget(container);
     this->addDockWidget(Qt::BottomDockWidgetArea, this->catalogueDock);
     this->catalogueDock->hide();   // shown when a catalogue loads
 
+    QObject::connect(this->catalogueTabs, &QTabBar::currentChanged, this, [this](int tab) {
+        const int id = this->catalogueTabs->tabData(tab).toInt();
+        if (id > 0 && id != this->m_activeCatalogueId)
+            this->setActiveCatalogue(id);
+    });
+    QObject::connect(this->catalogueTabs, &QTabBar::tabCloseRequested, this, [this](int tab) {
+        const int id = this->catalogueTabs->tabData(tab).toInt();
+        if (id > 0)
+            this->removeCatalogueLayer(id);
+    });
     QObject::connect(this, &vtkWindowImage::catalogueSourceSelectionChanged, this,
                      &vtkWindowImage::syncCatalogueTableSelection);
     QObject::connect(this->catalogueTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
@@ -1169,7 +1377,8 @@ void vtkWindowImage::ensureCatalogueDock()
         const int entry = this->catalogueTableModel->entryIndexFor(index);
         if (entry >= 0) {
             this->setSelectedCatalogueSourceIndex(entry);
-            this->centerViewOnCatalogueSource(entry);
+            if (const CatalogueOverlayLayer *active = this->activeCatalogue())
+                this->centerViewOnCatalogueSource(*active, entry);
         }
     });
 
@@ -1193,10 +1402,46 @@ void vtkWindowImage::ensureCatalogueDock()
             this->showCatalogueSourceSed(entry);
         } else if (chosen == zoom) {
             this->setSelectedCatalogueSourceIndex(entry);
-            this->centerViewOnCatalogueSource(entry);
+            if (const CatalogueOverlayLayer *active = this->activeCatalogue())
+                this->centerViewOnCatalogueSource(*active, entry);
         }
     });
     this->refreshCatalogueTable();
+}
+
+void vtkWindowImage::detachCatalogueTable()
+{
+    if (!this->catalogueTableModel)
+        return;
+    QScopedValueRollback<bool> resetting(this->syncingCatalogueSelection, true);
+    this->catalogueTableModel->setEntries(nullptr);
+}
+
+void vtkWindowImage::refreshCatalogueTabs()
+{
+    if (!this->catalogueTabs)
+        return;
+    const QSignalBlocker blocker(this->catalogueTabs);
+    const int wanted = static_cast<int>(this->m_catalogueLayers.size());
+    while (this->catalogueTabs->count() > wanted)
+        this->catalogueTabs->removeTab(this->catalogueTabs->count() - 1);
+    int current = -1;
+    for (int i = 0; i < wanted; ++i) {
+        const CatalogueOverlayLayer &layer = *this->m_catalogueLayers[static_cast<std::size_t>(i)];
+        const QString title = u"%1 (%2)"_s.arg(layer.name).arg(layer.sourceCount());
+        if (i >= this->catalogueTabs->count())
+            this->catalogueTabs->addTab(title);
+        else
+            this->catalogueTabs->setTabText(i, title);
+        this->catalogueTabs->setTabData(i, layer.id);
+        this->catalogueTabs->setTabToolTip(i, layer.summary);
+        if (layer.id == this->m_activeCatalogueId)
+            current = i;
+    }
+    if (current >= 0)
+        this->catalogueTabs->setCurrentIndex(current);
+    // One overlay needs no tab strip: the dock's title and the table say what it is.
+    this->catalogueTabs->setVisible(wanted > 1);
 }
 
 void vtkWindowImage::refreshCatalogueTable()
@@ -1204,11 +1449,19 @@ void vtkWindowImage::refreshCatalogueTable()
     if (!this->catalogueTableModel) {
         return;
     }
-    this->catalogueTableModel->setFrameLabel(this->catalogueOverlayFrameLabel);
-    this->catalogueTableModel->setExtraFields(this->catalogueOverlayExtraFields);
-    this->catalogueTableModel->setEntries(&this->catalogueOverlayEntries);
-    if (this->catalogueDock)
-        this->catalogueDock->setVisible(!this->catalogueOverlayEntries.empty());
+    const CatalogueOverlayLayer *active = this->activeCatalogue();
+    {
+        // Resetting the model empties the view's current row, which is not the user
+        // choosing no source: the selection of the overlay stays.
+        QScopedValueRollback<bool> resetting(this->syncingCatalogueSelection, true);
+        this->catalogueTableModel->setFrameLabel(active ? active->frameLabel : QString());
+        this->catalogueTableModel->setExtraFields(active ? active->extraFields : QStringList());
+        this->catalogueTableModel->setEntries(active ? &active->entries : nullptr);
+    }
+    // Shown by a load (applyCatalogueOverlayResult), hidden when nothing is left; a switch
+    // between overlays leaves it as the user has it.
+    if (this->catalogueDock && (!active || active->entries.empty()))
+        this->catalogueDock->hide();
     if (this->catalogueTableView) {
         // No expander column for a catalogue without children: a plain CSV or
         // ds9 file must look exactly like the flat table it always was.
@@ -1218,25 +1471,46 @@ void vtkWindowImage::refreshCatalogueTable()
         for (int c = 0; c < this->catalogueTableModel->columnCount(); ++c)
             this->catalogueTableView->resizeColumnToContents(c);
     }
-    this->syncCatalogueTableSelection(this->selectedCatalogueSourceIndex);
+    this->syncCatalogueTableSelection(active ? active->selected : -1);
 }
 
 void vtkWindowImage::setSelectedCatalogueSourceIndex(int index)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= this->catalogueOverlayEntries.size()) {
+    this->selectCatalogueSource(this->activeCatalogue(), index);
+}
+
+void vtkWindowImage::selectCatalogueSource(CatalogueOverlayLayer *layer, int index)
+{
+    if (layer && (index < 0 || static_cast<std::size_t>(index) >= layer->entries.size()))
         index = -1;
+    // One source is selected at a time, in whichever overlay it is.
+    for (const auto &other : this->m_catalogueLayers) {
+        if (other.get() == layer || other->selected < 0)
+            continue;
+        other->selected = -1;
+        this->rebuildCatalogueHighlightOverlay(*other, other->selectionPoints, other->selectionCells,
+                                               other->selectionData, -1);
     }
-    if (this->selectedCatalogueSourceIndex == index) {
+    // The table shows the overlay the source is in.
+    if (layer && layer != this->activeCatalogue())
+        this->setActiveCatalogue(layer->id);
+    if (!layer) {
+        this->updateCatalogueInfoPanel();
+        this->updateCatalogueOverlayLabels();
+        if (ui && ui->vtk && ui->vtk->renderWindow())
+            ui->vtk->renderWindow()->Render();
+        emit this->catalogueSourceSelectionChanged(-1);
+        return;
+    }
+    if (layer->selected == index) {
         this->updateCatalogueInfoPanel();
         emit this->catalogueSourceSelectionChanged(index);
         return;
     }
 
-    this->selectedCatalogueSourceIndex = index;
-    this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
-                                           this->catalogueSelectionOverlayCells,
-                                           this->catalogueSelectionOverlayData,
-                                           this->selectedCatalogueSourceIndex);
+    layer->selected = index;
+    this->rebuildCatalogueHighlightOverlay(*layer, layer->selectionPoints, layer->selectionCells,
+                                           layer->selectionData, layer->selected);
     this->updateCatalogueInfoPanel();
     this->updateCatalogueOverlayLabels();
     if (ui && ui->vtk && ui->vtk->renderWindow()) {
@@ -1247,17 +1521,17 @@ void vtkWindowImage::setSelectedCatalogueSourceIndex(int index)
 
 void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
 {
-    if (entryIndex < 0
-        || static_cast<std::size_t>(entryIndex) >= this->catalogueOverlayEntries.size()) {
+    const CatalogueOverlayLayer *active = this->activeCatalogue();
+    if (!active || entryIndex < 0 || static_cast<std::size_t>(entryIndex) >= active->entries.size()) {
         return;
     }
 
     // A band-merged source is several overlay rows; a flat catalogue's source
     // is one row with several flux columns. SedBuilder knows both shapes.
     const std::vector<int> group =
-            visivo::SedBuilder::sourceGroupIndices(this->catalogueOverlayEntries, entryIndex);
+            visivo::SedBuilder::sourceGroupIndices(active->entries, entryIndex);
     const visivo::SedBuildResult sed =
-            visivo::SedBuilder::buildSed(this->catalogueOverlayEntries, group);
+            visivo::SedBuilder::buildSed(active->entries, group);
     if (!sed.valid) {
         QMessageBox::information(this, u"SED"_s, sed.errorMessage);
         return;
@@ -1299,13 +1573,17 @@ void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
 
 void vtkWindowImage::exportCatalogueOverlay()
 {
-    if (this->catalogueOverlayEntries.empty()) {
+    // The overlay of the active tab: one file per catalogue, which is what a table is.
+    const CatalogueOverlayLayer *activeLayer = this->activeCatalogue();
+    if (!activeLayer || activeLayer->entries.empty()) {
         statusBar()->showMessage(u"No catalogue overlay to export."_s, 4000);
         return;
     }
     const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
             u"Export Catalogue"_s,
-            QFileInfo(this->filepath).completeBaseName() + u"_catalogue.csv"_s,
+            QFileInfo(this->filepath).completeBaseName() + u"_"_s
+                    + QString(activeLayer->name).replace(QRegularExpression(u"[^A-Za-z0-9_.-]+"_s), u"_"_s)
+                    + u"_catalogue.csv"_s,
             u"CSV (*.csv);;All files (*)"_s);
     if (path.isEmpty())
         return;
@@ -1333,23 +1611,23 @@ void vtkWindowImage::exportCatalogueOverlay()
     // The frame is in the HEADER, not implied: these columns are Galactic for a
     // VLKB overlay and equatorial for a loaded catalogue, and a file that does
     // not say which is a file nobody can use later.
-    const QString frame = this->catalogueOverlayFrameLabel.isEmpty()
-            ? u"unknown"_s : this->catalogueOverlayFrameLabel;
+    const QString frame = activeLayer->frameLabel.isEmpty()
+            ? u"unknown"_s : activeLayer->frameLabel;
     const bool galactic = frame.compare(u"Galactic"_s, Qt::CaseInsensitive) == 0;
     out << u"# catalogue exported from VisIVO Visual Analytics\n"_s
         << u"# dataset: "_s << this->filepath << u"\n"_s
-        << u"# overlay: "_s << this->catalogueOverlaySummary << u"\n"_s
+        << u"# overlay: "_s << activeLayer->summary << u"\n"_s
         << u"# sky frame: "_s << frame << u"\n"_s;
     out << (galactic ? u"name,type,band,glon_deg,glat_deg,"_s : u"name,type,band,ra_deg,dec_deg,"_s)
         << u"x_pix,y_pix,radius_x_pix,radius_y_pix,angle_deg_or_vertices"_s;
-    for (const QString &field : this->catalogueOverlayExtraFields)
+    for (const QString &field : activeLayer->extraFields)
         out << u',' << csv(field);
     out << u'\n';
 
     int n = 0;
-    for (std::size_t i = 0; i < this->catalogueOverlayEntries.size(); ++i) {
-        const CatalogueOverlayEntry &e = this->catalogueOverlayEntries[i];
-        const QString name = this->catalogueOverlayLabels.value(static_cast<qsizetype>(i)).trimmed();
+    for (std::size_t i = 0; i < activeLayer->entries.size(); ++i) {
+        const CatalogueOverlayEntry &e = activeLayer->entries[i];
+        const QString name = activeLayer->labelTexts.value(static_cast<qsizetype>(i)).trimmed();
         out << csv(name.isEmpty() ? u"source %1"_s.arg(i + 1) : name) << u','
             << (e.shape == CatalogueOverlayEntry::Shape::Ellipse    ? u"ellipse"_s
                 : e.shape == CatalogueOverlayEntry::Shape::Polyline ? u"polyline"_s
@@ -1373,7 +1651,7 @@ void vtkWindowImage::exportCatalogueOverlay()
         else
             out << u",,"_s;
         // …and the catalogue's own fields, in the same order as the header.
-        for (const QString &field : this->catalogueOverlayExtraFields) {
+        for (const QString &field : activeLayer->extraFields) {
             QString value;
             for (const auto &kv : e.extra) {
                 if (kv.first == field) { value = kv.second; break; }
@@ -1397,7 +1675,7 @@ void vtkWindowImage::exportCatalogueOverlay()
 
 void vtkWindowImage::zoomToCatalogueSourceUnderCursor()
 {
-    if (!this->catalogueOverlayLoaded || this->regionMode != RegionMode::None)
+    if (!this->hasCatalogueOverlays() || this->regionMode != RegionMode::None)
         return;
     auto *iren = ui && ui->vtk && ui->vtk->renderWindow()
             ? ui->vtk->renderWindow()->GetInteractor() : nullptr;
@@ -1410,26 +1688,26 @@ void vtkWindowImage::zoomToCatalogueSourceUnderCursor()
     // Clear first: with the overlay hidden the pick returns without touching the
     // selection, and a double-click on empty sky would zoom to whatever was
     // selected before - looking like a pick that never happened.
-    const int before = this->selectedCatalogueSourceIndex;
-    this->setSelectedCatalogueSourceIndex(-1);
+    const CataloguePick before = this->selectedCatalogueSource();
+    this->selectCatalogueSource(nullptr, -1);
     this->refreshCatalogueOverlayInteraction(pos[0], pos[1], true);
-    if (this->selectedCatalogueSourceIndex < 0) {
-        this->setSelectedCatalogueSourceIndex(before);   // nothing hit: leave it as it was
+    const CataloguePick now = this->selectedCatalogueSource();
+    if (!now.layer) {
+        this->selectCatalogueSource(before.layer, before.index);   // nothing hit: leave it as it was
         return;
     }
-    this->centerViewOnCatalogueSource(this->selectedCatalogueSourceIndex);
-    const QString name = this->catalogueOverlayLabels
-                                 .value(this->selectedCatalogueSourceIndex)
-                                 .trimmed();
+    this->centerViewOnCatalogueSource(*now.layer, now.index);
+    const QString name = now.layer->labelTexts.value(now.index).trimmed();
     this->statusBar()->showMessage(
             name.isEmpty() ? u"Zoomed to the selected source."_s
                            : u"Zoomed to %1"_s.arg(name),
             4000);
 }
 
-void vtkWindowImage::centerViewOnCatalogueSource(int index, double zoomFactor)
+void vtkWindowImage::centerViewOnCatalogueSource(const CatalogueOverlayLayer &L, int index,
+                                                 double zoomFactor)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= this->catalogueOverlayPixels.size()) {
+    if (index < 0 || static_cast<std::size_t>(index) >= L.pixels.size()) {
         return;
     }
     auto *renderer = ui && ui->vtk && ui->vtk->renderWindow()
@@ -1440,7 +1718,7 @@ void vtkWindowImage::centerViewOnCatalogueSource(int index, double zoomFactor)
         return;
     }
 
-    const auto &pixel = this->catalogueOverlayPixels[index];
+    const auto &pixel = L.pixels[index];
     double focal[3];
     double position[3];
     camera->GetFocalPoint(focal);
@@ -1566,20 +1844,18 @@ const QStringList kVlkbBands = {
     u"870"_s, u"1100"_s,                                 // ATLASGAL 870, BGPS 1.1mm
 };
 
-std::array<double, 3> vlkbBandColor(const QString &band)
+/// The colours the user chose for the bands over the defaults, as saved by an earlier
+/// session or this one (#887).
+visivo::vlkb::BandColours loadVlkbBandColours()
 {
-    if (band == u"ft"_s)   return { 1.00, 1.00, 1.00 };   // merged: white
-    if (band == u"21"_s)   return { 0.80, 0.30, 0.90 };   // violet
-    if (band == u"22"_s)   return { 0.60, 0.35, 0.95 };   // indigo
-    if (band == u"24"_s)   return { 0.95, 0.35, 0.65 };   // pink
-    if (band == u"70"_s)   return { 1.00, 0.30, 0.30 };   // red
-    if (band == u"160"_s)  return { 1.00, 0.60, 0.10 };   // orange
-    if (band == u"250"_s)  return { 1.00, 0.92, 0.25 };   // yellow
-    if (band == u"350"_s)  return { 0.35, 0.95, 0.45 };   // green
-    if (band == u"500"_s)  return { 0.45, 0.65, 1.00 };   // blue
-    if (band == u"870"_s)  return { 0.20, 0.85, 0.85 };   // teal
-    if (band == u"1100"_s) return { 0.95, 0.45, 0.95 };   // magenta
-    return { 0.90, 0.90, 0.90 };
+    QSettings settings;
+    return visivo::vlkb::BandColours::load(settings);
+}
+
+QColor vlkbBandQColor(const visivo::vlkb::BandColours &colours, const QString &band)
+{
+    const visivo::vlkb::Rgb c = colours.colour(band);
+    return QColor::fromRgbF(c[0], c[1], c[2]);
 }
 
 // Human-readable label for a band tag, used on the toggle panel checkboxes.
@@ -1996,7 +2272,8 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                 this, u"Querying the VLKB for %1"_s.arg(noun));
         this->m_vlkbCatWatcher.setFuture(QtConcurrent::run(
                 [vlkbUrl, adql, noun, bubbles]() {
-                    return fetchVlkbContours(vlkbUrl, adql, noun, bubbles);
+                    return std::make_shared<VlkbCatalogueRaw>(
+                            fetchVlkbContours(vlkbUrl, adql, noun, bubbles));
                 }));
     } else {
         // One query returns every band's position + ellipse columns; toggled per
@@ -2021,7 +2298,9 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
         this->m_vlkbProgressSheet = visivo::showToolProgressSheet(
                 this, u"Querying the VLKB for compact sources"_s);
         this->m_vlkbCatWatcher.setFuture(QtConcurrent::run(
-                [vlkbUrl, adql, bands]() { return fetchVlkbSources(vlkbUrl, adql, bands); }));
+                [vlkbUrl, adql, bands]() {
+                    return std::make_shared<VlkbCatalogueRaw>(fetchVlkbSources(vlkbUrl, adql, bands));
+                }));
     }
 }
 
@@ -2197,7 +2476,19 @@ void vtkWindowImage::onVlkbSelectRelease()
 
 void vtkWindowImage::onVlkbCatalogueReady()
 {
-    const VlkbCatalogueRaw raw = this->m_vlkbCatWatcher.result();
+    // Moved out of the future, which would keep the whole answer (every column of every row)
+    // until the next query, long after the overlay made from it was removed.
+    const bool memoryDebug = qEnvironmentVariableIntValue("VISIVO_CATALOGUE_DEBUG") != 0;
+    const std::size_t heapAtAnswer = memoryDebug ? heapInUseBytes() : 0;
+    const QScopeGuard loadedLog([this, memoryDebug, heapAtAnswer]() {
+        if (memoryDebug)
+            qInfo().noquote() << QStringLiteral("[catalogue] query answer handled: heap in use %1 MB -> %2 MB (%3 overlays)")
+                                         .arg(double(heapAtAnswer) / 1e6, 0, 'f', 1)
+                                         .arg(double(heapInUseBytes()) / 1e6, 0, 'f', 1)
+                                         .arg(this->m_catalogueLayers.size());
+    });
+    const std::shared_ptr<VlkbCatalogueRaw> held = this->m_vlkbCatWatcher.result();
+    const VlkbCatalogueRaw raw = held ? std::move(*held) : VlkbCatalogueRaw{};
     visivo::closeToolProgressSheet(this->m_vlkbProgressSheet);
     this->statusBar()->clearMessage();
     if (!raw.valid) {
@@ -2222,6 +2513,7 @@ void vtkWindowImage::onVlkbCatalogueReady()
     const double arcpix = 0.5
             * (std::abs(this->remoteDatasetCdelt[0]) + std::abs(this->remoteDatasetCdelt[1]))
             * 3600.0;   // arcsec per pixel
+    const visivo::vlkb::BandColours bandColours = loadVlkbBandColours();
     for (const auto &e : raw.ellipses) {
         if (e.fwhmaArcsec <= 0.0 || e.fwhmbArcsec <= 0.0 || arcpix <= 0.0) {
             ++parsed.skippedEntries;
@@ -2259,7 +2551,7 @@ void vtkWindowImage::onVlkbCatalogueReady()
             if (!parsed.extraFields.contains(kv.first))
                 parsed.extraFields.append(kv.first);
         }
-        ce.color = vlkbBandColor(e.band);
+        ce.color = bandColours.colour(e.band);
         ce.label = e.label;
         for (int i = 0; i <= kEllipseSamples; ++i) {
             const double t = (2.0 * 3.14159265358979323846 * i) / kEllipseSamples;
@@ -2306,35 +2598,41 @@ void vtkWindowImage::onVlkbCatalogueReady()
                                          vlkbCatalogueNoun(this->m_vlkbCatKind)));
         return;
     }
-    this->applyCatalogueOverlayResult(parsed);
-    if (!this->vlkbCatIsContour()) {
+    CatalogueOverlayLayer *placed = this->applyCatalogueOverlayResult(parsed);
+    if (!placed)
+        return;
+    if (placed->perBand()) {
         // Legacy behaviour: show only the band-merged sources by default; the user
         // enables individual bands from the panel. Hide every present band except
-        // the merged one (applyCatalogueOverlayResult cleared m_vlkbHiddenBands).
-        for (const QString &band : this->catalogueOverlayPolylineBand) {
-            if (!band.isEmpty() && band != kVlkbMergedBand)
-                this->m_vlkbHiddenBands.insert(band);
+        // the merged one - for a new overlay: a query made again keeps the bands the
+        // user had switched on.
+        if (!placed->replacedExisting) {
+            for (const QString &band : placed->polylineBand) {
+                if (!band.isEmpty() && band != kVlkbMergedBand)
+                    placed->hiddenBands.insert(band);
+            }
         }
-        this->rebuildCatalogueOverlay();
+        this->rebuildCatalogueOverlay(*placed);
         if (ui && ui->vtk && ui->vtk->renderWindow())
             ui->vtk->renderWindow()->Render();
-        this->ensureVlkbBandPanel();
-    } else {
-        releaseToolSettings(u"Catalogue overlay"_s);
-        refreshToolSettingsPanel(/*reveal=*/false);
+        this->ensureVlkbBandPanel(/*reveal=*/true);
     }
 }
 
-// Build (or refresh) a small dock with one coloured checkbox per band present in
-// the current source overlay, so the user can toggle each band's visibility.
+// The Catalogue overlay block of the Inspector: for the active overlay, when it is
+// drawn by band, one row per band present - a check box to show the band and its colour,
+// which a click changes (#887) - and a button to take the default colours back.
 // Bands are the VLKB Hi-GAL/companion bands collected from the overlay polylines.
-void vtkWindowImage::ensureVlkbBandPanel()
+void vtkWindowImage::ensureVlkbBandPanel(bool reveal)
 {
     // Collect the bands actually present, in the canonical order.
+    const CatalogueOverlayLayer *L = this->activeCatalogue();
     QStringList present;
-    for (const QString &band : this->catalogueOverlayPolylineBand) {
-        if (!band.isEmpty() && !present.contains(band))
-            present.append(band);
+    if (L) {
+        for (const QString &band : L->polylineBand) {
+            if (!band.isEmpty() && !present.contains(band))
+                present.append(band);
+        }
     }
     QStringList ordered;
     for (const QString &qb : kVlkbBands) {
@@ -2350,6 +2648,12 @@ void vtkWindowImage::ensureVlkbBandPanel()
     if (ordered.isEmpty()) {
         releaseToolSettings(u"Catalogue overlay"_s);
         refreshToolSettingsPanel(/*reveal=*/false);
+        // The Inspector only parks a block it no longer shows; this one has no one left to
+        // reuse it, so it goes now and not at the next band overlay.
+        if (this->m_vlkbBandContent) {
+            this->m_vlkbBandContent->deleteLater();
+            this->m_vlkbBandContent = nullptr;
+        }
         return;
     }
 
@@ -2360,42 +2664,127 @@ void vtkWindowImage::ensureVlkbBandPanel()
     // read as one block. Give them room to be nine separate switches.
     layout->setSpacing(8);
 
+    const visivo::vlkb::BandColours colours = loadVlkbBandColours();
     for (const QString &band : ordered) {
-        auto *cb = new QCheckBox(vlkbBandLabel(band), content);
-        cb->setChecked(!this->m_vlkbHiddenBands.contains(band));
-        const std::array<double, 3> c = vlkbBandColor(band);
-        QColor col(qBound(0, int(c[0] * 255.0), 255),
-                   qBound(0, int(c[1] * 255.0), 255),
-                   qBound(0, int(c[2] * 255.0), 255));
-        // The overlay colours are tuned for a dark image (e.g. band-merged is white);
-        // as label text on the light panel they can be invisible. Darken any colour
-        // that is too light so the text stays readable while keeping its band hue.
-        for (int guard = 0; col.lightnessF() > 0.6 && guard < 8; ++guard)
-            col = col.darker(130);
-        cb->setStyleSheet(u"QCheckBox { color: %1; font-weight: bold; spacing: 8px; }"_s
-                                  .arg(col.name()));
+        auto *row = new QWidget(content);
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 0, 0);
+        rowLayout->setSpacing(8);
+        auto *cb = new QCheckBox(row);
+        cb->setChecked(!L->hiddenBands.contains(band));
+        cb->setToolTip(u"Show or hide this band's sources."_s);
         QObject::connect(cb, &QCheckBox::toggled, this,
                          [this, band](bool on) { this->toggleVlkbBand(band, on); });
-        layout->addWidget(cb);
+        rowLayout->addWidget(cb);
+        // The colour: a swatch and the band's name on one button, so a click on either
+        // opens the picker.
+        const QColor col = vlkbBandQColor(colours, band);
+        auto *pick = new QToolButton(row);
+        pick->setAutoRaise(true);
+        // One icon per colour, kept: a new pixmap on every rebuild leaves its painted copies
+        // (each size, mode and screen scale) in Qt's pixmap cache under a key nothing asks for
+        // again, about 1.4 MB for each query (#889).
+        auto swatchIcon = this->m_bandSwatchIcons.find(col.rgba());
+        if (swatchIcon == this->m_bandSwatchIcons.end()) {
+            QPixmap swatch(16, 16);
+            swatch.fill(col);
+            swatchIcon = this->m_bandSwatchIcons.insert(col.rgba(), QIcon(swatch));
+        }
+        pick->setIcon(swatchIcon.value());
+        pick->setText(vlkbBandLabel(band));
+        pick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        pick->setToolTip(colours.isCustom(band)
+                                 ? u"Click to change the colour of this band (changed from the default)."_s
+                                 : u"Click to change the colour of this band."_s);
+        QObject::connect(pick, &QToolButton::clicked, this, [this, band, col]() {
+            const QPointer<vtkWindowImage> self(this);
+            const QColor chosen = this->askOverlayColour(col, u"%1 colour"_s.arg(vlkbBandLabel(band)));
+            if (self && chosen.isValid())
+                this->setVlkbBandColour(band, chosen);
+        });
+        rowLayout->addWidget(pick, 1);
+        layout->addWidget(row);
     }
+    auto *reset = new QPushButton(u"Reset colours"_s, content);
+    reset->setToolTip(u"Give every band the colour it had before you changed it."_s);
+    reset->setEnabled(colours.hasCustom());
+    QObject::connect(reset, &QPushButton::clicked, this, [this]() { this->resetVlkbBandColours(); });
+    layout->addWidget(reset, 0, Qt::AlignLeft);
     layout->addStretch(1);
     // Rebuilt on every refresh (the band list can change), so the previous one
     // is retired rather than left to accumulate hidden.
     QWidget *oldContent = this->m_vlkbBandContent;
     this->m_vlkbBandContent = content;
-    claimToolSettings(u"Catalogue overlay"_s, content);
+    // Brought to the front only when a query has just loaded the bands; a tab switch or a
+    // colour change keeps the Inspector tab the user is on.
+    m_toolSettings.claim(u"Catalogue overlay"_s, content, reveal);
     if (oldContent && oldContent != content)
         oldContent->deleteLater();
+}
+
+void vtkWindowImage::refreshCatalogueSettings()
+{
+    this->ensureVlkbBandPanel();   // empty for an overlay that is not drawn by band
+}
+
+void vtkWindowImage::setVlkbBandColour(const QString &band, const QColor &colour)
+{
+    if (!colour.isValid())
+        return;
+    QSettings settings;
+    visivo::vlkb::BandColours colours = visivo::vlkb::BandColours::load(settings);
+    colours.set(band, { colour.redF(), colour.greenF(), colour.blueF() });
+    colours.save(settings);
+    this->applyVlkbBandColours();
+}
+
+void vtkWindowImage::resetVlkbBandColours()
+{
+    QSettings settings;
+    visivo::vlkb::BandColours colours = visivo::vlkb::BandColours::load(settings);
+    colours.reset();
+    colours.save(settings);
+    this->applyVlkbBandColours();
+}
+
+void vtkWindowImage::applyVlkbBandColours()
+{
+    const visivo::vlkb::BandColours colours = loadVlkbBandColours();
+    for (const auto &layerPtr : this->m_catalogueLayers) {
+        CatalogueOverlayLayer &L = *layerPtr;
+        if (!L.perBand())
+            continue;
+        // The colour of a polyline and of the source behind it follow its band.
+        for (std::size_t p = 0; p < L.polylines.size() && p < L.polylineBand.size(); ++p) {
+            if (L.polylineBand[p].isEmpty())
+                continue;
+            if (p < L.polylineColors.size())
+                L.polylineColors[p] = visivo::vlkb::toBytes(colours.colour(L.polylineBand[p]));
+        }
+        for (CatalogueOverlayEntry &e : L.entries) {
+            if (e.band.isEmpty())
+                continue;
+            const visivo::vlkb::Rgb c = colours.colour(e.band);
+            e.color = { c[0], c[1], c[2] };
+        }
+        this->rebuildCatalogueOverlay(L);
+    }
+    this->ensureVlkbBandPanel();   // the swatches show the new colours
+    if (ui && ui->vtk && ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
 }
 
 // Show/hide all sources of a given band and re-render.
 void vtkWindowImage::toggleVlkbBand(const QString &band, bool visible)
 {
+    CatalogueOverlayLayer *L = this->activeCatalogue();
+    if (!L)
+        return;
     if (visible)
-        this->m_vlkbHiddenBands.remove(band);
+        L->hiddenBands.remove(band);
     else
-        this->m_vlkbHiddenBands.insert(band);
-    this->rebuildCatalogueOverlay();   // rebuilds geometry only — does NOT render
+        L->hiddenBands.insert(band);
+    this->rebuildCatalogueOverlay(*L);   // rebuilds geometry only — does NOT render
     if (ui && ui->vtk && ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
 }

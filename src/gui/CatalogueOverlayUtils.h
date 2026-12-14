@@ -76,6 +76,9 @@ struct CatalogueOverlayParseResult
     QString errorMessage;
     QString frameLabel;
     QString sourceLabel;
+    /// The file it was read from, empty for a query: two files of the same name in
+    /// different folders are two overlays (#889).
+    QString sourcePath;
     int skippedEntries{ 0 };
     std::vector<CatalogueOverlayEntry> entries;
     /// Union of the extra field names, in first-seen order: the columns a table
@@ -379,6 +382,7 @@ inline CatalogueOverlayParseResult parseDelimited(const QString &path,
     result.valid = true;
     result.frameLabel = QStringLiteral("FK5/ICRS (RA/DEC degrees)");
     result.sourceLabel = QFileInfo(path).fileName();
+    result.sourcePath = QFileInfo(path).absoluteFilePath();
     if (truncatedTail) {
         // Loaded, but the user has to know the file ended mid-record.
         result.errorMessage = QStringLiteral(
@@ -554,6 +558,7 @@ inline CatalogueOverlayParseResult parseDs9(const QString &path)
     result.valid = true;
     result.frameLabel = QStringLiteral("DS9 regions");
     result.sourceLabel = QFileInfo(path).fileName();
+    result.sourcePath = QFileInfo(path).absoluteFilePath();
     return result;
 }
 

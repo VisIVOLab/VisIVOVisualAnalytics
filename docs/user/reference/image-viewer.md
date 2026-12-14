@@ -105,7 +105,7 @@ Shift click selects several rows.
 | Row | What it is | Double-click | Right-click |
 |---|---|---|---|
 | *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; *Analyse* or a double-click on the row measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
-| *Overlays* ▸ *Catalogue · N sources* | the catalogue overlay | its settings in the Inspector | *Hide* or *Show*, *Colour…*, *Remove* |
+| *Overlays* ▸ *name · N sources* | one catalogue overlay (a file, a cross-match, *VLKB compact sources*, *VLKB filaments*…); each one has its own row | selects it: the Catalogue table shows its tab and its settings are in the Inspector | *Hide* or *Show*, *Colour…* (*Band Colours…* for VLKB compact sources, which opens the band colours in the Inspector), *Show Labels*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
 | *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |
 | *Overlays* ▸ *Text 1 · …*, *Arrow 1 · …* | a note or an arrow placed on the image, with its text | nothing | *Hide* or *Show*, *Move…*, *Delete* |
@@ -142,7 +142,8 @@ sources and labels, the contour lines and the pixels read for a file's
 contours); the file is never touched. *Colour…* gives a set of contours one
 colour for all its lines (the colour map and per-level colours stay in the
 contour panel); a catalogue loaded from the VLKB is coloured by band, so it has
-no single colour to set. A SED window stays alive, hidden, while a row of its
+no single colour to set (each band's colour is in the Catalogue overlay block of the
+Inspector, see below). A SED window stays alive, hidden, while a row of its
 fits exists, so the row can show it again; removing the last of its rows closes
 it and frees its data.
 
@@ -600,11 +601,12 @@ Needs a celestial WCS.
   have network access. Catalogue coordinates are equatorial: switch *WCS ▸
   FK5* to compare them with the table.
 - *Show Catalogue Overlay*, *Show Catalogue Labels*: show or hide the markers
-  and the names without unloading. The source selected in the table or on the
+  and the names of the selected overlay without unloading. The source selected in the table or on the
   image always shows its name, in the colour of the selection ring, bold and on a
   dark plate, whatever *Show Catalogue Labels* says; the other labels keep the
   overlay's colour.
-- *Clear Catalogue Overlay*: removes the catalogue, its markers and its table.
+- *Clear Catalogue Overlay*: removes the selected overlay, its markers and its table
+  tab; the other overlays stay. *Clear All Catalogue Overlays* removes every one.
 - *Overlay VLKB Compact Sources*, *Overlay VLKB Filaments*, *Overlay VLKB
   Bubbles*: query the VLKB over the image footprint, or over a rectangle you
   drag, and overlay the result.
@@ -613,7 +615,29 @@ Needs a celestial WCS.
 - *Export Catalogue…*: writes the overlay to CSV, with the sky frame named in
   the header.
 
-The sources are listed in a table under the image. Click a row to highlight
+Several catalogue overlays can be on the image at once, for example the VLKB
+compact sources on top of the VLKB filaments, or a file next to a cross-match. Each
+load is its own overlay with its own row under *Overlays* in Session Data (name,
+check box, colour, *Show Labels*, *Remove*) and its own tab above the table, in a
+colour of its own; loading the same catalogue again (the same file, or the same query)
+replaces that overlay, keeping its row, colour, visibility, labels and the bands you
+switched on, instead of adding a copy. Two files of the same name from different folders
+are two overlays, the second named with its folder. *Selected overlay* means the tab that is current
+or the row that is selected: the Tools entries above, *Fit SED* and *Export
+Catalogue…* act on it. A click on the image selects the nearest source of any
+visible overlay and selects that overlay too. *Publication Figure…* draws every
+visible overlay (the *Catalogue overlays* option of its *Overlays* tab); when together
+they have more outlines than the backend draws, the large ones are thinned evenly and the
+dialog says which. Hiding an overlay also deselects its source.
+
+In a band-merged VLKB catalogue the *Catalogue overlay* block of the Inspector lists
+the bands present. The check box shows or hides a band; click the swatch or the
+band's name to choose its colour. The choice is remembered for the next session and
+is used on the image and in the publication figure. *Reset colours* gives every band
+its default again.
+
+The sources are listed in a table under the image. The columns are as wide as
+their contents and the free width stays empty after the last one. Click a row to highlight
 the source, double-click to zoom to it, right-click for *Fit SED of this
 source…* and *Zoom to this source*. The table, the file formats and the VLKB
 catalogues are described in [Catalogues, HiPS, and SAMP](catalogues-hips.md);
