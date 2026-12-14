@@ -28,6 +28,7 @@ from ._modes import ModesMixin
 from ._pipeline import PipelineMixin
 from ._regions import RegionsMixin
 from ._stereo import StereoMixin
+from ._stereo_inset import InsetMixin
 from ._window import RenderThreadError, offscreen_kind, render_executor
 
 
@@ -55,7 +56,7 @@ def server_side_rendering_available() -> bool:
     return _EGL_AVAILABLE
 
 
-class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsMixin):
+class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, InsetMixin, RegionsMixin):
     """One client × one cube × one dedicated render thread.
 
     Lifecycle:
@@ -426,10 +427,28 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
             version = self._scene_version
             if version == since:
                 return None, since
+            # A headset's ray-traced inset (#896) may be dropped for a newer
+            # request here (the stream sends the next frame instead); a frame
+            # asked for with render_frame() is waited for and never is.
             jpeg = await loop.run_in_executor(
-                self._executor, self._render_frame_on_thread,
+                self._executor, self._render_streamed_frame_on_thread,
             )
+            if jpeg is None:
+                # The inset was dropped for a request that may not be a new
+                # pose (a read of the levels): the pose still holds it, and
+                # the scene counts as changed so the next poll draws it.
+                self._scene_version += 1
+                return None, since
             return jpeg, version
+
+    def _render_streamed_frame_on_thread(self):
+        """The push stream's frame: as :meth:`_render_frame_on_thread`, and
+        None when a ray-traced inset was dropped for a newer request."""
+        self.abortable = True
+        try:
+            return self._render_frame_on_thread()
+        finally:
+            self.abortable = False
 
     async def render_rgb_frame(self):
         """Render the current view state and return ``(rgb_ndarray, render_ms)``.

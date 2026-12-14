@@ -548,6 +548,13 @@ def _serve(conn, session_id: str, dataset_path: str, factory: str, gpu_slot: int
         _refuse_all(conn, f"{type(exc).__name__}: {exc}")
         return
 
+    # A ray-traced inset (#896) runs for seconds: it looks at the pipe between
+    # its bands of rows and is dropped when a pose or a command is waiting, so
+    # the frame of the new pose is not kept waiting for it. Polled from the
+    # render thread while this loop waits for it: nothing else reads the pipe.
+    # What this loop has read already (the backlog, below) counts too.
+    session.abort_probe = lambda: bool(backlog) or conn.poll(0)
+
     def reply(status: str, value: Any) -> None:
         view = getattr(session, "view", None)
         size = (getattr(view, "width", 0), getattr(view, "height", 0))

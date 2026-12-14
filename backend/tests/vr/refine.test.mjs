@@ -383,3 +383,70 @@ test('the count of poses asked again starts over when the head moves to a new po
   const moved = view(0.5);
   assert.equal(F.refineAsksFor(40, r.base, moved).asks, 0);  // moved: a fresh allowance
 });
+
+// ── The ray-traced inset (#896) ─────────────────────────────────────────────
+
+/** A column-major off-axis perspective projection of an eye buffer. */
+function perspective(fx, fy, ox = 0, oy = 0, near = 0.05, far = 10) {
+  const p = new Float32Array(16);
+  p[0] = fx; p[5] = fy; p[8] = ox; p[9] = oy;
+  p[10] = -(far + near) / (far - near); p[11] = -1; p[14] = -2 * far * near / (far - near);
+  return p;
+}
+
+/** The pixel (from the top-left of a W x H buffer) a view-space point lands on. */
+function project(p, pt, W, H) {
+  const clip = [0, 1, 2, 3].map((r) => p[r] * pt[0] + p[4 + r] * pt[1] + p[8 + r] * pt[2] + p[12 + r]);
+  return [(clip[0] / clip[3] + 1) / 2 * W, (1 - clip[1] / clip[3]) / 2 * H];
+}
+
+test('the inset projection maps the rectangle onto the whole inset image (#896)', () => {
+  const W = 1000, H = 800, P = perspective(1.4, 1.7, 0.05, -0.03);
+  const rect = { x: 300, y: 250, w: 400, h: 320 };
+  const Q = F.insetProjection(P, rect, W, H);
+  for (const pt of [[0, 0, -2], [0.3, -0.2, -3], [-0.5, 0.4, -1.5]]) {
+    const [px, py] = project(P, pt, W, H);
+    const [qx, qy] = project(Q, pt, rect.w, rect.h);
+    assert.ok(Math.abs(qx - (px - rect.x)) < 1e-2, `${qx} ${px - rect.x}`);
+    assert.ok(Math.abs(qy - (py - rect.y)) < 1e-2, `${qy} ${py - rect.y}`);
+  }
+  // The whole buffer as its rectangle changes nothing.
+  const same = F.insetProjection(P, { x: 0, y: 0, w: W, h: H }, W, H);
+  for (let i = 0; i < 16; i++) assert.ok(Math.abs(same[i] - P[i]) < 1e-6);
+  // Depth and w rows are untouched: the depth test of the page still holds.
+  for (const i of [2, 3, 6, 7, 10, 11, 14, 15]) assert.equal(Q[i], P[i]);
+});
+
+test('the inset rectangle of a header, per eye, and none without one (#896)', () => {
+  const h = { tier: 2, inset: { of: { width: 800, height: 600 }, eyes: [{ eye: 'left', x: 10, y: 20, w: 200, h: 150 }, { eye: 'right', x: 30, y: 20, w: 200, h: 150 }] } };
+  assert.deepEqual(F.insetRect(h, 0), { x: 10, y: 20, w: 200, h: 150, W: 800, H: 600 });
+  assert.equal(F.insetRect(h, 1).x, 30);
+  assert.equal(F.insetRect(h, 5).x, 30, 'a missing eye takes the last one');
+  assert.equal(F.insetRect({ tier: 1 }, 0), null);
+  assert.equal(F.insetRect({ inset: { of: { width: 0, height: 5 }, eyes: [{ x: 0, y: 0, w: 1, h: 1 }] } }, 0), null);
+  assert.equal(F.insetRect({ inset: { of: { width: 8, height: 5 }, eyes: [{ x: 0, y: 0, w: 0, h: 1 }] } }, 0), null);
+  assert.equal(F.insetRect(null, 0), null);
+});
+
+test('the inset is asked only after a still pause, with a settled tier-1 frame on show (#896)', () => {
+  const ok = { enabled: true, active: true, paused: false, off: '', motion: 'still', stillForMs: 700, stillMs: 600,
+    shown: true, weight: 1, refining: false, pending: false, askedForPose: false };
+  assert.equal(F.shouldAskInset(ok), true);
+  for (const [k, v] of [['enabled', false], ['active', false], ['paused', true], ['off', 'no volume'], ['motion', 'slow'],
+    ['stillForMs', 599], ['shown', false], ['weight', 0.9], ['refining', true], ['pending', true], ['askedForPose', true]]) {
+    assert.equal(F.shouldAskInset({ ...ok, [k]: v }), false, k);
+  }
+});
+
+test('the inset words and numbers for the HUD and the recorder (#896)', () => {
+  assert.equal(F.insetLevelText({ level: 0 }), 'full resolution (level 0)');
+  assert.equal(F.insetLevelText({ level: 2 }), 'level 2 (CPU budget)');
+  assert.equal(F.insetLevelText({}), 'ray-traced');
+  assert.equal(F.insetLevelText(null), '');
+  const h = { tier: 2, timing_ms: { total: 812 }, inset: { of: { width: 1680, height: 1680 }, eyes: [{ x: 600, y: 600, w: 450, h: 450 }] },
+    volume: { level: 0, levels: 4, bytes: 5e8, cached: true, march_ms: [300, 310], region_ms: 120 } };
+  assert.deepEqual(F.insetSummary(h), { w: 450, h: 450, level: 0, levels: 4, region_bytes: 5e8, cached: true,
+    march_ms: [300, 310], region_ms: 120, server_ms: 812 });
+  assert.equal(F.insetSummary({ tier: 1 }), null);
+  assert.equal(F.insetSummary(null), null);
+});

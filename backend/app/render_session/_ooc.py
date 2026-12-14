@@ -164,6 +164,24 @@ class StereoInfo:
                 "bytes_read": self.bytes_read, "refining": self.refining}
 
 
+@dataclass
+class RaytraceRegion:
+    """A box of the pyramid's finest level that fits the CPU budget, as the
+    ray-traced inset reads it (issue #896): ``array`` (z, y, x) float32 as
+    drawn (blanks at the minimum, log10, mask), the level-0 position of its
+    first sample ``origin`` (x, y, z) and the distance between samples
+    ``spacing`` (``2^level``), the inclusive ``box`` of the level it holds
+    (without the ghost sample on each side) and what it was made for."""
+    key: tuple
+    array: np.ndarray
+    origin: tuple[float, float, float]
+    spacing: float
+    level: int
+    box: tuple[int, ...]
+    cached: bool = False
+    read_ms: float = 0.0
+
+
 def _frusta(camera: Camera) -> list:
     return [camera.planes, *camera.more_planes] if camera.planes else []
 
@@ -440,6 +458,25 @@ class BlockVolumes:
     def nodes(self) -> set:
         return set(self._blocks)
 
+    def drawn_values(self, array: np.ndarray, origin, spacing: float,
+                     own: bool = False) -> np.ndarray:
+        """The values of a block as they are drawn, flat float32: in log10
+        when the volume is drawn so (issue #328; a copy, the cache keeps the
+        values) and through the default line mask (issue #790; written into a
+        copy, held only while the block is shown, so the cache stays unmasked
+        for the switch). ``own``: ``array`` is the caller's to write in place
+        (the ray-traced inset's region, issue #896), so no copy is made for the
+        mask. The one rule the GPU blocks and the CPU's ray marcher share."""
+        flat = np.ascontiguousarray(array, dtype=np.float32).ravel()
+        if self.log_floor is not None:
+            from ._common import to_log10  # noqa: PLC0415
+            flat = to_log10(flat, self.log_floor)
+        if self.mask is not None:
+            if not own and np.shares_memory(flat, array):
+                flat = flat.copy()
+            self.mask.apply(flat.reshape(array.shape), origin, spacing)
+        return flat
+
     def replace(self, blocks: dict) -> None:
         """Show exactly ``blocks`` (key -> (array z,y,x, origin x,y,z, spacing,
         crop box x0,x1,y0,y1,z0,z1)); blocks already shown are kept as they are."""
@@ -468,18 +505,7 @@ class BlockVolumes:
             # Shared with the cache, not copied: the block's data is never
             # changed after it is read, and a copy would double what a block
             # costs in memory (a whole level, in MIP).
-            flat = np.ascontiguousarray(array, dtype=np.float32).ravel()
-            if self.log_floor is not None:
-                # Drawn in log10 (issue #328): a copy, the cache keeps the values.
-                from ._common import to_log10  # noqa: PLC0415
-                flat = to_log10(flat, self.log_floor)
-            if self.mask is not None:
-                # Through the default line mask (issue #790): written into a
-                # copy, held only while the block is shown. A copy of the block,
-                # never of the cube; the cache stays unmasked for the switch.
-                if np.shares_memory(flat, array):
-                    flat = flat.copy()
-                self.mask.apply(flat.reshape(nz, ny, nx), origin, spacing)
+            flat = self.drawn_values(array, origin, spacing)
             self._mask_of[key] = self.mask.signature if self.mask is not None else None
             self._arrays[key] = flat
             scalars = numpy_to_vtk(flat, deep=False, array_type=vtk.VTK_FLOAT)
@@ -600,6 +626,9 @@ class OutOfCoreCube:
         self._stereo_last: Camera | None = None
         self._stereo_last_t = 0.0
         self._stereo_key = None
+        # The region the ray-traced inset reads, kept while the next inset
+        # asks for the same one (raytrace_region); at most one.
+        self._rt_region: RaytraceRegion | None = None
 
     # -- the coarse proxy ---------------------------------------------------
     def proxy(self) -> tuple[np.ndarray, tuple[float, float, float], float]:
@@ -965,6 +994,53 @@ class OutOfCoreCube:
             self._cache_bytes -= array.nbytes
         return entry
 
+    def raytrace_region(self, want, max_bytes: int) -> RaytraceRegion:
+        """The region for a ray-traced inset (issue #896): the finest level of
+        the pyramid whose box for ``want`` (``(x0, x1, y0, y1, z0, z1)``
+        faces in level-0 voxels, from ``_stereo_inset.view_box``) fits
+        ``max_bytes`` as float32 with a ghost sample on every side. Level 0
+        when it fits, else the next level that does. Read through the log
+        and the mask the blocks are drawn with, and kept (one region) for the
+        next call that wants the same level, box and look. ValueError when
+        no level fits.
+
+        The kept region is let go before another is read, so the memory is
+        at most one region (and, drawing in log10, a transient second copy
+        while it is made)."""
+        hit = finest_box_level(want, self.layout.shapes, max(1, int(max_bytes) // 4), 1)
+        if hit is None:
+            raise ValueError(f"no pyramid level's region for the inset fits {max_bytes} bytes "
+                             "(VISIVO_VR_RAYTRACE_BYTES)")
+        level, box = hit
+        blocks = self.blocks
+        look = (None if blocks is None else blocks.log_floor,
+                None if blocks is None or blocks.mask is None else blocks.mask.signature)
+        key = (level, tuple(box), look)
+        kept = self._rt_region
+        if kept is not None and kept.key == key:
+            return RaytraceRegion(**{**kept.__dict__, "cached": True, "read_ms": 0.0})
+        self._rt_region = None                      # one region at a time
+        del kept                                    # ... and not held by this frame either
+        t0 = time.perf_counter()
+        x0, x1, y0, y1, z0, z1 = box
+        zs, ys, xs = slice(z0, z1 + 1), slice(y0, y1 + 1), slice(x0, x1 + 1)
+        data = self.pyramid.read_region(level, (zs, ys, xs), ghost=1, edge="repeat")
+        np.copyto(data, np.float32(self.vmin), where=~np.isfinite(data))
+        spacing = float(2 ** level)
+        offset = (spacing - 1.0) / 2.0
+        origin = tuple((r.start - 1) * spacing + offset for r in (xs, ys, zs))
+        shape = data.shape
+        flat = blocks.drawn_values(data, origin, spacing, own=True) if blocks is not None else data.ravel()
+        region = RaytraceRegion(key, flat.reshape(shape), origin, spacing, level, tuple(box), False,
+                                round(1000 * (time.perf_counter() - t0), 1))
+        del data, flat
+        self._rt_region = region
+        return region
+
+    def release_raytrace(self) -> None:
+        """Let go of the inset's region (stereo stopped, or the cube closing)."""
+        self._rt_region = None
+
     def close(self) -> None:
         if self.blocks is not None:
             self.blocks.clear()
@@ -974,6 +1050,7 @@ class OutOfCoreCube:
         """Close the pyramid and the source file only, leaving the VTK
         blocks alone: for a close from a thread that may not touch them."""
         self._closed = True             # a decimated read in progress stops
+        self._rt_region = None
         if self._source is not None:
             self._source.close()
         self.pyramid.close()

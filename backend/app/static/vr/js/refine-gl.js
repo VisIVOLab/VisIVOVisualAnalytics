@@ -10,9 +10,17 @@
 // of the cube's centre. The colour is the frame's JPEG, which the backend
 // composites over black: it replaces the headset's own picture where the
 // mesh lands, with a weight that fades in and out (blend constant alpha).
+//
+// The ray-traced inset (issue #896, tier 2) is drawn the same way, from a
+// slot of its own: the middle of the eye at full resolution, a frame whose
+// eyes are rectangles of the eye buffer (header.inset), so its projection is
+// the eye's narrowed to the rectangle (refine.js insetProjection). Its edge
+// is feathered: the fragment's alpha falls to 0 over `feather` of the
+// rectangle's shorter side, and it is blended by that alpha and its weight
+// over what is beneath (the GPU frame, or the headset's own picture).
 
 import * as M from './mat4.js';
-import { reprojectionMatrix, centreDistance } from './refine.js';
+import { reprojectionMatrix, centreDistance, insetProjection, insetRect } from './refine.js';
 import { gpuKind } from './gpu-mem.js';
 
 const WARP_VS = `#version 300 es
@@ -55,11 +63,18 @@ uniform sampler2D uColor;          // both eyes side by side, rows top first
 uniform int uEye;
 uniform vec2 uHalfTexel;           // keeps the filter inside this eye's half
 uniform float uVScale;             // the eyes' rows over the texture's (a video frame's stripe below)
+uniform vec2 uFeather;             // the inset's feather as a share of its width and height, 0: none
+uniform float uWeight;             // the inset's weight (the GPU frame's goes by the blend constant)
 out vec4 outColor;
 void main() {
   vec2 uv = vec2(clamp(vUV.x, uHalfTexel.x, 1.0 - uHalfTexel.x) * 0.5 + 0.5 * float(uEye),
                  clamp(vUV.y, uHalfTexel.y, 1.0 - uHalfTexel.y) * uVScale);
-  outColor = vec4(texture(uColor, uv).rgb, 1.0);
+  float a = 1.0;
+  if (uFeather.x > 0.0) {
+    vec2 e = min(vUV, 1.0 - vUV) / uFeather;
+    a = smoothstep(0.0, 1.0, min(e.x, e.y)) * uWeight;
+  }
+  outColor = vec4(texture(uColor, uv).rgb, a);
 }`;
 
 function compile(gl, vs, fs) {
@@ -89,6 +104,10 @@ export class RefineDraw {
     this.grids = new Map();
     this.slots = [this._slot(), this._slot()];
     this.current = -1;          // index of the slot shown
+    // The inset's own slot (tier 2): allocated here, outside XR, and written
+    // with texSubImage2D afterwards (no allocation in a session).
+    this.inset = this._slot();
+    this.insetOn = false;
   }
 
   _slot() {
@@ -147,10 +166,23 @@ export class RefineDraw {
    * into the slot not shown, and shows it. Returns the upload time in ms.
    */
   upload(frame) {
-    const gl = this.gl;
     const t0 = performance.now();
     const i = this.current === 0 ? 1 : 0;
-    const s = this.slots[i];
+    this._uploadTo(this.slots[i], frame);
+    this.current = i;
+    return performance.now() - t0;
+  }
+
+  /** The same for the ray-traced inset (tier 2), into its own slot. */
+  uploadInset(frame) {
+    const t0 = performance.now();
+    this._uploadTo(this.inset, frame);
+    this.insetOn = true;
+    return performance.now() - t0;
+  }
+
+  _uploadTo(s, frame) {
+    const gl = this.gl;
     const bm = frame.bitmap;          // an ImageBitmap, or a VideoFrame (WebRTC, #189)
     const bw = bm.displayWidth || bm.width, bh = bm.displayHeight || bm.height;
     gl.bindTexture(gl.TEXTURE_2D, s.color);
@@ -175,13 +207,16 @@ export class RefineDraw {
     }
     if (bm.close) bm.close();
     s.frame = { header: frame.header, rec: frame.rec, hasDepth: !!(frame.depth && d), vScale: frame.vScale || 1 };
-    this.current = i;
-    return performance.now() - t0;
   }
 
   get shown() { return this.current >= 0 ? this.slots[this.current].frame : null; }
 
   forget() { this.current = -1; }
+
+  /** The inset on show (its slot's frame), or null. */
+  get insetShown() { return this.insetOn ? this.inset.frame : null; }
+
+  forgetInset() { this.insetOn = false; }
 
   /**
    * Draws the shown frame's eye `eyeIndex` (0 left, 1 right) for the current
@@ -191,12 +226,25 @@ export class RefineDraw {
    */
   draw(view, model, eyeIndex, w, useDepth = true) {
     const s = this.current >= 0 ? this.slots[this.current] : null;
+    return this._drawSlot(s, view, model, eyeIndex, w, useDepth, false);
+  }
+
+  /** The inset's eye `eyeIndex`, as draw() does the GPU frame's: over what is in the framebuffer. */
+  drawInset(view, model, eyeIndex, w, useDepth = true) {
+    return this._drawSlot(this.insetOn ? this.inset : null, view, model, eyeIndex, w, useDepth, true);
+  }
+
+  _drawSlot(s, view, model, eyeIndex, w, useDepth, inset) {
     if (!s || !s.frame || w <= 0) return false;
     const gl = this.gl;
     const { rec, header, hasDepth, vScale } = s.frame;
     const ef = rec.eyes[Math.min(eyeIndex, rec.eyes.length - 1)];
+    // The inset's picture is a rectangle of the eye buffer: its projection is the eye's narrowed to it.
+    const rect = inset ? insetRect(header, eyeIndex) : null;
+    if (inset && !rect) return false;
+    const projF = inset ? insetProjection(ef.proj, rect, rect.W, rect.H) : ef.proj;
     const E = reprojectionMatrix(ef.view, rec.model, view.view, model);
-    const invProj = M.invert(ef.proj);
+    const invProj = M.invert(projF);
     if (!E || !invProj) return false;
     const eyeHdr = header.eyes[eyeIndex] || header.eyes[0];
     const depthOn = useDepth && hasDepth;
@@ -212,6 +260,11 @@ export class RefineDraw {
     gl.uniform1f(u.uFallback, centreDistance(ef.view, rec.model));
     gl.uniform2f(u.uHalfTexel, 0.5 / eyeHdr.width, 0.5 / eyeHdr.height);
     gl.uniform1f(u.uVScale, vScale);
+    // The feather, as a share of the rectangle's width and height (its shorter side's share of each).
+    const f = inset ? ((header.inset && header.inset.feather) || 0.15) : 0;
+    const side = inset ? Math.min(rect.w, rect.h) : 1;
+    gl.uniform2f(u.uFeather, inset ? f * side / rect.w : 0, inset ? f * side / rect.h : 0);
+    gl.uniform1f(u.uWeight, w);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, s.color);
     gl.uniform1i(u.uColor, 0);
@@ -221,10 +274,15 @@ export class RefineDraw {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendColor(0, 0, 0, w);
-    // Colour: w * refined + (1 - w) * the headset's own; the alpha is left as
-    // it is (the page draws no refined frame in passthrough, where it counts).
-    gl.blendFuncSeparate(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA, gl.ZERO, gl.ONE);
+    if (inset) {
+      // Colour: the fragment's alpha (feathered, times the weight) of the inset over what is beneath.
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    } else {
+      gl.blendColor(0, 0, 0, w);
+      // Colour: w * refined + (1 - w) * the headset's own; the alpha is left as
+      // it is (the page draws no refined frame in passthrough, where it counts).
+      gl.blendFuncSeparate(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA, gl.ZERO, gl.ONE);
+    }
     gl.bindVertexArray(grid.vao);
     gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);

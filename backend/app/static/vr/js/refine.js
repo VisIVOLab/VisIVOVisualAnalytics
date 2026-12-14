@@ -464,6 +464,80 @@ export function outOfCoreHud(v) {
   return `  pyramid level ${levels}${o.blocks > 1 ? `, ${o.blocks} blocks` : ''}${mb}${o.refining ? ' (loading)' : ''}`;
 }
 
+// ── The ray-traced inset, tier 2 (issue #896) ────────────────────────────────
+
+/**
+ * The inset asked for a still view: the middle of each eye at full resolution,
+ * ray-traced on the backend (_stereo_inset.py). `stillMs`: how long the view
+ * has to be still before it is asked for (the tier-1 frame is on show by then);
+ * `angleDeg`: the angle around the view axis it covers; `timeoutMs`: an inset
+ * not answered by then is given up for this pose.
+ */
+export const INSET_DEFAULTS = { enabled: true, angleDeg: 36, stillMs: 600, timeoutMs: 20000 };
+
+/**
+ * A column-major `proj` (the eye buffer's, `W` x `H`) narrowed to `rect`
+ * ({x, y, w, h} pixels, rows from the top): the projection of an image that
+ * is that rectangle. Clip x' = (x - cx) / hx, y' likewise, with the
+ * rectangle's centre and half size in clip units (_stereo_inset.sub_projection
+ * is the same rule). Float32Array(16).
+ */
+export function insetProjection(proj, rect, W, H) {
+  const x0 = 2 * rect.x / W - 1, x1 = 2 * (rect.x + rect.w) / W - 1;
+  const y1 = 1 - 2 * rect.y / H, y0 = 1 - 2 * (rect.y + rect.h) / H;
+  const cx = (x0 + x1) / 2, hx = (x1 - x0) / 2, cy = (y0 + y1) / 2, hy = (y1 - y0) / 2;
+  const out = Float32Array.from(proj);
+  for (let c = 0; c < 4; c++) {
+    out[c * 4] = (proj[c * 4] - cx * proj[c * 4 + 3]) / hx;
+    out[c * 4 + 1] = (proj[c * 4 + 1] - cy * proj[c * 4 + 3]) / hy;
+  }
+  return out;
+}
+
+/** The inset frame's rectangle of eye `eyeIndex` in its eye buffer, with that buffer's size
+ *  ({x, y, w, h, W, H}), or null when the header has none. */
+export function insetRect(header, eyeIndex) {
+  const ins = header && header.inset;
+  if (!ins || !Array.isArray(ins.eyes) || !ins.of) return null;
+  const r = ins.eyes[Math.min(eyeIndex, ins.eyes.length - 1)];
+  if (!r || !(r.w > 0 && r.h > 0 && ins.of.width > 0 && ins.of.height > 0)) return null;
+  return { x: r.x, y: r.y, w: r.w, h: r.h, W: ins.of.width, H: ins.of.height };
+}
+
+/**
+ * Is it time to ask for the inset? The view has been still for `stillMs`, the
+ * GPU frame is on show at full weight and its blocks are not still loading,
+ * no inset is on its way, and none was asked for this pose. `s`: {enabled,
+ * active, paused, off (the reason none is wanted), motion, stillForMs,
+ * stillMs, shown (a tier-1 frame is on show), weight, refining, pending,
+ * askedForPose}.
+ */
+export function shouldAskInset(s) {
+  return !!(s.enabled && s.active && !s.paused && !s.off && s.motion === 'still'
+    && s.stillForMs >= s.stillMs && s.shown && s.weight >= 1 && !s.refining
+    && !s.pending && !s.askedForPose);
+}
+
+/** The HUD's words for the level an inset was drawn from: "full resolution (level 0)", or the level it fell back to. */
+export function insetLevelText(volume) {
+  if (!volume) return '';
+  const level = Number.isInteger(volume.level) ? volume.level : null;
+  if (level === 0) return 'full resolution (level 0)';
+  return level === null ? 'ray-traced' : `level ${level} (CPU budget)`;
+}
+
+/** The inset frame's numbers for the HUD and the recorder: size, level, bytes, times. */
+export function insetSummary(header) {
+  if (!header || header.tier !== 2) return null;
+  const r = insetRect(header, 0);
+  const v = header.volume || {};
+  const t = header.timing_ms || {};
+  return { w: r ? r.w : null, h: r ? r.h : null, level: Number.isInteger(v.level) ? v.level : null,
+    levels: v.levels ?? null, region_bytes: v.bytes ?? null, cached: !!v.cached,
+    march_ms: Array.isArray(v.march_ms) ? v.march_ms : [], region_ms: v.region_ms ?? null,
+    server_ms: t.total ?? null };
+}
+
 // ── The page's look as session commands ─────────────────────────────────────
 
 /**

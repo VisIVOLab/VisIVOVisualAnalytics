@@ -25,10 +25,26 @@ The projected map integrates the emissivity, taken as a density, and the
 density-weighted mean of a second quantity along each line of sight, without
 perspective and optionally within a slab around the focal plane: the
 particles' projected map for a grid.
+
+Transfer-function mode (issue #896). The headset's still view is refined at
+full resolution by this marcher, and must look like the GPU frame beside it
+(the volume mapper of the render session), so it does not use the emissivity
+model above. :func:`render_transfer` draws a scalar grid the way the mapper
+draws the session's volume: the value at each sample, trilinear in the grid,
+is looked up in the session's colour and opacity transfer functions
+(:func:`transfer_tables`), the opacity is corrected for the step
+(``1 - (1 - a)^(step / unit)``, the unit distance being one voxel, as the
+session sets it) and the samples are composited front to back, stopping at an
+opacity of 0.99. The first sample whose opacity is above zero is the pixel's
+depth, the same definition as the mapper's render-to-image depth. The rays
+come from an off-axis pinhole (:class:`RayFan`), so any eye of a headset, or a
+rectangle of it, is drawn. It runs in bands of rows, so a caller can drop it
+between two of them.
 """
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -43,6 +59,18 @@ except ImportError:   # pragma: no cover
 
 # Light below this transmittance is not worth marching on for.
 _OPAQUE = 1e-4
+# The opacity at which a transfer-function ray stops (the volume mapper's).
+_STOP = 0.99
+# The opacity at which a sample counts as the first hit of its ray (the pixel's
+# depth). The volume mapper's depth image puts it at the first sample above
+# zero opacity, but its opacity (a texture lookup, corrected for the step) is
+# measurably higher than the ramp's tail: on a volume with a soft edge the hits
+# match in number and depth (within 2 voxels at the median) from 0.02, on a
+# sharp one (a threshold step) within 0.2 voxel at any value up to 0.02.
+HIT_OPACITY = 0.02
+# A pixel with no sample above zero opacity: a number, not inf (the kernels are
+# compiled with fastmath, which assumes there are no infinities).
+_NONE = 1e30
 
 
 def _basis(camera: Camera):
@@ -195,6 +223,79 @@ if njit is not None:
                 image[py, px, 2] = b
         return image
 
+    @njit(parallel=True, cache=True, nogil=True, fastmath=True)
+    def _march_tf(vol, rgb, alpha, tlo, tscale, thr, grid_o, inv_sp, box, eye, d00, ddx, ddy,
+                  t_near, t_far, step, hit_acc, row0, row1, width, height, out, first):
+        """Rows ``row0..row1`` of the transfer-function picture (see
+        :func:`render_transfer`). Pixel (u, v) looks along ``d00 + u ddx + v
+        ddy`` (v down from the top row), whose depth along the eye's axis is
+        1, so the ray's parameter t is the depth of its points and a step of
+        ``step`` voxels is ``step / |d|`` of it. ``out`` and ``first`` are
+        written with their rows bottom first, as the GPU frames are."""
+        n_tab = alpha.shape[0]
+        for py in prange(row0, row1):
+            orow = height - 1 - py
+            for px in range(width):
+                u = px + 0.5
+                v = py + 0.5
+                dx = d00[0] + u * ddx[0] + v * ddy[0]
+                dy = d00[1] + u * ddx[1] + v * ddy[1]
+                dz = d00[2] + u * ddx[2] + v * ddy[2]
+                norm = math.sqrt(dx * dx + dy * dy + dz * dz)
+                t0, t1 = _span(eye[0], eye[1], eye[2], dx, dy, dz, box)
+                t0 = max(t0, t_near)
+                t1 = min(t1, t_far)
+                out[orow, px, 0] = 0.0
+                out[orow, px, 1] = 0.0
+                out[orow, px, 2] = 0.0
+                out[orow, px, 3] = 0.0
+                first[orow, px] = _NONE
+                if not t1 > t0:
+                    continue
+                dt = step / norm
+                # Each ray's samples at an offset of their own (a hash of the
+                # pixel, fixed from frame to frame): no banding, and the
+                # mapper jitters its rays too.
+                jitter = (((px * 73856093) ^ (py * 19349663)) & 1023) / 1024.0
+                t = t0 + jitter * dt
+                r, g, b, acc = 0.0, 0.0, 0.0, 0.0
+                hit = _NONE
+                while t < t1:
+                    gx = (eye[0] + t * dx - grid_o[0]) * inv_sp
+                    gy = (eye[1] + t * dy - grid_o[1]) * inv_sp
+                    gz = (eye[2] + t * dz - grid_o[2]) * inv_sp
+                    t += dt
+                    val = _sample(vol, gx, gy, gz)
+                    if val < thr:
+                        continue
+                    f = (val - tlo) * tscale
+                    if f <= 0.0:
+                        i0, fr = 0, 0.0
+                    elif f >= n_tab - 1:
+                        i0, fr = n_tab - 2, 1.0
+                    else:
+                        i0 = int(f)
+                        fr = f - i0
+                    a = alpha[i0] + fr * (alpha[i0 + 1] - alpha[i0])
+                    if not a > 0.0:
+                        continue
+                    # The opacity of this step, from the opacity of one voxel.
+                    ac = 1.0 if a >= 1.0 else 1.0 - math.exp(step * math.log1p(-a))
+                    w = (1.0 - acc) * ac
+                    if hit == _NONE and a > hit_acc:
+                        hit = t - dt
+                    r += w * (rgb[i0, 0] + fr * (rgb[i0 + 1, 0] - rgb[i0, 0]))
+                    g += w * (rgb[i0, 1] + fr * (rgb[i0 + 1, 1] - rgb[i0, 1]))
+                    b += w * (rgb[i0, 2] + fr * (rgb[i0 + 1, 2] - rgb[i0, 2]))
+                    acc += w
+                    if acc >= _STOP:
+                        break
+                out[orow, px, 0] = r
+                out[orow, px, 1] = g
+                out[orow, px, 2] = b
+                out[orow, px, 3] = acc
+                first[orow, px] = hit
+
 
 def _call(emission, colour, lut, kappa, box, camera, width, height, step, slab, moments):
     if njit is None:   # pragma: no cover
@@ -261,6 +362,117 @@ def projected_maps(density: np.ndarray, value: np.ndarray | None, camera: Camera
     with np.errstate(divide="ignore", invalid="ignore"):
         mean = np.where(column > 0, light[..., 1] / column, np.nan)
     return np.stack([column, mean], axis=-1).astype(np.float32)
+
+
+# ── The session's look, drawn as the volume mapper draws it (issue #896) ─────
+
+
+@dataclass(frozen=True)
+class RayFan:
+    """The rays of an off-axis pinhole through a ``width`` x ``height`` image,
+    in the grid's coordinates. Pixel (u, v) (centres at half integers, v down
+    from the top row) looks from ``eye`` along ``d00 + u ddx + v ddy``, a
+    direction whose depth along the eye's axis is 1: a point ``eye + t d`` is
+    ``t`` deep, in the grid's units, so the depths and the near and far planes
+    (``t_near``, ``t_far``) are in them. ``stereo._stereo_inset.eye_fan`` makes
+    one from a headset's eye."""
+    eye: np.ndarray
+    d00: np.ndarray
+    ddx: np.ndarray
+    ddy: np.ndarray
+    t_near: float
+    t_far: float
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class TransferTables:
+    """A colour and an opacity transfer function sampled at ``len(alpha)``
+    values evenly spread over ``lo..hi`` (linear between the samples, the ends
+    held beyond, as VTK's functions are): ``rgb`` (n, 3), ``alpha`` (n,).
+    ``thr``: the value below which the opacity is zero (``-_NONE``: there is
+    none, ``_NONE``: it is zero everywhere)."""
+    lo: float
+    hi: float
+    rgb: np.ndarray
+    alpha: np.ndarray
+    thr: float
+
+    @property
+    def scale(self) -> float:
+        return (len(self.alpha) - 1) / (self.hi - self.lo)
+
+
+def transfer_tables(color_tf, opacity_tf, n: int = 4096) -> TransferTables:
+    """The session's ``vtkColorTransferFunction`` and ``vtkPiecewiseFunction``
+    (the volume property's, whatever set them: the page's points or a colour
+    map and a threshold) as :class:`TransferTables` over the range their
+    points span. 4096 samples: the mapper's own tables have 1024, so a step in
+    the opacity (the threshold's) is at least as sharp."""
+    lo = float(min(color_tf.GetRange()[0], opacity_tf.GetRange()[0]))
+    hi = float(max(color_tf.GetRange()[1], opacity_tf.GetRange()[1]))
+    if not hi > lo:
+        hi = lo + 1.0
+    rgb = np.zeros(3 * n, dtype=np.float64)
+    alpha = np.zeros(n, dtype=np.float64)
+    color_tf.GetTable(lo, hi, n, rgb)
+    opacity_tf.GetTable(lo, hi, n, alpha)
+    alpha = np.clip(alpha, 0.0, 1.0).astype(np.float32)
+    seen = np.flatnonzero(alpha > 0)
+    scale = (n - 1) / (hi - lo)
+    # One sample below the first drawn: a value between the two interpolates.
+    # Finite whatever happens: the kernels are compiled with fastmath.
+    if not seen.size:
+        thr = _NONE                       # nothing is ever drawn
+    elif seen[0] == 0:
+        thr = -_NONE                      # everything is
+    else:
+        thr = lo + (int(seen[0]) - 1) / scale
+    return TransferTables(lo, hi, np.clip(rgb.reshape(n, 3), 0.0, 1.0).astype(np.float32), alpha,
+                          float(thr))
+
+
+def render_transfer(volume: np.ndarray, tables: TransferTables, fan: RayFan, *, grid_origin,
+                    spacing: float, box, step: float, hit_opacity: float = HIT_OPACITY,
+                    band_rows: int | None = None, abort=None):
+    """``(rgba, first)`` of ``volume`` seen through ``fan``, or None when
+    ``abort()`` said so between two bands of rows.
+
+    ``volume``: (nz, ny, nx) values (any strides: a window of a larger array
+    is not copied), sample ``(i, j, k)`` at ``grid_origin + spacing * (k, j, i)``
+    in the fan's coordinates; ``box``: the faces ``(x0, x1, y0, y1, z0, z1)``
+    the picture is limited to (a crop; also limited to the samples). ``step``:
+    the distance between samples, in the fan's units, which is also the
+    opacity's unit: the opacity of a sample is that of one unit of length
+    corrected to ``step``. ``rgba`` (height, width, 4) float32, the colour
+    premultiplied by the opacity, rows bottom first; ``first`` (height,
+    width): the depth ``t`` of the first sample above zero opacity (inf: none),
+    rows bottom first. Held under :data:`PARALLEL` for each band."""
+    if njit is None:   # pragma: no cover
+        raise RuntimeError("Ray-traced volume rendering needs numba.")
+    nz, ny, nx = volume.shape
+    org = np.asarray(grid_origin, dtype=np.float64)
+    far = org + float(spacing) * np.array([nx - 1, ny - 1, nz - 1], dtype=np.float64)
+    b = np.asarray(box, dtype=np.float64)
+    drawn = np.array([max(b[0], org[0]), min(b[1], far[0]), max(b[2], org[1]), min(b[3], far[1]),
+                      max(b[4], org[2]), min(b[5], far[2])], dtype=np.float64)
+    h, w = int(fan.height), int(fan.width)
+    out = np.zeros((h, w, 4), dtype=np.float32)
+    first = np.full((h, w), _NONE, dtype=np.float32)
+    rows = int(band_rows or max(8, h // 12))
+    args = (volume, tables.rgb, tables.alpha, float(tables.lo), float(tables.scale),
+            float(tables.thr), org, 1.0 / float(spacing), drawn,
+            np.asarray(fan.eye, dtype=np.float64), np.asarray(fan.d00, dtype=np.float64),
+            np.asarray(fan.ddx, dtype=np.float64), np.asarray(fan.ddy, dtype=np.float64),
+            float(fan.t_near), float(fan.t_far), float(step), float(hit_opacity))
+    for r0 in range(0, h, rows):
+        if abort is not None and abort():
+            return None
+        with PARALLEL:   # one parallel kernel at a time (app/numba_parallel.py)
+            _march_tf(*args, r0, min(h, r0 + rows), w, h, out, first)
+    first[first >= _NONE] = np.inf
+    return out, first
 
 
 def emission_from(field: np.ndarray, *, log10: bool = False, power: float = 1.0,

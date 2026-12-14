@@ -9,7 +9,7 @@ import { FrameStats } from '../../app/static/vr/js/volume.js';
 import { Rolling } from '../../app/static/vr/js/refine.js';
 import {
   MEASURE_FORMAT, UNITS, DEFINITIONS, recordId, RECORD_ID, linkKind, shortHash, frameFigures, newValues,
-  MeasureSender, MeasureRecorder, buildSample, refineFigures, videoFigures, pairFigures, MAX_INTERVALS,
+  MeasureSender, MeasureRecorder, buildSample, refineFigures, videoFigures, pairFigures, MAX_INTERVALS, insetFigures,
 } from '../../app/static/vr/js/measure.js';
 import {
   CONDITIONS, PHASES, protocolPlan, planSeconds, promptNotice, MeasureProtocol, STOP_CYCLE,
@@ -406,4 +406,22 @@ test('report fixture: each sample\'s frame figures are what FrameStats gives for
     n++;
   }
   assert.ok(n >= 6);
+});
+
+test('the inset figures of a recording: state, frame on show, rounded numbers (#896)', () => {
+  assert.equal(insetFigures(null), null);
+  const idle = insetFigures({ on: true, off: '', pending: false, weight: 0, shown: null, serverMs: NaN, kb: 0, lastStopInset: NaN });
+  assert.equal(idle.tier, null);
+  assert.equal(idle.off, null);
+  assert.equal(idle.level, null);
+  const on = insetFigures({ on: true, off: '', pending: false, weight: 1, kb: 41.234, serverMs: 912.34, lastStopInset: 1500.06,
+    shown: { w: 450, h: 450, level: 0, region_bytes: 5.123e8, march_ms: [301.26, 310.04] } });
+  assert.equal(on.tier, 2);
+  assert.equal(on.level, 0);
+  assert.equal(on.region_mb, 512.3);
+  assert.deepEqual(on.march_ms, [301.3, 310]);
+  assert.equal(on.stop_inset, 1500.1);
+  const rf = refineFigures({ enabled: true, transport: { state: 'off' }, inset: { on: true, shown: null, weight: 0 } });
+  assert.equal(rf.inset.on, true);
+  assert.equal(refineFigures({ enabled: true, transport: { state: 'off' } }).inset, null);
 });

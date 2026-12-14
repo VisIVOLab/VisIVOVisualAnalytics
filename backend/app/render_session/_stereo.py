@@ -117,6 +117,9 @@ class XRPose:
     # A voxel's relative size along x, y, z (issue #317: a simulation's box
     # drawn to its grid spacing); (1, 1, 1) for a cube.
     aspect: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    # A ray-traced inset of the view's middle instead of the GPU frame (issue
+    # #896, _stereo_inset.py): the angle it covers, in degrees; None: the frame.
+    inset: float | None = None
 
 
 def _matrix(value: Any, name: str) -> np.ndarray:
@@ -266,9 +269,11 @@ def parse_pose(command: dict) -> XRPose:
     if frame_color not in ("jpeg", "h264"):
         raise ValueError("frame_color must be 'jpeg' or 'h264'.")
     aspect = parse_aspect(command.get("aspect"))
+    from ._stereo_inset import parse_inset  # noqa: PLC0415
+    inset = parse_inset(command.get("inset"))
     return XRPose(pose_id, t_client, model, z_stretch, [eyes["left"], eyes["right"]],
                   width, height, depth_scale, quality, background, t_received, step,
-                  frame_color, aspect)
+                  frame_color, aspect, inset)
 
 
 def parse_aspect(value: Any) -> tuple[float, float, float]:
@@ -519,6 +524,29 @@ def decode_depth(payload: bytes, width: int, height: int, z_near: float,
     out = z_near + (q.astype(np.float64) - 1.0) / _DEPTH_LEVELS * (z_far - z_near)
     out[q == 0] = np.nan
     return out
+
+
+def pack_depth(dists: list[np.ndarray], scale: int, source: str) -> tuple[bytes, dict]:
+    """The depth part of a stereo frame: ``(payload, header's "depth")`` from
+    each eye's distances in metres along its -z (rows bottom first, already
+    reduced by ``scale``, +inf where there is no sample), laid side by side,
+    quantised and deflated (:func:`encode_depth`)."""
+    dist = np.concatenate(dists, axis=1)
+    payload, z0, z1 = encode_depth(dist[::-1])            # rows top first
+    return payload, {"format": "u16-zlib", "width": int(dist.shape[1]),
+                     "height": int(dist.shape[0]), "scale": scale, "z_near": z0, "z_far": z1,
+                     "source": source, "units": "m, along each eye's -z"}
+
+
+def eyes_jpeg(rgba: np.ndarray, quality: int) -> bytes:
+    """The two eyes side by side (RGBA bytes, rows bottom first) as a JPEG: the
+    buffer is read bottom-up and without its alpha, so neither is a copy."""
+    from PIL import Image
+    h, w2 = rgba.shape[:2]
+    img = Image.frombuffer("RGBX", (w2, h), np.ascontiguousarray(rgba), "raw", "RGBX", 0, -1)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=quality, optimize=False, progressive=False)
+    return buf.getvalue()
 
 
 def over_background(rgba: np.ndarray, background) -> np.ndarray:
@@ -828,6 +856,7 @@ class StereoMixin:
             # A new stereo use starts with its own count of levels not shown.
             self._xr_show_failures = 0
             self._set_render_to_image(False)
+            self._release_inset_on_thread()      # the inset's region (#896)
         elif command.get("type", "").startswith("xr_video"):
             from ._stereo_webrtc import apply_video_command
             apply_video_command(self, command)
@@ -851,6 +880,21 @@ class StereoMixin:
             return XRFrame({"pose_id": pose_id}, error=message)
         pose = self._xr_pose
         base = {"v": 1, "pose_id": pose.pose_id, "t_client": pose.t_client}
+        inset_unavailable = None
+        if pose.inset is not None:
+            # Tier 2 (issue #896): a ray-traced inset of this pose instead of
+            # the GPU frame. Answered once: the pose goes on without it, so a
+            # command that redraws the scene does not trace it again.
+            from ._stereo_inset import InsetUnavailable, inset_pose_served  # noqa: PLC0415
+            self._xr_pose = inset_pose_served(pose)
+            try:
+                frame = self._render_inset_frame_on_thread(pose)
+                if frame is None:
+                    self._xr_pose = pose          # dropped for a request: not served yet
+                return frame
+            except InsetUnavailable as exc:
+                # The ordinary frame answers, with the reason for the page.
+                inset_unavailable = str(exc)
         t_start = time.time()
         ooc_info = None
         if self._ooc is not None:
@@ -902,20 +946,14 @@ class StereoMixin:
         if depth_unavailable is None:
             # Reduced first, converted after: the window depth grows with the
             # distance, so the nearest of a block is its smallest value.
-            dist = np.concatenate(
+            depth_payload, depth_info = pack_depth(
                 [eye_distance(nearest_per_block(d, pose.depth_scale), proj)
                  if d is not None else
                  np.full(nearest_per_block(np.ones((h, w), np.float32),
                                            pose.depth_scale).shape, np.inf, np.float32)
-                 for _, d, proj in eyes], axis=1)
-            depth_payload, z0, z1 = encode_depth(dist[::-1])   # rows top first
-            depth_info = {"format": "u16-zlib", "width": int(dist.shape[1]),
-                          "height": int(dist.shape[0]), "scale": pose.depth_scale,
-                          "z_near": z0, "z_far": z1, "source": depth_src,
-                          "units": "m, along each eye's -z"}
+                 for _, d, proj in eyes], pose.depth_scale, depth_src)
         t_depth = time.time()
 
-        from PIL import Image
         rgba = np.concatenate([c for c, _, _ in eyes], axis=1)
         if from_mapper:
             rgba = over_background(rgba, pose.background)
@@ -932,15 +970,14 @@ class StereoMixin:
             color_format = "h264"
         else:
             color_extra = {}
-            img = Image.frombuffer("RGBX", (2 * w, h), rgba, "raw", "RGBX", 0, -1)
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=pose.quality or self.view.jpeg_quality,
-                     optimize=False, progressive=False)
-            jpeg = buf.getvalue()
+            jpeg = eyes_jpeg(rgba, pose.quality or self.view.jpeg_quality)
             color_format = "jpeg"
         t_encode = time.time()
 
         header = dict(base)
+        header["tier"] = 1                    # the GPU's frame (the inset is tier 2)
+        if inset_unavailable is not None:
+            header["inset_unavailable"] = inset_unavailable
         if getattr(self, "_clip_plane", None) is not None:
             header["clip_plane"] = True       # drawn with the page's clipping plane (#369)
         header.update({

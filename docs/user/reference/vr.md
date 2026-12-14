@@ -390,6 +390,18 @@ opens the source list: sort, visit (*◂ Prev*, *Next ▸*), classify with flags
 and notes, add sources found by eye (*+ Found*), and *Send* a VOTable with a
 `vr_flag` column to the desktop.
 
+### Full detail in the centre of the view
+
+Hold your head still for about half a second and the centre of the view
+(about 36 degrees wide) is redrawn from the cube's full-resolution data, on
+the backend's processors, with the same colours and opacity. The edge fades
+into the picture around it; move your head and it fades out at once. It
+shows *full resolution (level 0)* in the status line; if the part of the cube
+you look at does not fit the backend's memory limit
+(`VISIVO_VR_RAYTRACE_BYTES`, 4 GiB) it says the coarser level it used. It is
+not drawn for maximum or minimum intensity, isosurfaces or with a clipping
+plane (the status line says so).
+
 ### Velocity fields
 
 From the velocity viewer's *Open in VR Headset…*. Display has *Streamlines*,
