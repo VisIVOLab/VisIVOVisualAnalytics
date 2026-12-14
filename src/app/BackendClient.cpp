@@ -28,7 +28,6 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QProcessEnvironment>
 #include <QSet>
 #include <QThreadStorage>
 #include <QDebug>
@@ -219,9 +218,14 @@ QString BackendClient::readTokenFile()
     // consulted — while BackendLauncher, which trims first, treated the same
     // value as absent and pinned a real token in the child. The two disagreed
     // and every request came back 401.
+    //
+    // qEnvironmentVariable() is a plain getenv(). systemEnvironment() builds a
+    // whole dictionary of the process environment, and on macOS that goes
+    // through NSProcessInfo.environment, whose Swift objects are never freed on
+    // the polling threads: this runs on every request, so the idle client grew
+    // by about 3 MB a minute (#911).
     const QString envToken =
-            QProcessEnvironment::systemEnvironment()
-                    .value(QStringLiteral("VISIVO_TOKEN")).trimmed();
+            qEnvironmentVariable("VISIVO_TOKEN").trimmed();
     if (!envToken.isEmpty()) {
         return envToken;
     }
@@ -230,14 +234,41 @@ QString BackendClient::readTokenFile()
     const QString tokenPath =
             QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
                     .absoluteFilePath(QStringLiteral(".visivo_token"));
-    QFile tokenFile(tokenPath);
-    if (tokenFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
-        tokenFile.close();
-        return token;
-    }
 
-    return {};
+    // The file is re-read only when it changed (path, size, modification or
+    // metadata-change time); a stat per call is cheap and allocates nothing
+    // that outlives it. Several threads poll, hence the mutex.
+    struct TokenFileCache {
+        QString path;
+        qint64 size = -1;
+        QDateTime modified;
+        QDateTime changed;
+        QString token;
+    };
+    static QMutex cacheMutex;
+    static TokenFileCache cache;
+
+    const QFileInfo info(tokenPath);
+    QMutexLocker lock(&cacheMutex);
+    if (!info.isFile()) {
+        cache = TokenFileCache{};
+        return {};
+    }
+    if (cache.path == tokenPath && cache.size == info.size()
+        && cache.modified == info.lastModified()
+        && cache.changed == info.metadataChangeTime()) {
+        return cache.token;
+    }
+    QFile tokenFile(tokenPath);
+    if (!tokenFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        cache = TokenFileCache{};
+        return {};
+    }
+    const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
+    tokenFile.close();
+    cache = TokenFileCache{tokenPath, info.size(), info.lastModified(),
+                           info.metadataChangeTime(), token};
+    return token;
 }
 
 // ── Request builder ───────────────────────────────────────────────────────────

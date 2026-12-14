@@ -13,6 +13,8 @@ private slots:
     void localBackendUrl_onlyTheConfiguredPortIsLocal();
     void explicitTokenKeptForAnotherLocalhostPort();
     void noLocalBackend_aTunnelKeepsItsToken();
+    void readTokenFile_envBeatsFileAndBlankEnvFallsThrough();
+    void readTokenFile_cachedUntilTheFileChanges();
     void parseKinematicFit_readsFitsAndNullsAsNaN();
     void parseKinematicFit_rejectsMapsOfTheWrongSize();
     // PV tool (#520): the spectral range in the request, the width in arcsec,

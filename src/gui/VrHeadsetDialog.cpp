@@ -1371,7 +1371,7 @@ void VrHeadsetDialog::refreshDevices(bool background)
     if (m_process)
         return;
     m_adb = AdbHeadset::findAdb(AdbHeadset::currentPlatform(), QDir::homePath(),
-                                QProcessEnvironment::systemEnvironment());
+                                AdbHeadset::adbEnvironment());
     if (m_adb.isEmpty()) {
         m_deviceReady = false;
         m_noDevice = false;

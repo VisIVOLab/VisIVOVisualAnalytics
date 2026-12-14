@@ -13,6 +13,15 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Idle client memory (#911)
+
+- **The client no longer grows while idle.** Every backend request, and so every
+  status poll, read the whole process environment to look up one variable; on macOS
+  that allocated memory the polling threads never gave back (about 3 MB a minute).
+  The token lookup now reads just `VISIVO_TOKEN` and keeps the token of
+  `~/.visivo_token` until that file changes. The order of the sources is unchanged.
+  The VR headset dialog's periodic adb lookup reads only the variables it needs too.
+
 ### Image window: panes, plots menu and region statistics (#883)
 
 - **Panels pop out.** The header of each panel has the *⤴* button of the cube and
