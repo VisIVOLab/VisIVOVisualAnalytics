@@ -178,6 +178,26 @@ void TestStokesCompanion::aRatioOfLayersInDifferentUnits_isTakenInOne()
     QVERIFY(std::isnan(st::fractionalPolarisation(0.0, 1.0, 1.0, 1.0, 1.0, 1.0)));
 }
 
+void TestStokesCompanion::aLayerShownInItsOwnUnit_isBroughtToTheBases()
+{
+    namespace st = visivo::stokes;
+    // Each layer has its own unit (#882). Base I in mJy/beam (display scale 1000), Q shown in
+    // uJy/beam (its own scale 1e6), U as read (1): the factor to the base's unit is the base's
+    // scale over the layer's.
+    const double base = 1000.0;
+    QCOMPARE(st::toBaseUnit(false, base, 1e6), 1e-3);
+    QCOMPARE(st::toBaseUnit(false, base, 1000.0), 1.0);   // already in the base's unit
+    QCOMPARE(st::toBaseUnit(false, base, 1.0), 1000.0);
+    // I = 1 Jy, Q = 0.03 Jy, U = 0.04 Jy again, each in the unit its layer holds.
+    const double fI = st::toBaseUnit(true, base), fQ = st::toBaseUnit(false, base, 1e6),
+                 fU = st::toBaseUnit(false, base, 1.0);
+    QCOMPARE(st::fractionalPolarisation(1000.0, 0.03 * 1e6, 0.04, fI, fQ, fU), 0.05);
+    // The base ignores a layer scale; a bad layer scale is as read.
+    QCOMPARE(st::toBaseUnit(true, base, 1e6), 1.0);
+    QCOMPARE(st::toBaseUnit(false, base, 0.0), 1.0);
+    QCOMPARE(st::toBaseUnit(false, base, std::nan("")), 1.0);
+}
+
 void TestStokesCompanion::colourBarTitle_followsWhatTheLayerMeasures()
 {
     namespace st = visivo::stokes;

@@ -22,4 +22,13 @@ private slots:
     void oneRoundingInDoubleForAnExtremeScale();
     void theDisplayUnitLabelFollowsTheDataset();
     void imageQualityBrightnessesFollowTheScale();
+
+    // A layer has its own unit (#882).
+    void aLayerIsRescaledByTheRatioOfItsScales();
+    void aLayerBufferIsScaledInPlaceAndBlanksStayBlank();
+    void onlyAFileWithAUnitIsConvertedAsALayer();
+    void aLayerIsNamedInItsChoiceElseItsFilesUnit();
+    void aLayerMadeTheBaseOpensInTheUnitItWasShownIn();
+    void aLayerThatWouldOverflowIsRefused();
+    void aChainOfUnitsReturnsTheFilesValuesExactly();
 };

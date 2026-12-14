@@ -120,6 +120,11 @@ struct LayerDisplay
     double hi{ 1.0 };
     double opacity{ 1.0 };
     bool visible{ true };
+    /// The brightness unit it was shown in (#882) and the scale that goes with it, as the
+    /// colour range above is held; empty for the file's own.
+    QString unit;
+    QString fits;
+    double unitScale{ 1.0 };
 };
 
 /// One layer of an image window, as the rebuild sees it.

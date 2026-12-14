@@ -2016,14 +2016,22 @@ private:
     void addBrightnessDisplaySection(QVBoxLayout *rootLay);
     /// The unit the values are named in: the one chosen, else the file's own.
     QString shownBunit() const;
-    /// The unit a layer's own values are in, for its colour bar: the shown
-    /// brightness unit for an intensity map, degrees for a polarisation angle,
-    /// none for a ratio or an index, rad/m^2 for a rotation measure.
+    /// The unit a layer's own values are in, for its colour bar: the brightness unit shown for
+    /// that layer for an intensity map, degrees for a polarisation angle, none for a ratio or
+    /// an index, rad/m^2 for a rotation measure.
     QString layerValueUnit(int layerRow);
-    /// The unit the values of layer @p layerRow have in memory: the base image's file unit,
-    /// or the BUNIT of another layer's own file (a brightness-unit choice rescales only the
-    /// base image).
+    /// The unit the values of layer @p layerRow are named in: the base image's choice, or the
+    /// one chosen for that layer (#882), else the unit of its file.
+    QString layerShownUnit(int layerRow);
+    /// The unit of the file of layer @p layerRow: the base image's, or the BUNIT of another
+    /// layer's own file, whatever the layer is shown in.
     QString layerFileUnit(int layerRow);
+    /// Point the Show-as row at the selected layer: the base image, another layer (its own
+    /// file unit and choice), or nothing for a map computed in this window (#882).
+    void syncBrightnessRow();
+    /// A unit was chosen for the selected layer, not the base: its values, colour range and
+    /// contours are rescaled in place and the layer keeps the unit.
+    void onLayerUnitChosen(const QString &unit, const QString &fits, double scale);
     /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
     void refreshColourBarTitle();
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
