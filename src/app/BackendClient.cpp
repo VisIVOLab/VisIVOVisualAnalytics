@@ -235,9 +235,9 @@ QString BackendClient::readTokenFile()
             QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
                     .absoluteFilePath(QStringLiteral(".visivo_token"));
 
-    // The file is re-read only when it changed (path, size, modification or
-    // metadata-change time; an atomic rename changes the latter); a stat per
-    // call is cheap and allocates nothing that outlives it. Several threads
+    // The file is re-read only when it changed (path, size, permissions,
+    // modification, metadata-change or birth time; an atomic rename changes
+    // the last two); a stat per call is cheap and allocates nothing that outlives it. Several threads
     // poll, hence the mutex. The cache is leaked on purpose: a polling thread
     // can still be running while statics are destroyed at exit.
     struct TokenFileCache {
@@ -245,6 +245,8 @@ QString BackendClient::readTokenFile()
         qint64 size = -1;
         QDateTime modified;
         QDateTime changed;
+        QDateTime born;
+        QFileDevice::Permissions permissions;
         QString token;
     };
     static QMutex cacheMutex;
@@ -259,10 +261,13 @@ QString BackendClient::readTokenFile()
     const qint64 size = info.size();
     const QDateTime modified = info.lastModified();
     const QDateTime changed = info.metadataChangeTime();
+    const QDateTime born = info.birthTime();
+    const QFileDevice::Permissions permissions = info.permissions();
     {
         QMutexLocker lock(&cacheMutex);
         if (cache->path == tokenPath && cache->size == size && cache->modified == modified
-            && cache->changed == changed)
+            && cache->changed == changed && cache->born == born
+            && cache->permissions == permissions)
             return cache->token;
     }
     // The read happens outside the lock. The stat above was taken first, so a
@@ -276,7 +281,7 @@ QString BackendClient::readTokenFile()
     const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
     tokenFile.close();
     QMutexLocker lock(&cacheMutex);
-    *cache = TokenFileCache{tokenPath, size, modified, changed, token};
+    *cache = TokenFileCache{tokenPath, size, modified, changed, born, permissions, token};
     return token;
 }
 
