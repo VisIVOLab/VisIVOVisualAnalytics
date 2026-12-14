@@ -14,6 +14,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <limits>
 
 using namespace Qt::StringLiterals;
 namespace vf = visivo::figure;
@@ -219,6 +220,41 @@ void TestPublicationFigure::theRangeTravelsWithTheUnitItIsIn()
             < 1e-9);
     o.valueScale = 0.0;   // a scale that is no scale is not sent
     QVERIFY(!body(o).contains(u"value_scale"_s));
+}
+
+void TestPublicationFigure::aLayerIsDrawnInTheUnitItIsShownIn()
+{
+    // Issue #915: a layer of MJy/sr shown as Jy/sr has its colour range in Jy/sr
+    // (6.09e8..1.21e9) while the backend reads the file's MJy/sr. The figure must say so,
+    // or every pixel falls below the range and the picture is black.
+    // The base image follows the dataset's display scale, another layer its own.
+    QCOMPARE(vf::shownScaleOfFigureLayer(true, 1e6, 1.0), 1e6);
+    QCOMPARE(vf::shownScaleOfFigureLayer(false, 1.0, 1e6), 1e6);
+    QCOMPARE(vf::shownScaleOfFigureLayer(false, 1e6, 1.0), 1.0);   // the base's choice is not its
+
+    vf::Options o;
+    o.useRange = true;
+    o.vmin = 6.09e8;
+    o.vmax = 1.21e9;
+    vf::drawInShownUnit(o, vf::shownScaleOfFigureLayer(false, 1.0, 1e6), u"Jy/sr"_s);
+    const QJsonObject b = body(o);
+    QCOMPARE(b.value(u"value_scale"_s).toDouble(), 1e6);
+    QCOMPARE(b.value(u"value_unit"_s).toString(), u"Jy/sr"_s);
+    // the range is the window's, in Jy/sr; the backend multiplies its MJy/sr pixels by the
+    // scale, so they land in it: 609 MJy/sr * 1e6 is the range's lower edge
+    QCOMPARE(b.value(u"vmin"_s).toDouble(), 609.0 * b.value(u"value_scale"_s).toDouble());
+    QCOMPARE(b.value(u"vmax"_s).toDouble(), 1210.0 * b.value(u"value_scale"_s).toDouble());
+
+    // A layer in its own unit says nothing; a scale that is no scale is ignored.
+    vf::Options native;
+    vf::drawInShownUnit(native, 1.0, u"MJy/sr"_s);
+    QCOMPARE(native.valueScale, 1.0);
+    QVERIFY(native.valueUnit.isEmpty());
+    for (double bad : { 0.0, -2.0, std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::quiet_NaN() }) {
+        vf::drawInShownUnit(native, bad, u"x"_s);
+        QCOMPARE(native.valueScale, 1.0);
+    }
 }
 
 void TestPublicationFigure::aPreviewHasNoFileAndAFigureHasItsFormat()
