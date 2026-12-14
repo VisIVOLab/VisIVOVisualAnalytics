@@ -627,3 +627,68 @@ void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
     QVERIFY(!plain.contains("rgb_png_base64"));
     QVERIFY(!plain.contains("rgb_channels"));
 }
+
+void TestPublicationFigure::cataloguesAreLinesAndPolygonsInTheirOwnColour()
+{
+    // A cross (two arms), an ellipse that comes back to its first point, a filament, and a
+    // run with a vertex that is not a number.
+    const std::vector<vf::CataloguePolyline> lines{
+        { { { 1.0, 2.0 }, { 3.0, 2.0 } }, u"#ff7326"_s },
+        { { { 0.0, 0.0 }, { 4.0, 0.0 }, { 4.0, 4.0 }, { 0.0, 0.0 } }, u"#46dc78"_s },
+        { { { 0.0, 0.0 }, { 1.0, 1.0 }, { 2.0, 0.0 } }, u"#5aaaff"_s },
+        { { { 0.0, 0.0 }, { std::nan(""), 1.0 } }, u"#ffffff"_s } };
+    const QJsonArray out = vf::catalogueRegions(lines);
+    QCOMPARE(out.size(), 3);
+    QCOMPARE(out.at(0).toObject().value(u"shape"_s).toString(), u"line"_s);
+    QCOMPARE(out.at(1).toObject().value(u"shape"_s).toString(), u"polygon"_s);
+    // The repeated closing vertex is dropped, the pixels are 1-based.
+    const QJsonArray ring = out.at(1).toObject().value(u"points"_s).toArray();
+    QCOMPARE(ring.size(), 3);
+    QCOMPARE(ring.at(0).toArray().at(0).toDouble(), 1.0);
+    QCOMPARE(out.at(2).toObject().value(u"props"_s).toObject().value(u"color"_s).toString(),
+             u"#5aaaff"_s);
+
+    // They are sent only when chosen, with the other overlays.
+    vf::Overlays ov;
+    ov.catalogues = out;
+    vf::Options o;
+    QCOMPARE(body(o, ov).value(u"regions"_s).toArray().size(), 0);
+    o.catalogues = true;
+    QCOMPARE(body(o, ov).value(u"regions"_s).toArray().size(), 3);
+    // And the choice is remembered with the figure's other options.
+    QVERIFY(vf::optionsFromMap(vf::optionsToMap(o), vf::Options{}).catalogues);
+}
+
+void TestPublicationFigure::everyCatalogueOverlayAppearsWhenTheFigureIsOverBudget()
+{
+    // A big overlay (1000 outlines of 49 vertices) and a small one (10 of 2), budget 5000.
+    std::vector<std::vector<std::size_t>> sizes{ std::vector<std::size_t>(1000, 49),
+                                                 std::vector<std::size_t>(10, 2) };
+    const auto keep = vf::thinForBudget(sizes, 5000);
+    const auto kept = [&](std::size_t l) {
+        std::size_t outlines = 0, vertices = 0;
+        for (std::size_t p = 0; p < keep[l].size(); ++p)
+            if (keep[l][p]) {
+                ++outlines;
+                vertices += sizes[l][p];
+            }
+        return std::pair<std::size_t, std::size_t>(outlines, vertices);
+    };
+    // The small one is whole; the big one gets what is left and still appears, spread over
+    // its length rather than cut after the first outlines.
+    QCOMPARE(kept(1).first, std::size_t(10));
+    QVERIFY(kept(0).first > 0);
+    QVERIFY(kept(0).second + kept(1).second <= 5000 + 49);
+    QVERIFY(std::count(keep[0].begin() + 900, keep[0].end(), true) > 0);   // the last tenth too
+    QVERIFY(std::count(keep[0].begin(), keep[0].begin() + 100, true) > 0);  // and the first
+    // Under the budget nothing is dropped.
+    const auto all = vf::thinForBudget(sizes, 1'000'000);
+    QVERIFY(std::all_of(all[0].begin(), all[0].end(), [](bool b) { return b; }));
+    // Two equally big overlays share the budget equally.
+    std::vector<std::vector<std::size_t>> twins{ std::vector<std::size_t>(500, 10),
+                                                 std::vector<std::size_t>(500, 10) };
+    const auto half = vf::thinForBudget(twins, 5000);
+    const auto count = [&](std::size_t l) { return std::count(half[l].begin(), half[l].end(), true); };
+    QVERIFY(std::abs(int(count(0)) - int(count(1))) <= 1);
+    QVERIFY(count(0) > 0);
+}

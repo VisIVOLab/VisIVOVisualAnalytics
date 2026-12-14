@@ -13,6 +13,32 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Several catalogue overlays and VLKB band colours (#889, #887)
+
+- **More than one catalogue overlay on an image.** Loading VLKB filaments no longer
+  replaces the VLKB compact sources: each load is its own overlay, with its own row
+  under *Overlays* in Session Data (name, check box, colour, *Show Labels*, *Remove*)
+  and its own tab above the Catalogue table. Loading the same catalogue again
+  replaces that overlay and keeps its colour, visibility, labels and bands; two files of
+  the same name from different folders stay two overlays. *Clear Catalogue Overlay* acts on the selected overlay;
+  *Clear All Catalogue Overlays* takes every one off, and frees what each held.
+  Selection, hover, SED and *Export Catalogue…* work per overlay. The answer of a VLKB
+  query (every column of every row, tens of MB for a band-merged field) is no longer
+  kept by the query's future after the overlay is built, so removing the overlay gives
+  that memory back; `VISIVO_CATALOGUE_DEBUG=1` logs the heap in use around each query answer
+  and each removal. The colour swatches of the band block and of the Session Data rows are one icon per
+  colour, reused: a new pixmap at every rebuild left its painted copies in Qt's pixmap cache,
+  about 1.4 MB for each VLKB query. In the *Overlays* row menu, a band-coloured overlay has *Band Colours…*,
+  which opens its band colours in the Inspector, instead of a greyed *Colour…*.
+- **The publication figure draws every visible catalogue overlay** (*Catalogue
+  overlays* in its *Overlays* tab), each in its own colour.
+- **The Catalogue table keeps its columns to their contents.** The last column
+  (*Length (arcmin)*) no longer stretches over the free width.
+- **Each VLKB band can have its own colour.** In the Catalogue overlay block of the
+  Inspector, click a band's swatch or name to choose its colour; it is remembered
+  across sessions and used on the image and in the figure. *Reset colours* restores
+  the defaults. (The 3-D catalogue viewer has no per-band colours.)
+
 ### Idle client memory (#911)
 
 - **The client no longer grows while idle.** Every backend request, and so every

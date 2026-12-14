@@ -236,8 +236,10 @@ QString BackendClient::readTokenFile()
                     .absoluteFilePath(QStringLiteral(".visivo_token"));
 
     // The file is re-read only when it changed (path, size, modification or
-    // metadata-change time); a stat per call is cheap and allocates nothing
-    // that outlives it. Several threads poll, hence the mutex.
+    // metadata-change time; an atomic rename changes the latter); a stat per
+    // call is cheap and allocates nothing that outlives it. Several threads
+    // poll, hence the mutex. The cache is leaked on purpose: a polling thread
+    // can still be running while statics are destroyed at exit.
     struct TokenFileCache {
         QString path;
         qint64 size = -1;
@@ -246,28 +248,35 @@ QString BackendClient::readTokenFile()
         QString token;
     };
     static QMutex cacheMutex;
-    static TokenFileCache cache;
+    static TokenFileCache *const cache = new TokenFileCache;
 
     const QFileInfo info(tokenPath);
-    QMutexLocker lock(&cacheMutex);
     if (!info.isFile()) {
-        cache = TokenFileCache{};
+        QMutexLocker lock(&cacheMutex);
+        *cache = TokenFileCache{};
         return {};
     }
-    if (cache.path == tokenPath && cache.size == info.size()
-        && cache.modified == info.lastModified()
-        && cache.changed == info.metadataChangeTime()) {
-        return cache.token;
+    const qint64 size = info.size();
+    const QDateTime modified = info.lastModified();
+    const QDateTime changed = info.metadataChangeTime();
+    {
+        QMutexLocker lock(&cacheMutex);
+        if (cache->path == tokenPath && cache->size == size && cache->modified == modified
+            && cache->changed == changed)
+            return cache->token;
     }
+    // The read happens outside the lock. The stat above was taken first, so a
+    // file that changes meanwhile is read again on the next call.
     QFile tokenFile(tokenPath);
     if (!tokenFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        cache = TokenFileCache{};
+        QMutexLocker lock(&cacheMutex);
+        *cache = TokenFileCache{};
         return {};
     }
     const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
     tokenFile.close();
-    cache = TokenFileCache{tokenPath, info.size(), info.lastModified(),
-                           info.metadataChangeTime(), token};
+    QMutexLocker lock(&cacheMutex);
+    *cache = TokenFileCache{tokenPath, size, modified, changed, token};
     return token;
 }
 

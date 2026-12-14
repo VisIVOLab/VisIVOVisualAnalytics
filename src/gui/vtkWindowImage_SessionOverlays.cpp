@@ -56,6 +56,12 @@ void vtkWindowImage::setupSessionOverlays()
     connect(tree, &SessionDataTree::overlayContextMenuRequested, this,
             &vtkWindowImage::showOverlayMenu);
     connect(tree, &SessionDataTree::overlayActivated, this, &vtkWindowImage::activateOverlay);
+    // The catalogue row the user selects is the overlay the table and the Tools entries act on.
+    connect(tree, &SessionDataTree::overlaySelected, this, [this](const QString &key) {
+        if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
+            layer && layer->id != this->m_activeCatalogueId)
+            this->setActiveCatalogue(layer->id);
+    });
     // After the key event, as the tree sends it: removing a row rewrites the rows.
     connect(tree, &SessionDataTree::overlayRemoveRequested, this, &vtkWindowImage::removeOverlays);
     this->refreshOverlayRows();
@@ -69,17 +75,11 @@ void vtkWindowImage::refreshOverlayRows()
         return;
     vo::OverlayTreeView view;
 
-    if (this->catalogueOverlayLoaded) {
-        const bool perBand = std::any_of(this->catalogueOverlayPolylineBand.cbegin(),
-                                         this->catalogueOverlayPolylineBand.cend(),
-                                         [](const QString &b) { return !b.isEmpty(); });
-        const QString colour = this->m_catalogueOverlayColour.isValid()
-                ? this->m_catalogueOverlayColour.name()
-                : QStringLiteral("#ff7326");   // the overlay's default orange (Setup.cpp)
-        view.rows.push_back(vo::catalogueRow(
-                static_cast<int>(this->catalogueOverlayEntries.size()),
-                this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isChecked(),
-                colour, perBand));
+    // One row per catalogue overlay (#889), each with its own name, colour and visibility.
+    for (const auto &layer : this->m_catalogueLayers) {
+        view.rows.push_back(vo::catalogueRow(layer->id, layer->name, layer->sourceCount(),
+                                             layer->visible, layer->effectiveColour().name(),
+                                             layer->perBand()));
     }
 
     // The image's own contours, once started, then the sets of layers and files.
@@ -146,10 +146,10 @@ void vtkWindowImage::setOverlaysVisible(const QStringList &keys, bool visible)
             continue;
         }
         if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
-            // The action owns it: the menu, the OVERLAYS block and this row follow it.
-            if (this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isEnabled()
-                && this->actionShowCatalogueOverlay->isChecked() != visible)
-                this->actionShowCatalogueOverlay->setChecked(visible);
+            // The overlay owns it: the menu, the OVERLAYS block and this row follow it.
+            if (CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
+                layer && layer->visible != visible)
+                this->setCatalogueLayerVisible(*layer, visible);
             continue;
         }
         const vc::Target t = this->contourTargetOfKey(key);
@@ -181,8 +181,10 @@ void vtkWindowImage::chooseOverlayColour(const QString &key)
 {
     QColor initial;
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
-        initial = this->m_catalogueOverlayColour.isValid() ? this->m_catalogueOverlayColour
-                                                           : QColor(255, 115, 38);
+        const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
+        if (!layer)
+            return;
+        initial = layer->effectiveColour();
     } else {
         const vc::Target t = this->contourTargetOfKey(key);
         const ContourLayer *layer = t.master
@@ -199,11 +201,12 @@ void vtkWindowImage::chooseOverlayColour(const QString &key)
     // The dialog runs its own event loop: the overlay may be removed meanwhile, so
     // it is looked up again below by its key.
     const QPointer<vtkWindowImage> self(this);
-    const QColor chosen = visivo::runColourSheet(this, initial, u"Overlay Colour"_s);
+    const QColor chosen = this->askOverlayColour(initial, u"Overlay Colour"_s);
     if (!self || !chosen.isValid())
         return;
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
-        this->setCatalogueOverlayColour(chosen);
+        if (CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key))
+            this->setCatalogueOverlayColour(*layer, chosen);
         return;
     }
     const vc::Target t = this->contourTargetOfKey(key);
@@ -241,10 +244,10 @@ void vtkWindowImage::removeOverlays(const QStringList &keys)
             continue;
         }
         if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
-            // The same clearing as Tools: the sources, labels and polylines go, and
-            // the arrays are released (clearCatalogueOverlay).
-            if (this->catalogueOverlayLoaded)
-                this->clearCatalogueOverlay();
+            // The same removal as Tools: the sources, labels and polylines go, and
+            // the arrays are released (removeCatalogueLayer).
+            if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key))
+                this->removeCatalogueLayer(layer->id);
             continue;
         }
         // Looked up again for each: the sets move up when another goes.
@@ -276,12 +279,16 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
     }
     const bool catalogue = kind == vo::Kind::Catalogue;
     bool shown = false;
-    bool canColour = keys.size() == 1;
+    bool labelsOn = false;
+    const bool single = keys.size() == 1;
+    bool byBand = false;
     if (catalogue) {
-        shown = this->actionShowCatalogueOverlay && this->actionShowCatalogueOverlay->isChecked();
-        for (const auto &p : this->catalogueOverlayPolylineBand)
-            if (!p.isEmpty())
-                canColour = false;   // coloured by band
+        const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
+        if (!layer)
+            return;
+        shown = layer->visible;
+        labelsOn = layer->labels;
+        byBand = layer->perBand();
     } else {
         shown = this->contourTargetOfKey(key).visible;
     }
@@ -289,10 +296,19 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
     QMenu menu;
     menu.setToolTipsVisible(true);
     QAction *toggle = menu.addAction(shown ? u"Hide"_s : u"Show"_s);
-    QAction *colour = menu.addAction(u"Colour…"_s);
-    colour->setEnabled(canColour);
-    if (catalogue && !canColour && keys.size() == 1)
-        colour->setToolTip(u"The sources are coloured by band."_s);
+    // Sources drawn by band have no single colour to pick: the entry takes the user to the
+    // band colours (the Inspector's Catalogue overlay block), where each band has its own.
+    QAction *colour = menu.addAction(byBand ? u"Band Colours…"_s : u"Colour…"_s);
+    colour->setEnabled(single);
+    if (byBand)
+        colour->setToolTip(u"The sources are coloured by band. Opens the Catalogue overlay block "
+                           u"of the Inspector, where each band's colour is changed."_s);
+    QAction *labels = nullptr;
+    if (catalogue) {
+        labels = menu.addAction(u"Show Labels"_s);
+        labels->setCheckable(true);
+        labels->setChecked(labelsOn);
+    }
     QAction *edit = nullptr;
     if (!catalogue && keys.size() == 1)
         edit = menu.addAction(u"Edit Levels…"_s);
@@ -307,9 +323,16 @@ void vtkWindowImage::showOverlayMenu(const QString &key, const QPoint &globalPos
         return;
     if (chosen == toggle)
         this->setOverlaysVisible(keys, !shown);
-    else if (chosen == colour)
-        this->chooseOverlayColour(key);
-    else if (edit && chosen == edit)
+    else if (chosen == colour) {
+        if (byBand)
+            this->activateOverlay(key);
+        else
+            this->chooseOverlayColour(key);
+    } else if (labels && chosen == labels) {
+        for (const QString &k : keys)
+            if (CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(k))
+                this->setCatalogueLayerLabels(*layer, !labelsOn);
+    } else if (edit && chosen == edit)
         this->activateOverlay(key);
     else if (chosen == remove)
         this->removeOverlays(keys);
@@ -362,6 +385,8 @@ void vtkWindowImage::activateOverlay(const QString &key)
         return;   // nothing to edit: a ruler, an angle, a note or an arrow has no settings
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
         // Its settings (labels, bands) are in the Inspector while the overlay is.
+        if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key))
+            this->setActiveCatalogue(layer->id);
         this->refreshToolSettingsPanel(/*reveal=*/true);
         return;
     }

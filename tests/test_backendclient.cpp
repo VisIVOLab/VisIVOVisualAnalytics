@@ -797,6 +797,50 @@ void TestBackendClient::readTokenFile_cachedUntilTheFileChanges()
     QVERIFY(BackendClient::readTokenFile().isEmpty());
 }
 
+void TestBackendClient::readTokenFile_renameAndUnreadableFile()
+{
+#ifdef Q_OS_WIN
+    QSKIP("POSIX rename and permissions");
+#else
+    TokenHomeGuard home;
+    QVERIFY(home.dir.isValid());
+
+    home.write("aaaaaaaa\n");
+    const QDateTime stamp = QDateTime::currentDateTimeUtc().addSecs(-30);
+    const auto pin = [&](const QString &path) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(stamp, QFileDevice::FileModificationTime));
+    };
+    pin(home.file());
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("aaaaaaaa"));
+
+    // How the backend replaces the file: a new file of the same size and the
+    // same modification time moved over the old one. Only the metadata-change
+    // time tells them apart.
+    const QString fresh = home.file() + QStringLiteral(".new");
+    QFile f(fresh);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("bbbbbbbb\n");
+    f.close();
+    pin(fresh);
+    QTest::qSleep(20);  // let the change time differ on coarse-grained file systems
+    QVERIFY(QFile::rename(fresh, home.file() + QStringLiteral(".tmp")));
+    QVERIFY(QFile::remove(home.file()));
+    QVERIFY(QFile::rename(home.file() + QStringLiteral(".tmp"), home.file()));
+    QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("bbbbbbbb"));
+
+    // A file that cannot be read gives no token, not the cached one (a
+    // superuser can read anything, so the check is skipped for it).
+    QFile::setPermissions(home.file(), QFileDevice::Permissions());
+    if (!QFile(home.file()).open(QIODevice::ReadOnly)) {
+        QVERIFY(BackendClient::readTokenFile().isEmpty());
+        QFile::setPermissions(home.file(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QCOMPARE(BackendClient::readTokenFile(), QStringLiteral("bbbbbbbb"));
+    }
+#endif
+}
+
 
 // ── Copilot status / config: why the copilot is off ──────────────────────────
 

@@ -201,6 +201,17 @@ constexpr int kFewRows = 120;   ///< the least height the tree can be squeezed t
 
 } // namespace
 
+QIcon SessionDataTree::swatchIcon(const QString &color)
+{
+    // The same colour gives the same icon: each new pixmap leaves painted copies in Qt's
+    // pixmap cache under a key nothing asks for again, and the rows are rewritten at every
+    // load and removal (#889).
+    auto it = m_swatchIcons.find(color);
+    if (it == m_swatchIcons.end())
+        it = m_swatchIcons.insert(color, regionSwatch(color));
+    return it.value();
+}
+
 SessionDataTree::SessionDataTree(QWidget *parent)
     : QWidget(parent)
 {
@@ -322,6 +333,8 @@ SessionDataTree::SessionDataTree(QWidget *parent)
                 if (m_updatingOverlays) {
                     return;   // setOverlays() removed or rewrote the current row
                 }
+                if (overlayNodeOf(cur) == OverlayRowItem && !m_selectingProgrammatically)
+                    emit overlaySelected(cur.data(kOverlayKeyRole).toString());
                 if (m_updatingRegions || regionNodeOf(cur) != NotRegion) {
                     // A region row: Provenance shows what was measured on that region
                     // (nothing when it was not), not the last tool that ran.
@@ -1094,10 +1107,10 @@ void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)
     node->setText(view.title());
     node->setCheckState(qtCheck(view.check));
 
-    const auto writeRow = [](QStandardItem *it, const RegionTreeRow &row) {
+    const auto writeRow = [this](QStandardItem *it, const RegionTreeRow &row) {
         it->setText(row.summary.isEmpty() ? row.text : row.text + u"   "_s + row.summary);
         it->setToolTip(row.tooltip);
-        it->setIcon(regionSwatch(row.color));
+        it->setIcon(swatchIcon(row.color));
         it->setCheckState(row.visible ? Qt::Checked : Qt::Unchecked);
         it->setForeground(regionForeground(row.visible));
         if (row.background) {
@@ -1292,10 +1305,10 @@ void SessionDataTree::setOverlays(const visivo::overlays::OverlayTreeView &view)
                                    : shown == int(view.rows.size()) ? Qt::Checked
                                                                     : Qt::PartiallyChecked);
 
-    const auto writeRow = [](QStandardItem *it, const visivo::overlays::OverlayRow &row) {
+    const auto writeRow = [this](QStandardItem *it, const visivo::overlays::OverlayRow &row) {
         it->setText(row.text);
         it->setToolTip(row.tooltip);
-        it->setIcon(regionSwatch(row.color));   // the viewer's default cyan when it has none
+        it->setIcon(swatchIcon(row.color));   // the viewer's default cyan when it has none
         it->setCheckState(row.visible ? Qt::Checked : Qt::Unchecked);
         it->setForeground(regionForeground(row.visible));
     };

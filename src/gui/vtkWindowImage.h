@@ -1,6 +1,7 @@
 #ifndef vtkWindowImage_h
 #define vtkWindowImage_h
 
+#include "CatalogueOverlayLayer.h"
 #include "CatalogueOverlayUtils.h"
 #include "CommandGate.h"
 #include "ToolSettingsStack.h"
@@ -44,6 +45,7 @@
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QHash>
+#include <QIcon>
 #include "vtk/LutScale.h"
 
 #include <QMainWindow>
@@ -77,6 +79,7 @@ struct PlotOffer;
 }
 class PixelHistogramWidget;
 class CatalogueTableModel;
+class QTabBar;
 class QAction;
 class QJsonObject;
 class QJsonArray;
@@ -471,6 +474,7 @@ private:
     QPointer<QLabel> wcsStatusLabel;
     QPointer<QLabel> catalogueInfoLabel;
     QPointer<QDockWidget> catalogueDock;
+    QPointer<QTabBar> catalogueTabs;   ///< one tab per catalogue overlay
     QPointer<QTreeView> catalogueTableView;
     QPointer<CatalogueTableModel> catalogueTableModel;
     bool syncingCatalogueSelection{ false };
@@ -500,6 +504,7 @@ private:
     QPointer<QAction> actionShowCatalogueOverlay;
     QPointer<QAction> actionShowCatalogueLabels;
     QPointer<QAction> actionClearCatalogueOverlay;
+    QPointer<QAction> actionClearAllCatalogueOverlays;
     QPointer<QAction> actionShowWcsAxes;
     QFutureWatcher<ImageLayerLoadResult> layerLoadWatcher;
     QFutureWatcher<ImageLayerLoadResult> remoteImageWatcher;
@@ -633,8 +638,8 @@ private:
     visivo::contours::Target contourTargetOfKey(const QString &key) const;
     /// Take a set of contours away and free what it holds (the box and the rows).
     void removeContourSet(const visivo::contours::Target target);
-    /// Colour the catalogue overlay (one colour for all its sources and labels).
-    void setCatalogueOverlayColour(const QColor &colour);
+    /// Colour a catalogue overlay (one colour for all its sources and labels).
+    void setCatalogueOverlayColour(CatalogueOverlayLayer &layer, const QColor &colour);
     /// Show or hide the annotation actors (the toggle that was missing).
     void setAnnotationsVisible(bool visible);
 
@@ -773,6 +778,7 @@ private:
     /// Band filter of the catalogue overlay, rebuilt whenever the band set
     /// changes and mounted as that tool's settings.
     QPointer<QWidget> m_vlkbBandContent;
+    QHash<QRgb, QIcon> m_bandSwatchIcons;   ///< one icon per band colour, reused by every rebuild
     /// Tools whose settings are currently claimable, most recently switched on
     /// LAST. Turning one off must hand the panel back to whichever is still on,
     /// not blank it: contours on, vectors on, vectors off used to leave the
@@ -843,7 +849,6 @@ private:
     bool probeValid{ false };
     bool regionDragging{ false };
     bool regionValid{ false };
-    bool catalogueOverlayLoaded{ false };
     bool largeImageModeActive{ false };
     bool suspendHeavyOverlayUpdates{ false };
     bool ignoreNextPolygonRelease{ false };
@@ -861,29 +866,22 @@ private:
     std::array<double, 2> regionCurrentWorld{ 0.0, 0.0 };
     std::vector<std::array<int, 2>> regionPolygonVertices;
     std::vector<std::array<double, 2>> savedLinearDisplayRanges;
-    std::vector<CatalogueOverlayEntry> catalogueOverlayEntries;
-    std::vector<std::array<double, 2>> catalogueOverlayPixels;
-    std::vector<std::vector<std::array<double, 2>>> catalogueOverlayPolylines;
-    std::vector<std::array<unsigned char, 3>> catalogueOverlayPolylineColors;  ///< per-polyline RGB
-    std::vector<QString> catalogueOverlayPolylineBand;   ///< per-polyline group tag (VLKB band)
-    QSet<QString> m_vlkbHiddenBands;                      ///< bands toggled off
-    void toggleVlkbBand(const QString &band, bool visible);   ///< show/hide a band's sources
-    void ensureVlkbBandPanel();                          ///< dock with a checkbox per present band
-    std::vector<int> catalogueOverlaySourceFirstPolyline;
-    std::vector<int> catalogueOverlaySourcePolylineCount;
-    std::vector<int> catalogueOverlayLabelIndices;
-    QStringList catalogueOverlayLabels;
-    QString catalogueOverlaySummary;
-    /// Sky frame of the loaded overlay ("Galactic", "ICRS", …): the table's two
-    /// sky columns are captioned from it.
-    QString catalogueOverlayFrameLabel;
-    /// The loaded catalogue's own field names, in file order.
-    QStringList catalogueOverlayExtraFields;
+    /// The catalogue overlays of the image (#889), in the order they were loaded. Each
+    /// is its own row of Session Data and its own tab of the Catalogue table; what the
+    /// table, the Tools entries and the Inspector block act on is the active one.
+    std::vector<std::unique_ptr<CatalogueOverlayLayer>> m_catalogueLayers;
+    int m_activeCatalogueId{ -1 };
+    int m_nextCatalogueId{ 1 };
+    /// Where the pointer, the camera and the overlays were when the last hover pick at
+    /// render time found nothing: until one changes, picking again finds nothing again.
+    std::array<double, 6> m_cataloguePickStamp{ std::numeric_limits<double>::quiet_NaN() };
     /// True while a selection change originated in the table, so the sync back
     /// does not scroll the view the user is clicking in.
     bool m_catalogueSelectionFromTable{ false };
-    int hoveredCatalogueSourceIndex{ -1 };
-    int selectedCatalogueSourceIndex{ -1 };
+    void toggleVlkbBand(const QString &band, bool visible);   ///< show/hide a band's sources
+    void ensureVlkbBandPanel(bool reveal = false);                          ///< the Inspector block: a row per present band
+    /// The Catalogue overlay block of the Inspector's Parameters tab, for the active overlay.
+    void refreshCatalogueSettings();
     double regionAnnulusInnerRadius{ 0.0 };
     std::array<double, 4> lastOverlayVisibleBounds{ std::numeric_limits<double>::quiet_NaN(),
                                                     std::numeric_limits<double>::quiet_NaN(),
@@ -948,22 +946,6 @@ private:
     vtkNew<vtkPolyData> regionPolygonFillData;
     vtkNew<vtkContourTriangulator> regionPolygonTriangulator;
     vtkNew<vtkActor> regionPolygonFillActor;
-    vtkNew<vtkPoints> catalogueOverlayPoints;
-    vtkNew<vtkCellArray> catalogueOverlayCells;
-    vtkNew<vtkPolyData> catalogueOverlayData;
-    vtkNew<vtkActor> catalogueOverlayActor;
-    vtkNew<vtkPoints> catalogueHoverOverlayPoints;
-    vtkNew<vtkCellArray> catalogueHoverOverlayCells;
-    vtkNew<vtkPolyData> catalogueHoverOverlayData;
-    vtkNew<vtkActor> catalogueHoverOverlayActor;
-    vtkNew<vtkPoints> catalogueSelectionOverlayPoints;
-    vtkNew<vtkCellArray> catalogueSelectionOverlayCells;
-    vtkNew<vtkPolyData> catalogueSelectionOverlayData;
-    vtkNew<vtkActor> catalogueSelectionOverlayActor;
-    std::vector<vtkSmartPointer<vtkTextActor>> catalogueOverlayLabelActors;
-    /// The colour the user gave the catalogue overlay from its Session Data row
-    /// (#861); invalid while it has the default orange.
-    QColor m_catalogueOverlayColour;
     void setupRenderer();
     void mouseCallback();
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
@@ -1157,22 +1139,69 @@ private:
     void loadCatalogueOverlay();
     void crossmatchCatalogue();          // query an external catalogue over the image footprint
     void onCrossmatchReady();            // display the async cross-match result as an overlay
-    void applyCatalogueOverlayResult(const CatalogueOverlayParseResult &parsed);
+    /// Project and show a parsed catalogue as an overlay of its own; null when nothing landed.
+    CatalogueOverlayLayer *applyCatalogueOverlayResult(const CatalogueOverlayParseResult &parsed);
+    /// Clear Catalogue Overlay: the active overlay; and the whole list (#889).
     void clearCatalogueOverlay();
-    void setCatalogueOverlayVisible(bool visible);
-    void rebuildCatalogueOverlay();
+    void clearAllCatalogueOverlays();
+    // ── Several catalogue overlays (#889) ────────────────────────────────────
+    bool hasCatalogueOverlays() const { return !m_catalogueLayers.empty(); }
+    CatalogueOverlayLayer *activeCatalogue() const;
+    CatalogueOverlayLayer *catalogueLayerById(int id) const;
+    CatalogueOverlayLayer *catalogueLayerOfKey(const QString &key) const;
+    /// The overlay the table, the Tools entries and the Inspector block are about.
+    void setActiveCatalogue(int id);
+    /// Put a finished overlay on the first renderer. One of the same name is what a new
+    /// load replaces (same row, same colour, same visibility): VLKB sources queried
+    /// again do not pile up a copy. Returns the overlay now in the list.
+    CatalogueOverlayLayer *installCatalogueLayer(std::unique_ptr<CatalogueOverlayLayer> layer);
+    /// Take one overlay off the image and free what it holds, the table tab and row too.
+    void removeCatalogueLayer(int id);
+    void setCatalogueLayerVisible(CatalogueOverlayLayer &layer, bool visible);
+    void setCatalogueLayerLabels(CatalogueOverlayLayer &layer, bool on);
+    /// Tools / OVERLAYS-block toggles follow the active overlay.
+    void syncCatalogueActions();
+    /// The table's tab bar: one tab per overlay.
+    void refreshCatalogueTabs();
+    /// The table lets go of the entries it reads (before they are freed), without the
+    /// reset counting as the user clearing the selection.
+    void detachCatalogueTable();
+    /// Pick the colour of an overlay or of a VLKB band: one call, in one place.
+    QColor askOverlayColour(const QColor &initial, const QString &title);
+    /// Colours of the VLKB bands: the user's, remembered across sessions (#887).
+    void setVlkbBandColour(const QString &band, const QColor &colour);
+    void resetVlkbBandColours();
+    /// Apply the band colours to every overlay that is drawn by band.
+    void applyVlkbBandColours();
+    void rebuildCatalogueOverlay(CatalogueOverlayLayer &layer);
     void updateCatalogueOverlayLabels();
     void refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick);
-    int catalogueSourceIndexNearDisplayPosition(int displayX, int displayY,
-                                                vtkRenderer *renderer, double *distancePx = nullptr) const;
-    void rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellArray *cells, vtkPolyData *data,
-                                          int sourceIndex);
+    /// The source nearest to a display position among the overlays that are shown,
+    /// with the overlay it belongs to; null and -1 when none is within reach.
+    struct CataloguePick
+    {
+        CatalogueOverlayLayer *layer{ nullptr };
+        int index{ -1 };
+    };
+    CataloguePick pickCatalogueSource(int displayX, int displayY, vtkRenderer *renderer,
+                                      double *distancePx = nullptr) const;
+    /// The selected source and its overlay (the active one first); null when none is.
+    CataloguePick selectedCatalogueSource() const;
+    int catalogueSourceIndexNearDisplayPosition(const CatalogueOverlayLayer &layer, int displayX,
+                                                int displayY, vtkRenderer *renderer,
+                                                double *distancePx = nullptr) const;
+    void rebuildCatalogueHighlightOverlay(const CatalogueOverlayLayer &layer, vtkPoints *points,
+                                          vtkCellArray *cells, vtkPolyData *data, int sourceIndex);
     void updateCatalogueInfoPanel();
-    QString catalogueSourceSummary(int sourceIndex) const;
+    QString catalogueSourceSummary(const CatalogueOverlayLayer &layer, int sourceIndex) const;
     void ensureCatalogueDock();
     void refreshCatalogueTable();
+    /// A source of the active overlay (the table's click).
     void setSelectedCatalogueSourceIndex(int index);
-    void centerViewOnCatalogueSource(int index, double zoomFactor = 2.5);
+    /// A source of any overlay; null clears the selection. It becomes the active overlay.
+    void selectCatalogueSource(CatalogueOverlayLayer *layer, int index);
+    void centerViewOnCatalogueSource(const CatalogueOverlayLayer &layer, int index,
+                                     double zoomFactor = 2.5);
     bool catalogueWorldToPixel(double raDeg, double decDeg, std::array<double, 2> &pixel) const;
     QString selectedFrameAxisTitle(int axis) const;
 
@@ -1202,7 +1231,10 @@ public:
 protected:
     bool imageGalacticFootprint(double &glonMin, double &glonMax,
                                 double &glatMin, double &glatMax) const;
-    QFutureWatcher<VlkbCatalogueRaw> m_vlkbCatWatcher;
+    /// The query's answer is held by pointer: the future keeps whatever it returned until the
+    /// next query, and for a band-merged catalogue that is every column of every row. The
+    /// handler moves the payload out and leaves the future holding an empty one.
+    QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>> m_vlkbCatWatcher;
     /// Progress affordance for the VLKB query. A status-bar line at the very
     /// bottom of a full-screen window is not feedback: the query takes
     /// seconds, nothing moves, and the overlay looks like it did nothing.
