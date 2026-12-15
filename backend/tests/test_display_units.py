@@ -325,3 +325,30 @@ def test_a_speclnmf_axis_of_implausible_values_is_not_converted(tmp_path):
         hdul[0].header["CRVAL3"], hdul[0].header["CDELT3"] = 1.28, 0.0575
     with pytest.raises(ValueError, match="no unit"):
         spectral_axis(path)
+
+
+def test_speclnmf_cube_with_restfrq_converts_to_kms(tmp_path):
+    """With the Hz default a SPECLNMF cube that has RESTFRQ and no CUNIT3 reads as a
+    frequency axis, so the kinematic fit and the line-width helpers convert it (#916)."""
+    from app.compute._common import frequency_width_to_kms
+    from app.compute.kinematic_fit import velocity_axis_kms
+    from app.fits_dataset import ScientificFitsDataset
+
+    c_kms, rest = 299792.458, 1.420405751e9
+    path = _speclnmf_cube(tmp_path)
+    with fits.open(path, mode="update") as hdul:
+        hdul[0].header["RESTFRQ"] = rest
+    meta = ScientificFitsDataset(path).spectral_axis_metadata(0, 3)
+    assert meta["axis_unit"] == "Hz"
+
+    freqs = 1.2e9 + 5.0e7 * np.arange(4)
+    values, unit, mode = velocity_axis_kms(meta["coordinates"], meta["axis_unit"],
+                                           meta["axis_type"], rest)
+    assert (unit, mode) == ("km/s", "velocity")
+    assert values == pytest.approx(c_kms * (rest / freqs - 1.0), rel=1e-9)
+
+    factor, width_unit = frequency_width_to_kms(meta["axis_type"], meta["axis_unit"], rest)
+    assert width_unit == "km/s"
+    assert factor * 5.0e7 == pytest.approx(c_kms * 5.0e7 / rest, rel=1e-12)   # ~10.55 km/s per channel
+    # Without a rest frequency nothing is converted and the width keeps its unit.
+    assert frequency_width_to_kms(meta["axis_type"], meta["axis_unit"], None) == (1.0, "Hz")

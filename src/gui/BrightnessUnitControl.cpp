@@ -201,7 +201,7 @@ void BrightnessUnitControl::rebuild()
         if (at < 0 && !choice.isEmpty()) {
             // A unit the offers no longer list (they changed under a choice that was made):
             // shown as it is, so the row never names the file's unit over scaled values.
-            m_combo->addItem(choice, choice);
+            m_combo->addItem(visivo::units::prettyUnit(choice), choice);
             at = m_combo->count() - 1;
         }
         m_combo->setCurrentIndex(at >= 0 ? at : 0);
