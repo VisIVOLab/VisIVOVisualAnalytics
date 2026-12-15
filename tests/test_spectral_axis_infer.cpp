@@ -11,6 +11,7 @@
 
 using spectralaxis::inferSpectralAxisDescriptor;
 using spectralaxis::spectralAxisKindLabel;
+using spectralaxis::knownSpectralFrame;
 
 void TestSpectralAxisInfer::nonPhysical_isChannel()
 {
@@ -146,4 +147,13 @@ void TestSpectralAxisInfer::label_matchesKind()
     QCOMPARE(spectralAxisKindLabel(SpectralAxisKind::GenericVelocity), QStringLiteral("Velocity"));
     QCOMPARE(spectralAxisKindLabel(SpectralAxisKind::GenericSpectral), QStringLiteral("Spectral Axis"));
     QCOMPARE(spectralAxisKindLabel(SpectralAxisKind::Channel), QStringLiteral("Channel"));
+}
+
+void TestSpectralAxisInfer::unknownFrame_isNotALabelPart()
+{
+    // Issue #916: "Frequency [unknown] (GHz)" named a frame the file never gave.
+    QCOMPARE(knownSpectralFrame(QStringLiteral("unknown")), QString());
+    QCOMPARE(knownSpectralFrame(QStringLiteral(" Unknown ")), QString());
+    QCOMPARE(knownSpectralFrame(QString()), QString());
+    QCOMPARE(knownSpectralFrame(QStringLiteral("LSRK")), QStringLiteral("LSRK"));
 }

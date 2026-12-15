@@ -297,7 +297,7 @@ void MomentMapController::dispatch(const Config &config)
                 u"Source scope: %9"_s
                         .arg(describeMomentOrder(config.order))
                         .arg(unitLabel)
-                        .arg(result.bunit.isEmpty() ? u"-"_s : result.bunit)
+                        .arg(result.bunit.isEmpty() ? u"-"_s : visivo::units::prettyUnit(result.bunit))
                         .arg((result.spectralAxisType.isEmpty() ? u"-"_s
                                                                 : result.spectralAxisType)
                              + (result.spectralFrame.isEmpty()

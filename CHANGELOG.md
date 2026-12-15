@@ -25,6 +25,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The Spectral Axis display unit (kHz, MHz, GHz) works on a SPECLNMF cube.** WCSLIB does not
   know the axis, so the conversion refused it; a frequency axis it cannot place is now read from
   its own linear coordinates.
+- **The spectrum axis no longer says "[unknown]".** A file with no SPECSYS got "Frequency [unknown]
+  (GHz)" once a display unit was chosen; the frame is named only when the file gives one.
+- **A map product's colour bar and status line carry its unit.** A moment's bar (beside the map) is
+  titled "Jy/beam Hz", "km/s" or "Hz", and the line above the panes ends with it. Units written
+  with capitals and a backend Hz ("JY/BEAM Hz") read as "Jy/beam Hz" in Provenance too.
 - **The spectrum x-axis of a SPECLNMF cube reads Frequency**, not the raw CTYPE. Wavelength,
   wavenumber, energy, redshift and speed axes get readable names as well.
 

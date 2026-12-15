@@ -23,6 +23,7 @@ private slots:
     void logFloorIsRelativeToThePeak();
     void sameRangeChecksEachEnd();
     void momentSummary();
+    void momentSummaryShowsTheUnitInTheUsualCase();
     void maskedMomentSummary();
     void linewidthSummaryNamesTheMethodOnce();
     void linewidthSummaryIsShort();

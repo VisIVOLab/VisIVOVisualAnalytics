@@ -21,6 +21,7 @@ private slots:
     void unknownNonEmpty_isGenericSpectralInferred();
     void unknownCtype_keepsTheRawCtypeAsLabel();
     void speclnmf_isFrequencyNotTheRawCtype();
+    void unknownFrame_isNotALabelPart();
     void unknownEmpty_isGenericSpectralNotInferred();
     void caseInsensitive_lowercaseFreq();
     void unitIsTrimmed();

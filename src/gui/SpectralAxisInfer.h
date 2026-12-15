@@ -36,6 +36,14 @@ inline QString spectralAxisKindLabel(SpectralAxisKind kind)
     }
 }
 
+/// The spectral frame (SPECSYS) of an axis as a label part, empty when the file does not say: the
+/// backend answers "unknown" for a header with no SPECSYS, and "[unknown]" is not a frame.
+inline QString knownSpectralFrame(const QString &frame)
+{
+    const QString name = frame.trimmed();
+    return name.compare(QStringLiteral("unknown"), Qt::CaseInsensitive) == 0 ? QString() : name;
+}
+
 /// A readable name for a spectral CTYPE that is not one of the kinds above, or an empty
 /// string when the CTYPE says nothing known (the caller then shows the CTYPE itself).
 /// FITS WCS Paper III names plus SPECLNMF, which is what Obit MFImage writes for the
