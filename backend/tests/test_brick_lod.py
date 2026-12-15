@@ -4,8 +4,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from app.brick_lod import (Camera, Focus, Node, PyramidLayout, _node_voxels, choose_nodes, focus_weight,
-                           node_box, projected_voxel_px)
+from app.brick_lod import (Camera, Content, Focus, Node, PyramidLayout, _node_content, _node_voxels,
+                           _pool_max, choose_nodes, focus_weight, node_box, node_region,
+                           projected_voxel_px)
 from app.brick_pyramid import level_shapes
 
 BRICK, NODE = 16, 32
@@ -291,3 +292,196 @@ def test_the_focus_does_not_refine_a_node_that_is_already_fine_enough():
     focus = Focus(axis=(0.0, 0.0, 1.0))
     nodes = choose_nodes(layout, far, budget_voxels=10 ** 9, node_size=NODE, focus=focus)
     assert min(n.level for n in nodes) == len(layout.shapes) - 1
+
+
+def _emission_layout(bright_bricks, faint=0.12):
+    """A 112-voxel-long strip (nodes of 32 along x, the last of 16: half the
+    cost) whose level-0 brick maxima are ``faint`` (just above a 0.1
+    threshold) except in ``bright_bricks`` (x brick indices), which hold 1."""
+    shapes = level_shapes((32, 32, 112), BRICK)
+    g0 = np.full(tuple(-(-n // BRICK) for n in shapes[0]), faint, dtype=np.float32)
+    for bx in bright_bricks:
+        g0[:, :, bx] = 1.0
+    maxima = [g0]
+    for level in range(1, len(shapes)):
+        maxima.append(_pool_max(maxima[-1], tuple(-(-n // BRICK) for n in shapes[level])))
+    return PyramidLayout(BRICK, shapes, maxima)
+
+
+def test_a_cheap_faint_node_does_not_take_the_level_0_slot_of_a_costlier_bright_one():
+    """The sparse-cube case of #926: the camera is next to the small edge node
+    (x 96..112, which holds a bit above the threshold), the emission is in the
+    first one (x 0..32, twice the voxels), and the budget holds two level-0
+    nodes of either kind but not both. Plain, the near one is refined first."""
+    layout = _emission_layout(bright_bricks=(0, 1))
+    camera = Camera(position=(112.0, 16.0, -5.0), viewport_height_px=4000)
+    kwargs = dict(budget_voxels=80_000, node_size=NODE, threshold=0.1)
+    plain = choose_nodes(layout, camera, **kwargs)
+    weighted = choose_nodes(layout, camera, content=Content(0.1, 1.0, split=False), **kwargs)
+    assert {(n.level, n.ix) for n in plain if n.level == 0} == {(0, 2), (0, 3)}
+    assert Node(0, 0, 0, 0) in weighted
+    assert not [n for n in weighted if n.level == 0 and n.ix >= 2]
+    assert sum(_node_voxels(layout, NODE, n) for n in weighted) <= 80_000
+    assert (_covered(layout, weighted) == 1).all()
+
+
+def test_a_node_with_nothing_above_the_ramp_stays_at_its_level():
+    """The faint nodes are above the threshold (kept) but below where the ramp
+    starts: they are drawn, not refined, however much budget there is."""
+    layout = _emission_layout(bright_bricks=(0, 1))
+    camera = Camera(position=(112.0, 16.0, -5.0), viewport_height_px=4000)
+    nodes = choose_nodes(layout, camera, budget_voxels=10 ** 9, node_size=NODE, threshold=0.1,
+                         content=Content(0.5, 1.0, split=False))
+    assert {n.level for n in nodes if n.ix < 2 and n.level == 0} == {0}       # the emission: level 0
+    assert [n.level for n in nodes if n.level != 0] == [1]                     # the rest: one level-1 node
+    assert min(n.ix for n in nodes if n.level == 1) == 1                       # x 64..112
+    # Plain, with room, everything is level 0.
+    assert {n.level for n in choose_nodes(layout, camera, budget_voxels=10 ** 9, node_size=NODE,
+                                          threshold=0.1)} == {0}
+
+
+def test_content_is_the_mean_excess_of_the_bricks_not_the_peak():
+    """One hot brick makes a node's peak but a small part of its content."""
+    shapes = level_shapes((32, 32, 128), BRICK)
+    g0 = np.full(tuple(-(-n // BRICK) for n in shapes[0]), 0.0, dtype=np.float32)
+    g0[:, :, 0] = 1.0                       # node 0: 4 of its 8 bricks saturate the ramp
+    g0[0, 0, 4] = 1.0                       # node 2: one brick of 8
+    maxima = [g0]
+    for level in range(1, len(shapes)):
+        maxima.append(_pool_max(maxima[-1], tuple(-(-n // BRICK) for n in shapes[level])))
+    layout = PyramidLayout(BRICK, shapes, maxima)
+    content = Content(0.1, 1.0)
+    assert _node_content(layout, NODE, Node(0, 0, 0, 0), content) == pytest.approx(0.5)
+    assert _node_content(layout, NODE, Node(0, 2, 0, 0), content) == pytest.approx(1 / 8)
+    assert _node_content(layout, NODE, Node(0, 1, 0, 0), content) == 0.0
+    # A new ramp is read again, not served from the last one.
+    assert _node_content(layout, NODE, Node(0, 0, 0, 0), Content(0.1, 0.1)) == pytest.approx(0.5)
+    assert _node_content(layout, NODE, Node(0, 0, 0, 0), Content(2.0, 3.0)) == 0.0
+
+
+def test_the_content_weight_leaves_a_uniform_cube_and_the_desktop_choice_alone():
+    """Everything equally bright: every weight is 1 and the choice is the plain
+    one; ``content=None`` (the default) is the plain one by construction."""
+    layout = _layout(maxima=True, fill=1.0)
+    camera = _near(layout)
+    plain = choose_nodes(layout, camera, budget_voxels=120_000, node_size=NODE, threshold=0.5)
+    assert choose_nodes(layout, camera, budget_voxels=120_000, node_size=NODE, threshold=0.5,
+                        content=None) == plain
+    assert choose_nodes(layout, camera, budget_voxels=120_000, node_size=NODE, threshold=0.5,
+                        content=Content(0.5, 1.0, split=False)) == plain
+    # A pyramid without maxima has nothing to weigh by: the option is ignored.
+    bare = _layout()
+    assert (choose_nodes(bare, _near(bare), budget_voxels=120_000, node_size=NODE,
+                         content=Content(0.5, 1.0))
+            == choose_nodes(bare, _near(bare), budget_voxels=120_000, node_size=NODE))
+
+
+def test_blank_bricks_count_zero_and_a_log_ramp_is_measured_in_decades():
+    shapes = level_shapes((32, 32, 64), BRICK)
+    g0 = np.full(tuple(-(-n // BRICK) for n in shapes[0]), np.nan, dtype=np.float32)
+    g0[0, 0, 0] = 1.0                       # node 0: one saturating brick, seven blank
+    g0[:, :, 2:] = 1e-4                     # node 1: every brick at 1e-4
+    maxima = [g0]
+    for level in range(1, len(shapes)):
+        maxima.append(_pool_max(maxima[-1], tuple(-(-n // BRICK) for n in shapes[level])))
+    layout = PyramidLayout(BRICK, shapes, maxima)
+    assert _node_content(layout, NODE, Node(0, 0, 0, 0), Content(1e-6, 1.0)) == pytest.approx(1 / 8)
+    # 1e-4 on a ramp from 1e-6 to 1: a third of the way in decades, 1e-4 of the way linearly.
+    assert _node_content(layout, NODE, Node(0, 1, 0, 0), Content(1e-6, 1.0, log=True)) == pytest.approx(1 / 3)
+    assert _node_content(layout, NODE, Node(0, 1, 0, 0), Content(1e-6, 1.0)) == pytest.approx(1e-4, rel=0.01)
+    # A brick at the floor is content for a step ramp, as the threshold test keeps its node.
+    assert _node_content(layout, NODE, Node(0, 1, 0, 0), Content(1e-4, 1e-4)) == 1.0
+
+
+def _split_case(budget, split, max_nodes=None):
+    layout = _emission_layout(bright_bricks=(0, 1))
+    camera = Camera(position=(112.0, 16.0, -5.0), viewport_height_px=4000)
+    nodes = choose_nodes(layout, camera, budget_voxels=budget, node_size=NODE, threshold=0.1,
+                         max_nodes=max_nodes, content=Content(0.1, 1.0, split=split))
+    return layout, nodes
+
+
+def test_a_split_that_does_not_fit_refines_the_children_with_content_and_keeps_the_rest_as_parts():
+    """The first level-1 node (x 0..64) has two children (x 0..32 and 32..64),
+    only the first holds the emission; both level-0 children together do not
+    fit 50 000 voxels, the bright one and the other's part do. Without the
+    partial split the node stays whole at level 1."""
+    layout, whole = _split_case(50_000, split=False)
+    assert [(n.level, n.ix, n.part) for n in whole] == [(1, 0, -1), (1, 1, -1)]
+    layout, nodes = _split_case(50_000, split=True)
+    assert [(n.level, n.ix, n.part) for n in nodes] == [(0, 0, -1), (1, 0, 1), (1, 1, -1)]
+    assert sum(_node_voxels(layout, NODE, n) for n in nodes) <= 50_000
+    assert (_covered(layout, nodes) == 1).all()               # a complete cover, no overlap
+
+
+def test_a_part_is_one_childs_box_at_the_nodes_level_and_nothing_overlaps():
+    layout = _emission_layout(bright_bricks=(0, 1))
+    kids = {k.ix: k for k in (Node(0, 0, 0, 0), Node(0, 1, 0, 0))}
+    for ix, kid in kids.items():
+        part = Node(1, 0, 0, 0, ix)
+        lo, hi = node_box(layout, NODE, part)
+        klo, khi = node_box(layout, NODE, kid)
+        assert (lo == klo).all() and (hi == khi).all()
+        zs, ys, xs = node_region(layout, NODE, part)
+        assert (xs.start * 2, xs.stop * 2) == (klo[0], khi[0])      # the node's level: half the samples
+        assert (zs.stop - zs.start, ys.stop - ys.start) == (16, 16)
+
+
+def test_a_partial_split_keeps_the_block_count_and_the_budget():
+    for budget, limit in ((30_000, None), (60_000, 4), (60_000, 3), (50_000, 3)):
+        layout, nodes = _split_case(budget, split=True, max_nodes=limit)
+        assert sum(_node_voxels(layout, NODE, n) for n in nodes) <= budget
+        if limit is not None:
+            assert len(nodes) <= limit
+        assert (_covered(layout, nodes) == 1).all()
+
+
+def test_the_partial_split_is_off_without_content_or_with_split_false_or_one_brick_nodes():
+    layout, nodes = _split_case(50_000, split=False)
+    assert all(n.part < 0 for n in nodes)
+    camera = Camera(position=(112.0, 16.0, -5.0), viewport_height_px=4000)
+    plain = choose_nodes(layout, camera, budget_voxels=50_000, node_size=NODE, threshold=0.1)
+    assert all(n.part < 0 for n in plain)
+    # Nodes of one brick cannot be halved into whole bricks.
+    one = choose_nodes(layout, camera, budget_voxels=50_000, node_size=BRICK, threshold=0.1,
+                       content=Content(0.1, 1.0))
+    assert all(n.part < 0 for n in one)
+
+
+def test_with_room_the_partial_split_ends_where_the_plain_choice_does_and_unrefined_parts_merge_back():
+    layout = _layout(maxima=True, fill=1.0)
+    camera = _near(layout)
+    plain = choose_nodes(layout, camera, budget_voxels=10 ** 9, node_size=NODE, threshold=0.5)
+    split = choose_nodes(layout, camera, budget_voxels=10 ** 9, node_size=NODE, threshold=0.5,
+                         content=Content(0.5, 1.0))
+    assert split == plain and all(n.part < 0 for n in split)
+    # Tight: nothing could be refined, so no node is left cut into parts.
+    layout, nodes = _split_case(20_000, split=True)
+    assert [(n.level, n.ix, n.part) for n in nodes] == [(1, 0, -1), (1, 1, -1)]
+
+
+def test_a_clipped_view_never_merges_parts_back_into_a_node_that_costs_more():
+    """Children outside the crop are not parts: the parts of a node cover less
+    than the node, and merging them back would spend voxels nobody accounted
+    for (a regression found by review: 129 576 voxels for a 114 000 budget)."""
+    shapes = level_shapes((64, 64, 128), BRICK)
+    layout = PyramidLayout(BRICK, shapes, [np.ones(tuple(-(-n // BRICK) for n in s), np.float32) for s in shapes])
+    camera = Camera(position=(0.0, 0.0, -5.0), viewport_height_px=4000)
+    nodes = choose_nodes(layout, camera, budget_voxels=114_000, node_size=NODE, halo=1,
+                         clip_box=(0, 112, 0, 64, 12, 20), content=Content(0.1, 1.0))
+    assert sum(_node_voxels(layout, NODE, n, 1) for n in nodes) <= 114_000
+
+
+def test_a_part_is_refined_when_its_node_was_even_if_its_own_box_is_farther_than_a_pixel():
+    """The split is taken because the node's voxels look larger than a pixel at
+    its nearest point; a part's box starts farther away, and must not be asked
+    again: with room, the partial split ends where the plain choice does at
+    every distance (a regression found by measuring the multiscale cube)."""
+    layout = _layout((128, 128, 128), maxima=True, fill=1.0)
+    # A level-1 node's voxels look a pixel across at about 5680 voxels.
+    for distance in range(5500, 5800, 3):
+        camera = Camera(position=(64.0, 64.0, -float(distance)), viewport_height_px=1000, view_angle=20,
+                        direction=(0.0, 0.0, 1.0))
+        kwargs = dict(budget_voxels=10 ** 9, node_size=NODE, threshold=0.5)
+        assert (choose_nodes(layout, camera, content=Content(0.5, 1.0), **kwargs)
+                == choose_nodes(layout, camera, **kwargs)), distance

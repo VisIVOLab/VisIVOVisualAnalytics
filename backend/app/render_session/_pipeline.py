@@ -18,6 +18,7 @@ from ._common import (
     _build_color_tf,
     _build_opacity_tf,
     _explicit_opacity_floor,
+    _explicit_opacity_top,
     _opacity_floor,
     _parse_tf_points,
     camera_preset,
@@ -95,6 +96,20 @@ class PipelineMixin:
                 floor = float(10.0 ** floor)
             return floor
         return _opacity_floor(self._vmin, self._vmax, self.view.threshold or self._vmin)
+
+    def _ooc_opacity_top(self) -> float | None:
+        """Where the opacity ramp saturates (the colour range's top; an explicit
+        transfer function's first point at its largest opacity): with the floor,
+        what the headset's blocks weigh a node's content by
+        (``brick_lod.Content``). None in MIP and MinIP."""
+        if self.view.blend_mode != 0:
+            return None
+        if self.view.explicit_tf is not None:
+            top = _explicit_opacity_top(self.view.explicit_tf[1])
+            if top is not None and self.view.log_scalars:
+                top = float(10.0 ** top)
+            return top
+        return float(self._vmax)
 
     def _apply_crop_on_thread(self, planes: tuple[float, ...] | None) -> None:
         """Crop the volume to ``planes``, the box's faces in voxel coordinates
