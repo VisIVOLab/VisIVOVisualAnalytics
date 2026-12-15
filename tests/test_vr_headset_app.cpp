@@ -277,6 +277,15 @@ struct Ended
     QString client;
 };
 
+/// The tests wait for events (finished(), a following launch), never for a
+/// fixed time: these ceilings only decide how long a broken run hangs, so they
+/// are far above what a loaded machine under a sanitizer needs. A launch the
+/// test expects to succeed gets the long timings (the contract's 8 s and 10 s
+/// are what a real headset is given); only a test of the timeouts themselves
+/// sets short ones.
+constexpr int kLongTimingMs = 30000;
+constexpr int kEventCeilingMs = 60000;
+
 /// Runs @p go on a fresh launcher and waits for its finished().
 Ended runToEnd(VrAppLauncher &launcher, const std::function<void()> &go, QStringList *progress = nullptr)
 {
@@ -294,10 +303,10 @@ Ended runToEnd(VrAppLauncher &launcher, const std::function<void()> &go, QString
     go();
     QElapsedTimer waited;
     waited.start();
-    while (!done && waited.elapsed() < 15000)
+    while (!done && waited.elapsed() < kEventCeilingMs)
         QTest::qWait(10);
     if (!done)
-        e = { VrAppLauncher::Outcome::Cancelled, u"no answer within 15 s"_s, {} };
+        e = { VrAppLauncher::Outcome::Cancelled, u"no answer within %1 s"_s.arg(kEventCeilingMs / 1000), {} };
     return e;
 }
 
@@ -818,7 +827,7 @@ void TestVrHeadsetApp::launcherInstallsThenLaunchesOnce()
     Rig rig;
     QVERIFY(rig.backend->server.isListening());
     VrAppLauncher launcher;
-    launcher.setTimings(3000, 3000, 30);
+    launcher.setTimings(kLongTimingMs, kLongTimingMs, 30);
     QList<VrHeadsetApp::Installed> states;
     connect(&launcher, &VrAppLauncher::checked, this,
             [&states](VrHeadsetApp::Installed s, qint64, const QString &) { states << s; });
@@ -874,11 +883,24 @@ void TestVrHeadsetApp::launcherInstallsThenLaunchesOnce()
              u"/d/WALLABY.fits"_s);
     QCOMPARE(b.count(u"POST /v1/vr/launch "_s), 1);
 
-    // Open again with the app current: no install this time.
-    rig.set(u"log"_s, QByteArray());
-    QFile::remove(rig.dir.path() + u"/started"_s);
-    const Ended again = runToEnd(launcher, [&]() { launcher.open(rig.target); });
-    QCOMPARE(again.outcome, VrAppLauncher::Outcome::InVr);
+    // Open again with the app current: no install this time. On a machine
+    // running many copies of this suite the OS now and then kills the fake adb
+    // of this second `am start` the moment it is spawned (SIGKILL before its
+    // first line, so nothing is logged and nothing is exchanged); the launcher
+    // then follows a launch that never started, by design, and reports the
+    // headset asleep. That is the host failing, not the launcher: an open whose
+    // `am start` never ran is repeated, and only an answer from a script that
+    // did run is judged.
+    Ended again;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        rig.set(u"log"_s, QByteArray());
+        QFile::remove(rig.dir.path() + u"/started"_s);
+        again = runToEnd(launcher, [&]() { launcher.open(rig.target); });
+        if (again.outcome == VrAppLauncher::Outcome::InVr || countCalls(rig.calls(), u"am start"_s) > 0)
+            break;
+    }
+    QVERIFY2(again.outcome == VrAppLauncher::Outcome::InVr,
+             qPrintable(u"outcome %1: %2"_s.arg(int(again.outcome)).arg(again.message)));
     QCOMPARE(countCalls(rig.calls(), u" install -r "_s), 0);
 }
 
@@ -889,7 +911,7 @@ void TestVrHeadsetApp::launcherShowsInsteadOfASecondLaunch()
     rig.set(u"installed"_s, "2");
     rig.backend->headsets = R"({"headsets":[{"client":"vr-app-1","transport":"adb","in_vr":true,"launch":"old12345"}]})";
     VrAppLauncher launcher;
-    launcher.setTimings(3000, 3000, 30);
+    launcher.setTimings(kLongTimingMs, kLongTimingMs, 30);
     const Ended e = runToEnd(launcher, [&]() { launcher.open(rig.target); });
     QCOMPARE(e.outcome, VrAppLauncher::Outcome::Shown);
     QCOMPARE(e.client, u"vr-app-1"_s);
@@ -903,16 +925,25 @@ void TestVrHeadsetApp::launcherShowsInsteadOfASecondLaunch()
     QCOMPARE(body.value(u"client"_s).toString(), u"vr-app-1"_s);
     QCOMPARE(body.value(u"dataset_id"_s).toString(), u"ds1"_s);
 
-    // A second Open while a launch is followed starts nothing.
+    // A second Open while a launch is followed starts nothing. The launch is
+    // followed (and kept so by the long exchange timeout) until the test lets
+    // the page connect: nothing here races a clock.
     rig.backend->headsets = R"({"headsets":[]})";
     rig.backend->launchMode = u"never"_s;
-    launcher.setTimings(600, 600, 30);
-    QSignalSpy ended(&launcher, &VrAppLauncher::finished);
+    int ended = 0;
+    VrAppLauncher::Outcome outcome = VrAppLauncher::Outcome::Failed;
+    connect(&launcher, &VrAppLauncher::finished, this, [&](VrAppLauncher::Outcome o, const QString &, const QString &) {
+        ++ended;
+        outcome = o;
+    });
     launcher.open(rig.target);
-    QTRY_VERIFY_WITH_TIMEOUT(launcher.following(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(launcher.following(), kEventCeilingMs);
     launcher.open(rig.target);
     launcher.install(rig.target);
-    QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 10000);
+    QCOMPARE(ended, 0);
+    rig.backend->launchMode = u"connect"_s;
+    QTRY_COMPARE_WITH_TIMEOUT(ended, 1, kEventCeilingMs);
+    QCOMPARE(outcome, VrAppLauncher::Outcome::InVr);
     QCOMPARE(countCalls(rig.calls(), u"am start"_s), 1);
     QCOMPARE(rig.backend->count(u"POST /v1/vr/launch "_s), 1);
 
@@ -938,7 +969,7 @@ void TestVrHeadsetApp::launcherAsksBeforeUninstalling()
     rig.set(u"installed"_s, "1");
     rig.set(u"mode"_s, "incompatible");
     VrAppLauncher launcher;
-    launcher.setTimings(3000, 3000, 30);
+    launcher.setTimings(kLongTimingMs, kLongTimingMs, 30);
     QStringList asked;
     connect(&launcher, &VrAppLauncher::uninstallRequested, this, [&](const QString &package) {
         asked << package;
@@ -1029,7 +1060,7 @@ void TestVrHeadsetApp::launcherSaysWhenThePageNeverConnects()
     rig.set(u"installed"_s, "2");
     rig.backend->launchMode = u"noclient"_s;
     VrAppLauncher launcher;
-    launcher.setTimings(2000, 300, 30);
+    launcher.setTimings(kLongTimingMs, 300, 30);
     const Ended e = runToEnd(launcher, [&]() { launcher.open(rig.target); });
     QCOMPARE(e.outcome, VrAppLauncher::Outcome::NoConnect);
     QVERIFY(e.message.startsWith(u"VisIVO VR started but could not connect to this computer"_s));
