@@ -6,6 +6,7 @@
 #include <utility>
 #include <limits>
 
+#include <QDebug>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QItemSelectionModel>
@@ -106,6 +107,7 @@ VLKBInventoryTree::~VLKBInventoryTree()
     // the busy cursor this window set must not outlive it.
     if (m_busyCursorSet)
         QApplication::restoreOverrideCursor();
+    qInfo().noquote() << u"[vlkb] inventory window destroyed, %1 cutout(s) still out"_s.arg(m_pending);
 }
 
 // ── UI builder ────────────────────────────────────────────────────────────────
