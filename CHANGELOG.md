@@ -20,7 +20,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   brightness unit although the map is a sum over the channel width. A frequency axis (FREQ or
   SPECLNMF) with no CUNIT now reads as Hz when its values are plausible frequencies in Hz; a header
   in GHz with no CUNIT is still not guessed. A unit a pipeline wrote in capitals ("JY/BEAM") is
-  shown as Jy/beam.
+  shown as Jy/beam, in the moment's own unit and in the cube's brightness label, cursor readout,
+  colour bars and the Show-as menu (the file's spelling is still what the backend is sent).
+- **The Spectral Axis display unit (kHz, MHz, GHz) works on a SPECLNMF cube.** WCSLIB does not
+  know the axis, so the conversion refused it; a frequency axis it cannot place is now read from
+  its own linear coordinates.
 - **The spectrum x-axis of a SPECLNMF cube reads Frequency**, not the raw CTYPE. Wavelength,
   wavenumber, energy, redshift and speed axes get readable names as well.
 

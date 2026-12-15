@@ -94,6 +94,15 @@ def spectral_unit_spelling(text: str | None) -> str:
 PLAUSIBLE_FREQUENCY_HZ = (1e7, 1e12)
 
 
+#: CTYPE prefixes of a frequency axis: FREQ, and SPECLNMF, the MFImage sub-band axis that
+#: WCSLIB does not know (so astropy gives it neither a unit nor a spectral type).
+FREQUENCY_CTYPES = ("FREQ", "SPECLNMF")
+
+
+def is_frequency_ctype(ctype: str | None) -> bool:
+    return (ctype or "").strip().upper().startswith(FREQUENCY_CTYPES)
+
+
 def default_spectral_unit(ctype: str | None, coordinates) -> str:
     """``Hz`` for a frequency axis (FREQ, or SPECLNMF, which is what Obit MFImage
     writes for the sub-band axis and WCSLIB does not know) that has no CUNIT, when its
@@ -102,7 +111,7 @@ def default_spectral_unit(ctype: str | None, coordinates) -> str:
     although it is a sum over the channel width in Hz (issue #916)."""
     import numpy as np  # noqa: PLC0415
 
-    if not (ctype or "").strip().upper().startswith(("FREQ", "SPECLNMF")):
+    if not is_frequency_ctype(ctype):
         return ""
     values = np.abs(np.asarray(coordinates, dtype=np.float64))
     if values.size == 0 or not np.isfinite(values).any():

@@ -196,7 +196,7 @@ void BrightnessUnitControl::rebuild()
         const QSignalBlocker block(m_combo);
         m_combo->clear();
         for (const auto &option : offers.options)
-            m_combo->addItem(option.unit, option.unit);
+            m_combo->addItem(visivo::units::prettyUnit(option.unit), option.unit);   // data: the spelling the backend matches
         int at = m_combo->findData(choice);
         if (at < 0 && !choice.isEmpty()) {
             // A unit the offers no longer list (they changed under a choice that was made):
@@ -215,7 +215,7 @@ void BrightnessUnitControl::rebuild()
     m_menu->menuAction()->setVisible(offered);
     auto *group = new QActionGroup(m_menu);
     for (const auto &option : offers.options) {
-        QAction *a = m_menu->addAction(option.unit);
+        QAction *a = m_menu->addAction(visivo::units::prettyUnit(option.unit));
         a->setCheckable(true);
         a->setChecked(option.unit == (choice.isEmpty() ? offers.fileUnit : choice));
         a->setData(option.unit);

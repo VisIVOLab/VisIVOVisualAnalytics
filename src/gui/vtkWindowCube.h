@@ -4420,7 +4420,7 @@ protected:
     /// (#846).
     visivo::AxisReach m_slice2dReach;
     visivo::AxisReach m_moment2dReach;
-    QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
+    QString m_brightnessUnit;   ///< BUNIT as read on screen (prettyUnit; may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
     QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
     QString m_beamSource;          ///< "header", "user", "none", or empty (older backend)

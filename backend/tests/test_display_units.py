@@ -303,3 +303,25 @@ def test_a_speclnmf_axis_in_ghz_without_cunit_stays_unitless(tmp_path):
         hdul[0].header["CRVAL3"], hdul[0].header["CDELT3"] = 1.28, 0.0575
     result = worker_moment(path, 0, 0, 3, False, 0.0)
     assert result["spectral_axis_unit"] == ""
+
+
+def test_a_speclnmf_axis_can_be_shown_in_another_frequency_unit(tmp_path):
+    """The Spectral Axis display unit (kHz, MHz, GHz) works on a SPECLNMF cube, which
+    WCSLIB does not know as a spectral axis (issue #916)."""
+    path = _speclnmf_cube(tmp_path)
+    axis = spectral_axis(path, display_unit="GHz")
+    assert axis["unit"] == "GHz"
+    assert axis["ctype"] == "FREQ"
+    assert axis["values"][0] == pytest.approx(1.2)
+    assert axis["values"][1] - axis["values"][0] == pytest.approx(0.05)
+    native = spectral_axis(path)
+    assert native["unit"] == "Hz"
+    assert "MHz" in native["unit_options"]
+
+
+def test_a_speclnmf_axis_of_implausible_values_is_not_converted(tmp_path):
+    path = _speclnmf_cube(tmp_path)
+    with fits.open(path, mode="update") as hdul:
+        hdul[0].header["CRVAL3"], hdul[0].header["CDELT3"] = 1.28, 0.0575
+    with pytest.raises(ValueError, match="no unit"):
+        spectral_axis(path)
