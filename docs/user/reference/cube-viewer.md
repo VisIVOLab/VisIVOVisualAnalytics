@@ -237,7 +237,10 @@ labels, read like the 2-D axes read theirs: the sky axes through the file's own
 projection, in the frame and the format (sexagesimal or degrees) chosen in *WCS*,
 titled "RA (ICRS)" / "Dec (ICRS)" (or the Galactic or Ecliptic names). The spectral
 axis is in the unit chosen in *WCS ▸ Spectral Axis*; a frequency in Hz is shown in
-kHz, MHz or GHz, and its title says which. An axis the view looks straight along
+kHz, MHz or GHz, and its title says which. The title names the axis by what it measures
+("Frequency", "Wavelength", ...), not by its raw CTYPE; a frequency axis that carries no CUNIT
+(the SPECLNMF sub-band axis of an MFImage cube) is read as Hz when its values are plausible
+frequencies in Hz, so a moment 0 of it is in Jy/beam Hz. An axis the view looks straight along
 (the spectral axis in the default view) is left out until you rotate the cube, as
 its labels would be squeezed into a streak. On a cube with sky axes the axes stay at
 one corner of the box (the one the labels are read at, since the meridians of a SIN,

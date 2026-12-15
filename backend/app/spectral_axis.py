@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from .display_units import check_spectral_unit, spectral_unit_options
+from .display_units import check_spectral_unit, is_frequency_ctype, spectral_unit_options
 
 #: FITS SPECSYS name -> what ``SpectralCoord.with_observer_stationary_relative_to``
 #: takes ("TOPOCENT" is handled apart: at rest on the rotating Earth).
@@ -31,6 +31,26 @@ FRAMES = {
 QUANTITIES = ("native", "frequency", "vrad", "vopt")
 
 
+def _linear_frequency_coord(dataset, nspec: int):
+    """The SpectralCoord of a frequency axis WCSLIB does not know (SPECLNMF), from the
+    axis's own linear coordinates; no observer or target, as for a file without SPECSYS."""
+    from astropy.coordinates import SpectralCoord  # noqa: PLC0415
+    import astropy.units as u  # noqa: PLC0415
+
+    axis = dataset.cube_numpy_spectral_fits_axis()
+    if not is_frequency_ctype(str(dataset.header.get(f"CTYPE{axis}", ""))):
+        raise ValueError("This cube has no spectral axis in its WCS.")
+    meta = dataset.spectral_axis_metadata(0, nspec - 1)
+    if not meta["axis_unit"]:
+        raise ValueError("The spectral axis has no unit (no CUNIT, and its values are not "
+                         "plausible frequencies in Hz), so it cannot be converted.")
+    rest = dataset._rest_freq_hz()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SpectralCoord(np.asarray(meta["coordinates"], dtype=np.float64) * u.Unit(meta["axis_unit"]),
+                             doppler_rest=rest * u.Hz if rest else None)
+
+
 def _spectral_coord(dataset, nspec: int):
     """The SpectralCoord of every channel at the celestial reference pixel."""
     from astropy.coordinates import SpectralCoord  # noqa: PLC0415
@@ -40,7 +60,7 @@ def _spectral_coord(dataset, nspec: int):
         warnings.simplefilter("ignore")
         wcs = WCS(dataset.header)
     if not wcs.has_spectral:
-        raise ValueError("This cube has no spectral axis in its WCS.")
+        return _linear_frequency_coord(dataset, nspec)
     spectral_index = wcs.wcs.spec               # 0-based WCS axis
     pixels = []
     for axis in range(wcs.pixel_n_dim):
@@ -168,8 +188,9 @@ def spectral_axis(path: str, quantity: str = "native", frame: str = "native",
     header_rest = dataset._rest_freq_hz()
     sc = _spectral_coord(dataset, nspec)
     native_unit = str(sc.unit)
-    native_ctype = str(dataset.header.get(
-        f"CTYPE{dataset.display_fits_axes()[2]}", "")).strip()[:4].upper()
+    full_ctype = str(dataset.header.get(f"CTYPE{dataset.display_fits_axes()[2]}", "")).strip()
+    # SPECLNMF reads "SPEC" in four letters: it is a frequency axis all the same.
+    native_ctype = "FREQ" if is_frequency_ctype(full_ctype) else full_ctype[:4].upper()
 
     note = []
     out_frame = native_frame or "unknown"

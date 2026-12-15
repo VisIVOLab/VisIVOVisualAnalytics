@@ -56,6 +56,25 @@ through a default mask, and every tool takes its parameters in the Inspector.
   set while cutouts were out no longer outlives it.
 - **HI Mass distance** typed in one viewer is shown at once in the panels of the other open
   viewers.
+### Cube pass items from the 1.6.0 pre-release (#916)
+
+- **Moment 0 of a SPECLNMF cube is in Jy/beam Hz.** The MFImage sub-band axis carries no CUNIT3
+  and WCSLIB does not know it, so the backend had no spectral unit and left moment 0 in the bare
+  brightness unit although the map is a sum over the channel width. A frequency axis (FREQ or
+  SPECLNMF) with no CUNIT now reads as Hz when its values are plausible frequencies in Hz; a header
+  in GHz with no CUNIT is still not guessed. A unit a pipeline wrote in capitals ("JY/BEAM") is
+  shown as Jy/beam, in the moment's own unit and in the cube's brightness label, cursor readout,
+  colour bars and the Show-as menu (the file's spelling is still what the backend is sent).
+- **The Spectral Axis display unit (kHz, MHz, GHz) works on a SPECLNMF cube.** WCSLIB does not
+  know the axis, so the conversion refused it; a frequency axis it cannot place is now read from
+  its own linear coordinates.
+- **The spectrum axis no longer says "[unknown]".** A file with no SPECSYS got "Frequency [unknown]
+  (GHz)" once a display unit was chosen; the frame is named only when the file gives one.
+- **A map product's colour bar and status line carry its unit.** A moment's bar (beside the map) is
+  titled "Jy/beam Hz", "km/s" or "Hz", and the line above the panes ends with it. Units written
+  with capitals and a backend Hz ("JY/BEAM Hz") read as "Jy/beam Hz" in Provenance too.
+- **The spectrum x-axis of a SPECLNMF cube reads Frequency**, not the raw CTYPE. Wavelength,
+  wavenumber, energy, redshift and speed axes get readable names as well.
 
 ### Backend follow-ups from a code review (#922)
 

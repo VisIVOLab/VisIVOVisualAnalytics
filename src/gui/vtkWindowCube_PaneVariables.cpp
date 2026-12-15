@@ -516,7 +516,12 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
             this->refreshFieldCards();
     });
     // The colour bar sits beside the pane (the gutter), and says what it is a bar of.
-    pv->setBarTitle(name.isEmpty() ? QString() : this->variableTitle(name));
+    // A map product (a moment, a polarisation map) titles its bar with its unit; the unit is
+    // pretty, whatever spelling the product was registered with.
+    const auto product = m_products2d.constFind(productId);
+    const QString productUnit = (name.isEmpty() && product != m_products2d.constEnd())
+            ? visivo::units::prettyUnit(product->unit) : QString();
+    pv->setBarTitle(name.isEmpty() ? productUnit : this->variableTitle(name));
     if (name.isEmpty() || !firstMount)
         return;
     // The look the variable has in another pane now (as the user left it), else the one it had

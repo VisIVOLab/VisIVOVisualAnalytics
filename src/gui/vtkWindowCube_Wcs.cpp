@@ -1633,7 +1633,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
         this->m_spectralAxis.values = r.values;
         this->m_spectralAxis.unit = r.unit;
         this->m_spectralAxis.ctype = r.ctype;
-        this->m_spectralAxis.frameName = r.frame;
+        this->m_spectralAxis.frameName = spectralaxis::knownSpectralFrame(r.frame);
         this->m_spectralAxis.note = r.note;
         // The line overlay places lines with the rest frequency in use.
         if (r.restFreqHz > 0.0)

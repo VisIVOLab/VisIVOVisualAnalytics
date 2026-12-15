@@ -4921,6 +4921,9 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     // A radio cube shown in another brightness unit (issue #582) says so.
     if (!m_simulationVolume && !this->brightnessChoice().isEmpty())
         m_brightnessUnit = this->brightnessChoice();
+    // Read on screen (every label below is built from this): "JY/BEAM" reads Jy/beam.
+    // m_codeBunit stays the header's own spelling, the one the backend matches.
+    m_brightnessUnit = visivo::units::prettyUnit(m_brightnessUnit);
     m_intensityUnitNote = note;
     if (this->m_sliceBar)
         this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit

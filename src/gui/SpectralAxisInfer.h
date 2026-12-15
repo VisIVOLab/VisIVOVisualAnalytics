@@ -36,6 +36,31 @@ inline QString spectralAxisKindLabel(SpectralAxisKind kind)
     }
 }
 
+/// The spectral frame (SPECSYS) of an axis as a label part, empty when the file does not say: the
+/// backend answers "unknown" for a header with no SPECSYS, and "[unknown]" is not a frame.
+inline QString knownSpectralFrame(const QString &frame)
+{
+    const QString name = frame.trimmed();
+    return name.compare(QStringLiteral("unknown"), Qt::CaseInsensitive) == 0 ? QString() : name;
+}
+
+/// A readable name for a spectral CTYPE that is not one of the kinds above, or an empty
+/// string when the CTYPE says nothing known (the caller then shows the CTYPE itself).
+/// FITS WCS Paper III names plus SPECLNMF, which is what Obit MFImage writes for the
+/// sub-band frequency axis of a wide-band image (it is a frequency axis, handled with FREQ).
+inline QString spectralCtypeReadableName(const QString &upperCtype)
+{
+    struct Entry { const char *prefix; const char *name; };
+    static const Entry names[] = {
+        { "AWAV", "Air Wavelength" }, { "WAVE", "Wavelength" }, { "WAVN", "Wavenumber" },
+        { "ENER", "Energy" },         { "ZOPT", "Redshift" },   { "BETA", "Speed (v/c)" },
+    };
+    for (const Entry &e : names)
+        if (upperCtype.startsWith(QLatin1String(e.prefix)))
+            return QLatin1String(e.name);
+    return QString();
+}
+
 /// Infer the spectral axis from its FITS CTYPE + unit. @p hasPhysicalCoordinates
 /// is false when the axis carries no WCS (→ raw Channel). Branch order matters:
 /// VOPT/FELO are tested before the generic VELO fallback, and an explicit CHANnel
@@ -57,10 +82,12 @@ inline SpectralAxisDescriptor inferSpectralAxisDescriptor(const QString &ctypeRa
     }
 
     descriptor.physical = true;
-    if (ctype.startsWith(QStringLiteral("FREQ"))) {
+    if (ctype.startsWith(QStringLiteral("FREQ")) || ctype.startsWith(QStringLiteral("SPECLNMF"))) {
         descriptor.kind = SpectralAxisKind::Frequency;
         descriptor.label = QStringLiteral("Frequency");
-        descriptor.trusted = true;
+        // SPECLNMF is a frequency axis by convention of one writer, not by the standard.
+        descriptor.trusted = ctype.startsWith(QStringLiteral("FREQ"));
+        descriptor.inferred = !descriptor.trusted;
     } else if (ctype.startsWith(QStringLiteral("VRAD"))) {
         descriptor.kind = SpectralAxisKind::RadioVelocity;
         descriptor.label = QStringLiteral("Radio Velocity");
@@ -80,8 +107,10 @@ inline SpectralAxisDescriptor inferSpectralAxisDescriptor(const QString &ctypeRa
         descriptor.physical = false;
     } else {
         descriptor.kind = SpectralAxisKind::GenericSpectral;
-        descriptor.label = ctypeRaw.trimmed().isEmpty() ? QStringLiteral("Spectral Axis")
-                                                        : ctypeRaw.trimmed();
+        const QString readable = spectralCtypeReadableName(ctype);
+        descriptor.label = !readable.isEmpty()              ? readable
+                : ctypeRaw.trimmed().isEmpty()              ? QStringLiteral("Spectral Axis")
+                                                            : ctypeRaw.trimmed();
         descriptor.inferred = !ctypeRaw.trimmed().isEmpty();
     }
 
