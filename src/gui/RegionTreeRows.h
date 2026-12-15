@@ -132,14 +132,38 @@ inline bool geometryChangedSince(const Region &now, const QVariantMap &measured)
     const auto close2 = [&close](const Vec2 &a, const Vec2 &b) { return close(a[0], b[0]) && close(a[1], b[1]); };
     if (now.shape != then.shape || now.points.size() != then.points.size())
         return true;
+    // Only the fields the shape is made of: the others are not serialised, so a recorded shape
+    // holds their defaults while the live one may hold a derived value (a polygon's centre),
+    // and a moved polygon would be called changed forever (#920).
     for (size_t i = 0; i < now.points.size(); ++i)
         if (!close2(now.points[i], then.points[i]))
             return true;
-    return !(close2(now.center, then.center) && close(now.radius, then.radius)
-             && close2(now.semiAxes, then.semiAxes) && close2(now.size, then.size)
-             && close2(now.radii, then.radii) && close(now.angleDeg, then.angleDeg)
-             && close(now.length, then.length) && close2(now.inner, then.inner)
-             && close2(now.outer, then.outer));
+    switch (now.shape) {
+    case Shape::Point:
+    case Shape::Text:
+        return !close2(now.center, then.center);
+    case Shape::Circle:
+        return !(close2(now.center, then.center) && close(now.radius, then.radius));
+    case Shape::Ellipse:
+        return !(close2(now.center, then.center) && close2(now.semiAxes, then.semiAxes)
+                 && close(now.angleDeg, then.angleDeg));
+    case Shape::Box:
+        return !(close2(now.center, then.center) && close2(now.size, then.size)
+                 && close(now.angleDeg, then.angleDeg));
+    case Shape::Annulus:
+        return !(close2(now.center, then.center) && close2(now.radii, then.radii));
+    case Shape::Polygon:
+    case Shape::Line:
+        return false;   // the points above are the whole shape
+    case Shape::Vector:
+        return !(close2(now.center, then.center) && close(now.length, then.length)
+                 && close(now.angleDeg, then.angleDeg));
+    case Shape::EllipseAnnulus:
+    case Shape::BoxAnnulus:
+        return !(close2(now.center, then.center) && close2(now.inner, then.inner)
+                 && close2(now.outer, then.outer) && close(now.angleDeg, then.angleDeg));
+    }
+    return false;
 }
 
 /// The row of one region: its name, its shape when the name does not say it

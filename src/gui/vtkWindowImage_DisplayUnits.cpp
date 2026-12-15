@@ -18,6 +18,8 @@
 #include "BrightnessUnitControl.h"
 #include "LutColourBar.h"
 #include "ContourSettingsPanel.h"
+#include "ImageFitController.h"
+#include "ImageFitWidgets.h"
 #include "ImageLayerContext.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
@@ -239,6 +241,9 @@ void vtkWindowImage::reloadForBrightnessUnit(double factor)
             m_contourPanel->setProblem(problem);
         }
     }
+    // ...and the peaks and background typed into the Gaussian fit.
+    if (m_imageFit && m_imageFit->settings())
+        m_imageFit->settings()->rescaleBrightness(factor);
     // The markers take the scaled colour range; the pixels are counted again when the
     // reloaded image arrives (applyRemoteMasterLayer).
     this->syncHistogramPanel(/*resample=*/false);

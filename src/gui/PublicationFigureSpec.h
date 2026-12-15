@@ -502,6 +502,10 @@ struct RgbChannel
     double lo{ 0.0 };
     double hi{ 1.0 };
     QString unit;
+    /// How the layer maps its values onto the colours between lo and hi, so the bar is drawn
+    /// like the window's own (linear, sqrt, squared, log, power; #922).
+    QString stretch{ QStringLiteral("linear") };
+    double gamma{ 1.0 };   ///< the exponent of the power stretch
 };
 
 /// The composite the window shows when its layers are blended (Blend mode, with
@@ -626,7 +630,8 @@ inline QJsonObject requestBody(const QString &datasetId, const Options &o, const
             for (const RgbChannel &c : rgb->channels)
                 channels.append(QJsonObject{ { "name", c.name }, { "low_color", c.lowColour },
                                              { "high_color", c.highColour }, { "vmin", c.lo },
-                                             { "vmax", c.hi }, { "unit", c.unit } });
+                                             { "vmax", c.hi }, { "unit", c.unit },
+                                             { "stretch", c.stretch }, { "gamma", c.gamma } });
             b["rgb_channels"] = channels;
         }
     }
