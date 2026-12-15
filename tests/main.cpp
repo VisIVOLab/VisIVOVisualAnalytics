@@ -391,6 +391,7 @@ int main(int argc, char *argv[])
     if (!QThreadPool::globalInstance()->waitForDone(20000)) {
         std::fprintf(stderr, "FAIL: a QtConcurrent worker is still running after the last suite; "
                              "some test started work it does not wait for\n");
+        std::fflush(stdout);
         std::fflush(stderr);
         std::_Exit(status ? status : 1);
     }
