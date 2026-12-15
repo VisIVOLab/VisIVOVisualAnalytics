@@ -131,16 +131,20 @@ void ImageFitController::fit()
     m_settings->setBusy(true);
     if (m_host.status)
         m_host.status(u"Fitting Gaussian components on the backend…"_s, 0);
+    // The recipe records the request that is sent, in the unit it is sent in: Show as may
+    // change while the fit runs (#920).
+    const imf::Request recorded = m_host.fileRequest ? m_host.fileRequest(request) : request;
     QPointer<ImageFitController> self(this);
-    m_host.run(target, request, [self, request, target](const imf::Result &result, const Extras &extras,
-                                                      const QString &error) {
+    m_host.run(target, request, [self, request, recorded, target](const imf::Result &result,
+                                                                 const Extras &extras,
+                                                                 const QString &error) {
         if (self)
-            self->onDone(request, target, result, extras, error);
+            self->onDone(request, recorded, target, result, extras, error);
     });
 }
 
-void ImageFitController::onDone(const imf::Request &request, const Target &target,
-                                const imf::Result &result, const Extras &extras, const QString &error)
+void ImageFitController::onDone(const imf::Request &request, const imf::Request &recorded,
+                                const Target &target, const imf::Result &result, const Extras &extras, const QString &error)
 {
     m_busy = false;
     if (m_settings)
@@ -212,7 +216,6 @@ void ImageFitController::onDone(const imf::Request &request, const Target &targe
     const QVariantMap record = ToolResultDialog::makeRecord(
             u"Gaussian Components"_s, target.mapName, sections);
 
-    imf::Request recorded = m_host.fileRequest ? m_host.fileRequest(request) : request;
     // A replay names the components the fit started from, as the request had them.
     QList<ReplayStep> replay = extras.leadingSteps;
     replay.append(imf::step(recorded, u"dataset_id: the one the open step returned."_s));

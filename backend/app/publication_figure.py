@@ -288,6 +288,26 @@ def _shorten_horizontal_ticks(cbar, fig, tick_size: float, family: str) -> None:
     cbar.ax.xaxis.get_offset_text().set(fontsize=tick_size, fontfamily=family)
 
 
+def _space_vertical_ticks(cbar, fig, tick_size: float) -> None:
+    """Tick labels of a vertical colour bar whose axis is stretched (power, sqrt, log...):
+    evenly spaced in data they crowd at one end of the bar, where two labels run into
+    each other. Their number follows the bar's height and they are evenly spaced along
+    the bar instead, as on a horizontal one (``_shorten_horizontal_ticks``)."""
+    from astropy.visualization import LinearStretch  # noqa: PLC0415
+    from matplotlib.ticker import FixedLocator, ScalarFormatter  # noqa: PLC0415
+    stretch = getattr(cbar.norm, "stretch", None)
+    if stretch is None or isinstance(stretch, LinearStretch):
+        return   # a linear bar's own locator already follows its height
+    height_pt = cbar.ax.get_position().height * fig.get_figheight() * 72.0
+    # A label is a line of text high; keep a gap as tall.
+    n = int(max(2, min(6, height_pt // (3.0 * tick_size))))
+    fmt = ScalarFormatter()
+    fmt.set_powerlimits((-3, 4))
+    cbar.locator = FixedLocator(cbar.norm.inverse(np.linspace(0.0, 1.0, n)))
+    cbar.formatter = fmt
+    cbar.update_ticks()
+
+
 def _set_ticks(coords, native: str, req) -> None:
     """Tick label format of a WCSAxes coordinate pair (longitude, latitude)."""
     if req.tick_format == "auto":
@@ -491,6 +511,8 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
     for cbar in placed:
         if side in ("bottom", "top"):
             _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
+        else:
+            _space_vertical_ticks(cbar, fig, req.tick_size)
         for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
             lab.set_fontfamily(family)
     _clear_of_labels(fig, ax, [cbar.ax for cbar in placed], side)

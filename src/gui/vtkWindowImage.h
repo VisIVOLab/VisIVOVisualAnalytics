@@ -35,6 +35,7 @@
 #include <vtkImageSlice.h>
 #include <vtkInteractorStyleImage.h>
 #include <vtkNew.h>
+#include <vtkPlaneCollection.h>
 #include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
 #include <vtkTextActor.h>
@@ -894,6 +895,7 @@ private:
     const void *lastOverlayImage{ nullptr };
     unsigned long lastOverlayImageMTime{ 0 };
     double lastOverlayXAxisPx{ 0.0 };   ///< x axis length the labels were thinned for
+    int lastOverlayYStride{ 1 };        ///< every n-th y label drawn (0: none), for a short view (#916)
     /// Width of the left gutter the y labels and title fit in, as last measured;
     /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
@@ -913,7 +915,16 @@ private:
         double top{ 0.0 };
     };
     WcsDrawn m_wcsDrawn;
+    /// The catalogue outlines are kept inside the frame the axes are drawn along (#916): four
+    /// planes shared by every overlay's mappers, moved with the axes. Off (null planes) while
+    /// the axes are not drawn, and in the panels, whose viewports clip already.
+    vtkSmartPointer<vtkPlaneCollection> m_catalogueClip;
+    bool m_catalogueClipOn{ false };
+    void clipCatalogueOverlays(const std::array<double, 4> *worldFrame);
+    /// A frame is already asked for after the view was resized (#916).
+    bool m_wcsResizeRenderQueued{ false };
     void noteWcsDrawn(double left, double bottom, double top);
+    void applyYTickStride();
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
@@ -1763,6 +1774,9 @@ protected:
     bool m_blendOn{ false };
     bool m_blendSyncing{ false };
     bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
+    /// Blend was on when the panels started and turned it off: it comes back with the end
+    /// of the panels, unless another way of comparing layers has taken the window (#916).
+    bool m_blendBeforePanels{ false };
     QPointer<QAction> m_actBlend;
     QPointer<QAction> m_actMakeRgb;
     QPointer<RgbToolBlock> m_rgbBlock;
@@ -1997,6 +2011,7 @@ protected:
     /// the fit does not depend on the path that led to it.
     void applyPanelFit(bool force);
     void releasePanels();
+    void resumeBlendAfterPanels();   ///< Blend back once the panels ended alone (#916)
     void updatePanelBars();
     /// The headers: each panel's layer, its unit, the active one.
     void updatePanelChrome();

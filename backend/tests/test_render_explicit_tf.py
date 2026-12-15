@@ -10,6 +10,7 @@ from app.render_session import RenderSession
 from app.render_session._common import (
     SessionViewState,
     _explicit_opacity_floor,
+    _explicit_opacity_top,
     _parse_tf_points,
 )
 
@@ -41,6 +42,12 @@ def test_points_are_checked_and_sorted():
 def test_the_opacity_floor_is_where_the_opacity_leaves_zero():
     assert _explicit_opacity_floor(sorted(OPACITY)) == 1e-6
     assert _explicit_opacity_floor([(0.0, 0.1), (1.0, 1.0)]) is None
+
+
+def test_the_opacity_top_is_where_the_opacity_first_reaches_its_largest():
+    assert _explicit_opacity_top(sorted(OPACITY)) == 1e-4
+    assert _explicit_opacity_top([(0.0, 0.0), (1.0, 0.5), (2.0, 0.5), (3.0, 0.2)]) == 1.0
+    assert _explicit_opacity_top([(0.0, 0.0), (5.0, 0.0)]) is None
 
 
 def test_the_command_replaces_the_ramp_until_a_lut_or_threshold():

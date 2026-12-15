@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import heapq
 import math
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -30,11 +31,20 @@ import numpy as np
 @dataclass(frozen=True, order=True)
 class Node:
     """A block of the octree: ``level`` and its index along x, y, z at that
-    level, in nodes."""
+    level, in nodes.
+
+    ``part`` (default -1: the whole node) is set by a partial split (issue
+    #926): the octant ``part`` (bit 0 x, bit 1 y, bit 2 z) of the node, drawn
+    from the node's own level. It covers exactly the box of one child of the
+    node (level - 1), at the node's coarser resolution, so the children of a
+    node that could not all be refined can be told apart: the refined ones are
+    nodes of level - 1, the others are parts of the node, and together they
+    tile the node's box without overlap."""
     level: int
     ix: int
     iy: int
     iz: int
+    part: int = -1
 
 
 @dataclass(frozen=True)
@@ -80,6 +90,43 @@ class Focus:
     floor: float = 0.1
 
 
+@dataclass(frozen=True)
+class Content:
+    """What a node holds above the look's opacity ramp, which weighs how soon
+    the node is refined (issue #926).
+
+    ``low`` is where the ramp leaves zero (the look's threshold or opacity
+    floor) and ``high`` where it saturates. A brick's excess is
+    ``clip((max - low) / (high - low), 0, 1)`` from its level-0 maximum (in
+    log10 when ``log``); a node's content is the mean excess of the bricks it
+    covers, a blank brick counting zero: zero when
+    nothing reaches ``low``, 1 when every brick saturates the ramp. The mean
+    over bricks, not the node's peak, because one hot noise voxel makes a
+    node's peak but not its mean (against each node's opacity mass on four
+    cubes the mean ranks the nodes with a Spearman correlation of 0.44 to 0.97
+    where the peak gets 0.42 to 0.86, and it picks the node with the most mass
+    first on all four). A node with no content is not refined; one with some
+    is ordered by ``max(content, floor)``, so a faint node still gets what is
+    left of the budget after the bright ones.
+
+    Off by default (the desktop's choice does not look at content); the
+    headset's blocks turn it on, where a budget of one or two level-0 blocks
+    is what the view has."""
+    low: float
+    high: float
+    floor: float = 0.02
+    #: A node is split into its children as parts of the node (:attr:`Node.part`,
+    #: its level, one child's box each) and the parts are refined one by one by
+    #: priority, instead of all children at once or none: a budget that cannot
+    #: refine every child goes to the ones with content, the others stay at
+    #: the node's coarser level. The children of a node whose parts none was
+    #: refined are the node again. Needs nodes of at least two bricks per side.
+    split: bool = True
+    #: The ramp is on log10 of the values (an explicit transfer function drawn
+    #: on a log scale): the excess is measured in decades. Needs 0 < low < high.
+    log: bool = False
+
+
 @dataclass
 class PyramidLayout:
     """What the choice needs from a pyramid: the brick, the shape of every level
@@ -89,6 +136,9 @@ class PyramidLayout:
     shapes: list[tuple[int, int, int]]
     brick_max: list[np.ndarray] | None = None       # per level, (gz, gy, gx)
     _node_max: dict = field(default_factory=dict, repr=False)
+    # Contents of the nodes for the look of the last call (a new ramp empties it).
+    _node_content: dict = field(default_factory=dict, repr=False)
+    _content_look: tuple | None = field(default=None, repr=False)
 
     @classmethod
     def of(cls, pyramid, with_stats: bool = True) -> "PyramidLayout":
@@ -124,17 +174,22 @@ def node_box(layout: PyramidLayout, node_size: int, node: Node) -> tuple[np.ndar
     clipped to the cube."""
     scale = 2 ** node.level
     nz, ny, nx = layout.shapes[0]
-    lo = np.array([node.ix, node.iy, node.iz], dtype=float) * node_size * scale
-    hi = np.minimum(lo + node_size * scale, [nx, ny, nz])
+    size = node_size * scale
+    lo = np.array([node.ix, node.iy, node.iz], dtype=float) * size
+    if node.part >= 0:                         # the octant: one child's box
+        size //= 2
+        lo += np.array([node.part & 1, node.part >> 1 & 1, node.part >> 2 & 1]) * size
+    hi = np.minimum(lo + size, [nx, ny, nz])
     return lo, hi
 
 
 def node_region(layout: PyramidLayout, node_size: int, node: Node) -> tuple[slice, slice, slice]:
     """The node's (z, y, x) slices into its level's array."""
     nz, ny, nx = layout.shapes[node.level]
-    return (slice(node.iz * node_size, min(nz, (node.iz + 1) * node_size)),
-            slice(node.iy * node_size, min(ny, (node.iy + 1) * node_size)),
-            slice(node.ix * node_size, min(nx, (node.ix + 1) * node_size)))
+    size = node_size if node.part < 0 else node_size // 2
+    bits = (0, 0, 0) if node.part < 0 else (node.part >> 2 & 1, node.part >> 1 & 1, node.part & 1)
+    return tuple(slice(i * node_size + b * size, min(n, i * node_size + (b + 1) * size))
+                 for i, b, n in zip((node.iz, node.iy, node.ix), bits, (nz, ny, nx)))
 
 
 def _grid(layout: PyramidLayout, node_size: int, level: int) -> tuple[int, int, int]:
@@ -152,10 +207,28 @@ def _children(layout: PyramidLayout, node_size: int, node: Node) -> list[Node]:
             for x in (2 * node.ix, 2 * node.ix + 1) if x < gx]
 
 
+def _part_of(node: Node, kid: Node) -> Node:
+    """The part of ``node`` that covers the box of its child ``kid``, drawn
+    from the node's level."""
+    return Node(node.level, node.ix, node.iy, node.iz,
+                (kid.ix - 2 * node.ix) | (kid.iy - 2 * node.iy) << 1 | (kid.iz - 2 * node.iz) << 2)
+
+
 def _node_voxels(layout: PyramidLayout, node_size: int, node: Node, halo: int = 0) -> int:
     zs, ys, xs = node_region(layout, node_size, node)
     return ((zs.stop - zs.start + 2 * halo) * (ys.stop - ys.start + 2 * halo)
             * (xs.stop - xs.start + 2 * halo))
+
+
+def _brick_tile(layout: PyramidLayout, node_size: int, node: Node, margin: int = 0) -> np.ndarray:
+    """The brick maxima of the bricks the node covers, with ``margin`` more
+    bricks on every side (clipped to the grid)."""
+    per = node_size // layout.brick
+    size = per if node.part < 0 else per // 2
+    bits = (0, 0, 0) if node.part < 0 else (node.part >> 2 & 1, node.part >> 1 & 1, node.part & 1)
+    sl = tuple(slice(max(0, i * per + b * size - margin), (i * per + (b + 1) * size) + margin)
+               for i, b in zip((node.iz, node.iy, node.ix), bits))
+    return layout.brick_max[node.level][sl]
 
 
 def _node_max(layout: PyramidLayout, node_size: int, node: Node, halo: int = 0) -> float:
@@ -164,16 +237,40 @@ def _node_max(layout: PyramidLayout, node_size: int, node: Node, halo: int = 0) 
     node interpolates up to its faces."""
     key = (node_size, node, bool(halo))
     if key not in layout._node_max:
-        b = layout.brick
-        per = node_size // b
-        m = 1 if halo else 0
-        grid = layout.brick_max[node.level]
-        tile = grid[max(0, node.iz * per - m):(node.iz + 1) * per + m,
-                    max(0, node.iy * per - m):(node.iy + 1) * per + m,
-                    max(0, node.ix * per - m):(node.ix + 1) * per + m]
+        tile = _brick_tile(layout, node_size, node, 1 if halo else 0)
         finite = tile[np.isfinite(tile)]
         layout._node_max[key] = float(finite.max()) if finite.size else math.nan
     return layout._node_max[key]
+
+
+def _mean_excess(tile: np.ndarray, content: Content) -> float:
+    """The mean of the bricks' excess above the ramp; NaN (blank) bricks count
+    zero, so a node that is mostly blank is not weighed by its few bricks."""
+    if not tile.size:
+        return 0.0
+    finite = np.isfinite(tile)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        if content.high <= content.low:               # a degenerate ramp: a step at ``low``
+            excess = (tile >= content.low).astype(np.float64)
+        elif content.log and content.low > 0.0:
+            excess = np.clip((np.log10(tile) - math.log10(content.low))
+                             / (math.log10(content.high) - math.log10(content.low)), 0.0, 1.0)
+        else:
+            excess = np.clip((tile - content.low) / (content.high - content.low), 0.0, 1.0)
+    return float(np.where(finite & np.isfinite(excess), excess, 0.0).mean())
+
+
+def _node_content(layout: PyramidLayout, node_size: int, node: Node, content: Content) -> float:
+    """The :class:`Content` of the node, in [0, 1], from the bricks it covers
+    (0 for a node with no finite brick)."""
+    look = (content.low, content.high, content.log)
+    if layout._content_look != look:
+        layout._node_content.clear()
+        layout._content_look = look
+    key = (node_size, node)
+    if key not in layout._node_content:
+        layout._node_content[key] = _mean_excess(_brick_tile(layout, node_size, node), content)
+    return layout._node_content[key]
 
 
 def _inside(planes, lo: np.ndarray, hi: np.ndarray) -> bool:
@@ -249,7 +346,7 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
                  node_size: int = 256, target_px: float = 1.0,
                  threshold: float | None = None, max_nodes: int | None = None,
                  halo: int = 0, clip_box: Sequence[float] | None = None,
-                 focus: Focus | None = None) -> list[Node]:
+                 focus: Focus | None = None, content: Content | None = None) -> list[Node]:
     """The nodes to draw: non-overlapping, covering what the view can show,
     each as fine as ``target_px`` asks while the total stays within
     ``budget_voxels`` (and ``max_nodes`` blocks, when given).
@@ -262,14 +359,21 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
     A node costs its voxels plus ``halo`` samples on every side, as uploaded,
     and is kept if the bricks around it hold values above ``threshold``.
 
-    Both options are off by default, and then the choice is the desktop's.
+    The options are off by default, and then the choice is the desktop's.
     ``clip_box`` (x0, x1, y0, y1, z0, z1, level-0 voxels, voxel i at i, as the
     camera's coordinates) leaves out the nodes outside it, so the budget is
     spent inside a crop or a velocity slab. ``focus`` orders the refinements by
     projected voxel size times a weight that falls with the angle from the
     view axis (:class:`Focus`), so the centre of the view is refined first;
     whether a node is refined at all still depends on its own voxels
-    looking larger than ``target_px``.
+    looking larger than ``target_px``. ``content`` multiplies that priority by
+    the node's content above the opacity ramp (:class:`Content`) and leaves a
+    node with none at its level, so a budget that holds one level-0 block gives
+    it to the emission and not to the cheapest empty node; and, as
+    ``content.split``, it splits a node into parts (:attr:`Node.part`) that
+    are refined one by one, so a block can be refined without its siblings
+    (the octree's all-or-none split needed the budget of every sibling). Parts
+    and refined children do not overlap: they tile the node's box.
     """
     if node_size % layout.brick:
         raise ValueError("node_size must be a multiple of the pyramid's brick")
@@ -299,20 +403,60 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
         raise ValueError(f"the coarsest cover needs {used} voxels in {count} blocks, more than the "
                          f"budget ({budget_voxels} voxels, {max_nodes} blocks)")
 
+    use_content = content is not None and layout.brick_max is not None
+    can_split = (use_content and content.split
+                 and node_size % (2 * layout.brick) == 0)    # parts are whole bricks
+
+    def weight(node: Node) -> float:
+        w = 1.0 if focus is None else focus_weight(layout, node_size, node, camera, focus)
+        if use_content:
+            w *= max(_node_content(layout, node_size, node, content), content.floor)
+        return w
+
     def priority(node: Node) -> float:
-        px = projected_voxel_px(layout, node_size, node, camera)
-        return -(px if focus is None else px * focus_weight(layout, node_size, node, camera, focus))
+        return -projected_voxel_px(layout, node_size, node, camera) * weight(node)
 
     heap = [(priority(n), n) for n in chosen]
     heapq.heapify(heap)
+
+    def upgrade(part: Node) -> Node:
+        """The child of ``node`` whose box the part covers, at the finer level."""
+        return Node(part.level - 1, 2 * part.ix + (part.part & 1),
+                    2 * part.iy + (part.part >> 1 & 1), 2 * part.iz + (part.part >> 2 & 1))
+
     final: list[Node] = []
+    split_into: dict[Node, tuple[int, int]] = {}    # node -> (its parts, their voxels)
     while heap:
         _, node = heapq.heappop(heap)
-        if node.level == 0 or projected_voxel_px(layout, node_size, node, camera) <= target_px:
+        # A part is refined because its node's voxels looked larger than a
+        # pixel (the split was taken then): its box, farther than the node's
+        # nearest point, is not asked again.
+        if node.level == 0 or (node.part < 0
+                               and projected_voxel_px(layout, node_size, node, camera) <= target_px):
             final.append(node)
             continue
+        if use_content and _node_content(layout, node_size, node, content) <= 0.0:
+            final.append(node)              # nothing above the ramp to show finer
+            continue
+        if node.part >= 0:
+            # A part of a split node: refined on its own, to the child whose
+            # box it covers, if the budget still holds the difference.
+            kid = upgrade(node)
+            extra = _node_voxels(layout, node_size, kid, halo) - _node_voxels(layout, node_size, node, halo)
+            if used + extra > budget_voxels:
+                final.append(node)
+                continue
+            used += extra
+            heapq.heappush(heap, (priority(kid), kid))
+            continue
         kids = [k for k in _children(layout, node_size, node) if keep(k)]
-        extra = (sum(_node_voxels(layout, node_size, k, halo) for k in kids)
+        # Children of a node of whole bricks: each as a part of the node at its
+        # own level, refined one by one in the order of their priority, so a
+        # budget that cannot refine them all goes to the ones with content.
+        # (A part has the voxels of its box at the node's level and a ghost
+        # sample of its own: a split costs a little more than the node.)
+        pieces = ([_part_of(node, k) for k in kids] if can_split and len(kids) > 1 else kids)
+        extra = (sum(_node_voxels(layout, node_size, k, halo) for k in pieces)
                  - _node_voxels(layout, node_size, node, halo))
         extra_count = len(kids) - 1
         if used + extra > budget_voxels or (max_nodes is not None and count + extra_count > max_nodes):
@@ -320,6 +464,16 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
             continue
         used += extra
         count += extra_count
-        for kid in kids:
-            heapq.heappush(heap, (priority(kid), kid))
-    return sorted(final)
+        if pieces is not kids:
+            split_into[node] = (len(pieces), extra + _node_voxels(layout, node_size, node, halo))
+        for piece, kid in zip(pieces, kids):
+            heapq.heappush(heap, (priority(kid), piece))
+    # A node none of whose parts was refined is the node again, the same
+    # samples in one block instead of several, unless children left out of the
+    # view or below the threshold made the parts cover less than the node (the
+    # node would cost more than the parts did).
+    whole = Counter(Node(n.level, n.ix, n.iy, n.iz) for n in final if n.part >= 0)
+    merged = {n for n, parts in whole.items() if split_into.get(n, (None,))[0] == parts
+              and _node_voxels(layout, node_size, n, halo) <= split_into[n][1]}
+    final = [n for n in final if n.part < 0 or Node(n.level, n.ix, n.iy, n.iz) not in merged]
+    return sorted(final + sorted(merged))

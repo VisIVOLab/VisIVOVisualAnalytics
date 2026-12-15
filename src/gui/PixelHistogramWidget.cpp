@@ -186,6 +186,9 @@ void PixelHistogramWidget::setSample(std::vector<double> sorted, const QString &
         m_dataMin = m_dataMax = 0.0;
         m_bins = {};
         m_bars->data()->clear();
+        // No sample, no range: the markers and the data range of the layer before go too (#920).
+        m_rangeLabel->setText(u"no finite range"_s);
+        this->placeMarkers();
         m_plot->replot();
         return;
     }
@@ -279,6 +282,17 @@ void PixelHistogramWidget::rebin()
 
 void PixelHistogramWidget::placeMarkers()
 {
+    // Nothing to mark on a sample with no range: the lines and their texts are hidden.
+    const bool usable = sampleUsable();
+    for (QCPItemLine *line : { m_lowLine.data(), m_highLine.data() })
+        line->setVisible(usable);
+    for (QCPItemText *label : { m_lowLabel.data(), m_highLabel.data() })
+        label->setVisible(usable);
+    if (!usable) {
+        m_lowApplied->setVisible(false);
+        m_highApplied->setVisible(false);
+        return;
+    }
     const QCPRange axis = m_plot->xAxis->range();
     // Where the colour map differs from the marker, the map's own end is shown too.
     const double tol = hist::minMarkerGap(m_dataMin, m_dataMax);

@@ -35,6 +35,7 @@ private slots:
     void aCoarserLayerIsScaledToTheBaseGrid();
     void aRotatedLayerIsSampledWhereItLies();
     void outsideTheLayerIsBlankAndBlanksDoNotBleed();
+    void aPixelHalfALayerPixelPastTheEdgeKeepsTheEdgeValue();
     void aSingularMapGivesBlank();
     void reducedDisplayAveragesTheBlock();
     void displayStepFitsTheBudget();

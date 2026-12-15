@@ -41,7 +41,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..brick_lod import Camera, Focus, Node, PyramidLayout, choose_nodes, node_box, node_region
+from ..brick_lod import Camera, Content, Focus, Node, PyramidLayout, choose_nodes, node_box, node_region
 from ..region_level import finest_box_level
 
 logger = logging.getLogger("visivo.render")
@@ -61,6 +61,11 @@ _LOAD_SECONDS_PER_FRAME = 0.15
 STEREO_BLOCKS = os.environ.get("VISIVO_XR_BLOCKS", "1") != "0"
 # A stereo block is one ray-casting pass per eye and one image read back each.
 STEREO_MAX_BLOCKS = int(os.environ.get("VISIVO_XR_MAX_BLOCKS", "8"))
+# A node whose children do not all fit the budget is refined only where they hold
+# something above the opacity ramp, the rest staying at the node's level as parts
+# of it (issue #926, ``brick_lod.Content.split``). VISIVO_XR_PARTIAL_SPLIT=0: the
+# node stays whole, as with the content weight alone.
+STEREO_PARTIAL_SPLIT = os.environ.get("VISIVO_XR_PARTIAL_SPLIT", "1") != "0"
 # Hysteresis. A new block set is chosen only when the view is still (it moved
 # less than STILL since the previous pose) and has moved more than MOVE since
 # the set was chosen: degrees of the view axis, or a fraction of the cube's
@@ -137,7 +142,9 @@ class StereoView:
     """What the headset's pose asks of the blocks: the centre eye's camera with
     the frusta of both eyes, where the view centre is, the crop box in
     level-0 voxels (or None), the opacity floor of the transfer function
-    (blocks wholly below it are left out), and whether the blend is Composite
+    (blocks wholly below it are left out), where it saturates (``top``: a
+    node's content above the ramp weighs its refinement, see
+    :class:`app.brick_lod.Content`), and whether the blend is Composite
     (a set of blocks) or MIP/MinIP (one region)."""
     camera: Camera
     focus: Focus
@@ -147,6 +154,18 @@ class StereoView:
     # The page's clipping plane draws its section from one block's samples
     # (``BlockVolumes.drawn_sample``): the whole level is drawn then.
     whole_only: bool = False
+    top: float | None = None
+    log: bool = False                # the opacity ramp is on log10 of the values
+
+    @property
+    def content(self) -> Content | None:
+        """How the choice weighs a node's content above the opacity ramp (None
+        without a floor: MIP and MinIP draw no set of blocks)."""
+        if self.floor is None:
+            return None
+        return Content(self.floor, self.floor if self.top is None else self.top,
+                       split=STEREO_PARTIAL_SPLIT,
+                       log=self.log and self.top is not None and 0.0 < self.floor < self.top)
 
 
 @dataclass(frozen=True)
@@ -824,7 +843,7 @@ class OutOfCoreCube:
         self._whole_side = max_side
         if STEREO_BLOCKS:
             extent = float(max(self.shape))
-            key = (view.composite, view.clip_box, view.floor, view.whole_only)
+            key = (view.composite, view.clip_box, view.floor, view.top, view.log, view.whole_only)
             moved = self._stereo_chosen is None or view_moved(
                 self._stereo_chosen, view.camera, STEREO_MOVE_DEG, STEREO_MOVE_FRAC, extent)
             now = time.monotonic()
@@ -887,7 +906,8 @@ class OutOfCoreCube:
                 nodes = choose_nodes(self.layout, view.camera, budget_voxels=budget,
                                      node_size=OOC_NODE, threshold=view.floor,
                                      max_nodes=STEREO_MAX_BLOCKS, halo=1,
-                                     clip_box=view.clip_box, focus=view.focus)
+                                     clip_box=view.clip_box, focus=view.focus,
+                                     content=view.content)
             except ValueError as exc:
                 logger.warning("[render-session %s] stereo blocks: %s", self.session_id, exc)
                 return [baseline]
@@ -944,6 +964,14 @@ class OutOfCoreCube:
                 # Cell k spans [k*cell - 0.5, (k+1)*cell - 0.5) in world units.
                 out.append(tuple(-abs((i >> shift) - np.floor((e + 0.5) / cell))
                                  for i, e in ((node.ix, ex), (node.iy, ey), (node.iz, ez))))
+            if node.part >= 0:
+                # A part of a node (a partial split) is drawn from the node's
+                # level but is one child's cell: one more step down, as that
+                # child's own path would be, so the parts and the refined
+                # children of a node order among themselves as an octree's.
+                cell = OOC_NODE * 2 ** (node.level - 1)
+                out.append(tuple(-abs(2 * i + (node.part >> b & 1) - np.floor((e + 0.5) / cell))
+                                 for b, (i, e) in enumerate(((node.ix, ex), (node.iy, ey), (node.iz, ez)))))
             return out
 
         self.blocks.draw_in_order(sorted(keys, key=path))

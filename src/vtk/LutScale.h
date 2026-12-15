@@ -46,6 +46,20 @@ std::array<const char *, 5> modeToolTips();
 // viewers that do not draw through a vtkLookupTable (the PV diagram) and the
 // unit tests use the same numbers as the tables built below.
 
+// The name the backend's figure route knows the stretch by (linear, sqrt, squared, log, power;
+// it also has asinh and sinh, which no viewer here offers).
+inline const char *figureName(Mode mode)
+{
+    switch (mode) {
+    case Mode::Log: return "log";
+    case Mode::Sqrt: return "sqrt";
+    case Mode::Square: return "squared";
+    case Mode::Power: return "power";
+    case Mode::Linear: break;
+    }
+    return "linear";
+}
+
 // The exponent applied to the normalised position. Sqrt -> 0.5, Square -> 2.0,
 // Power -> the caller-supplied gamma, Linear/Log -> 1.0 (unused).
 inline double exponent(Mode mode, double gamma)

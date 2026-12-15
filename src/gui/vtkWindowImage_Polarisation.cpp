@@ -22,6 +22,7 @@
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
 #include "StokesCompanion.h"
+#include "SpectralUnitConvert.h"
 #include "StokesUnits.h"
 #include "vtk/ImageLod.h"
 #include "qcustomplot.h"
@@ -232,6 +233,7 @@ void vtkWindowImage::refreshPolarisationActions()
     // already read are used: a layer's is asked for on a worker thread, and this
     // runs again when it arrives (a slow backend must not stall a layer change).
     std::vector<double> wavelengths;
+    QStringList paths;
     int unread = 0;
     if (layerCount >= 2) {
         for (int row = 0; row < layerCount; ++row) {
@@ -240,11 +242,14 @@ void vtkWindowImage::refreshPolarisationActions()
                 ++unread;
                 this->readLayerCardsAsync(path);
             }
+            paths.append(path);
             wavelengths.push_back(this->layerWavelengthMetres(row, /*fetch=*/false));
         }
     }
-    CommandGate::applyGate(m_actComputeSpectralIndex.data(),
-                           CommandGate::spectralIndex(wavelengths, unread));
+    CommandGate::applyGate(
+            m_actComputeSpectralIndex.data(),
+            CommandGate::spectralIndex(CommandGate::fileLayerWavelengths(paths, wavelengths),
+                                       unread));
     // A vector overlay that is on stays clickable, to be turned off.
     CommandGate::applyGate(m_actTogglePolVecs.data(), qu, /*keepOn=*/true);
 }
@@ -739,6 +744,20 @@ void vtkWindowImage::computeSpectralIndex()
     freqA->setValidator(new QDoubleValidator(1e-9, 1e9, 6, &dlg));
     auto *freqB = new QLineEdit(u"1.400"_s, &dlg);
     freqB->setValidator(new QDoubleValidator(1e-9, 1e9, 6, &dlg));
+
+    // The header's frequency, when the layer has one, replaces the typed default; a layer
+    // without one keeps what the user typed (#920).
+    auto prefill = [this](QComboBox *combo, QLineEdit *edit) {
+        const double lambda = this->layerWavelengthMetres(combo->currentIndex(), /*fetch=*/false);
+        if (std::isfinite(lambda) && lambda > 0.0)
+            edit->setText(QString::number(spectral::kCLightMs / lambda * 1e-9, 'g', 6));
+    };
+    prefill(comboA, freqA);
+    prefill(comboB, freqB);
+    QObject::connect(comboA, &QComboBox::currentIndexChanged, &dlg,
+                     [prefill, comboA, freqA]() { prefill(comboA, freqA); });
+    QObject::connect(comboB, &QComboBox::currentIndexChanged, &dlg,
+                     [prefill, comboB, freqB]() { prefill(comboB, freqB); });
 
     form->addRow(u"Layer A:"_s, comboA);
     form->addRow(u"Frequency A (GHz):"_s, freqA);

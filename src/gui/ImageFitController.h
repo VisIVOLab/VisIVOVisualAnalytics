@@ -117,7 +117,9 @@ private:
     };
 
     void fit();
-    void onDone(const visivo::imagefit::Request &request, const Target &target,
+    /// @p recorded is @p request as the route took it, built when the fit was sent.
+    void onDone(const visivo::imagefit::Request &request,
+                const visivo::imagefit::Request &recorded, const Target &target,
                 const visivo::imagefit::Result &result, const Extras &extras, const QString &error);
     void showTable(const QString &productId);
     void keepRegions();
