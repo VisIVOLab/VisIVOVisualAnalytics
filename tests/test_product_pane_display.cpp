@@ -153,7 +153,18 @@ void TestProductPaneDisplay::momentSummary()
         { u"Unit"_s, u"Jy/beam km/s"_s },
     };
     QCOMPARE(visivo::productSummary(u"Moment 0"_s, params),
-             u"Moment 0 · channels 1–512 · mask off"_s);
+             u"Moment 0 · channels 1–512 · mask off · Jy/beam km/s"_s);
+}
+
+void TestProductPaneDisplay::momentSummaryShowsTheUnitInTheUsualCase()
+{
+    // Issue #916: the status line carries the unit, and a pipeline's capitals read as usual.
+    const QVariantMap params{ { u"Channels"_s, u"1–16"_s }, { u"Mask"_s, u"none"_s },
+                              { u"Unit"_s, u"JY/BEAM Hz"_s } };
+    QCOMPARE(visivo::productSummary(u"Moment 0"_s, params),
+             u"Moment 0 · channels 1–16 · mask off · Jy/beam Hz"_s);
+    // "-" is the recipe's word for no unit.
+    QCOMPARE(visivo::productSummary(u"Moment 0"_s, { { u"Unit"_s, u"-"_s } }), u"Moment 0"_s);
 }
 
 void TestProductPaneDisplay::maskedMomentSummary()

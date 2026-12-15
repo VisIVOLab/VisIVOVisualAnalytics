@@ -4921,6 +4921,9 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     // A radio cube shown in another brightness unit (issue #582) says so.
     if (!m_simulationVolume && !this->brightnessChoice().isEmpty())
         m_brightnessUnit = this->brightnessChoice();
+    // Read on screen (every label below is built from this): "JY/BEAM" reads Jy/beam.
+    // m_codeBunit stays the header's own spelling, the one the backend matches.
+    m_brightnessUnit = visivo::units::prettyUnit(m_brightnessUnit);
     m_intensityUnitNote = note;
     if (this->m_sliceBar)
         this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
@@ -8091,11 +8094,11 @@ void vtkWindowCube::updateActiveProductSummary()
     // A long recipe (an RM map over a region) must not push the readouts off the
     // bar: elided, with the whole of it in the tooltip.
     // The label is capped too, so the readouts to its left keep their place.
-    constexpr int kSummaryMaxWidth = 320;
+    constexpr int kSummaryMaxWidth = 420;
     constexpr int kSummaryPadding = 12;   // the stylesheet's padding-left, and a margin
     this->momentProvenanceLabel->setMaximumWidth(kSummaryMaxWidth);
     this->momentProvenanceLabel->setText(this->momentProvenanceLabel->fontMetrics().elidedText(
-            visivo::productSummary(label, p.params), Qt::ElideRight,
+            visivo::productSummary(label, p.params), Qt::ElideMiddle,   // the unit at the end stays
             kSummaryMaxWidth - kSummaryPadding));
     // Everything the recipe holds, for the hover; Inspector › Parameters has it too.
     QStringList lines;

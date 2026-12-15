@@ -26,4 +26,5 @@ private slots:
     void brightnessOffers_parseWhatTheBackendSends();
     void brightnessOffers_findByShownOrHeaderSpelling();
     void prettyUnit_writesTheMicroSignOnlyForJyAndK();
+    void prettyUnit_putsCapitalsInTheUsualCase();
 };

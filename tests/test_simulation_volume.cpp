@@ -279,3 +279,25 @@ void TestSimulationVolume::prettyUnit_writesTheMicroSignOnlyForJyAndK()
     QCOMPARE(prettyUnit(QStringLiteral("um")), QStringLiteral("um"));
     QCOMPARE(prettyUnit(QStringLiteral("Jy/beam")), QStringLiteral("Jy/beam"));
 }
+
+void TestSimulationVolume::prettyUnit_putsCapitalsInTheUsualCase()
+{
+    using visivo::units::prettyUnit;
+    // Issue #916: a unit written all in capitals reads in the usual case.
+    QCOMPARE(prettyUnit(QStringLiteral("JY/BEAM")), QStringLiteral("Jy/beam"));
+    QCOMPARE(prettyUnit(QStringLiteral("JY/BEAM HZ")), QStringLiteral("Jy/beam Hz"));
+    QCOMPARE(prettyUnit(QStringLiteral("JY/BEAM KM/S")), QStringLiteral("Jy/beam km/s"));
+    // Capitals cannot tell mega from milli: MJY/SR is megajansky, so it is not touched.
+    QCOMPARE(prettyUnit(QStringLiteral("MJY/SR")), QStringLiteral("MJY/sr"));
+    QCOMPARE(prettyUnit(QStringLiteral("M_SUN")), QStringLiteral("M_SUN"));
+    QCOMPARE(prettyUnit(QStringLiteral("W/M2")), QStringLiteral("W/M2"));
+    QCOMPARE(prettyUnit(QStringLiteral("K KM/S")), QStringLiteral("K km/s"));   // kelvin stays
+    // The backend adds its own Hz to the file's capitals: still a pipeline's unit.
+    QCOMPARE(prettyUnit(QStringLiteral("JY/BEAM Hz")), QStringLiteral("Jy/beam Hz"));
+    QCOMPARE(prettyUnit(QStringLiteral("JY/BEAM M/S")), QStringLiteral("Jy/beam m/s"));
+    // The one-letter M and S are read as metre and second only among capitals.
+    QCOMPARE(prettyUnit(QStringLiteral("S/m")), QStringLiteral("S/m"));
+    // A unit with any lower-case letter is spelt on purpose.
+    QCOMPARE(prettyUnit(QStringLiteral("MJy/beam")), QStringLiteral("MJy/beam"));
+    QCOMPARE(prettyUnit(QStringLiteral("(unknown) \u00d7 Hz")), QStringLiteral("(unknown) \u00d7 Hz"));
+}

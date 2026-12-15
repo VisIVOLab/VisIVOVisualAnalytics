@@ -7,6 +7,7 @@
 //
 // No widgets and no VTK, so it can be tested.
 
+#include "app/PhysicalUnits.h"
 #include "vtk/LutScale.h"
 
 #include <QString>
@@ -38,15 +39,19 @@ inline LutScale::Mode scaleForSegment(int segment)
 /// A short account of how a product was made, from its label and the recipe
 /// it was registered with (the same parameters Inspector › Parameters lists):
 /// "Moment 0 · channels 1–512 · mask off". Only the parameters that tell two
-/// maps of the same kind apart are kept; the rest stay in the Inspector.
+/// maps of the same kind apart are kept, and the unit the pixels are in; the rest stay in the
+/// Inspector.
 inline QString productSummary(const QString &label, const QVariantMap &params)
 {
     using namespace Qt::StringLiterals;
     QStringList parts;
     QString name = label.trimmed();
     // Units stay in the tooltip: "FWHM [m.s**-1]" reads "FWHM" here.
-    if (const qsizetype bracket = name.indexOf(u" ["_s); bracket > 0 && name.endsWith(u']'))
+    bool labelHadUnit = false;
+    if (const qsizetype bracket = name.indexOf(u" ["_s); bracket > 0 && name.endsWith(u']')) {
         name.truncate(bracket);
+        labelHadUnit = true;
+    }
     if (!name.isEmpty())
         parts << name;
     const auto text = [&params](const QString &key) {
@@ -96,6 +101,10 @@ inline QString productSummary(const QString &label, const QVariantMap &params)
         parts << u"width "_s + width;
     if (const QString region = text(u"Region"_s); !region.isEmpty())
         parts << u"region "_s + region;
+    // What the pixels are in ("-" is the recipe's word for no unit), unless the label already
+    // carried it in brackets (those stay in the tooltip).
+    if (const QString unit = text(u"Unit"_s); !labelHadUnit && !unit.isEmpty() && unit != u"-"_s)
+        parts << visivo::units::prettyUnit(unit);
     return parts.join(u" · "_s);
 }
 
