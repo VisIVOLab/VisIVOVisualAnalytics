@@ -13,7 +13,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
-from ..catalogue_hosts import UnusableReply, query_with_mirrors, simbad_client, simbad_release, vizier_client
+from ..catalogue_hosts import UnusableReply, query_with_mirrors, simbad_add_fields, simbad_client, simbad_release, vizier_client
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
 from ._common import (  # noqa: F401
     logger,
@@ -618,12 +618,10 @@ def worker_crossmatch(
             simbad = simbad_client(host, upstream_row_cap)
             try:
                 # ra/dec (decimal degrees) are default outputs in recent astroquery;
-                # older versions need them requested explicitly. Best-effort either way.
-                for _fld in ("ra", "dec", "ra(d)", "dec(d)"):
-                    try:
-                        simbad.add_votable_fields(_fld)
-                    except Exception:  # noqa: BLE001
-                        pass
+                # older versions need them requested explicitly. A field the library
+                # does not know is skipped; a host that does not answer is not
+                # (issue #922), so the next host is tried.
+                simbad_add_fields(simbad, ("ra", "dec", "ra(d)", "dec(d)"))
                 return simbad.query_region(
                     SkyCoord(ra_cen, dec_cen, unit="deg"),
                     radius=search_radius_deg * _u.deg,

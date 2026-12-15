@@ -477,6 +477,11 @@ class RgbChannelLegend(BaseModel):
     vmin: float = 0.0
     vmax: float = 1.0
     unit: str = ""
+    # How the layer maps its values onto the colours between vmin and vmax (the window's
+    # stretch of that layer), so that the bar is drawn like the figure's own colour bar.
+    # Optional, linear when a client does not send it (issue #922).
+    stretch: Literal["linear", "sqrt", "squared", "log", "asinh", "sinh", "power"] = "linear"
+    gamma: float = Field(1.0, gt=0.0, le=10.0)      # exponent of the power stretch
 
 
 class PublicationFigureRequest(BaseModel):
