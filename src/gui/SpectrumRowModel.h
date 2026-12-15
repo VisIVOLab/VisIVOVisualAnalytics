@@ -8,6 +8,7 @@
 // axis), which curve of a plot the Inspector's controls act on, and the token the saved layout
 // keeps. The widget side is vtkWindowCube_SpectrumRow.cpp (the row's chrome is PaneGrid's).
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QVector>
@@ -118,16 +119,48 @@ inline int nearestIndex(const QVector<double> &key, double value)
     return best;
 }
 
+/// A unit written in any case, folded to one spelling so "Jy/Beam" and "Jy/beam" are one unit.
+/// The case of an SI prefix on a base unit is kept ("MJy/sr" is not "mJy/sr": they differ by
+/// 10^9), so only the other letters are lower-cased.
+inline QString foldUnitCase(const QString &unit)
+{
+    static const QHash<QString, QString> baseUnits{
+        { QStringLiteral("jy"), QStringLiteral("Jy") }, { QStringLiteral("hz"), QStringLiteral("Hz") },
+        { QStringLiteral("pc"), QStringLiteral("pc") }, { QStringLiteral("k"), QStringLiteral("K") },
+        { QStringLiteral("w"), QStringLiteral("W") },   { QStringLiteral("ev"), QStringLiteral("eV") },
+        { QStringLiteral("yr"), QStringLiteral("yr") } };
+    QString out;
+    qsizetype i = 0;
+    while (i < unit.size()) {
+        if (!unit[i].isLetter()) {
+            out += unit[i++];
+            continue;
+        }
+        qsizetype end = i;
+        while (end < unit.size() && unit[end].isLetter())
+            ++end;
+        const QString word = unit.mid(i, end - i);
+        const QChar first = word[0];
+        const bool bigPrefix = first == QLatin1Char('M') || first == QLatin1Char('G')
+                || first == QLatin1Char('T');
+        const QString base = word.size() > 1 && bigPrefix ? baseUnits.value(word.mid(1).toLower())
+                                                          : QString();
+        out += !base.isEmpty() ? QString(first) + base : word.toLower();
+        i = end;
+    }
+    return out;
+}
+
 /// The unit of a value axis title: what is in the last pair of parentheses ("Intensity
-/// (Jy/beam)" -> "Jy/beam"), empty when the title names none ("Mean value"). Lower-cased
-/// and trimmed, so "Jy/Beam" and "Jy/beam" are one unit.
+/// (Jy/beam)" -> "jy/beam"), empty when the title names none ("Mean value"). Trimmed and folded
+/// by foldUnitCase, so "Jy/Beam" and "Jy/beam" are one unit but "MJy/sr" and "mJy/sr" are two.
 inline QString unitOfAxisTitle(const QString &title)
 {
     const qsizetype close = title.lastIndexOf(QLatin1Char(')'));
     const qsizetype open = close > 0 ? title.lastIndexOf(QLatin1Char('('), close) : -1;
     if (open < 0 || close < open)
         return {};
-    return title.mid(open + 1, close - open - 1).trimmed().toLower();
+    return foldUnitCase(title.mid(open + 1, close - open - 1).trimmed());
 }
 
 /// The x key of a curve: the spectral axis its title names, or the cube's own when it names none.

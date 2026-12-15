@@ -49,6 +49,9 @@ RemotePointView::RemotePointView(const QString &backendUrl, const QString &token
     if (m_widget) {
         QObject::connect(m_widget, &RemoteRenderWidget::viewTurnedByUser, this,
                          &RemotePointView::scheduleCameraSnapshot);
+        // The camera is read after the new size reached the backend, not at the Resize event.
+        QObject::connect(m_widget, &RemoteRenderWidget::resizeSent, this,
+                         &RemotePointView::scheduleCameraSnapshot);
         QObject::connect(m_widget, &RemoteRenderWidget::connectionStateChanged, this,
                          [this](const QString &state) {
                              const bool live = state == QLatin1String("Live");

@@ -5,6 +5,7 @@
 #include "app/SampProtocol.h"
 #include "app/SessionRemoval.h"
 #include "BusyStatus.h"
+#include "VlkbLayerOrder.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -484,6 +485,10 @@ private:
     /// its shared viewer: the first one opens it, the rest follow, and a
     /// window that cannot be opened is reported, not forgotten.
     void drainVlkbLayers(QPointer<VLKBInventoryTree> tree);
+    /// Layers the selection order has released: parked in the inventory's shared viewer, or,
+    /// when the inventory was closed meanwhile, added to the orphan viewer.
+    void addReleasedVlkbLayers(QPointer<VLKBInventoryTree> tree,
+                               const QList<visivo::VlkbLayerOrder::Layer> &released);
     /// A cutout whose inventory window was closed while it was in flight: the
     /// ones that follow join the viewer the first of them opens, instead of a
     /// window each.

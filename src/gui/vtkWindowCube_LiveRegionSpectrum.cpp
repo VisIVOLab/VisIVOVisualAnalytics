@@ -17,6 +17,7 @@
 // The pure parts (throttle, latest-wins tickets, cache, overlay plan) are in
 // LiveRegionSpectra.h and unit-tested.
 
+#include "app/DatasetBeam.h"
 #include "vtkWindowCube.h"
 #include <QCheckBox>
 #include <QFutureWatcher>
@@ -366,7 +367,7 @@ void vtkWindowCube::ensureLiveRegionProduct(bool reshow)
     m_regionLiveId = this->scopedProductId(u"regionspectrumlive"_s);
     Spectrum1D s;
     s.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s : this->spectralAxisTitle();
-    s.yLabel = u"Mean value"_s;
+    s.yLabel = visivo::beam::meanValueAxisLabel(this->intensityAxisLabel());
     s.label = u"Region spectrum (live)"_s;
     m_products1d.insert(m_regionLiveId, s);
     // No Provenance reveal: nothing was asked for, and the row is transitory.
@@ -393,7 +394,7 @@ void vtkWindowCube::applyLiveRegionSpectrum(const Region &region, const QVector<
     s.key = key;
     s.values = values;
     s.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s : this->spectralAxisTitle();
-    s.yLabel = u"Mean value"_s;
+    s.yLabel = visivo::beam::meanValueAxisLabel(this->intensityAxisLabel());
     s.label = u"%1 (live)"_s.arg(region.name);
     for (int i = 0; i < 4; ++i) {
         if (m_slots[i].view.kind != ViewId::Product || m_slots[i].view.productId != m_regionLiveId

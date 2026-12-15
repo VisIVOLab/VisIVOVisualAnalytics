@@ -1097,6 +1097,10 @@ void vtkWindowCube::setupRenderModeUi()
         // The session's camera, kept for a session that replaces a lost one.
         QObject::connect(this->m_remoteRenderWidget, &RemoteRenderWidget::viewTurnedByUser,
                          this, &vtkWindowCube::scheduleRemoteCameraSnapshot);
+        // The camera the colour bars place themselves by is read once the resize has reached
+        // the backend, not at the widget's Resize event (its debounce is as long as the read's).
+        QObject::connect(this->m_remoteRenderWidget, &RemoteRenderWidget::resizeSent,
+                         this, &vtkWindowCube::scheduleRemoteCameraSnapshot);
         // Pick Spectrum on Plane Click: the picture has no scene of its own.
         QObject::connect(this->m_remoteRenderWidget, &RemoteRenderWidget::viewClicked, this,
                          &vtkWindowCube::handleRemotePlanePick);
@@ -1318,6 +1322,12 @@ void vtkWindowCube::setupCubeRenderer()
     win->Render();
     // The box must stay in view when the pane changes shape (eventFilter, QEvent::Resize).
     ui->vtkCube->installEventFilter(this);
+    // VTK's built-in "r" calls ResetCamera() on its own, which ignores the channel strip and
+    // the pane shape: this runs first and takes the key.
+    this->m_cubeResetKeyCommand = vtkSmartPointer<vtkCallbackCommand>::New();
+    this->m_cubeResetKeyCommand->SetClientData(this);
+    this->m_cubeResetKeyCommand->SetCallback(&vtkWindowCube::cubeCharCallback);
+    win->GetInteractor()->AddObserver(vtkCommand::CharEvent, this->m_cubeResetKeyCommand, 10.0f);
 
     ren->GetActiveCamera()->GetPosition(this->initialCameraPosition);
     ren->GetActiveCamera()->GetFocalPoint(this->initialCameraFocalPoint);
@@ -1887,6 +1897,31 @@ void vtkWindowCube::resetCubeCamera()
     camera->SetViewUp(0., 1., 0.);
     ren->ResetCamera();
     this->refitCube3dToPane();
+}
+
+void vtkWindowCube::cubeCharCallback(vtkObject *caller, unsigned long, void *clientData, void *)
+{
+    auto *self = static_cast<vtkWindowCube *>(clientData);
+    auto *iren = vtkRenderWindowInteractor::SafeDownCast(caller);
+    if (!self || !iren)
+        return;
+    self->m_cubeResetKeyCommand->SetAbortFlag(0);   // a key we did not take is VTK's
+    const bool modifier = iren->GetControlKey() || iren->GetAltKey();
+    if (!visivo::framing::isCameraResetKey(iren->GetKeyCode(), modifier))
+        return;
+    self->resetCubeViewKeepingAngle();
+    self->m_cubeResetKeyCommand->SetAbortFlag(1);   // VTK's own "r" never sees the key
+}
+
+void vtkWindowCube::resetCubeViewKeepingAngle()
+{
+    auto *win = ui->vtkCube->renderWindow();
+    auto *ren = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    if (!ren)
+        return;
+    ren->ResetCamera();
+    this->refitCube3dToPane();
+    win->Render();
 }
 
 int vtkWindowCube::cube3dBottomInset() const
