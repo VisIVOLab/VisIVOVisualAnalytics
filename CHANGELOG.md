@@ -13,6 +13,29 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: items from the 1.6.0 pre-release pass (#916)
+
+- **Blend comes back when the panels end.** Starting the panels turns Blend off (the sum would
+  cover every panel); ending them left the window on Overlay. Blend now returns, unless Step,
+  Swipe, Blink or a Blend asked for by hand has started in the meantime.
+- **The axes follow a resized view.** They are placed at the end of a frame, so a view that
+  changed size (a dock opening, a plot taking the row under the image, Clear All Catalogue
+  Overlays) kept the old size's ticks and y title, the title partly under the plot, until the next
+  pan or zoom. The view now draws one more frame once it has its size.
+- **Catalogue outlines stop at the axes.** Filament and source outlines, their hover and their
+  selection are clipped to the frame the axes are drawn along instead of reaching over the labels.
+  The panels keep clipping with their own viewports.
+- **No colour-less strip at a blend's edge.** A layer whose pixels are coarser than the base's
+  ended up to half a pixel short of the base's last rows, which then had the other layers' colours
+  only (a magenta line in a red, green, blue blend). A base pixel within half a layer pixel of the
+  layer's edge now takes the edge pixel's value; farther out is still no data.
+- **Short views drop the y labels that would overlap.** With the catalogue dock and a plot row open
+  the image view can be a few dozen points high: the y labels are thinned to every second or
+  fourth, or left out when not even the two ends fit. The x title is kept clear of the bottom of
+  the view by its own measured box.
+- **One colour bar beside the panels, not two.** A queued update of the blend's bars could run after
+  the panels had started and bring the window's single bar back next to theirs.
+
 ### Image window: nine fixes from a code review (#920)
 
 - **Gaussian fit.** The peaks and background typed in the fit table keep their physical value when

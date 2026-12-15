@@ -568,8 +568,13 @@ void vtkWindowImage::syncRgbBars()
     const std::size_t count = want ? src.parts.size() : 0;
     const QFontMetrics titleFm(VolumeColorbar::barFont());
     // The master bar goes first: the strip is planned for the bars that stay, not for it.
-    if (this->colourBar)
-        this->colourBar->setShown(count == 0);
+    // A panel has its own bar too: this can run (queued after a render) once the panels have
+    // started, and must not bring the master bar back beside theirs (#916).
+    if (this->colourBar) {
+        const int panelBars = this->panelsActive() ? visivo::panels::panelCount(this->m_panelLayout) : 0;
+        this->colourBar->setShown(
+                visivo::colourbar::masterBarShown(static_cast<int>(count), panelBars));
+    }
     while (this->m_rgbBars.size() < count) {
         auto *bar = new LutColourBar(this->barColumn, this);
         bar->setShown(false);
