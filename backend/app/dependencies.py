@@ -1227,12 +1227,41 @@ def _mask_no_value(frame: pd.DataFrame) -> pd.DataFrame:
 _SOURCE_KEY_COLUMNS = ("DESIGNATIONFT",)
 
 
+def _sky_position_pairs(frame: pd.DataFrame) -> list[tuple[str, str]]:
+    """The (longitude, latitude) column pairs of ``frame``: RA/Dec and l/b."""
+    try:
+        coords = _catalogue_metadata_from_dataframe(frame, "csv")["coordinate_fields"]
+    except ValueError:
+        return []   # no recognised position columns
+    pairs = [(coords.get("ra"), coords.get("dec")), (coords.get("glon"), coords.get("glat"))]
+    return [(a, b) for a, b in pairs
+            if a and b and a in frame.columns and b in frame.columns
+            and pd.api.types.is_numeric_dtype(frame[a]) and pd.api.types.is_numeric_dtype(frame[b])]
+
+
+def _sentinel_positions_as_missing(rows: pd.DataFrame) -> pd.DataFrame:
+    """``rows`` with a sky position that holds the archive's -9999 marker in either
+    coordinate as NaN in both, so that a merge takes a source's first VALID pair
+    (never longitude from one row and latitude from another). ``_mask_no_value``
+    leaves positions alone, because a row must not be dropped for its position;
+    here the marker only has to lose against a real coordinate."""
+    rows = rows.copy()
+    for lon, lat in _sky_position_pairs(rows):
+        bad = (rows[lon] == _NO_VALUE_NUMBER) | (rows[lat] == _NO_VALUE_NUMBER)
+        if bad.any():
+            rows[lon] = rows[lon].astype(float).where(~bad)
+            rows[lat] = rows[lat].astype(float).where(~bad)
+    return rows
+
+
 def _one_row_per_source(frame: pd.DataFrame) -> pd.DataFrame:
     """Merge the rows that carry the same source designation into one (issue #864).
 
     A source that repeats keeps the first value present in each column, so a
     band that only the second row lists is not lost, and the first row's order
-    decides where the source sits. Rows with no designation are never merged:
+    decides where the source sits. A sky position keeps the first valid pair:
+    a -9999 marker in the first row does not hide the position a later row has
+    (issue #922); a source with no valid pair keeps the marker. Rows with no designation are never merged:
     two unnamed rows are not known to be one source. The merge is noted in
     ``frame.attrs["notes"]``, which the open answer carries to the user.
     """
@@ -1246,8 +1275,15 @@ def _one_row_per_source(frame: pd.DataFrame) -> pd.DataFrame:
     if not repeated.any():
         return frame
     order = pd.Series(np.arange(len(frame)), index=frame.index)
-    grouped = frame[repeated].groupby(names[repeated], sort=False)
+    rows = _sentinel_positions_as_missing(frame[repeated])
+    grouped = rows.groupby(names[repeated], sort=False)
     merged = grouped.first()
+    for lon, lat in _sky_position_pairs(frame):
+        # No valid pair in any row of the source: what the archive wrote stays.
+        for column in (lon, lat):
+            if column in merged.columns:
+                first_row = frame[repeated][column].groupby(names[repeated], sort=False).first()
+                merged[column] = merged[column].where(merged[column].notna(), first_row)
     # A column whose rows of one source disagree (two different non-null values)
     # keeps the first, and that is said: the band columns never disagree, a position
     # or a distance can.

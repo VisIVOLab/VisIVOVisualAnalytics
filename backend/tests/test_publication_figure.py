@@ -1106,3 +1106,67 @@ async def test_the_figure_keeps_the_composites_colours_pixel_for_pixel(client, d
     ys, xs = np.nonzero(np.abs(shown[..., :3] - np.array([0.0, 1.0, 1.0])).max(axis=-1) < 0.02)
     ym, xm = np.nonzero(np.abs(shown[..., :3] - np.array([1.0, 0.0, 1.0])).max(axis=-1) < 0.02)
     assert ys.mean() < ym.mean() and xs.mean() < xm.mean()   # same places, same orientation
+
+
+def _bar_axes(stretch, vmin=0.1, vmax=100.0, gamma=1.0):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from app.publication_figure import _channel_bars
+    from app.routers.products import RgbChannelLegend
+
+    class Req:
+        colorbar_position = "right"
+        colorbar_label_size = 10
+        tick_size = 9
+    fig = Figure(figsize=(6, 5))
+    ax = fig.add_subplot(111)
+    ax.imshow(np.zeros((10, 10)))
+    channel = RgbChannelLegend(name="C", vmin=vmin, vmax=vmax, stretch=stretch, gamma=gamma)
+    _channel_bars(fig, ax, [channel], Req(), "sans-serif")
+    FigureCanvasAgg(fig).draw()
+    return fig.axes[1]
+
+
+def test_a_channel_bar_follows_the_channels_stretch():
+    # The legend of a log-stretched channel is logarithmic (issue #922): the colour at
+    # the middle of the bar is that of the geometric mean of the range, not the mean.
+    import types
+
+    from app.publication_figure import _channel_norm
+    from app.routers.products import RgbChannelLegend
+
+    norm = _channel_norm(RgbChannelLegend(vmin=1.0, vmax=100.0, stretch="log"))
+    assert float(norm(10.0)) == pytest.approx(0.5, abs=1e-6)       # one decade of two
+    linear = _channel_norm(RgbChannelLegend(vmin=1.0, vmax=100.0))
+    assert float(linear(50.5)) == pytest.approx(0.5, abs=1e-6)
+    for stretch in ("sqrt", "squared", "asinh", "sinh", "power"):
+        norm = _channel_norm(RgbChannelLegend(vmin=0.0, vmax=4.0, stretch=stretch, gamma=2.0))
+        assert float(norm(0.0)) == pytest.approx(0.0, abs=1e-9)
+        assert float(norm(4.0)) == pytest.approx(1.0, abs=1e-9)
+    # It is the figure's own norm, not a second one.
+    from app.publication_figure import _norm
+    spec = types.SimpleNamespace(stretch="sqrt", gamma=1.0, vmin=0.0, vmax=4.0, percent=100.0)
+    ref = _norm(np.linspace(0.0, 4.0, 1025), spec)
+    assert float(_channel_norm(RgbChannelLegend(vmin=0.0, vmax=4.0, stretch="sqrt"))(1.0)) \
+        == pytest.approx(float(ref(1.0)))
+
+
+def test_a_log_channel_with_a_non_positive_minimum_still_gets_a_bar():
+    from app.publication_figure import _channel_norm
+    from app.routers.products import RgbChannelLegend
+
+    norm = _channel_norm(RgbChannelLegend(vmin=-1.0, vmax=100.0, stretch="log"))
+    assert norm.vmin > 0.0 and norm.vmax == 100.0
+    # A log of a negative maximum cannot be drawn: the old linear bar, not an error.
+    bad = _channel_norm(RgbChannelLegend(vmin=-5.0, vmax=-1.0, stretch="log"))
+    assert float(bad(-3.0)) == pytest.approx(0.5)
+
+
+def test_a_channel_without_a_stretch_is_linear_as_before():
+    from app.routers.products import RgbChannelLegend
+
+    channel = RgbChannelLegend(name="R", vmin=0.0, vmax=2.0)
+    assert channel.stretch == "linear" and channel.gamma == 1.0
+    ax = _bar_axes("linear", 0.0, 2.0)
+    assert ax.get_ylim() == (0.0, 2.0)

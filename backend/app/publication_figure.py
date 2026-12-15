@@ -438,22 +438,41 @@ def _clear_of_labels(fig, ax, bars, side: str, gap_pt: float = 5.0) -> None:
             target.set_position([at.x0 + dx, at.y0 + dy, at.width, at.height])
 
 
+def _channel_norm(channel):
+    """The colour normalisation of one RGB channel's bar: its range and stretch through
+    ``_norm``, the figure's own, so a log or asinh layer has a log or asinh legend.
+    ``_norm`` takes the data for a percentile clip and for the floor of a log range
+    whose minimum is not positive; a channel has no pixels here, only its range, so a
+    sample that spans the range stands in for them. A range or stretch that cannot be
+    drawn (an unusable range, a log of a negative maximum) falls back to the linear bar
+    over 0..1 that the channel got before it carried a stretch."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    lo, hi = float(channel.vmin), float(channel.vmax)
+    if not (np.isfinite(lo) and np.isfinite(hi)) or lo >= hi:
+        lo, hi = 0.0, 1.0
+    spec = SimpleNamespace(stretch=channel.stretch, gamma=channel.gamma,
+                           vmin=lo, vmax=hi, percent=100.0)
+    try:
+        return _norm(np.linspace(lo, hi, 1025), spec)
+    except ValueError:
+        return _norm(np.linspace(lo, hi, 1025), SimpleNamespace(
+            stretch="linear", gamma=1.0, vmin=lo, vmax=hi, percent=100.0))
+
+
 def _channel_bars(fig, ax, channels, req, family: str) -> None:
     """One small colour bar per channel, side by side to the right of the plot (or on
     the side the figure's colour bar is set to), outside the axes: never over the data."""
     from matplotlib.cm import ScalarMappable  # noqa: PLC0415
-    from matplotlib.colors import LinearSegmentedColormap, Normalize  # noqa: PLC0415
+    from matplotlib.colors import LinearSegmentedColormap  # noqa: PLC0415
 
     side = req.colorbar_position
     parents = [ax]   # each bar is placed beyond the plot and the bars already there
     placed = []
     for index, channel in enumerate(channels):
-        lo, hi = float(channel.vmin), float(channel.vmax)
-        if not (np.isfinite(lo) and np.isfinite(hi)) or lo == hi:
-            lo, hi = 0.0, 1.0
         cmap = LinearSegmentedColormap.from_list(
             f"rgb_channel_{index}", [channel.low_color, channel.high_color])
-        mappable = ScalarMappable(norm=Normalize(lo, hi), cmap=cmap)
+        mappable = ScalarMappable(norm=_channel_norm(channel), cmap=cmap)
         # The first bar leaves the room the axes' labels take; the next ones leave the
         # room of the previous bar's tick labels and title.
         pad = ({"right": 0.04, "left": 0.16, "bottom": 0.14, "top": 0.04}[side]
