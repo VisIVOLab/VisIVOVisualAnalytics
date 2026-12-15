@@ -34,6 +34,10 @@ public:
 private:
     void commit();
     void refreshStatus();
+    /// Show the stored distance again: another viewer's panel changed it.
+    void adoptStoredDistance();
+    /// Tell the other open panels the stored distance changed.
+    void notifyPeers();
 
     QPointer<QLineEdit> m_distance;
     QPointer<QLabel> m_mapNote;

@@ -20,6 +20,7 @@ private slots:
     void height_aBadShareFallsBackToTheDefault();
     void height_theCeilingHeldDuringADragIsTheCeilingHeightOfTheGrid();
     void unit_readsTheLastParentheses();
+    void unit_keepsTheCaseOfSiPrefixes();
     void groups_layeredPutsSameUnitCurvesInOnePlot();
     void groups_layeredNeverMixesUnits();
     void groups_layeredNeverMixesSpectralAxes();

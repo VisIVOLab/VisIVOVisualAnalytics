@@ -15,6 +15,7 @@ private slots:
     void completionsInSelectionOrderAreReleasedAtOnce();
     void completionsInAnyOrderComeOutInSelectionOrder();
     void aLateFirstCutoutReleasesTheOnesThatWaited();
+    void theOrderOutlivesTheInventoryThatMadeIt();
     void aFailedCutoutDoesNotHoldTheOthersBack();
     void everyRequestEndsAsALayerOrAFailure();
     void aSlotSettledTwiceOrNeverIssuedIsIgnored();

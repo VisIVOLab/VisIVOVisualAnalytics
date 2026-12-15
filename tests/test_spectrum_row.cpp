@@ -95,6 +95,17 @@ void TestSpectrumRow::unit_readsTheLastParentheses()
     QCOMPARE(sr::unitOfAxisTitle(QString()), QString());
 }
 
+void TestSpectrumRow::unit_keepsTheCaseOfSiPrefixes()
+{
+    // MJy/sr and mJy/sr are 10^9 apart: they must not share a plot's value axis.
+    QVERIFY(sr::unitOfAxisTitle(u"Surface brightness (MJy/sr)"_s)
+            != sr::unitOfAxisTitle(u"Surface brightness (mJy/sr)"_s));
+    QCOMPARE(sr::unitOfAxisTitle(u"x (MJy/sr)"_s), u"MJy/sr"_s);
+    QCOMPARE(sr::unitOfAxisTitle(u"x (mJy/Beam)"_s), u"mjy/beam"_s);
+    QCOMPARE(sr::unitOfAxisTitle(u"x (MJY/SR)"_s), u"MJy/sr"_s);
+    QCOMPARE(sr::unitOfAxisTitle(u"x (Jy/Beam)"_s), sr::unitOfAxisTitle(u"x (Jy/beam)"_s));
+}
+
 void TestSpectrumRow::groups_layeredPutsSameUnitCurvesInOnePlot()
 {
     const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s), curve(u"c"_s) };

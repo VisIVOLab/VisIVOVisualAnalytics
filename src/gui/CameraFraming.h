@@ -135,6 +135,14 @@ inline bool sphereInView(double radius, double distance, double viewAngleDeg, co
     return distance + 1e-9 >= fitDistance(radius, viewAngleDeg, shape);
 }
 
+/// Whether a typed key asks for the camera to be reset: VTK's own "r" / "R" binding, without
+/// Ctrl or Alt (those belong to shortcuts). The cube window answers it with its own framing
+/// (the strip and the pane shape), not with VTK's bare ResetCamera.
+inline bool isCameraResetKey(char keyCode, bool ctrlOrAlt)
+{
+    return !ctrlOrAlt && (keyCode == 'r' || keyCode == 'R');
+}
+
 }   // namespace visivo::framing
 
 #endif

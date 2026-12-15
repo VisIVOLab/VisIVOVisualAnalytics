@@ -210,6 +210,7 @@ void RemoteRenderWidget::connectToSession(const QString &baseUrl,
                             .arg(physH).arg(dpr);
                     noteViewCommand();
                     m_webrtc->sendStateCommand(sz);
+                    emit resizeSent();
                 };
                 sendResize();   // immediate
                 QTimer::singleShot(250, this, sendResize);   // post-layout
@@ -843,6 +844,7 @@ void RemoteRenderWidget::flushPendingResize()
     noteViewCommand();
     sendCommand(QJsonDocument(cmd).toJson(QJsonDocument::Compact));
     requestFrame();
+    emit resizeSent();
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

@@ -500,7 +500,7 @@ void LteParamBlock::run()
             const bool typed = s == lte::k13co ? in.eta13co.has_value()
                     : s == lte::kC18o          ? in.etaC18o.has_value()
                                                : in.eta12co.has_value();
-            if (!typed && (s != lte::k12co || !in.dataset12co.isEmpty()))
+            if (!typed && (s != lte::k12co || (!in.dataset12co.isEmpty() && !in.tExK)))
                 needEta << s;
         }
         if (!needEta.isEmpty())

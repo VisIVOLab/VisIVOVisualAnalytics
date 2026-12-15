@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numeric>
 
 using namespace Qt::StringLiterals;
@@ -70,6 +71,19 @@ void TestVlkbFixes::aLateFirstCutoutReleasesTheOnesThatWaited()
     QVERIFY(order.complete(b, u"/b.fits"_s, kBands[1]).isEmpty());
     QCOMPARE(order.outstanding(), 3);   // finished, but behind the first
     QCOMPARE(names(order.complete(a, u"/a.fits"_s, kBands[0])), kBands);
+}
+
+void TestVlkbFixes::theOrderOutlivesTheInventoryThatMadeIt()
+{
+    // The inventory (the widget) is closed while the first cutout is still out: the requests
+    // hold the order state, so the one that finished early is released with the late one.
+    auto owner = std::make_shared<VlkbLayerOrder>();
+    const std::shared_ptr<VlkbLayerOrder> held = owner;   // what a request captures
+    const int a = held->reserve(), b = held->reserve();
+    QVERIFY(held->complete(b, u"/b.fits"_s, kBands[1]).isEmpty());
+    owner.reset();   // the widget is gone
+    QCOMPARE(names(held->complete(a, u"/a.fits"_s, kBands[0])),
+             (QStringList{ kBands[0], kBands[1] }));
 }
 
 void TestVlkbFixes::aFailedCutoutDoesNotHoldTheOthersBack()

@@ -1,5 +1,6 @@
 #include "VLKBInventoryTree.h"
 #include "vtkWindowImage.h"
+#include "WindowCloseShortcut.h"
 
 #include <functional>
 #include <utility>
@@ -72,24 +73,6 @@ QPair<QString, QString> VLKBInventoryTree::takeFirstPendingLayer()
     return m_pendingLayers.isEmpty() ? QPair<QString, QString>{} : m_pendingLayers.takeFirst();
 }
 
-int VLKBInventoryTree::reserveLayerSlot()
-{
-    return m_layerOrder.reserve();
-}
-
-void VLKBInventoryTree::completeLayerSlot(int slot, const QString &backendPath,
-                                          const QString &displayName)
-{
-    for (const auto &layer : m_layerOrder.complete(slot, backendPath, displayName))
-        queuePendingLayer(layer.path, layer.name);
-}
-
-void VLKBInventoryTree::failLayerSlot(int slot)
-{
-    for (const auto &layer : m_layerOrder.fail(slot))
-        queuePendingLayer(layer.path, layer.name);
-}
-
 // ── Constructor ───────────────────────────────────────────────────────────────
 
 VLKBInventoryTree::VLKBInventoryTree(const QByteArray &votable,
@@ -98,6 +81,8 @@ VLKBInventoryTree::VLKBInventoryTree(const QByteArray &votable,
     : QWidget(parent), m_posCutout(posCutout)
 {
     buildUi(posCutout);
+    // Cmd+W closes it, as the title bar's button does (WindowCloseShortcut.h).
+    visivo::installCloseWindowShortcut(this);
     setupWavelengthGroups();
     setupTopLevels();
     parseVOTable(votable);
@@ -113,6 +98,14 @@ VLKBInventoryTree::VLKBInventoryTree(const QByteArray &votable,
         m_totalLabel->setText(n == 1 ? u"1 dataset found"_s
                                      : u"%1 datasets found"_s.arg(n));
     }
+}
+
+VLKBInventoryTree::~VLKBInventoryTree()
+{
+    // Closing while cutouts are out is allowed (they go on, see MainWindow::fetchVlkbCutout):
+    // the busy cursor this window set must not outlive it.
+    if (m_busyCursorSet)
+        QApplication::restoreOverrideCursor();
 }
 
 // ── UI builder ────────────────────────────────────────────────────────────────

@@ -166,3 +166,12 @@ void TestCameraFraming::theBackendTwinGivesTheSameNumbers()
     QVERIFY(std::abs(fr::distanceFactor(30.0, { 2.4, 0.0 }, { 2.4, 0.25 }) - 1.313650085036411) < 1e-9);
     QVERIFY(std::abs(fr::distanceFactor(30.0, { 2.4, 0.0 }, { 0.6, 0.1 }) - 1.630548756648629) < 1e-9);
 }
+
+void TestCameraFraming::theResetKeyIsRWithoutModifiers()
+{
+    QVERIFY(fr::isCameraResetKey('r', false));
+    QVERIFY(fr::isCameraResetKey('R', false));
+    QVERIFY(!fr::isCameraResetKey('r', true));
+    QVERIFY(!fr::isCameraResetKey('w', false));
+    QVERIFY(!fr::isCameraResetKey('\0', false));
+}

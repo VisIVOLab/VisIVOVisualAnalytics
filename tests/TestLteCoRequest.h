@@ -32,6 +32,7 @@ private slots:
     void everyMissingFieldIsListedAtOnce();
     void aFieldThatDidNotParseIsNotAlsoMissing();
     void aMissingEtaIsListedWithTheOtherMissingFields();
+    void aFixedTexNeedsNoEtaFor12co();
     void continuumMapsAreNotOfferedAsLines();
     void aRunThatSolvedNothingIsWarnedAbout();
 };
