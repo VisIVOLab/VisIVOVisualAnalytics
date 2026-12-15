@@ -17,4 +17,5 @@ private slots:
     void commentaryCardsHaveNoValue();
     void aCollapsedAxisIsNamedAsAnAxis();
     void aSkyAxisKeepsItsUnitOnly();
+    void aWavelengthIsInMetresWhateverTheHeaderUnit();
 };

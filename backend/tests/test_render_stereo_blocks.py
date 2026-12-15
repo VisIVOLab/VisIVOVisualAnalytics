@@ -140,6 +140,27 @@ def _view(position=(32.0, 24.0, -120.0), direction=(0.0, 0.0, 1.0), clip_box=Non
                            composite, whole_only)
 
 
+def test_the_stereo_blocks_are_chosen_by_their_content_above_the_ramp(cube, monkeypatch):
+    """Issue #926: the headset's Composite blocks weigh a node by what it holds
+    above the opacity ramp (floor to top); MIP and MinIP draw no set."""
+    path, _ = cube
+    ooc, _, renderer = _stereo(path)
+    seen = []
+    real = _ooc.choose_nodes
+    monkeypatch.setattr(_ooc, "choose_nodes", lambda *a, **k: seen.append(k.get("content")) or real(*a, **k))
+    view = _view(floor=0.5)
+    assert view.content == _ooc.Content(0.5, 0.5)
+    view = _ooc.StereoView(view.camera, view.focus, None, 0.5, True, False, 3.0)
+    assert view.content == _ooc.Content(0.5, 3.0)
+    assert _view(floor=None).content is None
+    logged = _ooc.StereoView(view.camera, view.focus, None, 1e-6, True, False, 1.0, True)
+    assert logged.content == _ooc.Content(1e-6, 1.0, log=True)
+    assert _ooc.StereoView(view.camera, view.focus, None, 0.0, True, False, 1.0, True).content.log is False
+    ooc.show_stereo(renderer, (400, 300), view, 2048)
+    assert seen[-1] == _ooc.Content(0.5, 3.0)
+    ooc.close()
+
+
 def _stereo(path):
     from tests.test_render_ooc import _session_objects
     return _session_objects(path)
@@ -432,10 +453,151 @@ def test_blocks_of_one_level_draw_the_colour_and_depth_of_the_whole_level():
     np.testing.assert_allclose(two_depth, one_depth, atol=1e-4)
     np.testing.assert_array_equal(S.over_background(two_colour, (0, 0, 0)),
                                   S.over_background(one_colour, (0, 0, 0)))
+    # A partial split (#926): a refined child and the parts of its siblings are
+    # blocks of different sizes that tile the box; they too draw the whole level's pixels.
+    three_colour, three_depth, three = shoot(
+        {"a": block(0, n // 4), "b": block(n // 4, 3 * n // 4), "c": block(3 * n // 4, n)}, ["a", "b", "c"])
+    assert three == 3
+    np.testing.assert_allclose(three_depth, one_depth, atol=1e-4)
+    # The seams are not on a pixel boundary as the centre one is: the pixel
+    # columns that straddle a seam (measured: 1.35 % of the pixels) differ, the
+    # rest are the whole level's exactly.
+    differs = (S.over_background(three_colour, (0, 0, 0))
+               != S.over_background(one_colour, (0, 0, 0))).any(axis=-1)
+    assert differs.mean() < 0.03
     # A block hidden by the page's box draws nothing: it is not read back.
     blocks.set_user_crop((-0.5, n // 2 - 0.5, -0.5, n - 0.5, -0.5, n - 0.5))
     assert len(blocks.drawn_mappers()) == 1
     blocks.close() if hasattr(blocks, "close") else blocks.clear()
+
+
+@pytest.mark.skipif(not _can_render(), reason="needs macOS with a logged-in user, or "
+                    "VISIVO_TEST_EGL_RENDER=1 on a host with a real EGL GPU")
+def test_real_parts_of_a_pyramid_node_draw_like_the_node_and_next_to_a_refined_child(tmp_path, monkeypatch):
+    """Issue #926 with the real thing: the blocks are ``Node`` and ``Node.part``
+    keys read from a pyramid by the session's ``_load`` (region, ghost samples,
+    origin, spacing and crop box of each), drawn in the order ``_sort`` gives.
+
+    * Data: each part's array (ghosts included) is the node's level array at
+      its region, the neighbours' samples in the ghosts.
+    * Eight parts of a level-1 node draw the pixels of that node as one block
+      (the pixels where a ray crosses a seam differ by a few levels of 255), and
+      the nearest first hit.
+    * A refined child (level 0, spacing 1) next to seven parts (level 1,
+      spacing 2) draws the node's picture to the level-0 tolerance on a smooth
+      blob, and its depth to within a voxel."""
+    from app.brick_lod import Node as N_
+    from app.brick_pyramid import BrickPyramid, build_pyramid, default_pyramid_path
+    monkeypatch.setenv("VISIVO_PYRAMID_DIR", str(tmp_path / "pyr"))
+    monkeypatch.setattr(_ooc, "OOC_NODE", 16)
+    monkeypatch.setattr(_ooc, "_PROXY_VOXELS", 20 ** 3)
+    n, size = 64, 128
+    z, y, x = np.mgrid[0:n, 0:n, 0:n].astype(np.float32)
+    data = np.exp(-((x - 16) ** 2 + (y - 15) ** 2 + (z - 17) ** 2) / (2 * 8.0 ** 2)).astype(np.float32)
+    path = tmp_path / "blob.fits"
+    fits.PrimaryHDU(data).writeto(path)
+    build_pyramid(path, default_pyramid_path(path), brick=8)
+    ooc = _ooc.OutOfCoreCube(str(path), 0, "parts")
+
+    node = N_(1, 0, 0, 0)                       # level 1, x/y/z 0..32 in level-0 voxels
+    parts = [N_(1, 0, 0, 0, k) for k in range(8)]
+    child = N_(0, 0, 0, 0)                      # the child of part 0: level 0, x/y/z 0..16
+
+    # -- the data of a part: the node's level at its region, neighbours in the ghosts
+    with BrickPyramid(default_pyramid_path(path)) as pyramid:
+        full = pyramid.read_region(1, tuple(slice(0, m) for m in pyramid.shape(1)), ghost=1, edge="repeat")
+    for part in parts:
+        array, origin, spacing, crop = ooc._load(part)
+        zs, ys, xs = _ooc.node_region(ooc.layout, 16, part)
+        assert array.shape == (10, 10, 10) and spacing == 2.0
+        np.testing.assert_array_equal(array, full[zs.start:zs.stop + 2, ys.start:ys.stop + 2, xs.start:xs.stop + 2])
+        lo, hi = _ooc.node_box(ooc.layout, 16, part)
+        assert tuple(origin) == tuple((r.start - 1) * 2.0 + 0.5 for r in (xs, ys, zs))
+        assert crop == (max(lo[0] - 0.5, 0.0), min(hi[0] - 0.5, n - 1.0), max(lo[1] - 0.5, 0.0),
+                        min(hi[1] - 0.5, n - 1.0), max(lo[2] - 0.5, 0.0), min(hi[2] - 0.5, n - 1.0))
+        assert hi[0] - lo[0] == 16                          # one child's box, at the node's level
+
+    prop = vtk.vtkVolumeProperty()
+    colour = vtk.vtkColorTransferFunction()
+    colour.AddRGBPoint(0, 0, 0, 0)
+    colour.AddRGBPoint(1.0, 1, 0.5, 0.2)
+    opacity = vtk.vtkPiecewiseFunction()
+    for point in ((0, 0), (0.05, 0), (0.06, 0.2), (1.0, 0.7)):
+        opacity.AddPoint(*point)
+    prop.SetColor(colour)
+    prop.SetScalarOpacity(opacity)
+    prop.SetInterpolationTypeToLinear()
+    win = _window(size)
+    renderer = vtk.vtkRenderer()
+    win.AddRenderer(renderer)
+    blocks = _ooc.BlockVolumes(prop)
+    blocks.attach(renderer)
+    ooc.blocks = blocks
+    eye = (16.0, 16.0, -70.0)
+    cam = renderer.GetActiveCamera()
+    cam.SetPosition(*eye)
+    cam.SetFocalPoint(16, 16, 16)
+    cam.SetViewUp(0, 1, 0)
+    renderer.ResetCameraClippingRange()
+
+    def shoot(keys):
+        blocks.replace({k: ooc._cache.get(k) or ooc._load(k) for k in keys})
+        ooc._sort(eye)
+        blocks.SetRenderToImage(1)
+        blocks.SetAutoAdjustSampleDistances(0)
+        blocks.set_block_sample_distance(0.5)
+        win.Render()
+        mappers = blocks.drawn_mappers()
+        colours = [S._image_pixels(m.GetColorImage, (size, size, 4)) for m in mappers]
+        depths = [S._image_pixels(m.GetDepthImage, (size, size)) for m in mappers]
+        return (S.over_background(S.composite_blocks(colours), (0, 0, 0)), S.nearest_depth(depths), len(mappers))
+
+    whole_colour, whole_depth, one = shoot([node])
+    parts_colour, parts_depth, eight = shoot(parts)
+    mixed_colour, mixed_depth, seven_one = shoot([child] + parts[1:])
+    assert (one, eight, seven_one) == (1, 8, 8)
+    lit = (whole_depth < 1)
+    assert lit.mean() > 0.05
+
+    d = np.abs(parts_colour.astype(float) - whole_colour.astype(float))
+    # Each part samples its own rays from its own entry: differences of a few levels
+    # of 255 where a ray crosses a seam (measured: mean 0.2, 99th percentile 1,
+    # 0.1 % of the pixels over 8; a part's region one voxel off gives a mean of 1.5).
+    assert d.mean() < 0.6 and np.percentile(d, 99) < 4 and (d.max(axis=-1) > 8).mean() < 0.01
+    assert (np.abs(parts_depth - whole_depth)[lit] > 1e-3).mean() < 0.01       # measured: none
+
+    # The refined child is level 0 where the parts are level 1: the picture is
+    # the node's to the level-0 tolerance, never a hole or a shifted block.
+    err = np.abs(mixed_colour.astype(float) - whole_colour.astype(float))
+    assert err.mean() < 1.5 and np.percentile(err, 99.9) < 40        # measured: 0.3 and 20
+    both = lit & (mixed_depth < 1)
+    assert (lit != (mixed_depth < 1)).mean() < 0.01
+    # (window depth in units of the clipping range: a voxel is much smaller)
+    near, far = renderer.GetActiveCamera().GetClippingRange()
+    voxel = 1.0 / (far - near)
+    assert np.median(np.abs(mixed_depth - whole_depth)[both]) < 1.5 * voxel
+    blocks.close() if hasattr(blocks, "close") else blocks.clear()
+    ooc.close()
+
+
+def test_the_parts_of_a_split_node_are_drawn_back_to_front_with_its_refined_children(monkeypatch):
+    """A refined child (level 0) and the parts of its siblings (level 1, one
+    child's box each) order as the children of an octree do, for an eye on
+    either side."""
+    from types import SimpleNamespace
+    from app.brick_lod import PyramidLayout
+    monkeypatch.setattr(_ooc, "OOC_NODE", 16)
+    from app.brick_pyramid import level_shapes
+    shapes = level_shapes((64, 64, 256), 16)
+    layout = PyramidLayout(16, shapes)
+    # Node 16 (the test's OOC_NODE): level 1 covers 32 voxels, its children 16.
+    keys = [Node(0, 0, 0, 0), _ooc.Node(1, 0, 0, 0, 1), Node(1, 1, 0, 0), Node(1, 2, 0, 0)]
+    for eye_x, expected in ((-100.0, [3, 2, 1, 0]), (300.0, [0, 1, 2, 3])):
+        drawn = []
+        stub = SimpleNamespace(layout=layout, blocks=SimpleNamespace(
+            nodes=set(keys), draw_in_order=lambda ordered: drawn.extend(ordered)))
+        _ooc.OutOfCoreCube._sort(stub, (eye_x, 16.0, 16.0))
+        assert drawn == [keys[i] for i in expected]
 
 
 async def _session_frames(path, session_id: str, poses: int, crop=None):

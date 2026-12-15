@@ -66,6 +66,9 @@ public:
     /// by Remove Layer keeps the unit it was shown in (#882). Applied when the offers arrive
     /// (at once when they are here) and remembered for the file like a choice.
     void wantUnit(const QString &unit);
+    /// Open in the file's own unit, whatever was remembered for the file: a layer shown in
+    /// its file's unit made the base by Remove Layer keeps showing it so (#920).
+    void keepFileUnit();
 
     /// The unit shown for the base image, as offered; empty for the file's own.
     QString choice() const { return m_choice; }
@@ -120,6 +123,7 @@ private:
     QString m_choice;
     double m_scale{ 1.0 };
     QString m_wanted;           ///< the unit to open in, over the remembered one
+    bool m_keepFileUnit{ false };   ///< open in the file's own unit: the remembered one is not used
     bool m_restored{ false };   ///< the remembered choice was looked at for this file unit
     // The layer the row shows when it is not the base image (#882).
     bool m_onLayer{ false };

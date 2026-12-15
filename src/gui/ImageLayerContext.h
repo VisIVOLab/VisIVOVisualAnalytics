@@ -13,6 +13,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <cmath>
+#include <limits>
+
 namespace visivo::layerctx {
 
 /// The file of the layer at \a row of \a layerPaths, or \a basePath when the row
@@ -35,6 +38,88 @@ inline QString headerKeyword(const QStringList &cards, const QString &key)
             return card.value.trimmed();
     }
     return {};
+}
+
+/// Metres in one @p unit of a wavelength or length (um, micron, nm, Angstrom, mm, cm, m...);
+/// 0 when the unit is not one of these.
+inline double lengthUnitMetres(const QString &unit)
+{
+    const QString u = unit.trimmed().toLower();
+    if (u == QLatin1String("m") || u == QLatin1String("meter") || u == QLatin1String("metre"))
+        return 1.0;
+    if (u == QLatin1String("um") || u == QLatin1String("micron") || u == QLatin1String("microns")
+        || u == QStringLiteral("\u00b5m") || u == QStringLiteral("\u03bcm"))
+        return 1e-6;
+    if (u == QLatin1String("nm"))
+        return 1e-9;
+    if (u == QLatin1String("angstrom") || u == QStringLiteral("\u00e5") || u == QLatin1String("a"))
+        return 1e-10;
+    if (u == QLatin1String("mm"))
+        return 1e-3;
+    if (u == QLatin1String("cm"))
+        return 1e-2;
+    return 0.0;
+}
+
+/// Hz in one @p unit of frequency; 0 when it is not one.
+inline double frequencyUnitHz(const QString &unit)
+{
+    const QString u = unit.trimmed().toLower();
+    if (u == QLatin1String("hz"))
+        return 1.0;
+    if (u == QLatin1String("khz"))
+        return 1e3;
+    if (u == QLatin1String("mhz"))
+        return 1e6;
+    if (u == QLatin1String("ghz"))
+        return 1e9;
+    return 0.0;
+}
+
+/// The wavelength of an image in metres from its header cards, NaN when it has none: a
+/// WAVELENG / WAVELEN / WAVELNTH card, or the FREQ / WAVE spectral axis of a 2-D image.
+/// The card has no standard unit: a WAVEUNIT (or the card's own unit) names it, and without
+/// one a value of 1 or more is taken in micrometres (Herschel, Spitzer, WISE, JCMT: 70, 160,
+/// 500) and a smaller one in metres (a radio 0.21), the two conventions in use. A spectral
+/// axis is in the FITS default (Hz, m) unless its CUNIT says otherwise.
+inline double wavelengthMetres(const QStringList &cards)
+{
+    constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+    const auto number = [&cards](const QString &key) {
+        bool ok = false;
+        const double v = headerKeyword(cards, key).toDouble(&ok);
+        return ok && std::isfinite(v) && v > 0.0 ? v : kNaN;
+    };
+    for (const char *key : { "WAVELENG", "WAVELEN", "WAVELNTH" }) {
+        const double v = number(QLatin1String(key));
+        if (!std::isfinite(v))
+            continue;
+        double unit = 0.0;
+        for (const char *unitKey : { "WAVEUNIT", "WAVELUNI", "WAVUNIT" }) {
+            unit = lengthUnitMetres(headerKeyword(cards, QLatin1String(unitKey)));
+            if (unit > 0.0)
+                break;
+        }
+        if (unit <= 0.0)
+            unit = v >= 1.0 ? 1e-6 : 1.0;
+        return v * unit;
+    }
+    for (int axis = 3; axis <= 4; ++axis) {
+        const QString ctype = headerKeyword(cards, QStringLiteral("CTYPE%1").arg(axis)).trimmed().toUpper();
+        const double crval = number(QStringLiteral("CRVAL%1").arg(axis));
+        if (!std::isfinite(crval))
+            continue;
+        const QString cunit = headerKeyword(cards, QStringLiteral("CUNIT%1").arg(axis));
+        if (ctype.startsWith(QLatin1String("FREQ"))) {
+            const double hz = frequencyUnitHz(cunit);
+            return 299792458.0 / (crval * (hz > 0.0 ? hz : 1.0));
+        }
+        if (ctype.startsWith(QLatin1String("WAVE"))) {
+            const double m = lengthUnitMetres(cunit);
+            return crval * (m > 0.0 ? m : 1.0);
+        }
+    }
+    return kNaN;
 }
 
 /// An axis of the Inspector's axis table: its type, its unit, and whether the

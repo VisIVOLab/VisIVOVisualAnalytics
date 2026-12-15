@@ -136,6 +136,8 @@ void BrightnessUnitControl::requestOffers()
         // answer says it can be.
         if (!m_restored) {
             m_restored = true;
+            if (m_keepFileUnit)
+                return;
             QSettings settings;
             const auto *option = units::brightnessPrefs::toOpenIn(
                     m_wanted, units::brightnessPrefs::load(settings, m_memoryKey), m_offers);
@@ -152,6 +154,19 @@ void BrightnessUnitControl::wantUnit(const QString &unit)
     if (!unit.isEmpty() && m_offers.offered() && m_choice != unit) {
         m_restored = true;
         this->choose(unit);
+    }
+}
+
+void BrightnessUnitControl::keepFileUnit()
+{
+    m_wanted.clear();
+    m_keepFileUnit = true;
+    // The offers were here before this and a remembered unit was applied: back to the file's.
+    if (m_offers.offered() && !m_choice.isEmpty()) {
+        if (const auto *own = m_offers.find(m_offers.fileUnit)) {
+            m_restored = true;
+            this->apply(*own, /*remember=*/true);
+        }
     }
 }
 

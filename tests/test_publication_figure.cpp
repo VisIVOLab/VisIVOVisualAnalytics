@@ -5,6 +5,7 @@
 
 #include "app/BackendClient.h"
 #include "PublicationFigureSpec.h"
+#include "vtk/LutScale.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -634,6 +635,10 @@ void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
     vf::RgbComposite rgb;
     rgb.channels = { { u"Hi-GAL 70"_s, u"#000000"_s, u"#ff0000"_s, 0.0, 2.0, u"Jy/pix"_s },
                      { u"Hi-GAL 160"_s, u"#000000"_s, u"#0000ff"_s, -1.0, 1.0, u"Jy/pix"_s } };
+    rgb.channels[1].stretch = QString::fromLatin1(LutScale::figureName(LutScale::Mode::Power));
+    rgb.channels[1].gamma = 2.5;
+    QCOMPARE(QString::fromLatin1(LutScale::figureName(LutScale::Mode::Square)), u"squared"_s);
+    QCOMPARE(QString::fromLatin1(LutScale::figureName(LutScale::Mode::Linear)), u"linear"_s);
     QList<int> sizesAsked;
     rgb.makePng = [&sizesAsked](int maxSide) {
         sizesAsked.append(maxSide);
@@ -652,6 +657,11 @@ void TestPublicationFigure::anRgbCompositeGoesInTheBodyWithItsChannels()
     QCOMPARE(channels.at(0).toObject().value("name").toString(), u"Hi-GAL 70"_s);
     QCOMPARE(channels.at(1).toObject().value("high_color").toString(), u"#0000ff"_s);
     QCOMPARE(channels.at(1).toObject().value("vmin").toDouble(), -1.0);
+    // A channel names the stretch of its layer; one that sets none is linear (#922).
+    QCOMPARE(channels.at(0).toObject().value("stretch").toString(), u"linear"_s);
+    QCOMPARE(channels.at(0).toObject().value("gamma").toDouble(), 1.0);
+    QCOMPARE(channels.at(1).toObject().value("stretch").toString(), u"power"_s);
+    QCOMPARE(channels.at(1).toObject().value("gamma").toDouble(), 2.5);
 
     // The preview needs no more than its own pixels: a reduced picture.
     const QJsonObject preview = vf::requestBody(u"ds1"_s, o, ov, true, {}, 800, &rgb);

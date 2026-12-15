@@ -431,6 +431,23 @@ void TestLteCoRequest::aMissingEtaIsListedWithTheOtherMissingFields()
     QCOMPARE(lte::validateAll(in, u"cube"_s, u"cube"_s, QString()).size(), 1);
 }
 
+void TestLteCoRequest::aFixedTexNeedsNoEtaFor12co()
+{
+    // The backend leaves a ¹²CO cube unread when T_ex is typed, so its efficiency is not
+    // asked for (nor checked); when ¹²CO supplies T_ex it is.
+    lte::Inputs in = chimps();
+    in.dataset12co = u"ds12"_s;
+    in.eta12co.reset();
+    in.etaNotInHeader << lte::k12co;
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, u"cube"_s).last().contains(u"η_mb ¹²CO"_s));
+    in.tExK = 25.0;
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, u"cube"_s).isEmpty());
+    in.eta12co = 1.7;   // not a usable value, but 12CO is not read either
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, u"cube"_s).isEmpty());
+    in.tExK.reset();
+    QVERIFY(lte::validateAll(in, u"cube"_s, u"cube"_s, u"cube"_s).last().contains(u"η_mb"_s));
+}
+
 void TestLteCoRequest::continuumMapsAreNotOfferedAsLines()
 {
     // Moment 1 and 2 maps (pure velocity) and spectral flux densities per Hz are not

@@ -256,7 +256,7 @@ a finer set is read, a time budget per frame, and the set replaces it only when
 every block has arrived, so a frame never has holes. The set is what the
 desktop's out-of-core view chooses (`brick_lod.choose_nodes`: blocks by
 projected voxel size, the budget, at most `VISIVO_XR_MAX_BLOCKS` = 8 blocks),
-with two additions for the headset:
+with three additions for the headset (the last, partial splits, is the third bullet):
 
 - the **crop** (the clipping box, which also carries the velocity range) culls
   every block outside it, so the budget goes inside the crop; a small crop
@@ -266,7 +266,34 @@ with two additions for the headset:
   middle of the head's view, a Gaussian of 20°). A Quest 3 has no eye tracking, so this
   is view-dependent, not gaze-contingent. The blocks are chosen in the union of
   the two eyes' frusta, padded by a quarter of the cube's side so that a turn
-  of the head does not show a hole before the set is chosen again.
+  of the head does not show a hole before the set is chosen again;
+- the **content above the look** weighs the priority too ([issue #926](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/926),
+  `brick_lod.Content`): a node's content is the mean, over the bricks it covers, of
+  `clip((brick max - low) / (top - low), 0, 1)`, with `low` the opacity floor (where the ramp
+  leaves zero) and `top` where it saturates (the colour range's top, or an explicit transfer
+  function's first point at its largest opacity). A node with no content (nothing above `low`) is drawn at its
+  level, never refined; the others are ordered by `max(content, 0.02)`. Without it, a budget that holds one level-0
+  block gave it to the cheapest node nearest the view centre, empty or not. The mean over
+  bricks and not the node's peak, because one hot noise voxel makes a peak but not a mean:
+  against each level-0 node's opacity mass (HCG 44, the thin disc, the Apertif cube, the multiscale cube) the mean
+  ranks the nodes with a Spearman correlation of 0.80, 0.97, 0.82 and 0.44 where the peak gets 0.67,
+  0.86, 0.42 and 0.44, and the node it puts first is the one with the most mass on all four (the
+  peak's is not on the multiscale cube: 1 % of the mass against 35 %). Composite blocks only: MIP and MinIP draw one
+  region and the desktop's choice does not look at content. The opacity top is part of the key a set is chosen again by.
+  A node is **split into parts**, not into all its children or none (`Node.part`, `Content.split`,
+  `VISIVO_XR_PARTIAL_SPLIT=0` turns it off): a part is the box of one child drawn from the node's own level, so a
+  node whose children the budget cannot all refine keeps its faint children coarse and refines the ones with content
+  (the octree's all-or-none split needed the budget of every sibling: on HCG 44 the four children of the node with the
+  emission cost 163 MiB of voxels against a 64 MiB budget, though the one child with the emission costs 41 MiB). The parts are
+  queued with their child's priority and refined one by one while the budget holds the difference; a node none of
+  whose parts was refined is drawn whole again (unless children left out by the crop or the threshold would make it cost
+  more than its parts). The parts and the refined children tile the node's box without overlap, so the depth
+  (the minimum over the blocks) and the colour (near over far by the octree order of the child's cell, which a part
+  shares with the child it stands for) stay what they are for any set of blocks, and each part has its own ghost
+  sample and crop box like any block. A carve-out (the coarse node drawn whole with holes where its children are
+  refined) was not used: the mapper's cropping can leave out one box, not several, and the blocks would overlap in
+  space, which the compositing assumes they never do. A part costs its voxels and ghosts, and counts as one block
+  against `VISIVO_XR_MAX_BLOCKS`.
 
 A set is chosen again only when the view is still (less than 1° and 1 % of the
 cube's side since the previous pose, or a pose that comes 0.4 s or more after the previous one: the page sends a pose only when the head changes, so a page that does not ask again still gets its set) and has moved more than 4° or 3 % of the
@@ -953,33 +980,60 @@ was served (all of them here) enter a row:
 |---|---|---|---|---|---|
 | multiscale 1024³ (noise and blobs of 1.5 to 128 voxels) | full | 37.0 | 37.0 | 40.5 | 44.9 |
 | | crop | 43.0 | 48.5 | 48.4 | 48.7 |
-| HI-like thin disc 1024² × 256, 256 MiB budget | full | 41.9 | 41.9 | 45.2 | 46.3 |
-| | crop | 42.8 | 45.3 | 46.7 | 47.8 |
+| HI-like thin disc 1024² × 256, 256 MiB budget | full | 41.9 | 42.5 | 45.4 | 46.3 |
+| | crop | 42.8 | 46.0 | 47.0 | 47.8 |
 | discs in noise 2000² × 520 (7.8 GiB) | full | 42.9 | 42.9 | 47.9 | 53.5 |
 | | crop | 44.4 | 44.7 | 52.6 | 54.8 |
 | Apertif DR1 cube 661² × 1218 (noise-dominated), 512 MiB budget | full | 37.3 | 37.8 | 41.2 | 46.1 |
-| | crop | 47.3 | 48.6 | 50.7 | 53.7 |
-| HCG 44 700² × 158 (real emission), 64 MiB budget | full | 47.8 | 47.8 | 53.4 | 56.2 |
-| | crop | 51.3 | 51.3 | 58.6 | 59.7 |
+| | crop | 47.3 | 48.8 | 50.7 | 53.7 |
+| HCG 44 700² × 158 (real emission), 64 MiB budget | full | 47.8 | 54.6 | 55.8 | 56.2 |
+| | crop | 51.3 | 58.9 | 58.8 | 59.7 |
 
 Every inset was served as tier 2 (30 of 30, and again with the region kept). What the numbers say:
 
-- **Blocks help where the budget can hold them, and only with a crop.** With a crop they reach level 0 and come within
-  0.2 dB of the floor on the multiscale cube (48.5 against 48.7), 2.5 dB on the thin disc, 5.1 dB on the
-  Apertif cube. On the 2000² cube a crop needs more than 8 level-0 blocks, so the blocks are the whole level
-  except in the close-up (+0.3 dB on average), and on HCG 44 the frames match the whole level's to 0.1 dB although
-  the block set reaches level 0. **Without a crop they do not beat the whole level** (Apertif +0.5 dB,
-  the rest +0.0): when the whole level already uses the block count or the budget (a 1024³ cube in 256³ nodes is
-  eight blocks at level 1) no node can be refined and the frame *is* the whole level (the full table shows one
-  block at the same level). More blocks help a little: 16 on the multiscale cube gain 0.4 dB in the full view, 32 on
-  the 2000² cube gain 3.3 dB with a crop and nothing without; smaller nodes (128³, up to 24 blocks) lose 2.9 dB
-  against 256³ with a crop on the multiscale cube.
-- **The inset is the larger and steadier gain**: +3.3 to +8.2 dB over the whole level, 0.3 to 5.6 dB under the floor,
+- **Blocks help where the budget can hold them, and most with a crop.** With a crop they reach level 0 and come within
+  0.2 dB of the floor on the multiscale cube (48.5 against 48.7), 1.8 dB on the thin disc, 4.9 dB on the
+  Apertif cube, 0.8 dB on HCG 44. On the 2000² cube a crop needs more than 8 level-0 blocks, so the blocks are the whole level
+  except in the close-up (+0.3 dB on average). **Without a crop they mostly do not beat the whole level**
+  (HCG 44 +6.8 dB, the thin disc +0.6, Apertif +0.5, the others +0.0): when the whole level already uses the block count or the
+  budget (a 1024³ cube in 256³ nodes is eight blocks at level 1) no node can be refined and the frame *is* the whole
+  level (the full table shows one block at the same level). More blocks help a little: 16 on the multiscale cube gain 1.6
+  dB in the full view, 32 on the 2000² cube gain 3.3 dB with a crop and 0.4 dB without; smaller nodes (128³, up to 24
+  blocks) lose 2.7 dB against 256³ with a crop on the multiscale cube.
+- **HCG 44 at 64 MiB: the blocks were the whole level, and now reach the emission**
+  ([issue #926](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/926)). The one level-0 block the budget
+  held went to an empty corner node (x 512 to 700, y 512 to 700: peak 0.0012, the threshold 0.0009, 0.4 % of the
+  opacity mass) while the node with 90 % of the mass (x 256 to 512, y 256 to 512, peak 0.0093) stayed at level 1,
+  so the frame was the whole level's (mean difference 0.001/255). Two causes. The priority order ignored what a node
+  holds (fixed by the content weight), and the octree split a node into all its children or none: the level-1 node
+  that holds the emission has four children with emission, each 10.65 M voxels with ghosts, 42.6 M voxels (163 MiB)
+  against the 16.7 M (64 MiB) budget, though the child with the emission alone is 41 MiB. The weight alone leaves the
+  choice unchanged on this cube at every budget measured (64, 96, 128, 160 MiB), and from 192 MiB the emission gets
+  level 0 either way. With the weight and the partial split the emission child is level 0 at 64 MiB, its three
+  siblings level 1 and the other level-1 nodes level 1 or 2 (7 blocks of 8). Mean PSNR in the inset's rectangle
+  against the level-0 frame: full views 47.8 (whole level) to 54.6, crops 51.3 to 58.9, the floor being 56.2 and 59.7;
+  frame PSNR of the crops 60.9 to 68.5 (whole frame, level-0 reference). The price is regions coarser than the whole level (level 2 for the
+  faint nodes that the budget left no room for): the close-up in full view loses 0.4 dB over the whole frame
+  (52.0 to 51.6) while its rectangle gains 10.4 dB (44.8 to 55.2).
+- **The content weight and the partial split on the other cubes.** Against the choice before #926 (same poses, same cubes) the
+  mean PSNR in the inset's rectangle, blocks column: the thin disc 41.9 to 42.5 (full) and 45.3 to 46.0 (crop, 256 MiB;
+  weight alone 45.7); with 16 blocks 41.9 to 43.7 and 45.3 to 46.0; the Apertif cube's crops 48.6 to 48.8 (16 blocks:
+  49.1 to 49.8); the 2000² cube with 32 blocks 42.9 to 43.3; the multiscale cube with 16 blocks 37.4 to 38.6 (full)
+  and with 128³ nodes 45.6 to 45.8 (crop); the rest (the multiscale and 2000² cubes at the defaults, Apertif full, the
+  1680 px runs) is unchanged. Per pose it is not always better (measured on an otherwise quiet machine):
+  the thin disc's close-up with a crop loses 1.3 dB in the rectangle and 1.4 over the whole frame (45.2 to 43.9; the
+  other two poses gain 0.7 and 1.7), and the multiscale cube's close-up with 16 blocks loses 2.0 dB over the whole frame
+  (37.6 to 35.6) while its rectangle holds (39.8 to 39.6): the weight sends the budget to the bright regions, which are not
+  always where the view centre is. The cost is blocks: the mean count over the six views goes from 3.5 to 6.2 on HCG 44, 2.3 to 5.5 on the
+  thin disc and 6.2 to 6.7 on the Apertif cube, and the data read from 91 to 104 MB, 246 to 383 MB and 528 to 552 MB
+  (the multiscale and 2000² cubes: no change). The median time from the pose to the settled block frame, on a machine at load 1 to 12:
+  HCG 44 387 ms (368 ms before), thin disc 546 ms (379), Apertif 928 ms (642), multiscale 715 ms (825), 2000² 890 ms (904).
+- **The inset is the larger and steadier gain**: +3.4 to +8.2 dB over the whole level, 0.3 to 5.6 dB under the floor,
   and it needs no GPU. It is **no better than the whole level when level 0 does not fit
   `VISIVO_VR_RAYTRACE_BYTES`** (4 GiB): the centred full views of the 2000² cube (7.8 GiB) and of the multiscale cube
   (whose region, the whole cube with its ghosts, is 4.3 GB) are drawn from level 1 (`inset.level` 1: 39.9 dB
   against 39.9 for the whole level, 35.2 against 35.1). The feathered edge lets some of the coarse frame back in:
-  the composite is between 3.5 dB under and 1.1 dB over the inset alone.
+  the composite is between 2.4 dB under and 2.1 dB over the inset alone (per pose).
 - **Depth.** For each pose, the median and the 95th percentile of |depth error| against the level-0 depth, in
   level-0 voxels, where both frames have a first hit, and the share of the reference's samples the frame lacks;
   the cells are the median over the six poses of each pose's median and of its 95th percentile, and the range of
@@ -989,28 +1043,32 @@ Every inset was served as tier 2 (30 of 30, and again with the region kept). Wha
   | Cube | Whole level | Blocks | Inset alone |
   |---|---|---|---|
   | multiscale | 0.65 / 16.7, 8 to 24 % missing | 0.48 / 13.9, 1 to 24 % | 0.25 / 1.8, 1 to 9 % |
-  | thin disc | 0.35 / 1.1, 2 to 8 % | 0.34 / 1.1, 0 to 8 % | 0.16 / 0.5, 0 to 1 % |
-  | 2000² | 0.65 / 3.7, 11 to 30 % | 0.65 / 3.7, 11 to 30 % | 0.23 / 0.7, 1 to 12 % |
-  | HCG 44 | 0.32 / 1.0, 18 to 40 % | 0.32 / 1.0, 18 to 40 % | 0.18 / 0.5, 1 to 2 % |
-  | Apertif | no depth, 100 % missing | no depth in 5 of 6 poses, 39 to 100 % missing | 0.22 / 38, 27 to 32 % |
+  | thin disc | 0.35 / 1.1, 2 to 8 % | 0.19 / 1.0, 1 to 7 % | 0.17 / 0.5, 0 to 1 % |
+  | 2000² | 0.65 / 3.7, 11 to 30 % | 0.66 / 3.7, 11 to 30 % | 0.23 / 0.7, 1 to 12 % |
+  | HCG 44 | 0.32 / 1.0, 18 to 40 % | 0.06 / 0.18, 0 to 13 % | 0.18 / 0.5, 1 to 2 % |
+  | Apertif | no depth, 100 % missing | 0.21 / 0.6 in 1 of 6 poses, 32 to 100 % missing | 0.22 / 38, 27 to 32 % |
+
+  (The table is `depth_summary` of `validation/vr_refinement_tiers.py`, in the report's "Depth error" section.)
 
   The Apertif cube is nearly all noise, and its whole level has almost no first hit (one pixel in six frames): the
   pyramid's level 1 lowers the noise's standard deviation (0.0018 to 0.0011 in a middle slab) and only 2.5 × 10⁻⁶ of its
   voxels exceed the 3.4 σ threshold the look starts at (1.7 × 10⁻⁴ at level 0), so there is next to nothing to hit. The frames carry valid depth (`depth_unavailable` is null, no readback failure); there is just
-  nothing to hit. The blocks hit only in the level-0 nodes they drew. The inset's 95th percentile of 38 voxels is
+  nothing to hit. The blocks hit only in the level-0 nodes they drew (HCG 44: the node with the emission is level 0 since #926, and its depth error falls from 0.32 to 0.06 voxel). The inset's 95th percentile of 38 voxels is
   where one renderer hits a noise speckle and the other does not.
-- **Time from the still pose** (OS cache warm, fresh sessions, 1024 px eyes, five cubes, six views each, on a machine
-  that was not otherwise idle: load average 1.3 to 6.4 across the runs): whole level 0.30 to 1.6 s (median 0.44 s, the
-  read of the level included); blocks 0.32 to 2.1 s (median 0.63 s; two frames in 4 of 30 views, where the first shows
-  the whole level while the blocks load), and 0.05 to 0.30 s when the session has the blocks cached; inset 0.03 to
-  1.7 s the first time (median 0.22 s, the region read) and 0.02 to 0.31 s for the same region again. The page waits
-  600 ms of stillness before it asks, so the inset is on show 0.6 to 2.6 s (median 1.1 s) after the view stopped.
+- **Time from the still pose** (OS cache warm, fresh sessions, 1024 px eyes, five cubes, six views each, with
+  the content weight and the partial split (#926), on a machine that was not otherwise idle: load average 1.3 to 8.3
+  at the start of the runs): whole level 0.30 to 1.2 s (median 0.58 s, the read of the level included); blocks 0.36 to
+  1.5 s (median 0.72 s; two frames in 4 of 30 views, where the first shows the whole level while the blocks load), and
+  0.05 to 0.30 s when the session has the blocks cached; inset 0.02 to 1.6 s the first time (median 0.22 s, the region
+  read) and 0.02 to 0.78 s for the same region again. The page waits 600 ms of stillness before it asks, so the inset
+  is on show 0.6 to 2.7 s (median 1.0 s) after the view stopped. (Before #926 the blocks' median was 0.63 s on a
+  quieter machine: more blocks to draw, see above.)
 - **Bytes**: a tier-1 JPEG with depth is 51 to 1480 KB (the structure of the cube sets it), an inset 13 to 409 KB;
   the first frames of a pose read 38 to 1528 MB of blocks from a fresh session.
 
 At 1680 px per eye (Quest 3) on the multiscale cube the crops' blocks come within 0.4 dB of the floor and the
 composited inset within 0.8 dB (full views: 2.7 to 10.7 dB under); the tier-1 frame is 0.2 to 3.7 MB, settles
-in 0.6 to 1.3 s (whole level 0.60 to 0.68 s), the inset takes 0.11 to 1.1 s.
+in 0.7 to 1.9 s (whole level 0.68 to 1.06 s), the inset takes 0.22 to 2.0 s.
 
 Not measured here: a cold disk (every run reads the OS file cache; `purge` needs root), a GPU node, the headset's
 own decode and reprojection (the Quest checks of #185), and cubes of 2048 samples or more on a side (the level-0

@@ -272,8 +272,13 @@ void vtkWindowImage::fillHistogram(PixelHistogramWidget *panel, bool keepMarkers
         return;
     const int layer = this->histogramLayer();
     std::vector<double> values = sampleValues(this->layers->getImageData(layer));
-    if (values.size() < 2 || !(values.back() > values.front()))
+    if (values.size() < 2 || !(values.back() > values.front())) {
+        // A constant or all-NaN layer has no histogram: the panel must not keep the previous
+        // layer's, whose markers would then edit this layer's range (#920).
+        panel->setSample({}, this->layerValueUnit(layer), 0.0, 0.0);
+        m_histogramLayer = -1;
         return;
+    }
     auto *lut = this->layers->getLookupTable(layer);
     const double *range = lut ? lut->GetTableRange() : nullptr;
     double low = keepMarkers ? panel->low() : values.front();

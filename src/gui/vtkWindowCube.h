@@ -2902,6 +2902,11 @@ protected:
     int cube3dBottomInset() const;
     /// After a ResetCamera, which fits the whole window: frames the box in the visible part.
     void refitCube3dToPane();
+    /// VTK's "r" key done the window's way: the box refitted to the pane with the channel strip
+    /// taken into account, the viewing direction kept.
+    void resetCubeViewKeepingAngle();
+    static void cubeCharCallback(vtkObject *caller, unsigned long eventId, void *clientData,
+                                 void *callData);
     void setupCubeRenderer();
     void setupSliceRenderer();
     void setupMomentRenderer();
@@ -3012,6 +3017,8 @@ protected:
     };
     RegionDrag m_regionDrag;
     vtkSmartPointer<vtkCallbackCommand> m_regionEditCommand;
+    /// The 3-D view's "r" key: refits the camera to the pane (resetCubeViewKeepingAngle).
+    vtkSmartPointer<vtkCallbackCommand> m_cubeResetKeyCommand;
     /// Rotation-knob distance last drawn on the slice and on the moment window
     /// (list pixels): the hit test reads the one it was drawn at.
     std::array<double, 2> m_regionKnobOffset{ 1.0, 1.0 };

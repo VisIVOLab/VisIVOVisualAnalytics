@@ -1035,3 +1035,15 @@ void TestColourBarLayout::stackedRowsShareTheBarsExtent()
         QVERIFY(previousBottom <= whole.first + whole.second);   // never past the usual extent
     }
 }
+
+void TestColourBarLayout::theMasterBarStandsOnlyWhereNothingElseHasBars()
+{
+    using visivo::colourbar::masterBarShown;
+    // Issue #916: the plain view has the master bar; a blend's channels and the panels have
+    // their own, and the master bar beside them would repeat one.
+    QVERIFY(masterBarShown(0, 0));
+    QVERIFY(!masterBarShown(3, 0));   // a blend of three layers
+    QVERIFY(!masterBarShown(0, 2));   // a 1 x 2 split
+    QVERIFY(!masterBarShown(0, 4));
+    QVERIFY(!masterBarShown(2, 2));
+}

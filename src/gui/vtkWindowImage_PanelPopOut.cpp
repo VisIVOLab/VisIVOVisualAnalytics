@@ -15,12 +15,16 @@
 #include "vtkWindowImage.h"
 
 #include "ImagePanelChrome.h"
+#include "ImagePanels.h"
 #include "LayerListModel.h"   // src/, not src/gui/
 #include "PaneGrid.h"
 #include "Pane2DView.h"
 #include "ui_vtkWindowImage.h"
 
 #include <vtkImageData.h>
+#include <vtkImageSlice.h>
+#include <vtkLinearTransform.h>
+#include <vtkMatrix4x4.h>
 #include <vtkLookupTable.h>
 
 #include <QCloseEvent>
@@ -237,6 +241,19 @@ void vtkWindowImage::fillPanelPopOut(int panel)
     const QString map = QString::fromStdString(this->layers->getColorMapName(row));
     const QString name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
     const QString unit = this->layerValueUnit(row);
+    // A layer rotated onto the base grid is drawn by a transform on its actor in the main view;
+    // this window shows the pixels as the layer holds them, so the base's sky axes would name
+    // other places. The picture says so and the axes stay off for it (#920).
+    bool rotated = false;
+    if (const vtkImageSlice *actor = this->layers->getLayerActor(row)) {
+        if (auto *t = const_cast<vtkImageSlice *>(actor)->GetUserTransform()) {
+            const vtkMatrix4x4 *m = t->GetMatrix();
+            rotated = visivo::panels::isRotatedLayer(m->GetElement(0, 0), m->GetElement(1, 0));
+        }
+    }
+    const bool axes = this->showWcsAxes && !rotated;
+    const QString qualifier = rotated ? unit + u" · rotated layer, shown unrotated (no sky axes)"_s
+                                      : unit;
     // What the view was last filled with: nothing is touched while it is still current (this
     // runs after every frame). The axes' visibility is part of it, so the View-menu toggle
     // reaches the window.
@@ -248,7 +265,7 @@ void vtkWindowImage::fillPanelPopOut(int panel)
                                 .arg(gamma, 0, 'g', 8)
                                 .arg(range[0], 0, 'g', 10)
                                 .arg(range[1], 0, 'g', 10)
-                                .arg(this->showWcsAxes ? 1 : 0);
+                                .arg((axes ? 1 : 0) + (rotated ? 2 : 0));
     if (key == slot.key)
         return;
     // The camera stays through a new image of the same layer (the main view's level-of-detail
@@ -262,9 +279,9 @@ void vtkWindowImage::fillPanelPopOut(int panel)
         view->cameraState(focal, scale);
     slot.key = key;
     slot.filledFor = layerNow;
-    win->setLabels(name.size() > 48 ? name.left(45) + u"..."_s : name, unit);
+    win->setLabels(name.size() > 48 ? name.left(45) + u"..."_s : name, qualifier);
     view->setBarTitle(unit);
-    view->setWcsAxesVisible(this->showWcsAxes);
+    view->setWcsAxesVisible(axes);
     view->setImageData(image, range[0], range[1], mode);
     view->setColorMap(map, mode, gamma, /*clampOutliersTransparent=*/false);
     if (keepCamera) {

@@ -248,6 +248,16 @@ inline QString intensityAxisLabel(const QString &unit, const QString &note,
                     : QStringLiteral("Intensity (%1)").arg(u);
 }
 
+/// The y-axis title of a region's mean spectrum: the intensity title with "Mean value" for its
+/// first word, so it names the same unit ("Mean value (Jy/beam)").
+inline QString meanValueAxisLabel(const QString &intensityLabel)
+{
+    const QString word = QStringLiteral("Intensity");
+    return intensityLabel.startsWith(word)
+            ? QStringLiteral("Mean value") + intensityLabel.mid(word.size())
+            : QStringLiteral("Mean value");
+}
+
 /// The Inspector's "Unit" value.
 inline QString unitDisplay(const QString &unit, const QString &note)
 {

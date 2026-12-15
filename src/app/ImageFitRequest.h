@@ -380,6 +380,20 @@ inline Request toFileUnits(Request r, double scale)
     return r;
 }
 
+/// The brightnesses of a fit that is being set up (guess peaks, background level and
+/// slopes) times @p factor: Show as changed the unit they are typed in, and a value the
+/// user fixed keeps its physical size (#920).
+inline void scaleBrightnesses(QList<Guess> &guesses, Background &background, double factor)
+{
+    if (factor == 1.0 || !(factor > 0.0) || !std::isfinite(factor))
+        return;
+    for (Guess &g : guesses)
+        g.peak *= factor;   // NaN (not set yet) stays NaN
+    background.c0 *= factor;
+    background.cx *= factor;
+    background.cy *= factor;
+}
+
 /// The answer in the unit shown: peaks, background, residual rms (with their
 /// errors) and the model and residual maps times @p scale, named @p unit.
 inline void toDisplayUnits(Result &r, double scale, const QString &unit)

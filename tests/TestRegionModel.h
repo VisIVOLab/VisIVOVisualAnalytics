@@ -49,6 +49,7 @@ private slots:
     void treeFollowsTheList();
     void aRowCarriesWhatWasMeasuredOnItsRegion();
     void aMovedRegionMarksItsMeasurementStale();
+    void aPolygonIsStaleOnlyWhenItsPointsMove();
     void aLineGetsAndLosesVertices();
     void aPolylineIsDrawnAndNamedAsAPath();
     void theNearestVertexIsTheOneUnderTheClick();

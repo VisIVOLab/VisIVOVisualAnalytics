@@ -22,6 +22,7 @@
 #include <QString>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace visivo {
@@ -122,6 +123,21 @@ inline QString linearFrameLabel(const QString &ctype1, const QString &ctype2)
             .arg(a.isEmpty() ? QStringLiteral("?") : a, b.isEmpty() ? QStringLiteral("?") : b);
 }
 
+/// The y axis' counterpart of tickLabelStride: labels are centred on their ticks, so each needs
+/// only its own height and the gap. The smallest divisor of @p intervals that leaves that between
+/// neighbours; 0 when even the two ends would overlap (a view too short for any label), so none is
+/// drawn (#916).
+inline int yTickLabelStride(double axisPx, double labelHeightPx, double gapPx, int intervals)
+{
+    if (intervals < 1 || !(axisPx > 0.0) || !std::isfinite(axisPx))
+        return 0;
+    for (int k = 1; k <= intervals; ++k) {
+        if (intervals % k == 0 && k * axisPx / intervals >= labelHeightPx + gapPx)
+            return k;
+    }
+    return 0;
+}
+
 /// What an axis of the image viewer is called. A linear WCS names its axes
 /// LINEAR, which says nothing (a smoothed slice and a projected map both write
 /// it): such an axis reads as the image's own x, y or z.
@@ -178,6 +194,27 @@ inline AxisFit fitAxisToImage(double viewportPx, double focal, double pxPerUnit,
     fit.worldHi = focal + (fit.screenHi - centre) / pxPerUnit;
     fit.valid = fit.screenHi - fit.screenLo >= minExtent;
     return fit;
+}
+
+/// A clipping plane of the plane of the image: a point on it and the normal, which points to the
+/// side that is kept (the way a mapper's clipping planes read it).
+struct FramePlane
+{
+    double originX{ 0.0 }, originY{ 0.0 };
+    double normalX{ 0.0 }, normalY{ 0.0 };
+};
+
+/// The four planes that keep what lies inside the frame the axes are drawn along, from its
+/// world extent (the two ends of either order). Lines drawn over the image (catalogue outlines)
+/// reach well past the axes otherwise: nothing but the camera bounds them (#916).
+inline std::array<FramePlane, 4> frameClipPlanes(double xA, double xB, double yA, double yB)
+{
+    const double x0 = std::min(xA, xB), x1 = std::max(xA, xB);
+    const double y0 = std::min(yA, yB), y1 = std::max(yA, yB);
+    return { { { x0, y0, 1.0, 0.0 },     // left edge, keeps x >= x0
+               { x1, y0, -1.0, 0.0 },    // right edge, keeps x <= x1
+               { x0, y0, 0.0, 1.0 },     // bottom edge, keeps y >= y0
+               { x0, y1, 0.0, -1.0 } } };   // top edge, keeps y <= y1
 }
 
 /// The celestial frame a 2-D image's first two axes are in, as the FITS WCS

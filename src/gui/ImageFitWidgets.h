@@ -38,6 +38,9 @@ public:
     void setGuesses(const QList<visivo::imagefit::Guess> &guesses);
     void appendGuesses(const QList<visivo::imagefit::Guess> &guesses);
     void setBackground(const visivo::imagefit::Background &background);
+    /// Show as changed the unit brightnesses are typed in: the peaks in the table and
+    /// the background a refit starts from keep their physical value (#920).
+    void rescaleBrightness(double factor);
 
     /// What the tool will fit ("this image", "Moment 0, channels 12-80").
     void setSourceText(const QString &text);

@@ -25,6 +25,10 @@ LteInputGate::LteInputGate(QAction *action, QObject *parent) : QObject(parent), 
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(kDebounceMs);
     connect(&m_debounce, &QTimer::timeout, this, &LteInputGate::listNow);
+    // A tool that was on stays clickable (keepOn) so it can be turned off; once it is off, the
+    // gate applies again, or it would stay enabled with too few inputs until the next listing.
+    if (m_action)
+        connect(m_action.data(), &QAction::toggled, this, [this](bool) { apply(m_hasDataset); });
     // Raised on whichever thread opened or closed the dataset: hop to ours. The hop goes
     // through the application object, which outlives every gate, so a gate that is being
     // destroyed is never touched from another thread; the QPointer is read on the GUI thread.

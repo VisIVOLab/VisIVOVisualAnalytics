@@ -3,6 +3,7 @@
 #include <vtkActor.h>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
+#include <vtkPlaneCollection.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -104,6 +105,13 @@ void CatalogueOverlayLayer::addTo(vtkRenderer *renderer)
     renderer->AddActor(actor);
     renderer->AddActor(hoverActor);
     renderer->AddActor(selectionActor);
+}
+
+void CatalogueOverlayLayer::setClippingPlanes(vtkPlaneCollection *planes)
+{
+    for (auto *a : { actor.Get(), hoverActor.Get(), selectionActor.Get() })
+        if (a && a->GetMapper())
+            a->GetMapper()->SetClippingPlanes(planes);
 }
 
 void CatalogueOverlayLayer::removeFrom(vtkRenderer *renderer)

@@ -362,8 +362,8 @@ void TestLayerBlend::outsideTheLayerIsBlankAndBlanksDoNotBleed()
 {
     const std::vector<float> src = { 1, kNaN, 1, 1 };   // 2 x 2, one blank
     const FloatImage img{ src.data(), 2, 2 };
-    QVERIFY(std::isnan(sampleBilinear(img, -0.6, 0)));
-    QVERIFY(std::isnan(sampleBilinear(img, 0, 1.6)));
+    QVERIFY(std::isnan(sampleBilinear(img, -1.1, 0)));
+    QVERIFY(std::isnan(sampleBilinear(img, 0, 2.1)));
     // Between a blank and a value, the value is not pulled towards zero.
     QCOMPARE(sampleBilinear(img, 0.5, 0.0), 1.f);
     const std::vector<float> allBlank = { kNaN, kNaN };
@@ -465,4 +465,27 @@ void TestLayerBlend::aBarsColourIsTheColourThePictureAdds()
     double same[3] = { full[0], full[1], full[2] };
     applyGain(same, ChannelGain{ 1.f, 1.f, 1.f });
     QCOMPARE(same[1], full[1]);
+}
+
+void TestLayerBlend::aPixelHalfALayerPixelPastTheEdgeKeepsTheEdgeValue()
+{
+    // Issue #916: a coarse layer's footprint ended short of the base's last rows, which were
+    // left without its colour. Within half a layer pixel of the edge the edge pixel's value
+    // is kept; further out is still no data.
+    const std::vector<float> src = { 5, 6, 7, 8 };   // 2 x 2
+    const FloatImage img{ src.data(), 2, 2 };
+    QCOMPARE(sampleBilinear(img, 0, -0.7), 5.f);     // below the bottom row
+    QCOMPARE(sampleBilinear(img, 1, 1.9), 8.f);      // above the top row, at the right edge
+    QCOMPARE(sampleBilinear(img, -0.9, 0), 5.f);     // left of the first column
+    QVERIFY(std::isnan(sampleBilinear(img, 0, -1.01)));
+    QVERIFY(std::isnan(sampleBilinear(img, 2.01, 0)));
+    // Through the resampling: a layer twice as coarse that starts 1.4 base pixels up: base row
+    // 0 is at layer y -0.7, 0.2 layer pixels past the footprint, and still takes the edge value.
+    Affine2D toBase;
+    toBase.a = 2;
+    toBase.d = 2;
+    toBase.f = 1.4;
+    std::vector<float> out(4 * 1);
+    resampleRows(img, toBase, 1, 4, 0, 1, out.data());
+    QCOMPARE(out[0], 5.f);
 }

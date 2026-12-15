@@ -353,6 +353,15 @@ def _explicit_opacity_floor(opacity_points) -> float | None:
     return floor
 
 
+def _explicit_opacity_top(opacity_points) -> float | None:
+    """The value at which the client's opacity first reaches its largest: where
+    the ramp saturates (None when it never rises)."""
+    peak = max((a for _, a in opacity_points), default=0.0)
+    if peak <= 0.0:
+        return None
+    return next(x for x, a in opacity_points if a >= peak)
+
+
 #: The opacity the ramp gives a voxel at the threshold.
 THRESHOLD_OPACITY = 0.25
 

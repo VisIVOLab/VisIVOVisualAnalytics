@@ -257,3 +257,20 @@ void TestLayerSelection::compare_aSegmentTurnsOnlyItsOwnSwitch()
         QCOMPARE(int(s.blend) + int(s.swipe) + int(s.step), mode == CompareMode::Overlay ? 0 : 1);
     }
 }
+
+void TestLayerSelection::compare_blendComesBackWhenThePanelsEndAlone()
+{
+    // Issue #916: Blend was on, the panels started and turned it off; ending them gives it back.
+    QVERIFY(blendReturnsAfterPanels(true, false, false, false, false, false, 3));
+    // Blend was not on: nothing to give back.
+    QVERIFY(!blendReturnsAfterPanels(false, false, false, false, false, false, 3));
+    // Another way of showing several layers began as the panels ended: it keeps the window.
+    QVERIFY(!blendReturnsAfterPanels(true, true, false, false, false, false, 3));
+    QVERIFY(!blendReturnsAfterPanels(true, false, true, false, false, false, 3));
+    QVERIFY(!blendReturnsAfterPanels(true, false, false, true, false, false, 3));
+    // Blend asked for again by hand, or the panels are on again.
+    QVERIFY(!blendReturnsAfterPanels(true, false, false, false, true, false, 3));
+    QVERIFY(!blendReturnsAfterPanels(true, false, false, false, false, true, 3));
+    // A sum of one layer is no blend: layers were removed meanwhile.
+    QVERIFY(!blendReturnsAfterPanels(true, false, false, false, false, false, 1));
+}

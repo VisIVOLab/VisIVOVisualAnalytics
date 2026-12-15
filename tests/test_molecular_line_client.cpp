@@ -207,6 +207,12 @@ void TestMolecularLineClient::theInferredUnitIsPreferredAndSaidOnTheAxis()
              QStringLiteral("Intensity (Jy/beam)"));
     QCOMPARE(beam::intensityAxisLabel(QString(), QStringLiteral("unknown")),
              QStringLiteral("Intensity (unit unknown)"));
+    // A region's mean spectrum names the same unit on its axis.
+    QCOMPARE(beam::meanValueAxisLabel(QStringLiteral("Intensity (Jy/beam)")),
+             QStringLiteral("Mean value (Jy/beam)"));
+    QCOMPARE(beam::meanValueAxisLabel(QStringLiteral("Intensity (K, no BUNIT)")),
+             QStringLiteral("Mean value (K, no BUNIT)"));
+    QCOMPARE(beam::meanValueAxisLabel(QStringLiteral("Intensity")), QStringLiteral("Mean value"));
     // Typing Jy/beam over an inferred K changes the label, which the cube window
     // writes into the last probed curve (a spectrum pinned after it is not "K").
     QVERIFY(beam::intensityAxisLabel(QStringLiteral("Jy/beam"), note, QStringLiteral("user"))

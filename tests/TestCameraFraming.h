@@ -23,4 +23,5 @@ private slots:
     void theStripRoundTripsAndKeepsRelativeZoom();
     void theStripMovesThePictureUp();
     void theBackendTwinGivesTheSameNumbers();
+    void theResetKeyIsRWithoutModifiers();
 };

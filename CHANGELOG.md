@@ -37,6 +37,74 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The spectrum x-axis of a SPECLNMF cube reads Frequency**, not the raw CTYPE. Wavelength,
   wavenumber, energy, redshift and speed axes get readable names as well.
 
+### Cube window and dialog follow-ups from a code review (#921)
+
+- **Key R in the 3-D view** refits the box to the pane, with the channel strip taken into
+  account, instead of VTK's bare camera reset that could leave the box outside a wide, short pane.
+- **The spectrum row** takes the full-resolution samples when a region's answer arrives, so a fit
+  or an export from the row no longer reads the preview curve.
+- **Layered spectra** keep the case of an SI prefix in the unit: MJy/sr and mJy/sr (10^9 apart)
+  no longer share one value axis.
+- **Streamed 3-D views** read the camera for the colour bars after the resize has reached the
+  backend (`RemoteRenderWidget::resizeSent`), not at the widget's own Resize event.
+- **VLKB "Download & Open"** keeps the selection order alive until every request has settled, so
+  closing the inventory no longer drops a cutout that waited behind an earlier one.
+- **LTE with a fixed T_ex** no longer asks for the 12CO main-beam efficiency: the backend does
+  not read 12CO then. The command is gated again when it is switched off with one input left.
+- **A region's mean spectrum** names its unit on the value axis ("Mean value (Jy/beam)").
+- **The VLKB inventory window** closes with Cmd+W like the other windows, and the busy cursor it
+  set while cutouts were out no longer outlives it.
+- **HI Mass distance** typed in one viewer is shown at once in the panels of the other open
+  viewers.
+
+### Image window: items from the 1.6.0 pre-release pass (#916)
+
+- **Blend comes back when the panels end.** Starting the panels turns Blend off (the sum would
+  cover every panel); ending them left the window on Overlay. Blend now returns, unless Step,
+  Swipe, Blink or a Blend asked for by hand has started in the meantime.
+- **The axes follow a resized view.** They are placed at the end of a frame, so a view that
+  changed size (a dock opening, a plot taking the row under the image, Clear All Catalogue
+  Overlays) kept the old size's ticks and y title, the title partly under the plot, until the next
+  pan or zoom. The view now draws one more frame once it has its size.
+- **Catalogue outlines stop at the axes.** Filament and source outlines, their hover and their
+  selection are clipped to the frame the axes are drawn along instead of reaching over the labels.
+  The panels keep clipping with their own viewports.
+- **No colour-less strip at a blend's edge.** A layer whose pixels are coarser than the base's
+  ended up to half a pixel short of the base's last rows, which then had the other layers' colours
+  only (a magenta line in a red, green, blue blend). A base pixel within half a layer pixel of the
+  layer's edge now takes the edge pixel's value; farther out is still no data.
+- **Short views drop the y labels that would overlap.** With the catalogue dock and a plot row open
+  the image view can be a few dozen points high: the y labels are thinned to every second or
+  fourth, or left out when not even the two ends fit. The x title is kept clear of the bottom of
+  the view by its own measured box.
+- **One colour bar beside the panels, not two.** A queued update of the blend's bars could run after
+  the panels had started and bring the window's single bar back next to theirs.
+
+### Image window: nine fixes from a code review (#920)
+
+- **Gaussian fit.** The peaks and background typed in the fit table keep their physical value when
+  Show as changes unit (a peak fixed at 1000 mJy/beam becomes 1 Jy/beam), and the recipe records the
+  request that was sent, not one rebuilt in the unit shown when the fit finished; a fit that ends
+  after Show as changed lands in the unit now shown.
+- **Spectral Index** opens for two file layers whose headers carry no frequency; the dialog prefills
+  the frequencies it finds in the headers (a WAVELEN of 70 or 160 is micrometres, as in Hi-GAL,
+  not metres) and the user types the others. Layers that all say the
+  same frequency (the Stokes companions), and maps computed in the window, do not enable it.
+- **Remove Layer on the base during a Blend** keeps the layers the user had on, instead of
+  rebuilding the window with every layer hidden, and a layer shown in its file's unit becomes the
+  base in that unit, not in the one last used for the file.
+- **A moved polygon** marks its region statistics as changed, and a polygon that did not move no
+  longer does; each shape is compared on the fields it is made of.
+- **Pixel Histogram** is cleared when the layer in view is constant or all NaN: the bars, the Low and
+  High markers and the data range go, so nothing edits the previous layer's colour range.
+- **A cube added as a layer** confirms a blank-looking probe on the whole plane (within a 256 MB
+  read budget) before skipping the channel, so a channel with a few finite pixels is no longer
+  taken as blank.
+- **Smooth / Regrid** names and records the result after the image it was started on, even if
+  "Image to filter" changes while it runs.
+- **A layer rotated onto the base grid, popped out of a panel,** says it is shown unrotated and
+  leaves the sky axes off rather than labelling it with the base's coordinates.
+
 ### Backend follow-ups from a code review (#922)
 
 - **A band-merged catalogue keeps a source's first valid position.** When the first row of a
@@ -45,7 +113,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   valid; a source with no valid pair keeps what the archive wrote.
 - **RGB figure colour bars follow each channel's stretch.** The small bars were always linear.
   A channel may now carry `stretch` and `gamma` (linear when absent) and its bar is drawn with the
-  same normalisation as the figure's colour bar.
+  same normalisation as the figure's colour bar. The image window sends each layer's own stretch
+  and gamma with its channel, and the tick labels of a stretched bar are spaced along the bar so
+  they no longer run into each other.
 - **A hanging SIMBAD mirror no longer uses up the whole deadline.** Listing the output fields was
   asked once per field, each waiting out its own timeout inside a handler that swallowed the
   failure, so the healthy mirror was never tried. A failure of the host now moves on to the next
