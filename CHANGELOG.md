@@ -30,6 +30,20 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **HI Mass distance** typed in one viewer is shown at once in the panels of the other open
   viewers.
 
+### Backend follow-ups from a code review (#922)
+
+- **A band-merged catalogue keeps a source's first valid position.** When the first row of a
+  designation held the archive's -9999 marker in its position, the source kept the marker and
+  was drawn nowhere. The merge now takes the first row whose longitude and latitude are both
+  valid; a source with no valid pair keeps what the archive wrote.
+- **RGB figure colour bars follow each channel's stretch.** The small bars were always linear.
+  A channel may now carry `stretch` and `gamma` (linear when absent) and its bar is drawn with the
+  same normalisation as the figure's colour bar.
+- **A hanging SIMBAD mirror no longer uses up the whole deadline.** Listing the output fields was
+  asked once per field, each waiting out its own timeout inside a handler that swallowed the
+  failure, so the healthy mirror was never tried. A failure of the host now moves on to the next
+  host after one request capped at 15 s, and the hanging host is tried last for a while.
+
 ### Quality of the VR refinement tiers against a level-0 reference (#897)
 
 - **Measured, not assumed.** `validation/vr_refinement_tiers.py` sends the headset's poses to the

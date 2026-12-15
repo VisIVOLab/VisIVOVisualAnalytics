@@ -136,3 +136,33 @@ def test_disagreeing_values_of_a_merged_source_are_named_in_the_note(tmp_path):
     # Band columns that only one row fills, and positions that agree, are not conflicts.
     clean = _catalogue_csv_metadata(_write(tmp_path, REPEATED))["notes"]
     assert "different values" not in clean[0]
+
+
+def test_the_merge_takes_the_first_valid_position_not_a_marker(tmp_path):
+    # The first row of S1 carries the archive's -9999 in its position (issue #922):
+    # the source must sit where its second row says, longitude and latitude together.
+    text = ("designationft,glonft,glatft,flux70\n"
+            "S1,-9999,-9999,1.5\nS1,10.2,0.15,2.5\nS2,10.5,0.2,2.0\n")
+    frame = _catalogue_load_dataframe(_write(tmp_path, text), "csv")
+    s1 = frame[frame["designationft"] == "S1"].iloc[0]
+    assert (s1["glonft"], s1["glatft"]) == (10.2, 0.15)
+    assert s1["flux70"] == 1.5                       # the other columns still keep the first value
+    assert len(frame) == 2
+
+
+def test_a_pair_is_not_mixed_from_two_rows(tmp_path):
+    # Longitude valid in the first row, latitude only in the second: the pair of
+    # the second row, never longitude from one and latitude from the other.
+    text = ("designationft,glonft,glatft\n"
+            "S1,10.0,-9999\nS1,10.2,0.15\nS2,10.5,0.2\n")
+    frame = _catalogue_load_dataframe(_write(tmp_path, text), "csv")
+    s1 = frame[frame["designationft"] == "S1"].iloc[0]
+    assert (s1["glonft"], s1["glatft"]) == (10.2, 0.15)
+
+
+def test_a_source_with_no_valid_position_keeps_what_the_archive_wrote(tmp_path):
+    text = "designationft,glonft,glatft\nS1,-9999,-9999\nS1,-9999,-9999\nS2,10.5,0.2\n"
+    frame = _catalogue_load_dataframe(_write(tmp_path, text), "csv")
+    s1 = frame[frame["designationft"] == "S1"].iloc[0]
+    assert (s1["glonft"], s1["glatft"]) == (-9999, -9999)
+    assert len(frame) == 2

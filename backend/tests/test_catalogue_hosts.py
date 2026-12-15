@@ -700,7 +700,9 @@ def test_real_simbad_client_is_bound_per_host_and_released(synthetic_fits_image)
     hosts = [u.split("/")[2] for u, _ in sent]
     assert set(hosts) == {"simbad.cds.unistra.fr", "simbad.harvard.edu"}
     assert hosts.index("simbad.harvard.edu") > hosts.index("simbad.cds.unistra.fr")
-    assert sent[0][1] == (6.0, 120.0) and sent[-1][1] == (6.0, 60.0)
+    # The first request of each host is its field list (issue #922), under the short cap.
+    assert sent[0][1] == (6.0, ch.FIELD_LIST_READ_SECONDS)
+    assert sent[-1][1] == (6.0, ch.FIELD_LIST_READ_SECONDS)
     assert [a.host for a in info.value.attempts] == ["simbad.cds.unistra.fr", "simbad.harvard.edu"]
     assert _cached_query_tap.cache_info().currsize == 0
 
@@ -745,3 +747,60 @@ def test_concurrent_requests_demote_consistently_and_never_share_a_host():
     for t in threads:
         t.join()
     assert outcomes == ["raised"] * 20 and ch.ordered_hosts("vizier")[0] == "vizier.cds.unistra.fr"
+
+
+# ── SIMBAD field discovery on a host that hangs (issue #922) ─────────────────
+
+def test_a_host_that_hangs_on_the_field_list_is_left_for_the_next_one(synthetic_fits_image):
+    """The first host never answers the field list: it is given up on after ONE
+    request (not one per field), demoted, and the healthy mirror answers."""
+    from app.compute.astrometry import worker_crossmatch
+
+    asked: dict[str, int] = {}
+    seen_timeouts = []
+
+    def fake_simbad(host, row_limit):
+        client = MagicMock()
+        if "cds" in host:
+            def hang(field):
+                asked[host] = asked.get(host, 0) + 1
+                raise requests.exceptions.ReadTimeout("read timed out")
+            client.add_votable_fields.side_effect = hang
+        client.query_region.return_value = []
+        seen_timeouts.append(host)
+        return client
+
+    with patch("app.compute.astrometry.simbad_client", fake_simbad):
+        result = worker_crossmatch(str(synthetic_fits_image), 60.0, "simbad", 50)
+    assert seen_timeouts == ["simbad.cds.unistra.fr", "simbad.harvard.edu"]
+    assert asked == {"simbad.cds.unistra.fr": 1}
+    assert result["catalogue_host"] == "simbad.harvard.edu"
+    assert ch.ordered_hosts("simbad")[0] == "simbad.harvard.edu"   # the hanging host is demoted
+
+
+def test_a_field_the_library_does_not_know_is_skipped_not_fatal():
+    simbad = MagicMock()
+    simbad.add_votable_fields.side_effect = [ValueError("unknown field"), None, None, None]
+    ch.simbad_add_fields(simbad, ("ra", "dec", "ra(d)", "dec(d)"))
+    assert simbad.add_votable_fields.call_count == 4
+
+
+def test_the_field_list_has_a_short_read_timeout_and_the_query_its_own():
+    """Capped while the fields are listed, restored for the query itself."""
+    simbad = MagicMock()
+    mounted = []
+    simbad._session.mount.side_effect = lambda prefix, adapter: mounted.append((prefix, adapter))
+    with patch.dict("os.environ", {"VISIVO_CATALOGUE_READ_TIMEOUT": "120"}):
+        seen = []
+        simbad.add_votable_fields.side_effect = lambda f: seen.append(len(mounted))
+        ch.simbad_add_fields(simbad, ("ra",))
+    assert seen == [2]                  # http + https mounted before the request
+    assert len(mounted) == 4            # and mounted again afterwards for the query
+    capped, restored = mounted[0][1], mounted[2][1]
+    sent = {}
+    for name, adapter in (("capped", capped), ("restored", restored)):
+        with patch("requests.adapters.HTTPAdapter.send",
+                   side_effect=lambda r, **kw: sent.setdefault(name, kw["timeout"])):
+            adapter.send(MagicMock())
+    assert sent["capped"][1] == ch.FIELD_LIST_READ_SECONDS
+    assert sent["restored"][1] == 120.0

@@ -508,6 +508,38 @@ def simbad_client(host: str, row_limit: int) -> Any:
     return simbad
 
 
+#: Read timeout for the SIMBAD field list, a small metadata request: a host that
+#: does not answer it in this time is hanging, not slow on a large cone.
+FIELD_LIST_READ_SECONDS = 15.0
+
+
+def simbad_add_fields(simbad: Any, fields: tuple[str, ...]) -> None:
+    """Ask ``simbad`` for the output ``fields`` it offers (astroquery fetches the
+    list of fields from the host first, so this is a network request).
+
+    A field this astroquery does not know is skipped, as the versions differ in
+    what they output by default. A failure of the HOST is not: it propagates, so
+    that :func:`query_with_mirrors` moves on to the next host instead of every
+    field waiting out its own timeout on a host that hangs (issue #922). The wait
+    is capped at :data:`FIELD_LIST_READ_SECONDS`, and a host that gives no answer
+    in that time is reported with a reason that puts it behind the others."""
+    connect, read = attempt_timeouts()
+    _timeout_session(simbad._session, connect, min(read, FIELD_LIST_READ_SECONDS))  # noqa: SLF001
+    try:
+        for field in fields:
+            try:
+                simbad.add_votable_fields(field)
+            except Exception as exc:  # noqa: BLE001 — sorted into "this host" or "this field"
+                reason = host_failure(exc)
+                if reason is None:
+                    continue
+                if reason.startswith("no answer in time"):
+                    raise UnusableReply("connection failed (no answer to its field list)") from exc
+                raise
+    finally:
+        _timeout_session(simbad._session, connect, read)  # noqa: SLF001
+
+
 def simbad_release(simbad: Any) -> None:
     """Let go of what a SIMBAD client keeps. astroquery caches every TAP query in a
     module-level ``lru_cache(256)`` keyed on the client's TAP object; a client per
