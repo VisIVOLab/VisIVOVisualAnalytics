@@ -3007,6 +3007,8 @@ void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay
     // The layer was shown in a unit of its own (#882): the base opens in it.
     if (display.valid && !display.unit.isEmpty())
         this->brightnessControl()->wantUnit(display.unit);
+    else if (display.valid)
+        this->brightnessControl()->keepFileUnit();   // not the unit last used for that file (#920)
 }
 
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)

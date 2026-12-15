@@ -848,28 +848,7 @@ double vtkWindowImage::layerWavelengthMetres(int row, bool fetch)
     if (path.isEmpty())
         return std::numeric_limits<double>::quiet_NaN();
     const QStringList cards = fetch ? this->layerCardsForPath(path) : m_layerCards.value(path);
-    const auto number = [&cards](const QString &key) {
-        bool ok = false;
-        const double v = visivo::layerctx::headerKeyword(cards, key).toDouble(&ok);
-        return ok && std::isfinite(v) && v > 0.0 ? v : std::numeric_limits<double>::quiet_NaN();
-    };
-    for (const char *key : { "WAVELENG", "WAVELEN", "WAVELNTH" }) {
-        const double v = number(QString::fromLatin1(key));
-        if (std::isfinite(v))
-            return v;
-    }
-    // A spectral axis of a 2-D image (degenerate third axis).
-    for (int axis = 3; axis <= 4; ++axis) {
-        const QString ctype = visivo::layerctx::headerKeyword(cards, u"CTYPE%1"_s.arg(axis)).trimmed().toUpper();
-        const double crval = number(u"CRVAL%1"_s.arg(axis));
-        if (!std::isfinite(crval))
-            continue;
-        if (ctype.startsWith(u"FREQ"_s))
-            return 299792458.0 / crval;
-        if (ctype.startsWith(u"WAVE"_s))
-            return crval;
-    }
-    return std::numeric_limits<double>::quiet_NaN();
+    return visivo::layerctx::wavelengthMetres(cards);
 }
 
 void vtkWindowImage::setMakeRgbToolOn(bool on)

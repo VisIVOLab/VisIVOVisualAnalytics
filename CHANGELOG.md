@@ -20,14 +20,16 @@ through a default mask, and every tool takes its parameters in the Inspector.
   request that was sent, not one rebuilt in the unit shown when the fit finished; a fit that ends
   after Show as changed lands in the unit now shown.
 - **Spectral Index** opens for two file layers whose headers carry no frequency; the dialog prefills
-  the frequencies it finds in the headers and the user types the others. Layers that all say the
+  the frequencies it finds in the headers (a WAVELEN of 70 or 160 is micrometres, as in Hi-GAL,
+  not metres) and the user types the others. Layers that all say the
   same frequency (the Stokes companions), and maps computed in the window, do not enable it.
 - **Remove Layer on the base during a Blend** keeps the layers the user had on, instead of
-  rebuilding the window with every layer hidden.
+  rebuilding the window with every layer hidden, and a layer shown in its file's unit becomes the
+  base in that unit, not in the one last used for the file.
 - **A moved polygon** marks its region statistics as changed, and a polygon that did not move no
   longer does; each shape is compared on the fields it is made of.
-- **Pixel Histogram** is cleared when the layer in view is constant or all NaN, so its markers no
-  longer edit the previous layer's colour range.
+- **Pixel Histogram** is cleared when the layer in view is constant or all NaN: the bars, the Low and
+  High markers and the data range go, so nothing edits the previous layer's colour range.
 - **A cube added as a layer** confirms a blank-looking probe on the whole plane (within a 256 MB
   read budget) before skipping the channel, so a channel with a few finite pixels is no longer
   taken as blank.
@@ -45,7 +47,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **RGB figure colour bars follow each channel's stretch.** The small bars were always linear.
   A channel may now carry `stretch` and `gamma` (linear when absent) and its bar is drawn with the
   same normalisation as the figure's colour bar. The image window sends each layer's own stretch
-  and gamma with its channel.
+  and gamma with its channel, and the tick labels of a stretched bar are spaced along the bar so
+  they no longer run into each other.
 - **A hanging SIMBAD mirror no longer uses up the whole deadline.** Listing the output fields was
   asked once per field, each waiting out its own timeout inside a handler that swallowed the
   failure, so the healthy mirror was never tried. A failure of the host now moves on to the next
