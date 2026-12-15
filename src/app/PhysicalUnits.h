@@ -296,9 +296,42 @@ inline BrightnessOffers parseBrightnessOffers(const QJsonObject &o)
 }
 
 /// A unit from a FITS header or a backend product, read on screen: the micro
-/// sign a header cannot hold ("uJy/beam km/s") is written as one.
+/// sign a header cannot hold ("uJy/beam km/s") is written as one, and a unit a
+/// pipeline wrote all in capitals ("JY/BEAM", "KM/S") is put in the usual case
+/// ("Jy/beam", "km/s"). A unit with any lower-case letter is spelt on purpose and
+/// keeps its case; K and mK are left alone (a capital K is the kelvin), and so are MJY and MHZ,
+/// which capitals cannot tell from the mega- and the milli- prefix (MJy/sr is megajansky).
 inline QString prettyUnit(QString unit)
 {
+    static const QRegularExpression lower(QStringLiteral("[a-z]"));
+    if (!unit.contains(lower)) {
+        static const QHash<QString, QString> usual = {
+            { QStringLiteral("JY"), QStringLiteral("Jy") },
+            { QStringLiteral("UJY"), QStringLiteral("uJy") },
+            { QStringLiteral("BEAM"), QStringLiteral("beam") },
+            { QStringLiteral("PIXEL"), QStringLiteral("pixel") },
+            { QStringLiteral("PIX"), QStringLiteral("pix") },
+            { QStringLiteral("SR"), QStringLiteral("sr") },
+            { QStringLiteral("KM"), QStringLiteral("km") },
+            { QStringLiteral("M"), QStringLiteral("m") },
+            { QStringLiteral("S"), QStringLiteral("s") },
+            { QStringLiteral("HZ"), QStringLiteral("Hz") },
+            { QStringLiteral("KHZ"), QStringLiteral("kHz") },
+            { QStringLiteral("GHZ"), QStringLiteral("GHz") },
+        };
+        // Whole words only: M_SUN and W/M2 are not units this table spells.
+        static const QRegularExpression word(QStringLiteral("(?<![A-Za-z_0-9])[A-Z]+(?![A-Za-z_0-9])"));
+        QString out;
+        qsizetype last = 0;
+        for (auto it = word.globalMatch(unit); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            out += QStringView(unit).mid(last, m.capturedStart() - last);
+            out += usual.value(m.captured(), m.captured());
+            last = m.capturedEnd();
+        }
+        out += QStringView(unit).mid(last);
+        unit = out;
+    }
     static const QRegularExpression micro(QStringLiteral("(?<![A-Za-z])u(?=(Jy|K)(?![A-Za-z]))"));
     return unit.replace(micro, QStringLiteral("µ"));
 }

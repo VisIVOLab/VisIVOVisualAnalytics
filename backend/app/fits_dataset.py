@@ -13,7 +13,7 @@ from astropy.io import fits
 from astropy import units as u
 from astropy.wcs import WCS
 
-from .display_units import spectral_unit_spelling
+from .display_units import default_spectral_unit, spectral_unit_spelling
 
 logger = logging.getLogger("visivo.fits")
 
@@ -1384,10 +1384,11 @@ class ScientificFitsDataset:
                 axis_label,
                 axis_unit or "-",
             )
+            coords_linear = self._linear_axis_coordinates(spectral_fits_axis, channel_start, channel_end)
             return {
-                "coordinates": self._linear_axis_coordinates(spectral_fits_axis, channel_start, channel_end),
+                "coordinates": coords_linear,
                 "axis_type": axis_label,
-                "axis_unit": axis_unit,
+                "axis_unit": axis_unit or default_spectral_unit(axis_label, coords_linear),
                 "axis_label": axis_label,
                 "fits_axis": spectral_fits_axis,
                 "world_axis": max(0, spectral_fits_axis - 1),
@@ -1396,10 +1397,11 @@ class ScientificFitsDataset:
         pixel_naxis = int(self.wcs.pixel_n_dim)
         world_naxis = int(self.wcs.world_n_dim)
         if pixel_naxis <= 0 or world_naxis <= 0:
+            coords_linear = self._linear_axis_coordinates(spectral_fits_axis, channel_start, channel_end)
             return {
-                "coordinates": self._linear_axis_coordinates(spectral_fits_axis, channel_start, channel_end),
+                "coordinates": coords_linear,
                 "axis_type": axis_label,
-                "axis_unit": axis_unit,
+                "axis_unit": axis_unit or default_spectral_unit(axis_label, coords_linear),
                 "axis_label": axis_label,
                 "fits_axis": spectral_fits_axis,
                 "world_axis": max(0, spectral_fits_axis - 1),
@@ -1481,7 +1483,11 @@ class ScientificFitsDataset:
             axis_unit = world_unit
         # One spelling on every route: the header's, WCSLIB's ('m s-1') and
         # astropy's ('m / s') meet in the display name (#582, #742).
-        axis_unit = spectral_unit_spelling(axis_unit)
+        # No CUNIT and no unit from the WCS either (an MFImage SPECLNMF axis): Hz for a
+        # frequency axis whose values are plausible in Hz, so a moment 0 is not left in the
+        # bare brightness unit.
+        axis_unit = (spectral_unit_spelling(axis_unit)
+                     or default_spectral_unit(axis_label, coordinates))
         return {
             "coordinates": coordinates,
             "axis_type": axis_label,

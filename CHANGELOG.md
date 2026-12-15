@@ -13,6 +13,17 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube pass items from the 1.6.0 pre-release (#916)
+
+- **Moment 0 of a SPECLNMF cube is in Jy/beam Hz.** The MFImage sub-band axis carries no CUNIT3
+  and WCSLIB does not know it, so the backend had no spectral unit and left moment 0 in the bare
+  brightness unit although the map is a sum over the channel width. A frequency axis (FREQ or
+  SPECLNMF) with no CUNIT now reads as Hz when its values are plausible frequencies in Hz; a header
+  in GHz with no CUNIT is still not guessed. A unit a pipeline wrote in capitals ("JY/BEAM") is
+  shown as Jy/beam.
+- **The spectrum x-axis of a SPECLNMF cube reads Frequency**, not the raw CTYPE. Wavelength,
+  wavenumber, energy, redshift and speed axes get readable names as well.
+
 ### Backend follow-ups from a code review (#922)
 
 - **A band-merged catalogue keeps a source's first valid position.** When the first row of a

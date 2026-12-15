@@ -4512,7 +4512,9 @@ BackendMomentResult BackendClient::parseMomentResultObject(const QJsonObject &ob
     result.spectralQuantity = object.value(QStringLiteral("spectral_quantity")).toString();
     result.spectralFrame = object.value(QStringLiteral("spectral_frame")).toString();
     result.restFreqHz = object.value(QStringLiteral("rest_freq_hz")).toDouble(0.0);
-    result.momentUnit = object.value(QStringLiteral("moment_unit")).toString();
+    // Read on screen: a pipeline that writes BUNIT upper case ("JY/BEAM") is shown as Jy/beam.
+    result.momentUnit = visivo::units::prettyUnit(
+            object.value(QStringLiteral("moment_unit")).toString());
     result.bunit = object.value(QStringLiteral("bunit")).toString();
     result.wcsStatus = object.value(QStringLiteral("wcs_status")).toString(QStringLiteral("ok"));
     result.wcsWarningMessage = object.value(QStringLiteral("wcs_warning_message")).toString();
@@ -4660,7 +4662,8 @@ BackendSaveMomentFitsResult BackendClient::parseSaveMomentFitsObject(const QJson
     result.rangeMin          = obj.value(QStringLiteral("range_min")).toDouble();
     result.rangeMax          = obj.value(QStringLiteral("range_max")).toDouble();
     result.bunit             = obj.value(QStringLiteral("bunit")).toString();
-    result.momentUnit        = obj.value(QStringLiteral("moment_unit")).toString();
+    result.momentUnit        = visivo::units::prettyUnit(
+            obj.value(QStringLiteral("moment_unit")).toString());
     return result;
 }
 

@@ -80,7 +80,29 @@ void TestSpectralAxisInfer::unknownNonEmpty_isGenericSpectralInferred()
     const auto d = inferSpectralAxisDescriptor(QStringLiteral("WAVE"), QStringLiteral("m"), true);
     QCOMPARE(d.kind, SpectralAxisKind::GenericSpectral);
     QVERIFY(d.inferred);
-    QCOMPARE(d.label, QStringLiteral("WAVE"));   // label = the raw CTYPE
+    QCOMPARE(d.label, QStringLiteral("Wavelength"));   // a readable name, not the raw CTYPE
+    QCOMPARE(d.sourceLabel, QStringLiteral("WAVE"));   // the CTYPE stays available for conversions
+}
+
+void TestSpectralAxisInfer::unknownCtype_keepsTheRawCtypeAsLabel()
+{
+    const auto d = inferSpectralAxisDescriptor(QStringLiteral("XYZ-ODD"), QStringLiteral("m"), true);
+    QCOMPARE(d.kind, SpectralAxisKind::GenericSpectral);
+    QCOMPARE(d.label, QStringLiteral("XYZ-ODD"));
+}
+
+void TestSpectralAxisInfer::speclnmf_isFrequencyNotTheRawCtype()
+{
+    // Issue #916: the MFImage sub-band axis was titled with the raw "SPECLNMF".
+    for (const QString &ctype : { QStringLiteral("SPECLNMF"), QStringLiteral("speclnmf ") }) {
+        const auto d = inferSpectralAxisDescriptor(ctype, QStringLiteral("Hz"), true);
+        QCOMPARE(d.kind, SpectralAxisKind::Frequency);
+        QCOMPARE(d.label, QStringLiteral("Frequency"));
+        QVERIFY(d.physical);
+        QVERIFY(d.inferred);          // by one writer's convention, not by the standard
+        QVERIFY(!d.trusted);
+        QCOMPARE(d.sourceLabel, ctype.trimmed());
+    }
 }
 
 void TestSpectralAxisInfer::unknownEmpty_isGenericSpectralNotInferred()

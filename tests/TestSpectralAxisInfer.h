@@ -19,6 +19,8 @@ private slots:
     void containsVelo_isGenericVelocity();
     void chan_isChannelNonPhysical();
     void unknownNonEmpty_isGenericSpectralInferred();
+    void unknownCtype_keepsTheRawCtypeAsLabel();
+    void speclnmf_isFrequencyNotTheRawCtype();
     void unknownEmpty_isGenericSpectralNotInferred();
     void caseInsensitive_lowercaseFreq();
     void unitIsTrimmed();

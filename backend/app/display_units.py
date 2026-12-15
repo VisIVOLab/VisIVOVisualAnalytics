@@ -88,6 +88,30 @@ def spectral_unit_spelling(text: str | None) -> str:
     return named if named in ALL_SPECTRAL_UNITS else (text or "").strip()
 
 
+#: Radio frequencies land in Hz between 10 MHz and 1 THz; a value far outside that says a
+#: header with no CUNIT is in some other unit (GHz), and guessing would be worse than
+#: stopping (the RM synthesis reads the same bounds).
+PLAUSIBLE_FREQUENCY_HZ = (1e7, 1e12)
+
+
+def default_spectral_unit(ctype: str | None, coordinates) -> str:
+    """``Hz`` for a frequency axis (FREQ, or SPECLNMF, which is what Obit MFImage
+    writes for the sub-band axis and WCSLIB does not know) that has no CUNIT, when its
+    values are plausible frequencies in Hz; otherwise empty, the unit is not guessed.
+    Without it a moment 0 of such a cube came out in the bare brightness unit
+    although it is a sum over the channel width in Hz (issue #916)."""
+    import numpy as np  # noqa: PLC0415
+
+    if not (ctype or "").strip().upper().startswith(("FREQ", "SPECLNMF")):
+        return ""
+    values = np.abs(np.asarray(coordinates, dtype=np.float64))
+    if values.size == 0 or not np.isfinite(values).any():
+        return ""
+    median = float(np.nanmedian(values[np.isfinite(values)]))
+    low, high = PLAUSIBLE_FREQUENCY_HZ
+    return "Hz" if low <= median <= high else ""
+
+
 def spectral_unit_options(unit) -> list[str]:
     """The units a spectral axis in ``unit`` (an astropy unit, or its text) can
     be shown in; empty when it is neither a velocity nor a frequency."""

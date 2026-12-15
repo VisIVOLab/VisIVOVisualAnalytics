@@ -13,6 +13,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
+from ..display_units import PLAUSIBLE_FREQUENCY_HZ
 from ..fits_dataset import ScientificFitsDataset, lazy_index, mfimage_subbands  # noqa: F401
 from ._common import (  # noqa: F401
     clamped_sqrt,
@@ -338,7 +339,8 @@ def _frequencies_hz(dataset: ScientificFitsDataset, n_freq: int) -> np.ndarray:
         # outside that says the header is in some other unit, and guessing
         # would be worse than stopping.
         median = float(np.nanmedian(np.abs(coords)))
-        scale = 1.0 if 1e7 <= median <= 1e12 else 0.0
+        low, high = PLAUSIBLE_FREQUENCY_HZ
+        scale = 1.0 if low <= median <= high else 0.0
         if scale == 0.0:
             raise ValueError(
                 f"{dataset.path} has no CUNIT on its spectral axis and its values "

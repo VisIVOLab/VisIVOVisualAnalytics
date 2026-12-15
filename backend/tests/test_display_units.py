@@ -251,3 +251,55 @@ from app.display_units import spectral_unit_spelling
 ])
 def test_spectral_unit_spelling(text, spelling):
     assert spectral_unit_spelling(text) == spelling
+
+
+def _speclnmf_cube(tmp_path, *, cunit=None):
+    """An MFImage-style sub-band cube: CTYPE3 = SPECLNMF in Hz, no CUNIT3 unless
+    ``cunit`` says one (WCSLIB does not know the axis, so it gives no unit)."""
+    h = fits.Header()
+    h["CTYPE1"], h["CTYPE2"] = "GLON-SIN", "GLAT-SIN"
+    h["CRVAL1"], h["CRVAL2"], h["CRPIX1"], h["CRPIX2"] = 0.0, 2.5, 2.0, 2.0
+    h["CDELT1"], h["CDELT2"], h["CUNIT1"], h["CUNIT2"] = -1e-4, 1e-4, "deg", "deg"
+    h["CTYPE3"], h["CRPIX3"] = "SPECLNMF", 1.0
+    if cunit:
+        h["CUNIT3"] = cunit
+    h["CRVAL3"], h["CDELT3"] = 1.2e9, 5.0e7
+    h["BUNIT"] = "JY/BEAM"
+    path = tmp_path / "speclnmf.fits"
+    fits.PrimaryHDU(np.ones((4, 3, 4), np.float32), header=h).writeto(path)
+    return str(path)
+
+
+def test_default_spectral_unit_is_hz_only_for_plausible_frequencies():
+    from app.display_units import default_spectral_unit
+    assert default_spectral_unit("SPECLNMF", [1.2e9, 1.25e9]) == "Hz"
+    assert default_spectral_unit("freq-obs", [1.4e9]) == "Hz"
+    # A GHz header with no CUNIT must not be read as Hz.
+    assert default_spectral_unit("SPECLNMF", [1.28, 1.34]) == ""
+    assert default_spectral_unit("WAVE", [1.2e9]) == ""      # not a frequency CTYPE
+    assert default_spectral_unit("VRAD", [1.2e9]) == ""
+    assert default_spectral_unit("SPECLNMF", []) == ""
+
+
+def test_moment0_of_a_speclnmf_cube_without_cunit_is_per_hertz(tmp_path):
+    """Issue #916: a SPECLNMF axis with no CUNIT3 gave moment 0 the bare brightness
+    unit although the map is a sum over the channel width in Hz."""
+    result = worker_moment(_speclnmf_cube(tmp_path), 0, 0, 3, False, 0.0)
+    assert result["spectral_axis_unit"] == "Hz"
+    assert result["moment_unit"] == "JY/BEAM Hz"
+    # 4 channels of 1 Jy/beam times 5e7 Hz
+    assert result["range_max"] == pytest.approx(4 * 5.0e7, rel=1e-5)
+
+
+def test_a_cunit_in_the_header_still_wins_over_the_default(tmp_path):
+    result = worker_moment(_speclnmf_cube(tmp_path, cunit="kHz"), 0, 0, 3, False, 0.0)
+    assert result["spectral_axis_unit"] == "kHz"
+
+
+def test_a_speclnmf_axis_in_ghz_without_cunit_stays_unitless(tmp_path):
+    """The unit is not guessed when the values are not plausible Hz."""
+    path = _speclnmf_cube(tmp_path)
+    with fits.open(path, mode="update") as hdul:
+        hdul[0].header["CRVAL3"], hdul[0].header["CDELT3"] = 1.28, 0.0575
+    result = worker_moment(path, 0, 0, 3, False, 0.0)
+    assert result["spectral_axis_unit"] == ""
