@@ -437,6 +437,41 @@ def headline(raws: list[dict]) -> list[str]:
     return lines + [""]
 
 
+def depth_summary(raws: list[dict]) -> list[str]:
+    """The depth error per cube and frame kind, over the six views (three poses,
+    full and crop): the median over the views of each view's median and of its
+    95th percentile (level-0 voxels, views with a depth only), and the range of
+    the share of the reference's samples the frame lacks. "no depth in k of n":
+    the views whose error rests on too few samples or lacks over
+    {maxm:.0%} of them. The table of the technical VR reference."""
+    kinds = (("whole level", "Whole level"), ("blocks", "Blocks"), ("inset alone", "Inset alone"))
+    out = ["## Depth error against the level-0 depth", "",
+           "Median over the views of each view's median / 95th percentile |error| in level-0 voxels, then the range of "
+           "the share of the reference's samples the frame lacks (views with fewer than {mins} samples or over {maxm:.0%} "
+           "missing have no depth).".format(mins=MIN_DEPTH_SAMPLES, maxm=MAX_DEPTH_MISSING), "",
+           "| run | " + " | ".join(k[1] for k in kinds) + " |", "|---|" + "---|" * len(kinds)]
+    for raw in raws:
+        if not is_base(raw):
+            continue
+        rows = rows_of(raw)
+        cells = []
+        for prefix, _ in kinds:
+            sel = [r for r in rows if r["name"].startswith(prefix) and r["depth_n"] is not None]
+            ok = [r for r in sel if not r["depth_note"]]
+            miss = [100.0 * r["depth_missing"] for r in sel if r["depth_missing"] is not None]
+            lo_hi = (f"{min(miss):.0f} to {max(miss):.0f}" if round(min(miss)) != round(max(miss)) else f"{min(miss):.0f}") if miss else ""
+            span = f"{lo_hi} % missing" if miss else "-"
+            if ok:
+                text = (f"{np.median([r['depth_med_vox'] for r in ok]):.3g} / "
+                        f"{np.median([r['depth_p95_vox'] for r in ok]):.3g}")
+                text += f", {span}" + (f" (no depth in {len(sel) - len(ok)} of {len(sel)})" if len(ok) < len(sel) else "")
+            else:
+                text = f"no depth, {span}"
+            cells.append(text)
+        out.append(f"| {raw['label']} | " + " | ".join(cells) + " |")
+    return out + [""]
+
+
 def report(out: Path) -> None:
     raws = [json.loads(p.read_text()) for p in sorted(out.glob("*/raw.json"))]
     lines = ["# VR refinement tiers against a level-0 reference (epic #897)", "",
@@ -455,6 +490,7 @@ def report(out: Path) -> None:
     lines[2] = lines[2].format(eye=raws[0]["eye_px"] if raws else "?", deg=raws[0]["inset_deg"] if raws else 0,
                                dwell=STILL_DWELL_MS, mins=MIN_DEPTH_SAMPLES, maxm=MAX_DEPTH_MISSING)
     lines += headline(raws)
+    lines += depth_summary(raws)
     allrows = []
     for raw in raws:
         mc = raw["machine"]

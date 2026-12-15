@@ -1025,7 +1025,9 @@ class StereoMixin:
         view = StereoView(camera, focus, None if crop is None else tuple(crop),
                           self._ooc_opacity_floor(),
                           int(getattr(getattr(self, "view", None), "blend_mode", 0) or 0) == 0,
-                          getattr(self, "_clip_plane", None) is not None)
+                          getattr(self, "_clip_plane", None) is not None,
+                          self._ooc_opacity_top(),
+                          self.view.explicit_tf is not None and bool(self.view.log_scalars))
         return self._ooc.show_stereo(self._renderer, (pose.width, pose.height), view, side)
 
     def _volume_pixels(self, getter: str, shape: tuple[int, ...]) -> np.ndarray:
