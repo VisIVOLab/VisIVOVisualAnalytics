@@ -28,4 +28,5 @@ private slots:
     void saved_theBoxesShowTheUsersChoiceUnderTheComposite();
     void compare_theSegmentFollowsTheSwitchThatIsOn();
     void compare_aSegmentTurnsOnlyItsOwnSwitch();
+    void compare_blendComesBackWhenThePanelsEndAlone();
 };

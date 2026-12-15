@@ -2286,6 +2286,18 @@ bool vtkWindowImage::eventFilter(QObject *watched, QEvent *event)
         && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange)) {
         elideLayerSettingsHeader();
     }
+    // The axes are placed at the end of a frame, so a frame drawn at the new size still has
+    // the old size's ticks and titles: one more frame once the widget has its size. A dock
+    // that opens, a result plot that takes the row under the image, a panel that hides all
+    // change it (#916).
+    if (ui && watched == ui->vtk && event->type() == QEvent::Resize
+        && !this->m_wcsResizeRenderQueued) {
+        this->m_wcsResizeRenderQueued = true;
+        QTimer::singleShot(0, this, [this]() {
+            this->m_wcsResizeRenderQueued = false;
+            this->requestWcsOverlayRender();
+        });
+    }
     // (#577) PgUp / PgDn step through the layers in Step mode, over the image
     // and over the layer list (which would otherwise move its own selection).
     if (ui && this->m_stepActive && event->type() == QEvent::KeyPress

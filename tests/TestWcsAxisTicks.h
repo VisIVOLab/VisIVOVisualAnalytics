@@ -31,4 +31,6 @@ private slots:
     void theFrameRowNamesTheFrameTheAxesAreDrawnIn();
     void aLatitudeFirstCubeIsNotCalledNonCelestial();
     void theAxesRunPastTheImageWithTheWorldUnderThem();
+    void outlinesAreClippedToTheFrameOfTheAxes();
+    void yLabelsThinOutInAShortView();
 };

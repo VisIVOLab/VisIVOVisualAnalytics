@@ -275,13 +275,19 @@ struct FloatImage
 
 /// The value of \a src at fractional pixel index (x, y): bilinear over the
 /// FINITE neighbours (a blank neighbour does not darken the edge next to it),
-/// NaN outside the image or when all four neighbours are blank. Pixel centres
+/// NaN outside the image (but not within half a pixel of its edge, where the edge pixel's value
+/// is kept) or when all four neighbours are blank. Pixel centres
 /// are at integer indices, so a sample on a pixel returns that pixel exactly.
 inline float sampleBilinear(const FloatImage &src, double x, double y)
 {
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
-    if (!src.data || !(x > -0.5) || !(y > -0.5) || !(x < src.width - 0.5)
-        || !(y < src.height - 0.5))
+    // A base pixel whose centre is up to half a source pixel past the footprint still overlaps
+    // the layer's edge pixel (a coarser layer's edge falls inside a finer base's last rows): it
+    // takes that pixel's value instead of counting as no data, which left an edge strip with
+    // the other layers' colours only (#916). Farther out is no data.
+    constexpr double kEdgeReach = 0.5;
+    if (!src.data || !(x > -0.5 - kEdgeReach) || !(y > -0.5 - kEdgeReach)
+        || !(x < src.width - 0.5 + kEdgeReach) || !(y < src.height - 0.5 + kEdgeReach))
         return nan;
     const double fx = std::floor(x), fy = std::floor(y);
     const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy);

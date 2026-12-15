@@ -682,6 +682,14 @@ inline double barRightInset(double paneW, double imageRight, double gap, double 
     return std::max(0.0, paneW - (imageRight + std::max(0.0, gap - pad) + reach));
 }
 
+/// Whether the window's own bar (the master layer's) stands in the strip beside the image. It
+/// is the bar of the plain view only: a blend has one bar per channel and the panels one per
+/// panel, and the single bar beside them would repeat one of those (#916).
+inline bool masterBarShown(int channelBars, int panelBars)
+{
+    return channelBars <= 0 && panelBars <= 0;
+}
+
 } // namespace visivo::colourbar
 
 namespace visivo::isolegend {

@@ -23,6 +23,7 @@
 
 class vtkActor;
 class vtkCellArray;
+class vtkPlaneCollection;
 class vtkPoints;
 class vtkPolyData;
 class vtkRenderer;
@@ -92,6 +93,10 @@ struct CatalogueOverlayLayer
     QColor effectiveColour() const;
 
     void addTo(vtkRenderer *renderer);
+    /// Keeps the outlines (the overlay's, the hover's and the selection's) inside @p planes;
+    /// null lets them reach as far as they go. The collection is shared, not copied: changing
+    /// its planes moves the clip of every overlay at once.
+    void setClippingPlanes(vtkPlaneCollection *planes);
     /// Takes the actors and the labels off @p renderer.
     void removeFrom(vtkRenderer *renderer);
     /// Hides what is drawn and gives back the arrays of the sources: a catalogue of
