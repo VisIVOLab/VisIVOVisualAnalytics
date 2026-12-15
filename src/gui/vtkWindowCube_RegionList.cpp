@@ -1467,7 +1467,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         sp.values = meanValues;
         sp.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s
                                                         : this->spectralAxisTitle();
-        sp.yLabel = u"Mean value"_s;
+        sp.yLabel = visivo::beam::meanValueAxisLabel(this->intensityAxisLabel());
         sp.unit = visivo::spectrumrow::unitOfAxisTitle(this->intensityAxisLabel());
         sp.label = productLabel;
         this->m_products1d.insert(pid, sp);
@@ -1495,7 +1495,9 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                 this->probePlotWidget = new ProfileWidget(this);
                 this->probePlotWidget->setBackend(this->remoteBackendUrl, this->remoteBackendToken);
                 this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
-                this->probePlotWidget->setupSpectrumPlot(this->spectralAxisTitle(), u"Mean value"_s);
+                this->probePlotWidget->setupSpectrumPlot(
+                        this->spectralAxisTitle(),
+                        visivo::beam::meanValueAxisLabel(this->intensityAxisLabel()));
                 this->probePlotWidget->applyPlotTheme(this->m_darkPlots);
                 this->pushSpectralAxisContext(this->probePlotWidget);
                 // QPointer is not nulled before destroyed() fires.

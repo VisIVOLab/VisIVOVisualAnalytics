@@ -27,6 +27,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   closing the inventory no longer drops a cutout that waited behind an earlier one.
 - **LTE with a fixed T_ex** no longer asks for the 12CO main-beam efficiency: the backend does
   not read 12CO then. The command is gated again when it is switched off with one input left.
+- **A region's mean spectrum** names its unit on the value axis ("Mean value (Jy/beam)").
+- **The VLKB inventory window** closes with Cmd+W like the other windows, and the busy cursor it
+  set while cutouts were out no longer outlives it.
 - **HI Mass distance** typed in one viewer is shown at once in the panels of the other open
   viewers.
 

@@ -59,7 +59,7 @@ public:
     explicit VLKBInventoryTree(const QByteArray &votable,
                                 const QString    &posCutout,
                                 QWidget          *parent = nullptr);
-    ~VLKBInventoryTree() override = default;
+    ~VLKBInventoryTree() override;
 
     /// Returns the vtkWindowImage that was opened from this inventory session,
     /// or nullptr if it has never been set or has since been closed.
