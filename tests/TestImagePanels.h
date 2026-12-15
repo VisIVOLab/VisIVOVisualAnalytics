@@ -43,4 +43,5 @@ private slots:
     void panelShown_onlyTheMaximisedOne();
     void zoomOut_keepsWhatTheSingleViewShowedWhole();
     void sliceDepth_isBehindTheOverlays();
+    void aRotatedLayerIsToldFromAnUpright();
 };

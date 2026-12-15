@@ -1092,6 +1092,30 @@ void TestRegionModel::aMovedRegionMarksItsMeasurementStale()
     QVERIFY(!plain.tooltip.contains(u"measure"_s));
 }
 
+void TestRegionModel::aPolygonIsStaleOnlyWhenItsPointsMove()
+{
+    // A polygon is its points: the centre is not serialised, so a recorded one holds the
+    // default while the live one may hold a derived value (#920).
+    Region poly;
+    poly.shape = Shape::Polygon;
+    poly.points = { { 0, 0 }, { 10, 0 }, { 5, 8 } };
+    poly.center = { 5.0, 2.7 };
+    RegionList list;
+    const int id = list.add(poly);
+    const QVariantMap measured = toCanonical(*list.find(id), 0.0).toVariantMap();
+    QVERIFY(!geometryChangedSince(*list.find(id), measured));
+    Region moved = *list.find(id);
+    for (Vec2 &v : moved.points)
+        v[0] += 3.0;
+    QVERIFY(geometryChangedSince(moved, measured));
+    // Another shape stays comparable on the fields it is made of.
+    Region circ = circle(4, 4, 2);
+    const QVariantMap circleMeasured = toCanonical(circ, 0.0).toVariantMap();
+    QVERIFY(!geometryChangedSince(circ, circleMeasured));
+    circ.radius = 3.0;
+    QVERIFY(geometryChangedSince(circ, circleMeasured));
+}
+
 void TestRegionModel::treeFollowsTheList()
 {
     RegionList list;

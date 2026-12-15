@@ -234,6 +234,8 @@ void FilterFitsDialog::accept()
     const QString url = m_backendUrl;
     const QString token = m_backendToken;
     const QString path = m_path;
+    m_runPath = m_path;
+    m_runLabel = m_inputLabel;
     const double fwhm = smooth ? m_fwhm->value() : 0.0;
     const int factor = regrid ? m_factor->value() : 1;
     const QString combine = m_combine->currentData().toString();
@@ -295,8 +297,8 @@ void FilterFitsDialog::onFinished()
                     ? visivo::beam::formatAngularSize(result.smoothFwhmArcsec / 3600.0)
                     : u"%1 px"_s.arg(result.smoothFwhmPixels, 0, 'f', 2);
     QVariantMap parameters;
-    parameters.insert(u"Input"_s, m_inputLabel);
-    parameters.insert(u"Input file"_s, m_path);
+    parameters.insert(u"Input"_s, m_runLabel);
+    parameters.insert(u"Input file"_s, m_runPath);
     if (!smoothText.isEmpty())
         parameters.insert(u"Smoothing FWHM"_s, smoothText);
     if (result.regridFactor > 1) {
@@ -305,7 +307,7 @@ void FilterFitsDialog::onFinished()
     }
     parameters.insert(u"Output file"_s, result.workspaceFilename);
     parameters.insert(u"Original"_s, u"kept; the result is a separate layer"_s);
-    emit filtered(result.outputPath, m_inputLabel,
+    emit filtered(result.outputPath, m_runLabel,
                   visivo::layersource::filterDescription(smoothText, result.regridFactor),
                   parameters);
     QDialog::accept();

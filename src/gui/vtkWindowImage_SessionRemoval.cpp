@@ -414,7 +414,9 @@ visivo::removal::LayerDisplay vtkWindowImage::captureLayerDisplay(int row) const
         d.unitScale = held.scale;
     }
     d.opacity = this->layers->getLayerOpacity(row);
-    const QList<bool> shown = this->layers->visibility();
+    // What the user has on: under a blend the actors are hidden, and the layers would come
+    // back off in the rebuilt window (#920).
+    const QList<bool> shown = this->userLayerVisibility();
     d.visible = row < shown.size() ? shown.at(row) : true;
     return d;
 }

@@ -499,3 +499,13 @@ void TestImagePanels::sliceDepth_isBehindTheOverlays()
     QVERIFY(kSliceDepth < 0.0);
     QVERIFY(kSliceDepth > -1.0);
 }
+
+void TestImagePanels::aRotatedLayerIsToldFromAnUpright()
+{
+    // ImageLayer's transform is a rotation about the corner: its matrix starts (cos, sin).
+    const double angle = 30.0 * M_PI / 180.0;
+    QVERIFY(!isRotatedLayer(1.0, 0.0));
+    QVERIFY(isRotatedLayer(std::cos(angle), std::sin(angle)));
+    QVERIFY(isRotatedLayer(-1.0, 0.0));   // a half turn
+    QVERIFY(!isRotatedLayer(1.0, 1e-12));
+}

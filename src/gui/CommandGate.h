@@ -153,14 +153,17 @@ inline Gate faradayRm(int layerCount)
                         .arg(layerCount));
 }
 
-/// The spectral index compares two layers at different frequencies. @p wavelengthsMetres
-/// has one entry per layer, NaN where the layer's header gives no wavelength or
-/// frequency (WAVELENG, or a FREQ/WAVE spectral axis). Stokes companions share the
-/// base's frequency, so they do not count as a second one. @p unreadHeaders counts
-/// the layers whose header has not arrived yet (read on a worker thread): they are
-/// "frequency unknown" for now, and the tooltip says the frequencies are being read.
+/// The spectral index compares two layers at two frequencies. The dialog lets the user type
+/// both, so two layers whose headers give none are enough (#920); the headers only prefill it.
+/// @p wavelengthsMetres has one entry per layer, NaN where the layer's header gives no
+/// wavelength or frequency (WAVELENG, or a FREQ/WAVE spectral axis). What the headers do rule
+/// out is a window whose layers all say the same frequency (the Stokes companions share the
+/// base's): there is no index to take. @p unreadHeaders counts the layers whose header has not
+/// arrived yet (read on a worker thread): the answer waits for them, and the tooltip says the
+/// frequencies are being read.
 inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres, int unreadHeaders = 0)
 {
+    const int layers = static_cast<int>(wavelengthsMetres.size());
     int known = 0;
     bool distinct = false;
     double first = 0.0;
@@ -177,12 +180,19 @@ inline Gate spectralIndex(const std::vector<double> &wavelengthsMetres, int unre
     // Headers still on their way: the answer is not known yet, so say so.
     if (unreadHeaders > 0)
         return deny(QStringLiteral("Reading layer frequencies\u2026"));
+    if (layers < 2)
+        return deny(QStringLiteral(
+                "Needs two layers of the same field: add a second map with \"Add layer\" in "
+                "the left dock."));
+    // A layer without a frequency in its header: the user types it in the dialog.
+    if (known < layers)
+        return allow();
     return deny(QStringLiteral(
                         "Needs two layers at different frequencies (a WAVELENG header or a "
-                        "frequency axis): this window has %1 with a known frequency, and the "
-                        "Stokes companions share the base image's. Add a layer of the same "
+                        "frequency axis): all %1 here are at the same one (the Stokes "
+                        "companions share the base image's). Add a layer of the same "
                         "field at another frequency with \"Add layer\" in the left dock.")
-                        .arg(known));
+                        .arg(layers));
 }
 
 // ── What the data has (issue #860) ──────────────────────────────────────────

@@ -13,6 +13,27 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: nine fixes from a code review (#920)
+
+- **Gaussian fit.** The peaks and background typed in the fit table keep their physical value when
+  Show as changes unit (a peak fixed at 1000 mJy/beam becomes 1 Jy/beam), and the recipe records the
+  request that was sent, not one rebuilt in the unit shown when the fit finished.
+- **Spectral Index** opens for two layers whose headers carry no frequency; the dialog prefills the
+  frequencies it finds in the headers and the user types the others. Layers that all say the same
+  frequency (the Stokes companions) still cannot be compared.
+- **Remove Layer on the base during a Blend** keeps the layers the user had on, instead of
+  rebuilding the window with every layer hidden.
+- **A moved polygon** marks its region statistics as changed, and a polygon that did not move no
+  longer does; each shape is compared on the fields it is made of.
+- **Pixel Histogram** is cleared when the layer in view is constant or all NaN, so its markers no
+  longer edit the previous layer's colour range.
+- **A cube added as a layer** confirms a blank-looking probe on the whole plane before skipping the
+  channel, so a channel with a few finite pixels is no longer taken as blank.
+- **Smooth / Regrid** names and records the result after the image it was started on, even if
+  "Image to filter" changes while it runs.
+- **A layer rotated onto the base grid, popped out of a panel,** says it is shown unrotated and
+  leaves the sky axes off rather than labelling it with the base's coordinates.
+
 ### Quality of the VR refinement tiers against a level-0 reference (#897)
 
 - **Measured, not assumed.** `validation/vr_refinement_tiers.py` sends the headset's poses to the

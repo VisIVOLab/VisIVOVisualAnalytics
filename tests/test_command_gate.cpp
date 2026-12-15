@@ -120,17 +120,18 @@ void TestCommandGate::faradayRmNeedsThreePairs()
 void TestCommandGate::spectralIndexNeedsTwoFrequencies()
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    // One layer, or none with a known frequency.
+    // Fewer than two layers: nothing to compare.
     QVERIFY(!spectralIndex({}).enabled);
     QVERIFY(!spectralIndex({ 0.21 }).enabled);
-    QVERIFY(!spectralIndex({ nan, nan }).enabled);
     // I, Q, U at one frequency (the Stokes companions): not a spectral index.
     const Gate stokes = spectralIndex({ 0.21, 0.21, 0.21 });
     QVERIFY(!stokes.enabled);
     QVERIFY(stokes.reason.contains(QStringLiteral("different frequencies")));
-    QVERIFY(stokes.reason.contains(QStringLiteral("3 with a known frequency")));
-    // A second layer without a header frequency does not count either.
-    QVERIFY(!spectralIndex({ 0.21, nan }).enabled);
+    QVERIFY(stokes.reason.contains(QStringLiteral("all 3")));
+    // Two maps whose headers give no frequency still reach the dialog, where the user types
+    // them (#920); so does one with a header and one without.
+    QVERIFY(spectralIndex({ nan, nan }).enabled);
+    QVERIFY(spectralIndex({ 0.21, nan }).enabled);
     // Headers still being read: unknown for now, and the tooltip says so.
     const Gate reading = spectralIndex({ 0.21, nan }, /*unreadHeaders=*/1);
     QVERIFY(!reading.enabled);
