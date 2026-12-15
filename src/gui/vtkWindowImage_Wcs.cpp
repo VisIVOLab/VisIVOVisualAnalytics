@@ -258,6 +258,7 @@ void vtkWindowImage::updateWcsOverlay()
                            .arg(imageData ? imageData->GetExtent()[2] : -1)
                            .arg(imageData ? imageData->GetExtent()[3] : -1);
         this->invalidateWcsOverlayCache();
+        this->clipCatalogueOverlays(nullptr);
         hideCustomWcsOverlay(this->overlayXAxis, this->overlayYAxis, this->overlayXTitleActor,
                              this->overlayYTitleActor, this->overlayXTickActors,
                              this->overlayYTickActors);
@@ -265,6 +266,7 @@ void vtkWindowImage::updateWcsOverlay()
     }
     this->setWcsOverlayVisible(this->showWcsAxes);
     if (!this->showWcsAxes || !renderer || !imageData) {
+        this->clipCatalogueOverlays(nullptr);
         return;
     }
     this->ensureOverlayTickActors(renderer);
@@ -296,6 +298,7 @@ void vtkWindowImage::updateWcsOverlay()
                            .arg(visible.ymin, 0, 'g', 12)
                            .arg(visible.ymax, 0, 'g', 12);
         this->invalidateWcsOverlayCache();
+        this->clipCatalogueOverlays(nullptr);
         hideCustomWcsOverlay(this->overlayXAxis, this->overlayYAxis, this->overlayXTitleActor,
                              this->overlayYTitleActor, this->overlayXTickActors,
                              this->overlayYTickActors);
@@ -349,6 +352,7 @@ void vtkWindowImage::updateWcsOverlay()
     if (!frame.valid) {
         // The pane is too small for the gutter and any room to label.
         this->invalidateWcsOverlayCache();
+        this->clipCatalogueOverlays(nullptr);
         hideCustomWcsOverlay(this->overlayXAxis, this->overlayYAxis, this->overlayXTitleActor,
                              this->overlayYTitleActor, this->overlayXTickActors,
                              this->overlayYTickActors);
@@ -363,6 +367,10 @@ void vtkWindowImage::updateWcsOverlay()
     const double axXmax = frame.xmax;
     const double axYmin = frame.ymin;
     const double axYmax = frame.ymax;
+    // The outlines over the image stop at this frame, as the axes do. A panel's viewport
+    // clips its own, and its frame is the first panel's only (#916).
+    const std::array<double, 4> worldFrame = { axXmin, axXmax, axYmin, axYmax };
+    this->clipCatalogueOverlays(this->panelsActive() ? nullptr : &worldFrame);
     configureAxisActor(this->overlayXAxis, axisX, bottomMargin, xRight, bottomMargin, true);
     configureAxisActor(this->overlayYAxis, axisX, yTop, axisX, bottomMargin, true);
     this->overlayXAxis->SetTitle("");

@@ -46,6 +46,7 @@
 #include <vtkActor2D.h>
 #include <vtkAxisActor2D.h>
 #include <vtkCommand.h>
+#include <vtkPlane.h>
 #include <vtkPolyDataMapper2D.h>
 #include <vtkContourTriangulator.h>
 #include <vtkCoordinate.h>
@@ -720,6 +721,9 @@ CatalogueOverlayLayer *vtkWindowImage::installCatalogueLayer(
     placed->actor->GetProperty()->SetColor(placed->colour.redF(), placed->colour.greenF(),
                                            placed->colour.blueF());
     placed->addTo(renderer);
+    // Inside the frame of the axes, as the others are.
+    if (m_catalogueClipOn)
+        placed->setClippingPlanes(m_catalogueClip);
     this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
     return placed;
 }
@@ -758,6 +762,37 @@ void vtkWindowImage::removeCatalogueLayer(int id)
     ui->vtk->renderWindow()->Render();
 }
 
+void vtkWindowImage::clipCatalogueOverlays(const std::array<double, 4> *worldFrame)
+{
+    if (!worldFrame) {
+        if (!m_catalogueClipOn)
+            return;
+        m_catalogueClipOn = false;
+        for (const auto &layer : m_catalogueLayers)
+            layer->setClippingPlanes(nullptr);
+        return;
+    }
+    const auto planes = visivo::frameClipPlanes((*worldFrame)[0], (*worldFrame)[1],
+                                                (*worldFrame)[2], (*worldFrame)[3]);
+    if (!m_catalogueClip) {
+        m_catalogueClip = vtkSmartPointer<vtkPlaneCollection>::New();
+        for (std::size_t i = 0; i < planes.size(); ++i)
+            m_catalogueClip->AddItem(vtkSmartPointer<vtkPlane>::New());
+    }
+    m_catalogueClip->InitTraversal();
+    for (const auto &p : planes) {
+        vtkPlane *plane = m_catalogueClip->GetNextItem();
+        plane->SetOrigin(p.originX, p.originY, 0.0);
+        plane->SetNormal(p.normalX, p.normalY, 0.0);
+    }
+    m_catalogueClip->Modified();
+    if (!m_catalogueClipOn) {
+        m_catalogueClipOn = true;
+        for (const auto &layer : m_catalogueLayers)
+            layer->setClippingPlanes(m_catalogueClip);
+    }
+}
+
 void vtkWindowImage::clearCatalogueOverlay()
 {
     if (const CatalogueOverlayLayer *active = this->activeCatalogue())
@@ -771,6 +806,9 @@ void vtkWindowImage::clearAllCatalogueOverlays()
         ids.push_back(layer->id);
     for (const int id : ids)
         this->removeCatalogueLayer(id);
+    // The tool rows and the table under the image go with the overlays and the view changes
+    // size; the axes are asked for again for the size it has now (#916).
+    this->requestWcsOverlayRender();
 }
 
 void vtkWindowImage::setActiveCatalogue(int id)

@@ -22,6 +22,7 @@
 #include <QString>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace visivo {
@@ -178,6 +179,27 @@ inline AxisFit fitAxisToImage(double viewportPx, double focal, double pxPerUnit,
     fit.worldHi = focal + (fit.screenHi - centre) / pxPerUnit;
     fit.valid = fit.screenHi - fit.screenLo >= minExtent;
     return fit;
+}
+
+/// A clipping plane of the plane of the image: a point on it and the normal, which points to the
+/// side that is kept (the way a mapper's clipping planes read it).
+struct FramePlane
+{
+    double originX{ 0.0 }, originY{ 0.0 };
+    double normalX{ 0.0 }, normalY{ 0.0 };
+};
+
+/// The four planes that keep what lies inside the frame the axes are drawn along, from its
+/// world extent (the two ends of either order). Lines drawn over the image (catalogue outlines)
+/// reach well past the axes otherwise: nothing but the camera bounds them (#916).
+inline std::array<FramePlane, 4> frameClipPlanes(double xA, double xB, double yA, double yB)
+{
+    const double x0 = std::min(xA, xB), x1 = std::max(xA, xB);
+    const double y0 = std::min(yA, yB), y1 = std::max(yA, yB);
+    return { { { x0, y0, 1.0, 0.0 },     // left edge, keeps x >= x0
+               { x1, y0, -1.0, 0.0 },    // right edge, keeps x <= x1
+               { x0, y0, 0.0, 1.0 },     // bottom edge, keeps y >= y0
+               { x0, y1, 0.0, -1.0 } } };   // top edge, keeps y <= y1
 }
 
 /// The celestial frame a 2-D image's first two axes are in, as the FITS WCS

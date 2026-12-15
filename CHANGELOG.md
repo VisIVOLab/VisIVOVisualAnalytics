@@ -13,6 +13,21 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: items from the 1.6.0 pre-release pass (#916)
+
+- **Blend comes back when the panels end.** Starting the panels turns Blend off (the sum would
+  cover every panel); ending them left the window on Overlay. Blend now returns, unless Step,
+  Swipe, Blink or a Blend asked for by hand has started in the meantime.
+- **The axes follow a resized view.** They are placed at the end of a frame, so a view that
+  changed size (a dock opening, a plot taking the row under the image, Clear All Catalogue
+  Overlays) kept the old size's ticks and y title, the title partly under the plot, until the next
+  pan or zoom. The view now draws one more frame once it has its size.
+- **Catalogue outlines stop at the axes.** Filament and source outlines, their hover and their
+  selection are clipped to the frame the axes are drawn along instead of reaching over the labels.
+  The panels keep clipping with their own viewports.
+- **One colour bar beside the panels, not two.** A queued update of the blend's bars could run after
+  the panels had started and bring the window's single bar back next to theirs.
+
 ### Backend follow-ups from a code review (#922)
 
 - **A band-merged catalogue keeps a source's first valid position.** When the first row of a

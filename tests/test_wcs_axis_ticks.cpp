@@ -463,3 +463,31 @@ void TestWcsAxisTicks::aLatitudeFirstCubeIsNotCalledNonCelestial()
     QCOMPARE(visivo::skyFrameFromHeader(u"GLAT-CAR"_s, u"GLON-CAR"_s, QString(), 2000.0),
              visivo::SkyFrame::None);
 }
+
+void TestWcsAxisTicks::outlinesAreClippedToTheFrameOfTheAxes()
+{
+    // Issue #916: the planes keep what is inside the frame the axes are drawn along.
+    const auto planes = visivo::frameClipPlanes(10.0, 90.0, 20.0, 60.0);
+    const auto kept = [&planes](double x, double y) {
+        for (const auto &p : planes)
+            if (p.normalX * (x - p.originX) + p.normalY * (y - p.originY) < 0.0)
+                return false;
+        return true;
+    };
+    QVERIFY(kept(50.0, 40.0));
+    QVERIFY(kept(10.0, 20.0));    // the frame's own corner is in
+    QVERIFY(kept(90.0, 60.0));
+    QVERIFY(!kept(9.0, 40.0));    // each side of the frame, one by one
+    QVERIFY(!kept(91.0, 40.0));
+    QVERIFY(!kept(50.0, 19.0));
+    QVERIFY(!kept(50.0, 61.0));
+    QVERIFY(!kept(-500.0, 900.0));
+    // The two ends of an axis may come either way round (a flipped image).
+    const auto flipped = visivo::frameClipPlanes(90.0, 10.0, 60.0, 20.0);
+    for (std::size_t i = 0; i < planes.size(); ++i) {
+        QCOMPARE(flipped[i].originX, planes[i].originX);
+        QCOMPARE(flipped[i].originY, planes[i].originY);
+        QCOMPARE(flipped[i].normalX, planes[i].normalX);
+        QCOMPARE(flipped[i].normalY, planes[i].normalY);
+    }
+}

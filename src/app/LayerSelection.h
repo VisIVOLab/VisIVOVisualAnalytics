@@ -222,6 +222,16 @@ inline CompareSwitches compareSwitchesFor(CompareMode mode)
     return s;
 }
 
+/// Whether Blend, which the panels turned off when they started, comes back when they
+/// end. The panels give way to Blend, so ending them is the user's way back to it; it does
+/// not come back when another way of showing several layers has started in the meantime
+/// (Step, Swipe, Blink, a Blend asked for again) or when fewer than two layers are left.
+inline bool blendReturnsAfterPanels(bool blendWasOn, bool step, bool swipe, bool blink,
+                                    bool blendOn, bool panelsOn, int layerCount)
+{
+    return blendWasOn && !step && !swipe && !blink && !blendOn && !panelsOn && layerCount >= 2;
+}
+
 }   // namespace visivo::layersel
 
 #endif   // LAYERSELECTION_H

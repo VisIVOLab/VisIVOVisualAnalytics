@@ -263,6 +263,8 @@ void vtkWindowImage::setPanelLayout(Layout layout)
             this->m_actStepLayers->setChecked(false);
         if (this->m_actBlink && this->m_actBlink->isChecked())
             this->m_actBlink->setChecked(false);
+        // Blend gives way, but the panels ending is the way back to it (#916).
+        this->m_blendBeforePanels = this->m_blendOn;
         if (this->m_blendOn)
             this->setBlendOn(false);
         if (this->m_swipeActive && this->m_actSwipe)
@@ -410,6 +412,24 @@ void vtkWindowImage::releasePanels()
     this->syncPanelToolbar();
     this->requestWcsOverlayRender();
     this->statusBar()->showMessage(u"Panels off: the layers you had on are back."_s, 4000);
+    // Blend, if it was on before the panels. Not here: a mode that ends the panels to start
+    // itself (Step, Swipe, Blink, Blend) sets its own switch after this returns, so the choice
+    // is made once the call that ended them is over.
+    if (wasActive && this->m_blendBeforePanels)
+        QTimer::singleShot(0, this, [this]() { this->resumeBlendAfterPanels(); });
+}
+
+void vtkWindowImage::resumeBlendAfterPanels()
+{
+    const bool wasOn = this->m_blendBeforePanels;
+    this->m_blendBeforePanels = false;
+    if (!this->layers)
+        return;
+    const bool blink = this->m_actBlink && this->m_actBlink->isChecked();
+    if (visivo::layersel::blendReturnsAfterPanels(wasOn, this->m_stepActive, this->m_swipeActive,
+                                                  blink, this->m_blendOn, this->panelsActive(),
+                                                  this->layers->rowCount()))
+        this->setBlendOn(true);
 }
 
 void vtkWindowImage::applyPanels()
@@ -613,9 +633,14 @@ void vtkWindowImage::updatePanelBars()
         // The unit or the colour map may have changed its width.
         this->m_panelGutterKey[static_cast<std::size_t>(i)] = { -1, -1, -1 };
     }
-    // The one bar of the window gives way to them, and comes back with the single view.
-    if (this->colourBar)
-        this->colourBar->setShown(count == 0);
+    // The one bar of the window gives way to them, and comes back with the single view (but
+    // not over the bars of a blend that is on again).
+    if (this->colourBar) {
+        const int channelBars = static_cast<int>(std::count_if(
+                this->m_rgbBars.begin(), this->m_rgbBars.end(),
+                [](const LutColourBar *bar) { return bar && bar->isShown(); }));
+        this->colourBar->setShown(visivo::colourbar::masterBarShown(channelBars, count));
+    }
 }
 
 void vtkWindowImage::layoutPanels()
