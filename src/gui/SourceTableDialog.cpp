@@ -224,7 +224,7 @@ void SourceTableDialog::buildUi()
     m_sourcesTable = new QTableWidget;
     m_sourcesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_sourcesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_sourcesTable->verticalHeader()->setVisible(false);
+    // m_sourcesTable->verticalHeader()->setVisible(false);
     m_sourcesTable->horizontalHeader()->setStretchLastSection(true);
     sourcesLayout->addWidget(withTickButtons(m_sourcesTable, u"Sources to query"_s), 1);
     m_tabs->addTab(sources, u"Sources"_s);
@@ -592,11 +592,11 @@ void SourceTableDialog::buildPreview(const QString &type, QTableWidget *table,
         productTree->expandAll();
     }
 
-    // One row per source: designation, l, b, how many datasets, then one
+    // One row per source: id, l, b, how many datasets, then one
     // coverage cell per survey.
     const QSignalBlocker quiet(table);   // filling is not the user ticking
     table->clear();
-    QStringList headers{ QString(), u"designation"_s, u"glon"_s, u"glat"_s, u"# cutouts"_s };
+    QStringList headers{ QString(), u"id"_s, u"glon"_s, u"glat"_s, u"# cutouts"_s };
     headers << surveys;
     table->setColumnCount(int(headers.size()));
     table->setHorizontalHeaderLabels(headers);
