@@ -895,6 +895,7 @@ private:
     const void *lastOverlayImage{ nullptr };
     unsigned long lastOverlayImageMTime{ 0 };
     double lastOverlayXAxisPx{ 0.0 };   ///< x axis length the labels were thinned for
+    int lastOverlayYStride{ 1 };        ///< every n-th y label drawn (0: none), for a short view (#916)
     /// Width of the left gutter the y labels and title fit in, as last measured;
     /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
@@ -923,6 +924,7 @@ private:
     /// A frame is already asked for after the view was resized (#916).
     bool m_wcsResizeRenderQueued{ false };
     void noteWcsDrawn(double left, double bottom, double top);
+    void applyYTickStride();
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };

@@ -491,3 +491,15 @@ void TestWcsAxisTicks::outlinesAreClippedToTheFrameOfTheAxes()
         QCOMPARE(flipped[i].normalY, planes[i].normalY);
     }
 }
+
+void TestWcsAxisTicks::yLabelsThinOutInAShortView()
+{
+    // Issue #916: five y labels of 20 px with a 4 px gap need 24 px between neighbours.
+    QCOMPARE(visivo::yTickLabelStride(400.0, 20.0, 4.0, 4), 1);    // 100 px apart
+    QCOMPARE(visivo::yTickLabelStride(96.0, 20.0, 4.0, 4), 1);     // exactly 24 px apart
+    QCOMPARE(visivo::yTickLabelStride(60.0, 20.0, 4.0, 4), 2);     // 15 px apart: every second
+    QCOMPARE(visivo::yTickLabelStride(30.0, 20.0, 4.0, 4), 4);     // only the two ends
+    // Not even the ends clear one another: none is drawn.
+    QCOMPARE(visivo::yTickLabelStride(18.0, 20.0, 4.0, 4), 0);
+    QCOMPARE(visivo::yTickLabelStride(0.0, 20.0, 4.0, 4), 0);
+}

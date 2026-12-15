@@ -32,4 +32,5 @@ private slots:
     void aLatitudeFirstCubeIsNotCalledNonCelestial();
     void theAxesRunPastTheImageWithTheWorldUnderThem();
     void outlinesAreClippedToTheFrameOfTheAxes();
+    void yLabelsThinOutInAShortView();
 };

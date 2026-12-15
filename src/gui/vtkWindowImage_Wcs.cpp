@@ -328,6 +328,7 @@ void vtkWindowImage::updateWcsOverlay()
         // they were, or an unchanged view drew them all, overlapping (#544).
         CubeWcs::thinXTickLabels(renderer, this->overlayXTickActors, this->lastOverlayXAxisPx,
                                  1.0, /*skipFirst=*/false);
+        this->applyYTickStride();
         return;
     }
     this->lastOverlayVisibleBounds = visibleBounds;
@@ -521,6 +522,10 @@ void vtkWindowImage::updateWcsOverlay()
         labelWidth = std::max(labelWidth, bbox[1] - bbox[0]);
         labelHeight = std::max(labelHeight, bbox[3] - bbox[2]);
     }
+    // In a short view the y labels would stand on one another: every n-th, or none (#916).
+    this->lastOverlayYStride = visivo::yTickLabelStride(yTop - bottomMargin, labelHeight, 4.0,
+                                                        overlayTickCount - 1);
+    this->applyYTickStride();
     double titleBox[4] = { 0.0, 0.0, 0.0, 0.0 };
     this->overlayYTitleActor->GetBoundingBox(renderer, titleBox);
     const double titleHalf = std::max(9.0, 0.5 * (titleBox[1] - titleBox[0]));
@@ -591,7 +596,10 @@ void vtkWindowImage::updateWcsOverlay()
     const double xTitleHalf = std::max(6.0, 0.5 * (xTitleBox[3] - xTitleBox[2]));
     // Right under the labels, wherever the axis sits: the axis now follows the
     // image, so a fixed fraction of its height left the title far below it.
-    const double xTitleY = std::max(xTitleHalf + 1.0, labelsBottom - 8.0 - xTitleHalf);
+    // Never lower than the view: the box's own lower edge (its offset from the position is not
+    // always half its height, text has a descent) stays a pixel inside it (#916).
+    const double xTitleFloor = std::max(xTitleHalf + 1.0, 1.0 - xTitleBox[2]);
+    const double xTitleY = std::max(xTitleFloor, labelsBottom - 8.0 - xTitleHalf);
     placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2, static_cast<int>(xTitleY));
     // What is drawn beyond the picture, as placed above: the y title's far edge, the x title's
     // lower edge, half a label above. The panels centre their block on it.
@@ -617,6 +625,17 @@ void vtkWindowImage::updateWcsOverlay()
                        .arg(axisX, 0, 'g', 12)
                        .arg(bottomMargin, 0, 'g', 12)
                        .arg(leftMargin, 0, 'g', 12);
+}
+
+void vtkWindowImage::applyYTickStride()
+{
+    // Only labels already shown: the view may have everything off.
+    const int stride = this->lastOverlayYStride;
+    for (std::size_t i = 0; i < this->overlayYTickActors.size(); ++i) {
+        auto &tick = this->overlayYTickActors[i];
+        if (tick && tick->GetVisibility())
+            tick->SetVisibility(stride > 0 && static_cast<int>(i) % stride == 0);
+    }
 }
 
 void vtkWindowImage::setWcsOverlayVisible(bool visible)

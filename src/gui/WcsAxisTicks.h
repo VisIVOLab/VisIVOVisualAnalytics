@@ -123,6 +123,21 @@ inline QString linearFrameLabel(const QString &ctype1, const QString &ctype2)
             .arg(a.isEmpty() ? QStringLiteral("?") : a, b.isEmpty() ? QStringLiteral("?") : b);
 }
 
+/// The y axis' counterpart of tickLabelStride: labels are centred on their ticks, so each needs
+/// only its own height and the gap. The smallest divisor of @p intervals that leaves that between
+/// neighbours; 0 when even the two ends would overlap (a view too short for any label), so none is
+/// drawn (#916).
+inline int yTickLabelStride(double axisPx, double labelHeightPx, double gapPx, int intervals)
+{
+    if (intervals < 1 || !(axisPx > 0.0) || !std::isfinite(axisPx))
+        return 0;
+    for (int k = 1; k <= intervals; ++k) {
+        if (intervals % k == 0 && k * axisPx / intervals >= labelHeightPx + gapPx)
+            return k;
+    }
+    return 0;
+}
+
 /// What an axis of the image viewer is called. A linear WCS names its axes
 /// LINEAR, which says nothing (a smoothed slice and a projected map both write
 /// it): such an axis reads as the image's own x, y or z.
