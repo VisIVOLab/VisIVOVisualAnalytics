@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Code review follow-ups of #904 and #912 (#931)
+
+- **Export Catalogue looks the overlay up again after the save dialog.** A query of the same
+  catalogue that finished while the dialog was open replaced the overlay, and the export then
+  read the one that had been freed. The overlay is now found by its id once the dialog closes; if
+  it was removed, nothing is written and the status bar says so.
+- **The cached backend token expires after a second.** File times have millisecond resolution,
+  so a token rewritten with one of the same length within the same millisecond went unnoticed
+  and requests kept the old token.
+
 ### Cube pass items from the 1.6.0 pre-release (#916)
 
 - **Moment 0 of a SPECLNMF cube is in Jy/beam Hz.** The MFImage sub-band axis carries no CUNIT3

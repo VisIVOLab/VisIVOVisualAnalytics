@@ -248,7 +248,18 @@ QString BackendClient::readTokenFile()
         QDateTime born;
         QFileDevice::Permissions permissions;
         QString token;
+        /// Monotonic time of the read. File times have millisecond resolution,
+        /// so a token rewritten with one of the same length within the same
+        /// millisecond leaves every key above unchanged: the value also expires,
+        /// which bounds such a miss to kMaxAgeMs.
+        qint64 readAtMs = 0;
     };
+    constexpr qint64 kMaxAgeMs = 1000;
+    static QElapsedTimer *const clock = [] {
+        auto *timer = new QElapsedTimer;
+        timer->start();
+        return timer;
+    }();
     static QMutex cacheMutex;
     static TokenFileCache *const cache = new TokenFileCache;
 
@@ -267,7 +278,8 @@ QString BackendClient::readTokenFile()
         QMutexLocker lock(&cacheMutex);
         if (cache->path == tokenPath && cache->size == size && cache->modified == modified
             && cache->changed == changed && cache->born == born
-            && cache->permissions == permissions)
+            && cache->permissions == permissions
+            && clock->elapsed() - cache->readAtMs < kMaxAgeMs)
             return cache->token;
     }
     // The read happens outside the lock. The stat above was taken first, so a
@@ -281,7 +293,8 @@ QString BackendClient::readTokenFile()
     const QString token = QString::fromUtf8(tokenFile.readAll()).trimmed();
     tokenFile.close();
     QMutexLocker lock(&cacheMutex);
-    *cache = TokenFileCache{tokenPath, size, modified, changed, born, permissions, token};
+    *cache = TokenFileCache{tokenPath, size, modified, changed, born, permissions, token,
+                            clock->elapsed()};
     return token;
 }
 
