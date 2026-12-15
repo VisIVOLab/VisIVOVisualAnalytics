@@ -976,6 +976,11 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
         channel.lo = range[0];
         channel.hi = range[1];
         channel.unit = this->layerShownUnit(p.row);   // each layer in the unit it is shown in
+        // The layer's own stretch: its bar is drawn like the window's, not always linear.
+        const LutScale::Mode mode = this->layers->scaleMode(p.row);
+        channel.stretch = QString::fromLatin1(LutScale::figureName(mode));
+        if (mode == LutScale::Mode::Power)
+            channel.gamma = this->layers->scaleGamma(p.row);
         const vtkIdType last = p.lut->GetNumberOfTableValues() - 1;
         channel.lowColour = hexColour(p.lut, 0, p.gain);
         channel.highColour = hexColour(p.lut, std::max<vtkIdType>(last, 0), p.gain);

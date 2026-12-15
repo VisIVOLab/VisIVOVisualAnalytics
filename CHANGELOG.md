@@ -17,22 +17,39 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 - **Gaussian fit.** The peaks and background typed in the fit table keep their physical value when
   Show as changes unit (a peak fixed at 1000 mJy/beam becomes 1 Jy/beam), and the recipe records the
-  request that was sent, not one rebuilt in the unit shown when the fit finished.
-- **Spectral Index** opens for two layers whose headers carry no frequency; the dialog prefills the
-  frequencies it finds in the headers and the user types the others. Layers that all say the same
-  frequency (the Stokes companions) still cannot be compared.
+  request that was sent, not one rebuilt in the unit shown when the fit finished; a fit that ends
+  after Show as changed lands in the unit now shown.
+- **Spectral Index** opens for two file layers whose headers carry no frequency; the dialog prefills
+  the frequencies it finds in the headers and the user types the others. Layers that all say the
+  same frequency (the Stokes companions), and maps computed in the window, do not enable it.
 - **Remove Layer on the base during a Blend** keeps the layers the user had on, instead of
   rebuilding the window with every layer hidden.
 - **A moved polygon** marks its region statistics as changed, and a polygon that did not move no
   longer does; each shape is compared on the fields it is made of.
 - **Pixel Histogram** is cleared when the layer in view is constant or all NaN, so its markers no
   longer edit the previous layer's colour range.
-- **A cube added as a layer** confirms a blank-looking probe on the whole plane before skipping the
-  channel, so a channel with a few finite pixels is no longer taken as blank.
+- **A cube added as a layer** confirms a blank-looking probe on the whole plane (within a 256 MB
+  read budget) before skipping the channel, so a channel with a few finite pixels is no longer
+  taken as blank.
 - **Smooth / Regrid** names and records the result after the image it was started on, even if
   "Image to filter" changes while it runs.
 - **A layer rotated onto the base grid, popped out of a panel,** says it is shown unrotated and
   leaves the sky axes off rather than labelling it with the base's coordinates.
+
+### Backend follow-ups from a code review (#922)
+
+- **A band-merged catalogue keeps a source's first valid position.** When the first row of a
+  designation held the archive's -9999 marker in its position, the source kept the marker and
+  was drawn nowhere. The merge now takes the first row whose longitude and latitude are both
+  valid; a source with no valid pair keeps what the archive wrote.
+- **RGB figure colour bars follow each channel's stretch.** The small bars were always linear.
+  A channel may now carry `stretch` and `gamma` (linear when absent) and its bar is drawn with the
+  same normalisation as the figure's colour bar. The image window sends each layer's own stretch
+  and gamma with its channel.
+- **A hanging SIMBAD mirror no longer uses up the whole deadline.** Listing the output fields was
+  asked once per field, each waiting out its own timeout inside a handler that swallowed the
+  failure, so the healthy mirror was never tried. A failure of the host now moves on to the next
+  host after one request capped at 15 s, and the hanging host is tried last for a while.
 
 ### Quality of the VR refinement tiers against a level-0 reference (#897)
 

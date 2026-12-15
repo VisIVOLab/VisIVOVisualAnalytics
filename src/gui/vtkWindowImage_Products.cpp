@@ -639,16 +639,10 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
                 o.vmax = r[1];
             }
         }
-        switch (this->layers->scaleMode(row)) {
-        case LutScale::Mode::Log: o.stretch = u"log"_s; break;
-        case LutScale::Mode::Sqrt: o.stretch = u"sqrt"_s; break;
-        case LutScale::Mode::Square: o.stretch = u"squared"_s; break;
-        case LutScale::Mode::Power:
-            o.stretch = u"power"_s;
+        const LutScale::Mode mode = this->layers->scaleMode(row);
+        o.stretch = QString::fromLatin1(LutScale::figureName(mode));
+        if (mode == LutScale::Mode::Power)
             o.gamma = this->layers->scaleGamma(row);
-            break;
-        case LutScale::Mode::Linear: break;
-        }
     }
     o.frame = vf::frameForWindow(ui->actionGalactic->isChecked(), ui->actionEcliptic->isChecked());
     // Blended layers (the RGB composite): the figure draws that picture, with one bar
