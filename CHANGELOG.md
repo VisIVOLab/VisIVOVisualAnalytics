@@ -13,6 +13,18 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### VR headset launcher tests: fewer timing failures under load
+
+- Two launcher tests failed now and then when many copies of the suite ran at once. They gave a
+  launch 3 s to be exchanged and watched a 600 ms window for the launch to be "followed", so a
+  stalled process read as a dropped launch (Asleep). The launches the tests expect to succeed now
+  get long timings, the "second Open while a launch is followed" check holds the launch open until
+  the test lets the page connect, and the wait for an answer has a 60 s ceiling instead of 15 s.
+- The second Open of the install test is repeated when the fake adb script never ran its
+  `am start`: under heavy parallel load the script appears to be killed the moment it is
+  spawned, and the launcher then follows a launch that never started. A script that did run is
+  still judged.
+
 ### Cube pass items from the 1.6.0 pre-release (#916)
 
 - **Moment 0 of a SPECLNMF cube is in Jy/beam Hz.** The MFImage sub-band axis carries no CUNIT3
