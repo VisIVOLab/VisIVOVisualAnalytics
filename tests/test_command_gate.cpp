@@ -132,6 +132,13 @@ void TestCommandGate::spectralIndexNeedsTwoFrequencies()
     // them (#920); so does one with a header and one without.
     QVERIFY(spectralIndex({ nan, nan }).enabled);
     QVERIFY(spectralIndex({ 0.21, nan }).enabled);
+    // A map computed in the window (P, PA, P/I) has no file: it is not a layer whose frequency
+    // the user could type, so I/Q/U plus computed maps stay refused.
+    const QStringList paths{ QStringLiteral("/d/i.fits"), QStringLiteral("/d/q.fits"),
+                             QStringLiteral("/d/u.fits"), QString(), QString() };
+    const std::vector<double> lambdas{ 0.21, 0.21, 0.21, nan, nan };
+    QCOMPARE(int(fileLayerWavelengths(paths, lambdas).size()), 3);
+    QVERIFY(!spectralIndex(fileLayerWavelengths(paths, lambdas)).enabled);
     // Headers still being read: unknown for now, and the tooltip says so.
     const Gate reading = spectralIndex({ 0.21, nan }, /*unreadHeaders=*/1);
     QVERIFY(!reading.enabled);

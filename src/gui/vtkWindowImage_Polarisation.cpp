@@ -233,6 +233,7 @@ void vtkWindowImage::refreshPolarisationActions()
     // already read are used: a layer's is asked for on a worker thread, and this
     // runs again when it arrives (a slow backend must not stall a layer change).
     std::vector<double> wavelengths;
+    QStringList paths;
     int unread = 0;
     if (layerCount >= 2) {
         for (int row = 0; row < layerCount; ++row) {
@@ -241,11 +242,14 @@ void vtkWindowImage::refreshPolarisationActions()
                 ++unread;
                 this->readLayerCardsAsync(path);
             }
+            paths.append(path);
             wavelengths.push_back(this->layerWavelengthMetres(row, /*fetch=*/false));
         }
     }
-    CommandGate::applyGate(m_actComputeSpectralIndex.data(),
-                           CommandGate::spectralIndex(wavelengths, unread));
+    CommandGate::applyGate(
+            m_actComputeSpectralIndex.data(),
+            CommandGate::spectralIndex(CommandGate::fileLayerWavelengths(paths, wavelengths),
+                                       unread));
     // A vector overlay that is on stays clickable, to be turned off.
     CommandGate::applyGate(m_actTogglePolVecs.data(), qu, /*keepOn=*/true);
 }

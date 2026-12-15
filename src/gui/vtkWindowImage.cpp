@@ -2351,9 +2351,10 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
 {
     constexpr int kProbeSide = 64;
     constexpr int kMaxProbes = 512;   // probes, not channels skipped
-    // A full plane is up to 8192^2 floats: only the first blank-looking probes are confirmed on
-    // it, so a cube that is blank for hundreds of channels does not read hundreds of them.
-    constexpr int kMaxConfirmed = 8;
+    // A full plane is up to 8192^2 floats (256 MB): blank-looking probes are confirmed on it
+    // only while this much has been read, so a cube that is blank for hundreds of channels
+    // does not read hundreds of planes.
+    constexpr qint64 kConfirmBudgetBytes = 256ll * 1024 * 1024;
     const auto finite = [](const BackendCubeSliceResult &slice) {
         return slice.valid && slice.data.size() % int(sizeof(float)) == 0
                 && visivo::cubelayer::hasFinite(
@@ -2366,7 +2367,8 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
         const int planes = slice.planes;
         int found = -1;
         bool haveFullPlane = false;   // `slice` is the found channel at full size already
-        int confirmed = 0;
+        const qint64 planeBytes = slice.data.size();   // channel 0 is a full plane
+        qint64 confirmBudget = kConfirmBudgetBytes;
         for (int k = 1; k < planes && k <= kMaxProbes; ++k) {
             const auto probe = client.requestSlice(datasetId, u"z"_s, k, kProbeSide);
             if (!probe.valid) {
@@ -2380,8 +2382,9 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
             }
             // A small strided plane can miss a sparse channel whose few finite pixels fall
             // between its samples: a blank-looking probe is confirmed on the whole plane
-            // before the channel is skipped (#920), for the first few: a long blank run is not read in full.
-            if (maxLongestSide > kProbeSide && confirmed++ < kMaxConfirmed) {
+            // before the channel is skipped (#920), within a byte budget: a long blank run is not read in full.
+            if (maxLongestSide > kProbeSide && planeBytes <= confirmBudget) {
+                confirmBudget -= planeBytes;
                 const auto full = client.requestSlice(datasetId, u"z"_s, k, maxLongestSide);
                 if (!full.valid) {
                     slice = full;

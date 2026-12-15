@@ -153,6 +153,19 @@ inline Gate faradayRm(int layerCount)
                         .arg(layerCount));
 }
 
+/// The wavelengths that count for spectralIndex: those of the layers that are files. A map
+/// computed in the window (P, PA, P/I) has no header to read, and its NaN would otherwise
+/// read as "a layer whose frequency the user can type" (#920).
+inline std::vector<double> fileLayerWavelengths(const QStringList &layerPaths,
+                                                const std::vector<double> &wavelengths)
+{
+    std::vector<double> out;
+    for (int i = 0; i < layerPaths.size() && i < static_cast<int>(wavelengths.size()); ++i)
+        if (!layerPaths.at(i).isEmpty())
+            out.push_back(wavelengths[static_cast<std::size_t>(i)]);
+    return out;
+}
+
 /// The spectral index compares two layers at two frequencies. The dialog lets the user type
 /// both, so two layers whose headers give none are enough (#920); the headers only prefill it.
 /// @p wavelengthsMetres has one entry per layer, NaN where the layer's header gives no
