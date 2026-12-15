@@ -349,6 +349,6 @@ def test_speclnmf_cube_with_restfrq_converts_to_kms(tmp_path):
 
     factor, width_unit = frequency_width_to_kms(meta["axis_type"], meta["axis_unit"], rest)
     assert width_unit == "km/s"
-    assert factor * 5.0e7 == pytest.approx(c_kms * 5.0e7 / rest, rel=1e-12)   # ~10.55 km/s per channel
+    assert factor * 5.0e7 == pytest.approx(c_kms * 5.0e7 / rest, rel=1e-12)   # ~10 553 km/s per 50 MHz channel
     # Without a rest frequency nothing is converted and the width keeps its unit.
     assert frequency_width_to_kms(meta["axis_type"], meta["axis_unit"], None) == (1.0, "Hz")
