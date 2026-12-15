@@ -115,8 +115,10 @@ inline QStringList validateAll(const Inputs &in, const QString &kind13, const QS
     const auto badEta = [](const std::optional<double> &e) {
         return e && !(*e > 0.0 && *e <= 1.0);
     };
-    if (badEta(in.eta13co) || badEta(in.etaC18o)
-        || (!in.dataset12co.isEmpty() && badEta(in.eta12co)))
+    // ¹²CO enters only when its peak gives T_ex: with a fixed T_ex the backend leaves the cube
+    // unread (lte_products.py, "12CO was given but not used"), so it needs no efficiency.
+    const bool uses12co = !in.dataset12co.isEmpty() && !in.tExK;
+    if (badEta(in.eta13co) || badEta(in.etaC18o) || (uses12co && badEta(in.eta12co)))
         problems << QStringLiteral("η_mb must be above 0 and at most 1.");
     if (!in.unparsed.contains(QStringLiteral("eta"))) {
         const auto needsEta = [&](const QString &species, const std::optional<double> &eta) {
@@ -130,7 +132,7 @@ inline QStringList validateAll(const Inputs &in, const QString &kind13, const QS
         };
         needsEta(k13co, in.eta13co);
         needsEta(kC18o, in.etaC18o);
-        if (!in.dataset12co.isEmpty())
+        if (uses12co)
             needsEta(k12co, in.eta12co);
     }
     // A field that did not parse is not "missing": the checks that depend on it wait.

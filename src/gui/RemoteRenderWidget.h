@@ -176,6 +176,12 @@ signals:
     /// give it back to a new session if this one is lost (issue #411).
     void viewTurnedByUser();
 
+    /// A resize command went to the backend (after the debounce, or when the stream went
+    /// live). The picture and the camera the backend reports belong to the new size only
+    /// from here on, so a viewer that reads the camera for its overlays does it after this,
+    /// not when the widget's own Resize event fires.
+    void resizeSent();
+
     /// A left press and release on the view that did not turn it (the pointer
     /// stayed within a few pixels): a click, at @p pos in this widget's
     /// coordinates. The viewer picks with it, since the picture has no scene

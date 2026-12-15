@@ -4,8 +4,20 @@
 
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
+#include <QSettings>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+// The distance is one stored value shared by every viewer; each viewer has its own panel, so
+// the panels that are open are told when one of them changes it.
+QList<QPointer<HiMassBlock>> &openBlocks()
+{
+    static QList<QPointer<HiMassBlock>> blocks;
+    return blocks;
+}
+}   // namespace
 
 QString HiMassBlock::formulaText()
 {
@@ -15,6 +27,7 @@ QString HiMassBlock::formulaText()
 
 HiMassBlock::HiMassBlock(QWidget *parent) : ToolParamBlock(parent)
 {
+    openBlocks().append(this);
     addNote(formulaText());
 
     addSection(u"Distance"_s);
@@ -62,6 +75,25 @@ void HiMassBlock::commit()
     } else {
         visivo::flux::storeHiDistance(text);
     }
+    refreshStatus();
+    notifyPeers();
+}
+
+void HiMassBlock::notifyPeers()
+{
+    auto &blocks = openBlocks();
+    blocks.removeIf([](const QPointer<HiMassBlock> &b) { return b.isNull(); });
+    for (const QPointer<HiMassBlock> &block : std::as_const(blocks))
+        if (block && block != this)
+            block->adoptStoredDistance();
+}
+
+void HiMassBlock::adoptStoredDistance()
+{
+    if (!m_distance)
+        return;
+    m_distance->setText(QSettings().value(visivo::flux::hiDistanceSettingsKey()).toString());
+    m_distance->setStyleSheet(QString());
     refreshStatus();
 }
 

@@ -13,6 +13,23 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube window and dialog follow-ups from a code review (#921)
+
+- **Key R in the 3-D view** refits the box to the pane, with the channel strip taken into
+  account, instead of VTK's bare camera reset that could leave the box outside a wide, short pane.
+- **The spectrum row** takes the full-resolution samples when a region's answer arrives, so a fit
+  or an export from the row no longer reads the preview curve.
+- **Layered spectra** keep the case of an SI prefix in the unit: MJy/sr and mJy/sr (10^9 apart)
+  no longer share one value axis.
+- **Streamed 3-D views** read the camera for the colour bars after the resize has reached the
+  backend (`RemoteRenderWidget::resizeSent`), not at the widget's own Resize event.
+- **VLKB "Download & Open"** keeps the selection order alive until every request has settled, so
+  closing the inventory no longer drops a cutout that waited behind an earlier one.
+- **LTE with a fixed T_ex** no longer asks for the 12CO main-beam efficiency: the backend does
+  not read 12CO then. The command is gated again when it is switched off with one input left.
+- **HI Mass distance** typed in one viewer is shown at once in the panels of the other open
+  viewers.
+
 ### Quality of the VR refinement tiers against a level-0 reference (#897)
 
 - **Measured, not assumed.** `validation/vr_refinement_tiers.py` sends the headset's poses to the

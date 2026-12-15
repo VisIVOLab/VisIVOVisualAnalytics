@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <QHash>
 #include <QMainWindow>
 #include <QPointer>
@@ -97,10 +99,9 @@ public:
     // answers; the layers are parked in the order the rows were SELECTED.
     // A slot is reserved when the request goes out, and settled when it ends:
     // what that releases joins the parked layers, in selection order.
-    int reserveLayerSlot();
-    void completeLayerSlot(int slot, const QString &backendPath, const QString &displayName);
-    /// A request that produced no layer (its error has been shown).
-    void failLayerSlot(int slot);
+    // The order state is shared with the requests: closing the inventory must not drop a
+    // cutout that finished early and waits for an earlier one still on its way.
+    std::shared_ptr<visivo::VlkbLayerOrder> layerOrder() const { return m_layerOrder; }
 
 public slots:
     /// Called by whoever performs the fetch, so the dialog can stop saying it
@@ -188,7 +189,8 @@ private:
     bool                m_busyCursorSet { false };
     bool                m_imageWindowPending{ false };
     QList<QPair<QString, QString>> m_pendingLayers;   ///< (backend path, label)
-    visivo::VlkbLayerOrder m_layerOrder;              ///< selection order of the layers
+    std::shared_ptr<visivo::VlkbLayerOrder> m_layerOrder{
+        std::make_shared<visivo::VlkbLayerOrder>() };   ///< selection order of the layers
     QString             m_lastRequested;
     QString             m_lastFailed;
     QList<WavelengthGroup>       m_groups;

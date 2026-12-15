@@ -640,11 +640,14 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
     // line NOW, in the order the rows were selected: the fetches finish in
     // whatever order the archive answers, and the layers must not.
     const bool sharedLayer = tree && mode == VlkbCutoutMode::Layer && type == u"image"_s;
-    const int slot = sharedLayer ? tree->reserveLayerSlot() : -1;
+    // The order state belongs to the requests too, so a cutout that waits behind an earlier one
+    // is not lost with the inventory if the user closes it meanwhile.
+    const std::shared_ptr<visivo::VlkbLayerOrder> order = sharedLayer ? tree->layerOrder() : nullptr;
+    const int slot = order ? order->reserve() : -1;
 
     auto *watcher = new QFutureWatcher<BackendVlkbFetchResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendVlkbFetchResult>::finished, this,
-                     [this, tree, displayName, type, mode, watcher, slot]() {
+                     [this, tree, displayName, type, mode, watcher, slot, order]() {
                          watcher->deleteLater();
                          const auto res = watcher->result();
                          // Tell the inventory the wait is over whichever way it
@@ -657,10 +660,8 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
                              // modal and spins its own event loop, and the
                              // cutouts behind this one would sit in the queue
                              // until the user dismissed it.
-                             if (slot >= 0 && tree) {
-                                 tree->failLayerSlot(slot);
-                                 this->drainVlkbLayers(tree);
-                             }
+                             if (slot >= 0)
+                                 this->addReleasedVlkbLayers(tree, order->fail(slot));
                              // The text is the remote service's own, shown as
                              // PLAIN text so markup in it is read, not rendered.
                              QMessageBox box(QMessageBox::Critical, u"VLKB cutout failed"_s,
@@ -690,17 +691,12 @@ void MainWindow::fetchVlkbCutout(const QString &ivoID, const QString &pos,
                              return;
                          }
 
-                         if (slot >= 0 && tree) {
-                             tree->completeLayerSlot(slot, res.path, displayName);
-                             this->drainVlkbLayers(tree);
-                             return;
-                         }
-                         // The inventory was closed while this was in flight: no
-                         // shared viewer to wait for, so it joins the one the
-                         // first such cutout opens, rather than being dropped
-                         // or opening a window apiece.
+                         // With the inventory closed meanwhile, the released layers join the
+                         // viewer the first such cutout opens (addReleasedVlkbLayers), rather
+                         // than being dropped or opening a window apiece.
                          if (slot >= 0)
-                             this->addOrphanVlkbLayer(res.path, displayName);
+                             this->addReleasedVlkbLayers(tree,
+                                                         order->complete(slot, res.path, displayName));
                          else
                              this->openVlkbImageLayer(res.path, displayName, {});
                      });
@@ -755,6 +751,19 @@ void MainWindow::drainVlkbLayers(QPointer<VLKBInventoryTree> tree)
     }
     for (const auto &layer : tree->takePendingLayers())
         win->addLayerFromBackendPath(layer.first, layer.second);
+}
+
+void MainWindow::addReleasedVlkbLayers(QPointer<VLKBInventoryTree> tree,
+                                       const QList<visivo::VlkbLayerOrder::Layer> &released)
+{
+    if (!tree) {
+        for (const auto &layer : released)
+            this->addOrphanVlkbLayer(layer.path, layer.name);
+        return;
+    }
+    for (const auto &layer : released)
+        tree->queuePendingLayer(layer.path, layer.name);
+    this->drainVlkbLayers(tree);
 }
 
 void MainWindow::addOrphanVlkbLayer(const QString &backendPath, const QString &displayName)

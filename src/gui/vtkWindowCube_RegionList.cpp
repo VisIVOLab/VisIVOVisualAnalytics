@@ -1739,6 +1739,9 @@ void vtkWindowCube::requestFullResolutionRegionSpectrum(
             if (m_slots[i].frame && m_slots[i].frame->isVisible()
                 && m_slots[i].view == PaneView{ ViewId::Product, productId })
                 this->mountView(i);
+        // The row draws its own copy of the curve: a fit or an export from it reads these
+        // samples, not the preview's.
+        this->refreshSpectrumRowCurve(productId);
         if (this->probePlotWidget && this->m_probePlotProductId == productId) {
             this->probePlotWidget->setRegionContext(
                     regionLabel, validCount, totalCount,
