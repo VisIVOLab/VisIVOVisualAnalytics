@@ -25,6 +25,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The Spectral Axis display unit (kHz, MHz, GHz) works on a SPECLNMF cube.** WCSLIB does not
   know the axis, so the conversion refused it; a frequency axis it cannot place is now read from
   its own linear coordinates.
+- **Moments follow the Spectral Axis display unit with values and label together.** In GHz,
+  moment 1 is computed in GHz (1.8 for a 1.4-2.2 GHz cube, not 1.8e9) and labelled GHz; a
+  test pins it for the in-memory, streamed and Dask paths. The summary line above the panes elides
+  in the middle, so the unit at its end stays visible.
 - **The spectrum axis no longer says "[unknown]".** A file with no SPECSYS got "Frequency [unknown]
   (GHz)" once a display unit was chosen; the frame is named only when the file gives one.
 - **A map product's colour bar and status line carry its unit.** A moment's bar (beside the map) is

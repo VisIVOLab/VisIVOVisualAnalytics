@@ -352,3 +352,44 @@ def test_speclnmf_cube_with_restfrq_converts_to_kms(tmp_path):
     assert factor * 5.0e7 == pytest.approx(c_kms * 5.0e7 / rest, rel=1e-12)   # ~10 553 km/s per 50 MHz channel
     # Without a rest frequency nothing is converted and the width keeps its unit.
     assert frequency_width_to_kms(meta["axis_type"], meta["axis_unit"], None) == (1.0, "Hz")
+
+
+def _speclnmf_16_channels(tmp_path):
+    """16 channels from 1.4 GHz in 50 MHz steps (1.4-2.15 GHz) of positive random values."""
+    path = _speclnmf_cube(tmp_path)
+    h = fits.getheader(path)
+    h["CRVAL3"], h["CDELT3"] = 1.4e9, 5.0e7
+    data = (1.0 + np.random.default_rng(0).random((16, 3, 4))).astype(np.float32)
+    fits.PrimaryHDU(data, header=h).writeto(path, overwrite=True)
+    return path
+
+
+@pytest.mark.parametrize("path_name", ["in_memory", "streamed", "dask"])
+def test_moment_values_and_label_agree_for_a_ghz_display_unit(tmp_path, monkeypatch, path_name):
+    """Issue #916: with the spectral display unit set to GHz the moments are COMPUTED in GHz
+    (M1 about 1.8, not 1.8e9) and the label says GHz; the same cube in Hz is 1e9 times the
+    values with the label Hz. Values and label cannot disagree on any compute path."""
+    from app.compute import moment as moment_module
+    path = _speclnmf_16_channels(tmp_path)
+    ghz = normalize_choice("native", "native", None, "GHz")
+
+    def run(order, choice):
+        if path_name == "streamed":
+            monkeypatch.setattr(moment_module, "_moment_stream_bytes", lambda: 1)
+        if path_name == "dask":
+            return moment_module._moment_map_dask(
+                path, order, 0, 15, 0.0, False, 64, None, False, False, None, choice)
+        return worker_moment(path, order, 0, 15, False, 0.0, spectral_choice=choice)
+
+    if path_name == "dask" and not moment_module._DASK_OK:
+        pytest.skip("dask is not installed")
+    for order, native_label, ghz_label in (
+            (0, "JY/BEAM Hz", "JY/BEAM GHz"), (1, "Hz", "GHz"), (2, "Hz", "GHz")):
+        in_hz, in_ghz = run(order, None), run(order, ghz)
+        assert in_hz["moment_unit"] == native_label
+        assert in_ghz["moment_unit"] == ghz_label
+        for key in ("range_min", "range_max"):
+            assert in_ghz[key] == pytest.approx(in_hz[key] * 1e-9, rel=1e-5)
+        if order == 1:
+            assert 1.4 < in_ghz["range_min"] <= in_ghz["range_max"] < 2.15   # GHz, not 1.8e9
+            assert in_hz["range_min"] > 1e9
