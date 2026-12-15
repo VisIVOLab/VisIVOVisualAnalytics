@@ -2350,7 +2350,11 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
                                                        const QString &stokes, std::string &note)
 {
     constexpr int kProbeSide = 64;
-    constexpr int kMaxProbes = 512;   // requests, not channels skipped
+    constexpr int kMaxProbes = 512;   // probes, not channels skipped
+    // A full plane is up to 8192^2 floats (256 MB): blank-looking probes are confirmed on it
+    // only while this much has been read, so a cube that is blank for hundreds of channels
+    // does not read hundreds of planes.
+    constexpr qint64 kConfirmBudgetBytes = 256ll * 1024 * 1024;
     const auto finite = [](const BackendCubeSliceResult &slice) {
         return slice.valid && slice.data.size() % int(sizeof(float)) == 0
                 && visivo::cubelayer::hasFinite(
@@ -2362,6 +2366,9 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
     if (slice.valid && !finite(slice)) {
         const int planes = slice.planes;
         int found = -1;
+        bool haveFullPlane = false;   // `slice` is the found channel at full size already
+        const qint64 planeBytes = slice.data.size();   // channel 0 is a full plane
+        qint64 confirmBudget = kConfirmBudgetBytes;
         for (int k = 1; k < planes && k <= kMaxProbes; ++k) {
             const auto probe = client.requestSlice(datasetId, u"z"_s, k, kProbeSide);
             if (!probe.valid) {
@@ -2373,6 +2380,24 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
                 found = k;
                 break;
             }
+            // A small strided plane can miss a sparse channel whose few finite pixels fall
+            // between its samples: a blank-looking probe is confirmed on the whole plane
+            // before the channel is skipped (#920), within a byte budget: a long blank run is not read in full.
+            if (maxLongestSide > kProbeSide && planeBytes <= confirmBudget) {
+                confirmBudget -= planeBytes;
+                const auto full = client.requestSlice(datasetId, u"z"_s, k, maxLongestSide);
+                if (!full.valid) {
+                    slice = full;
+                    found = -2;
+                    break;
+                }
+                if (finite(full)) {
+                    found = k;
+                    slice = full;
+                    haveFullPlane = true;
+                    break;
+                }
+            }
         }
         if (found == -1) {
             slice = {};
@@ -2382,7 +2407,8 @@ static BackendImageResult readFirstCubeChannelWithData(const BackendClient &clie
                       "layer."_s;
         } else if (found > 0) {
             channel = found;
-            slice = client.requestSlice(datasetId, u"z"_s, found, maxLongestSide);
+            if (!haveFullPlane)
+                slice = client.requestSlice(datasetId, u"z"_s, found, maxLongestSide);
         }
     }
     if (slice.valid)
@@ -2981,6 +3007,8 @@ void vtkWindowImage::setBaseDisplayAfterLoad(const visivo::removal::LayerDisplay
     // The layer was shown in a unit of its own (#882): the base opens in it.
     if (display.valid && !display.unit.isEmpty())
         this->brightnessControl()->wantUnit(display.unit);
+    else if (display.valid)
+        this->brightnessControl()->keepFileUnit();   // not the unit last used for that file (#920)
 }
 
 void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, bool preserveView)

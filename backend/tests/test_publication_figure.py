@@ -1128,6 +1128,21 @@ def _bar_axes(stretch, vmin=0.1, vmax=100.0, gamma=1.0):
     return fig.axes[1]
 
 
+@pytest.mark.parametrize("stretch,gamma", [("power", 3.0), ("squared", 1.0), ("sqrt", 1.0),
+                                           ("log", 1.0), ("asinh", 1.0)])
+def test_the_tick_labels_of_a_stretched_channel_bar_do_not_overlap(stretch, gamma):
+    # A stretched bar's labels, evenly spaced in data, ran into each other at one end (the
+    # 600 and 1000 of a power bar): they are spaced along the bar (issue #920).
+    vmin = 1.0 if stretch == "log" else 0.0
+    ax = _bar_axes(stretch, vmin=vmin, vmax=1000.0, gamma=gamma)
+    renderer = ax.figure.canvas.get_renderer()
+    boxes = [lab.get_window_extent(renderer) for lab in ax.get_yticklabels() if lab.get_text()]
+    assert len(boxes) >= 2
+    for i, one in enumerate(boxes):
+        for other in boxes[i + 1:]:
+            assert not one.overlaps(other), (stretch, [lab.get_text() for lab in ax.get_yticklabels()])
+
+
 def test_a_channel_bar_follows_the_channels_stretch():
     # The legend of a log-stretched channel is logarithmic (issue #922): the colour at
     # the middle of the bar is that of the geometric mean of the range, not the mean.

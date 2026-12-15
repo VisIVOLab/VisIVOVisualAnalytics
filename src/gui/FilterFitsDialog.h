@@ -74,6 +74,10 @@ private:
     /// The input being worked on, copied out of m_inputs by selectInput().
     QString m_path;
     QString m_inputLabel;
+    /// The input the running filter was started on: "Image to filter" may change while it
+    /// works, and its result is named and recorded after the one that ran (#920).
+    QString m_runPath;
+    QString m_runLabel;
     double m_pixelArcsec{ 0. };
     int m_width{ 0 };
     int m_height{ 0 };

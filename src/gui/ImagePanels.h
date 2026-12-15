@@ -485,4 +485,13 @@ inline std::vector<bool> shownRows(const Assignment &assignment, int layerCount)
     return shown;
 }
 
+/// Whether a layer's user transform (ImageLayer::updateImageTransform: a rotation about the
+/// image's lower-left corner) turns it, from the first column of its matrix. A pop-out window
+/// draws the pixels as the layer holds them, so a rotated layer is shown unrotated there and
+/// the base's sky axes would be wrong for it (#920).
+inline bool isRotatedLayer(double m00, double m10)
+{
+    return std::abs(m10) > 1e-9 || std::abs(m00 - 1.0) > 1e-9;
+}
+
 }   // namespace visivo::panels

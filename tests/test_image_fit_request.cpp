@@ -431,6 +431,35 @@ void TestImageFitRequest::drawingARunKeepsTheFitRegionSelected()
     QVERIFY(imf::fitRegionOf(other) == nullptr);
 }
 
+void TestImageFitRequest::aUnitChangeKeepsTheTypedBrightnessesPhysical()
+{
+    // Issue #920: a peak fixed at 1000 mJy/beam is 1 Jy/beam once Show as says Jy/beam.
+    QList<imf::Guess> guesses;
+    imf::Guess g;
+    g.x = 4;
+    g.y = 5;
+    g.peak = 1000.0;   // mJy/beam, fixed
+    g.fixed[2] = true;
+    guesses.append(g);
+    imf::Guess unset;   // a component whose peak is not set yet
+    guesses.append(unset);
+    imf::Background background;
+    background.kind = u"plane"_s;
+    background.c0 = 3.0;
+    imf::scaleBrightnesses(guesses, background, 1.0 / 1000.0);
+    QCOMPARE(guesses.first().peak, 1.0);
+    QCOMPARE(guesses.first().x, 4.0);   // positions are not brightnesses
+    QVERIFY(guesses.first().fixed[2]);
+    QVERIFY(std::isnan(guesses.last().peak));
+    QCOMPARE(background.c0, 0.003);
+    QVERIFY(std::isnan(background.cx));
+    // Back again, and a factor that is no scale changes nothing.
+    imf::scaleBrightnesses(guesses, background, 1000.0);
+    QCOMPARE(guesses.first().peak, 1000.0);
+    imf::scaleBrightnesses(guesses, background, 0.0);
+    QCOMPARE(guesses.first().peak, 1000.0);
+}
+
 void TestImageFitRequest::brightnessesFollowTheUnitTheWindowShows()
 {
     // Issue #856: a map shown as mJy/beam (shown = file * 1000) is read and typed there; the

@@ -78,7 +78,6 @@ void vtkWindowImage::setupImageFit()
         if (!self)
             return;
         const double scale = BackendClient::displayValueScale(self->remoteDatasetId);
-        const QString shownUnit = self->shownBunit();
         const imf::Request request = imf::toFileUnits(shownRequest, scale);
         const QString url = self->remoteBackendUrl;
         const QString token = self->remoteBackendToken;
@@ -86,11 +85,16 @@ void vtkWindowImage::setupImageFit()
         const QString datasetId = self->remoteDatasetId;
         auto *watcher = new QFutureWatcher<imf::Result>(self);
         QObject::connect(watcher, &QFutureWatcher<imf::Result>::finished, self,
-                         [watcher, done, scale, shownUnit]() {
+                         [watcher, done, self, scale, datasetId]() {
             imf::Result r = watcher->result();
             watcher->deleteLater();
+            // The answer is in the file's unit: it comes back in the unit shown now, which may
+            // not be the one it was asked in if Show as changed while it ran, so it lands in
+            // the table (rescaled by that change) in the same unit (#920).
+            const double nowScale = self ? BackendClient::displayValueScale(datasetId) : scale;
+            const QString nowUnit = self ? self->shownBunit() : QString();
             if (r.valid)
-                imf::toDisplayUnits(r, scale, shownUnit);
+                imf::toDisplayUnits(r, nowScale, nowUnit);
             done(r, {}, r.valid ? QString() : r.error);
         });
         watcher->setFuture(QtConcurrent::run([url, token, session, datasetId, request]() {

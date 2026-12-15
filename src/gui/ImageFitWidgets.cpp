@@ -572,6 +572,14 @@ void ImageFitSettings::setBackground(const imf::Background &background)
         m_background->setCurrentIndex(i);
 }
 
+void ImageFitSettings::rescaleBrightness(double factor)
+{
+    QList<imf::Guess> guesses = this->guesses();
+    imf::scaleBrightnesses(guesses, m_lastBackground, factor);
+    if (!guesses.isEmpty())
+        setGuesses(guesses);
+}
+
 void ImageFitSettings::setSourceText(const QString &text)
 {
     if (m_source)

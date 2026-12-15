@@ -13,6 +13,31 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: nine fixes from a code review (#920)
+
+- **Gaussian fit.** The peaks and background typed in the fit table keep their physical value when
+  Show as changes unit (a peak fixed at 1000 mJy/beam becomes 1 Jy/beam), and the recipe records the
+  request that was sent, not one rebuilt in the unit shown when the fit finished; a fit that ends
+  after Show as changed lands in the unit now shown.
+- **Spectral Index** opens for two file layers whose headers carry no frequency; the dialog prefills
+  the frequencies it finds in the headers (a WAVELEN of 70 or 160 is micrometres, as in Hi-GAL,
+  not metres) and the user types the others. Layers that all say the
+  same frequency (the Stokes companions), and maps computed in the window, do not enable it.
+- **Remove Layer on the base during a Blend** keeps the layers the user had on, instead of
+  rebuilding the window with every layer hidden, and a layer shown in its file's unit becomes the
+  base in that unit, not in the one last used for the file.
+- **A moved polygon** marks its region statistics as changed, and a polygon that did not move no
+  longer does; each shape is compared on the fields it is made of.
+- **Pixel Histogram** is cleared when the layer in view is constant or all NaN: the bars, the Low and
+  High markers and the data range go, so nothing edits the previous layer's colour range.
+- **A cube added as a layer** confirms a blank-looking probe on the whole plane (within a 256 MB
+  read budget) before skipping the channel, so a channel with a few finite pixels is no longer
+  taken as blank.
+- **Smooth / Regrid** names and records the result after the image it was started on, even if
+  "Image to filter" changes while it runs.
+- **A layer rotated onto the base grid, popped out of a panel,** says it is shown unrotated and
+  leaves the sky axes off rather than labelling it with the base's coordinates.
+
 ### Backend follow-ups from a code review (#922)
 
 - **A band-merged catalogue keeps a source's first valid position.** When the first row of a
@@ -21,7 +46,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   valid; a source with no valid pair keeps what the archive wrote.
 - **RGB figure colour bars follow each channel's stretch.** The small bars were always linear.
   A channel may now carry `stretch` and `gamma` (linear when absent) and its bar is drawn with the
-  same normalisation as the figure's colour bar.
+  same normalisation as the figure's colour bar. The image window sends each layer's own stretch
+  and gamma with its channel, and the tick labels of a stretched bar are spaced along the bar so
+  they no longer run into each other.
 - **A hanging SIMBAD mirror no longer uses up the whole deadline.** Listing the output fields was
   asked once per field, each waiting out its own timeout inside a handler that swallowed the
   failure, so the healthy mirror was never tried. A failure of the host now moves on to the next
