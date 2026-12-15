@@ -21,7 +21,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   get long timings, the "second Open while a launch is followed" check holds the launch open until
   the test lets the page connect, and the wait for an answer has a 60 s ceiling instead of 15 s.
 - The second Open of the install test is repeated when the fake adb script never ran its
-  `am start`: under heavy parallel load the OS sometimes kills the script the moment it is
+  `am start`: under heavy parallel load the script appears to be killed the moment it is
   spawned, and the launcher then follows a launch that never started. A script that did run is
   still judged.
 
