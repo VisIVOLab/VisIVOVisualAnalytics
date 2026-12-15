@@ -190,6 +190,10 @@
 
 #include <QCoreApplication>
 #include <QTest>
+#include <QThreadPool>
+
+#include <cstdio>
+#include <cstdlib>
 
 int main(int argc, char *argv[])
 {
@@ -380,5 +384,15 @@ int main(int argc, char *argv[])
     { TestSimulationMovie t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotMovieLive t; status |= QTest::qExec(&t, argc, argv); }
     { TestRaytraceViewRules t; status |= QTest::qExec(&t, argc, argv); }
+    // The global pool is joined when the process exits, so a worker still inside a request to a
+    // mock that never answers keeps a finished run alive for the length of that request's
+    // timeout (a run was seen to sit here after its last suite). Wait a bounded time, name the
+    // cause and leave, instead of hanging silently.
+    if (!QThreadPool::globalInstance()->waitForDone(20000)) {
+        std::fprintf(stderr, "FAIL: a QtConcurrent worker is still running after the last suite; "
+                             "some test started work it does not wait for\n");
+        std::fflush(stderr);
+        std::_Exit(status ? status : 1);
+    }
     return status;
 }
