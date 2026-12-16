@@ -377,6 +377,9 @@ class SceneMixin:
                          if line.startswith("OpenGL renderer string")), "unknown")
         logger.info("[render-session %s] %s window, OpenGL renderer %s",
                     self.session_id, self._window_kind, renderer)
+        # A software OpenGL fails above a texture size the budget would allow (#940).
+        from ._ooc import limit_budget_for_renderer  # noqa: PLC0415
+        limit_budget_for_renderer(renderer)
 
         logger.info(
             "[render-session %s] init OK in %.2f s (warm-up render done)",

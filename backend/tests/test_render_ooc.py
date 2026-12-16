@@ -397,3 +397,25 @@ def test_a_roll_chooses_the_blocks_again(cube):
     assert rolled == settle((800, 200))
     assert rolled != before         # the roll did show other blocks
     ooc.close()
+
+
+@pytest.mark.parametrize("renderer", ["llvmpipe (LLVM 15.0.6, 128 bits)", "softpipe", "llvmpipe"])
+def test_software_gl_lowers_the_budget(monkeypatch, renderer):
+    """A software OpenGL fails above about 1.8 GiB of one 3-D texture (blank frames, issue #940):
+    the budget is capped at SOFTWARE_GL_BUDGET_BYTES, however large it was set."""
+    monkeypatch.setattr(_ooc, "OOC_BUDGET_BYTES", 8 * 1024 ** 3)
+    assert _ooc.limit_budget_for_renderer(renderer) is True
+    assert _ooc.OOC_BUDGET_BYTES == _ooc.SOFTWARE_GL_BUDGET_BYTES
+    assert _ooc.limit_budget_for_renderer(renderer) is False        # already under the cap
+
+
+@pytest.mark.parametrize("renderer, budget", [
+    ("NVIDIA A100-SXM4-40GB/PCIe/SSE2", 8 * 1024 ** 3),     # a GPU keeps its budget
+    ("Apple M5 Max", 2 * 1024 ** 3),
+    ("llvmpipe", 512 * 1024 ** 2),                          # software GL under the cap: unchanged
+    ("unknown", 2 * 1024 ** 3),                             # unreadable: unchanged
+])
+def test_budget_kept_when_nothing_to_limit(monkeypatch, renderer, budget):
+    monkeypatch.setattr(_ooc, "OOC_BUDGET_BYTES", budget)
+    assert _ooc.limit_budget_for_renderer(renderer) is False
+    assert _ooc.OOC_BUDGET_BYTES == budget

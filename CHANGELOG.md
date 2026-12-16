@@ -13,6 +13,19 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### VR inset and stereo frames on a node without a GPU (#940)
+
+- **A software-OpenGL image.** `docker build -f docker/Dockerfile --target software-gl` adds Mesa's EGL
+  and llvmpipe to the CPU image, so a render session (tier-1 stereo frames and the ray-traced inset)
+  runs with no GPU. Measured on the thin-disc, 1024³ and 2000² × 520 cubes: the inset is served at tier 2
+  in every pose with depth and the same image quality as on the Mac's GPU (PSNR to 0.1 dB); tier 1 is 1.7
+  to 3.3 times slower than the Mac's GPU (medians 0.6 to 2.4 s). Numbers in the VR reference.
+- **A level too large for llvmpipe no longer draws black.** Its 3-D textures fail above about 1.8 GiB with
+  no error, only a blank frame without depth. On a software renderer the render session now lowers the GPU
+  budget to 1.5 GiB (a GPU keeps its own).
+- `validation/vr_refinement_tiers.py run --no-reference` times the tiers on a cube whose level 0 does not
+  fit one GL texture; `machine()` reads `/proc` on Linux.
+
 ### Code review follow-ups of #904 and #912 (#931)
 
 - **Export Catalogue looks the overlay up again after the save dialog.** A query of the same

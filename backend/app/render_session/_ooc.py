@@ -48,6 +48,32 @@ logger = logging.getLogger("visivo.render")
 
 OOC_BYTES = int(os.environ.get("VISIVO_RENDER_OUT_OF_CORE_BYTES", str(6 * 1024 ** 3)))
 OOC_BUDGET_BYTES = int(os.environ.get("VISIVO_RENDER_OOC_BUDGET_BYTES", str(2 * 1024 ** 3)))
+#: The largest 3-D float texture a software OpenGL (Mesa llvmpipe) takes. Above about 1.8 GiB its
+#: proxy allocation fails, VTK logs "Capabilities check via proxy texture 3D allocation failed" and
+#: the volume draws blank (frames of black, no depth) instead of raising; measured with Mesa 22.3
+#: (issue #940). 1.5 GiB keeps clear of it.
+SOFTWARE_GL_BUDGET_BYTES = 3 * 1024 ** 3 // 2
+_SOFTWARE_RENDERERS = ("llvmpipe", "softpipe", "swrast")
+
+
+def limit_budget_for_renderer(renderer: str) -> bool:
+    """Cap the GPU budget at what a software OpenGL can allocate as one texture
+    (``renderer``: the context's "OpenGL renderer string"). A whole level, or a
+    block, over the cap would draw as a blank frame, so the finer one is not
+    chosen however large the operator set ``VISIVO_RENDER_OOC_BUDGET_BYTES``.
+    True when the cap lowered the budget."""
+    global OOC_BUDGET_BYTES
+    if not any(name in renderer.lower() for name in _SOFTWARE_RENDERERS):
+        return False
+    if OOC_BUDGET_BYTES <= SOFTWARE_GL_BUDGET_BYTES:
+        return False
+    logger.warning("[render-session] software OpenGL (%s): GPU budget %d MiB lowered to %d MiB "
+                   "(its 3-D textures fail above about 1.8 GiB)", renderer,
+                   OOC_BUDGET_BYTES >> 20, SOFTWARE_GL_BUDGET_BYTES >> 20)
+    OOC_BUDGET_BYTES = SOFTWARE_GL_BUDGET_BYTES
+    return True
+
+
 OOC_MAX_BLOCKS = int(os.environ.get("VISIVO_RENDER_OOC_MAX_BLOCKS", "12"))
 OOC_NODE = int(os.environ.get("VISIVO_RENDER_OOC_NODE", "256"))
 # The coarse copy of the cube that outline, isosurface and percentiles use.
