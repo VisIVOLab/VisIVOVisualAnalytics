@@ -485,8 +485,9 @@ def report(out: Path) -> None:
              "session; the OS file cache is warm). *first ms*: pose to the first frame; *settled ms*: until the frame "
              "stopped saying *refining* (the page asks the same pose again); *revisit ms*: the same pose again after "
              "another one, the session's block cache warm; *inset ms*: the inset frame, first (region read) and again "
-             "(region kept). The page waits {dwell:g} ms of stillness before it asks for the inset. Timings were taken "
-             "on a machine that was not otherwise idle (load average in each section).", ""]
+             "(region kept). The page waits {dwell:g} ms of stillness before it asks for the inset. The load average in "
+             "each section says how busy the machine was: the base runs were repeated on an otherwise idle machine "
+             "(load 1.5 to 2.4) for the timings; the variant runs were taken while other work ran.", ""]
     lines[2] = lines[2].format(eye=raws[0]["eye_px"] if raws else "?", deg=raws[0]["inset_deg"] if raws else 0,
                                dwell=STILL_DWELL_MS, mins=MIN_DEPTH_SAMPLES, maxm=MAX_DEPTH_MISSING)
     lines += headline(raws)

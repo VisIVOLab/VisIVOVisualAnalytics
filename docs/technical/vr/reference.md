@@ -1056,19 +1056,21 @@ Every inset was served as tier 2 (30 of 30, and again with the region kept). Wha
   nothing to hit. The blocks hit only in the level-0 nodes they drew (HCG 44: the node with the emission is level 0 since #926, and its depth error falls from 0.32 to 0.06 voxel). The inset's 95th percentile of 38 voxels is
   where one renderer hits a noise speckle and the other does not.
 - **Time from the still pose** (OS cache warm, fresh sessions, 1024 px eyes, five cubes, six views each, with
-  the content weight and the partial split (#926), on a machine that was not otherwise idle: load average 1.3 to 8.3
-  at the start of the runs): whole level 0.30 to 1.2 s (median 0.58 s, the read of the level included); blocks 0.36 to
-  1.5 s (median 0.72 s; two frames in 4 of 30 views, where the first shows the whole level while the blocks load), and
-  0.05 to 0.30 s when the session has the blocks cached; inset 0.02 to 1.6 s the first time (median 0.22 s, the region
-  read) and 0.02 to 0.78 s for the same region again. The page waits 600 ms of stillness before it asks, so the inset
-  is on show 0.6 to 2.7 s (median 1.0 s) after the view stopped. (Before #926 the blocks' median was 0.63 s on a
-  quieter machine: more blocks to draw, see above.)
+  the content weight and the partial split (#926), on an otherwise idle machine: load average 1.5 to 2.4): whole
+  level 0.31 to 1.16 s (median 0.43 s, the read of the level included); blocks 0.35 to 1.01 s (median 0.59 s; two
+  frames in 1 of 30 views, where the first shows the whole level while the blocks load), and 0.05 to 0.28 s when the
+  session has the blocks cached; inset 0.02 to 2.2 s the first time (median 0.18 s, the region read) and 0.02 to
+  0.31 s for the same region again. The page waits 600 ms of stillness before it asks, so the backend has answered with
+  the inset 0.62 to 3.1 s (median 0.92 s) after the view stopped (transport, decoding and the page's fade-in not
+  included); the slowest is the 2000 × 2000 × 520 cube's off-centre full view, which
+  reads a 3.7 GB region. (Before #926 the blocks' median was 0.63 s: more blocks to draw, see above.)
 - **Bytes**: a tier-1 JPEG with depth is 51 to 1480 KB (the structure of the cube sets it), an inset 13 to 409 KB;
   the first frames of a pose read 38 to 1528 MB of blocks from a fresh session.
 
 At 1680 px per eye (Quest 3) on the multiscale cube the crops' blocks come within 0.4 dB of the floor and the
 composited inset within 0.8 dB (full views: 2.7 to 10.7 dB under); the tier-1 frame is 0.2 to 3.7 MB, settles
-in 0.7 to 1.9 s (whole level 0.68 to 1.06 s), the inset takes 0.22 to 2.0 s.
+in 0.64 to 1.22 s (whole level 0.61 to 0.72 s), the inset takes 0.11 to 1.16 s (answered 0.97 to 1.8 s after the
+view stopped, same caveat).
 
 Not measured here: a cold disk (every run reads the OS file cache; `purge` needs root), a GPU node, the headset's
 own decode and reprojection (the Quest checks of #185), and cubes of 2048 samples or more on a side (the level-0
