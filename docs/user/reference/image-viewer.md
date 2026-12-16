@@ -30,7 +30,13 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   *Ruler*, *Annotate*, with the same gap under it as above it, so it does not touch the
   image. One mode is armed at a time and decides what a click on the
   image does; *Region* adds a shape strip (*Box*, *Circle*, *Poly*,
-  *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects.
+  *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects,
+  and the same text shows over the image while the tool is armed (*Esc* cancels it).
+  Every tool that takes the pointer is in ONE group, so arming one turns off the one before
+  and the strip and the Inspector buttons always agree: the region shapes, *Pixel Probe*,
+  *Profile*, *Ruler*, *Angle*, a text or arrow being placed, and the VLKB overlay picks.
+  Display toggles (*Show Contours*, *Show Catalogue Overlay*…) and one-shot commands
+  (*Estimate Noise…*, the exports) are not in it and do not end the tool in use.
   With nothing armed (*Pan*) the line reads: drag for the colour range,
   shift-drag or middle-drag to pan, wheel to zoom. In a narrow window the line is cut short with an ellipsis
   (hover it for the whole text).
@@ -75,8 +81,8 @@ stacking order. The visibility box is the only selector of the layers a
 [Blend or a Blink](#layer-sets-step-swipe-panels-blend-and-blink) acts on: hide a layer to
 take it out.
 
-*Remove* above the list, *Right-click ▸ Remove Layer*, or Delete or Backspace
-on the selected card, takes a layer out of the window: it leaves the stack and
+*Right-click ▸ Remove Layer*, or Delete or Backspace
+on the selected card (there is no button for it above the list), takes a layer out of the window: it leaves the stack and
 the list, and its data and contours are freed. The file it was loaded from is
 never touched. The only layer of a window cannot be removed; close the window
 instead. Removing the base layer rebuilds the window on the next layer (the
@@ -479,15 +485,18 @@ groups.
 - *Box Region Stats*, *Circle Region Stats*, *Polygon Region Analysis*,
   *Annulus Region Analysis*: arm a region shape. Drag on the image (polygon:
   click the vertices, double-click to close).
-- *Point Region*: click a pixel for its value and position. It is kept in the region
+- *Point Region*: click a pixel for its value and position, also inside a region (a click
+  on a region's edge or handle still selects it). The same holds for the *Line* and *Path*
+  shapes and for *Profile*: a drag that starts inside a box draws the line, it does not move the box. It is kept in the region
   list and written to region files. Lines and polylines are drawn with *Tools ▸
   Measure ▸ Profile* (below), or with the *Line* and *Path* shapes of the mode strip's
   *Region* mode.
 - *Estimate Noise…*: the RMS and σ_MAD of the image over its source-free
   pixels (below).
-- *Region Properties…*: act on the selected region. *Undo Region Edit*, *Redo Region
-  Edit* and *Delete Region* are in the *Edit* menu; the right-click menu of a region has
-  *Properties…*, *Analyse*, *Background Region* and *Delete*.
+- *Region Properties…* edits the selected region (it is not an analysis, so it is not in this
+  list): double-click the region, right-click ▸ *Properties…*, or *Edit ▸ Region Properties…*.
+  *Undo Region Edit*, *Redo Region Edit* and *Delete Region* are in the *Edit* menu too; the
+  right-click menu of a region has *Properties…*, *Analyse*, *Background Region* and *Delete*.
 - *HI Mass*: the distance for the HI mass of a region on a moment-0 map,
   typed in *Inspector ▸ Parameters* with the formula
   M_HI = 2.356 × 10⁵ D² S under it. Greyed unless the map shown is an HI flux
@@ -617,8 +626,10 @@ Needs a celestial WCS.
 - *Clear Catalogue Overlay*: removes the selected overlay, its markers and its table
   tab; the other overlays stay. *Clear All Catalogue Overlays* removes every one.
 - *Overlay VLKB Compact Sources*, *Overlay VLKB Filaments*, *Overlay VLKB
-  Bubbles*: query the VLKB over the image footprint, or over a rectangle you
-  drag, and overlay the result.
+  Bubbles*: arm a pick (the button reads on, the cursor is a cross and the hint over the
+  image says so), then query the VLKB over a rectangle you drag, or over the whole image
+  footprint with one click, and overlay the result. Click the button again, press *Esc*
+  or choose another tool to cancel the pick.
 - *VLKB Catalogue Query…*: preset or hand-written ADQL queries on the VLKB
   catalogues over a Galactic box prefilled with the footprint.
 - *Export Catalogue…*: writes the overlay to CSV, with the sky frame named in
@@ -753,8 +764,10 @@ cut there.
 
 - *Pixel Probe* (⌘P / Ctrl+P, the *Probe* mode): click or hover to read the pixel
   value in `BUNIT` and its profile.
-- *Profile*: a line or a polyline and the values along it (see *Paths and the profile
-  along them* above).
+- *Profile*: draw a line (drag) or a path (click the vertices, double-click to finish) and
+  the values along it are plotted (see *Paths and the profile along them* above). The hint
+  over the image says which; *Esc* cancels. The plot's header reads *Profile along Line 1*
+  and has no spectral-line buttons.
 - *Ruler (Distance)*: click two points. A dashed line follows the pointer from the
   first click, with the distance read as it moves; the second click fixes it. The
   distance is shown in pixels and, with a WCS, in arcseconds, arcminutes or degrees
@@ -765,14 +778,14 @@ cut there.
 - A finished ruler or angle stays on the image, as a solid line, until you remove it: you can
   measure again, switch tools or pan and the earlier ones remain, as many as you like. Each is a
   row under *Overlays* in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`) with a check box to
-  hide it and *Delete* in its menu and on the Delete key.
+  hide it and *Remove* in its menu and on the Delete key. Right-click on a ruler or an angle on
+  the image has *Remove* too. There is no *Clear Measurement* button.
 - While a ruler, an angle or an annotation waits for a click, a line at the top of the
   image says which click is next. *Esc* cancels the one being placed and nothing else (a
   second *Esc* leaves the tool); the ones already on the image stay.
-- *Clear Measurement*: removes the measurement being placed, else the ruler or angle selected
-  in Session Data (the only one, when there is just one). Delete or Backspace with the image
-  in focus and no region selected does the same (with a region selected the key deletes the
-  region).
+- Delete or Backspace with the image in focus and no region selected removes the measurement
+  being placed, else the ruler or angle selected in Session Data (the only one, when there is
+  just one); with a region selected the key deletes the region.
 - *Clear All Measurements*: removes every ruler and angle.
 - Placing a note or an arrow never changes the colour range, whether you click or drag.
 - *Clear Statistics* on a region (its row in Session Data, or a right click on the region in the

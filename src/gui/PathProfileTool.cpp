@@ -251,6 +251,7 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
     plot->setupSpectrumPlot(arcsec ? u"Distance along the path (arcsec)"_s
                                    : u"Distance along the path (pixels)"_s,
                             unit.isEmpty() ? u"Value"_s : u"Value (%1)"_s.arg(unit));
+    plot->setSpatialProfileTitle(u"Profile along %1"_s.arg(path.name));
     plot->updateSpectrumPlot(p.offsets, p.values, title, /*live=*/false);
     const auto world = [&request](double x, double y) {
         return request.worldLabel ? request.worldLabel(x, y) : QString();

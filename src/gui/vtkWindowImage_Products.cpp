@@ -951,7 +951,10 @@ void vtkWindowImage::setLteToolOn(bool on)
         auto *block = new LteParamBlock(ctx, this);
         block->hide();   // mounted below
         QObject::connect(block, &LteParamBlock::runFinished, this,
-                         [this](const LteRun &run) { this->showLteResult(run); });
+                         [this](const LteRun &run) {
+                             this->showLteResult(run);
+                             ToolRowText::releasePanelTool(m_actLteCo);   // it has run (#947)
+                         });
         m_lteBlock = block;
     }
     this->mountToolBlock(kLteTool, m_lteBlock);

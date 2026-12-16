@@ -42,6 +42,33 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - `render_session._stereo.quantise_depth` is the quantisation step of `encode_depth`, so the
   measurement and the payload share it.
 
+### Image window: one pointer tool at a time, visible armed state, right-click Remove (#947)
+
+- **One tool takes the pointer, and the buttons say which.** The region shapes, Pixel Probe, Ruler,
+  Angle, an annotation being placed and the three *Overlay VLKB* picks are now one group: arming one
+  turns off the one before, so the Mode strip, the Tools menu and the Inspector buttons always
+  agree. The VLKB buttons are checkable, read on while the pick waits for its rectangle, and a second
+  click, *Esc* or another tool cancels it. The cube window's region shapes, Extract Spectrum and PV
+  path are one group too.
+- **Each armed tool says what to do.** The Mode strip's hint and a prompt over the image come from
+  one table: *Profile: drag a line on the image · Path: click points, double-click to finish*, *click a
+  pixel*, *drag a rectangle for that area, or click once for the whole image*, with *Esc cancels*. A
+  profile along a line is titled *Profile along Line 1* and has no *Load Lines…* or *Clear Lines*.
+- **A point, a line or a profile can be started inside a box.** With the Point, Line, Path or
+  Profile tool armed, a press inside a region draws instead of moving the region; its edge and
+  handles still select it.
+- **Remove is a right-click.** The *Remove* button above *Compare* and *Clear Measurement* are gone:
+  a layer, a ruler or an angle is removed by right-click ▸ Remove (a ruler or an angle also on the
+  image itself) or Delete. *Region Properties…* is no longer listed among the analysis tools; it is
+  the region's right-click menu, a double-click and *Edit ▸ Region Properties…*.
+- **A tool that has run is not left lit.** Angular Power Spectrum, Skeleton / Voids, Gaussian
+  Components and CO Isotopologues (and the moment-map versions in the cube) switch their button
+  off once they have produced their result, or failed to, so it no longer stays highlighted after
+  the product is removed.
+- **Delete takes what you picked.** Selecting a ruler or an angle in Session Data lets go of the
+  selected region, so Delete removes that measurement and not the region chosen before it. The Mode
+  strip shows its hint whole or not at all, never cut to a stump; the tooltip keeps the text.
+
 ### VR inset and stereo frames on a node without a GPU (#940)
 
 - **A software-OpenGL image.** `docker build -f docker/Dockerfile --target software-gl` adds Mesa's EGL

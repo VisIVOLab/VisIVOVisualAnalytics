@@ -52,7 +52,7 @@ out for ds9, CARTA or CASA.
 
 ### Place a region at catalogue coordinates
 
-4. Double-click the region, or choose *Tools ▸ Regions ▸ Region Properties…*.
+4. Double-click the region, or right-click it and choose *Properties…*.
 
 5. In *Region Properties* (the right Inspector's *Parameters* tab), set *Frame* to *ICRS, sexagesimal*. Type the
    centre: RA `10:18:05.6`, Dec `+21:49:56`. Set the radius in arcseconds,

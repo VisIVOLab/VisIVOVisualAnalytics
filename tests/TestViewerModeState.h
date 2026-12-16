@@ -14,4 +14,5 @@ private slots:
     void eachModeIsReportedOnItsOwn();
     void theModeHoldingTheMouseWins();
     void probeYieldsToEveryTool();
+    void everyPointerToolHasAHintAndProfileAsksForALine();
 };

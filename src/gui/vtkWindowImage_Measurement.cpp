@@ -97,6 +97,7 @@
 #include <QLabel>
 #include <QMetaObject>
 #include <QMessageBox>
+#include <QMenu>
 #include <QSignalBlocker>
 #include <QPlainTextEdit>
 #include <QDialog>
@@ -155,21 +156,8 @@ void vtkWindowImage::setMeasurementMode(MeasurementMode mode)
     const QScopeGuard syncStrip([this]() { this->syncModeStrip(); });
     if (m_measMode == mode) return;
 
-    // Same order of precedence as everywhere else: a pending annotation would
-    // swallow the first click of the measurement.
-    if (this->m_annotPlaceMode != AnnotPlaceMode::None)
-        this->cancelAnnotationPlacement();
-    if (this->probeModeActive && ui->actionProfile->isChecked())
-        ui->actionProfile->setChecked(false);
-    if (this->regionMode != RegionMode::None) {
-        QAction *actions[] = { actionBoxRegion, actionCircleRegion,
-                               actionPolygonRegion, actionAnnulusRegion,
-                               actionPointRegion, actionLineRegion, actionPolylineRegion };
-        for (auto *a : actions) {
-            if (a && a->isChecked()) a->setChecked(false);
-        }
-    }
-
+    // Whatever else had the pointer (a pending annotation, the probe, a region shape, a pick)
+    // was turned off first, by the pointer group (#947).
     m_measMode = mode;
     // Only the measurement in hand goes: the ones finished stay until they are removed (#884).
     clearMeasurementDraft();
@@ -193,8 +181,6 @@ void vtkWindowImage::addMeasurementPoint(int voxelX, int voxelY)
         return;
     }
     this->refreshMeasurementOverlay();
-    if (m_actClearMeas)
-        m_actClearMeas->setEnabled(true);   // the one in hand can be cleared
     this->updateViewHint();
     this->syncModeStrip();   // the hint says which point is next
     this->updateDeleteAction();
@@ -406,8 +392,6 @@ void vtkWindowImage::syncMeasurementActors()
     }
     if (m_actClearAllMeas)
         m_actClearAllMeas->setEnabled(!m_measurements.empty());
-    if (m_actClearMeas)
-        m_actClearMeas->setEnabled(!m_measurements.empty() || !m_measPoints.empty());
     this->refreshOverlayRows();
     this->updateDeleteAction();
     this->syncModeStrip();
@@ -472,8 +456,9 @@ void vtkWindowImage::clearMeasurement()
         this->statusBar()->showMessage(
                 m_measurements.empty()
                         ? u"There is no measurement to clear."_s
-                        : u"Select a ruler or an angle in Session Data to clear it, or use "
-                          u"Clear All Measurements."_s,
+                        : u"Several rulers and angles: select one in Session Data (or "
+                          u"right-click it on the image) and remove it, or use Clear All "
+                          u"Measurements."_s,
                 5000);
         return;
     }
@@ -483,6 +468,25 @@ void vtkWindowImage::clearMeasurement()
                                    4000);
 }
 
+void vtkWindowImage::showMeasurementMenu(int id, const QPoint &globalPos)
+{
+    const visivo::meas::Measurement *m = m_measurements.find(id);
+    if (!m)
+        return;
+    // No parent: a stack menu owned by the window would be deleted twice if the window went
+    // away while the menu runs its loop.
+    QMenu menu;
+    menu.setToolTipsVisible(true);
+    menu.setTitle(visivo::meas::rowText(*m));
+    QAction *remove = menu.addAction(u"Remove"_s);
+    remove->setToolTip(u"Take this %1 off the image."_s.arg(visivo::meas::kindName(m->kind).toLower()));
+    const QPointer<vtkWindowImage> self(this);
+    if (menu.exec(globalPos) != remove || !self)
+        return;
+    this->removeMeasurements({ id });
+    this->statusBar()->showMessage(u"Measurement removed."_s, 4000);
+}
+
 void vtkWindowImage::clearMeasurementDraft()
 {
     m_measPoints.clear();
@@ -490,8 +494,6 @@ void vtkWindowImage::clearMeasurementDraft()
     m_measLineActor1->VisibilityOff();
     m_measLineActor2->VisibilityOff();
     if (m_measLabelActor) m_measLabelActor->VisibilityOff();
-    if (m_actClearMeas)
-        m_actClearMeas->setEnabled(!m_measurements.empty());
     this->updateDeleteAction();
     this->syncModeStrip();   // its hint names the next point, and updates the view hint
     if (ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();

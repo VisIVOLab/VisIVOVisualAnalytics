@@ -387,6 +387,8 @@ void vtkWindowCube::runMomentAngularPower()
                 if (!self)
                     return;
                 if (!error.isEmpty() || !r.valid) {
+                    // A run that failed has nothing left to ask either (#947).
+                    ToolRowText::releasePanelTool(self->m_actMomentPower);
                     QMessageBox::warning(self, u"Angular Power Spectrum"_s,
                                          error.isEmpty() ? r.error : error);
                     return;
@@ -428,6 +430,7 @@ void vtkWindowCube::runMomentAngularPower()
                                                      momentLabel),
                         params, nullptr, productId, QString(), true, {}, true, replay);
                 self->showMomentPowerSpectrum(productId);
+                ToolRowText::releasePanelTool(self->m_actMomentPower);   // it has run (#947)
             });
 }
 
@@ -485,6 +488,7 @@ void vtkWindowCube::runMomentSkeleton()
                 if (!self)
                     return;
                 if (!error.isEmpty() || !r.valid) {
+                    ToolRowText::releasePanelTool(self->m_actMomentSkeleton);
                     QMessageBox::warning(self, u"Skeleton / Voids"_s,
                                          error.isEmpty() ? r.error : error);
                     return;
@@ -538,5 +542,6 @@ void vtkWindowCube::runMomentSkeleton()
                 if (self->m_momentSkeletonSettings)
                     self->m_momentSkeletonSettings->setResultText(summary);
                 self->statusBar()->showMessage(summary, 8000);
+                ToolRowText::releasePanelTool(self->m_actMomentSkeleton);   // it has run (#947)
             });
 }

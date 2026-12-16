@@ -84,6 +84,10 @@ public:
                 registerRun;
         std::function<QWidget *()> parentWidget;
         std::function<void(const QString &message, int ms)> status;
+        /// A fit has ended: the last call of a successful run (table, maps and row are up,
+        /// after any window it opened has taken the focus), or of a failed one, after its
+        /// error dialog has closed. Not called for a fit the user cancelled.
+        std::function<void()> finished;
     };
 
     explicit ImageFitController(QObject *parent = nullptr);

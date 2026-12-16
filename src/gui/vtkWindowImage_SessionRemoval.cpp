@@ -28,7 +28,6 @@
 #include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
-#include "theme/VisivoTheme.h"
 #include "app/ProductRegistry.h"
 #include "app/LayerSelection.h"
 #include "app/SessionRemoval.h"
@@ -308,37 +307,7 @@ void vtkWindowImage::setupSessionRemoval()
     // The layer list: right-click and Delete, ending in the same code.
     if (!ui->listLayer)
         return;
-    // And the button on the list's header, which acts on the selected layer.
-    if (ui->hboxLayerListHdr) {
-        m_btnRemoveLayer = new QPushButton(u"Remove"_s);
-        m_btnRemoveLayer->setFlat(true);
-        m_btnRemoveLayer->setCursor(Qt::PointingHandCursor);
-        // The theme gives every flat button the accent colour, enabled or not, so
-        // the disabled Remove of a one-layer window looked like a live one.
-        m_btnRemoveLayer->setStyleSheet(
-                QStringLiteral("QPushButton{background:transparent;border:none;color:%1;"
-                               "padding:0 6px;}"
-                               "QPushButton:hover{color:%1;text-decoration:underline;}"
-                               "QPushButton:disabled{color:%2;text-decoration:none;}")
-                        .arg(QLatin1StringView(VisivoTheme::kPrimary()),
-                             QLatin1StringView(VisivoTheme::kSecondary())));
-        m_btnRemoveLayer->setToolTip(
-                u"Take the selected layer out of the window and free its data (Delete). A file on "
-                u"disk is never deleted."_s);
-        ui->hboxLayerListHdr->addWidget(m_btnRemoveLayer);
-        QObject::connect(m_btnRemoveLayer, &QPushButton::clicked, this, [this]() {
-            const int row = this->currentLayerIndex();
-            if (row >= 0)
-                this->requestLayerRemoval(row);
-        });
-        const auto refresh = [this]() { this->updateRemoveLayerButton(); };
-        QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, this, refresh);
-        QObject::connect(this->layers, &QAbstractItemModel::rowsRemoved, this, refresh);
-        QObject::connect(this->layers, &QAbstractItemModel::modelReset, this, refresh);
-        QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged,
-                         this, refresh);
-        this->updateRemoveLayerButton();
-    }
+    ui->listLayer->setToolTip(u"Right-click or Delete removes a layer."_s);
     ui->listLayer->installEventFilter(this);
     ui->listLayer->viewport()->installEventFilter(this);
     ui->listLayer->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -362,15 +331,6 @@ void vtkWindowImage::setupSessionRemoval()
                                           [this, row]() { this->requestLayerRemoval(row); });
                          menu.exec(ui->listLayer->viewport()->mapToGlobal(pos));
                      });
-}
-
-void vtkWindowImage::updateRemoveLayerButton()
-{
-    if (!m_btnRemoveLayer || !this->layers)
-        return;
-    // The only layer is the window: it has no Remove (the tooltip says why).
-    const bool canRemove = this->layers->rowCount() > 1 && this->currentLayerIndex() >= 0;
-    m_btnRemoveLayer->setEnabled(canRemove);
 }
 
 bool vtkWindowImage::layerIsCube(int row) const
