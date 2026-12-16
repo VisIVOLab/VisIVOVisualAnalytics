@@ -13,6 +13,7 @@ import io
 import json
 import math
 import os
+import zlib
 
 import numpy as np
 import pytest
@@ -243,6 +244,19 @@ def test_the_depth_encoding_round_trips_within_its_quantisation():
     assert np.abs(back[hit] - d[hit]).max() <= (z1 - z0) / 65534
     empty, n0, n1 = S.encode_depth(np.full((2, 3), np.inf, dtype=np.float32))
     assert (n0, n1) == (0.0, 0.0) and np.isnan(S.decode_depth(empty, 3, 2, 0, 0)).all()
+
+
+def test_the_quantised_depth_is_what_the_payload_deflates():
+    """The u16 samples behind ``u16-zlib`` (issue #953): 0 where there is no
+    sample, z_near at 1 and z_far at 65535; encode_depth deflates exactly them."""
+    d = np.array([[1.0, np.inf, 3.0], [2.0, 1.5, np.inf]], dtype=np.float32)
+    q, z0, z1 = S.quantise_depth(d)
+    assert q.dtype == np.dtype("<u2") and (z0, z1) == (1.0, 3.0)
+    assert q[0, 0] == 1 and q[0, 2] == 65535 and q[0, 1] == 0 and q[1, 2] == 0
+    payload, e0, e1 = S.encode_depth(d)
+    assert (e0, e1) == (z0, z1) and zlib.decompress(payload) == q.tobytes()
+    q0, n0, n1 = S.quantise_depth(np.full((2, 3), np.inf, dtype=np.float32))
+    assert not q0.any() and (n0, n1) == (0.0, 0.0)
 
 
 def test_the_volume_image_goes_over_the_background_as_the_window_would():
