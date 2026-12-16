@@ -60,6 +60,7 @@
 #include "TestMolecularLineClient.h"
 #include "TestLteCoRequest.h"
 #include "TestPublicationFigure.h"
+#include "TestAnnotationStyle.h"
 #include "TestVlkbPosString.h"
 #include "TestVlkbFixes.h"
 #include "TestRecipeReplay.h"
@@ -258,6 +259,7 @@ int main(int argc, char *argv[])
     { TestMolecularLineClient t; status |= QTest::qExec(&t, argc, argv); }
     { TestLteCoRequest t; status |= QTest::qExec(&t, argc, argv); }
     { TestPublicationFigure t; status |= QTest::qExec(&t, argc, argv); }
+    { TestAnnotationStyle  t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbPosString    t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbFixes        t; status |= QTest::qExec(&t, argc, argv); }
     { TestRecipeReplay     t; status |= QTest::qExec(&t, argc, argv); }

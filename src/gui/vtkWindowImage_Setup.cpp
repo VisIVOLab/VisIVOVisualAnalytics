@@ -1542,10 +1542,11 @@ QWidget *vtkWindowImage::buildContourControlsBlock()
     // that is picked, which for the image's own contours is Tools > Show
     // Contours (it follows, and the other way round, through
     // refreshContourTargets()). The box lists any image layer (it follows the
-    // layer list) and the files loaded with Load Contour from FITS.
+    // layer list) and the files loaded with Contours of Another Image.
     m_contourBlock = new ContourToolBlock(
-            u"Save the contours as a ds9 region file (a polygon per line, with its colour and "
-            u"width) or as a table of vertices."_s);
+            u"Write the contour lines drawn on the image (not the image itself) as a ds9 "
+            u"region file (a polygon per line, with its colour and width) or as a table of "
+            u"vertices."_s);
     QObject::connect(m_contourBlock, &ContourToolBlock::showToggled, this,
                      &vtkWindowImage::setEditedContoursShown);
     QObject::connect(m_contourBlock, &ContourToolBlock::targetPicked, this,

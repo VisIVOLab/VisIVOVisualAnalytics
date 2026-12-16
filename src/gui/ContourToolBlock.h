@@ -5,7 +5,7 @@
 // The Parameters block of the Contours tool, the same in every viewer (issue
 // #681): a "Show contours" check box for the set that is picked, the "Contours
 // of" box that picks which source's set that is (ContourSets.h), the shared
-// ContourSettingsPanel, and Export Contours. It holds no contours: the window
+// ContourSettingsPanel, and Export Contour Lines. It holds no contours: the window
 // keeps its ContourLayers, tells the block what to list and show, and applies
 // what the block reports. The image window and the cube window mount an
 // instance each in the Inspector's tool-settings stack; a viewer with another
@@ -27,7 +27,7 @@ class ContourToolBlock : public QWidget
 {
     Q_OBJECT
 public:
-    /// @p exportTip says what Export Contours writes in this viewer.
+    /// @p exportTip says what Export Contour Lines writes in this viewer.
     explicit ContourToolBlock(const QString &exportTip, QWidget *parent = nullptr);
 
     ContourSettingsPanel *panel() const { return m_panel; }

@@ -1,5 +1,7 @@
 #include "RegionStyleEditor.h"
 
+#include "AnnotationStyle.h"
+
 #include <QCheckBox>
 #include <QColor>
 #include "ColourSheet.h"
@@ -46,9 +48,12 @@ QString RegionStyleEditor::colourName(const QColor &c)
     return c.name(QColor::HexRgb);
 }
 
-RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent)
+RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
     : QWidget(parent), m_multiple(multiple)
 {
+    const bool note = use == For::Annotation;
+    m_annotation = note;
+    m_defaultColour = note ? QColor(visivo::annot::kDefaultColourName) : kDefaultColour;
     auto *form = new QFormLayout(this);
     form->setContentsMargins(0, 0, 0, 0);
     // A row too wide for "label | field" drops its field under the label, whole,
@@ -78,8 +83,9 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent)
     auto *cl = new QHBoxLayout(colourRow);
     cl->setContentsMargins(0, 0, 0, 0);
     m_colour = new QPushButton(colourRow);
-    m_colour->setToolTip(u"Colour of the outline and the label. Written to ds9 and CRTF files as "
-                         u"color=."_s);
+    m_colour->setToolTip(note ? u"Colour of the text and the arrow."_s
+                              : u"Colour of the outline and the label. Written to ds9 and CRTF "
+                                u"files as color=."_s);
     m_colourDefault = new QPushButton(u"Default"_s, colourRow);
     m_colourDefault->setToolTip(u"Draw with the viewer's own colour."_s);
     cl->addWidget(m_colour, 1);
@@ -93,9 +99,11 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent)
     m_width->setSuffix(u" px"_s);
     m_width->setSpecialValueText(u"Default"_s);
     m_width->setKeyboardTracking(false);
-    m_width->setToolTip(u"Width of the outline in screen pixels (ds9 width=, CRTF linewidth=). "
-                        u"The selected region is drawn a little wider."_s);
-    form->addRow(rowLabel(u"Line width"_s, m_widthTick, { m_width }), m_width);
+    m_width->setToolTip(note ? u"Width of the arrow's line in screen pixels."_s
+                             : u"Width of the outline in screen pixels (ds9 width=, CRTF "
+                               u"linewidth=). The selected region is drawn a little wider."_s);
+    form->addRow(rowLabel(note ? u"Arrow width"_s : u"Line width"_s, m_widthTick, { m_width }),
+                 m_width);
 
     m_line = new QComboBox(this);
     for (LineStyle s : { LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted }) {
@@ -103,21 +111,33 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent)
         name[0] = name[0].toUpper();
         m_line->addItem(name, static_cast<int>(s));
     }
-    m_line->setToolTip(u"Solid, dashed or dotted (ds9 dash= and dashlist=, CRTF linestyle=)."_s);
-    form->addRow(rowLabel(u"Line style"_s, m_lineTick, { m_line }), m_line);
+    m_line->setToolTip(note ? u"Solid, dashed or dotted arrow."_s
+                            : u"Solid, dashed or dotted (ds9 dash= and dashlist=, CRTF "
+                              u"linestyle=)."_s);
+    form->addRow(rowLabel(note ? u"Arrow line"_s : u"Line style"_s, m_lineTick, { m_line }),
+                 m_line);
 
     m_show = new QCheckBox(u"Show the name"_s, this);
     m_show->setToolTip(u"Draws the region's name above it (its label in ds9 and CRTF files) on the views "
                        u"and in the publication figure."_s);
-    form->addRow(rowLabel(u"Label"_s, m_showTick, { m_show }), m_show);
+    // An annotation is its own text: there is no label to show. The box stays (read() and
+    // setStyle() touch it) but is not in the form.
+    if (note)
+        m_show->hide();
+    else
+        form->addRow(rowLabel(u"Label"_s, m_showTick, { m_show }), m_show);
 
     m_labelSize = new QSpinBox(this);
     m_labelSize->setRange(0, kMaxLabelSize);
-    m_labelSize->setSuffix(u" pt"_s);
+    // The window draws an annotation's text in screen pixels; a label is in points.
+    m_labelSize->setSuffix(note ? u" px"_s : u" pt"_s);
     m_labelSize->setSpecialValueText(u"Default"_s);
     m_labelSize->setKeyboardTracking(false);
-    m_labelSize->setToolTip(u"Size of the label (ds9 font=, CRTF fontsize=)."_s);
-    form->addRow(rowLabel(u"Label size"_s, m_sizeTick, { m_labelSize }), m_labelSize);
+    m_labelSize->setToolTip(note ? u"Size of the text in screen pixels. The figure draws it in points at print "
+                                   u"size."_s
+                                 : u"Size of the label (ds9 font=, CRTF fontsize=)."_s);
+    form->addRow(rowLabel(note ? u"Font size"_s : u"Label size"_s, m_sizeTick, { m_labelSize }),
+                 m_labelSize);
 
     connect(m_colour, &QPushButton::clicked, this, &RegionStyleEditor::chooseColour);
     connect(m_colourDefault, &QPushButton::clicked, this, [this]() {
@@ -148,6 +168,14 @@ void RegionStyleEditor::setStyle(const RegionStyle &style)
             if (t)
                 t->setChecked(false);
     m_filling = false;
+}
+
+void RegionStyleEditor::setLineFieldsVisible(bool visible)
+{
+    if (auto *form = qobject_cast<QFormLayout *>(layout()))
+        for (QWidget *field : { static_cast<QWidget *>(m_width.data()),
+                                static_cast<QWidget *>(m_line.data()) })
+            form->setRowVisible(field, visible);
 }
 
 void RegionStyleEditor::read()
@@ -184,8 +212,8 @@ StyleChange RegionStyleEditor::changes() const
 
 void RegionStyleEditor::chooseColour()
 {
-    const QColor start = QColor(m_style.color).isValid() ? QColor(m_style.color) : kDefaultColour;
-    const QColor c = visivo::runColourSheet(this, start, u"Region colour"_s);
+    const QColor start = QColor(m_style.color).isValid() ? QColor(m_style.color) : m_defaultColour;
+    const QColor c = visivo::runColourSheet(this, start, m_annotation ? u"Annotation colour"_s : u"Region colour"_s);
     if (!c.isValid())
         return;
     m_style.color = colourName(c);
@@ -200,7 +228,7 @@ void RegionStyleEditor::updateColourButton()
     const QColor c(m_style.color);
     const bool own = !m_style.color.isEmpty() && c.isValid();
     QPixmap swatch(16, 16);
-    swatch.fill(own ? c : kDefaultColour);
+    swatch.fill(own ? c : m_defaultColour);
     m_colour->setIcon(QIcon(swatch));
     m_colour->setText(own ? m_style.color : u"Default"_s);
 }

@@ -7,6 +7,7 @@
 #include "ImageFitController.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "OverlayTreeRows.h"
 #include "ProductOrigin.h"
 #include "ProductRegistry.h"
 #include "RegionFlux.h"
@@ -52,6 +53,7 @@
 #include <QTimer>
 
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -434,13 +436,30 @@ bool vtkWindowImage::displayToWorld(int displayX, int displayY, Vec2 *world) con
     return true;
 }
 
-double vtkWindowImage::worldPerDisplayPixel() const
+double vtkWindowImage::worldPerDisplayPixelOr(double fallback) const
 {
     Vec2 a{}, b{};
     if (!this->displayToWorld(0, 0, &a) || !this->displayToWorld(100, 0, &b))
-        return 1.0;
+        return fallback;
     const double d = std::hypot(b[0] - a[0], b[1] - a[1]) / 100.0;
-    return d > 0.0 && std::isfinite(d) ? d : 1.0;
+    return d > 0.0 && std::isfinite(d) ? d : fallback;
+}
+
+double vtkWindowImage::worldPerDisplayPixel() const
+{
+    return this->worldPerDisplayPixelOr(1.0);
+}
+
+bool vtkWindowImage::annotationOwnsPointer() const
+{
+    // The probe takes no click (it only reads under the pointer), so a note can still be
+    // opened with it on. The ruler/angle and the placement of a note are not in
+    // armedPointerTool.
+    visivo::PointerTool armed{};
+    if (this->armedPointerTool(&armed) && armed != visivo::PointerTool::Probe)
+        return true;
+    return this->m_measMode != MeasurementMode::None
+            || this->m_annotPlaceMode != AnnotPlaceMode::None;
 }
 
 bool vtkWindowImage::drawingStartsInside(const Hit &hit) const
@@ -531,6 +550,30 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
             return true;
         }
     }
+    // A note or an arrow under the pointer (#949), before the regions: a double-click edits it
+    // and a right click opens its menu on the press, the way a region's and a ruler's do (a
+    // press the menu takes starts no zoom). Only on the text's box or the arrow's line, and
+    // never while a tool owns the pointer; anywhere else the region logic below is as it was.
+    if ((eventId == vtkCommand::LeftButtonDoubleClickEvent
+         || eventId == vtkCommand::RightButtonPressEvent)
+        && !this->m_annotations.empty() && !this->isBusy() && !this->annotationOwnsPointer()) {
+        const int note = this->annotationAt(pos[0], pos[1], this->rendererAt(pos[0], pos[1]));
+        if (note > 0 && eventId == vtkCommand::LeftButtonDoubleClickEvent) {
+            this->openAnnotationProperties(note);
+            return true;
+        }
+        if (note > 0) {
+            // Out of the VTK callback: a menu runs its own event loop.
+            QPointer<vtkWindowImage> self(this);
+            QTimer::singleShot(0, this, [self, note]() {
+                if (self)
+                    self->showMarkMenu(visivo::overlays::annotationKey(note),
+                                       { visivo::overlays::annotationKey(note) }, QCursor::pos());
+            });
+            return true;
+        }
+    }
+
     if (!this->regionEditingAllowed())
         return false;
     const double tolerance = kPickPx * this->worldPerDisplayPixel();

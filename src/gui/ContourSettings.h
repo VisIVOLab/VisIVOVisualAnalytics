@@ -301,7 +301,7 @@ inline Settings sliceStartSettings(Settings s, bool sliceRangeLocked,
     return s;
 }
 
-/// The levels a file's contours start with (Load Contour from FITS): 3, 5, 10
+/// The levels a file's contours start with (Contours of Another Image): 3, 5, 10
 /// and 20 sigma of its noise, and -3 sigma, dashed, when @p radio (a radio
 /// image has a negative side that is noise or a sidelobe worth seeing). When
 /// sigma says nothing about the image (the MAD is zero, as in a map that is

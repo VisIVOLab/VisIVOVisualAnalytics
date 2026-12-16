@@ -9,6 +9,7 @@
 // arrow annotations) in the canonical region form the backend draws
 // (backend/app/figure_overlays.py), so that nothing is drawn twice by two rules.
 
+#include "AnnotationStyle.h"
 #include "ContourSettings.h"
 #include "RegionModel.h"
 #include "app/BackendClient.h"
@@ -333,11 +334,18 @@ struct Note
     QString text;
     double x{ 0 }, y{ 0 };
     double tipX{ 0 }, tipY{ 0 };
+    /// How the window draws it (colour, font, halo, arrow width, line, head): the figure
+    /// draws the same, so it looks like the window (#949).
+    visivo::annot::AnnotationStyle style;
 };
 
 /// The annotations as canonical image-frame regions (1-based pixels): an arrow a
-/// `vector` from the label to the tip, the text a `text` at the label.
-inline QJsonArray noteRegions(const std::vector<Note> &notes)
+/// `vector` from the label to the tip, the text a `text` at the label. The style travels as
+/// the regions' own props (`color`, `width`, `dash`, `fontsize`) plus `bold`, `halo` and
+/// `head_size`. @p pxPerScreen (image pixels per screen pixel of the window, 0: unknown) lets
+/// the figure draw the text and the arrow at the share of the picture they have on screen.
+inline QJsonArray noteRegions(const std::vector<Note> &notes, double pxPerScreen = 0.0,
+                                double deviceRatio = 1.0)
 {
     QJsonArray out;
     for (const Note &n : notes) {
@@ -349,12 +357,14 @@ inline QJsonArray noteRegions(const std::vector<Note> &notes)
                         { "shape", "vector" }, { "frame", "image" }, { "unit", "pix" },
                         { "center", QJsonArray{ n.x + 1.0, n.y + 1.0 } },
                         { "length", len },
-                        { "angle_deg", std::atan2(dy, dx) * 180.0 / M_PI } });
+                        { "angle_deg", std::atan2(dy, dx) * 180.0 / M_PI },
+                        { "props", visivo::annot::arrowProps(n.style, pxPerScreen, deviceRatio) } });
         }
         if (!n.text.isEmpty())
             out.append(QJsonObject{ { "shape", "text" }, { "frame", "image" }, { "unit", "pix" },
                                     { "center", QJsonArray{ n.x + 1.0, n.y + 1.0 } },
-                                    { "text", n.text } });
+                                    { "text", n.text },
+                                    { "props", visivo::annot::textProps(n.style, pxPerScreen) } });
     }
     return out;
 }

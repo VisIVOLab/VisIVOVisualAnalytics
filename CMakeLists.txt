@@ -741,6 +741,10 @@ set(PROJECT_SOURCES
         src/gui/NoiseController.h
         src/gui/NoiseRegionBlock.cpp
         src/gui/NoiseRegionBlock.h
+        src/gui/AnnotationPropertiesBlock.cpp
+        src/gui/AnnotationPropertiesBlock.h
+        src/gui/AnnotationStyle.h
+        src/gui/AnnotationStyleDefaults.h
         src/gui/RegionPropertiesBlock.cpp
         src/gui/RegionPropertiesBlock.h
         src/gui/RgbToolBlock.cpp

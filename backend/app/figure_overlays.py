@@ -63,6 +63,54 @@ def _style(region: dict[str, Any], color: str) -> dict[str, Any]:
             "ls": _LINE_STYLES[line_style(props)]}
 
 
+def _head_pixels(props: dict[str, Any]) -> float | None:
+    """The arrow head length in image pixels from ``props["head_size"]`` (the window's unit),
+    or None for matplotlib's own head."""
+    try:
+        size = float(props["head_size"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return size if math.isfinite(size) and size > 0 else None
+
+
+def _screen_scale(props: dict[str, Any]) -> float | None:
+    """Image pixels per screen pixel of the window an annotation was drawn in, when it sent
+    one: its size is then in screen pixels, and the figure keeps its share of the picture."""
+    try:
+        scale = float(props["px_per_screen"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return scale if math.isfinite(scale) and scale > 0 else None
+
+
+def _draw_arrow(ax, start, tip, st: dict[str, Any], head_px: float,
+                screen_scale: float | None = None) -> None:
+    """An arrow whose head is ``head_px`` image pixels long, as the window draws it (never
+    more than 30 % of the shaft, 0.4 as wide on each side): in the image's own coordinates, so
+    the head is the same share of the picture whatever the figure's size. The shaft keeps the
+    line style and stops at the head's base."""
+    from matplotlib.patches import Polygon  # noqa: PLC0415
+    dx, dy = tip[0] - start[0], tip[1] - start[1]
+    length = math.hypot(dx, dy)
+    if length <= 0:
+        return
+    ux, uy = dx / length, dy / length
+    head = min(head_px, 0.3 * length)
+    base = (tip[0] - ux * head, tip[1] - uy * head)
+    shaft, = ax.plot([start[0], base[0]], [start[1], base[1]], color=st["color"], lw=st["lw"],
+                     ls=st["ls"], solid_capstyle="butt")
+    half = 0.4 * head
+    point = Polygon([tip, (base[0] - uy * half, base[1] + ux * half),
+                     (base[0] + uy * half, base[1] - ux * half)],
+                    closed=True, fc=st["color"], ec=st["color"], lw=0)
+    ax.add_patch(point)
+    for part in (shaft, point):
+        part.set_clip_on(True)
+        part.set_in_layout(False)
+    if screen_scale:
+        shaft._visivo_screen = {"width": st["lw"], "scale": screen_scale}
+
+
 def count_points(regions: list[dict[str, Any]]) -> int:
     return sum(len(r.get("points") or ()) + (1 if "center" in r else 0) for r in regions)
 
@@ -167,20 +215,49 @@ def draw_regions(ax, regions: list[dict[str, Any]], *, default_color: str = DEFA
             elif shape == "vector":
                 length = float(r["length"])
                 t = math.radians(ang)
-                # The head is at the far end, as ds9 draws a vector.
-                ax.annotate("", xy=(cx + length * math.cos(t), cy + length * math.sin(t)),
-                            xytext=(cx, cy),
-                            arrowprops={"arrowstyle": "-|>", "color": st["color"],
-                                        "lw": st["lw"], "shrinkA": 0, "shrinkB": 0})
+                tip = (cx + length * math.cos(t), cy + length * math.sin(t))
+                head_px = _head_pixels(r.get("props") or {})
+                if head_px is None:
+                    # The head is at the far end, as ds9 draws a vector.
+                    ax.annotate("", xy=tip, xytext=(cx, cy),
+                                arrowprops={"arrowstyle": "-|>", "color": st["color"],
+                                            "lw": st["lw"], "shrinkA": 0, "shrinkB": 0})
+                else:
+                    _draw_arrow(ax, (cx, cy), tip, st, head_px,
+                                _screen_scale(r.get("props") or {})
+                                if "width" in (r.get("props") or {}) else None)
             elif shape == "text":
                 from .regions import label_font_size  # noqa: PLC0415
-                ax.text(cx, cy, str(r.get("text", "")), color=st["color"],
-                        fontsize=label_font_size(r.get("props") or {}) or font_size,
-                        ha="left", va="bottom",
-                        # Opaque: EPS has no transparency and would print a black box.
-                        # The opposite tone of the text, so it reads on any colour map.
-                        bbox={"boxstyle": "round,pad=0.2", "fc": _box_color(st["color"]),
-                              "ec": "none"})
+                props = r.get("props") or {}
+                look: dict[str, Any] = {}
+                if "halo" in props:
+                    # The window's own look (the annotation's style): a halo of the opposite
+                    # tone round the letters when it has one, plain letters when it has none.
+                    if props["halo"] is True:
+                        look["path_effects"] = halo(
+                                st["color"],
+                                max(0.5, _HALO_SHARE * (label_font_size(props) or font_size)))
+                else:
+                    # Opaque: EPS has no transparency and would print a black box.
+                    # The opposite tone of the text, so it reads on any colour map.
+                    look["bbox"] = {"boxstyle": "round,pad=0.2", "fc": _box_color(st["color"]),
+                                    "ec": "none"}
+                if props.get("bold") is True:
+                    look["fontweight"] = "bold"
+                note = ax.text(cx, cy, str(r.get("text", "")), color=st["color"],
+                               fontsize=label_font_size(props) or font_size,
+                               ha="left", va="bottom", **look)
+                if "halo" in props:
+                    # A note is inside the picture: cut at its edge, and out of the layout so
+                    # a long one never moves the axes or the colour bars.
+                    note.set_clip_on(True)
+                    note.set_in_layout(False)
+                    scale = _screen_scale(props)
+                    # The size is in screen pixels only when the window sent it with its zoom.
+                    if scale and label_font_size(props):
+                        note._visivo_screen = {"size": label_font_size(props) or font_size,
+                                               "scale": scale, "halo": props["halo"] is True,
+                                               "color": st["color"]}
             else:
                 continue
             _draw_label(ax, r, st, font_size)
@@ -249,11 +326,41 @@ def corner_xy(ax, corner: str, margin_frac: float = 0.07) -> tuple[float, float,
             -1 if right else 1, -1 if top else 1)
 
 
-def halo(color: str):
+def halo(color: str, linewidth: float = 3.0):
     """A thin outline in the opposite tone, so a white mark reads over the white of
     a blanked corner and a black one over a dark map."""
     from matplotlib import patheffects  # noqa: PLC0415
-    return [patheffects.withStroke(linewidth=3.0, foreground="black" if is_light(color) else "white")]
+    return [patheffects.withStroke(linewidth=linewidth,
+                                   foreground="black" if is_light(color) else "white")]
+
+
+_HALO_SHARE = 0.12   # a note's halo is this share of its font size, in total (half on each side)
+
+
+def scale_annotations(ax) -> None:
+    """Size the notes and arrows that came with the window's zoom (``px_per_screen``), from
+    the picture's final size in the figure: a text of N screen pixels covers the same share of
+    the image as it does in the window, whatever the figure's size or the layout around it.
+    The axes are settled first (``apply_aspect``), since the picture's own box is what a
+    pixel of the image is measured against."""
+    ax.apply_aspect()
+    fig = ax.figure
+    x0, x1 = ax.get_xlim()
+    span = abs(x1 - x0)
+    if span <= 0 or not math.isfinite(span):
+        return
+    pt_per_image_px = ax.bbox.width * 72.0 / fig.dpi / span
+    for note in ax.texts:
+        look = getattr(note, "_visivo_screen", None)
+        if look:
+            points = look["size"] * look["scale"] * pt_per_image_px
+            note.set_fontsize(points)
+            if look["halo"]:
+                note.set_path_effects(halo(look["color"], max(0.5, _HALO_SHARE * points)))
+    for line in ax.lines:
+        look = getattr(line, "_visivo_screen", None)
+        if look:
+            line.set_linewidth(look["width"] * look["scale"] * pt_per_image_px)
 
 
 def draw_beam(ax, wcs, beam, corner: str, color: str, notes: list[str]) -> bool:

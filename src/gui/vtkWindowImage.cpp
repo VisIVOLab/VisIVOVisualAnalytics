@@ -1567,10 +1567,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(m_actToggleContours, &QAction::toggled, this,
                      &vtkWindowImage::setContoursVisible);
 
-    m_actLoadExternalContour = ui->menuTools->addAction(u"Load Contour from FITS…"_s);
+    m_actLoadExternalContour = ui->menuTools->addAction(u"Contours of Another Image…"_s);
     m_actLoadExternalContour->setToolTip(
-            u"Overlay iso-contours from an external FITS file (e.g. a moment "
-            u"map exported from a cube viewer)."_s);
+            u"Draw iso-contours computed from another FITS image (e.g. a moment map) over "
+            u"this one."_s);
     QObject::connect(m_actLoadExternalContour, &QAction::triggered, this,
                      &vtkWindowImage::addExternalContours);
 
@@ -1578,11 +1578,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(m_actClearAllContours, &QAction::triggered, this,
                      &vtkWindowImage::clearAllContours);
 
-    m_actExportContours = ui->menuTools->addAction(u"Export Contours…"_s);
+    m_actExportContours = ui->menuTools->addAction(u"Export Contour Lines…"_s);
     m_actExportContours->setToolTip(
-            u"Save the contours as a ds9 region file (a polygon per line, with its colour "
-            u"and width) or as a table of vertices, in the sky frame of the window or in "
-            u"pixels."_s);
+            u"Write the contour lines drawn on the image (not the image itself) as a ds9 "
+            u"region file (a polygon per line, with its colour and width) or as a table of "
+            u"vertices, in the sky frame of the window or in pixels."_s);
     QObject::connect(m_actExportContours, &QAction::triggered, this,
                      &vtkWindowImage::exportContours);
 

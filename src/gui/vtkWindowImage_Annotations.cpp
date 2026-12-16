@@ -5,6 +5,8 @@
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
 
+#include "AnnotationPropertiesBlock.h"
+#include "AnnotationStyleDefaults.h"
 #include "app/BackendClient.h"
 #include "app/DiagnosticsManager.h"
 #include "app/LayerSelection.h"
@@ -119,45 +121,70 @@ using namespace CubeGeom;  // shared viewport-geometry helpers (deduplicated)
 // Extracted verbatim from vtkWindowImage.cpp. Text/arrow annotations, JSON save/load, blink.
 
 namespace {
+/// The arrow of an annotation: a shaft from the label (x1, y1) to the tip (x2, y2), dashed
+/// when @p dash is {on, off} (image pixels; {0, 0} for a solid shaft), and a head of @p headLen
+/// image pixels, never longer than 30 % of the shaft. The head is always drawn solid.
 void buildArrowGeometry(vtkPoints *points, vtkCellArray *lines,
-                        double x1, double y1, double x2, double y2)
+                        double x1, double y1, double x2, double y2,
+                        double headLen = visivo::annot::kDefaultHeadSize,
+                        std::array<double, 2> dash = { 0.0, 0.0 })
 {
     points->Reset();
     lines->Reset();
 
-    // Shaft: from label pos (x1,y1) to tip (x2,y2)
-    points->InsertNextPoint(x1, y1, 0.0); // 0
-    points->InsertNextPoint(x2, y2, 0.0); // 1
-    lines->InsertNextCell(2);
-    lines->InsertCellPoint(0);
-    lines->InsertCellPoint(1);
+    const auto segment = [&](double ax, double ay, double bx, double by) {
+        const vtkIdType a = points->InsertNextPoint(ax, ay, 0.0);
+        const vtkIdType b = points->InsertNextPoint(bx, by, 0.0);
+        lines->InsertNextCell(2);
+        lines->InsertCellPoint(a);
+        lines->InsertCellPoint(b);
+    };
 
-    // Arrowhead at (x2, y2) — fixed size, never larger than 30% of shaft
+    // Shaft: from label pos (x1,y1) to tip (x2,y2)
+    if (dash[0] > 0.0) {
+        const auto pieces = visivo::regions::dashPolyline({ { x1, y1 }, { x2, y2 } }, false,
+                                                          dash[0], dash[1]);
+        for (const auto &piece : pieces)
+            for (std::size_t k = 1; k < piece.size(); ++k)
+                segment(piece[k - 1][0], piece[k - 1][1], piece[k][0], piece[k][1]);
+    } else {
+        segment(x1, y1, x2, y2);
+    }
+
+    // Arrowhead at (x2, y2)
     const double dx = x2 - x1;
     const double dy = y2 - y1;
     const double len = std::sqrt(dx * dx + dy * dy);
     if (len > 1e-6) {
-        constexpr double fixedHeadLen = 8.0;
-        const double headLen = std::min(fixedHeadLen, len * 0.3);
+        const double head = std::min(headLen, len * 0.3);
         const double ndx = dx / len;
         const double ndy = dy / len;
         const double px = -ndy;
         const double py = ndx;
-        const double headWidth = headLen * 0.4;
-        const double bx = x2 - ndx * headLen;
-        const double by = y2 - ndy * headLen;
-
-        points->InsertNextPoint(bx + px * headWidth, by + py * headWidth, 0.0); // 2
-        points->InsertNextPoint(bx - px * headWidth, by - py * headWidth, 0.0); // 3
-
-        lines->InsertNextCell(2);
-        lines->InsertCellPoint(1);
-        lines->InsertCellPoint(2);
-
-        lines->InsertNextCell(2);
-        lines->InsertCellPoint(1);
-        lines->InsertCellPoint(3);
+        const double headWidth = head * 0.4;
+        const double bx = x2 - ndx * head;
+        const double by = y2 - ndy * head;
+        segment(x2, y2, bx + px * headWidth, by + py * headWidth);
+        segment(x2, y2, bx - px * headWidth, by - py * headWidth);
     }
+}
+
+/// The style a new annotation starts with: the last one set in Annotation Properties,
+/// read once from Settings.ini and kept up to date as it is written.
+visivo::annot::AnnotationStyle &lastAnnotationStyle()
+{
+    static visivo::annot::AnnotationStyle style = visivo::annot::loadLastAnnotationStyle();
+    return style;
+}
+
+/// Where the point (x, y) of the image is on the screen of @p ren, in display pixels.
+std::array<double, 2> worldToDisplay(vtkRenderer *ren, double x, double y)
+{
+    ren->SetWorldPoint(x, y, 0.0, 1.0);
+    ren->WorldToDisplay();
+    double d[3];
+    ren->GetDisplayPoint(d);
+    return { d[0], d[1] };
 }
 }  // namespace
 
@@ -215,13 +242,22 @@ void vtkWindowImage::placeAnnotationAt(double worldX, double worldY)
                 ann.id = old.id;
                 ann.number = old.number;
                 ann.visible = old.visible;
+                ann.style = old.style;
                 old = ann;
                 replaced = true;
                 break;
             }
         }
-        if (!replaced)
+        if (!replaced) {
+            ann.style = lastAnnotationStyle();
+            if (ann.type == Annotation::Arrow && ann.style.headSize <= 0.0) {
+                // A head of 8 image pixels vanishes on a large image shown whole: a new arrow
+                // gets the head a screen-sized one has at this zoom, kept from then on.
+                const double dpr = ui->vtk ? ui->vtk->devicePixelRatioF() : 1.0;
+                ann.style.headSize = visivo::annot::headForZoom(this->worldPerDisplayPixelOr(0.0) * dpr);
+            }
             m_annotations.push_back(ann);
+        }
         cancelAnnotationPlacement();   // also ends the move
         refreshAnnotationOverlay();
     };
@@ -472,6 +508,7 @@ void vtkWindowImage::clearAnnotations()
     m_annotArrowActors.clear();
     if (m_annotMoveId > 0)
         cancelAnnotationPlacement();
+    this->closeAnnotationPropertiesIfGone();
     this->refreshOverlaysBlock();   // the count, and the rows of Session Data
     if (ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
 }
@@ -547,10 +584,15 @@ void vtkWindowImage::refreshAnnotationOverlay()
     for (const auto &ann : m_annotations) {
         auto textActor = vtkSmartPointer<vtkTextActor>::New();
         textActor->SetInput(ann.text.toUtf8().constData());
-        textActor->GetTextProperty()->SetColor(1.0, 1.0, 0.3);
-        textActor->GetTextProperty()->SetFontSize(14);
-        textActor->GetTextProperty()->SetBold(true);
-        textActor->GetTextProperty()->SetShadow(true);
+        // The annotation's own style (#949); a default field is the look it always had.
+        const visivo::annot::AnnotationStyle &style = ann.style;
+        QColor colour(visivo::annot::effectiveColour(style));
+        if (!colour.isValid())
+            colour = QColor(visivo::annot::kDefaultColourName);
+        textActor->GetTextProperty()->SetColor(colour.redF(), colour.greenF(), colour.blueF());
+        textActor->GetTextProperty()->SetFontSize(visivo::annot::effectiveFontSize(style));
+        textActor->GetTextProperty()->SetBold(style.bold);
+        textActor->GetTextProperty()->SetShadow(style.halo);
         CubeWcs::applyOverlayFont(textActor->GetTextProperty());   // ′ and ″ in a note (#877)
         textActor->GetPositionCoordinate()->SetCoordinateSystemToWorld();
         textActor->SetPosition(ann.worldX, ann.worldY);
@@ -562,7 +604,9 @@ void vtkWindowImage::refreshAnnotationOverlay()
             vtkNew<vtkCellArray> cells;
             buildArrowGeometry(pts, cells,
                                ann.worldX, ann.worldY,
-                               ann.arrowEndX, ann.arrowEndY);
+                               ann.arrowEndX, ann.arrowEndY,
+                               visivo::annot::effectiveHeadSize(style),
+                               visivo::annot::shaftDashes(style));
             vtkNew<vtkPolyData> arrowData;
             arrowData->SetPoints(pts);
             arrowData->SetLines(cells);
@@ -570,8 +614,9 @@ void vtkWindowImage::refreshAnnotationOverlay()
             mapper->SetInputData(arrowData);
             auto arrowActor = vtkSmartPointer<vtkActor>::New();
             arrowActor->SetMapper(mapper);
-            arrowActor->GetProperty()->SetColor(1.0, 1.0, 0.3);
-            arrowActor->GetProperty()->SetLineWidth(2.0);
+            arrowActor->GetProperty()->SetColor(colour.redF(), colour.greenF(), colour.blueF());
+            arrowActor->GetProperty()->SetLineWidth(
+                    static_cast<float>(visivo::annot::effectiveArrowWidth(style)));
             ren->AddActor(arrowActor);
             m_annotArrowActors.push_back(arrowActor);
         } else {
@@ -589,6 +634,7 @@ void vtkWindowImage::refreshAnnotationOverlay()
         if (m_annotArrowActors[i]) m_annotArrowActors[i]->SetVisibility(show);
     }
     this->refreshOverlaysBlock();
+    this->closeAnnotationPropertiesIfGone();
 
     ui->vtk->renderWindow()->Render();
 }
@@ -618,6 +664,7 @@ void vtkWindowImage::saveAnnotationsJson()
             obj[u"arrowEndX"_s] = ann.arrowEndX;
             obj[u"arrowEndY"_s] = ann.arrowEndY;
         }
+        obj[u"style"_s] = visivo::annot::toJson(ann.style);
         arr.append(obj);
     }
 
@@ -668,6 +715,8 @@ void vtkWindowImage::loadAnnotationsJson()
         ann.worldY = obj[u"y"_s].toDouble();
         ann.arrowEndX = obj[u"arrowEndX"_s].toDouble();
         ann.arrowEndY = obj[u"arrowEndY"_s].toDouble();
+        // A file from before the style existed has none: today's look.
+        ann.style = visivo::annot::fromJson(obj[u"style"_s].toObject());
         m_annotations.push_back(ann);
     }
     refreshAnnotationOverlay();
@@ -682,6 +731,98 @@ QString vtkWindowImage::annotationsJsonPath() const
 {
     if (filepath.isEmpty()) return {};
     return filepath + u".annotations.json"_s;
+}
+
+void vtkWindowImage::openAnnotationProperties(int id)
+{
+    const auto it = std::find_if(m_annotations.cbegin(), m_annotations.cend(),
+                                 [id](const Annotation &a) { return a.id == id; });
+    if (it == m_annotations.cend())
+        return;
+    if (!m_annotPropertiesBlock) {
+        m_annotPropertiesBlock = new AnnotationPropertiesBlock(this);
+        m_annotPropertiesBlock->hide();   // mounted below
+        QObject::connect(m_annotPropertiesBlock, &AnnotationPropertiesBlock::closeRequested, this,
+                         [this]() { this->closeAnnotationProperties(); });
+        QObject::connect(m_annotPropertiesBlock, &AnnotationPropertiesBlock::annotationEdited, this,
+                         &vtkWindowImage::applyAnnotationEdit);
+    }
+    m_annotPropertiesBlock->showAnnotation(it->id, it->type == Annotation::Arrow, it->text,
+                                           it->style);
+    this->mountToolBlock(u"Annotation Properties"_s, m_annotPropertiesBlock);
+    m_annotPropertiesBlock->activateWindow();   // a tool window; harmless in the Inspector
+}
+
+void vtkWindowImage::closeAnnotationPropertiesIfGone()
+{
+    // The annotation its properties were open for is gone (removed, cleared, replaced by a load).
+    if (!m_annotPropertiesBlock)
+        return;
+    const int shown = m_annotPropertiesBlock->annotationId();
+    const bool there = std::any_of(m_annotations.cbegin(), m_annotations.cend(),
+                                   [shown](const Annotation &a) { return a.id == shown; });
+    if (!there)
+        this->closeAnnotationProperties();
+}
+
+void vtkWindowImage::closeAnnotationProperties()
+{
+    if (!m_annotPropertiesBlock)
+        return;
+    this->unmountToolBlock(u"Annotation Properties"_s, m_annotPropertiesBlock);
+    m_annotPropertiesBlock->deleteLater();
+    m_annotPropertiesBlock = nullptr;
+}
+
+void vtkWindowImage::applyAnnotationEdit(int id, const QString &text,
+                                         const visivo::annot::AnnotationStyle &style)
+{
+    const auto it = std::find_if(m_annotations.begin(), m_annotations.end(),
+                                 [id](const Annotation &a) { return a.id == id; });
+    if (it == m_annotations.end())
+        return;
+    it->text = visivo::annot::acceptedText(it->type == Annotation::Arrow, text, it->text);
+    it->style = style;
+    // What the next annotation starts with: the fields that belong to this kind of annotation,
+    // written only when they changed, not on every key of the text.
+    const visivo::annot::AnnotationStyle next = visivo::annot::styleToRemember(
+            lastAnnotationStyle(), style, it->type == Annotation::Arrow);
+    if (!(lastAnnotationStyle() == next)) {
+        lastAnnotationStyle() = next;
+        visivo::annot::saveLastAnnotationStyle(next);
+    }
+    this->refreshAnnotationOverlay();
+}
+
+int vtkWindowImage::annotationAt(int x, int y, vtkRenderer *ren) const
+{
+    if (!ren || !m_annotationsVisible)
+        return 0;
+    // Device pixels, as the click's: the tolerance and the text grow with a Retina screen.
+    const double dpr = ui->vtk ? ui->vtk->devicePixelRatioF() : 1.0;
+    const double kTolerance = 4.0 * dpr;   // as the regions' pick
+    // The last one placed is on top.
+    for (std::size_t i = m_annotations.size(); i-- > 0;) {
+        const Annotation &a = m_annotations[i];
+        if (!a.visible || i >= m_annotTextActors.size())
+            continue;
+        // The actor's own size when it has been measured; else (a text not yet drawn reports
+        // none) an estimate, so the whole text is clickable and not only its corner.
+        double size[2] = { 0.0, 0.0 };
+        if (const auto &text = m_annotTextActors[i])
+            text->GetSize(ren, size);
+        const auto guess = visivo::annot::estimatedTextSize(
+                a.text, visivo::annot::effectiveFontSize(a.style), a.style.bold);
+        size[0] = std::max(size[0], guess[0] * dpr);
+        size[1] = std::max(size[1], guess[1] * dpr);
+        const auto at = worldToDisplay(ren, a.worldX, a.worldY);
+        const auto tip = worldToDisplay(ren, a.arrowEndX, a.arrowEndY);
+        if (visivo::annot::hitsAnnotation(x, y, at[0], at[1], size[0], size[1],
+                                          a.type == Annotation::Arrow, tip[0], tip[1],
+                                          kTolerance))
+            return a.id;
+    }
+    return 0;
 }
 
 void vtkWindowImage::toggleBlink(bool active)

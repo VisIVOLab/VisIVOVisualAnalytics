@@ -28,6 +28,7 @@
 #include "app/LayerSelection.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
+#include "AnnotationStyle.h"
 #include "ArrowGesture.h"
 #include "MeasurementList.h"
 #include "ViewerModeState.h"   // PointerTool
@@ -99,6 +100,7 @@ class QVBoxLayout;
 class DatasetBeamControl;
 class DatasetUnitControl;
 class ToolResultDialog;
+class AnnotationPropertiesBlock;
 class RegionPropertiesBlock;
 class HiMassBlock;
 class RgbToolBlock;
@@ -676,6 +678,8 @@ private:
     /// The tool that has the pointer now, for its hint and its Esc (None: nothing armed).
     /// The first of these is the one the next click goes to.
     bool armedPointerTool(visivo::PointerTool *tool) const;
+    /// Whether a tool that owns the next click is armed (the probe does not count).
+    bool annotationOwnsPointer() const;
     /// A press that hit only the inside of a region, with a tool armed that draws from the press.
     bool drawingStartsInside(const visivo::regions::Hit &hit) const;
     /// The mode the window is in right now, read from the modes themselves —
@@ -1132,6 +1136,8 @@ private:
     void onRegionCameraChanged();
     /// Image pixels per screen pixel at the current zoom (for pick tolerances).
     double worldPerDisplayPixel() const;
+    /// The same, or @p fallback when the view cannot be converted (0: unknown, for a request).
+    double worldPerDisplayPixelOr(double fallback) const;
     bool displayToWorld(int displayX, int displayY, visivo::regions::Vec2 *world) const;
     /// Display -> world through the given panel's own camera (never a shared
     /// coordinate: vtkCoordinate would use its stored viewport instead).
@@ -1755,6 +1761,9 @@ protected:
         double worldY{ 0 };
         double arrowEndX{ 0 };
         double arrowEndY{ 0 };
+        /// Colour, font, halo, arrow width, line and head (#949); the defaults are the look
+        /// before there was a style.
+        visivo::annot::AnnotationStyle style;
     };
     enum class AnnotPlaceMode { None, Text, ArrowTip, ArrowLabel };
     AnnotPlaceMode m_annotPlaceMode{ AnnotPlaceMode::None };
@@ -1791,6 +1800,21 @@ protected:
     int m_annotLastId{ 0 };   ///< the highest annotation id given in this window; ids are never reused
     std::vector<vtkSmartPointer<vtkTextActor>> m_annotTextActors;
     std::vector<vtkSmartPointer<vtkActor>> m_annotArrowActors;
+    /// Annotation Properties (#949): the words and the style of one annotation, in the
+    /// Inspector. Opened by Properties… (the image's menu, Session Data's) and a double-click.
+    QPointer<AnnotationPropertiesBlock> m_annotPropertiesBlock;
+    void openAnnotationProperties(int id);
+    void closeAnnotationProperties();
+    /// Close the block when its annotation is no longer in the list.
+    void closeAnnotationPropertiesIfGone();
+    /// The annotation a right button went down on, and where: the menu opens on the release if
+    /// the pointer stayed (a right drag is the zoom).
+    /// The block's edit of annotation @p id: the words and the style, drawn at once; the style
+    /// becomes the one the next annotation starts with.
+    void applyAnnotationEdit(int id, const QString &text, const visivo::annot::AnnotationStyle &style);
+    /// The annotation under display pixel (x, y) of the renderer there, 0 for none. A visible
+    /// one only; the last placed (on top) wins.
+    int annotationAt(int x, int y, vtkRenderer *ren) const;
     void addTextAnnotation();
     void addArrowAnnotation();
     void placeAnnotationAt(double worldX, double worldY);

@@ -44,6 +44,44 @@ through a default mask, and every tool takes its parameters in the Inspector.
   no longer off the plot, cut off, and out of reach (image and cube slice histograms). A marker that sits at
   the end of the data (the default colour range) does not widen the view, so ticking the clip visibly
   clips; the marker is drawn at the edge of the plot with its real value in the label, and can be dragged.
+
+### Publication figure, contours and annotation style (#949)
+
+- **A blend's Publication Figure lists its channels.** With *Drawing: Blend of N layers* the
+  *Image* tab has no colour map, stretch or range (none applies to the composite): it shows one
+  read-only row per channel (colours, layer, stretch, range and unit) and says they are set in
+  the window's layer cards. The *Colour bar* box of *Axes* reads *Colour bars (one per
+  channel)*. The note "the colour map, stretch and range of the dialog do not apply" is gone.
+- **Colour-bar titles fit the figure.** A bar levelled with a wide, short picture is short and
+  its vertical `name (unit)` ran off the top and bottom. The title is now set on two lines,
+  then wrapped at its spaces, and only then made smaller (down to 60 % of its size), for the
+  channel bars and the single bar, on any side.
+- **Contour entries say what they do.** *Load Contour from FITS…* is *Contours of Another
+  Image…* and *Export Contours…* is *Export Contour Lines…*, in the menu, the Inspector block and
+  the cube window; the export dialog says the lines are written, not the image, and offers
+  *DS9 region file (.reg)* or *Table of vertices (.csv)*.
+- **Annotations have a style.** Colour, font size, bold, halo and, for an arrow, its width,
+  line style and head size, edited from *Properties…* (right-click on the image or in Session
+  Data) or a double-click, in an *Annotation Properties* block of *Inspector ▸ Parameters* that
+  reuses the region style editor. Drawn in every panel, saved by *Save Annotations…* (files
+  without a style load with the old look), carried to the Publication Figure, and the last style
+  set is the start of the next annotation. **Change in the figure:** an annotation is now drawn
+  as the window shows it, bold with a halo (an outline of the opposite tone), so even an
+  annotation whose style you never touched no longer has the box behind it that figures had. A
+  colour bar or title that cannot fit the figure, even shrunk, is reported in the figure's notes
+  (the bar's ticks count, and a margin is kept from the edge). In the
+  figure the default colour is the window's yellow (it was white), the size is the window's at
+  its zoom (a share of the picture, not points), the halo is thin and proportional to the font,
+  and a note is cut at the picture's edge and no longer moves the axes or the colour bars. The
+  titles are fitted again after the bars are placed, so they stay inside the figure. A blend's
+  channels are named as the readouts name a layer ("Hi-GAL Mosaic 160 um", not the file name).
+- **A new arrow's head is screen-sized.** It gets the head a 14 px one has at the zoom it is
+  placed at (it was 8 image pixels, which vanishes on a large image shown whole); the figure
+  draws the same. With Crop, a colour-bar title longer than its bar is no longer cut.
+- **Right-click on a note or an arrow** opens its menu on the press, as on a region or a ruler
+  (it used to wait for a release that never came), also with the probe armed (it takes no
+  click).
+
 ### VR inset: WebP colour (#938)
 
 - **The ray-traced inset travels as a WebP where the browser decodes it.** The pose's
