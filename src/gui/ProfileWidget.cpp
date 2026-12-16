@@ -453,6 +453,7 @@ void ProfileWidget::buildSpectrumHeader()
                  QString::fromLatin1(VisivoTheme::kSurfaceContainerHigh()));
     toolRow->addStretch(1);
     auto *loadLinesBtn = new QPushButton(u"Load Lines…"_s);
+    m_btnLoadLines = loadLinesBtn;
     loadLinesBtn->setStyleSheet(pillCss);
     loadLinesBtn->setCursor(Qt::PointingHandCursor);
     loadLinesBtn->setToolTip(
@@ -460,6 +461,7 @@ void ProfileWidget::buildSpectrumHeader()
             u"Draws vertical annotated markers on the plot at each frequency.\n"
             u"Frequencies must be in the same unit as the X axis."_s);
     auto *clearLinesBtn = new QPushButton(u"Clear Lines"_s);
+    m_btnClearLines = clearLinesBtn;
     clearLinesBtn->setStyleSheet(pillCss);
     clearLinesBtn->setCursor(Qt::PointingHandCursor);
     m_btnFit = new QPushButton(u"Fit Gaussian"_s);
@@ -709,6 +711,16 @@ void ProfileWidget::setSpectrumMeta(const QString &metaLine, const QString &extr
     m_regionMetaLine  = metaLine;
     m_regionExtraLine = extraLine;
     refreshSpectrumHeader();
+}
+
+void ProfileWidget::setSpatialProfileTitle(const QString &title)
+{
+    if (m_specTitleLabel)
+        m_specTitleLabel->setText(title);
+    if (m_btnLoadLines)
+        m_btnLoadLines->hide();
+    if (m_btnClearLines)
+        m_btnClearLines->hide();
 }
 
 void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &yLabel)

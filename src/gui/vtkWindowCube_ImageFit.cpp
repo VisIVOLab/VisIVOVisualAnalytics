@@ -206,10 +206,12 @@ void vtkWindowCube::setupImageFit()
                               const QVariantMap &params, const QVariantMap &,
                               const QList<ReplayStep> &replay) {
         // No window: a double-click reopens the table (reopenProductFromFile).
-        if (self)
-            self->registerAnalysisProduct(u"imagefit"_s, label, params, nullptr, productId,
-                                          QString(), /*revealProvenance=*/true, {},
-                                          /*selectInSession=*/true, replay);
+        if (!self)
+            return;
+        self->registerAnalysisProduct(u"imagefit"_s, label, params, nullptr, productId,
+                                      QString(), /*revealProvenance=*/true, {},
+                                      /*selectInSession=*/true, replay);
+        ToolRowText::releasePanelTool(self->m_actImageFit);   // the fit has run (#947)
     };
     host.parentWidget = [self]() -> QWidget * { return self.data(); };
     host.status = [self](const QString &message, int ms) {

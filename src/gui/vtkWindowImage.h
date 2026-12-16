@@ -30,6 +30,7 @@
 #include "LinkedWindowRegistry.h"
 #include "ArrowGesture.h"
 #include "MeasurementList.h"
+#include "ViewerModeState.h"   // PointerTool
 #include "RegionImport.h"
 
 #include <vtkImageSlice.h>
@@ -82,6 +83,7 @@ class PixelHistogramWidget;
 class CatalogueTableModel;
 class QTabBar;
 class QAction;
+class QActionGroup;
 class QJsonObject;
 class QJsonArray;
 class QCheckBox;
@@ -661,6 +663,13 @@ private:
     /// Move the strip to whatever the window is actually doing. Called from
     /// every place that changes a mode, whichever surface started it.
     void syncModeStrip();
+    /// The ONE group of every action that takes the pointer (#947): region shapes, the Pixel
+    /// Probe, Ruler, Angle, annotation placing and the VLKB picks. Arming one unchecks the
+    /// one before; the strip and the Inspector buttons follow its checked state.
+    QPointer<QActionGroup> m_pointerGroup;
+    /// The tool that has the pointer now, for its hint and its Esc (None: nothing armed).
+    /// The first of these is the one the next click goes to.
+    bool armedPointerTool(visivo::PointerTool *tool) const;
     /// The mode the window is in right now, read from the modes themselves —
     /// there is no separate copy of this state to fall out of step.
     ViewerMode currentViewerMode() const;
@@ -1266,7 +1275,12 @@ protected:
     // Rubber-band region select: drag a rectangle to query only that area (like the
     // legacy client); a click without a drag falls back to the whole image footprint.
     void beginVlkbRegionSelect(VlkbOverlayKind kind);
-    void endVlkbRegionSelect();
+    /// @p immediate: not from the release that ended the drag, so a pick of another kind may be
+    /// armed right after (turned off by its button, Esc or another tool).
+    void endVlkbRegionSelect(bool immediate = false);
+    /// The pick buttons are checked while the pick is armed: off again when nothing is armed.
+    void releaseVlkbPickIfNotArmed();
+    void makeVlkbPickAction(QAction *action, void (vtkWindowImage::*arm)());
     void onVlkbSelectPress();
     void onVlkbSelectMove();
     void onVlkbSelectRelease();
@@ -1489,10 +1503,6 @@ protected:
     /// after asking what that leaves behind. False when the user declines or no
     /// other layer can take its place.
     bool removeMasterLayer();
-    /// (#577) The Remove button above the layer list: enabled while the selected
-    /// layer can go, which is any layer of a window that has more than one.
-    void updateRemoveLayerButton();
-    QPointer<QPushButton> m_btnRemoveLayer;
     /// (#580) What "Remove from Session" does here, as the tree's handler.
     void removeSessionProducts(const QStringList &productIds);
     /// What the window kept for a result row that is not a layer (spectra,
@@ -1626,15 +1636,16 @@ protected:
     QPointer<LteResultView> m_lteResultView;
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actAngle;
-    QPointer<QAction> m_actClearMeas;
     QPointer<QAction> m_actClearAllMeas;
     void setMeasurementMode(MeasurementMode mode);
     void addMeasurementPoint(int voxelX, int voxelY);
     /// Draws the measurement in hand (the points placed and the pointer as the next one).
     void refreshMeasurementOverlay();
-    /// Clear Measurement: the one in hand, else the one selected in Session Data (the only
-    /// one when there is just one).
+    /// Delete on the image when no region is selected: the measurement in hand, else the one
+    /// selected in Session Data (the only one when there is just one).
     void clearMeasurement();
+    /// Right-click on a measurement of the image: its menu (Remove).
+    void showMeasurementMenu(int id, const QPoint &globalPos);
     /// Esc: drops the measurement in hand and nothing else.
     void clearMeasurementDraft();
     void clearAllMeasurements();
@@ -1741,8 +1752,12 @@ protected:
     /// the observers ran first: a text is down before the display style sees its press, and
     /// the style must not start a colour-range drag under it. Cleared at the release.
     bool m_annotPressTaken{ false };
-    /// Switches off an armed region, Ruler or Angle tool: the press is the annotation's now.
+    /// Switches off whichever pointer tool is armed (Esc, the Pan segment of the strip).
     void disarmDrawingTools();
+    /// The annotation about to be placed takes the pointer: it is a member of the pointer
+    /// group through this action, so the group turns off the tool that had it.
+    void takePointerForAnnotation();
+    QPointer<QAction> m_actAnnotPlacing;
     void removeAnnotations(const QList<int> &ids);
     void setAnnotationRowsVisible(const QList<int> &ids, bool visible);
     void beginMoveAnnotation(int id);

@@ -192,6 +192,8 @@ void vtkWindowImage::runAngularPower()
                 params, productId, record, /*layerIndex=*/-1, /*origin=*/{},
                 { cosmo::angularPowerStep(0, nBins) });
         self->showPowerSpectrum(productId);
+        // It has run: its button is not lit for a block that has nothing left to ask (#947).
+        ToolRowText::releasePanelTool(self->m_actAngularPower);
     });
     watcher->setFuture(QtConcurrent::run([url, token, session, datasetId, nBins]() {
         BackendClient client(url, token);
@@ -300,6 +302,9 @@ void vtkWindowImage::runSkeleton()
         if (self->m_skeletonSettings)
             self->m_skeletonSettings->setResultText(summary);
         self->showSkeletonOverlay(productId);
+        // The block closes with the tool, so the result is said here too.
+        self->statusBar()->showMessage(summary, 8000);
+        ToolRowText::releasePanelTool(self->m_actSkeleton);
     });
     watcher->setFuture(QtConcurrent::run([url, token, session, datasetId, request]() {
         BackendClient client(url, token);

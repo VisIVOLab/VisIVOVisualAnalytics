@@ -15,6 +15,13 @@
 // function, in a header with no widgets in it, so the precedence — the answer
 // to "what if two are somehow on at once" — can be tested directly.
 
+#include <QAction>
+#include <QActionGroup>
+#include <QObject>
+#include <QString>
+
+#include <initializer_list>
+
 namespace visivo {
 
 enum class ViewerModeKind
@@ -48,6 +55,84 @@ inline ViewerModeKind viewerModeFor(bool regionArmed, bool measurementArmed,
     if (probeActive)
         return ViewerModeKind::Probe;
     return ViewerModeKind::Pan;
+}
+
+/// A tool that takes the pointer: arming one turns off the one before (#947). The ones that
+/// are not here stack by design (display toggles) or run once (commands).
+enum class PointerTool
+{
+    Probe,
+    Box,
+    Circle,
+    Polygon,
+    Annulus,
+    Point,
+    Line,
+    Polyline,
+    Profile,   ///< draws a line or a path, so it asks for both
+    VlkbPick,  ///< the rectangle of a VLKB catalogue overlay
+};
+
+/// What the armed tool wants the user to do, in one line: the text of the mode strip's hint
+/// and of the prompt over the image. The measurement and annotation tools word theirs by the
+/// point that is next, so they are not in this table.
+inline QString pointerToolHint(PointerTool tool)
+{
+    switch (tool) {
+    case PointerTool::Probe:
+        return QStringLiteral("move over the image \u00b7 click to freeze");
+    case PointerTool::Box:
+    case PointerTool::Circle:
+    case PointerTool::Annulus:
+        return QStringLiteral("drag on the image");
+    case PointerTool::Polygon:
+        return QStringLiteral("click each vertex \u00b7 double-click to close");
+    case PointerTool::Polyline:
+        return QStringLiteral("click each vertex \u00b7 double-click to finish");
+    case PointerTool::Point:
+        return QStringLiteral("click a pixel");
+    case PointerTool::Line:
+        return QStringLiteral("drag a line on the image");
+    case PointerTool::Profile:
+        return QStringLiteral("Profile: drag a line on the image \u00b7 Path: click points, "
+                              "double-click to finish");
+    case PointerTool::VlkbPick:
+        return QStringLiteral("drag a rectangle for that area, or click once for the whole image");
+    }
+    return {};
+}
+
+/// True when Esc leaves the tool. The probe is passive (it takes no click), so Esc keeps its
+/// other uses while it is the only thing on.
+inline bool pointerToolCancelsOnEsc(PointerTool tool)
+{
+    return tool != PointerTool::Probe;
+}
+
+/// The group that makes the pointer tools exclusive: any one of them, or none (clicking the
+/// armed one turns it off). Each action keeps its own toggled() handler, which tears its mode
+/// down; the group only guarantees that arming B unchecks A first. An action can belong to one
+/// group, so a window builds ONE and adds every pointer tool to it.
+inline QActionGroup *makePointerGroup(QObject *parent, std::initializer_list<QAction *> actions = {})
+{
+    auto *group = new QActionGroup(parent);
+    group->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    for (QAction *action : actions) {
+        if (!action)
+            continue;
+        action->setCheckable(true);
+        group->addAction(action);
+    }
+    return group;
+}
+
+/// Add one more tool to a pointer group.
+inline void addToPointerGroup(QActionGroup *group, QAction *action)
+{
+    if (!group || !action)
+        return;
+    action->setCheckable(true);
+    group->addAction(action);
 }
 
 }   // namespace visivo

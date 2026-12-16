@@ -17,6 +17,7 @@ private slots:
     void displayedBoundsAreTheVoxelsInside();
     void boundsCoverRotatedShapes();
     void hitTestPrefersSelectedHandlesThenTopmostBody();
+    void hitSaysWhetherTheClickIsOnTheOutlineOrOnlyInside();
     void movingShiftsEveryPosition();
     void boxCornerDragKeepsTheOppositeCorner();
     void radiiAxesAndRotationFollowTheCursor();

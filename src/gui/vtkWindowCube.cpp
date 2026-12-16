@@ -25,6 +25,7 @@
 #include "ContourSettingsPanel.h"
 #include "ContourToolBlock.h"
 #include "CubeToolGate.h"
+#include "ViewerModeState.h"
 
 #include "qcustomplot.h"
 #include "ColorMaps.h"
@@ -3231,21 +3232,17 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
     this->actionAnnulusRegion->setCheckable(true);
-    {
-        // ExclusiveOptional = at most one of the four region-shape actions
-        // can be checked at any moment, but the user can also have NONE
-        // active (clicking the currently-active shape un-checks it, which
-        // turns off region drawing entirely). The old setExclusive(false)
-        // let the user check Circle + Polygon together, which then made
-        // the cube viewer enter an undefined region-mode state.
-        auto *regionGroup = new QActionGroup(this);
-        regionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
-        regionGroup->addAction(this->actionBoxRegion);
-        regionGroup->addAction(this->actionCircleRegion);
-        regionGroup->addAction(this->actionPolygonRegion);
-        regionGroup->addAction(this->actionAnnulusRegion);
-        regionGroup->addAction(this->actionPolylineRegion);
-    }
+    // ONE group for every tool that takes the 2-D pointer (#947): the region shapes, Extract
+    // Spectrum (the probe) and the PV path. At most one is armed at a time, or none (clicking
+    // the armed one turns it off). The old setExclusive(false) let the user check Circle and
+    // Polygon together, which left the viewer in an undefined region mode. The 3-D tools (the
+    // lasso, the 3-D spectrum pick) act in another view and are not in it. Each action keeps
+    // its own toggled() handler, which tears its mode down.
+    this->m_pointerGroup = visivo::makePointerGroup(
+            this, { this->actionBoxRegion.data(), this->actionCircleRegion.data(),
+                    this->actionPolygonRegion.data(), this->actionAnnulusRegion.data(),
+                    this->actionPolylineRegion.data(), ui->actionExtractSpectrum,
+                    this->actionExtractPvDiagram.data() });
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
     QObject::connect(this->actionCircleRegion, &QAction::toggled, this,
@@ -8792,8 +8789,8 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     add(u"Regions"_s, self->actionPolylineRegion);
     add(u"Regions"_s, self->m_actPathProfile);
     add(u"Regions"_s, self->m_actMaskRegion);
-    // The region list (issue #341): what acts on the selected region.
-    add(u"Regions"_s, self->m_actRegionProperties);
+    // The region list (issue #341): what acts on the selected region. Region Properties is not
+    // here: it edits the region, so it is the right-click menu and double-click (#947).
     add(u"Regions"_s, self->m_actAnalyseRegion);
     add(u"Regions"_s, self->m_actDeleteRegion);
     add(u"Regions"_s, self->m_actUndoRegion);

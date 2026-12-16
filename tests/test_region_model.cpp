@@ -158,6 +158,34 @@ void TestRegionModel::boundsCoverRotatedShapes()
                 QVERIFY(x >= eb[0] && x <= eb[1] && y >= eb[2] && y <= eb[3]);
 }
 
+void TestRegionModel::hitSaysWhetherTheClickIsOnTheOutlineOrOnlyInside()
+{
+    // The Point tool places a point on a click inside a box (#947) but still lets the box
+    // be grabbed by its edge: the hit has to tell the two apart.
+    RegionList list;
+    const int id = list.add(box(20, 20, 20, 20));
+    Hit hit;
+    QCOMPARE(list.regionAt({ 20, 20 }, 1.0, 5.0, &hit), id);
+    QCOMPARE(hit.kind, Hit::Body);
+    QVERIFY(hit.interior);
+    // On the edge, and just outside it within the tolerance: the outline.
+    QCOMPARE(list.regionAt({ 10, 20 }, 1.0, 5.0, &hit), id);
+    QCOMPARE(hit.kind, Hit::Body);
+    QVERIFY(!hit.interior);
+    QCOMPARE(list.regionAt({ 30.6, 20 }, 1.0, 5.0, &hit), id);
+    QVERIFY(!hit.interior);
+    // The selected region is tested the same way.
+    list.select(id);
+    QCOMPARE(list.regionAt({ 20, 20 }, 1.0, 5.0, &hit), id);
+    QVERIFY(hit.interior);
+    QVERIFY(!hitTest(box(20, 20, 20, 20), { 10.3, 20 }, 1.0, 5.0, false).interior);
+    QVERIFY(hitTest(box(20, 20, 20, 20), { 20, 20 }, 1.0, 5.0, false).interior);
+    // A handle is not an interior hit.
+    QCOMPARE(list.regionAt({ 30.2, 30.2 }, 1.0, 5.0, &hit), id);
+    QCOMPARE(hit.kind, Hit::OnHandle);
+    QVERIFY(!hit.interior);
+}
+
 void TestRegionModel::hitTestPrefersSelectedHandlesThenTopmostBody()
 {
     RegionList list;

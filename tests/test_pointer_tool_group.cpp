@@ -1,0 +1,83 @@
+// test_pointer_tool_group.cpp
+// The pointer tools of the image and cube windows are one QActionGroup (#947), and a tool
+// that has run is released. These need real QActions, so they run here with a GUI
+// application, not in VisIVOTests (QCoreApplication only).
+
+#include "ToolRowText.h"
+#include "ViewerModeState.h"
+
+#include <QAction>
+#include <QActionGroup>
+#include <QApplication>
+#include <QStringList>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class TestPointerToolGroup : public QObject
+{
+    Q_OBJECT
+private slots:
+    void armingOnePointerToolReleasesTheOneBefore()
+    {
+        // Probe, a region shape, the VLKB pick and the rest are one group: arming B leaves
+        // only B on, and A's toggled(false) runs first, so its teardown precedes B's setup.
+        QObject owner;
+        QAction probe(&owner), box(&owner), vlkb(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &probe, &box });
+        visivo::addToPointerGroup(group, &vlkb);
+        QVERIFY(probe.isCheckable() && box.isCheckable() && vlkb.isCheckable());
+
+        QStringList order;
+        QObject::connect(&probe, &QAction::toggled, &owner,
+                         [&order](bool on) { order << (on ? u"probe on"_s : u"probe off"_s); });
+        QObject::connect(&vlkb, &QAction::toggled, &owner,
+                         [&order](bool on) { order << (on ? u"vlkb on"_s : u"vlkb off"_s); });
+
+        probe.setChecked(true);
+        vlkb.setChecked(true);
+        QVERIFY(!probe.isChecked());
+        QVERIFY(vlkb.isChecked());
+        QCOMPARE(order, (QStringList{ u"probe on"_s, u"probe off"_s, u"vlkb on"_s }));
+
+        box.setChecked(true);
+        QVERIFY(!vlkb.isChecked());
+        QVERIFY(box.isChecked());
+        QCOMPARE(group->checkedAction(), &box);
+    }
+
+    void clickingTheArmedPointerToolLeavesNoneArmed()
+    {
+        QObject owner;
+        QAction ruler(&owner), angle(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &ruler, &angle });
+        ruler.trigger();
+        QVERIFY(ruler.isChecked());
+        ruler.trigger();   // the same button again turns the tool off
+        QVERIFY(!ruler.isChecked());
+        QVERIFY(!group->checkedAction());
+    }
+
+    void aPanelToolIsReleasedOnceItHasRun()
+    {
+        // A one-shot tool is lit only while its block is open: after the run it goes off.
+        QAction power(u"Angular Power Spectrum"_s);
+        power.setCheckable(true);
+        ToolRowText::markPanelTool(&power);
+        power.setChecked(true);
+        QVERIFY(ToolRowText::releasePanelTool(&power));
+        QVERIFY(!power.isChecked());
+        QVERIFY(!ToolRowText::releasePanelTool(&power));   // already off: nothing to do
+        QVERIFY(!ToolRowText::releasePanelTool(nullptr));
+
+        // A real setting or mode (no panel-tool mark) is never switched off by this.
+        QAction live(u"Live Region Spectrum"_s);
+        live.setCheckable(true);
+        live.setChecked(true);
+        QVERIFY(!ToolRowText::releasePanelTool(&live));
+        QVERIFY(live.isChecked());
+    }
+};
+
+QTEST_MAIN(TestPointerToolGroup)
+#include "test_pointer_tool_group.moc"

@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace visivo::meas {
@@ -91,6 +92,25 @@ inline int idOfKey(const QString &key)
     return ok && id > 0 ? id : 0;
 }
 
+/// Distance from @p p to the segment @p a-@p b.
+inline double distanceToSegment(const Point &p, const Point &a, const Point &b)
+{
+    const double dx = b[0] - a[0], dy = b[1] - a[1];
+    const double len2 = dx * dx + dy * dy;
+    double t = len2 > 0.0 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2 : 0.0;
+    t = std::clamp(t, 0.0, 1.0);
+    return std::hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+/// The lines a measurement is drawn with: the ruler's one, the angle's two arms.
+inline std::vector<std::pair<Point, Point>> segmentsOf(const Measurement &m)
+{
+    std::vector<std::pair<Point, Point>> out;
+    for (std::size_t i = 0; i + 1 < m.world.size(); ++i)
+        out.emplace_back(m.world[i], m.world[i + 1]);
+    return out;
+}
+
 class MeasurementList
 {
 public:
@@ -116,6 +136,26 @@ public:
             if (m.id == id)
                 return &m;
         return nullptr;
+    }
+
+    /// The shown measurement whose line passes within @p tolerance of @p p (world), the
+    /// nearest when several do; 0 when none. What a right-click on the image picks.
+    int idNear(const Point &p, double tolerance) const
+    {
+        int best = 0;
+        double bestDistance = tolerance;
+        for (const Measurement &m : m_items) {
+            if (!m.visible)
+                continue;
+            for (const auto &[a, b] : segmentsOf(m)) {
+                const double d = distanceToSegment(p, a, b);
+                if (d <= bestDistance) {
+                    bestDistance = d;
+                    best = m.id;
+                }
+            }
+        }
+        return best;
     }
 
     bool remove(int id)

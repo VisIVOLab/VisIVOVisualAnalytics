@@ -131,9 +131,12 @@ void vtkWindowImage::setupImageFit()
     host.registerRun = [self](const QString &productId, const QString &label,
                               const QVariantMap &params, const QVariantMap &record,
                               const QList<ReplayStep> &replay) {
-        if (self)
-            self->registerAnalysisProduct(u"imagefit"_s, label, params, productId, record,
-                                          /*layerIndex=*/-1, /*origin=*/{}, replay);
+        if (!self)
+            return;
+        self->registerAnalysisProduct(u"imagefit"_s, label, params, productId, record,
+                                      /*layerIndex=*/-1, /*origin=*/{}, replay);
+        // The fit has run: the button is not lit for a block that has nothing left to ask (#947).
+        ToolRowText::releasePanelTool(self->m_actImageFit);
     };
     host.parentWidget = [self]() -> QWidget * { return self.data(); };
     host.status = [self](const QString &message, int ms) {

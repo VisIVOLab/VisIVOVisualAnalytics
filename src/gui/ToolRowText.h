@@ -10,6 +10,7 @@
 // noticing. A checkable action therefore carries its state in the label, as a
 // check box does; a command keeps its plain text.
 
+#include <QAction>
 #include <QObject>
 #include <QString>
 #include <QVariant>
@@ -34,6 +35,18 @@ inline void markPanelTool(QObject *action)
 {
     if (action)
         action->setProperty(kPanelToolProperty, true);
+}
+
+/// A tool that runs once and leaves a product is on only while its block is open in the
+/// Inspector. Once it has run, its button goes off, or it would read as a mode still armed
+/// (and stay lit after its product is removed). False, and nothing touched, for an action
+/// that is a real setting or mode.
+inline bool releasePanelTool(QAction *action)
+{
+    if (!action || !action->isChecked() || !action->property(kPanelToolProperty).toBool())
+        return false;
+    action->setChecked(false);   // its toggled(false) hands the settings block back
+    return true;
 }
 
 /// True when a row shows an on/off mark: a checkable action that is a real

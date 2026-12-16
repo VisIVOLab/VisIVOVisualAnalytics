@@ -172,7 +172,7 @@ void vtkWindowImage::addTextAnnotation()
     visivo::raiseHostWindow(this);   // the key goes back to the image window, not the Data Hub
     if (!ok || text.trimmed().isEmpty()) return;
 
-    this->disarmDrawingTools();
+    this->takePointerForAnnotation();
     m_annotMoveId = 0;   // a new one, not the move of another that was waiting
     m_pendingAnnotText = text.trimmed();
     m_annotPlaceMode = AnnotPlaceMode::Text;
@@ -193,7 +193,7 @@ void vtkWindowImage::addArrowAnnotation()
     visivo::raiseHostWindow(this);
     if (!ok) return;
 
-    this->disarmDrawingTools();
+    this->takePointerForAnnotation();
     m_annotMoveId = 0;
     m_arrowGesture.reset();
     m_pendingAnnotText = text.trimmed();
@@ -329,16 +329,20 @@ void vtkWindowImage::annotationPress(int x, int y)
 
 void vtkWindowImage::disarmDrawingTools()
 {
-    // A region, ruler or angle that is armed acts on the same press (the region callback
-    // has priority), so a placement starts with them off, as the Annotate mode does.
-    const QPointer<QAction> armed[] = {
-        this->actionBoxRegion, this->actionCircleRegion, this->actionPolygonRegion,
-        this->actionAnnulusRegion, this->actionPointRegion, this->actionLineRegion,
-        this->actionPolylineRegion, this->m_actRuler, this->m_actAngle
-    };
-    for (const QPointer<QAction> &action : armed)
-        if (action && action->isChecked())
-            action->setChecked(false);
+    // The pointer group has at most one tool on: a region shape, the probe, a measurement,
+    // a VLKB pick or the annotation being placed. Turning it off runs its own teardown.
+    if (m_pointerGroup)
+        if (QAction *armed = m_pointerGroup->checkedAction())
+            armed->setChecked(false);
+}
+
+void vtkWindowImage::takePointerForAnnotation()
+{
+    // A region, ruler, probe or pick that stayed on would act on the same press, so the
+    // annotation takes the pointer like any other tool: through the group, which turns the
+    // previous one off before this one is on.
+    if (m_actAnnotPlacing && !m_actAnnotPlacing->isChecked())
+        m_actAnnotPlacing->setChecked(true);
 }
 
 void vtkWindowImage::updateAnnotationPreview(double worldX, double worldY)
@@ -362,6 +366,9 @@ void vtkWindowImage::cancelAnnotationPlacement()
     m_annotPlaceMode = AnnotPlaceMode::None;
     m_annotMoveId = 0;
     m_arrowGesture.reset();
+    // The pointer is free again (the mode is None first, so the action's own handler is quiet).
+    if (m_actAnnotPlacing && m_actAnnotPlacing->isChecked())
+        m_actAnnotPlacing->setChecked(false);
     this->syncModeStrip();
     m_pendingAnnotText.clear();
     m_annotPreviewActor->VisibilityOff();
@@ -405,11 +412,22 @@ void vtkWindowImage::updateViewHint()
 {
     if (!m_viewHintActor)
         return;
-    const QString hint = this->placementHint();
+    // A placement in hand names its next click; otherwise the armed tool says what it wants
+    // (the same table as the mode strip's hint). The probe takes no click, so it says nothing.
+    QString hint = this->placementHint();
+    bool escCancels = true;
+    if (hint.isEmpty()) {
+        visivo::PointerTool armed{};
+        if (this->armedPointerTool(&armed) && armed != visivo::PointerTool::Probe) {
+            hint = visivo::pointerToolHint(armed);
+            escCancels = visivo::pointerToolCancelsOnEsc(armed);
+        }
+    }
     if (hint.isEmpty()) {
         m_viewHintActor->VisibilityOff();
     } else {
-        m_viewHintActor->SetInput((hint + u"  \u00b7  Esc cancels"_s).toStdString().c_str());
+        m_viewHintActor->SetInput(
+                (escCancels ? hint + u"  \u00b7  Esc cancels"_s : hint).toStdString().c_str());
         m_viewHintActor->VisibilityOn();
     }
     if (ui->vtk && ui->vtk->renderWindow())
@@ -422,8 +440,14 @@ void vtkWindowImage::cancelPendingPlacement()
         this->cancelAnnotationPlacement();
         return;
     }
-    if (m_measMode == MeasurementMode::None)
+    if (m_measMode == MeasurementMode::None) {
+        // No placement in hand: Esc leaves the armed tool (region, Profile, VLKB pick), and
+        // the VLKB pick's own teardown ends its rubber band.
+        visivo::PointerTool armed{};
+        if (this->armedPointerTool(&armed) && visivo::pointerToolCancelsOnEsc(armed))
+            this->disarmDrawingTools();
         return;
+    }
     // The first Esc drops the measurement in hand (the ones finished stay, #884), the next
     // leaves the tool.
     if (!m_measPoints.empty()) {
@@ -485,7 +509,7 @@ void vtkWindowImage::beginMoveAnnotation(int id)
         return;
     if (m_annotPlaceMode != AnnotPlaceMode::None)
         cancelAnnotationPlacement();
-    this->disarmDrawingTools();
+    this->takePointerForAnnotation();
     // The old one stays where it is until the new place is clicked; Esc keeps it there.
     m_annotMoveId = id;
     m_pendingAnnotText = it->text;

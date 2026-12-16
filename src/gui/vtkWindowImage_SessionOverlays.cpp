@@ -362,8 +362,8 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
         move->setToolTip(u"Click where it goes now; Esc leaves it where it is."_s);
     }
     menu.addSeparator();
-    QAction *remove = menu.addAction(keys.size() == 1 ? u"Delete"_s
-                                                      : u"Delete %1 Rows"_s.arg(keys.size()));
+    QAction *remove = menu.addAction(keys.size() == 1 ? u"Remove"_s
+                                                      : u"Remove %1 Rows"_s.arg(keys.size()));
     remove->setToolTip(u"Take it off the image."_s);
 
     const QPointer<vtkWindowImage> self(this);

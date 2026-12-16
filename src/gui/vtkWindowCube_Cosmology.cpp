@@ -428,6 +428,7 @@ void vtkWindowCube::runMomentAngularPower()
                                                      momentLabel),
                         params, nullptr, productId, QString(), true, {}, true, replay);
                 self->showMomentPowerSpectrum(productId);
+                ToolRowText::releasePanelTool(self->m_actMomentPower);   // it has run (#947)
             });
 }
 
@@ -538,5 +539,6 @@ void vtkWindowCube::runMomentSkeleton()
                 if (self->m_momentSkeletonSettings)
                     self->m_momentSkeletonSettings->setResultText(summary);
                 self->statusBar()->showMessage(summary, 8000);
+                ToolRowText::releasePanelTool(self->m_actMomentSkeleton);   // it has run (#947)
             });
 }

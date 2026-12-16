@@ -224,6 +224,7 @@ void vtkWindowImage::setupRegionListActions()
         ui->menuEdit->addAction(m_actRedoRegion);
         ui->menuEdit->addSeparator();
         ui->menuEdit->addAction(m_actDeleteRegion);
+        ui->menuEdit->addAction(m_actRegionProperties);
     }
     // The distance of the HI mass (issues #401, #863): a panel tool, its distance in
     // Inspector > Parameters, offered only while the map shown is an HI flux.
@@ -506,6 +507,23 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
         return true;
     }
 
+    // Right-click on a ruler or an angle: its menu (Remove). Not while one is being placed,
+    // another tool owns the click, or the window is busy.
+    if (eventId == vtkCommand::RightButtonPressEvent && !m_measurements.empty() && !this->isBusy()
+        && m_measPoints.empty() && !this->m_vlkbSelectActive
+        && this->m_annotPlaceMode == AnnotPlaceMode::None) {
+        const int measId = m_measurements.idNear({ p[0], p[1] },
+                                                 kPickPx * this->worldPerDisplayPixel());
+        if (measId > 0) {
+            // Out of the VTK callback: a menu runs its own event loop.
+            QPointer<vtkWindowImage> self(this);
+            QTimer::singleShot(0, this, [self, measId]() {
+                if (self)
+                    self->showMeasurementMenu(measId, QCursor::pos());
+            });
+            return true;
+        }
+    }
     if (!this->regionEditingAllowed())
         return false;
     const double tolerance = kPickPx * this->worldPerDisplayPixel();
@@ -518,6 +536,11 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
         return false;
 
     if (eventId == vtkCommand::LeftButtonPressEvent) {
+        // The Point tool's click is the whole gesture, so inside a region (where a point is
+        // most wanted) it places a point. The region's edge and handles still take the press.
+        if (id >= 0 && this->regionMode == RegionMode::Point && hit.kind == Hit::Body
+            && hit.interior)
+            return false;
         if (id < 0) {
             // Empty image: let go of the selection, and let the click do what it
             // does (pan, or start a new region with a drawing tool armed).
@@ -544,7 +567,9 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
         return true;
     }
     if (eventId == vtkCommand::LeftButtonDoubleClickEvent) {
-        if (id < 0)
+        // The second click of a quick pair with the Point tool inside a region is a point too.
+        if (id < 0 || (this->regionMode == RegionMode::Point && hit.kind == Hit::Body
+                       && hit.interior))
             return false;
         this->m_regions.select(id);
         this->onRegionListChanged();

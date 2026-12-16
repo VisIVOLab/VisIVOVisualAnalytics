@@ -2226,6 +2226,9 @@ bool vtkWindowImage::imageGalacticFootprint(double &glonMin, double &glonMax,
 
 void vtkWindowImage::overlayVlkbSources()
 {
+    // The action is checked while the pick is armed: when this returns without arming it
+    // (a refusal, a query still running), the button goes back off.
+    const QScopeGuard unlessArmed([this]() { this->releaseVlkbPickIfNotArmed(); });
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
     if (this->catalogueBlockedByFrame(u"VLKB sources"_s))
         return;
@@ -2240,6 +2243,9 @@ void vtkWindowImage::overlayVlkbSources()
 
 void vtkWindowImage::overlayVlkbFilaments()
 {
+    // The action is checked while the pick is armed: when this returns without arming it
+    // (a refusal, a query still running), the button goes back off.
+    const QScopeGuard unlessArmed([this]() { this->releaseVlkbPickIfNotArmed(); });
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
     if (this->catalogueBlockedByFrame(u"VLKB filaments"_s))
         return;
@@ -2253,6 +2259,9 @@ void vtkWindowImage::overlayVlkbFilaments()
 
 void vtkWindowImage::overlayVlkbBubbles()
 {
+    // The action is checked while the pick is armed: when this returns without arming it
+    // (a refusal, a query still running), the button goes back off.
+    const QScopeGuard unlessArmed([this]() { this->releaseVlkbPickIfNotArmed(); });
     // The legacy had a bubble button, a selector and an importer — and no query
     // for them: generateQuery() had no bubble branch, so the mode ran the
     // compact-source query and drew sources. The query is in the backend now
@@ -2391,9 +2400,20 @@ void vtkWindowImage::beginVlkbRegionSelect(VlkbOverlayKind kind)
     this->statusBar()->showMessage(
             u"Drag a rectangle to query %1 in that area (or click once for the whole image)."_s
                     .arg(vlkbCatalogueNoun(kind)), 0);
+    this->syncModeStrip();   // the strip's hint and the prompt over the image say the same
 }
 
-void vtkWindowImage::endVlkbRegionSelect()
+void vtkWindowImage::releaseVlkbPickIfNotArmed()
+{
+    if (this->m_vlkbPressTag)
+        return;   // armed: the button stays on
+    for (QAction *pick : { m_actVlkbSources.data(), m_actVlkbFilaments.data(),
+                           m_actVlkbBubbles.data() })
+        if (pick && pick->isChecked())
+            pick->setChecked(false);   // toggled(false) finds nothing armed and does no more
+}
+
+void vtkWindowImage::endVlkbRegionSelect(bool immediate)
 {
     auto *iren = ui->vtk && ui->vtk->renderWindow()
             ? ui->vtk->renderWindow()->GetInteractor() : nullptr;
@@ -2418,9 +2438,20 @@ void vtkWindowImage::endVlkbRegionSelect()
     // Clear the "active" flag only AFTER the current event turn, so the permanent
     // lower-priority release observers (endImageInteraction / finishRegionInteraction)
     // still see it true and stay suppressed for the release that ended the selection.
-    QTimer::singleShot(0, this, [this]() { this->m_vlkbSelectActive = false; });
+    // When the pick is turned off from a button or by another tool there is no release in
+    // flight to protect, and a pick of another kind may be armed right after.
+    if (immediate)
+        this->m_vlkbSelectActive = false;
+    else
+        QTimer::singleShot(0, this, [this]() { this->m_vlkbSelectActive = false; });
     if (ui->vtk) ui->vtk->setCursor(Qt::ArrowCursor);
     this->statusBar()->clearMessage();
+    // The button that armed it goes off. Not when it is being turned off from its own
+    // toggled(false) (immediate): the group has then already checked the next pick, and
+    // unchecking that one here would leave it armed with its button off.
+    if (!immediate)
+        this->releaseVlkbPickIfNotArmed();
+    this->syncModeStrip();               // and the hint, the Esc key and the prompt with it
     if (ui->vtk && ui->vtk->renderWindow()) ui->vtk->renderWindow()->Render();
 }
 
