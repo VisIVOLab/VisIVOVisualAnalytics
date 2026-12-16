@@ -249,3 +249,29 @@ void TestCatalogueColumns::theExportLeavesOutGeometryOfAPointCatalogue()
     // ...unless that source is not exported.
     QVERIFY(!vo::exportHasGeometry(sized, { 1 }));
 }
+
+void TestCatalogueColumns::aSourceIsHiddenWhenAllItsBandsAre()
+{
+    // Two VLKB sources of three bands each, and a source of one entry.
+    std::vector<CatalogueOverlayEntry> entries;
+    for (const QString &g : { u"A"_s, u"B"_s })
+        for (int b = 0; b < 3; ++b) {
+            auto e = marker(g, 1, 2);
+            e.groupKey = g;
+            entries.push_back(e);
+        }
+    entries.push_back(marker(u"C"_s, 3, 4));
+    QCOMPARE(vo::distinctSources(entries), 3);   // what the tab and the row say with nothing hidden
+    std::vector<char> hidden(entries.size(), 0);
+    QCOMPARE(vo::hiddenSourceCount(entries, hidden), 0);
+    hidden[1] = 1;   // one band of A
+    QCOMPARE(vo::hiddenSourceCount(entries, hidden), 0);
+    hidden[0] = hidden[2] = 1;   // all of A (a band switched off counts the same as a hidden row)
+    QCOMPARE(vo::hiddenSourceCount(entries, hidden), 1);
+    hidden[6] = 1;   // C
+    QCOMPARE(vo::hiddenSourceCount(entries, hidden), 2);
+    // "1 of 3 shown" is then total - hidden.
+    const auto row = vo::catalogueRow(1, u"VLKB"_s, vo::distinctSources(entries), true, u"#fff"_s,
+                                      true, vo::hiddenSourceCount(entries, hidden));
+    QCOMPARE(row.text, u"VLKB · 1 of 3 shown"_s);
+}

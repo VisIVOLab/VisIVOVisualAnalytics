@@ -168,6 +168,19 @@ inline int distinctSources(const std::vector<CatalogueOverlayEntry> &entries)
     return n;
 }
 
+/// How many sources are not drawn when @p hidden says, per entry, whether it is (by the user
+/// or by a band switched off): a source is hidden when all its entries are. The same count
+/// the export and the figure agree with.
+inline int hiddenSourceCount(const std::vector<CatalogueOverlayEntry> &entries,
+                             const std::vector<char> &hidden)
+{
+    QSet<int> shown;
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        if (i >= hidden.size() || !hidden[i])
+            shown.insert(static_cast<int>(i));
+    return distinctSources(entries) - distinctSources(entries, shown);
+}
+
 /// Whether the export has radii, angles or outlines to write: some exported source (one of
 /// @p entries not in @p notExported) has a size or is not a point.
 inline bool exportHasGeometry(const std::vector<CatalogueOverlayEntry> &entries,

@@ -1594,6 +1594,9 @@ void vtkWindowImage::ensureCatalogueDock()
         if (!layer)
             return;
         chosen = vo::carryHiddenEntries(entriesAtOpen, chosen, layer->entries);
+        // None of them is in the replacement: showing only "nothing" would hide every source.
+        if (chosen.isEmpty() && (chosenAction == only || chosenAction == hide))
+            return;
         const QSet<int> clicked = vo::carryHiddenEntries(entriesAtOpen, { entry }, layer->entries);
         const int entryNow = clicked.isEmpty() ? -1 : *clicked.cbegin();
         if (chosenAction == only) {
@@ -1637,7 +1640,7 @@ void vtkWindowImage::refreshCatalogueTabs()
         const QString title = layer.hiddenSources() > 0
                 ? u"%1 (%2 of %3)"_s.arg(layer.name).arg(layer.sourceTotal() - layer.hiddenSources())
                           .arg(layer.sourceTotal())
-                : u"%1 (%2)"_s.arg(layer.name).arg(layer.sourceCount());
+                : u"%1 (%2)"_s.arg(layer.name).arg(layer.sourceTotal());
         if (i >= this->catalogueTabs->count())
             this->catalogueTabs->addTab(title);
         else
@@ -3060,6 +3063,9 @@ void vtkWindowImage::toggleVlkbBand(const QString &band, bool visible)
     else
         L->hiddenBands.insert(band);
     this->rebuildCatalogueOverlay(*L);   // rebuilds geometry only — does NOT render
+    // "N of M shown" follows the bands switched off.
+    this->refreshCatalogueTabs();
+    this->refreshOverlaysBlock();
     if (ui && ui->vtk && ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
 }

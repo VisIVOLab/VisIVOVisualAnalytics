@@ -115,13 +115,11 @@ int CatalogueOverlayLayer::sourceTotal() const
 
 int CatalogueOverlayLayer::hiddenSources() const
 {
-    if (hiddenEntries.isEmpty())
-        return 0;
-    QSet<int> notHidden;
-    for (int i = 0; i < sourceCount(); ++i)
-        if (!hiddenEntries.contains(i))
-            notHidden.insert(i);
-    return sourceTotal() - visivo::overlays::distinctSources(entries, notHidden);
+    // Hidden by the user or by a band switched off: what the export and the figure leave out.
+    std::vector<char> hidden(entries.size(), 0);
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        hidden[i] = sourceHidden(i) ? 1 : 0;
+    return visivo::overlays::hiddenSourceCount(entries, hidden);
 }
 
 QColor CatalogueOverlayLayer::effectiveColour() const
