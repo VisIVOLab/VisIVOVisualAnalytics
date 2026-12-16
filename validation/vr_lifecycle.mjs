@@ -981,7 +981,10 @@ try {
       document.getElementById('synthetic-size').value = '128';
       document.getElementById('synthetic').click();
       const r = p ? await p : null;
-      return { started: !!p, superseded: !!(r && r.superseded), genMoved: window.__vrState.loadGen > gen0,
+      const moved = window.__vrState.loadGen > gen0;
+      // The synthetic cube is prepared off the main thread: wait for it to go on show.
+      for (let i = 0; i < 100 && window.__vrState.cube.mode !== 'synthetic'; i++) await new Promise((res) => setTimeout(res, 50));
+      return { started: !!p, superseded: !!(r && r.superseded), genMoved: moved,
         mode: window.__vrState.cube.mode, open: window.__vrState.open, refine: window.__vrRefine.refiner.datasetId };
     })()`);
     check('a synthetic load during a recovery supersedes it', race.started && race.superseded && race.genMoved

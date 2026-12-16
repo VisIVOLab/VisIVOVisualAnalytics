@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### VR page: a synthetic load supersedes a recovery at once (#936)
+
+- **A user's Synthetic load now wins over a cube recovery under way.** The page bumped its load
+  generation only when the synthetic cube had been prepared and shown, so a recovery of the
+  backend cube started just before the click could finish first and reopen that cube (with its
+  notice, session and refinement) under the synthetic one. The generation now moves when the
+  load starts, as for a backend load, and the recovery answers `superseded`. The lifecycle check
+  also waits for the synthetic cube to go on show before reading the page, since its
+  preparation runs off the main thread.
+
 ### Code review follow-ups of #904 and #912 (#931)
 
 - **Export Catalogue looks the overlay up again after the save dialog.** A query of the same
