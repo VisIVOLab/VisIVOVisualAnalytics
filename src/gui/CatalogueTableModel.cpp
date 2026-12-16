@@ -1,8 +1,12 @@
 #include "CatalogueTableModel.h"
 
+#include <QBrush>
+#include <QColor>
+#include <QFont>
 #include <QHash>
 #include <QString>
 
+#include <algorithm>
 #include <limits>
 
 namespace {
@@ -64,6 +68,16 @@ void CatalogueTableModel::rebuildGroups()
     }
 }
 
+QSet<int> CatalogueTableModel::withChildren(const QSet<int> &selected) const
+{
+    QSet<int> all = selected;
+    for (const Group &g : m_groups)
+        if (selected.contains(g.representative))
+            for (const int child : g.children)
+                all.insert(child);
+    return all;
+}
+
 int CatalogueTableModel::entryIndexFor(const QModelIndex &index) const
 {
     if (!index.isValid() || !entries)
@@ -119,10 +133,40 @@ void CatalogueTableModel::setFrameLabel(const QString &frameLabel)
                            static_cast<int>(Column::Dec));
 }
 
+void CatalogueTableModel::setHiddenEntries(const QSet<int> *hidden)
+{
+    m_hidden = hidden;
+    hiddenEntriesChanged();
+}
+
+void CatalogueTableModel::hiddenEntriesChanged()
+{
+    if (!entries || m_groups.isEmpty() || columnCount() == 0)
+        return;
+    const int last = columnCount() - 1;
+    emit dataChanged(createIndex(0, 0, kTopLevel),
+                     createIndex(static_cast<int>(m_groups.size()) - 1, last, kTopLevel),
+                     { Qt::ForegroundRole, Qt::FontRole, Qt::DisplayRole });
+    for (int g = 0; g < m_groups.size(); ++g) {
+        const int kids = static_cast<int>(m_groups.at(g).children.size());
+        if (kids > 0)
+            emit dataChanged(createIndex(0, 0, static_cast<quintptr>(g)),
+                             createIndex(kids - 1, last, static_cast<quintptr>(g)),
+                             { Qt::ForegroundRole, Qt::FontRole, Qt::DisplayRole });
+    }
+}
+
 void CatalogueTableModel::setEntries(const std::vector<CatalogueOverlayEntry> *newEntries)
 {
     beginResetModel();
     this->entries = newEntries;
+    // A size is something the catalogue states; a point catalogue has none, and two empty
+    // columns only push the others aside.
+    m_hasSizes = !newEntries
+            || std::any_of(newEntries->cbegin(), newEntries->cend(),
+                           [](const CatalogueOverlayEntry &e) {
+                               return e.radiusX > 0.0 || e.radiusY > 0.0;
+                           });
     rebuildGroups();
     endResetModel();
 }
@@ -146,7 +190,7 @@ int CatalogueTableModel::columnCount(const QModelIndex &) const
     // hasIndex() refuse every child index, so a band under its band-merged
     // source could not be built by the view at all - while indexForEntry()
     // created one directly, leaving navigation and selection disagreeing.
-    return kFixedColumns + static_cast<int>(m_extraFields.size());
+    return fixedColumns() + static_cast<int>(m_extraFields.size());
 }
 
 void CatalogueTableModel::setExtraFields(const QStringList &fields)
@@ -168,12 +212,24 @@ QVariant CatalogueTableModel::data(const QModelIndex &index, int role) const
     if (entryIndex < 0 || entryIndex >= static_cast<int>(this->entries->size()))
         return {};
     const CatalogueOverlayEntry &entry = this->entries->at(static_cast<std::size_t>(entryIndex));
-    if (index.column() >= kFixedColumns) {
+    // A hidden source stays in the list so it can be shown again, and says so: grey italic
+    // text (a mid grey reads on a light and a dark theme) and "(hidden)" after its name.
+    const bool hidden = m_hidden && m_hidden->contains(entryIndex);
+    if (role == Qt::ForegroundRole)
+        return hidden ? QVariant(QBrush(QColor(128, 128, 128))) : QVariant();
+    if (role == Qt::FontRole) {
+        if (!hidden)
+            return {};
+        QFont italic;
+        italic.setItalic(true);
+        return italic;
+    }
+    if (index.column() >= fixedColumns()) {
         // A field of the catalogue itself: looked up by name, because not every
         // row carries every field.
         if (role != Qt::DisplayRole && role != Qt::TextAlignmentRole)
             return {};
-        const QString key = m_extraFields.value(index.column() - kFixedColumns);
+        const QString key = m_extraFields.value(index.column() - fixedColumns());
         for (const auto &kv : entry.extra) {
             if (kv.first == key) {
                 if (role == Qt::TextAlignmentRole) {
@@ -205,9 +261,11 @@ QVariant CatalogueTableModel::data(const QModelIndex &index, int role) const
 
     switch (column) {
     case Column::Name: {
-        const QString name = entry.label.trimmed().isEmpty()
+        QString name = entry.label.trimmed().isEmpty()
                 ? QStringLiteral("Source %1").arg(entryIndex + 1)
                 : entry.label.trimmed();
+        if (hidden)
+            name += QStringLiteral("  (hidden)");
         // A parent says how many more bands are folded under it, so a collapsed
         // row does not hide that there is anything to open.
         if (index.internalId() == kTopLevel && index.row() < m_groups.size()) {
@@ -259,15 +317,16 @@ QVariant CatalogueTableModel::headerData(int section, Qt::Orientation orientatio
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole) {
         return QAbstractItemModel::headerData(section, orientation, role);
     }
-    if (section >= kFixedColumns) {
-        return m_extraFields.value(section - kFixedColumns);
+    if (section >= fixedColumns()) {
+        return m_extraFields.value(section - fixedColumns());
     }
 
     switch (static_cast<Column>(section)) {
     case Column::Name:
         return QStringLiteral("Name");
     case Column::Type:
-        return QStringLiteral("Type");
+        // The drawn shape: not an object type, which a cross-match can add as a column.
+        return QStringLiteral("Shape");
     case Column::RA:
         // Naming the columns after the frame the numbers are in: a Galactic
         // catalogue under an "RA (deg)" header is simply mislabelled data.

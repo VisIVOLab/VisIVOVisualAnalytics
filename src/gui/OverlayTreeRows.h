@@ -124,17 +124,23 @@ inline OverlayRow catalogueRow(int sources, bool visible, const QString &color, 
 /// One catalogue overlay of several (#889): "VLKB filaments · 12 sources". The row
 /// carries the overlay's own name, colour and visibility. @p perBand as above.
 inline OverlayRow catalogueRow(int id, const QString &name, int sources, bool visible,
-                               const QString &color, bool perBand)
+                               const QString &color, bool perBand, int hiddenSources = 0)
 {
     OverlayRow row = catalogueRow(sources, visible, color, perBand);
     row.key = catalogueKey(id);
-    row.text = QStringLiteral("%1 · %2 source%3")
-                       .arg(name.isEmpty() ? QStringLiteral("Catalogue") : name)
-                       .arg(sources)
-                       .arg(sources == 1 ? QStringLiteral("") : QStringLiteral("s"));
-    row.tooltip = QStringLiteral("%1, a catalogue overlay of this image. Untick to hide it; "
-                                 "right-click to colour, label or remove it (Delete).")
-                          .arg(name.isEmpty() ? QStringLiteral("This catalogue") : name);
+    // "12 of 788 shown" when the user kept only some of the sources (#950).
+    const QString count = hiddenSources > 0
+            ? QStringLiteral("%1 of %2 shown").arg(sources - hiddenSources).arg(sources)
+            : QStringLiteral("%1 source%2").arg(sources).arg(sources == 1 ? QStringLiteral("")
+                                                                          : QStringLiteral("s"));
+    // With some sources hidden the count leads the row, so a narrow sidebar that
+    // elides the end still shows how many are drawn; the name is in the tooltip too.
+    const QString label = name.isEmpty() ? QStringLiteral("Catalogue") : name;
+    row.text = hiddenSources > 0 ? QStringLiteral("%1 · %2").arg(count, label)
+                                 : QStringLiteral("%1 · %2").arg(label, count);
+    row.tooltip = QStringLiteral("%1 (%2), a catalogue overlay of this image. Untick to hide "
+                                 "it; right-click to colour, label or remove it (Delete).")
+                          .arg(name.isEmpty() ? QStringLiteral("This catalogue") : name, count);
     return row;
 }
 

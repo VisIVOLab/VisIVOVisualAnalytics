@@ -880,7 +880,10 @@ def _cross_match(path: str | None, params: dict[str, Any]) -> dict[str, Any]:
     res = worker_crossmatch(path, radius, catalogue, max_sources)
     if not res.get("valid", True):
         raise ValueError(res.get("error", "cross-match failed."))
-    sources = res.get("sources", []) or []
+    # The catalogue's own columns are for the Catalogue table; the copilot keeps the
+    # position and name it always had (and the answer stays small).
+    sources = [{k: v for k, v in src.items() if k != "extra"}
+               for src in (res.get("sources", []) or [])]
     return {
         "catalogue": catalogue,
         "radius_arcsec": radius,

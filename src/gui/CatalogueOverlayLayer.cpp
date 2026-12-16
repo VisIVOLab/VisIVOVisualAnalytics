@@ -1,4 +1,5 @@
 #include "CatalogueOverlayLayer.h"
+#include "CatalogueOverlayPolicy.h"
 
 #include <vtkActor.h>
 #include <vtkCellArray.h>
@@ -93,6 +94,34 @@ bool CatalogueOverlayLayer::sourceHiddenByBand(std::size_t source) const
     return !band.isEmpty() && hiddenBands.contains(band);
 }
 
+bool CatalogueOverlayLayer::sourceHidden(std::size_t source) const
+{
+    return sourceHiddenByBand(source) || hiddenEntries.contains(static_cast<int>(source));
+}
+
+int CatalogueOverlayLayer::hiddenCount() const
+{
+    int n = 0;
+    for (const int i : hiddenEntries)
+        if (i >= 0 && i < sourceCount())
+            ++n;
+    return n;
+}
+
+int CatalogueOverlayLayer::sourceTotal() const
+{
+    return visivo::overlays::distinctSources(entries);
+}
+
+int CatalogueOverlayLayer::hiddenSources() const
+{
+    // Hidden by the user or by a band switched off: what the export and the figure leave out.
+    std::vector<char> hidden(entries.size(), 0);
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        hidden[i] = sourceHidden(i) ? 1 : 0;
+    return visivo::overlays::hiddenSourceCount(entries, hidden);
+}
+
 QColor CatalogueOverlayLayer::effectiveColour() const
 {
     return colour.isValid() ? colour : QColor(255, 115, 38);
@@ -153,6 +182,8 @@ void CatalogueOverlayLayer::release()
     labelIndices = {};
     labelTexts = {};
     hiddenBands.clear();
+    hiddenEntries.clear();
+    marked.clear();
     summary.clear();
     hovered = selected = -1;
 }

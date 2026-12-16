@@ -2136,6 +2136,9 @@ struct BackendCrossmatchSource
     QString name;
     QString catalogueId;
     double separationArcsec{ 0. };
+    /// The catalogue's other columns of this source, as (label, text) in the order of
+    /// BackendCrossmatchResult::extraFields. Empty text where the catalogue has no value.
+    QList<QPair<QString, QString>> extra;
 };
 
 struct BackendCrossmatchResult
@@ -2147,6 +2150,8 @@ struct BackendCrossmatchResult
     double centreRaDeg{ 0. };
     double centreDecDeg{ 0. };
     double searchRadiusDeg{ 0. };
+    /// Labels of the catalogue's own columns ("Jmag [mag]"); empty from an older backend.
+    QStringList extraFields;
     QVector<BackendCrossmatchSource> sources;
 };
 
@@ -4026,6 +4031,8 @@ public:
             const QString &datasetId,
             double radiusArcsec = 60.0,
             const QString &catalogue = QStringLiteral("simbad"));
+    /// The route's answer as a result (public so the parsing is tested without a server).
+    static BackendCrossmatchResult parseCrossmatch(const QByteArray &raw);
 
     // ── P-01: Stokes plane extraction ─────────────────────────────────────────
     /** GET /v1/stokes/{dataset_id}/binary?plane=I&channel=0

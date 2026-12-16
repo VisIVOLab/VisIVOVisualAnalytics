@@ -83,7 +83,12 @@ lie on an image.
     to `simbad` (or `2MASS`, `NVSS`, `FIRST`) and *Search radius* in
     arcseconds, then press *OK*.
 
-13. The sources that fall on the image are drawn as markers with their names.
+13. The sources that fall on the image are drawn as markers with their names,
+    and the table under the image lists every column the catalogue returned
+    (for SIMBAD the object type, spectral type, parallax, redshift and
+    magnitudes; for 2MASS the magnitudes, errors and quality flags). To keep
+    only some of them on the image, select rows (Cmd-click or Shift-click) and
+    right-click for *Show only selected*; the others stay in the table, greyed.
     The run is recorded in *Session Data* as *Cross-match with simbad*, with
     the catalogue, the radius and the number of sources.
 

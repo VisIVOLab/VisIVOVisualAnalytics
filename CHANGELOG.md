@@ -42,6 +42,21 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - `render_session._stereo.quantise_depth` is the quantisation step of `encode_depth`, so the
   measurement and the payload share it.
 
+### Catalogue overlays: all cross-match columns, show only chosen sources (#950)
+
+- **The cross-match keeps the catalogue's columns.** SIMBAD, 2MASS, NVSS and FIRST used to give the
+  Catalogue table a name and a position only. The backend now returns every other column of the answer
+  (`extra`, with `extra_fields` for their order and units, e.g. `Jmag [mag]`), SIMBAD is also asked for
+  object type, spectral type, parallax, redshift and V/B/K magnitudes, and the columns reach the table
+  and *Export Catalogue…* through the same path a loaded file uses. The Size and Angle columns are left
+  out when no source has a size, and the shape column is called *Shape*.
+- **Show only chosen sources.** Pick sources in the table (Cmd/Shift-click) or on the image (Cmd-click),
+  then right-click the table: *Show only selected*, *Hide selected*, *Show all sources*. Hidden sources are
+  not drawn, labelled, hovered or picked and are not in *Publication Figure…*; they stay in the table
+  (grey italics, "(hidden)" after the name) and in the export, which asks whether to write the shown sources or all. Session Data and the
+  table tab read "12 of 788 shown", the export leaves out the radius, angle and outline columns of a
+  catalogue of points, and reading the same catalogue again keeps the same sources hidden.
+
 ### Image window: one pointer tool at a time, visible armed state, right-click Remove (#947)
 
 - **One tool takes the pointer, and the buttons say which.** The region shapes, Pixel Probe, Ruler,

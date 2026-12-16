@@ -1183,6 +1183,21 @@ private:
     void removeCatalogueLayer(int id);
     void setCatalogueLayerVisible(CatalogueOverlayLayer &layer, bool visible);
     void setCatalogueLayerLabels(CatalogueOverlayLayer &layer, bool on);
+    /// Keep only @p keep drawn, hide @p hide, or show everything again (#950). Hidden sources
+    /// stay in the table (greyed) and the export; they are not drawn, picked or in the figure.
+    void showOnlyCatalogueSources(CatalogueOverlayLayer &layer, const QSet<int> &keep);
+    void hideCatalogueSources(CatalogueOverlayLayer &layer, const QSet<int> &hide);
+    void showAllCatalogueSources(CatalogueOverlayLayer &layer);
+    /// Redraw, relabel and recount after the hidden sources of an overlay changed.
+    void catalogueHiddenSourcesChanged(CatalogueOverlayLayer &layer);
+    /// Cmd-click on the image: add the source to (or take it from) the picked set.
+    void toggleMarkedCatalogueSource(CatalogueOverlayLayer &layer, int index);
+    /// Forget the sources picked together in every overlay but @p except (null: all).
+    void clearMarkedCatalogueSources(const CatalogueOverlayLayer *except);
+    /// Select, in the table, the rows of the sources picked together.
+    void selectMarkedCatalogueRows();
+    /// The entries behind the rows selected in the table.
+    QSet<int> tableSelectedCatalogueEntries() const;
     /// Tools / OVERLAYS-block toggles follow the active overlay.
     void syncCatalogueActions();
     /// The table's tab bar: one tab per overlay.

@@ -157,6 +157,7 @@
 #include "TestSessionRemoval.h"
 #include "TestOverlayTreeRows.h"
 #include "TestCatalogueOverlays.h"
+#include "TestCatalogueColumns.h"
 #include "TestMeasurementList.h"
 #include "TestArrowGesture.h"
 #include "TestOpenSelection.h"
@@ -345,6 +346,7 @@ int main(int argc, char *argv[])
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestOverlayTreeRows  t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueOverlays t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueColumns t; status |= QTest::qExec(&t, argc, argv); }
     { TestMeasurementList  t; status |= QTest::qExec(&t, argc, argv); }
     { TestArrowGesture  t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenSelection    t; status |= QTest::qExec(&t, argc, argv); }

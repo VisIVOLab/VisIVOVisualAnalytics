@@ -615,8 +615,11 @@ Needs a celestial WCS.
   `NVSS` or `FIRST`) around the image and overlays the sources that fall on
   valid pixels. *Search radius* is in arcseconds; the search always covers at
   least the image half-diagonal. At most 500 sources are kept, spread evenly
-  over the field, and the result says when it was truncated. The backend must
-  have network access. Catalogue coordinates are equatorial: switch *WCS ▸
+  over the field, and the result says when it was truncated. Every column the
+  catalogue returns is kept and appears in the table and in *Export Catalogue…*
+  (a unit is part of the column's name, as in *Jmag [mag]*); SIMBAD is also asked for
+  the object type, spectral type, parallax, redshift and the V, B and K
+  magnitudes. The backend must have network access. Catalogue coordinates are equatorial: switch *WCS ▸
   FK5* to compare them with the table.
 - *Show Catalogue Overlay*, *Show Catalogue Labels*: show or hide the markers
   and the names of the selected overlay without unloading. The source selected in the table or on the
@@ -633,7 +636,9 @@ Needs a celestial WCS.
 - *VLKB Catalogue Query…*: preset or hand-written ADQL queries on the VLKB
   catalogues over a Galactic box prefilled with the footprint.
 - *Export Catalogue…*: writes the overlay to CSV, with the sky frame named in
-  the header.
+  the header, and every column the catalogue has; the radius, angle and outline columns
+  are written only when some exported source has a size or an outline. When some sources are hidden (see
+  below) it asks whether the file holds the shown sources only or all of them.
 
 Several catalogue overlays can be on the image at once, for example the VLKB
 compact sources on top of the VLKB filaments, or a file next to a cross-match. Each
@@ -659,9 +664,21 @@ its default again.
 The sources are listed in a table under the image. The columns are as wide as
 their contents and the free width stays empty after the last one. Click a row to highlight
 the source, double-click to zoom to it, right-click for *Fit SED of this
-source…* and *Zoom to this source*. The table, the file formats and the VLKB
+source…* and *Zoom to this source*. The *Shape* column is the drawn shape
+(*Point*, *Ellipse*, *Polyline*); an object type that a catalogue gives is a column of its
+own. *Size* and *Angle* are there only when some source has a size, so a point catalogue
+or a cross-match has neither. The table, the file formats and the VLKB
 catalogues are described in [Catalogues, HiPS, and SAMP](catalogues-hips.md);
 fitting in [SED fitting](sed-fitting.md).
+
+To keep only some sources on the image (for a figure, say), pick them: Cmd-click
+(Ctrl on Linux and Windows) or Shift-click rows of the table, or Cmd-click sources
+on the image, each picked source getting a selection ring. Then right-click in the
+table for *Show only selected (N)*, *Hide selected (N)* or *Show all sources*. A hidden
+source is not drawn, labelled or picked, and is left out of *Publication Figure…*; it
+stays in the table, in grey italics with "(hidden)" after its name, and in the export, so it can be brought back. The overlay's
+row in Session Data and its tab then read *12 of 788 shown*. Reading the same catalogue
+again (the same file, or the same query) keeps the same sources hidden.
 
 ### Tools ▸ Contours
 

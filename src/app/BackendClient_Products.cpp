@@ -377,6 +377,12 @@ BackendCrossmatchResult BackendClient::requestCrossmatch(
         result.error = jsonBody ? visivo::refusalText(status, raw, error) : error;
         return result;
     }
+    return parseCrossmatch(raw);
+}
+
+BackendCrossmatchResult BackendClient::parseCrossmatch(const QByteArray &raw)
+{
+    BackendCrossmatchResult result;
     const QJsonObject obj = QJsonDocument::fromJson(raw).object();
     result.valid           = obj.value(QStringLiteral("valid")).toBool();
     result.error           = obj.value(QStringLiteral("error")).toString();
@@ -385,6 +391,8 @@ BackendCrossmatchResult BackendClient::requestCrossmatch(
     result.centreRaDeg     = obj.value(QStringLiteral("centre_ra_deg")).toDouble();
     result.centreDecDeg    = obj.value(QStringLiteral("centre_dec_deg")).toDouble();
     result.searchRadiusDeg = obj.value(QStringLiteral("search_radius_deg")).toDouble();
+    for (const QJsonValue &f : obj.value(QStringLiteral("extra_fields")).toArray())
+        result.extraFields.append(f.toString());
     const QJsonArray srcArr = obj.value(QStringLiteral("sources")).toArray();
     result.sources.reserve(srcArr.size());
     for (const QJsonValue &v : srcArr) {
@@ -395,6 +403,10 @@ BackendCrossmatchResult BackendClient::requestCrossmatch(
         src.name             = so.value(QStringLiteral("name")).toString();
         src.catalogueId      = so.value(QStringLiteral("catalogue_id")).toString();
         src.separationArcsec = so.value(QStringLiteral("separation_arcsec")).toDouble();
+        // The values come in the order of extra_fields (a JSON object would lose it).
+        const QJsonArray extra = so.value(QStringLiteral("extra")).toArray();
+        for (int i = 0; i < result.extraFields.size() && i < extra.size(); ++i)
+            src.extra.append({ result.extraFields.at(i), extra.at(i).toString() });
         result.sources.append(src);
     }
     return result;

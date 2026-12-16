@@ -53,6 +53,12 @@ struct CatalogueOverlayLayer
     std::vector<std::array<unsigned char, 3>> polylineColors;   ///< per polyline
     std::vector<QString> polylineBand;                          ///< per polyline (VLKB band)
     QSet<QString> hiddenBands;                                  ///< bands toggled off
+    /// Sources the user chose not to show (#950): not drawn, not picked, not in the figure.
+    /// They stay in the table (greyed) and in the export, so they can be brought back.
+    QSet<int> hiddenEntries;
+    /// The sources picked together (the table's selection, Cmd-click on the image): what
+    /// "Show only selected" and "Hide selected" act on. The ring of each is drawn.
+    QSet<int> marked;
     std::vector<int> sourceFirstPolyline;
     std::vector<int> sourcePolylineCount;
     std::vector<int> labelIndices;
@@ -89,6 +95,13 @@ struct CatalogueOverlayLayer
     /// that is not coloured by band.
     QString bandOfSource(std::size_t source) const;
     bool sourceHiddenByBand(std::size_t source) const;
+    /// Hidden by its band or by the user.
+    bool sourceHidden(std::size_t source) const;
+    /// Hidden entries (rows; the bands of a VLKB source are rows of their own).
+    int hiddenCount() const;
+    /// The same in sources: the bands of one VLKB source are one source, hidden when all are.
+    int sourceTotal() const;
+    int hiddenSources() const;
     /// The colour its sources are drawn in (orange until given another).
     QColor effectiveColour() const;
 

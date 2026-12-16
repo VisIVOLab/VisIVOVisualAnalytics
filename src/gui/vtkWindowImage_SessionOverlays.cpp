@@ -84,9 +84,10 @@ void vtkWindowImage::refreshOverlayRows()
 
     // One row per catalogue overlay (#889), each with its own name, colour and visibility.
     for (const auto &layer : this->m_catalogueLayers) {
-        view.rows.push_back(vo::catalogueRow(layer->id, layer->name, layer->sourceCount(),
+        // Counted in sources, hidden or not: the bands of a VLKB source are one.
+        view.rows.push_back(vo::catalogueRow(layer->id, layer->name, layer->sourceTotal(),
                                              layer->visible, layer->effectiveColour().name(),
-                                             layer->perBand()));
+                                             layer->perBand(), layer->hiddenSources()));
     }
 
     // The image's own contours, once started, then the sets of layers and files.
