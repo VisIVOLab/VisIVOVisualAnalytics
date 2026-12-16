@@ -154,6 +154,8 @@ void vtkWindowImage::runAngularPower()
             self->m_angularPowerSettings->setBusy(false);
         self->statusBar()->clearMessage();
         if (!r.valid) {
+            // A run that failed has nothing left to ask either (#947).
+            ToolRowText::releasePanelTool(self->m_actAngularPower);
             QMessageBox::warning(self, u"Angular Power Spectrum"_s,
                                  u"The backend could not compute it:\n\n%1"_s.arg(r.error));
             return;
@@ -270,6 +272,7 @@ void vtkWindowImage::runSkeleton()
             self->m_skeletonSettings->setBusy(false);
         self->statusBar()->clearMessage();
         if (!r.valid) {
+            ToolRowText::releasePanelTool(self->m_actSkeleton);
             QMessageBox::warning(self, u"Skeleton / Voids"_s,
                                  u"The backend could not trace it:\n\n%1"_s.arg(r.error));
             return;

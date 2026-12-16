@@ -739,8 +739,11 @@ void vtkWindowImage::setupModeStrip()
     m_regionShapeStrip->setVisible(false);
     layout->addWidget(m_regionShapeStrip);
 
-    // Elided, not wrapped, when the window is narrow: the hint is the first thing to go.
-    m_modeHint = new ElidedLabel(row);
+    // Dropped whole, not wrapped or cut to "c…", when the window is narrow: the hint is the
+    // first thing to go (its tooltip and the in-view prompt keep the text).
+    auto *modeHint = new ElidedLabel(row);
+    modeHint->setWholeOrNothing(true);
+    m_modeHint = modeHint;
     m_modeHint->setStyleSheet(
             QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',monospace;"
                            "font-size:10px;")

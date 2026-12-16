@@ -61,6 +61,13 @@ void vtkWindowImage::setupSessionOverlays()
         if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
             layer && layer->id != this->m_activeCatalogueId)
             this->setActiveCatalogue(layer->id);
+        // A ruler or angle picked in Session Data takes the selection from the region: Delete
+        // acts on the region first, so one left selected would be removed instead (#947).
+        const int measId = visivo::meas::idOfKey(key);
+        if (measId > 0 && this->m_measurements.find(measId) && this->m_regions.selectedId() != -1) {
+            this->m_regions.select(-1);
+            this->onRegionListChanged();
+        }
     });
     // After the key event, as the tree sends it: removing a row rewrites the rows.
     connect(tree, &SessionDataTree::overlayRemoveRequested, this, &vtkWindowImage::removeOverlays);

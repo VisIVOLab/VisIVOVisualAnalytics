@@ -41,7 +41,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   asks for depth scale 4, so a median message is 16 KB at 1024 px per eye, not the 13 to 409 KB of the scale-1 harness.
 - `render_session._stereo.quantise_depth` is the quantisation step of `encode_depth`, so the
   measurement and the payload share it.
-=======
+
 ### Image window: one pointer tool at a time, visible armed state, right-click Remove (#947)
 
 - **One tool takes the pointer, and the buttons say which.** The region shapes, Pixel Probe, Ruler,
@@ -63,9 +63,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   the region's right-click menu, a double-click and *Edit ▸ Region Properties…*.
 - **A tool that has run is not left lit.** Angular Power Spectrum, Skeleton / Voids, Gaussian
   Components and CO Isotopologues (and the moment-map versions in the cube) switch their button
-  off once they have produced their result, so it no longer stays highlighted after the product is
-  removed.
->>>>>>> 528b78c0 (Image window: one pointer tool at a time, visible armed state, right-click Remove (#947))
+  off once they have produced their result, or failed to, so it no longer stays highlighted after
+  the product is removed.
+- **Delete takes what you picked.** Selecting a ruler or an angle in Session Data lets go of the
+  selected region, so Delete removes that measurement and not the region chosen before it. The Mode
+  strip shows its hint whole or not at all, never cut to a stump; the tooltip keeps the text.
 
 ### VR inset and stereo frames on a node without a GPU (#940)
 

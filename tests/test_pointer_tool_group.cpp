@@ -5,12 +5,14 @@
 // built here (it needs VTK and a backend); that is checked in the real app. These need real
 // QActions, so they run with a GUI application, not in VisIVOTests (QCoreApplication only).
 
+#include "ElidedLabel.h"
 #include "ToolRowText.h"
 #include "ViewerModeState.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QImage>
 #include <QStringList>
 #include <QTest>
 
@@ -78,6 +80,27 @@ private slots:
         live.setChecked(true);
         QVERIFY(!ToolRowText::releasePanelTool(&live));
         QVERIFY(live.isChecked());
+    }
+
+    void aHintThatDoesNotFitIsNotPaintedAtAll()
+    {
+        // The mode strip drops its hint whole rather than cut to "c…" (#947).
+        auto paintedPixels = [](int width) {
+            ElidedLabel label;
+            label.setWholeOrNothing(true);
+            label.setText(u"Point: click to place"_s);
+            label.setStyleSheet(u"color:black; background:white;"_s);
+            label.resize(width, 20);
+            const QImage img = label.grab().toImage().convertToFormat(QImage::Format_RGB32);
+            int dark = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    if (qGray(img.pixel(x, y)) < 128)
+                        ++dark;
+            return dark;
+        };
+        QCOMPARE(paintedPixels(15), 0);
+        QVERIFY(paintedPixels(400) > 0);
     }
 };
 

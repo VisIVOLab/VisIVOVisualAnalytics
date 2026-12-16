@@ -31,14 +31,24 @@ public:
         return QSize(0, QLabel::minimumSizeHint().height());
     }
 
+    /// Show the text only if it fits whole; otherwise show nothing rather than a stump.
+    void setWholeOrNothing(bool on)
+    {
+        m_wholeOrNothing = on;
+        update();
+    }
+
 protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
         const QRect r = contentsRect();
         const QString shown = fontMetrics().elidedText(text(), m_mode, r.width());
-        // Room for nothing but the ellipsis says nothing: paint no hint rather than a bare "…"
-        // (the tooltip still has the text).
+        // A hint cut to "c…" says nothing: when the text does not fit whole, paint no hint at
+        // all (the tooltip still has it). Room for nothing but the ellipsis is dropped the
+        // same way for a label that is happy to be elided.
+        if (m_wholeOrNothing && shown != text())
+            return;
         if (text().size() > 1 && shown.size() <= 1)
             return;
         // The label's own palette, as QLabel draws it (the style sheet sets the colour).
@@ -48,6 +58,7 @@ protected:
 
 private:
     Qt::TextElideMode m_mode;
+    bool m_wholeOrNothing = false;
 };
 
 // ShrinkableRow — a row of controls that may be clipped rather than widen its parent.
