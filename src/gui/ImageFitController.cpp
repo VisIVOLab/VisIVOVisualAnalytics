@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPointer>
 
 #include <cmath>
 
