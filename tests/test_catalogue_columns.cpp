@@ -195,7 +195,7 @@ void TestCatalogueColumns::overlayRowSaysHowManySourcesAreShown()
     const auto all = vo::catalogueRow(3, u"Cross-match (simbad)"_s, 788, true, u"#ff7326"_s, false);
     QCOMPARE(all.text, u"Cross-match (simbad) · 788 sources"_s);
     const auto some = vo::catalogueRow(3, u"Cross-match (simbad)"_s, 788, true, u"#ff7326"_s, false, 776);
-    QCOMPARE(some.text, u"Cross-match (simbad) · 12 of 788 shown"_s);
+    QCOMPARE(some.text, u"12 of 788 shown · Cross-match (simbad)"_s);
 }
 
 void TestCatalogueColumns::aGroupHeadStandsForItsBands()
@@ -273,5 +273,5 @@ void TestCatalogueColumns::aSourceIsHiddenWhenAllItsBandsAre()
     // "1 of 3 shown" is then total - hidden.
     const auto row = vo::catalogueRow(1, u"VLKB"_s, vo::distinctSources(entries), true, u"#fff"_s,
                                       true, vo::hiddenSourceCount(entries, hidden));
-    QCOMPARE(row.text, u"VLKB · 1 of 3 shown"_s);
+    QCOMPARE(row.text, u"1 of 3 shown · VLKB"_s);
 }

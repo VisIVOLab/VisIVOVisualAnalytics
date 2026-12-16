@@ -133,11 +133,14 @@ inline OverlayRow catalogueRow(int id, const QString &name, int sources, bool vi
             ? QStringLiteral("%1 of %2 shown").arg(sources - hiddenSources).arg(sources)
             : QStringLiteral("%1 source%2").arg(sources).arg(sources == 1 ? QStringLiteral("")
                                                                           : QStringLiteral("s"));
-    row.text = QStringLiteral("%1 · %2")
-                       .arg(name.isEmpty() ? QStringLiteral("Catalogue") : name, count);
-    row.tooltip = QStringLiteral("%1, a catalogue overlay of this image. Untick to hide it; "
-                                 "right-click to colour, label or remove it (Delete).")
-                          .arg(name.isEmpty() ? QStringLiteral("This catalogue") : name);
+    // With some sources hidden the count leads the row, so a narrow sidebar that
+    // elides the end still shows how many are drawn; the name is in the tooltip too.
+    const QString label = name.isEmpty() ? QStringLiteral("Catalogue") : name;
+    row.text = hiddenSources > 0 ? QStringLiteral("%1 · %2").arg(count, label)
+                                 : QStringLiteral("%1 · %2").arg(label, count);
+    row.tooltip = QStringLiteral("%1 (%2), a catalogue overlay of this image. Untick to hide "
+                                 "it; right-click to colour, label or remove it (Delete).")
+                          .arg(name.isEmpty() ? QStringLiteral("This catalogue") : name, count);
     return row;
 }
 
