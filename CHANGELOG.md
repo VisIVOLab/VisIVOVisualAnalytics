@@ -23,6 +23,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
   A rebuild of the same field replaces the buffers' storage, so it holds one copy. A node test
   builds, rebuilds and removes a flow layer and checks the counted `flow` bytes are back to zero.
 
+### Spectrum channel cursor (#944)
+
+- **The current-channel cursor of a spectrum is drawn only inside the plot's x range.** A
+  spectrum just added to the row was replotted before its axis had the data range, and the
+  cursor at a value in Hz then sat billions of pixels away, an overflow found by a sanitizer
+  run. Nothing was visible, but the cursor now waits for the range that contains it.
+
 ### Code review follow-ups of #904 and #912 (#931)
 
 - **Export Catalogue looks the overlay up again after the save dialog.** A query of the same
