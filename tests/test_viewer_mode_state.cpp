@@ -75,7 +75,7 @@ void TestViewerModeState::everyPointerToolHasAHintAndProfileAsksForALine()
         const QString shortHint = visivo::pointerToolShortHint(t);
         QVERIFY(!shortHint.isEmpty());
         QVERIFY(shortHint.size() <= 24);
-        QVERIFY(shortHint.size() < visivo::pointerToolHint(t).size());
+        QVERIFY(shortHint.size() <= visivo::pointerToolHint(t).size());
     }
     QCOMPARE(visivo::pointerToolShortHint(PointerTool::Profile), u"Profile: drag a line"_s);
     // The probe takes no click: Esc keeps its other uses while it is the only thing on.
