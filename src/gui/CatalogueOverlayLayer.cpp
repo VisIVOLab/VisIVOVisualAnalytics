@@ -1,4 +1,5 @@
 #include "CatalogueOverlayLayer.h"
+#include "CatalogueOverlayPolicy.h"
 
 #include <vtkActor.h>
 #include <vtkCellArray.h>
@@ -105,6 +106,22 @@ int CatalogueOverlayLayer::hiddenCount() const
         if (i >= 0 && i < sourceCount())
             ++n;
     return n;
+}
+
+int CatalogueOverlayLayer::sourceTotal() const
+{
+    return visivo::overlays::distinctSources(entries);
+}
+
+int CatalogueOverlayLayer::hiddenSources() const
+{
+    if (hiddenEntries.isEmpty())
+        return 0;
+    QSet<int> notHidden;
+    for (int i = 0; i < sourceCount(); ++i)
+        if (!hiddenEntries.contains(i))
+            notHidden.insert(i);
+    return sourceTotal() - visivo::overlays::distinctSources(entries, notHidden);
 }
 
 QColor CatalogueOverlayLayer::effectiveColour() const

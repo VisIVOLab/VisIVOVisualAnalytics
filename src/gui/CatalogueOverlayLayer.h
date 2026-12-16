@@ -97,7 +97,11 @@ struct CatalogueOverlayLayer
     bool sourceHiddenByBand(std::size_t source) const;
     /// Hidden by its band or by the user.
     bool sourceHidden(std::size_t source) const;
+    /// Hidden entries (rows; the bands of a VLKB source are rows of their own).
     int hiddenCount() const;
+    /// The same in sources: the bands of one VLKB source are one source, hidden when all are.
+    int sourceTotal() const;
+    int hiddenSources() const;
     /// The colour its sources are drawn in (orange until given another).
     QColor effectiveColour() const;
 

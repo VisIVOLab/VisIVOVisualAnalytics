@@ -460,6 +460,13 @@ def worker_reproject(
 # ── A-04: External catalogue cross-match ─────────────────────────────────────
 
 
+# The position and name columns of each service's answer: the ones _sources_from_table reads
+# and _attach_extra leaves out of the extra columns, one tuple of each so they cannot drift.
+SIMBAD_COLUMNS = (("ra_d", "ra", "raj2000"), ("dec_d", "dec", "dej2000"), ("main_id",))
+VIZIER_COLUMNS = (("raj2000", "_raj2000", "ra"), ("dej2000", "_dej2000", "de", "dec"),
+                  ("_2mass", "2mass", "nvss", "first", "name"))
+
+
 def _cell_text(value) -> str:
     """One table cell as the text the Catalogue table shows: masked or NaN is empty."""
     if value is None or (hasattr(value, "mask") and bool(np.any(getattr(value, "mask")))):
@@ -572,11 +579,21 @@ def _attach_extra(sources, table, ra_cands, dec_cands, name_cands) -> list[str]:
     return labels
 
 
-# What SIMBAD is asked for besides the position: object type, spectral type, parallax,
-# redshift and three magnitudes. A field this astroquery does not know is skipped
-# (simbad_add_fields), so the list can name both generations of field names.
-SIMBAD_EXTRA_FIELDS = ("otype", "sp_type", "plx_value", "rvz_redshift",
-                       "flux(V)", "flux(B)", "flux(K)")
+def simbad_extra_fields() -> tuple[str, ...]:
+    """What SIMBAD is asked for besides the position: object type, spectral type, parallax,
+    redshift and the V, B and K magnitudes. astroquery 0.4.8 renamed the magnitudes from
+    ``flux(V)`` to the filter name ``V``; the old notation is deprecated there. A field this
+    astroquery does not know is skipped by simbad_add_fields."""
+    flux = ("flux(V)", "flux(B)", "flux(K)")
+    try:
+        import astroquery  # noqa: PLC0415
+        import re  # noqa: PLC0415
+        version = tuple(int(n) for n in re.findall(r"\d+", astroquery.__version__)[:3])
+        if version >= (0, 4, 8):
+            flux = ("V", "B", "K")
+    except Exception:  # noqa: BLE001 — keep the notation the older versions know
+        pass
+    return ("otype", "sp_type", "plx_value", "rvz_redshift", *flux)
 
 
 def worker_crossmatch(
@@ -679,7 +696,7 @@ def worker_crossmatch(
                 # older versions need them requested explicitly. A field the library
                 # does not know is skipped; a host that does not answer is not
                 # (issue #922), so the next host is tried.
-                simbad_add_fields(simbad, ("ra", "dec", "ra(d)", "dec(d)", *SIMBAD_EXTRA_FIELDS))
+                simbad_add_fields(simbad, ("ra", "dec", "ra(d)", "dec(d)", *simbad_extra_fields()))
                 return simbad.query_region(
                     SkyCoord(ra_cen, dec_cen, unit="deg"),
                     radius=search_radius_deg * _u.deg,
@@ -692,13 +709,13 @@ def worker_crossmatch(
         sources = _sources_from_table(
             result_table,
             centre_coord,
-            ra_cands=("ra_d", "ra", "raj2000"),
-            dec_cands=("dec_d", "dec", "dej2000"),
-            name_cands=("main_id",),
+            ra_cands=SIMBAD_COLUMNS[0],
+            dec_cands=SIMBAD_COLUMNS[1],
+            name_cands=SIMBAD_COLUMNS[2],
             catalogue_id="SIMBAD",
         )
         answer_table = result_table
-        answer_cands = (("ra_d", "ra", "raj2000"), ("dec_d", "dec", "dej2000"), ("main_id",))
+        answer_cands = SIMBAD_COLUMNS
     else:
         # Vizier
         vizier_cat = VIZIER_CATALOG_IDS.get(catalogue.upper())
@@ -738,14 +755,13 @@ def worker_crossmatch(
             sources = _sources_from_table(
                 table,
                 centre_coord,
-                ra_cands=("raj2000", "_raj2000", "ra"),
-                dec_cands=("dej2000", "_dej2000", "de", "dec"),
-                name_cands=("_2mass", "2mass", "nvss", "first", "name"),
+                ra_cands=VIZIER_COLUMNS[0],
+                dec_cands=VIZIER_COLUMNS[1],
+                name_cands=VIZIER_COLUMNS[2],
                 catalogue_id=catalogue.upper(),
             )
             answer_table = table
-            answer_cands = (("raj2000", "_raj2000", "ra"), ("dej2000", "_dej2000", "de", "dec"),
-                            ("_2mass", "2mass", "nvss", "first", "name"))
+            answer_cands = VIZIER_COLUMNS
 
     # Crop to the *valid* image footprint. The cone query radius is the image
     # half-diagonal (the circle circumscribing the rectangular grid), so it returns
@@ -813,7 +829,13 @@ def worker_crossmatch(
 
     # The catalogue's other columns, for the sources that are left.
     if answer_table is not None and sources:
-        extra_fields = _attach_extra(sources, answer_table, *answer_cands)
+        try:
+            extra_fields = _attach_extra(sources, answer_table, *answer_cands)
+        except Exception as exc:  # noqa: BLE001 — the columns are a bonus; positions still go out
+            logger.debug("[crossmatch] extra columns skipped: %s", exc, exc_info=True)
+            extra_fields = []
+            for src in sources:
+                src["extra"] = []
     for src in sources:
         src.pop("_row", None)
 

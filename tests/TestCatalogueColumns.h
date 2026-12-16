@@ -24,4 +24,6 @@ private slots:
     void hiddenSourcesSurviveTheSameCatalogueReadAgain();
     void overlayRowSaysHowManySourcesAreShown();
     void aGroupHeadStandsForItsBands();
+    void twinsAreCarriedOneForOne();
+    void bandsOfOneSourceCountAsOne();
 };

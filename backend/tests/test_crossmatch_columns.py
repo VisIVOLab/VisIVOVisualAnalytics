@@ -10,7 +10,7 @@ from astropy.coordinates import SkyCoord
 from astropy.table import MaskedColumn, Table
 import astropy.units as u
 
-from app.compute.astrometry import SIMBAD_EXTRA_FIELDS, _attach_extra, _sources_from_table
+from app.compute.astrometry import _attach_extra, _sources_from_table, simbad_extra_fields
 
 CENTRE = SkyCoord(10.0, 20.0, unit="deg")
 
@@ -76,9 +76,97 @@ def test_only_the_kept_sources_get_their_columns_and_no_row_marker_is_left():
     assert "_row" not in sources[0]
 
 
-def test_simbad_is_asked_for_the_useful_outputs():
-    assert {"otype", "sp_type", "plx_value", "rvz_redshift"} <= set(SIMBAD_EXTRA_FIELDS)
-    assert any(f.startswith("flux(") for f in SIMBAD_EXTRA_FIELDS)
+def _simbad_output_options():
+    """The list of output options SIMBAD offers, as astroquery ships it for its own tests."""
+    import re
+    from pathlib import Path
+    import astroquery.simbad
+    path = Path(astroquery.simbad.__file__).parent / "tests" / "data" / "simbad_output_options.xml"
+    if not path.exists():
+        pytest.skip("this astroquery does not ship its list of SIMBAD output options")
+    text = path.read_text()
+    return {name: kind for name, _, kind in re.findall(
+        r"<TR>\s*<TD>(.*?)</TD>\s*<TD>(.*?)</TD>\s*<TD>(.*?)</TD>", text, re.S)}
+
+
+def test_every_simbad_field_we_ask_for_exists_in_the_installed_astroquery():
+    options = _simbad_output_options()
+    for name in simbad_extra_fields():
+        if name.startswith("flux("):
+            pytest.skip("an astroquery older than 0.4.8: the old notation is its own")
+        assert name in options, name
+    # The magnitudes are filter names, the rest columns of the basic table.
+    assert {options[n] for n in simbad_extra_fields() if n in "VBK"} == {"filter name"}
+    assert options["rvz_redshift"] == "column of basic"
+
+
+def test_the_flux_notation_follows_the_astroquery_version(monkeypatch):
+    import astroquery
+    monkeypatch.setattr(astroquery, "__version__", "0.4.7")
+    assert "flux(V)" in simbad_extra_fields()
+    monkeypatch.setattr(astroquery, "__version__", "0.4.11")
+    assert simbad_extra_fields()[-3:] == ("V", "B", "K")
+
+
+def test_a_column_that_cannot_be_written_leaves_the_positions_alone(synthetic_fits_image):
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    from unittest.mock import MagicMock, patch
+    from app.compute.astrometry import worker_crossmatch
+
+    header = fits.getheader(str(synthetic_fits_image))
+    wcs = WCS(header).celestial
+    ra, dec = wcs.all_pix2world([[header["NAXIS1"] / 2, header["NAXIS2"] / 2]], 0).T
+    t = Table()
+    t["RAJ2000"] = ra
+    t["DEJ2000"] = dec
+    t["2MASS"] = ["A"]
+
+    def fake_vizier(host, row_limit):
+        client = MagicMock()
+        client.query_region.return_value = [t]
+        return client
+
+    with patch("app.compute.astrometry.vizier_client", fake_vizier), \
+            patch("app.compute.astrometry._attach_extra", side_effect=TypeError("odd column")):
+        result = worker_crossmatch(str(synthetic_fits_image), 600.0, "2MASS", 50)
+    assert [s["name"] for s in result["sources"]] == ["A"]
+    assert result["sources"][0]["extra"] == [] and result["extra_fields"] == []
+
+
+def test_the_columns_stay_with_their_sources_through_the_sort_and_the_sub_sample(synthetic_fits_image):
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    from unittest.mock import MagicMock, patch
+    from app.compute.astrometry import worker_crossmatch
+
+    header = fits.getheader(str(synthetic_fits_image))
+    wcs = WCS(header).celestial
+    nx, ny = header["NAXIS1"], header["NAXIS2"]
+    rng = np.random.default_rng(7)
+    # 30 sources at shuffled distances from the centre, each named for its own row.
+    xs = nx / 2 + rng.permutation(30) - 15
+    ys = np.full(30, ny / 2)
+    ra, dec = wcs.all_pix2world(np.column_stack([xs, ys]), 0).T
+    t = Table()
+    t["RAJ2000"] = ra
+    t["DEJ2000"] = dec
+    t["2MASS"] = [f"S{i}" for i in range(30)]
+    t["Jmag"] = [float(i) for i in range(30)]
+
+    def fake_vizier(host, row_limit):
+        client = MagicMock()
+        client.query_region.return_value = [t]
+        return client
+
+    with patch("app.compute.astrometry.vizier_client", fake_vizier):
+        result = worker_crossmatch(str(synthetic_fits_image), 3600.0, "2MASS", 7)
+    assert result["truncated"] and len(result["sources"]) == 7
+    seps = [s["separation_arcsec"] for s in result["sources"]]
+    assert seps == sorted(seps)
+    for s in result["sources"]:
+        assert s["extra"] == [f"{float(s['name'][1:]):.8g}"]
+        assert "_row" not in s
 
 
 def test_the_response_carries_the_columns_through_the_footprint_crop(synthetic_fits_image):

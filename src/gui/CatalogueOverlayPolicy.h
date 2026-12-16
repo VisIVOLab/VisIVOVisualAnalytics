@@ -96,24 +96,76 @@ inline QString entryIdentity(const CatalogueOverlayEntry &e)
             QString::number(sky ? e.decDeg : e.pixelY, 'f', 6));
 }
 
-/// The hidden sources of an overlay that the same catalogue replaces (a re-query, the file
-/// loaded again) keep their place: the ones of @p replacement that are the sources
-/// @p hidden names in @p previous, found by identity because the order may differ.
+/// The sources of @p replacement that are the sources @p chosen names in @p previous: what a
+/// hidden or picked set becomes when the same catalogue replaces its overlay (a re-query, the
+/// file loaded again), or when the overlay was replaced while a menu on it was open. A source
+/// that is still at the same place in the list keeps it; the others are found by identity,
+/// because the order may differ. Two sources with the same identity are told apart by being
+/// taken in turn, so one of two twins chosen is one of two twins found.
 inline QSet<int> carryHiddenEntries(const std::vector<CatalogueOverlayEntry> &previous,
-                                    const QSet<int> &hidden,
+                                    const QSet<int> &chosen,
                                     const std::vector<CatalogueOverlayEntry> &replacement)
 {
     QSet<int> carried;
-    if (hidden.isEmpty())
+    if (chosen.isEmpty())
         return carried;
-    QSet<QString> hiddenKeys;
-    for (const int i : hidden)
-        if (i >= 0 && static_cast<std::size_t>(i) < previous.size())
-            hiddenKeys.insert(entryIdentity(previous[static_cast<std::size_t>(i)]));
-    for (std::size_t i = 0; i < replacement.size(); ++i)
-        if (hiddenKeys.contains(entryIdentity(replacement[i])))
-            carried.insert(static_cast<int>(i));
+    QHash<QString, int> wanted;   // identity -> how many of that identity are still to find
+    for (const int i : chosen) {
+        if (i < 0 || static_cast<std::size_t>(i) >= previous.size())
+            continue;
+        const QString id = entryIdentity(previous[static_cast<std::size_t>(i)]);
+        if (static_cast<std::size_t>(i) < replacement.size()
+            && entryIdentity(replacement[static_cast<std::size_t>(i)]) == id)
+            carried.insert(i);
+        else
+            ++wanted[id];
+    }
+    for (std::size_t j = 0; j < replacement.size() && !wanted.isEmpty(); ++j) {
+        if (carried.contains(static_cast<int>(j)))
+            continue;
+        const auto it = wanted.find(entryIdentity(replacement[j]));
+        if (it == wanted.end())
+            continue;
+        carried.insert(static_cast<int>(j));
+        if (--it.value() == 0)
+            wanted.erase(it);
+    }
     return carried;
+}
+
+/// How many sources @p subset (indices of @p entries) holds: the bands of one VLKB source
+/// (the entries sharing a groupKey) are one source, so counts say "sources" and not rows.
+inline int distinctSources(const std::vector<CatalogueOverlayEntry> &entries, const QSet<int> &subset)
+{
+    QSet<QString> seen;
+    int n = 0;
+    for (const int i : subset) {
+        if (i < 0 || static_cast<std::size_t>(i) >= entries.size())
+            continue;
+        const QString &key = entries[static_cast<std::size_t>(i)].groupKey;
+        if (key.isEmpty())
+            ++n;
+        else if (!seen.contains(key)) {
+            seen.insert(key);
+            ++n;
+        }
+    }
+    return n;
+}
+
+inline int distinctSources(const std::vector<CatalogueOverlayEntry> &entries)
+{
+    QSet<QString> seen;
+    int n = 0;
+    for (const auto &e : entries) {
+        if (e.groupKey.isEmpty())
+            ++n;
+        else if (!seen.contains(e.groupKey)) {
+            seen.insert(e.groupKey);
+            ++n;
+        }
+    }
+    return n;
 }
 
 }   // namespace visivo::overlays

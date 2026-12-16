@@ -206,3 +206,27 @@ void TestCatalogueColumns::aGroupHeadStandsForItsBands()
     QCOMPARE(model.withChildren({ 0 }), QSet<int>({ 0, 1 }));
     QCOMPARE(model.withChildren({ 2 }), QSet<int>({ 2 }));
 }
+
+void TestCatalogueColumns::twinsAreCarriedOneForOne()
+{
+    // Two sources with the same name and place, one of them hidden.
+    const std::vector<CatalogueOverlayEntry> before{ marker(u"T"_s, 1, 2), marker(u"T"_s, 1, 2),
+                                                     marker(u"U"_s, 5, 6) };
+    // Unchanged: the one that was hidden is the one that stays hidden.
+    QCOMPARE(vo::carryHiddenEntries(before, { 1 }, before), QSet<int>({ 1 }));
+    // Reordered: still one of the two, not both.
+    const std::vector<CatalogueOverlayEntry> after{ marker(u"U"_s, 5, 6), marker(u"T"_s, 1, 2),
+                                                    marker(u"T"_s, 1, 2) };
+    QCOMPARE(vo::carryHiddenEntries(before, { 1 }, after).size(), 1);
+    QCOMPARE(vo::carryHiddenEntries(before, { 0, 1 }, after), QSet<int>({ 1, 2 }));
+}
+
+void TestCatalogueColumns::bandsOfOneSourceCountAsOne()
+{
+    std::vector<CatalogueOverlayEntry> entries{ marker(u"S"_s, 1, 2), marker(u"S"_s, 1, 2),
+                                                marker(u"S"_s, 1, 2), marker(u"T"_s, 3, 4) };
+    entries[0].groupKey = entries[1].groupKey = entries[2].groupKey = u"g"_s;
+    QCOMPARE(vo::distinctSources(entries), 2);
+    QCOMPARE(vo::distinctSources(entries, { 0, 1, 2 }), 1);
+    QCOMPARE(vo::distinctSources(entries, { 1, 3 }), 2);
+}

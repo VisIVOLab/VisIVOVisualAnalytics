@@ -1560,7 +1560,8 @@ void vtkWindowImage::ensureCatalogueDock()
                     index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
             chosen = { entry };
         }
-        const int picked = static_cast<int>(chosen.size());
+        // Counted in sources: the bands of a VLKB source are one.
+        const int picked = vo::distinctSources(active->entries, chosen);
         // A source row of a grouped catalogue stands for its bands too.
         chosen = this->catalogueTableModel->withChildren(chosen);
         QMenu menu(this->catalogueTableView);
@@ -1577,24 +1578,33 @@ void vtkWindowImage::ensureCatalogueDock()
             zoom = menu.addAction(u"Zoom to this source"_s);
         }
         const int overlayId = active->id;
+        // What the menu acts on is kept as it was when it opened: a cross-match that finishes
+        // meanwhile replaces the overlay under the same id, and the indices are of the old one.
+        const std::vector<CatalogueOverlayEntry> entriesAtOpen = active->entries;
         QAction *chosenAction = menu.exec(this->catalogueTableView->viewport()->mapToGlobal(pos));
         if (!chosenAction)
             return;
-        // The overlay may have been replaced while the menu was open.
+        // The overlay may have been replaced while the menu was open: the sources it was about
+        // are found again in the new one (the same indices when nothing changed).
         CatalogueOverlayLayer *layer = this->catalogueLayerById(overlayId);
         if (!layer)
             return;
+        chosen = vo::carryHiddenEntries(entriesAtOpen, chosen, layer->entries);
+        const QSet<int> clicked = vo::carryHiddenEntries(entriesAtOpen, { entry }, layer->entries);
+        const int entryNow = clicked.isEmpty() ? -1 : *clicked.cbegin();
         if (chosenAction == only) {
             this->showOnlyCatalogueSources(*layer, chosen);
         } else if (chosenAction == hide) {
             this->hideCatalogueSources(*layer, chosen);
         } else if (chosenAction == all) {
             this->showAllCatalogueSources(*layer);
+        } else if (entryNow < 0) {
+            return;   // the source is no longer in the catalogue
         } else if (chosenAction == sed) {
-            this->showCatalogueSourceSed(entry);
+            this->showCatalogueSourceSed(entryNow);
         } else if (chosenAction == zoom) {
-            this->setSelectedCatalogueSourceIndex(entry);
-            this->centerViewOnCatalogueSource(*layer, entry);
+            this->setSelectedCatalogueSourceIndex(entryNow);
+            this->centerViewOnCatalogueSource(*layer, entryNow);
         }
     });
     this->refreshCatalogueTable();
@@ -1620,9 +1630,9 @@ void vtkWindowImage::refreshCatalogueTabs()
     int current = -1;
     for (int i = 0; i < wanted; ++i) {
         const CatalogueOverlayLayer &layer = *this->m_catalogueLayers[static_cast<std::size_t>(i)];
-        const QString title = layer.hiddenCount() > 0
-                ? u"%1 (%2 of %3)"_s.arg(layer.name).arg(layer.sourceCount() - layer.hiddenCount())
-                          .arg(layer.sourceCount())
+        const QString title = layer.hiddenSources() > 0
+                ? u"%1 (%2 of %3)"_s.arg(layer.name).arg(layer.sourceTotal() - layer.hiddenSources())
+                          .arg(layer.sourceTotal())
                 : u"%1 (%2)"_s.arg(layer.name).arg(layer.sourceCount());
         if (i >= this->catalogueTabs->count())
             this->catalogueTabs->addTab(title);
@@ -1780,16 +1790,21 @@ void vtkWindowImage::exportCatalogueOverlay()
     // a removal deletes it. It is looked up again once the dialog closes.
     const int overlayId = chosen->id;
     const QString overlayName = chosen->name;
-    // With sources hidden (#950) the file may be the ones on the image or the whole catalogue.
+    // With sources hidden (#950), by the user or by a band switched off, the file may be the
+    // ones on the image (what the figure draws) or the whole catalogue.
     bool shownOnly = false;
-    if (chosen->hiddenCount() > 0) {
+    QSet<int> shownNow;
+    for (int i = 0; i < chosen->sourceCount(); ++i)
+        if (!chosen->sourceHidden(static_cast<std::size_t>(i)))
+            shownNow.insert(i);
+    if (static_cast<int>(shownNow.size()) < chosen->sourceCount()) {
         QMessageBox ask(QMessageBox::Question, u"Export Catalogue"_s,
                         u"Some sources of this catalogue are hidden. Which ones should the file hold?"_s,
                         QMessageBox::NoButton, this);
         QPushButton *shownButton = ask.addButton(
-                u"Shown sources only (%1)"_s.arg(chosen->sourceCount() - chosen->hiddenCount()),
+                u"Shown sources only (%1)"_s.arg(vo::distinctSources(chosen->entries, shownNow)),
                 QMessageBox::AcceptRole);
-        QPushButton *allButton = ask.addButton(u"All sources (%1)"_s.arg(chosen->sourceCount()),
+        QPushButton *allButton = ask.addButton(u"All sources (%1)"_s.arg(chosen->sourceTotal()),
                                                QMessageBox::AcceptRole);
         ask.addButton(QMessageBox::Cancel);
         ask.exec();
@@ -1850,7 +1865,7 @@ void vtkWindowImage::exportCatalogueOverlay()
 
     int n = 0;
     for (std::size_t i = 0; i < activeLayer->entries.size(); ++i) {
-        if (shownOnly && activeLayer->hiddenEntries.contains(static_cast<int>(i)))
+        if (shownOnly && activeLayer->sourceHidden(i))
             continue;
         const CatalogueOverlayEntry &e = activeLayer->entries[i];
         const QString name = activeLayer->labelTexts.value(static_cast<qsizetype>(i)).trimmed();
