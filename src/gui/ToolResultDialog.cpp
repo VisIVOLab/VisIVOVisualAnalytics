@@ -465,7 +465,13 @@ void ToolResultDialog::rebuild()
         l->setWordWrap(true);
         l->setTextInteractionFlags(Qt::TextSelectableByMouse);
         l->setStyleSheet(u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
-        l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);   // wraps to the width
+        l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        // A wrapped label's minimum height is its height at the narrowest width (one word to
+        // a line), which a scroll area takes as the content's least height: a blank tail a
+        // screen tall. Its height at the width it is given is exact (as wide as the room,
+        // never wider, so a wider real width only leaves a spare line).
+        l->ensurePolished();
+        l->setFixedHeight(availW > 0 ? l->heightForWidth(availW) : l->sizeHint().height());
         column->addWidget(l);
     }
     m_bodyLayout->insertWidget(0, m_content);
@@ -477,7 +483,11 @@ void ToolResultDialog::rebuild()
     // minimum height and grows to it.
     if (hosted && availW > 0) {
         const QMargins bm = m_bodyLayout->contentsMargins();
-        int need = bm.top() + bm.bottom() + column->totalHeightForWidth(availW) + 4;
+        // The content is exactly this tall: a scroll area otherwise sizes it from minimum
+        // hints and height-for-width guesses that can disagree (a blank tail to scroll to).
+        const int contentH = column->totalHeightForWidth(availW);
+        m_content->setFixedHeight(contentH);
+        int need = bm.top() + bm.bottom() + contentH + 4;
         if (m_header && m_header->layout())
             need += m_header->layout()->hasHeightForWidth()
                     ? m_header->layout()->totalHeightForWidth(width())
@@ -493,7 +503,9 @@ void ToolResultDialog::rebuild()
 QSize ToolResultDialog::minimumSizeHint() const
 {
     QSize hint = QDialog::minimumSizeHint();
-    if (hosted() && m_neededHeight > hint.height())
+    // The measured height replaces the layout's: that one takes a wrapped label (the
+    // subtitle) at its narrowest, which is far taller than the row needs.
+    if (hosted() && m_neededHeight > 0)
         hint.setHeight(m_neededHeight);
     return hint;
 }

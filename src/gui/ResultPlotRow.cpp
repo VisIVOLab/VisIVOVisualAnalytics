@@ -619,8 +619,12 @@ void ResultPlotRow::updateMinimumHeight(bool onlyIfChanged)
     // plot). Only the tab on show counts, so closing a tall one lets the row shrink again.
     int need = sr::kMinRowHeight;
     if (const QWidget *page = m_tabs->currentWidget()) {
-        const int chrome = m_header->sizeHint().height() + m_tabs->tabBar()->sizeHint().height()
-                + 6;
+        int chrome = m_header->sizeHint().height() + m_tabs->tabBar()->sizeHint().height() + 6;
+        // What the row really spends around the page, once it is laid out (the tab pane's
+        // frame and margins are not in the estimate): a page given its minimum must not
+        // find itself a few pixels short and grow a scroll bar.
+        if (page->isVisible() && m_frame->height() > page->height())
+            chrome = std::max(chrome, m_frame->height() - page->height());
         need = std::max(need, chrome + page->minimumSizeHint().height());
     }
     if (need == m_minHeight && onlyIfChanged)

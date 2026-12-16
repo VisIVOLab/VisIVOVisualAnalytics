@@ -41,6 +41,9 @@ public:
 
     /// Set an optional subtitle / context line shown below the title.
     /// Pass an empty string to hide the subtitle area.
+    /// Hosted in the results row: tall enough for the whole of the results at the row's width,
+    /// so the row opens at a height that shows them without a scroll bar (up to its own cap).
+    QSize minimumSizeHint() const override;
     void setSubtitle(const QString &subtitle);
 
     /// Append a labeled section of key-value rows to the body.
@@ -79,9 +82,6 @@ protected:
     /// Sees ResultPlotRow::kHostedProperty set: the result is a tab of the row under the image
     /// (#883), which closes it; it keeps no Close button, size grip or side-sheet placement.
     bool event(QEvent *event) override;
-    /// Hosted in the results row: tall enough for the whole of the results at the row's width,
-    /// so the row opens at a height that shows them without a scroll bar (up to its own cap).
-    QSize minimumSizeHint() const override;
     /// A hosted result is closed by its tab, not by Esc or Enter.
     void done(int result) override;
     /// Esc and Enter go on to the window (a tool armed there) instead of closing a hosted page.

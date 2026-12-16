@@ -16,6 +16,8 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPointer>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -378,6 +380,53 @@ private slots:
         QCOMPARE(m_row->count(), 1);
         m_row->closeKey(u"region-stats:1"_s);
         QCOMPARE(m_row->count(), 0);
+    }
+
+    void aBoxsNumbersFitTheRowWithoutABlankTail()
+    {
+        // The statistics of a Box (#948): the content is as tall as the boxes and the wrapped
+        // notes, and the row opens as tall as the page asks, so there is nothing to scroll.
+        auto *dialog = new ToolResultDialog(m_host);
+        QList<QPair<QString, QString>> stats, flux;
+        for (const char *k : { "Valid pixels", "Blanked", "Min", "Max", "Sum", "Mean", "Median",
+                               "Std dev", "RMS", "MAD" })
+            stats.append({ QString::fromLatin1(k), u"3527.12 MJy/sr"_s });
+        for (int i = 0; i < 8; ++i)
+            flux.append({ u"Flux %1"_s.arg(i), u"1.2345e+08 Jy"_s });
+        flux.append({ u"Flux note"_s,
+                      u"Second paragraph of the flux note, long enough to wrap in a narrow row so "
+                      u"that the wrapped height is what the scroll area sees, not the one-word-a-line "
+                      u"floor."_s });
+        flux.append({ u"Flux note"_s,
+                      u"The flux integrates the pixels over the beam area, from the header's "
+                      u"BMAJ, BMIN and the pixel scale; a region on a mosaic edge undercounts."_s });
+        dialog->setSubtitle(u"Box 1  \u00b7  Hi-GAL Mosaic 160 um (base)  \u00b7  computed on the "
+                            u"full-resolution data of the file"_s);
+        dialog->addSection(u"Statistics"_s, stats);
+        dialog->addSection(u"Flux"_s, flux);
+        m_row->addPlot(dialog, u"box stats"_s, u"region-stats:9"_s);
+        auto *scroll = dialog->findChild<QScrollArea *>();
+        QVERIFY(scroll);
+        const auto settle = [&](int width) {
+            m_host->resize(width, 900);
+            for (int i = 0; i < 5; ++i) {
+                QTest::qWait(30);
+                drain();
+            }
+        };
+        // Through a narrow window first (the plan then is tall): it must not leave its height.
+        for (const int width : { 320, 1400, 700, 1000 }) {
+            settle(width);
+            const QString at = u"at %1 px: dialog %2, asks %3, content %4, view %5"_s
+                                       .arg(width).arg(dialog->height())
+                                       .arg(dialog->minimumSizeHint().height())
+                                       .arg(scroll->widget()->height()).arg(scroll->viewport()->height());
+            QVERIFY2(dialog->height() >= dialog->minimumSizeHint().height(), qPrintable(at));
+            QVERIFY2(scroll->verticalScrollBar()->maximum() == 0, qPrintable(at));
+            // Not a screen of blank either: the page is at most the content and its chrome.
+            QVERIFY2(scroll->widget()->minimumSizeHint().height() < dialog->height(), qPrintable(at));
+        }
+        m_row->closeKey(u"region-stats:9"_s);
     }
 
     void countChangedIsEmitted()
