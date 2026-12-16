@@ -36,9 +36,22 @@ Where the samples come from:
 A new pose or a command that changes the look reaches the render process while
 the marcher runs, and drops the inset between two bands of rows: the render
 process polls its pipe (``abort_probe``), so the GPU frames of the new pose are
-not kept waiting for more than a band. Not drawn (``inset_unavailable`` in the
-header of the ordinary frame that answers instead): MIP and MinIP, an
-isosurface, the page's clipping plane.
+not kept waiting for more than a band.
+
+The looks drawn (issue #939), each as the GPU frame it lies over draws it:
+emission-absorption; the mapper's maximum and minimum intensity blends (no
+depth, as the mapper writes none); the page's clipping plane (the rays start
+and end at it, and the section is composited in front, in composite blending,
+with the section's depth); the isosurface actor (the first crossing of the
+iso value, headlight diffuse shading, the surface's depth; the actor is not
+cropped or clipped, so neither is the inset), and only where it refines: tier 1's
+surface is made from the session's whole-cube image (the cube itself in core,
+the pyramid's coarse proxy out of core), so an inset at that sampling would only
+trade the mesh's smooth normals for noisier ones (28 to 37 dB against 41 to 45
+on a noisy synthetic cube) and is refused as ``"the isosurface is at full
+resolution"``. Not drawn (``inset_unavailable``
+in the header of the ordinary frame that answers instead): no volume on show,
+no transfer function yet, no region that fits the budget.
 """
 from __future__ import annotations
 
@@ -52,7 +65,8 @@ from typing import Any
 
 import numpy as np
 
-from ._stereo import XRFrame, eyes_jpeg, nearest_per_block, pack_depth, stereo_eye
+from ._clip_plane import section_points
+from ._stereo import XRFrame, eye_distance, eyes_jpeg, nearest_per_block, pack_depth, stereo_eye
 
 logger = logging.getLogger("visivo.render")
 
@@ -62,6 +76,9 @@ DEFAULT_INSET_DEG, MIN_INSET_DEG, MAX_INSET_DEG = 36.0, 5.0, 90.0
 #: The feather of the inset's edge, as a share of its shorter side: the page
 #: blends the rectangle into the frame beneath over this width.
 INSET_FEATHER = 0.15
+#: Why an isosurface inset is not drawn when tier 1's surface is already at the
+#: finest sampling (short: the page's HUD shows 60 characters).
+ISO_FULL_RESOLUTION = "the isosurface is at full resolution"
 #: The smallest inset side, in pixels.
 MIN_INSET_PX = 16
 #: CPU memory for the region the marcher reads, bytes: ``VISIVO_VR_RAYTRACE_BYTES``.
@@ -69,6 +86,20 @@ DEFAULT_RAYTRACE_BYTES = 4 * 1024 ** 3
 #: The region's box is rounded outwards to this many level-0 voxels, so the
 #: head's jitter does not make a new region of each pose.
 REGION_QUANTUM = 16
+
+
+@dataclass(frozen=True)
+class InsetLook:
+    """What the marcher draws: its ``mode`` (``volume_raytrace.MODES``), the
+    iso value and its colour (iso), the page's clipping plane (``clip``, any
+    mode but iso) and the inputs of its section (``section``: the colour and
+    opacity points and the crop, composite blending with the page's own
+    transfer functions)."""
+    mode: str
+    iso: float | None = None
+    iso_rgb: tuple = (1.0, 1.0, 1.0)
+    clip: Any = None
+    section: Any = None
 
 
 class InsetUnavailable(RuntimeError):
@@ -285,6 +316,19 @@ def view_box(insets: list[InsetEye], lo, hi) -> tuple[np.ndarray, np.ndarray] | 
     return np.maximum(a, lo), np.minimum(b, hi)
 
 
+def clip_planes(clip) -> list[tuple[np.ndarray, float]]:
+    """The page's clipping plane as the marcher's ``(normal, c)`` half spaces,
+    each keeping ``normal . x >= c`` in the cube's voxel coordinates (a slab is
+    two), the voxels ``_clip_plane.ClipPlane.keeps`` keeps."""
+    if clip is None:
+        return []
+    n = np.asarray(clip.normal, dtype=np.float64)
+    d = float(n @ np.asarray(clip.origin, dtype=np.float64))
+    if clip.half is None:
+        return [(n, d)]
+    return [(n, d - clip.half), (-n, -d - clip.half)]
+
+
 def to_rgba8(rgba: np.ndarray, background) -> np.ndarray:
     """The marcher's premultiplied colour over ``background`` (0..1 triple) as
     RGBA bytes, opaque: what the GPU path's ``over_background`` gives."""
@@ -320,21 +364,37 @@ class InsetMixin:
         return (vtk_to_numpy(img.GetPointData().GetScalars()).reshape(nz, ny, nx),
                 img.GetOrigin(), img.GetSpacing()[0])
 
-    def _inset_unavailable(self) -> str | None:
-        """Why this session cannot draw an inset now, or None."""
-        view = getattr(self, "view", None)
-        if int(getattr(view, "blend_mode", 0) or 0) != 0:
-            return "the blend mode is MIP or MinIP"
+    def _surface_spacing(self) -> float:
+        """The distance (level-0 voxels) between the samples tier 1's
+        isosurface is made from: the session's whole-cube image, the cube
+        itself in core (1) and the pyramid's proxy out of core."""
+        ooc = getattr(self, "_ooc", None)
+        grid = getattr(ooc, "proxy_grid", None) if ooc is not None else None
+        if grid is not None:
+            return float(grid[1])
+        img = getattr(self, "_image_data", None)
+        return float(img.GetSpacing()[0]) if img is not None else 1.0
+
+    def _inset_look(self) -> InsetLook:
+        """The look to draw, or ``InsetUnavailable`` with the reason."""
+        if getattr(self, "_color_tf", None) is None or getattr(self, "_opacity_tf", None) is None:
+            raise InsetUnavailable("no transfer function yet")
         iso = getattr(self, "_iso_actor", None)
         if iso is not None and iso.GetVisibility():
-            return "an isosurface is on show"
+            # The surface at the threshold, coloured by the colour table at it.
+            view = getattr(self, "view", None)
+            value = float(getattr(view, "threshold", None) or getattr(self, "_vmin", 0.0))
+            return InsetLook("iso", value, tuple(float(c) for c in self._color_tf.GetColor(value)))
         if self._volume is None or not self._volume.GetVisibility():
-            return "no volume is on show"
-        if getattr(self, "_clip_plane", None) is not None:
-            return "the clipping plane is on"
-        if getattr(self, "_color_tf", None) is None or getattr(self, "_opacity_tf", None) is None:
-            return "no transfer function yet"
-        return None
+            raise InsetUnavailable("no volume is on show")
+        blend = int(getattr(getattr(self, "view", None), "blend_mode", 0) or 0)
+        clip = getattr(self, "_clip_plane", None)
+        section = None
+        if clip is not None and blend == 0:
+            section = section_points(clip, getattr(getattr(self, "view", None), "explicit_tf", None),
+                                     getattr(self, "_crop_voxel", None))
+        return InsetLook({0: "composite", 1: "mip", 2: "minip"}.get(blend, "composite"),
+                         clip=clip, section=section)
 
     def _try_inset_frame_on_thread(self, pose) -> tuple[XRFrame | None, str | None]:
         """``(frame, None)``: the inset (``frame`` None: it was dropped for a
@@ -357,9 +417,9 @@ class InsetMixin:
         draw one (the caller then answers with the ordinary frame)."""
         from .. import volume_raytrace as vr  # noqa: PLC0415
 
-        why = self._inset_unavailable()
-        if why is not None:
-            raise InsetUnavailable(why)
+        look = self._inset_look()
+        if look.mode == "iso" and self._surface_spacing() <= 1.0:
+            raise InsetUnavailable(ISO_FULL_RESOLUTION)      # nothing to refine: before any read
         t_start = time.time()
         shape = (self._nx, self._ny, self._nz)
         W, H = pose.width, pose.height
@@ -371,7 +431,7 @@ class InsetMixin:
         # (the mapper draws first sample to last), within the page's box.
         lo = np.zeros(3)
         hi = np.array(shape, dtype=np.float64) - 1.0
-        crop = getattr(self, "_crop_voxel", None)
+        crop = None if look.mode == "iso" else getattr(self, "_crop_voxel", None)
         if crop is not None:
             c = np.asarray(crop, dtype=np.float64)
             lo, hi = np.maximum(lo, c[0::2]), np.minimum(hi, c[1::2])
@@ -385,10 +445,14 @@ class InsetMixin:
                 logger.info("[render-session %s] inset dropped for a newer request (region read)",
                             self.session_id)
                 return None
+            if look.mode == "iso" and sample[2] >= self._surface_spacing():
+                self._release_inset_on_thread()
+                raise InsetUnavailable(ISO_FULL_RESOLUTION)   # the budget gave no finer level
         t_region = time.time()
         w, h = rects[0][2], rects[0][3]
         eyes, dists, march_ms = [], [], []
         tables = vr.transfer_tables(self._color_tf, self._opacity_tf)
+        planes = clip_planes(look.clip)
         for ie in insets:
             if want is None:
                 rgba = np.zeros((h, w, 4), np.float32)
@@ -399,21 +463,30 @@ class InsetMixin:
                 drawn = vr.render_transfer(
                     array, tables, ie.fan, grid_origin=origin, spacing=spacing,
                     box=(want[0][0], want[1][0], want[0][1], want[1][1], want[0][2], want[1][2]),
-                    step=pose.sample_distance * spacing, abort=self._inset_abort)
+                    step=pose.sample_distance * spacing, abort=self._inset_abort, mode=look.mode,
+                    clip_planes=planes, iso=look.iso, iso_rgb=look.iso_rgb,
+                    normal_matrix=np.linalg.inv(ie.to_eye[:3, :3]).T)
                 if drawn is None:
                     logger.info("[render-session %s] inset dropped for a newer request",
                                 self.session_id)
                     return None
                 rgba, first = drawn
+                if look.section is not None:
+                    self._composite_inset_section(rgba, first, ie, look, shape, sample, (w, h))
                 march_ms.append(round(1000 * (time.perf_counter() - t0), 1))
             eyes.append(to_rgba8(rgba, pose.background))
             dists.append(np.where(np.isfinite(first), first * ie.scale, np.inf).astype(np.float32))
         t_render = time.time()
         depth_payload = depth_info = None
-        if pose.depth_scale is not None:
+        no_depth = "not requested"
+        if look.mode in ("mip", "minip"):
+            # The mapper writes none in these blends: the frame below warps by
+            # the pose, and so does the inset.
+            no_depth = "no first-hit depth in " + ("MIP" if look.mode == "mip" else "MinIP")
+        elif pose.depth_scale is not None:
             depth_payload, depth_info = pack_depth(
                 [nearest_per_block(d, pose.depth_scale) for d in dists], pose.depth_scale,
-                "raytrace-first-hit")
+                "raytrace-surface" if look.mode == "iso" else "raytrace-first-hit")
         t_depth = time.time()
         quality = pose.quality or self.view.jpeg_quality
         jpeg = eyes_jpeg(np.concatenate(eyes, axis=1), quality)
@@ -425,7 +498,7 @@ class InsetMixin:
             "color": {"format": "jpeg", "width": 2 * w, "height": h},
             "depth": depth_info,
             "reprojection": "depth" if depth_info else "pose",
-            "depth_unavailable": None if depth_info else "not requested",
+            "depth_unavailable": None if depth_info else no_depth,
             # Where each rectangle lies in the eye buffer the pose describes.
             "inset": {"of": {"width": W, "height": H}, "angle_deg": pose.inset,
                       "feather": INSET_FEATHER,
@@ -443,6 +516,25 @@ class InsetMixin:
         self.stats.last_jpeg_kb = len(jpeg) / 1024.0
         self.stats.bytes_sent += len(jpeg) + len(depth_payload or b"")
         return XRFrame(header, jpeg, depth_payload)
+
+    def _composite_inset_section(self, rgba, first, ie, look, shape, sample, size) -> None:
+        """The page's clipping section (``_clip_plane.section_layer``) in front
+        of one eye's marched picture, in place, with its nearest depth, as the
+        GPU frame composites it: colour over, opacity as the section's, depth
+        the nearer of the two. Sample: the region the marcher read."""
+        from ._clip_plane import section_layer  # noqa: PLC0415
+
+        eye = {"projection": ie.projection @ np.diag([ie.scale, ie.scale, ie.scale, 1.0]),
+               "view": ie.to_eye, "stretch": np.eye(4)}
+        colour_points, opacity_points, crop = look.section
+        layer = section_layer(look.clip, eye, size, shape, sample, colour_points, opacity_points, crop)
+        if layer is None:
+            return
+        r, c, a = layer.rows, layer.cols, np.float32(layer.alpha)
+        rgba[r, c, :3] = layer.rgb + (1.0 - a) * rgba[r, c, :3]
+        rgba[r, c, 3] = a + (1.0 - a) * rgba[r, c, 3]
+        metres = eye_distance(layer.depth, ie.projection)
+        first[r, c] = np.minimum(first[r, c], metres / ie.scale)
 
     def _inset_abort(self) -> bool:
         probe = self.abort_probe

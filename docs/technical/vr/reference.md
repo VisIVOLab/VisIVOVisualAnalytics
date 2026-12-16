@@ -514,10 +514,48 @@ rectangle, the edge feathered over 15 % of its side, over the tier-1 frame,
 reprojected from its own pose, within the same validity window, fading out when
 the head moves exactly as tier 1 does.
 
-- **What it draws.** The colour and opacity the session holds (the page's look),
-  emission-absorption, the crop. Not drawn, and the answer is the ordinary tier-1
-  frame with `inset_unavailable`: MIP or MinIP, an isosurface, a clipping plane, no
-  volume on show. The page then asks no more insets until the look changes.
+- **What it draws.** The colour and opacity the session holds (the page's look), in
+  every look the GPU frame has (issue [#939](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/939)),
+  each with the depth rule of the frame it lies over, so the inset blends without
+  a seam:
+  - *Composite* (emission-absorption) and the crop; depth at the first sample
+    above 0.02 opacity.
+  - *MIP and MinIP*: the largest (smallest) value along the ray, through the
+    colour and opacity tables once, with no step correction, as the mapper's blends
+    do. The mapper writes no depth in these blends, so the inset has none
+    (`depth_unavailable: "no first-hit depth in MIP"`) and the page warps both
+    frames by the pose alone.
+  - *Clipping plane* (the page's, a plane or a slab): the rays start and end at the
+    planes, as the mapper's clipping does; in composite blending the section is
+    composited in front with its opacity, and the depth is the nearer of the
+    section's and the first hit's. In MIP and MinIP no section is drawn, as at tier 1.
+  - *Isosurface*: the first crossing of the iso value along the ray, from either
+    side, found between two samples and bisected, opaque, in the colour table's
+    colour at the iso value, times the headlight's diffuse term on a two-sided
+    surface (the gradient's component along the eye's axis); depth at the
+    crossing (`"source": "raytrace-surface"`). The surface actor is neither cropped
+    nor clipped at tier 1, so the inset applies neither. Tier 1 makes its surface
+    from one image of the whole cube: the cube itself in core, the pyramid's
+    coarse proxy (the finest level of at most 256³ voxels) out of core. The inset is
+    drawn only where it is finer than that, so a cube of up to 256³ voxels, or a
+    region the budget reads only at the proxy's level, is answered by the tier-1
+    frame with `inset_unavailable: "the isosurface is at full resolution"`
+    (the page asks no more insets until the look changes). Drawn at the same sampling the
+    marcher is no better than the mesh: it has one normal per pixel where the GPU
+    interpolates vertex normals, and on noise-level structure it scored 28 to 37 dB
+    against tier 1's 41 to 45 on a 256³ cube (on a smooth sphere the lighting is
+    exact, brightness ratio 1.000 and 51 dB). On a 384³ synthetic cube (proxy at
+    every second voxel) it gains 1.7 to 2.6 dB in the rectangle and brings the
+    depth error from about 1 voxel (p95 7 to 95) to 0.1 voxel (p95 3.5 to 5.1).
+
+  Not drawn, and the answer is the ordinary tier-1 frame with `inset_unavailable`:
+  no volume or surface on show, no transfer function yet, no region within the
+  memory budget, an isosurface that is already at full resolution. The page then asks no more insets until the look changes.
+  Against a level-0 GPU frame of the same pose the lit pixels of the rectangle differ
+  by 1 to 2 grey levels on average on smooth data in every look (`validation/vr_refinement_tiers.py run --modes`
+  and `tests/test_render_stereo_inset.py`); an isosurface of noise-level structure
+  is the weakest case, since the GPU interpolates normals over triangles and the
+  marcher takes one per pixel.
 - **Memory.** An out-of-core cube is read at the finest pyramid level whose region
   fits `VISIVO_VR_RAYTRACE_BYTES` (4 GiB by default, float32, ghost samples
   included); the HUD says *full resolution (level 0)* or *level N (CPU budget)*.

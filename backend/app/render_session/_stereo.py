@@ -57,7 +57,7 @@ from typing import Any
 
 import numpy as np
 
-from ._clip_plane import composite_section, section_layer
+from ._clip_plane import composite_section, section_layer, section_points
 
 logger = logging.getLogger("visivo.render")
 
@@ -1204,8 +1204,9 @@ class StereoMixin:
         """What :func:`_clip_plane.section_layer` needs besides the eye:
         ``(sample, colour points, opacity points, crop)``; None without the
         page's own transfer functions or a single volume drawn."""
-        tf = getattr(getattr(self, "view", None), "explicit_tf", None)
-        if clip is None or tf is None:
+        points = section_points(clip, getattr(getattr(self, "view", None), "explicit_tf", None),
+                                getattr(self, "_crop_voxel", None))
+        if points is None:
             return None
         mapper = self._volume_mapper
         if hasattr(mapper, "drawn_sample"):
@@ -1220,7 +1221,7 @@ class StereoMixin:
                       img.GetOrigin(), img.GetSpacing()[0])
         if sample is None:
             return None
-        return sample, tf[0], tf[1], getattr(self, "_crop_voxel", None)
+        return (sample, *points)
 
     @staticmethod
     def _window_rgba(win, w: int, h: int) -> np.ndarray:
