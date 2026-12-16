@@ -672,6 +672,8 @@ private:
     /// The tool that has the pointer now, for its hint and its Esc (None: nothing armed).
     /// The first of these is the one the next click goes to.
     bool armedPointerTool(visivo::PointerTool *tool) const;
+    /// A press that hit only the inside of a region, with a tool armed that draws from the press.
+    bool drawingStartsInside(const visivo::regions::Hit &hit) const;
     /// The mode the window is in right now, read from the modes themselves —
     /// there is no separate copy of this state to fall out of step.
     ViewerMode currentViewerMode() const;

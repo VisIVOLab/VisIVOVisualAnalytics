@@ -211,7 +211,11 @@ void vtkWindowCube::setupImageFit()
         self->registerAnalysisProduct(u"imagefit"_s, label, params, nullptr, productId,
                                       QString(), /*revealProvenance=*/true, {},
                                       /*selectInSession=*/true, replay);
-        ToolRowText::releasePanelTool(self->m_actImageFit);   // the fit has run (#947)
+    };
+    // The fit has run and everything it shows is up: the button goes off (#947).
+    host.finished = [self]() {
+        if (self)
+            ToolRowText::releasePanelTool(self->m_actImageFit);
     };
     host.parentWidget = [self]() -> QWidget * { return self.data(); };
     host.status = [self](const QString &message, int ms) {

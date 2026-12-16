@@ -994,28 +994,39 @@ void vtkWindowImage::syncModeStrip()
     if (!m_modeHint)
         return;
     // The hint is elided in a narrow window; the tooltip carries it whole.
-    const auto showHint = [this](const QString &text) {
+    const auto showHint = [this](const QString &text, const QString &full = QString()) {
         m_modeHint->setText(text);
-        m_modeHint->setToolTip(text);
+        m_modeHint->setToolTip(full.isEmpty() ? text : full);
     };
     // The hint of an armed tool comes from one table (ViewerModeState.h), the same text the
     // prompt over the image shows.
-    const auto toolHint = [&]() {
+    // The strip is short; the tooltip has the whole line, as the prompt over the image does.
+    const auto showToolHint = [&]() {
         const QString text = visivo::pointerToolHint(armed);
-        return visivo::pointerToolCancelsOnEsc(armed) ? text + u" \u00b7 Esc cancels"_s : text;
+        showHint(visivo::pointerToolShortHint(armed),
+                 visivo::pointerToolCancelsOnEsc(armed) ? text + u" \u00b7 Esc cancels"_s : text);
     };
     switch (mode) {
     case ViewerMode::Pan:
         // The VLKB pick has no segment of its own: the strip rests on Pan and says what it asks.
-        showHint(haveTool && armed == visivo::PointerTool::VlkbPick
-                         ? toolHint()
-                         : u"drag: colour range · shift-drag / middle-drag: pan · wheel: zoom"_s);
+        if (haveTool && armed == visivo::PointerTool::VlkbPick)
+            showToolHint();
+        else
+            showHint(u"drag: colour range"_s,
+                     u"drag: colour range · shift-drag / middle-drag: pan · wheel: zoom"_s);
         break;
     case ViewerMode::Probe:
-        showHint(haveTool ? toolHint() : visivo::pointerToolHint(visivo::PointerTool::Probe));
+        if (haveTool)
+            showToolHint();
+        else
+            showHint(visivo::pointerToolShortHint(visivo::PointerTool::Probe),
+                     visivo::pointerToolHint(visivo::PointerTool::Probe));
         break;
     case ViewerMode::Region:
-        showHint(haveTool ? toolHint() : u"drag on the image"_s);
+        if (haveTool)
+            showToolHint();
+        else
+            showHint(u"drag"_s, u"drag on the image"_s);
         break;
     case ViewerMode::Ruler:
         // Ruler and Angle share the segment; the hint names the point that is next.

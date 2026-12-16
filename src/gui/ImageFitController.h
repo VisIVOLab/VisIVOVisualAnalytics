@@ -84,6 +84,9 @@ public:
                 registerRun;
         std::function<QWidget *()> parentWidget;
         std::function<void(const QString &message, int ms)> status;
+        /// A fit has run and everything it shows is up (table, maps, row): the last call of
+        /// a successful run, after any window it opened has taken the focus.
+        std::function<void()> finished;
     };
 
     explicit ImageFitController(QObject *parent = nullptr);

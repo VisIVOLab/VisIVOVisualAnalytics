@@ -486,7 +486,8 @@ groups.
   *Annulus Region Analysis*: arm a region shape. Drag on the image (polygon:
   click the vertices, double-click to close).
 - *Point Region*: click a pixel for its value and position, also inside a region (a click
-  on a region's edge or handle still selects it). It is kept in the region
+  on a region's edge or handle still selects it). The same holds for the *Line* and *Path*
+  shapes and for *Profile*: a drag that starts inside a box draws the line, it does not move the box. It is kept in the region
   list and written to region files. Lines and polylines are drawn with *Tools ▸
   Measure ▸ Profile* (below), or with the *Line* and *Path* shapes of the mode strip's
   *Region* mode.

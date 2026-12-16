@@ -260,6 +260,8 @@ void ImageFitController::onDone(const imf::Request &request, const imf::Request 
     showTable(productId);
     if (m_host.status)
         m_host.status(imf::summary(result), 8000);
+    if (m_host.finished)
+        m_host.finished();
 }
 
 void ImageFitController::showTable(const QString &productId)

@@ -37,6 +37,10 @@ protected:
         QPainter p(this);
         const QRect r = contentsRect();
         const QString shown = fontMetrics().elidedText(text(), m_mode, r.width());
+        // Room for nothing but the ellipsis says nothing: paint no hint rather than a bare "…"
+        // (the tooltip still has the text).
+        if (text().size() > 1 && shown.size() <= 1)
+            return;
         // The label's own palette, as QLabel draws it (the style sheet sets the colour).
         style()->drawItemText(&p, r, int(alignment()) | Qt::AlignVCenter, palette(), isEnabled(),
                               shown, foregroundRole());

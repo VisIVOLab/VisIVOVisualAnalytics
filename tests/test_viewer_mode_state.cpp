@@ -60,6 +60,24 @@ void TestViewerModeState::everyPointerToolHasAHintAndProfileAsksForALine()
     QVERIFY(profile.contains(u"drag a line"_s));
     QVERIFY(profile.contains(u"double-click to finish"_s));
     QVERIFY(visivo::pointerToolHint(PointerTool::VlkbPick).contains(u"rectangle"_s));
+    // A point, a line, a path and a profile draw from a press inside a region; the area
+    // tools move the region there.
+    for (PointerTool t : { PointerTool::Point, PointerTool::Line, PointerTool::Polyline,
+                           PointerTool::Profile })
+        QVERIFY(visivo::pointerToolStartsInsideRegions(t));
+    for (PointerTool t : { PointerTool::Box, PointerTool::Circle, PointerTool::Polygon,
+                           PointerTool::Annulus, PointerTool::Probe, PointerTool::VlkbPick })
+        QVERIFY(!visivo::pointerToolStartsInsideRegions(t));
+    // The strip shows a short form that stays short and still names the gesture.
+    for (PointerTool t : { PointerTool::Probe, PointerTool::Box, PointerTool::Polygon,
+                           PointerTool::Point, PointerTool::Line, PointerTool::Profile,
+                           PointerTool::VlkbPick }) {
+        const QString shortHint = visivo::pointerToolShortHint(t);
+        QVERIFY(!shortHint.isEmpty());
+        QVERIFY(shortHint.size() <= 24);
+        QVERIFY(shortHint.size() < visivo::pointerToolHint(t).size());
+    }
+    QCOMPARE(visivo::pointerToolShortHint(PointerTool::Profile), u"Profile: drag a line"_s);
     // The probe takes no click: Esc keeps its other uses while it is the only thing on.
     QVERIFY(!visivo::pointerToolCancelsOnEsc(PointerTool::Probe));
     QVERIFY(visivo::pointerToolCancelsOnEsc(PointerTool::Profile));

@@ -135,8 +135,12 @@ void vtkWindowImage::setupImageFit()
             return;
         self->registerAnalysisProduct(u"imagefit"_s, label, params, productId, record,
                                       /*layerIndex=*/-1, /*origin=*/{}, replay);
-        // The fit has run: the button is not lit for a block that has nothing left to ask (#947).
-        ToolRowText::releasePanelTool(self->m_actImageFit);
+    };
+    // The fit has run and its table, maps and row are up: the button is not lit for a block
+    // that has nothing left to ask (#947). Last, so nothing the run opened can re-light it.
+    host.finished = [self]() {
+        if (self)
+            ToolRowText::releasePanelTool(self->m_actImageFit);
     };
     host.parentWidget = [self]() -> QWidget * { return self.data(); };
     host.status = [self](const QString &message, int ms) {

@@ -54,8 +54,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   one table: *Profile: drag a line on the image · Path: click points, double-click to finish*, *click a
   pixel*, *drag a rectangle for that area, or click once for the whole image*, with *Esc cancels*. A
   profile along a line is titled *Profile along Line 1* and has no *Load Lines…* or *Clear Lines*.
-- **A point can be placed inside a box.** With the Point tool, a click inside a region places a
-  point; the region's edge and handles still select it.
+- **A point, a line or a profile can be started inside a box.** With the Point, Line, Path or
+  Profile tool armed, a press inside a region draws instead of moving the region; its edge and
+  handles still select it.
 - **Remove is a right-click.** The *Remove* button above *Compare* and *Clear Measurement* are gone:
   a layer, a ruler or an angle is removed by right-click ▸ Remove (a ruler or an angle also on the
   image itself) or Delete. *Region Properties…* is no longer listed among the analysis tools; it is

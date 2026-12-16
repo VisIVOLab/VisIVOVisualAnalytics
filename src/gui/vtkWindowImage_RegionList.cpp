@@ -443,6 +443,13 @@ double vtkWindowImage::worldPerDisplayPixel() const
     return d > 0.0 && std::isfinite(d) ? d : 1.0;
 }
 
+bool vtkWindowImage::drawingStartsInside(const Hit &hit) const
+{
+    visivo::PointerTool armed{};
+    return hit.kind == Hit::Body && hit.interior && this->armedPointerTool(&armed)
+            && visivo::pointerToolStartsInsideRegions(armed);
+}
+
 bool vtkWindowImage::regionEditingAllowed() const
 {
     // Every armed tool that owns the next click keeps it: a ruler, an
@@ -536,10 +543,10 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
         return false;
 
     if (eventId == vtkCommand::LeftButtonPressEvent) {
-        // The Point tool's click is the whole gesture, so inside a region (where a point is
-        // most wanted) it places a point. The region's edge and handles still take the press.
-        if (id >= 0 && this->regionMode == RegionMode::Point && hit.kind == Hit::Body
-            && hit.interior)
+        // A point, a line or a path starts where the press is, so inside a region (where a point
+        // or a cut is most wanted) it draws instead of moving the region. The region's edge
+        // and handles still take the press.
+        if (id >= 0 && this->drawingStartsInside(hit))
             return false;
         if (id < 0) {
             // Empty image: let go of the selection, and let the click do what it
@@ -568,8 +575,7 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
     }
     if (eventId == vtkCommand::LeftButtonDoubleClickEvent) {
         // The second click of a quick pair with the Point tool inside a region is a point too.
-        if (id < 0 || (this->regionMode == RegionMode::Point && hit.kind == Hit::Body
-                       && hit.interior))
+        if (id < 0 || this->drawingStartsInside(hit))
             return false;
         this->m_regions.select(id);
         this->onRegionListChanged();

@@ -102,11 +102,46 @@ inline QString pointerToolHint(PointerTool tool)
     return {};
 }
 
+/// The same, short enough for the mode strip, which shares its row with the segments and is
+/// often narrow (the full text is its tooltip and the prompt over the image).
+inline QString pointerToolShortHint(PointerTool tool)
+{
+    switch (tool) {
+    case PointerTool::Probe:
+        return QStringLiteral("click to freeze");
+    case PointerTool::Box:
+    case PointerTool::Circle:
+    case PointerTool::Annulus:
+        return QStringLiteral("drag");
+    case PointerTool::Polygon:
+    case PointerTool::Polyline:
+        return QStringLiteral("click the vertices");
+    case PointerTool::Point:
+        return QStringLiteral("click a pixel");
+    case PointerTool::Line:
+        return QStringLiteral("drag a line");
+    case PointerTool::Profile:
+        return QStringLiteral("Profile: drag a line");
+    case PointerTool::VlkbPick:
+        return QStringLiteral("drag a rectangle");
+    }
+    return {};
+}
+
 /// True when Esc leaves the tool. The probe is passive (it takes no click), so Esc keeps its
 /// other uses while it is the only thing on.
 inline bool pointerToolCancelsOnEsc(PointerTool tool)
 {
     return tool != PointerTool::Probe;
+}
+
+/// True for the tools whose gesture starts on a press: a point, a line, a path, a profile.
+/// A press that is only inside an existing region (not on its edge or a handle) belongs to the
+/// new shape there, not to a move of the region (#947).
+inline bool pointerToolStartsInsideRegions(PointerTool tool)
+{
+    return tool == PointerTool::Point || tool == PointerTool::Line
+            || tool == PointerTool::Polyline || tool == PointerTool::Profile;
 }
 
 /// The group that makes the pointer tools exclusive: any one of them, or none (clicking the
