@@ -522,7 +522,7 @@ deviation). A *Peak* section gives the maximum and its position: the pixel
 set in the WCS menu. For an unresolved source the peak in Jy/beam is its flux
 density. The window opens as a tab of the [result row](#result-plots) under the image,
 named *<region> stats* (its rows fill as many columns as the width holds, so a region's
-numbers fit in the row without scrolling; popped out, the tab is a single column again): one tab per region (measuring the region again replaces its tab,
+numbers fit in the row without scrolling; popped out, the numbers reflow to the width of the window): one tab per region (measuring the region again replaces its tab,
 measuring another adds one, so regions can be compared), and deleting the region closes
 its tab. The tab takes the region's new name when it is renamed, and says so when the
 region was moved or resized after the measurement. The same figures are in the product's

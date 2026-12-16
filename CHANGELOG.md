@@ -26,8 +26,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   fell between sampled pixels of a decimated image; it now reads the displayed pixel nearest to it
   (marked `≈`). The live sum and mean moved to a widget-free helper with unit tests.
 - **Region statistics in columns.** In the results row a result's rows fill as many key/value columns as
-  the width holds (column by column), so a region's numbers fit without scrolling; a popped-out result is
-  one column again.
+  the width holds (column by column), so a region's numbers fit without scrolling; a popped-out result reflows to the
+  width of its window.
 - **The row is "Results ▾", and numbers are tabs.** The row's menu is renamed. The noise estimate of the
   image window and of the cube window (through a results row the cube window now has under its panes) and
   a result reopened from Session Data open as tabs of the row, one per product: running the tool again
