@@ -28,6 +28,16 @@ through a default mask, and every tool takes its parameters in the Inspector.
   and with a plane; the isosurface of a 384³ cube gains 1.7 to 2.6 dB and its depth error drops from
   about 1 voxel to 0.1. `validation/vr_refinement_tiers.py run --modes` measures it.
 
+### VR page: a synthetic load supersedes a recovery at once (#936)
+
+- **A user's Synthetic load now wins over a cube recovery under way.** The page bumped its load
+  generation only when the synthetic cube had been prepared and shown, so a recovery of the
+  backend cube started just before the click could finish first and reopen that cube (with its
+  notice, session and refinement) under the synthetic one. The generation now moves when the
+  load starts, as for a backend load, and the recovery answers `superseded`. The lifecycle check
+  also waits for the synthetic cube to go on show before reading the page, since its
+  preparation runs off the main thread.
+
 ### VR page: the flow layer frees its GPU buffers (#937)
 
 - **Leaving a velocity field releases its streamline and arrow buffers.** The page created them
