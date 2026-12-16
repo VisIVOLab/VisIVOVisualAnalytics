@@ -580,10 +580,13 @@ the head moves exactly as tier 1 does.
   eyes' colour is a **WebP** at quality 95 when the browser decodes it (the Quest browser does:
   the page tests a canvas, `?inset_format=jpeg` forces JPEG, `webp` forces WebP) and a JPEG at
   quality 95 otherwise (issue [#938](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/938));
-  the header's `color.format` says which. A message is the colour plus the depth image (u16, zlib),
-  and the depth is the larger part: measured on the validation poses, a message is 13 to 409 KB
-  at 1024 px per eye (up to 1057 KB at 1680 px, Quest 3), of which the depth is a median 67 %
-  (76 % at 1680 px). The colour alone was 5 to 63 KB as a JPEG at 1024 px and 20 to 156 KB at 1680 px.
+  the header's `color.format` says which. A message is the colour plus the depth image (u16, zlib).
+  The depth image is sampled every `depth.scale` pixels: the page asks for 4, the validation
+  harness for 1, and the sizes below say which. At the page's scale 4 the depth is a median 6 KB
+  at 1024 px per eye (32 KB at 1680 px) next to a WebP of a median 10 KB (47 KB), so a message is
+  a median 16 KB at 1024 px; at scale 1 (the harness) it is 13 to 409 KB at 1024 px (up to 1057 KB at
+  1680 px, Quest 3), of which the depth is a median 67 % (76 % at 1680 px). The colour alone was 5
+  to 63 KB as a JPEG at 1024 px and 20 to 156 KB at 1680 px.
   Measurements (48 insets: hcg44, Apertif, the thin disc, the 1024³ multiscale and the 2000² × 520
   cubes, three poses, whole view and crop, `validation/vr_refinement_tiers.py run --encodings`; the
   pictures decoded and compared with the level-0 GPU frame in the inset's rectangle):
@@ -599,9 +602,47 @@ the head moves exactly as tier 1 does.
   WebP lossy is chosen because it saves at least 19 % of the colour bytes (median 40 %) at the PSNR of
   the JPEG, for 5 to 34 ms of encoding against marches of 9 to 820 ms; lossless WebP is
   larger than the JPEG for noisy cubes and much slower, so the page never asks for it (the
-  backend offers it, and the validation uses it for exact pixels). Because the depth image is two thirds of the message, a message is
-  a median 8 to 12 % smaller, not 40 %. The machine was an Apple M5 Max with a load average of
+  backend offers it, and the validation uses it for exact pixels). Because the depth image is two thirds of a scale-1 message, that message is
+  a median 8 to 12 % smaller, not 40 %; at the page's scale 4 the colour is about 60 % of it. The machine was an Apple M5 Max with a load average of
   3 to 5 during the runs; the times are the median of three encodes of the same picture.
+- **Depth payload (issue [#953](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/953)).**
+  The depth of a tier-1 frame and of an inset is `u16-zlib`: both eyes' distances quantised to 16
+  bits between the frame's own nearest and farthest sample (0 is no sample) and deflated at level 1.
+  Lossless variants that a page decodes with `DecompressionStream` and a few lines of JavaScript
+  (a left, up or median-edge predictor with the residual zigzag-mapped, the high and the low bytes
+  as two planes, or both) were measured against it on 42 tier-1 frames and 42 insets (the five
+  cubes above, three poses, whole view and crop; 1024 and 1680 px per eye; Apple M5 Max, load average
+  4 to 9; the page's decode timed in Node with the page's own `refine.js`, V8 on the same machine, so a
+  headset's CPU is slower; every layout decoded bit for bit, 2016 payloads):
+
+  | depth bytes against `u16-zlib` | scale 1, tier 1 | scale 1, inset | scale 4 (the page), tier 1 | scale 4, inset |
+  |---|---|---|---|---|
+  | `u16-zlib`, median image | 126 KB | 86 KB | 17 KB | 11 KB |
+  | high and low byte planes | 0.87 of all bytes, median 1.01 | 0.86, 0.92 | 0.94, 1.05 | 0.96, 1.04 |
+  | up or left predictor and planes | 0.81 of all bytes, median 1.00 (0.66 to 1.9) | 0.81, 0.95 (0.45 to 1.9) | 0.97 to 0.98, median 1.11 | 0.98, 1.09 |
+  | median-edge predictor and planes | 0.81, median 1.00 (0.66 to 2.1) | 0.84, 0.96 | 0.98, 1.13 | 1.00, 1.11 |
+
+  The median tier-1 frame at scale 1 and 1024 px takes 5.7 ms to encode as `u16-zlib` and 5.2 ms to
+  decode on the page (inflate, layout, metres) against 8.3 and 9.6 ms with the up predictor and planes
+  (1680 px: 18 and 15 ms against 26 and 26 ms); the inset 1.0 and 1.0 ms against 1.4 and 1.2 ms (1680 px:
+  7.0 and 2.7 against 7.2 and 3.7 ms). At scale 4 every layout costs under 2 ms.
+
+  The first-hit depth of a ray marcher is noise at the 16-bit scale (neighbouring samples differ by a
+  median 20 to 35 of 65534 levels, about 0.1 of a level-0 voxel), so after a predictor the low byte is
+  still several random bits per sample, which deflate cannot take; where the surface is sparse
+  and sharp (Apertif, hcg44) a predictor is worse than the plain samples, up to 2.1 times. No
+  lossless layout reaches 20 % of the bytes of a typical frame, and none at the page's scale 4, so the
+  format is **not changed**: the header still says `u16-zlib`, and the layouts stay in the validation
+  (`run --encodings`, `--depth-only`, `--keep-corpus DIR`) for a future payload.
+
+  A lossy depth was measured too (not used): the 2, 4 or 6 low bits of each sample replaced by the middle of
+  their bin, which the existing decoder reads with no change (an old page included). Dropping 4 bits is
+  at most 0.17 level-0 voxel off (median 0.03; 232 levels per voxel) and saves 26 to 28 % of all depth bytes at scale 1
+  (21 to 22 % at scale 4; a median image 9 to 21 % smaller), 6 bits is at most 0.67 voxel off and saves 44 to 46 % (35 to 38 %). The error in
+  the page's reprojection of a 5 cm sideways head move (a point at depth z shifts f t / z pixels; f = half
+  the eye width) is a median 0.001 px and a 99th percentile 0.003 px for 4 bits, 0.005 and 0.012 px for 6 bits
+  (computed from the samples, not the page's WebGL pass, which needs a GPU). At the page's scale 4 that is
+  1 to 2 KB less per tier-1 frame at 1024 px (a median 8 KB), which does not justify coarser distances.
 - **Recorder.** `refine.inset` in the samples (`on`, `off` (why not), `pending`,
   `weight`, `tier`, size, `level`, `region_mb`, `march_ms`, `server_ms`, `kb`,
   `stop_inset`); the events `inset-asked` and `refined-raytraced` (stop → inset on

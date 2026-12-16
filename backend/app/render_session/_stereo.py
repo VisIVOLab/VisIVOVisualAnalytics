@@ -508,16 +508,24 @@ def nearest_per_block(dist: np.ndarray, scale: int) -> np.ndarray:
     return padded.reshape(h2, scale, w2 * scale).min(axis=1).reshape(h2, w2, scale).min(axis=2)
 
 
-def encode_depth(dist: np.ndarray) -> tuple[bytes, float, float]:
-    """Deflated little-endian uint16 rows (top row first): 0 where there is no
-    sample, else 1 + round((d - z_near) / (z_far - z_near) * 65534)."""
+def quantise_depth(dist: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """``dist`` (metres, +inf where there is no sample) as little-endian uint16:
+    0 where there is no sample, else 1 + round((d - z_near) / (z_far - z_near)
+    * 65534). Returns ``(q, z_near, z_far)``; (0, 0) when nothing is hit."""
     hit = np.isfinite(dist)
     q = np.zeros(dist.shape, dtype="<u2")
     if not hit.any():
-        return zlib.compress(q.tobytes(), 1), 0.0, 0.0
+        return q, 0.0, 0.0
     z0, z1 = float(dist[hit].min()), float(dist[hit].max())
     span = max(z1 - z0, 1e-9)
     q[hit] = 1 + np.rint((dist[hit] - z0) / span * _DEPTH_LEVELS).astype(np.int64)
+    return q, z0, z1
+
+
+def encode_depth(dist: np.ndarray) -> tuple[bytes, float, float]:
+    """Deflated little-endian uint16 rows (top row first): 0 where there is no
+    sample, else 1 + round((d - z_near) / (z_far - z_near) * 65534)."""
+    q, z0, z1 = quantise_depth(dist)
     return zlib.compress(q.tobytes(), 1), z0, z1
 
 

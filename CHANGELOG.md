@@ -27,6 +27,21 @@ through a default mask, and every tool takes its parameters in the Inspector.
   a message is 13 to 409 KB at 1024 px and up to 1057 KB at 1680 px.
 - `validation/vr_refinement_tiers.py run --encodings` measures the encodings.
 
+### VR depth payload measured (#953)
+
+- **The depth stays `u16-zlib`.** `validation/vr_refinement_tiers.py run --encodings` also measures
+  the depth image of the settled tier-1 frame and of the inset, at depth scale 1 and at the page's 4
+  (`--depth-only` skips the colour; `--keep-corpus DIR` keeps the payloads in DIR/LABEL): the bytes, the encode time and the
+  page's decode time (Node, the page's own `refine.js`, in `validation/vr_depth_decode_bench.mjs`) of byte planes,
+  a left, up or median-edge predictor and both, each decoded bit for bit. They save 19 % of all depth bytes
+  at scale 1 and 2 to 6 % at the page's scale 4 (a median image is no smaller, and up to 2 times larger on
+  sparse surfaces), so no new format is offered. Dropping 4 low bits of the 16 (0.03 level-0 voxel median
+  error) would save 21 to 28 %, 6 bits 35 to 46 %; neither is used.
+  The numbers are in the VR reference. The inset's message size there is corrected: the page
+  asks for depth scale 4, so a median message is 16 KB at 1024 px per eye, not the 13 to 409 KB of the scale-1 harness.
+- `render_session._stereo.quantise_depth` is the quantisation step of `encode_depth`, so the
+  measurement and the payload share it.
+
 ### VR inset and stereo frames on a node without a GPU (#940)
 
 - **A software-OpenGL image.** `docker build -f docker/Dockerfile --target software-gl` adds Mesa's EGL

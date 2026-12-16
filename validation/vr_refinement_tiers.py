@@ -41,7 +41,12 @@ mapper writes none).
 ``run ... --encodings`` (issue #938) measures the inset's encodings instead: per
 pose, the bytes, encode time and PSNR / SSIM in the inset rectangle against the
 level-0 frame for JPEG 95 (the old default), WebP at several qualities and
-lossless WebP, written to ``OUT/LABEL-encodings/encodings.json``.
+lossless WebP, written to ``OUT/LABEL-encodings/encodings.json``. The same
+mode (issue #953) measures the depth payload of the settled tier-1 frame and of
+the inset, at depth scale 1 and at the page's 4: bytes and backend encode time of
+the current ``u16-zlib`` and of lossless variants (a predictor, byte planes, both),
+and the page's own decode time (``vr_depth_decode_bench.mjs``, Node and the same
+``refine.js`` the page loads), with the decoded array checked bit for bit.
 """
 from __future__ import annotations
 
@@ -53,8 +58,10 @@ import io
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -142,6 +149,7 @@ class Frame:
         self.img = np.asarray(Image.open(io.BytesIO(raw.color)).convert("RGB"))
         d = raw.header.get("depth")
         self.depth = S.decode_depth(raw.depth, d["width"], d["height"], d["z_near"], d["z_far"]) if d and raw.depth else None
+        self.depth_kb = len(raw.depth) / 1024 if raw.depth else 0.0
         self.volume = raw.header.get("volume") or {}
         # What the header says about the depth, and how much of the picture has a sample.
         self.depth_unavailable = raw.header.get("depth_unavailable")
@@ -372,6 +380,145 @@ def _encode(fn, *args, repeats: int = 3) -> tuple[bytes, float]:
     return out, float(np.median(times))
 
 
+#: Depth layouts measured by ``run --encodings`` (issue #953). A name is
+#: ``[predictor+]planes[~k]``: the predictor ("left", "up", "med": the median edge
+#: predictor of LOCO-I) replaces each sample by its residual, zigzag-mapped so a
+#: small step of either sign is a small number; "planes" lays the high bytes of
+#: all samples, then the low bytes (deflate sees two smooth runs, not an
+#: interleave); "~k" is lossy: the k low bits of each sample replaced by the
+#: middle of their bin (a sample is off by at most 2^(k-1) of 65534 levels; "no
+#: sample" stays 0), which a page decodes with no change ("raw~k" is u16-zlib).
+#: "raw" is the current ``u16-zlib``.
+DEPTH_LOSSLESS = ("raw", "planes", "left", "left+planes", "up+planes", "med+planes")
+DEPTH_LOSSY_BITS = (2, 4, 6)
+DEPTH_VARIANTS = DEPTH_LOSSLESS + tuple(f"{n}~{k}" for k in DEPTH_LOSSY_BITS for n in ("raw", "up+planes"))
+#: The head move the reprojection error of a lossy depth is stated for, metres.
+REPROJECT_MOVE_M = 0.05
+
+
+def depth_residual(q: np.ndarray, pred: str) -> np.ndarray:
+    """``q`` (uint16, rows top first) minus its prediction, modulo 2^16 and
+    zigzag-mapped: the neighbours outside the image count as 0."""
+    q32 = q.astype(np.int32)
+    a = np.zeros_like(q32)
+    a[:, 1:] = q32[:, :-1]
+    b = np.zeros_like(q32)
+    b[1:] = q32[:-1]
+    if pred == "left":
+        p = a
+    elif pred == "up":
+        p = b
+    else:                                   # med: median edge detector
+        c = np.zeros_like(q32)
+        c[1:, 1:] = q32[:-1, :-1]
+        lo, hi = np.minimum(a, b), np.maximum(a, b)
+        p = np.where(c >= hi, lo, np.where(c <= lo, hi, a + b - c))
+    s = ((q32 - p) & 0xFFFF).astype(np.uint16).view(np.int16).astype(np.int32)
+    return (((s << 1) ^ (s >> 15)) & 0xFFFF).astype(np.uint16)
+
+
+def coarse_depth(q: np.ndarray, bits: int) -> np.ndarray:
+    """``q`` with its ``bits`` low bits replaced by the middle of their bin
+    (samples stay in 1..65535; 0, no sample, stays 0)."""
+    if not bits:
+        return q
+    return np.where(q > 0, ((q >> bits) << bits) + (1 << (bits - 1)), 0).astype("<u2")
+
+
+def depth_layout(q: np.ndarray, name: str) -> bytes:
+    """The bytes deflate is given for ``q`` in the variant ``name``."""
+    name, _, bits = name.partition("~")
+    q = coarse_depth(q, int(bits or 0))
+    head = name.split("+")[0]
+    pred, planes = (head if head in ("left", "up", "med") else ""), name.endswith("planes")
+    r = depth_residual(q, pred) if pred else q.astype("<u2")
+    if not planes:
+        return r.astype("<u2").tobytes()
+    return np.concatenate([(r >> 8).astype(np.uint8).ravel(), (r & 255).astype(np.uint8).ravel()]).tobytes()
+
+
+def reprojection_error_px(q: np.ndarray, qc: np.ndarray, z0: float, z1: float, eye_px: int) -> dict:
+    """What a coarser depth does to the page's reprojection: a point at depth z
+    shifts by f * t / z pixels when the head moves sideways by t (REPROJECT_MOVE_M,
+    f = eye_px / 2 for the 90 degree field of view); the error is that shift at
+    the sample's depth against at the coarser one. Where there is a sample."""
+    hit = q > 0
+    if not hit.any():
+        return {"p50": 0.0, "p99": 0.0, "p999": 0.0}
+    k = (z1 - z0) / 65534
+    z = z0 + (q[hit].astype(np.float64) - 1) * k
+    zc = z0 + (qc[hit].astype(np.float64) - 1) * k
+    f = REPROJECT_MOVE_M * eye_px / 2
+    e = np.abs(f / z - f / zc)
+    # No maximum: it is one sample a hair from the eye (f / z is unbounded there).
+    return {"p50": float(np.median(e)), "p99": float(np.percentile(e, 99)), "p999": float(np.percentile(e, 99.9))}
+
+
+def depth_rows(dist: np.ndarray, tag: str, corpus: Path, manifest: list, eye_px: int, voxel_m: float) -> list[dict]:
+    """One depth image (metres, +inf where no sample, rows top first) in each
+    variant: bytes, backend encode time (quantise, lay out, deflate at level 1 as
+    the backend does) and, written to ``corpus``, what the page decodes. A lossy
+    variant adds its error: in levels, in level-0 voxels, and the reprojection
+    error in eye pixels for a head move of ``REPROJECT_MOVE_M``."""
+    import zlib
+    from app.render_session import _stereo as S
+    h, w = dist.shape
+    q, z0, z1 = S.quantise_depth(dist)
+    entry = {"id": tag, "width": w, "height": h, "variants": {}}
+    rows = []
+    for name in DEPTH_VARIANTS:
+        bits = int(name.partition("~")[2] or 0)
+        qc = coarse_depth(q, bits)
+        ref = corpus / f"{tag}.{name}.ref"
+        ref.write_bytes(qc.tobytes())
+
+        def enc(name=name):
+            qq, _, _ = S.quantise_depth(dist)
+            return zlib.compress(depth_layout(qq, name), 1)
+        data, ms = _encode(enc)
+        (corpus / f"{tag}.{name}").write_bytes(data)
+        entry["variants"][name] = {"path": str(corpus / f"{tag}.{name}"), "ref": str(ref)}
+        row = {"variant": name, "bytes": len(data), "encode_ms": ms}
+        if bits:
+            row["max_levels"] = 1 << (bits - 1)
+            row["max_vox"] = row["max_levels"] * (z1 - z0) / 65534 / voxel_m
+            row["reproject_px"] = reprojection_error_px(q, qc, z0, z1, eye_px)
+        rows.append(row)
+    # Quantisation alone, which every variant pays.
+    _, qms = _encode(lambda: S.quantise_depth(dist)[0].tobytes())
+    manifest.append(entry)
+    return [{**r, "quantise_ms": qms, "tag": tag, "width": w, "height": h, "levels_per_vox": voxel_m / ((z1 - z0) / 65534 or 1.0),
+             "no_sample_share": float((q == 0).mean())} for r in rows]
+
+
+def depth_corpus(frames: dict[str, "Frame"], corpus: Path, manifest: list, eye_px: int, voxel_m: float) -> list[dict]:
+    """The depth images of ``frames`` (tier-1 settled frame, inset) at depth scale
+    1 and 4 (the page's default), measured by :func:`depth_rows`. Scale 4 is made
+    from the frame's decoded scale-1 depth (both eyes reduced side by side, as the
+    backend reduces each eye: the same where the width is a multiple of 4)."""
+    from app.render_session import _stereo as S
+    out = []
+    for kind, fr in frames.items():
+        if fr.depth is None:
+            continue
+        full = np.where(np.isfinite(fr.depth), fr.depth, np.inf).astype(np.float32)
+        for scale in (1, 4):
+            rows = depth_rows(S.nearest_per_block(full, scale), f"{kind}-s{scale}", corpus, manifest, eye_px, voxel_m)
+            out += [{**r, "kind": kind, "scale": scale} for r in rows]
+    return out
+
+
+def decode_bench(manifest: list, corpus: Path) -> dict:
+    """The page's decode of every depth image written: ``{id: {variant:
+    {inflate_ms, unfilter_ms, float_ms, identical}}}`` from Node, importing the
+    same ``refine.js`` the page loads."""
+    mf = corpus / "manifest.json"
+    mf.write_text(json.dumps(manifest))
+    done = subprocess.run(["node", str(HERE / "vr_depth_decode_bench.mjs"), str(mf)],
+                          capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
 def encoding_rows(rgb: np.ndarray, ref_rect: np.ndarray) -> list[dict]:
     """One inset's pixels (the eyes side by side, exact: a lossless frame) in
     each encoding the backend offers: bytes, encode time and the PSNR / SSIM
@@ -405,6 +552,12 @@ async def run_encodings(a) -> dict:
     common = dict(pyramid_dir=a.pyramid_dir, raytrace_gib=a.raytrace_gib)
     raw = {"label": a.label, "cube": os.path.basename(a.cube), "shape_xyz": [nx, ny, nz], "eye_px": a.eye,
            "machine": machine(), "loadavg": [round(x, 1) for x in os.getloadavg()], "records": []}
+    # --keep-corpus DIR: DIR/LABEL, so one DIR holds every cube's payloads.
+    corpus, manifest = (Path(a.keep_corpus) / a.label if a.keep_corpus else Path(tempfile.mkdtemp(prefix="vr-depth-"))), []
+    corpus.mkdir(parents=True, exist_ok=True)
+    if not a.keep_corpus:
+        import atexit
+        atexit.register(shutil.rmtree, corpus, ignore_errors=True)     # also after a failed run
     async with Driver("ref", a.cube, dict(blocks=False, budget_bytes=ref_budget, **common), a.eye) as ref, \
             Driver("blocks", a.cube, dict(blocks=True, budget_bytes=a.budget_mib * 2 ** 20, **common), a.eye) as blocks:
         for d in (ref, blocks):
@@ -415,7 +568,7 @@ async def run_encodings(a) -> dict:
             for d in (ref, blocks):
                 await d.command({"type": "set_crop", "box": spec["crop"] if crop else None})
             rf = (await ref.settle(pose_kw, quality=100))[-1]
-            await blocks.settle(pose_kw, quality=95)
+            tier1 = (await blocks.settle(pose_kw, quality=95))[-1]
             parsed = S.parse_pose(blocks.pose(pose_kw))
             rects = [dict(zip("xywh", r)) for r in I.inset_rects(parsed.eyes, a.eye, a.eye, INSET_DEG)]
             ins = await blocks.inset(pose_kw, fmt="webp-lossless")
@@ -428,11 +581,19 @@ async def run_encodings(a) -> dict:
                    "march_ms": ins.volume.get("march_ms"), "backend_ms": ins.ms,
                    "wire_lossless_kb": ins.nbytes / 1024,
                    "depth_kb": (ins.nbytes - ins.color_bytes) / 1024,
-                   "encodings": encoding_rows(np.asarray(ins.img, np.uint8), ref_rect)}
+                   "tier1_depth_kb": tier1.depth_kb, "tier1_depth_source": tier1.depth_source,
+                   "depth": depth_corpus({f"tier1-{tag}": tier1, f"inset-{tag}": ins}, corpus, manifest, a.eye, spec["pose"]["side"] / max(nx, ny, nz))}
+            if not a.depth_only:
+                rec["encodings"] = encoding_rows(np.asarray(ins.img, np.uint8), ref_rect)
             raw["records"].append(rec)
             print(f"[{a.label}] {tag}: " + ", ".join(
-                f"{e['enc']} {e['bytes'] / 1024:.0f} KB {e['psnr']:.1f} dB {e['encode_ms']:.0f} ms" for e in rec["encodings"]
-                if e["enc"] in ("jpeg95", "webp85", "webp90", "webp-lossless")) + f" | march {rec['march_ms']}", flush=True)
+                f"{e['enc']} {e['bytes'] / 1024:.0f} KB {e['psnr']:.1f} dB {e['encode_ms']:.0f} ms" for e in rec.get("encodings", [])
+                if e["enc"] in ("jpeg95", "webp85", "webp90", "webp-lossless"))
+                + f" | depth on wire {rec['depth_kb']:.0f} KB | march {rec['march_ms']}", flush=True)
+    bench = decode_bench(manifest, corpus)
+    for rec in raw["records"]:
+        for r in rec["depth"]:
+            r["decode"] = bench[r["tag"]][r["variant"]]
     raw["loadavg_end"] = [round(x, 1) for x in os.getloadavg()]
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "encodings.json").write_text(json.dumps(raw, indent=1, default=float))
@@ -785,6 +946,10 @@ def main() -> int:
                    help="mip,minip,iso,clip (issue #939): measure the inset in those looks instead of the tiers")
     r.add_argument("--encodings", action="store_true",
                    help="issue #938: the inset in JPEG, WebP and lossless WebP (bytes, encode time, PSNR) instead of the tiers")
+    r.add_argument("--depth-only", action="store_true",
+                   help="issue #953: with --encodings, only the depth payload (skip the colour encodings)")
+    r.add_argument("--keep-corpus", default=None, metavar="DIR",
+                   help="issue #953: keep the depth payloads and their decoded samples in DIR (else a temporary directory)")
     r.add_argument("--out", default=str(DEFAULT_OUT))
     p = sub.add_parser("report")
     p.add_argument("--out", default=str(DEFAULT_OUT))
