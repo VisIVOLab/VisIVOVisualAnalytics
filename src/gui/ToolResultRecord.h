@@ -85,6 +85,15 @@ inline QString recordSubtitle(const QVariantMap &record)
     return record.value(QStringLiteral("subtitle")).toString();
 }
 
+/// The name of the tab that shows @p record in the row under the image (#948): the tool's own
+/// title ("Image Noise"), so the tab a run opens and the one a Session Data row reopens carry
+/// the same name; @p fallback (the product's label) for a record with no title.
+inline QString resultTabTitle(const QVariantMap &record, const QString &fallback)
+{
+    const QString title = recordTitle(record).trimmed();
+    return title.isEmpty() ? fallback : title;
+}
+
 }   // namespace visivo
 
 #endif   // TOOL_RESULT_RECORD_H

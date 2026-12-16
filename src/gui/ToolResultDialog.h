@@ -4,10 +4,14 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QVector>
 
 class QEvent;
+class QGridLayout;
 class QKeyEvent;
 class QLabel;
+class QResizeEvent;
+class QScrollArea;
 class QVBoxLayout;
 
 /// Generic result-display dialog for analytical tools.
@@ -83,12 +87,29 @@ protected:
     /// On first show, anchor the dialog to the right edge of the parent
     /// window so it reads as a side-sheet rather than a free-floating popup.
     void showEvent(QShowEvent *event) override;
+    /// A result hosted in the row lays its rows out in as many columns as the width holds.
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    /// One section: its rows' labels, and the grid they sit in.
+    struct SectionGrid
+    {
+        QGridLayout *grid{ nullptr };
+        QVector<QWidget *> keys;
+        QVector<QWidget *> values;
+        int columns{ 0 };   ///< as last laid out; 0 = not yet
+    };
+    /// Put the rows of every section in the columns the width allows (one when not hosted).
+    void reflow();
+    void layoutSection(SectionGrid &section, int columns);
+    int availableBodyWidth() const;
+
     QLabel      *m_titleLabel    { nullptr };
     QLabel      *m_subtitleLabel { nullptr };
     QLabel      *m_staleLabel    { nullptr };
     QVBoxLayout *m_bodyLayout    { nullptr };
     QWidget     *m_footer        { nullptr };
+    QScrollArea *m_scroll        { nullptr };
+    QVector<SectionGrid> m_sections;
     bool         m_anchored      { false };
 };

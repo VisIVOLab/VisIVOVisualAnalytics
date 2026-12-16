@@ -1,4 +1,5 @@
 #include "ToolResultDialog.h"
+#include "ResultGridPlan.h"
 #include "ResultPlotRow.h"
 #include "ToolResultRecord.h"
 #include "theme/VisivoTheme.h"
@@ -6,16 +7,19 @@
 #include <QDialogButtonBox>
 #include <QDynamicPropertyChangeEvent>
 #include <QKeyEvent>
-#include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QScreen>
 #include <QScrollArea>
+#include <QResizeEvent>
 #include <QShowEvent>
 #include <QVBoxLayout>
 #include <QWindow>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -102,6 +106,7 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
     m_bodyLayout->setSpacing(10);
     m_bodyLayout->addStretch();   // kept last; addSection inserts before it
 
+    m_scroll = scrollArea;
     scrollArea->setWidget(bodyWidget);
     outerLayout->addWidget(scrollArea, 1);
 
@@ -131,6 +136,7 @@ bool ToolResultDialog::event(QEvent *event)
                 m_footer->hide();
             setSizeGripEnabled(false);
             setMinimumWidth(0);
+            reflow();   // the low row is wide, not tall: the rows go in columns
         }
     }
     return QDialog::event(event);
@@ -255,11 +261,13 @@ void ToolResultDialog::addSection(const QString &sectionTitle,
             u"  text-transform: uppercase;"
             u"}"_s.arg(tBorder(), tGroupTitle()));
 
-    auto *form = new QFormLayout(box);
-    form->setContentsMargins(12, 14, 12, 10);
-    form->setHorizontalSpacing(24);
-    form->setVerticalSpacing(6);
-    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    // One grid for both uses: a single pair of columns (key, value) in a side sheet, as many
+    // pairs side by side as the width holds in the row under the image (#948).
+    SectionGrid section;
+    section.grid = new QGridLayout(box);
+    section.grid->setContentsMargins(12, 14, 12, 10);
+    section.grid->setHorizontalSpacing(12);
+    section.grid->setVerticalSpacing(6);
 
     for (const auto &row : rows) {
         auto *keyLabel = new QLabel(row.first + u":"_s);
@@ -273,8 +281,14 @@ void ToolResultDialog::addSection(const QString &sectionTitle,
                         .arg(tValue()));
         valLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
-        form->addRow(keyLabel, valLabel);
+        section.keys.push_back(keyLabel);
+        section.values.push_back(valLabel);
     }
+    layoutSection(section, 1);
+    m_sections.push_back(section);
+    // The width may already be known (a row's tab that is shown), the columns to use too.
+    if (property(ResultPlotRow::kHostedProperty).toBool())
+        reflow();
 
     m_bodyLayout->insertWidget(insertIdx, box);
 }
@@ -294,4 +308,55 @@ void ToolResultDialog::applyRecord(const QVariantMap &record)
         setSubtitle(subtitle);
     for (const visivo::ResultSection &section : visivo::decodeResultSections(record))
         addSection(section.first, section.second);
+}
+
+int ToolResultDialog::availableBodyWidth() const
+{
+    // What a section's box can use: the viewport less the body margins (14 each side).
+    return m_scroll ? std::max(0, m_scroll->viewport()->width() - 28) : 0;
+}
+
+void ToolResultDialog::layoutSection(SectionGrid &section, int columns)
+{
+    // Each column is a key, a value and (but the last) a gap; a stretch column after them keeps
+    // the pairs to the left when the width is more than they need.
+    const int count = static_cast<int>(section.keys.size());
+    for (int i = 0; i < count; ++i) {
+        section.grid->removeWidget(section.keys[i]);
+        section.grid->removeWidget(section.values[i]);
+    }
+    const int oldCols = std::max(section.columns, 0);
+    for (int c = 0; c <= oldCols * 3; ++c) {
+        section.grid->setColumnStretch(c, 0);
+        section.grid->setColumnMinimumWidth(c, 0);
+    }
+    for (int i = 0; i < count; ++i) {
+        const auto cell = visivo::resultgrid::cellFor(i, count, columns);
+        section.grid->addWidget(section.keys[i], cell.row, cell.column * 3, Qt::AlignRight | Qt::AlignVCenter);
+        section.grid->addWidget(section.values[i], cell.row, cell.column * 3 + 1, Qt::AlignLeft | Qt::AlignVCenter);
+    }
+    for (int c = 0; c < columns - 1; ++c)
+        section.grid->setColumnMinimumWidth(c * 3 + 2, 24);
+    section.grid->setColumnStretch(columns * 3, 1);
+    section.columns = columns;
+}
+
+void ToolResultDialog::reflow()
+{
+    const bool hosted = property(ResultPlotRow::kHostedProperty).toBool();
+    for (SectionGrid &section : m_sections) {
+        const int columns = hosted
+                ? visivo::resultgrid::columnCount(availableBodyWidth(),
+                                                  static_cast<int>(section.keys.size()))
+                : 1;
+        if (columns != section.columns)
+            layoutSection(section, columns);
+    }
+}
+
+void ToolResultDialog::resizeEvent(QResizeEvent *event)
+{
+    QDialog::resizeEvent(event);
+    if (property(ResultPlotRow::kHostedProperty).toBool())
+        reflow();
 }

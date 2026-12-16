@@ -109,7 +109,8 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
     cl->setContentsMargins(4, 0, 4, 0);
     m_robust = new QCheckBox(u"Clip to 0.5–99.5 %"_s, controls);
     m_robust->setToolTip(u"Bin over the robust range instead of the full min..max, so a few "
-                         u"bright pixels do not flatten the histogram."_s);
+                         u"bright pixels do not flatten the histogram. The view widens to keep both "
+                         u"markers on the plot."_s);
     m_log = new QCheckBox(u"Log counts"_s, controls);
     m_log->setChecked(true);
     m_rangeLabel = new QLabel(controls);
@@ -215,15 +216,17 @@ void PixelHistogramWidget::setMarkers(double low, double high)
         return;
     m_range = { low, high };
     // A range outside the clipped view would leave the markers off the plot with nothing to
-    // grab: show the whole range then.
+    // grab: widen the view to hold them (the clip keeps dropping the far outliers).
     const QCPRange view = m_plot->xAxis->range();
-    if ((low < view.lower || high > view.upper) && m_robust->isChecked()) {
-        {
-            const QSignalBlocker block(m_robust);
-            m_robust->setChecked(false);
+    if (m_robust->isChecked() && m_robustUsable) {
+        // Rebin when the view must widen to hold them, or may narrow back to the clip.
+        const hist::Range span = hist::binningRange(true, m_robustMin, m_robustMax, m_dataMin,
+                                                    m_dataMax, m_range);
+        if (span.low != m_bins.vmin || span.high != m_bins.vmax || low < view.lower
+            || high > view.upper) {
+            this->rebin();
+            return;
         }
-        this->rebin();
-        return;
     }
     this->placeMarkers();
     m_plot->replot();
@@ -260,8 +263,10 @@ void PixelHistogramWidget::rebin()
     if (m_values.empty() || !(m_dataMax > m_dataMin))
         return;
     const bool robust = m_robust->isChecked() && m_robustUsable;
-    m_bins = hist::binValues(m_values, robust ? m_robustMin : m_dataMin,
-                             robust ? m_robustMax : m_dataMax, kBins);
+    // With the clip on, the markers stay on the plot: the view is widened to hold them (#948).
+    const hist::Range span = hist::binningRange(robust, m_robustMin, m_robustMax, m_dataMin,
+                                                m_dataMax, m_range);
+    m_bins = hist::binValues(m_values, span.low, span.high, kBins);
     m_bars->setWidth(m_bins.binWidth * 0.92);
     m_bars->setData(m_bins.centers, m_bins.counts);
     m_plot->xAxis->setLabel(hist::axisTitle(m_unit));

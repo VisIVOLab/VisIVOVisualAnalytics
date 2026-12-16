@@ -101,7 +101,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     m_detachBtn = parts.detachBtn;
     m_detachBtn->setToolTip(u"Pop the selected plot out to a window"_s);
     m_titleBtn = parts.titleBtn;
-    m_titleBtn->setText(u"Plots ▾"_s);
+    m_titleBtn->setText(u"Results ▾"_s);
     auto *menu = new QMenu(m_titleBtn);
     m_titleBtn->setMenu(menu);
     QObject::connect(menu, &QMenu::aboutToShow, this, [this, menu]() {
@@ -353,12 +353,11 @@ bool ResultPlotRow::isFloating(const QWidget *plot) const
 
 QWidget *ResultPlotRow::plotForKey(const QString &key) const
 {
-    if (key.isEmpty())
-        return nullptr;
+    QStringList keys;   // one per entry; a plot already gone matches nothing
     for (const Entry &e : m_entries)
-        if (e.plot && e.key == key)
-            return e.plot;
-    return nullptr;
+        keys << (e.plot ? e.key : QString());
+    const int at = visivo::resultrow::indexOfKey(keys, key);
+    return at >= 0 ? m_entries[at].plot.data() : nullptr;
 }
 
 void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &key)

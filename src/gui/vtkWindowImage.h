@@ -200,6 +200,10 @@ public:
     /// The result window of a product recorded with a result view; a window
     /// already open for it is replaced.
     void showRecordedResult(const QString &productId, const QVariantMap &record);
+    /// The tab of the row that shows the recorded result of @p productId, or null; and closing
+    /// it. A result is a tab under the image (#948), found by its key, not a window to look up.
+    QWidget *recordedResultTab(const QString &productId) const;
+    void closeRecordedResult(const QString &productId);
 
     // A dataset must always be opened via the backend (datasetId is required).
     vtkWindowImage(const QString &filepath, const QString &backendUrl, const QString &datasetId,
@@ -1711,7 +1715,7 @@ protected:
     // power spectrum. A tab can be popped out and docked back; closing one frees its plot.
     QPointer<ResultPlotRow> m_plotRow;
     void buildPlotRow(QSplitter *outer);
-    /// The plots this window can open, for the row's Plots menu (#883): each says whether it can
+    /// The plots this window can open, for the row's Results menu (#883): each says whether it can
     /// be opened now and, when not, why.
     QList<visivo::resultrow::PlotOffer> plotOffers();
     /// Put @p plot in the row as a tab named @p title; a plot already there under @p key is
@@ -2127,6 +2131,9 @@ private:
     /// The unit the values of layer @p layerRow are named in: the base image's choice, or the
     /// one chosen for that layer (#882), else the unit of its file.
     QString layerShownUnit(int layerRow);
+    /// The name of the base layer, elided and marked "(base)", when the window holds more than one
+    /// layer; empty with one. A region's numbers are measured on the base only, so they say so (#948).
+    QString baseLayerLabel() const;
     /// The unit of the file of layer @p layerRow: the base image's, or the BUNIT of another
     /// layer's own file, whatever the layer is shown in.
     QString layerFileUnit(int layerRow);

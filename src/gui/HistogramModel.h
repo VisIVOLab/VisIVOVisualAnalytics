@@ -116,6 +116,26 @@ inline Range draggedRange(Marker which, double x, Range now, double dataLo, doub
     return r;
 }
 
+/// The range the bins span. Unclipped: the whole data range. Clipped to the robust range
+/// (0.5-99.5 %): the robust range widened to take in both markers, kept inside the data. A
+/// marker outside the clip used to be off the plot (the High of a layer whose colour range
+/// reaches above the 99.5 % value), with its label cut at the edge and nothing to drag (#948);
+/// the far outliers are still dropped. Never narrower than the robust range.
+inline Range binningRange(bool clip, double robustLo, double robustHi, double dataLo, double dataHi,
+                          Range markers)
+{
+    if (!clip)
+        return { dataLo, dataHi };
+    Range r{ robustLo, robustHi };
+    if (std::isfinite(markers.low))
+        r.low = std::min(r.low, markers.low);
+    if (std::isfinite(markers.high))
+        r.high = std::max(r.high, markers.high);
+    r.low = std::max(r.low, dataLo);
+    r.high = std::min(r.high, dataHi);
+    return r;
+}
+
 /// The smallest gap two markers may be apart: a thousandth of the data range.
 inline double minMarkerGap(double dataLo, double dataHi)
 {

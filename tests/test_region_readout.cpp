@@ -7,7 +7,12 @@
 
 #include <QTest>
 
+#include <array>
+#include <limits>
+
+using visivo::DisplayGrid;
 using visivo::kRegionReadoutBudget;
+using visivo::regionQuickStats;
 using visivo::regionReadoutText;
 using visivo::regionSampleStride;
 
@@ -64,4 +69,135 @@ void TestRegionReadout::anEmptyRegionSaysSoInsteadOfShowingZero()
     const QString text = regionReadoutText(QStringLiteral("Box"), 0.0, 0.0, 0, false);
     QVERIFY(text.contains(QStringLiteral("no valid pixels")));
     QVERIFY(!text.contains(QStringLiteral("Σ")));
+}
+
+void TestRegionReadout::theTextNamesTheLayerAndTheUnit()
+{
+    const QString text = regionReadoutText(QStringLiteral("Box 1"), 3.67e8, 3527.0, 100, false,
+                                           QStringLiteral("Hi-GAL Mosaic 160 um (base)"),
+                                           QStringLiteral("MJy/sr"));
+    QCOMPARE(text,
+             QStringLiteral("Box 1  ·  Hi-GAL Mosaic 160 um (base)  ·  Σ 3.67e+08 MJy/sr"
+                            "  ·  μ 3527 MJy/sr"));
+    // Without them it reads as before.
+    QCOMPARE(regionReadoutText(QStringLiteral("Box 1"), 3.67e8, 3527.0, 100, false),
+             QStringLiteral("Box 1  ·  Σ 3.67e+08  ·  μ 3527"));
+    // A layer and no unit, a unit and no layer.
+    QVERIFY(regionReadoutText(QStringLiteral("Box"), 1.0, 1.0, 4, false, QStringLiteral("L"))
+                    .contains(QStringLiteral("Box  ·  L  ·  Σ")));
+    QVERIFY(regionReadoutText(QStringLiteral("Box"), 1.0, 1.0, 4, false, {}, QStringLiteral("Jy"))
+                    .contains(QStringLiteral("Σ 1 Jy  ·  μ 1 Jy")));
+    // An empty region still names its layer.
+    QVERIFY(regionReadoutText(QStringLiteral("Box"), 0.0, 0.0, 0, false, QStringLiteral("L"),
+                              QStringLiteral("Jy"))
+                    .contains(QStringLiteral("Box  ·  L  ·  no valid pixels")));
+}
+
+void TestRegionReadout::theUnitIsKeptOnSampledFigures()
+{
+    const QString text = regionReadoutText(QStringLiteral("Box"), 10.0, 2.0, 100, true, {},
+                                           QStringLiteral("K"));
+    QVERIFY(text.contains(QStringLiteral("Σ ≈ 10 K")));
+    QVERIFY(text.contains(QStringLiteral("μ ≈ 2 K")));
+}
+
+void TestRegionReadout::aLongNameIsCutInTheMiddle()
+{
+    const QString name = QStringLiteral("Hi-GAL_Mosaic_160um_l030_cutout_v2.fits");
+    const QString cut = visivo::elideMiddleChars(name, 20);
+    QCOMPARE(cut.size(), 20);
+    QVERIFY(cut.startsWith(QStringLiteral("Hi-GAL_Mos")));
+    QVERIFY(cut.endsWith(QStringLiteral("v2.fits")));
+    QVERIFY(cut.contains(QChar(0x2026)));
+    QCOMPARE(visivo::elideMiddleChars(QStringLiteral("short"), 20), QStringLiteral("short"));
+}
+
+namespace {
+/// A 4x4 field sampled every 2nd pixel of a 8x8 file: displayed voxel (i, j) is source pixel
+/// (2i, 2j) (origin 0, spacing 2), value 10*j + i.
+struct Overview
+{
+    DisplayGrid grid;
+    std::array<int, 4> extent{ 0, 3, 0, 3 };
+    double blank{ std::numeric_limits<double>::quiet_NaN() };
+    int blankX{ -1 }, blankY{ -1 };
+    Overview()
+    {
+        grid.spacingX = grid.spacingY = 2.0;
+    }
+    double at(int x, int y) const
+    {
+        return (x == blankX && y == blankY) ? blank : 10.0 * y + x;
+    }
+};
+}   // namespace
+
+static visivo::regions::Region pointAt(double x, double y)
+{
+    visivo::regions::Region r;
+    r.shape = visivo::regions::Shape::Point;
+    r.center = { x, y };
+    return r;
+}
+
+void TestRegionReadout::aPointOnTheOverviewReadsTheNearestPixel()
+{
+    const Overview ov;
+    const auto value = [&ov](int x, int y) { return ov.at(x, y); };
+    // Source pixel (3, 5) lies between the sampled pixels: voxel (1.5, 2.5) -> the nearest
+    // is (2, 3) (halves round up), value 32.
+    const auto q = regionQuickStats(pointAt(3.0, 5.0), ov.grid, ov.extent, value);
+    QCOMPARE(q.validCount, 1LL);
+    QCOMPARE(q.mean, 32.0);
+    QCOMPARE(q.sum, 32.0);   // one pixel: the sum is its value, not a block's worth
+    QVERIFY(q.sampled);      // it is the neighbour, not the pixel under the point
+    // On a sampled pixel exactly.
+    const auto exact = regionQuickStats(pointAt(2.0, 4.0), ov.grid, ov.extent, value);
+    QCOMPARE(exact.mean, 21.0);
+}
+
+void TestRegionReadout::aPointOnFiniteDataIsNeverNoValidPixels()
+{
+    // Every point of the file, whatever its place between the samples, reads a value.
+    const Overview ov;
+    const auto value = [&ov](int x, int y) { return ov.at(x, y); };
+    for (double sy = 0.0; sy <= 6.0; sy += 0.5)
+        for (double sx = 0.0; sx <= 6.0; sx += 0.5) {
+            const auto q = regionQuickStats(pointAt(sx, sy), ov.grid, ov.extent, value);
+            QVERIFY2(q.validCount == 1, qPrintable(QStringLiteral("point %1,%2").arg(sx).arg(sy)));
+        }
+    // At full resolution the point is read exactly: not marked as an estimate.
+    DisplayGrid full;
+    const auto q = regionQuickStats(pointAt(2.0, 3.0), full, { 0, 7, 0, 7 },
+                                    [](int x, int y) { return 10.0 * y + x; });
+    QCOMPARE(q.mean, 32.0);
+    QVERIFY(!q.sampled);
+}
+
+void TestRegionReadout::aPointOnABlankPixelHasNoValue()
+{
+    Overview ov;
+    ov.blankX = 2;
+    ov.blankY = 3;
+    const auto value = [&ov](int x, int y) { return ov.at(x, y); };
+    const auto q = regionQuickStats(pointAt(3.0, 5.0), ov.grid, ov.extent, value);
+    QCOMPARE(q.validCount, 0LL);
+    // And one beyond the pixels held says nothing.
+    QCOMPARE(regionQuickStats(pointAt(40.0, 5.0), ov.grid, ov.extent, value).validCount, 0LL);
+}
+
+void TestRegionReadout::aBoxOnTheOverviewScalesTheSumByTheBlock()
+{
+    const Overview ov;
+    const auto value = [&ov](int x, int y) { return ov.at(x, y); };
+    visivo::regions::Region box;
+    box.shape = visivo::regions::Shape::Box;
+    box.center = { 2.0, 2.0 };   // source pixels 0..4 -> voxels 0..2 in both axes
+    box.size = { 4.0, 4.0 };
+    const auto q = regionQuickStats(box, ov.grid, ov.extent, value);
+    QVERIFY(q.sampled);
+    QVERIFY(q.validCount > 0);
+    // Σ over the 3x3 voxels (value 10j+i: 99) times the block area 4.
+    QCOMPARE(q.mean, 11.0);
+    QCOMPARE(q.sum, 99.0 * 4.0);
 }

@@ -73,7 +73,7 @@ public:
     void detach(QWidget *plot);
     void dock(QWidget *plot);
 
-    /// The plots the window can open, listed in the Plots menu below the open ones (#883).
+    /// The plots the window can open, listed in the Results menu below the open ones (#883).
     /// Asked each time the menu opens, so what it says is what the window can do now.
     void setOfferProvider(std::function<QList<visivo::resultrow::PlotOffer>()> provider);
     /// The keys of the plots open now, docked or floating.

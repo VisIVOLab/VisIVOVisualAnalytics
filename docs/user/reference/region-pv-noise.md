@@ -529,8 +529,10 @@ the caption *ESTIMATE NOISE* (switching it off clears the amber box):
 - *Estimate*: runs it.
 
 The box is remembered per cube, and while the tool is on, or its result is open,
-it is drawn in amber on the slice and in the 3-D view. The result stays a
-window of its own.
+it is drawn in amber on the slice and in the 3-D view. The result opens as a
+*Noise Estimation* tab of the results row under the panes (the same row as in the image
+viewer); estimating the same box again replaces the tab, and closing the tab clears the
+amber box.
 
 The result panel gives σ and MAD per channel as *Mean / Median / Min / Max*,
 and warns when much of the box is blank: above 20 % blank, a note; above 50 %,

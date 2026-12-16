@@ -218,8 +218,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         if (win != this && win != pvWidget && !isViewer && !usedByOther)
             win->close();
     }
-    if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
-        recorded->close();
+    this->closeRecordedResult(id);
     // A path profile's plot shows the numbers of this row: it goes with it.
     if (m_pathProfile)
         m_pathProfile->forgetProduct(id);
@@ -330,8 +329,7 @@ std::optional<bool> vtkWindowCube::productShown(const AnalysisProduct &p) const
     // never had one (a map not mounted in a pane) has nothing to put away.
     if (!m_recordedProducts.contains(p.productId))
         return std::nullopt;
-    const auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
-    return recorded && recorded->isVisible();
+    return this->recordedResultTab(p.productId) != nullptr;
 }
 
 void vtkWindowCube::setProductShown(const QString &productId, bool shown)
@@ -350,8 +348,7 @@ void vtkWindowCube::setProductShown(const QString &productId, bool shown)
         // Put away, not deleted: Remove is what frees what the product holds.
         if (p.window && p.window != this)
             p.window->close();
-        if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + productId))
-            recorded->close();
+        this->closeRecordedResult(productId);
     }
     this->refreshProductChecks();
 }
@@ -377,10 +374,9 @@ void vtkWindowCube::applyProductChecks()
         return;
     const QPointer<vtkWindowCube> self(this);
     tree->syncProductChecks([this, self](const AnalysisProduct &p) {
-        // A window the user closes with its own X must clear the box too.
-        QWidget *window = p.window && p.window != this
-                ? p.window.data()
-                : this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
+        // A window the user closes with its own X must clear the box too (a result is a tab of
+        // the results row, which says when one closes).
+        QWidget *window = p.window && p.window != this ? p.window.data() : nullptr;
         visivo::watchShown(window, [self]() {
             if (self)
                 self->refreshProductChecks();

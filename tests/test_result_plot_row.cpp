@@ -287,7 +287,7 @@ private slots:
         m_row->addPlot(new FakePlot(), u"Row / column profile"_s, u"probe-profile"_s);
         QToolButton *plots = nullptr;
         for (auto *b : m_row->frame()->findChildren<QToolButton *>())
-            if (b->text() == u"Plots ▾"_s)
+            if (b->text() == u"Results ▾"_s)
                 plots = b;
         QVERIFY(plots && plots->menu());
         emit plots->menu()->aboutToShow();

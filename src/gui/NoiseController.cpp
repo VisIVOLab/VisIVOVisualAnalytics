@@ -422,17 +422,24 @@ void NoiseController::showResult(const CubeNoiseEstimateResult &result)
 
     // Tear down the noise-region preview overlays (2D rect + 3D box) when
     // the user closes the result dialog. QObject::destroyed fires after
-    // close() because ToolResultDialog uses WA_DeleteOnClose; using a
+    // close() because ToolResultDialog uses WA_DeleteOnClose (a tab of the results row is
+    // deleted when closed too, or replaced by the next estimate); using a
     // QPointer guards against the cube viewer being destroyed first.
     {
         // Tied to the generation this result belongs to: an older result window
         // closing must not wipe the overlay of a newer estimate.
         const quint64 generation = m_previewGeneration;
-        QObject::connect(dlg, &QObject::destroyed, this,
-                         [this, generation]() { this->clearPreviewIfCurrent(generation); });
+        QObject::connect(dlg, &QObject::destroyed, this, [this, generation](QObject *gone) {
+            if (gone && gone->property("visivoResultReplaced").toBool())
+                return;   // the same numbers reopened from Session Data: the box stays
+            this->clearPreviewIfCurrent(generation);
+        });
     }
 
-    dlg->show();
+    if (m_resultHost)
+        m_resultHost(dlg);
+    else
+        dlg->show();
 
     if (auto *win = qobject_cast<QMainWindow *>(m_parentWindow)) {
         win->statusBar()->showMessage(u"Noise estimation completed."_s, 3000);

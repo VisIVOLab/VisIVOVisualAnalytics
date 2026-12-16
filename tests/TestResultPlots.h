@@ -59,4 +59,19 @@ private slots:
     void label_closeMarkersGetTwoRows();
     void label_text();
     void axis_titleNamesTheUnit();
+
+    void binning_unclippedIsTheWholeData();
+    void binning_clipKeepsBothMarkersOnThePlot();
+    void binning_clipInsideTheRobustRangeIsUnchanged();
+    void binning_neverBeyondTheData();
+
+    void grid_oneColumnWhenNarrowOrUnknown();
+    void grid_columnsFollowTheWidth();
+    void grid_neverMoreColumnsThanRows();
+    void grid_fillsColumnByColumn();
+    void grid_everyRowHasItsOwnCell();
+
+    void resultKey_isPerProduct();
+    void resultKey_replacementFindsTheSameKeyOnly();
+    void resultTabTitle_isTheToolsTitle();
 };

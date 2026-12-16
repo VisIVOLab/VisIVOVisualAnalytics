@@ -13,6 +13,28 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: units, readouts and results row (#948)
+
+- **Blend channel bars follow *Show as*.** Changing the display unit of a layer (or of the base) now
+  refreshes the unit line of each RGB channel bar; it kept the old unit until the blend set changed.
+- **The region readout says what it measured.** `Box 1 · Hi-GAL Mosaic 160 um (base) · Σ 3.67e+08 MJy/sr
+  · μ 3527 MJy/sr`: the base layer (when the window holds more than one) and the unit. The Region
+  Analysis subtitle names the layer too, and Mean, Median, Std dev, RMS and σ(MAD) in its provenance carry
+  the unit as Sum and Peak already did. The "Statistics: a tab of the plots row" provenance line, which
+  described the interface and not the measurement, is gone.
+- **A point on an overview has a value.** The live readout of a Point read "no valid pixels" when the point
+  fell between sampled pixels of a decimated image; it now reads the displayed pixel nearest to it
+  (marked `≈`). The live sum and mean moved to a widget-free helper with unit tests.
+- **Region statistics in columns.** In the results row a result's rows fill as many key/value columns as
+  the width holds (column by column), so a region's numbers fit without scrolling; a popped-out result is
+  one column again.
+- **The row is "Results ▾", and numbers are tabs.** The row's menu is renamed. The noise estimate of the
+  image window and of the cube window (through a results row the cube window now has under its panes) and
+  a result reopened from Session Data open as tabs of the row, one per product: running the tool again
+  replaces its tab, Remove closes it, and closing the cube's noise tab clears its preview box.
+- **Pixel histogram with the clip on keeps both markers on the plot.** *Clip to 0.5-99.5 %* bins over the
+  robust range widened to take in the Low and High markers, so a colour-range end above the 99.5 % value is
+  no longer off the plot, cut off, and out of reach (image and cube slice histograms).
 ### VR inset: WebP colour (#938)
 
 - **The ray-traced inset travels as a WebP where the browser decodes it.** The pose's

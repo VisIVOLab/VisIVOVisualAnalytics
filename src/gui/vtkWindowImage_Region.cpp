@@ -187,60 +187,6 @@ bool visitBounds(vtkImageData *imageData, const visivo::regions::Region &region,
     return out[1] >= out[0] && out[3] >= out[2];
 }
 
-/// Sum and mean only, in one pass, over at most a fixed budget of pixels.
-///
-/// The full statistics sort the values (median, MAD); doing that on every mouse
-/// move costs a tenth of a second on a megapixel region. This is what the live
-/// readout can afford — and when it has to sample, it says so, because a sampled
-/// sum scaled back up is an estimate and must not be read as the flux.
-struct RegionQuickStats
-{
-    double sum{ 0. };
-    double mean{ 0. };
-    long long validCount{ 0 };
-    bool sampled{ false };
-};
-
-RegionQuickStats computeRegionQuickStats(vtkImageData *imageData,
-                                         const visivo::regions::Region &region,
-                                         const visivo::DisplayGrid &grid)
-{
-    RegionQuickStats quick;
-    int b[4];
-    if (!imageData || !visitBounds(imageData, region, grid, b))
-        return quick;
-    int extent[6];
-    imageData->GetExtent(extent);
-
-    const long long box = static_cast<long long>(b[1] - b[0] + 1) * (b[3] - b[2] + 1);
-    const int stride = visivo::regionSampleStride(box);
-    quick.sampled = stride > 1;
-
-    double sum = 0.0;
-    long long counted = 0;
-    for (int y = b[2]; y <= b[3]; y += stride) {
-        for (int x = b[0]; x <= b[1]; x += stride) {
-            if (!visivo::displayedVoxelIn(region, grid, x, y))
-                continue;
-            const double value = imageData->GetScalarComponentAsDouble(x, y, extent[4], 0);
-            if (!std::isfinite(value))
-                continue;
-            sum += value;
-            ++counted;
-        }
-    }
-    if (counted == 0)
-        return quick;
-
-    quick.mean = sum / static_cast<double>(counted);
-    // Scale the sum back to the whole region: the mean is unbiased under
-    // sampling, the sum is not.
-    const double scale = static_cast<double>(stride) * static_cast<double>(stride);
-    quick.sum = quick.sampled ? sum * scale : sum;
-    quick.validCount = quick.sampled ? static_cast<long long>(counted * scale) : counted;
-    return quick;
-}
-
 RegionStatistics computeRegionStatistics2D(vtkImageData *imageData,
                                            const visivo::regions::Region &region,
                                            const visivo::DisplayGrid &grid)
@@ -668,6 +614,15 @@ bool vtkWindowImage::updateRegionFromDisplayPosition(int displayX, int displayY)
     return true;
 }
 
+QString vtkWindowImage::baseLayerLabel() const
+{
+    if (!this->layers || this->layers->rowCount() <= 1)
+        return {};
+    const QString name = this->layers->data(this->layers->index(this->layers->getMasterIndex()),
+                                            Qt::DisplayRole).toString();
+    return visivo::elideMiddleChars(name, 34) + u" (base)"_s;
+}
+
 void vtkWindowImage::updateRegionReadout()
 {
     if (!ui->vtk)
@@ -719,23 +674,29 @@ void vtkWindowImage::updateRegionReadout()
                              QLatin1StringView(VisivoTheme::kSurfaceContainer())));
     }
 
-    auto quick = computeRegionQuickStats(imageData, *shown, this->displayGrid());
-    // Below full resolution a displayed pixel stands for a block: the sum is
-    // scaled by its area and marked as an estimate, and the readout says so;
-    // the statistics on release come from the file (issue #95).
+    int extent[6];
+    imageData->GetExtent(extent);
+    const int z = extent[4];
+    auto quick = visivo::regionQuickStats(
+            *shown, this->displayGrid(), { extent[0], extent[1], extent[2], extent[3] },
+            [imageData, z](int x, int y) { return imageData->GetScalarComponentAsDouble(x, y, z, 0); });
+    // Below full resolution a displayed pixel stands for a block: the sum is scaled by its area
+    // and marked as an estimate (done by the helper), and the readout says so; the statistics
+    // on release come from the file (issue #95).
     double spacing[3];
     imageData->GetSpacing(spacing);
     if (spacing[0] > 1.001) {
         const int block = static_cast<int>(std::lround(spacing[0]));
-        quick.sum *= spacing[0] * spacing[1];
-        quick.validCount = static_cast<long long>(quick.validCount * spacing[0] * spacing[1]);
-        quick.sampled = true;
         shapeLabel += this->m_displayAveraged
                 ? u" (overview, %1\u00d7%1 means)"_s.arg(block)
                 : u" (overview, 1 in %1\u00d7%1)"_s.arg(block);
     }
-    QString text = visivo::regionReadoutText(shapeLabel, quick.sum, quick.mean,
-                                             quick.validCount, quick.sampled);
+    // The numbers are the base layer's. With several layers (always in panels) the region sits
+    // on all of them with other values, so the readout names the one it measured (#948). The
+    // unit is always said: a bare number is not a measurement.
+    const QString unit = this->layerShownUnit(this->layers->getMasterIndex());
+    QString text = visivo::regionReadoutText(shapeLabel, quick.sum, quick.mean, quick.validCount,
+                                             quick.sampled, this->baseLayerLabel(), unit);
     if (m_regionStatsPending)
         text += u"\nComputing the statistics on the full-resolution data…"_s;
     m_regionReadout->setText(text);
@@ -1014,8 +975,11 @@ void vtkWindowImage::analyzeRegion(int id)
         // outlive this window: the statistics used to exist only inside a dialog
         // with WA_DeleteOnClose, so closing it meant drawing the region again.
         QList<QPair<QString, QList<QPair<QString, QString>>>> sections;
-        const QString subtitle =
-                QStringLiteral("%1  ·  computed on %2").arg(region.name, scope);
+        // Measured on the base layer: with several layers the subtitle says which (#948).
+        const QString baseLayer = this->baseLayerLabel();
+        const QString subtitle = baseLayer.isEmpty()
+                ? QStringLiteral("%1  ·  computed on %2").arg(region.name, scope)
+                : QStringLiteral("%1  ·  %2  ·  computed on %3").arg(region.name, baseLayer, scope);
 
         if (!stats.valid && region.shape == visivo::regions::Shape::Point) {
             sections.append({ u"Point"_s,
@@ -1156,19 +1120,19 @@ void vtkWindowImage::analyzeRegion(int id)
         QVariantMap params;
         params.insert(u"Region"_s, region.name);
         params.insert(u"Scope"_s, scope);
-        params.insert(u"Statistics"_s, u"A tab of the plots row under the image"_s);
         if (stats.valid) {
             params.insert(u"Valid pixels"_s,
                           u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));
             params.insert(u"Sum"_s, visivo::measure::withUnit(stats.sum, this->shownBunit()));
-            params.insert(u"Mean"_s,   QStringLiteral("%1").arg(stats.mean,     0, 'g', 8));
-            params.insert(u"Median"_s, QStringLiteral("%1").arg(stats.median,   0, 'g', 8));
+            // Every figure with the unit it is in, as Sum and Peak are (#948).
+            params.insert(u"Mean"_s,   visivo::measure::withUnit(stats.mean,   this->shownBunit()));
+            params.insert(u"Median"_s, visivo::measure::withUnit(stats.median, this->shownBunit()));
             params.insert(visivo::measure::stdLabel(),
-                          QStringLiteral("%1").arg(stats.stddev, 0, 'g', 8));
+                          visivo::measure::withUnit(stats.stddev, this->shownBunit()));
             if (stats.hasRmsUnweighted)
                 params.insert(visivo::measure::rmsLabel(),
-                              QStringLiteral("%1").arg(stats.rmsUnweighted, 0, 'g', 8));
-            params.insert(u"σ (MAD)"_s,QStringLiteral("%1").arg(stats.madSigma, 0, 'g', 8));
+                              visivo::measure::withUnit(stats.rmsUnweighted, this->shownBunit()));
+            params.insert(u"σ (MAD)"_s, visivo::measure::withUnit(stats.madSigma, this->shownBunit()));
             params.insert(u"Peak"_s, visivo::measure::withUnit(stats.maxValue, this->shownBunit()));
             if (stats.hasPeak)
                 params.insert(u"Peak pixel"_s, u"%1, %2"_s.arg(std::llround(stats.peakX))

@@ -67,6 +67,9 @@
 #include "ToolProgressSheet.h"
 #include "ProductOrigin.h"
 #include "ToolResultDialog.h"
+#include "ToolResultRecord.h"
+#include "ResultPlotRow.h"
+#include "ResultPlotRowModel.h"
 #include "ProfileWidget.h"
 #include "PvController.h"
 #include "vtkWindowImage.h"
@@ -2222,6 +2225,16 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
             this,
             [this]() { this->updateBackendDerivedActionsAvailability(); },
             this);
+    // The estimate's result is a tab of the results row, keyed by the product it was recorded as
+    // (registered just before the window is handed over): the same region again replaces it.
+    this->noiseController->setResultHost([this](QWidget *dlg) {
+        const QString key = m_lastStatisticsProductId.isEmpty()
+                ? QString() : visivo::resultrow::resultKey(m_lastStatisticsProductId);
+        // Before the tab opens: opening refreshes the product boxes, which look here.
+        if (!m_lastStatisticsProductId.isEmpty())
+            m_recordedProducts.insert(m_lastStatisticsProductId);
+        this->addResultPlot(dlg, u"Noise Estimation"_s, key);
+    });
     // One place that reacts to a moment computation actually STARTING, for both
     // entry points (the 2-D mode toggle and the moment-order actions).
     QObject::connect(this->momentController, &MomentMapController::computationStarted, this,
@@ -13747,7 +13760,14 @@ void vtkWindowCube::setupPaneChrome()
     gridSplitter->addWidget(m_paneSplitter);
     gridSplitter->setStretchFactor(0, 1);
     this->buildSpectrumRow(gridSplitter);
-    cv->addWidget(gridSplitter, 1);
+    // …and under both, the row of results (#948): tabs of the tools' numbers, hidden until one opens.
+    auto *resultSplitter = new QSplitter(Qt::Vertical, centreCol);
+    resultSplitter->setObjectName(u"resultSplitter"_s);
+    resultSplitter->setChildrenCollapsible(false);
+    resultSplitter->addWidget(gridSplitter);
+    resultSplitter->setStretchFactor(0, 1);
+    this->buildResultRow(resultSplitter);
+    cv->addWidget(resultSplitter, 1);
     if (centralLayout)
         centralLayout->addWidget(centreCol);
 
@@ -15430,28 +15450,24 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     using namespace Qt::StringLiterals;
     // Rebuilt from the product's own recorded parameters, so it survives the
     // tool, the dialog and anything else: the registry IS the record.
-    // One window per product: double-clicking the row three times used to stack
-    // three identical result windows.
-    const QString slot = u"recorded-result:"_s + product.productId;
-    if (auto *existing = this->findChild<ToolResultDialog *>(slot)) {
-        // Replace rather than raise: a second run of the same tool overwrites the
-        // registry entry under this id, so an open window can be showing the
-        // previous numbers next to the newly restored overlay.
-        existing->setObjectName(QString());
-        existing->close();
-        existing->deleteLater();
-    }
+    // One tab per product, found again by its key: double-clicking the row three times used to
+    // stack three identical result windows. A second run of the same tool overwrites the
+    // registry entry under this id, so an open tab can be showing the previous numbers next to
+    // the newly restored overlay: the row replaces the tab of the same key rather than raising it.
+    const QString key = visivo::resultrow::resultKey(product.productId);
+    // The tab it replaces is not "closed by the user": a noise estimate's tab clears its preview
+    // box when it goes, and the box was just put back with the rest of the measurement.
+    if (m_resultRow)
+        if (QWidget *old = m_resultRow->plotForKey(key))
+            old->setProperty("visivoResultReplaced", true);
     auto *dlg = new ToolResultDialog(this);
-    dlg->setObjectName(slot);
-    m_recordedProducts.insert(product.productId);   // its row keeps a box once the window is closed
+    m_recordedProducts.insert(product.productId);   // its row keeps a box once the tab is closed
 
     // The recorded window, replayed. Same record the tool showed, same code
     // path, so the two cannot drift apart.
     if (!product.resultView.isEmpty()) {
         dlg->applyRecord(product.resultView);
-        dlg->show();
-        dlg->raise();
-        dlg->activateWindow();
+        this->addResultPlot(dlg, visivo::resultTabTitle(product.resultView, product.label), key);
         this->refreshProductChecks();
         return;
     }
@@ -15505,9 +15521,7 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
             rows.append({ line.section(u": "_s, 0, 0), line.section(u": "_s, 1) });
     }
     dlg->addSection(u"Recorded"_s, rows);
-    dlg->show();
-    dlg->raise();
-    dlg->activateWindow();
+    this->addResultPlot(dlg, product.label.isEmpty() ? u"Result"_s : product.label, key);
     this->refreshProductChecks();
 }
 

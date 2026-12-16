@@ -131,8 +131,7 @@ bool vtkWindowImage::removeLayerRow(int row)
         m_productLayer.remove(id);
         m_productLayerName.remove(id);
         m_productLayerActor.remove(id);
-        if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
-            recorded->close();
+        this->closeRecordedResult(id);
         ProductRegistry::instance().removeProduct(id);
     }
 
@@ -180,8 +179,7 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
         m_imageFit->forgetRun(id);
     if (m_skeletonShownProduct == id)
         this->clearSkeletonOverlay();
-    if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
-        recorded->close();
+    this->closeRecordedResult(id);
     // A path profile's plot shows the numbers of this row: it goes with it.
     if (m_pathProfile)
         m_pathProfile->forgetProduct(id);

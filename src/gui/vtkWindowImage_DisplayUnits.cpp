@@ -207,6 +207,10 @@ void vtkWindowImage::refreshShownUnit()
     this->refreshHiMassGate();   // an HI mass needs the unit shown to be an HI flux (#863)
     if (this->panelsActive())
         this->updatePanelBars();   // each panel's bar carries the unit too
+    // The blend's channel bars carry each layer's unit as their note; they rebuild only when
+    // the blend set changes, so a unit change has to ask for them (#948).
+    if (this->m_blendOn)
+        this->syncRgbBars();
     // An open profile is plotted in the unit shown: its value axis says so.
     if (this->profileWidget && !this->shownBunit().isEmpty())
         this->profileWidget->setValueAxisLabel(this->shownBunit());

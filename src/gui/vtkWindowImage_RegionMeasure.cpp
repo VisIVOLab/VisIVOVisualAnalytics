@@ -6,7 +6,9 @@
 #include "ProductOrigin.h"
 #include "RegionMeasure.h"
 #include "RegionModel.h"
+#include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
+#include "ToolResultRecord.h"
 
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -248,18 +250,12 @@ void vtkWindowImage::estimateImageNoise()
                                             : u"whole image, sigma-clipped"_s;
         const QVariantMap record = ToolResultDialog::makeRecord(
                 u"Image Noise"_s, subtitle, { { u"Noise"_s, visivo::measure::noiseRows(r) } });
-        // A second estimate replaces the first one's window, as showRecordedResult does.
-        const QString slot = u"recorded-result:"_s + this->scopedProductId(u"noise"_s);
-        if (auto *previous = this->findChild<ToolResultDialog *>(slot)) {
-            previous->setObjectName(QString());
-            previous->close();
-        }
+        // A tab of the row under the image, like the other numbers of the window: a second
+        // estimate replaces the first one's tab (same key), and the product's row finds it.
         auto *dlg = new ToolResultDialog(this);
-        // Named as the product's own window (showRecordedResult), so its row's box
-        // and its Remove find it.
-        dlg->setObjectName(slot);
         dlg->applyRecord(record);
-        dlg->show();
+        this->addResultPlot(dlg, visivo::resultTabTitle(record, u"Image noise"_s),
+                            visivo::resultrow::resultKey(this->scopedProductId(u"noise"_s)));
 
         QVariantMap params;
         params.insert(u"From"_s, subtitle);

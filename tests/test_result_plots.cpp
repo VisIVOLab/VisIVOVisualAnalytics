@@ -6,7 +6,9 @@
 
 #include "HistogramModel.h"
 #include "ProfileSkyAxis.h"
+#include "ResultGridPlan.h"
 #include "ResultPlotRowModel.h"
+#include "ToolResultRecord.h"
 
 #include <QTest>
 
@@ -469,4 +471,129 @@ void TestResultPlots::axis_titleNamesTheUnit()
 {
     QCOMPARE(hist::axisTitle(u"Jy/beam"_s), u"Pixel value (Jy/beam)"_s);
     QCOMPARE(hist::axisTitle(u"  "_s), u"Pixel value"_s);
+}
+
+// ── Histogram range with the clip on (#948) ──────────────────────────────────
+
+void TestResultPlots::binning_unclippedIsTheWholeData()
+{
+    const auto r = hist::binningRange(false, 2.0, 8.0, 0.0, 10.0, { 1.0, 9.0 });
+    QCOMPARE(r.low, 0.0);
+    QCOMPARE(r.high, 10.0);
+}
+
+void TestResultPlots::binning_clipKeepsBothMarkersOnThePlot()
+{
+    // The High marker (colour range) lies above the 99.5 % value: the view widens to take it in,
+    // the far outliers above it stay out.
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 3.0, 40.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 40.0);
+    QVERIFY(r.high < 100.0);
+    // A Low marker below the robust range too.
+    const auto both = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { -5.0 + 5.0, 40.0 });
+    QCOMPARE(both.low, 0.0);
+}
+
+void TestResultPlots::binning_clipInsideTheRobustRangeIsUnchanged()
+{
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 3.0, 7.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 8.0);
+}
+
+void TestResultPlots::binning_neverBeyondTheData()
+{
+    // A colour range that reaches past the data is held at the data's end.
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 10.0, { -3.0, 25.0 });
+    QCOMPARE(r.low, 0.0);
+    QCOMPARE(r.high, 10.0);
+    // A marker that is not a number does not move the view.
+    const auto nan = hist::binningRange(true, 2.0, 8.0, 0.0, 10.0,
+                                        { std::numeric_limits<double>::quiet_NaN(), 5.0 });
+    QCOMPARE(nan.low, 2.0);
+    QCOMPARE(nan.high, 8.0);
+}
+
+// ── Result rows in columns (#948) ────────────────────────────────────────────
+
+namespace rg = visivo::resultgrid;
+
+void TestResultPlots::grid_oneColumnWhenNarrowOrUnknown()
+{
+    QCOMPARE(rg::columnCount(0, 8), 1);      // not laid out yet
+    QCOMPARE(rg::columnCount(259, 8), 1);
+    QCOMPARE(rg::columnCount(400, 8), 1);
+    QCOMPARE(rg::columnCount(1000, 1), 1);
+}
+
+void TestResultPlots::grid_columnsFollowTheWidth()
+{
+    QCOMPARE(rg::columnCount(520, 12), 2);
+    QCOMPARE(rg::columnCount(780, 12), 3);
+    QCOMPARE(rg::columnCount(1200, 12), 4);
+}
+
+void TestResultPlots::grid_neverMoreColumnsThanRows()
+{
+    QCOMPARE(rg::columnCount(3000, 3), 3);
+    QCOMPARE(rg::columnCount(3000, 0), 1);
+}
+
+void TestResultPlots::grid_fillsColumnByColumn()
+{
+    // Seven rows in two columns: 4 down the first, 3 down the second; the order reads down.
+    QCOMPARE(rg::cellFor(0, 7, 2).row, 0);
+    QCOMPARE(rg::cellFor(0, 7, 2).column, 0);
+    QCOMPARE(rg::cellFor(3, 7, 2).row, 3);
+    QCOMPARE(rg::cellFor(3, 7, 2).column, 0);
+    QCOMPARE(rg::cellFor(4, 7, 2).row, 0);
+    QCOMPARE(rg::cellFor(4, 7, 2).column, 1);
+    QCOMPARE(rg::cellFor(6, 7, 2).row, 2);
+    QCOMPARE(rg::cellFor(6, 7, 2).column, 1);
+}
+
+void TestResultPlots::grid_everyRowHasItsOwnCell()
+{
+    for (int rows : { 1, 2, 5, 8, 13 }) {
+        for (int cols = 1; cols <= 5; ++cols) {
+            QSet<QPair<int, int>> seen;
+            for (int i = 0; i < rows; ++i) {
+                const auto c = rg::cellFor(i, rows, cols);
+                QVERIFY(c.column >= 0 && c.column < cols);
+                seen.insert({ c.row, c.column });
+            }
+            QCOMPARE(seen.size(), rows);
+        }
+    }
+    // One column: the single column of a side sheet, in order.
+    QCOMPARE(rg::cellFor(5, 8, 1).row, 5);
+    QCOMPARE(rg::cellFor(5, 8, 1).column, 0);
+}
+
+// ── Keys of result tabs (#948) ───────────────────────────────────────────────
+
+void TestResultPlots::resultKey_isPerProduct()
+{
+    QCOMPARE(rr::resultKey(u"noise"_s), u"result:noise"_s);
+    QVERIFY(rr::resultKey(u"a"_s) != rr::resultKey(u"b"_s));
+    // Not the key of a region's statistics tab.
+    QCOMPARE(rr::regionIdOfStatisticsKey(rr::resultKey(u"5"_s)), -1);
+}
+
+void TestResultPlots::resultKey_replacementFindsTheSameKeyOnly()
+{
+    // A second run of the noise estimate meets the tab of the first; another product's does not.
+    const QStringList open{ u"histogram"_s, rr::resultKey(u"noise"_s), rr::resultKey(u"quality"_s) };
+    QCOMPARE(rr::indexOfKey(open, rr::resultKey(u"noise"_s)), 1);
+    QCOMPARE(rr::indexOfKey(open, rr::resultKey(u"other"_s)), -1);
+    // A plot without a subject is never replaced; an empty key finds nothing, even among empties.
+    QCOMPARE(rr::indexOfKey({ QString(), u"histogram"_s }, QString()), -1);
+}
+
+void TestResultPlots::resultTabTitle_isTheToolsTitle()
+{
+    const QVariantMap record = visivo::encodeResultRecord(u"Image Noise"_s, u"sub"_s, {});
+    QCOMPARE(visivo::resultTabTitle(record, u"label"_s), u"Image Noise"_s);
+    QCOMPARE(visivo::resultTabTitle({}, u"label"_s), u"label"_s);
 }

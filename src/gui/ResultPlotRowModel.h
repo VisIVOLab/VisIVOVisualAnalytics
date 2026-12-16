@@ -48,7 +48,22 @@ inline int regionIdOfStatisticsKey(const QString &key)
     return ok ? id : -1;
 }
 
-// ── What the Plots menu offers (#883) ────────────────────────────────────────
+/// The key of the tab that holds a recorded result (a number result such as the noise estimate):
+/// one tab per product, so running the tool again, or reopening the product from Session Data,
+/// replaces or finds that tab instead of stacking a copy (#948).
+inline QString resultKey(const QString &productId)
+{
+    return QStringLiteral("result:%1").arg(productId);
+}
+
+/// Position of the plot of @p key among @p keys (one per open plot, in tab order), or -1. An
+/// empty key never matches: a plot with no subject is never replaced.
+inline int indexOfKey(const QStringList &keys, const QString &key)
+{
+    return key.isEmpty() ? -1 : static_cast<int>(keys.indexOf(key));
+}
+
+// ── What the Results menu offers (#883) ────────────────────────────────────────
 
 /// A plot the window can open, listed in the row's menu next to the ones that are open. A plot that
 /// cannot be opened now stays in the list, greyed, with the reason, so the user learns what
