@@ -1,7 +1,9 @@
 // test_pointer_tool_group.cpp
-// The pointer tools of the image and cube windows are one QActionGroup (#947), and a tool
-// that has run is released. These need real QActions, so they run here with a GUI
-// application, not in VisIVOTests (QCoreApplication only).
+// The QActionGroup behaviour the image and cube windows rely on for their pointer tools
+// (#947): arming one unchecks the one before, the armed one toggles off, and
+// ToolRowText::releasePanelTool switches off a panel tool only. The windows' own wiring is not
+// built here (it needs VTK and a backend); that is checked in the real app. These need real
+// QActions, so they run with a GUI application, not in VisIVOTests (QCoreApplication only).
 
 #include "ToolRowText.h"
 #include "ViewerModeState.h"

@@ -84,6 +84,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -117,7 +118,9 @@
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QSignalBlocker>
+#include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QDialog>
 #include <QSlider>
 #include <QStringList>
@@ -770,6 +773,9 @@ void vtkWindowImage::setupModeStrip()
     m_escapeShortcut->setEnabled(false);
     QObject::connect(m_escapeShortcut, &QShortcut::activated, this,
                      [this]() { this->cancelPendingPlacement(); });
+    // Esc follows the focus: a text field takes it, the image gives it to the tool.
+    QObject::connect(qApp, &QApplication::focusChanged, this,
+                     [this](QWidget *, QWidget *) { this->updateEscapeShortcut(); });
 
     this->syncModeStrip();
 }
@@ -814,6 +820,28 @@ vtkWindowImage::ViewerMode vtkWindowImage::currentViewerMode() const
             this->m_annotPlaceMode != AnnotPlaceMode::None,
             this->probeModeActive);
     return static_cast<ViewerMode>(static_cast<int>(kind));
+}
+
+void vtkWindowImage::updateEscapeShortcut()
+{
+    if (!m_escapeShortcut)
+        return;
+    // Esc ends a placement or any armed tool but the probe; off otherwise so it keeps its
+    // other uses. Off too while a text field of the window has the focus: there Esc belongs to
+    // the field (cancel an edit), not to the tool.
+    visivo::PointerTool armed{};
+    const bool haveTool = this->armedPointerTool(&armed);
+    const QWidget *focus = QApplication::focusWidget();
+    const bool typing = focus && (qobject_cast<const QLineEdit *>(focus)
+                                  || qobject_cast<const QAbstractSpinBox *>(focus)
+                                  || qobject_cast<const QTextEdit *>(focus)
+                                  || qobject_cast<const QPlainTextEdit *>(focus))
+            && this->isAncestorOf(focus);
+    m_escapeShortcut->setEnabled(
+            !typing
+            && (this->m_annotPlaceMode != AnnotPlaceMode::None
+                || this->m_measMode != MeasurementMode::None
+                || (haveTool && visivo::pointerToolCancelsOnEsc(armed))));
 }
 
 bool vtkWindowImage::armedPointerTool(visivo::PointerTool *tool) const
@@ -932,14 +960,9 @@ void vtkWindowImage::syncModeStrip()
 {
     this->syncProfileTool();
     this->updateViewHint();
-    // Esc ends a placement or any armed tool but the probe; off otherwise so it keeps its
-    // other uses.
+    this->updateEscapeShortcut();
     visivo::PointerTool armed{};
     const bool haveTool = this->armedPointerTool(&armed);
-    if (m_escapeShortcut)
-        m_escapeShortcut->setEnabled(this->m_annotPlaceMode != AnnotPlaceMode::None
-                                     || this->m_measMode != MeasurementMode::None
-                                     || (haveTool && visivo::pointerToolCancelsOnEsc(armed)));
     if (!m_modeStrip)
         return;
     const ViewerMode mode = this->currentViewerMode();
@@ -1651,6 +1674,12 @@ void vtkWindowImage::refreshDataNeedGates()
                         this->m_actVlkbSources.data(), this->m_actVlkbFilaments.data(),
                         this->m_actVlkbBubbles.data(), this->m_actVlkbQuery.data() })
         CommandGate::applyGate(a, sky);
+    // A pick cannot arm while a query runs: grey instead of switching the tool in use off
+    // through the pointer group and then refusing.
+    if (this->m_vlkbCatWatcher.isRunning() && sky.enabled)
+        for (QAction *a : { this->m_actVlkbSources.data(), this->m_actVlkbFilaments.data(),
+                            this->m_actVlkbBubbles.data() })
+            CommandGate::applyGate(a, CommandGate::deny(u"A VLKB query is still running."_s));
     const CommandGate::Gate backend =
             CommandGate::needsBackendDataset(!this->remoteDatasetId.isEmpty());
     for (QAction *a : { this->m_actEstimateNoise.data(), this->m_actImageFit.data() })
@@ -2605,6 +2634,10 @@ void vtkWindowImage::setupSidebar()
         QObject::connect(m_actVlkbQuery, &QAction::triggered, this,
                          &vtkWindowImage::openVlkbQueryComposer);
     }
+    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::started, this,
+                     &vtkWindowImage::refreshDataNeedGates);
+    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::finished, this,
+                     &vtkWindowImage::refreshDataNeedGates, Qt::QueuedConnection);
     QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::finished, this,
                      &vtkWindowImage::onVlkbCatalogueReady);
 

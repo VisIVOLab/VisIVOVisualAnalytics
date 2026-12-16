@@ -663,6 +663,8 @@ private:
     /// Move the strip to whatever the window is actually doing. Called from
     /// every place that changes a mode, whichever surface started it.
     void syncModeStrip();
+    /// Esc is the tool's only while one is armed and no text field has the focus.
+    void updateEscapeShortcut();
     /// The ONE group of every action that takes the pointer (#947): region shapes, the Pixel
     /// Probe, Ruler, Angle, annotation placing and the VLKB picks. Arming one unchecks the
     /// one before; the strip and the Inspector buttons follow its checked state.
