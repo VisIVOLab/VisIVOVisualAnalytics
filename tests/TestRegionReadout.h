@@ -19,6 +19,8 @@ private slots:
     void theTextNamesTheLayerAndTheUnit();
     void theUnitIsKeptOnSampledFigures();
     void aLongNameIsCutInTheMiddle();
+    void aFileNameLosesItsExtension();
+    void theBoxStandsClearOfThePanelAxes();
     void aPointOnTheOverviewReadsTheNearestPixel();
     void aPointOnFiniteDataIsNeverNoValidPixels();
     void aPointOnABlankPixelHasNoValue();

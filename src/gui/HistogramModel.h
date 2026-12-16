@@ -117,23 +117,36 @@ inline Range draggedRange(Marker which, double x, Range now, double dataLo, doub
 }
 
 /// The range the bins span. Unclipped: the whole data range. Clipped to the robust range
-/// (0.5-99.5 %): the robust range widened to take in both markers, kept inside the data. A
-/// marker outside the clip used to be off the plot (the High of a layer whose colour range
-/// reaches above the 99.5 % value), with its label cut at the edge and nothing to drag (#948);
-/// the far outliers are still dropped. Never narrower than the robust range.
+/// (0.5-99.5 %): the robust range, widened to take in a marker the user placed beyond it. A
+/// marker the user set above the 99.5 % value (the High of a layer whose colour range reaches
+/// there) used to be off the plot with nothing to drag (#948); the view now holds it, and the
+/// far outliers stay out.
+///
+/// A marker that sits at the end of the data (within a thousandth of its range) is the
+/// default colour range, not a choice: it does not widen the view, or the clip would never
+/// clip. The plot draws it at the edge of the view instead (shownMarker). Never narrower than
+/// the robust range, never beyond the data.
 inline Range binningRange(bool clip, double robustLo, double robustHi, double dataLo, double dataHi,
                           Range markers)
 {
     if (!clip)
         return { dataLo, dataHi };
     Range r{ robustLo, robustHi };
-    if (std::isfinite(markers.low))
+    const double tol = std::max((dataHi - dataLo) * 1e-3, 1e-300);
+    if (std::isfinite(markers.low) && markers.low > dataLo + tol)
         r.low = std::min(r.low, markers.low);
-    if (std::isfinite(markers.high))
+    if (std::isfinite(markers.high) && markers.high < dataHi - tol)
         r.high = std::max(r.high, markers.high);
     r.low = std::max(r.low, dataLo);
     r.high = std::min(r.high, dataHi);
     return r;
+}
+
+/// Where a marker is drawn on an axis that shows [axisLo, axisHi]: at its value, or at the
+/// edge when the clip leaves it outside (its label still says the real value).
+inline double shownMarker(double value, double axisLo, double axisHi)
+{
+    return std::clamp(value, axisLo, axisHi);
 }
 
 /// The smallest gap two markers may be apart: a thousandth of the data range.

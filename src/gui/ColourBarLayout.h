@@ -161,10 +161,12 @@ inline QStringList captionRows(const QString &note)
     return rows;
 }
 
-/// The width of a slim bar: the strip and its tick labels only.
-inline int slimBarWidth(int labelsPx)
+/// The width of a slim bar: the strip and its tick labels, and its unit line when it keeps one
+/// (`notePx`, the widest row of the note; 0 for none, #948).
+inline int slimBarWidth(int labelsPx, int notePx = 0)
 {
-    return kSlimPad + kSwatchWidth + kTickLength + 4 + labelsPx + kSlimPad;
+    return std::max(kSlimPad + kSwatchWidth + kTickLength + 4 + labelsPx + kSlimPad,
+                    kSlimPad + notePx + kSlimPad);
 }
 
 /// The width of the column that holds slim `widths` side by side; 0 for none.

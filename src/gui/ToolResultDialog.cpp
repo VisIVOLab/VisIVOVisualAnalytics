@@ -8,12 +8,15 @@
 #include <QDynamicPropertyChangeEvent>
 #include <QKeyEvent>
 #include <QFrame>
+#include <QFontMetrics>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QStyle>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QVBoxLayout>
@@ -59,6 +62,7 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
 
     // ── Header ───────────────────────────────────────────────────────────────
     auto *headerWidget = new QWidget();
+    m_header = headerWidget;
     headerWidget->setObjectName(u"toolResultHeader"_s);
     headerWidget->setStyleSheet(
             u"QWidget#toolResultHeader {"
@@ -104,9 +108,10 @@ ToolResultDialog::ToolResultDialog(QWidget *parent)
     m_bodyLayout = new QVBoxLayout(bodyWidget);
     m_bodyLayout->setContentsMargins(14, 12, 14, 12);
     m_bodyLayout->setSpacing(10);
-    m_bodyLayout->addStretch();   // kept last; addSection inserts before it
+    m_bodyLayout->addStretch();   // kept last; the content goes before it (rebuild)
 
     m_scroll = scrollArea;
+    scrollArea->viewport()->installEventFilter(this);   // a new room: lay the sections out again
     scrollArea->setWidget(bodyWidget);
     outerLayout->addWidget(scrollArea, 1);
 
@@ -136,7 +141,18 @@ bool ToolResultDialog::event(QEvent *event)
                 m_footer->hide();
             setSizeGripEnabled(false);
             setMinimumWidth(0);
-            reflow();   // the low row is wide, not tall: the rows go in columns
+            // The tab names the result and the row is low: a slim header, no title line, and a
+            // body without wide margins (#948).
+            if (m_titleLabel)
+                m_titleLabel->hide();
+            if (auto *lay = qobject_cast<QVBoxLayout *>(m_header ? m_header->layout() : nullptr)) {
+                lay->setContentsMargins(10, 4, 10, 4);
+                lay->setSpacing(1);
+            }
+            m_bodyLayout->setContentsMargins(8, 6, 8, 6);
+            m_bodyLayout->setSpacing(4);
+            m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            rebuild();   // the low row is wide, not tall: the sections go side by side
         }
     }
     return QDialog::event(event);
@@ -238,11 +254,50 @@ void ToolResultDialog::addSection(const QString &sectionTitle,
 {
     if (!m_bodyLayout || rows.isEmpty())
         return;
+    m_data.push_back({ sectionTitle, rows });
+    rebuild();
+}
 
-    // Insert before the trailing stretch.
-    const int insertIdx = m_bodyLayout->count() - 1;
+bool ToolResultDialog::hosted() const
+{
+    return property(ResultPlotRow::kHostedProperty).toBool();
+}
 
-    auto *box = new QGroupBox(sectionTitle);
+namespace {
+QFont keyFont()
+{
+    QFont f;
+    f.setPixelSize(11);
+    return f;
+}
+QFont valueFont()
+{
+    QFont f;
+    f.setFamilies({ u"JetBrains Mono"_s, u"SF Mono"_s, u"Menlo"_s, u"monospace"_s });
+    f.setStyleHint(QFont::Monospace);
+    f.setPixelSize(11);
+    return f;
+}
+
+QLabel *keyLabel(const QString &text, QWidget *parent)
+{
+    auto *l = new QLabel(text, parent);
+    l->setStyleSheet(u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
+    return l;
+}
+
+QLabel *valueLabel(const QString &text, QWidget *parent)
+{
+    auto *l = new QLabel(text, parent);
+    l->setStyleSheet(u"color: %1; font-size: 11px; background: transparent; "
+                     u"font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;"_s.arg(tValue()));
+    l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    return l;
+}
+
+QGroupBox *sectionBox(const QString &title)
+{
+    auto *box = new QGroupBox(title);
     box->setStyleSheet(
             u"QGroupBox {"
             u"  background: transparent;"
@@ -260,37 +315,173 @@ void ToolResultDialog::addSection(const QString &sectionTitle,
             u"  padding: 0 6px;"
             u"  text-transform: uppercase;"
             u"}"_s.arg(tBorder(), tGroupTitle()));
+    return box;
+}
 
-    // One grid for both uses: a single pair of columns (key, value) in a side sheet, as many
-    // pairs side by side as the width holds in the row under the image (#948).
-    SectionGrid section;
-    section.grid = new QGridLayout(box);
-    section.grid->setContentsMargins(12, 14, 12, 10);
-    section.grid->setHorizontalSpacing(12);
-    section.grid->setVerticalSpacing(6);
+constexpr int kKeyValueGap = 10;    // between a key and its value
+constexpr int kColumnGap = 22;      // between two pair-columns of a box
+constexpr int kBoxGap = 8;          // between boxes
+constexpr int kBoxPad = 16;         // a box's left and right margins
+constexpr int kBoxTop = 20;         // its title and top margin
+constexpr int kBoxBottom = 4;
+constexpr int kRowGap = 2;
+}   // namespace
 
-    for (const auto &row : rows) {
-        auto *keyLabel = new QLabel(row.first + u":"_s);
-        keyLabel->setStyleSheet(
-                u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
+void ToolResultDialog::rebuild()
+{
+    if (!m_bodyLayout || !m_scroll)
+        return;
+    const bool hosted = this->hosted();
+    namespace rg = visivo::resultgrid;
 
-        auto *valLabel = new QLabel(row.second);
-        valLabel->setStyleSheet(
-                u"color: %1; font-size: 11px; background: transparent; "
-                u"font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;"_s
-                        .arg(tValue()));
-        valLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    // The room: what the scroll area shows, less the margins; the vertical scroll bar's width is
+    // kept back always, so that one appearing does not change the plan (and the plan, the bar).
+    const int barExtent = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    const int margins = hosted ? 16 : 28;
+    const int viewW = m_scroll->viewport()->width();
+    const int viewH = m_scroll->viewport()->height();
+    const int availW = viewW > 0 ? std::max(160, m_scroll->width() - barExtent - margins - 2) : 0;
 
-        section.keys.push_back(keyLabel);
-        section.values.push_back(valLabel);
+    const QFontMetrics kfm(keyFont()), vfm(valueFont());
+    const int rowPitch = std::max(kfm.height(), vfm.height()) + kRowGap;
+
+    // What is a figure, what is a paragraph.
+    struct Part
+    {
+        QString title;
+        QList<QPair<QString, QString>> figures;
+    };
+    QList<Part> parts;
+    QStringList notes;
+    for (const SectionData &d : std::as_const(m_data)) {
+        Part part{ d.title, {} };
+        for (const auto &row : d.rows) {
+            if (hosted && rg::isNoteRow(row.first, row.second))
+                notes << (row.first.trimmed().isEmpty() ? row.second
+                                                        : row.first.trimmed() + u": "_s + row.second);
+            else
+                part.figures.append(row);
+        }
+        if (!part.figures.isEmpty() || !hosted)
+            parts.append(part);
     }
-    layoutSection(section, 1);
-    m_sections.push_back(section);
-    // The width may already be known (a row's tab that is shown), the columns to use too.
-    if (property(ResultPlotRow::kHostedProperty).toBool())
-        reflow();
 
-    m_bodyLayout->insertWidget(insertIdx, box);
+    // The plan: one column of boxes stacked (a side sheet), or side by side.
+    std::vector<rg::SectionPlan> plan(static_cast<std::size_t>(parts.size()));
+    int notesHeight = 0;
+    if (hosted) {
+        std::vector<rg::SectionSpec> specs;
+        for (const Part &part : std::as_const(parts)) {
+            int keyW = 0, valW = 0;
+            for (const auto &row : part.figures) {
+                keyW = std::max(keyW, kfm.horizontalAdvance(row.first + u":"_s));
+                valW = std::max(valW, vfm.horizontalAdvance(row.second));
+            }
+            specs.push_back({ static_cast<int>(part.figures.size()), keyW + kKeyValueGap + valW });
+        }
+        // Paragraphs under the grid, as wide as it: rows of text at this width.
+        for (const QString &note : std::as_const(notes)) {
+            const int lines = availW > 0
+                    ? std::max(1, (kfm.horizontalAdvance(note) + availW - 1) / std::max(1, availW)) : 1;
+            notesHeight += lines * kfm.height() + 2;
+        }
+        const int chrome = kBoxTop + kBoxBottom + (notes.isEmpty() ? 0 : 6);
+        const int rowsAvail = viewH > 0
+                ? std::max(2, (viewH - margins - chrome - notesHeight) / rowPitch)
+                : 8;
+        plan = rg::planSections(specs, availW > 0 ? availW : 100000, rowsAvail, kBoxGap, kColumnGap, kBoxPad);
+    }
+
+    QString key = hosted ? u"hosted"_s : u"sheet"_s;
+    key += u"|%1"_s.arg(availW > 0 ? 1 : 0);
+    for (std::size_t i = 0; i < plan.size(); ++i)
+        key += u"|%1,%2"_s.arg(plan[i].columns).arg(plan[i].line);
+    key += u"|n%1|d%2"_s.arg(notes.size()).arg(m_data.size());
+    if (hosted)
+        key += u"|w%1"_s.arg(availW);   // the paragraphs re-wrap with the width
+    if (key == m_builtKey && m_content)
+        return;
+    m_builtKey = key;
+
+    // Rebuilt whole: it is a few dozen labels.
+    if (m_content) {
+        m_bodyLayout->removeWidget(m_content);
+        m_content->hide();
+        m_content->deleteLater();
+    }
+    m_content = new QWidget();
+    m_content->setStyleSheet(u"background: transparent;"_s);
+    auto *column = new QVBoxLayout(m_content);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(hosted ? 4 : 10);
+
+    // The boxes: one grid of boxes, a line each.
+    auto *boxes = new QGridLayout();
+    boxes->setContentsMargins(0, 0, 0, 0);
+    boxes->setHorizontalSpacing(kBoxGap);
+    boxes->setVerticalSpacing(kBoxGap);
+    int perLine[16] = {};
+    for (int i = 0; i < parts.size(); ++i) {
+        const Part &part = parts[i];
+        QGroupBox *box = sectionBox(part.title);
+        auto *grid = new QGridLayout(box);
+        if (hosted)
+            grid->setContentsMargins(kBoxPad / 2, kBoxTop - 6, kBoxPad / 2, kBoxBottom);
+        else
+            grid->setContentsMargins(12, 14, 12, 10);
+        grid->setHorizontalSpacing(hosted ? kKeyValueGap : 12);
+        grid->setVerticalSpacing(hosted ? kRowGap : 6);
+        const int columns = hosted ? plan[static_cast<std::size_t>(i)].columns : 1;
+        const int count = static_cast<int>(part.figures.size());
+        for (int r = 0; r < count; ++r) {
+            const auto cell = rg::cellFor(r, count, columns);
+            grid->addWidget(keyLabel(part.figures[r].first + u":"_s, box), cell.row, cell.column * 3,
+                            Qt::AlignRight | Qt::AlignVCenter);
+            grid->addWidget(valueLabel(part.figures[r].second, box), cell.row, cell.column * 3 + 1,
+                            Qt::AlignLeft | Qt::AlignVCenter);
+        }
+        for (int c = 0; c < columns - 1; ++c)
+            grid->setColumnMinimumWidth(c * 3 + 2, std::max(0, kColumnGap - 2 * kKeyValueGap));
+        grid->setColumnStretch(columns * 3, 1);
+        if (hosted) {
+            const int line = std::min(plan[static_cast<std::size_t>(i)].line, 15);
+            boxes->addWidget(box, line, perLine[line]++, Qt::AlignTop);
+        } else {
+            boxes->addWidget(box, i, 0);
+        }
+    }
+    int widest = 1;
+    for (int n : perLine)
+        widest = std::max(widest, n);
+    if (hosted)
+        boxes->setColumnStretch(widest, 1);   // the boxes keep to the left
+    column->addLayout(boxes);
+
+    // The notes: paragraphs as wide as the window, wrapped, never cut.
+    for (const QString &note : std::as_const(notes)) {
+        auto *l = new QLabel(note, m_content);
+        l->setWordWrap(true);
+        l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        l->setStyleSheet(u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
+        l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);   // wraps to the width
+        column->addWidget(l);
+    }
+    m_bodyLayout->insertWidget(0, m_content);
+    m_content->show();
+}
+
+void ToolResultDialog::resizeEvent(QResizeEvent *event)
+{
+    QDialog::resizeEvent(event);
+    if (hosted())
+        rebuild();
+}
+
+bool ToolResultDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Resize && m_scroll && watched == m_scroll->viewport() && hosted())
+        QMetaObject::invokeMethod(this, [this]() { rebuild(); }, Qt::QueuedConnection);
+    return QDialog::eventFilter(watched, event);
 }
 
 QVariantMap ToolResultDialog::makeRecord(
@@ -308,55 +499,4 @@ void ToolResultDialog::applyRecord(const QVariantMap &record)
         setSubtitle(subtitle);
     for (const visivo::ResultSection &section : visivo::decodeResultSections(record))
         addSection(section.first, section.second);
-}
-
-int ToolResultDialog::availableBodyWidth() const
-{
-    // What a section's box can use: the viewport less the body margins (14 each side).
-    return m_scroll ? std::max(0, m_scroll->viewport()->width() - 28) : 0;
-}
-
-void ToolResultDialog::layoutSection(SectionGrid &section, int columns)
-{
-    // Each column is a key, a value and (but the last) a gap; a stretch column after them keeps
-    // the pairs to the left when the width is more than they need.
-    const int count = static_cast<int>(section.keys.size());
-    for (int i = 0; i < count; ++i) {
-        section.grid->removeWidget(section.keys[i]);
-        section.grid->removeWidget(section.values[i]);
-    }
-    const int oldCols = std::max(section.columns, 0);
-    for (int c = 0; c <= oldCols * 3; ++c) {
-        section.grid->setColumnStretch(c, 0);
-        section.grid->setColumnMinimumWidth(c, 0);
-    }
-    for (int i = 0; i < count; ++i) {
-        const auto cell = visivo::resultgrid::cellFor(i, count, columns);
-        section.grid->addWidget(section.keys[i], cell.row, cell.column * 3, Qt::AlignRight | Qt::AlignVCenter);
-        section.grid->addWidget(section.values[i], cell.row, cell.column * 3 + 1, Qt::AlignLeft | Qt::AlignVCenter);
-    }
-    for (int c = 0; c < columns - 1; ++c)
-        section.grid->setColumnMinimumWidth(c * 3 + 2, 24);
-    section.grid->setColumnStretch(columns * 3, 1);
-    section.columns = columns;
-}
-
-void ToolResultDialog::reflow()
-{
-    const bool hosted = property(ResultPlotRow::kHostedProperty).toBool();
-    for (SectionGrid &section : m_sections) {
-        const int columns = hosted
-                ? visivo::resultgrid::columnCount(availableBodyWidth(),
-                                                  static_cast<int>(section.keys.size()))
-                : 1;
-        if (columns != section.columns)
-            layoutSection(section, columns);
-    }
-}
-
-void ToolResultDialog::resizeEvent(QResizeEvent *event)
-{
-    QDialog::resizeEvent(event);
-    if (property(ResultPlotRow::kHostedProperty).toBool())
-        reflow();
 }

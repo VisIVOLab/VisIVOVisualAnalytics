@@ -51,6 +51,9 @@ public:
         /// The slim bar of a pane too narrow for the full one: no title, note or
         /// caption, three ticks, tighter padding (ColourBarLayout.h).
         bool slim = false;
+        /// A slim bar keeps its note (the unit of a Blend channel, whose title is dropped with
+        /// the rest): without it, many layers leave bars that say nothing of what they show (#948).
+        bool slimNote = false;
         /// The note broken into short rows (colourbar::kSlimCaptionPx), one sentence per row
         /// first, so a bar whose caption is long still fits a narrow view (#734). A look with
         /// no bar wraps through `slim`, as it did (captionOnly).
@@ -98,6 +101,8 @@ public:
     void setLabelReserve(const QString &text);
     /// Above the bar: the quantity (a field name, a unit); empty for none.
     void setTitle(const QString &title);
+    /// A slim bar still writes its note (Look::slimNote).
+    void setSlimNote(bool on);
     /// Under the title: whether the picture is a visual smoothing or an SPH
     /// reconstruction (ParticleSplatDefaults); empty for none.
     void setNote(const QString &note);

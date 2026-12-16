@@ -163,6 +163,15 @@ void VolumeColorbar::setTitle(const QString &title)
     refresh();
 }
 
+void VolumeColorbar::setSlimNote(bool on)
+{
+    if (on == m_look.slimNote)
+        return;
+    m_look.slimNote = on;
+    reposition();
+    refresh();
+}
+
 void VolumeColorbar::setNote(const QString &note)
 {
     if (note == m_look.note)
@@ -227,7 +236,8 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
         return ::kPad + widestRow(fm, captionLines(fm, look)) + ::kPad;
     const int labels = labelsWidth(fm, look);
     if (look.slim)
-        return visivo::colourbar::slimBarWidth(labels);
+        return visivo::colourbar::slimBarWidth(
+                labels, look.slimNote ? widestRow(fm, noteLines(fm, look)) : 0);
     // The text rows wrap at the bar's own width (#846), so the column is as wide as the strip
     // and its labels need unless a single word is wider.
     const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
@@ -479,10 +489,10 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     const bool slim = look.slim;
     const int kPad = slim ? visivo::colourbar::kSlimPad : ::kPad;
     const QStringList titleRows = slim ? QStringList() : titleLines(fm, look);
-    const QStringList noteRows = slim ? QStringList() : noteLines(fm, look);
+    const QStringList noteRows = slim && !look.slimNote ? QStringList() : noteLines(fm, look);
     const QStringList captionRows = slim ? QStringList() : thresholdLines(fm, look);
     bool titleRow = !slim && (!titleRows.isEmpty() || look.reserveTitle);
-    bool noteRow = !slim && (!noteRows.isEmpty() || look.reserveNote);
+    bool noteRow = (!slim && (!noteRows.isEmpty() || look.reserveNote)) || (slim && !noteRows.isEmpty());
     bool captionRow = !slim && (!captionRows.isEmpty() || look.reserveCaption);
     // A bar in a short host (a small pane, three fields) sheds its rows rather than
     // shrink the colours to a dash and print its labels over each other. Rows are

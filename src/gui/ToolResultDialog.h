@@ -7,7 +7,6 @@
 #include <QVector>
 
 class QEvent;
-class QGridLayout;
 class QKeyEvent;
 class QLabel;
 class QResizeEvent;
@@ -87,29 +86,34 @@ protected:
     /// On first show, anchor the dialog to the right edge of the parent
     /// window so it reads as a side-sheet rather than a free-floating popup.
     void showEvent(QShowEvent *event) override;
-    /// A result hosted in the row lays its rows out in as many columns as the width holds.
+    /// A result hosted in the row lays its sections out in the room the window has.
     void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    /// One section: its rows' labels, and the grid they sit in.
-    struct SectionGrid
+    /// One section as given to addSection: the widgets are built from these, so a window that
+    /// changes size can lay the same rows out again.
+    struct SectionData
     {
-        QGridLayout *grid{ nullptr };
-        QVector<QWidget *> keys;
-        QVector<QWidget *> values;
-        int columns{ 0 };   ///< as last laid out; 0 = not yet
+        QString title;
+        QList<QPair<QString, QString>> rows;
     };
-    /// Put the rows of every section in the columns the width allows (one when not hosted).
-    void reflow();
-    void layoutSection(SectionGrid &section, int columns);
-    int availableBodyWidth() const;
+    /// Build the body for the room there is: stacked boxes in a side sheet; side by side, in
+    /// as many columns as the height asks for, with the notes as paragraphs under them in a
+    /// tab or window of the row (ResultGridPlan.h). Does nothing when what it would build is
+    /// what stands.
+    void rebuild();
+    bool hosted() const;
 
     QLabel      *m_titleLabel    { nullptr };
     QLabel      *m_subtitleLabel { nullptr };
     QLabel      *m_staleLabel    { nullptr };
+    QWidget     *m_header        { nullptr };
     QVBoxLayout *m_bodyLayout    { nullptr };
+    QWidget     *m_content       { nullptr };   ///< the sections and notes; rebuilt as a whole
     QWidget     *m_footer        { nullptr };
     QScrollArea *m_scroll        { nullptr };
-    QVector<SectionGrid> m_sections;
+    QList<SectionData> m_data;
+    QString      m_builtKey;                    ///< what m_content was built for
     bool         m_anchored      { false };
 };

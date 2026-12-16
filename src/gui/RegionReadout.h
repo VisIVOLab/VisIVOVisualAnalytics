@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 
 namespace visivo {
 
@@ -89,6 +90,38 @@ inline QString elideMiddleChars(const QString &text, int maxChars)
     const int keep = maxChars - 1;   // one character for the ellipsis
     const int head = (keep + 1) / 2;
     return text.left(head) + QChar(0x2026) + text.right(keep - head);
+}
+
+/// The layer's name as the readout writes it: a file's extension dropped (".fits", ".fit",
+/// ".fts", with ".gz"), then cut in the middle to @p maxChars so its start and its end stay.
+inline QString readoutLayerName(const QString &name, int maxChars = 34)
+{
+    QString n = name.trimmed();
+    if (n.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive))
+        n.chop(3);
+    for (const char *ext : { ".fits", ".fit", ".fts" })
+        if (n.endsWith(QLatin1String(ext), Qt::CaseInsensitive)) {
+            n.chop(static_cast<qsizetype>(std::strlen(ext)));
+            break;
+        }
+    return elideMiddleChars(n, maxChars);
+}
+
+/// Where the readout box goes in a panel: the bottom-left corner of the plot, right of the
+/// axis labels' gutter and above the x axis' gutter, so it never stands on a tick or a title.
+/// All in the widget's pixels (y down): the plot's left and bottom edges, the gutters the axes
+/// keep, the box's height and the gap to keep. The box is held inside the plot's top edge.
+struct ReadoutSpot
+{
+    int x{ 0 };
+    int y{ 0 };
+};
+inline ReadoutSpot readoutSpotInPlot(double plotLeft, double plotTop, double plotBottom,
+                                     double gutterLeft, double gutterBottom, int boxHeight,
+                                     int gap = 8)
+{
+    const double y = std::max(plotTop + gap, plotBottom - gutterBottom - boxHeight - gap);
+    return { static_cast<int>(std::lround(plotLeft + gutterLeft + gap)), static_cast<int>(std::lround(y)) };
 }
 
 /// What the live readout can say of a region from the displayed pixels.

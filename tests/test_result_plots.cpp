@@ -484,15 +484,15 @@ void TestResultPlots::binning_unclippedIsTheWholeData()
 
 void TestResultPlots::binning_clipKeepsBothMarkersOnThePlot()
 {
-    // The High marker (colour range) lies above the 99.5 % value: the view widens to take it in,
-    // the far outliers above it stay out.
+    // The High marker (colour range) lies above the 99.5 % value, inside the data: the view
+    // widens to take it in, the far outliers above it stay out.
     const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 3.0, 40.0 });
     QCOMPARE(r.low, 2.0);
     QCOMPARE(r.high, 40.0);
     QVERIFY(r.high < 100.0);
     // A Low marker below the robust range too.
-    const auto both = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { -5.0 + 5.0, 40.0 });
-    QCOMPARE(both.low, 0.0);
+    const auto both = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 0.5, 40.0 });
+    QCOMPARE(both.low, 0.5);
 }
 
 void TestResultPlots::binning_clipInsideTheRobustRangeIsUnchanged()
@@ -504,10 +504,10 @@ void TestResultPlots::binning_clipInsideTheRobustRangeIsUnchanged()
 
 void TestResultPlots::binning_neverBeyondTheData()
 {
-    // A colour range that reaches past the data is held at the data's end.
+    // A colour range that reaches past the data is not a choice either: the clip still clips.
     const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 10.0, { -3.0, 25.0 });
-    QCOMPARE(r.low, 0.0);
-    QCOMPARE(r.high, 10.0);
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 8.0);
     // A marker that is not a number does not move the view.
     const auto nan = hist::binningRange(true, 2.0, 8.0, 0.0, 10.0,
                                         { std::numeric_limits<double>::quiet_NaN(), 5.0 });
@@ -515,30 +515,26 @@ void TestResultPlots::binning_neverBeyondTheData()
     QCOMPARE(nan.high, 8.0);
 }
 
+void TestResultPlots::binning_defaultMarkersAtTheDataEndsDoNotCancelTheClip()
+{
+    // The colour range starts as the data's min and max: ticking the clip must narrow the view
+    // to the robust range, not stay on the whole data (the cube slice histogram, #948).
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 0.0, 100.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 8.0);
+    // Within a thousandth of the end still counts as the end.
+    const auto near = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 0.05, 99.95 });
+    QCOMPARE(near.low, 2.0);
+    QCOMPARE(near.high, 8.0);
+    // A marker the clip leaves out is drawn at the edge of the view.
+    QCOMPARE(hist::shownMarker(100.0, 2.0, 8.0), 8.0);
+    QCOMPARE(hist::shownMarker(0.0, 2.0, 8.0), 2.0);
+    QCOMPARE(hist::shownMarker(5.0, 2.0, 8.0), 5.0);
+}
+
 // ── Result rows in columns (#948) ────────────────────────────────────────────
 
 namespace rg = visivo::resultgrid;
-
-void TestResultPlots::grid_oneColumnWhenNarrowOrUnknown()
-{
-    QCOMPARE(rg::columnCount(0, 8), 1);      // not laid out yet
-    QCOMPARE(rg::columnCount(259, 8), 1);
-    QCOMPARE(rg::columnCount(400, 8), 1);
-    QCOMPARE(rg::columnCount(1000, 1), 1);
-}
-
-void TestResultPlots::grid_columnsFollowTheWidth()
-{
-    QCOMPARE(rg::columnCount(520, 12), 2);
-    QCOMPARE(rg::columnCount(780, 12), 3);
-    QCOMPARE(rg::columnCount(1200, 12), 4);
-}
-
-void TestResultPlots::grid_neverMoreColumnsThanRows()
-{
-    QCOMPARE(rg::columnCount(3000, 3), 3);
-    QCOMPARE(rg::columnCount(3000, 0), 1);
-}
 
 void TestResultPlots::grid_fillsColumnByColumn()
 {
@@ -566,9 +562,70 @@ void TestResultPlots::grid_everyRowHasItsOwnCell()
             QCOMPARE(seen.size(), rows);
         }
     }
-    // One column: the single column of a side sheet, in order.
     QCOMPARE(rg::cellFor(5, 8, 1).row, 5);
     QCOMPARE(rg::cellFor(5, 8, 1).column, 0);
+}
+
+void TestResultPlots::grid_columnsKeepRowsWithinTheHeight()
+{
+    QCOMPARE(rg::columnsFor(11, 4), 3);
+    QCOMPARE(rg::columnsFor(4, 4), 1);
+    QCOMPARE(rg::columnsFor(5, 4), 2);
+    QCOMPARE(rg::columnsFor(0, 4), 1);
+    QCOMPARE(rg::columnsFor(7, 0), 7);   // no height: one row per column, never a division by zero
+}
+
+void TestResultPlots::grid_sectionsStandSideBySideWhenTheyFit()
+{
+    // Statistics (11 rows), Peak (4), Flux (8) in a row 4 rows high and 1200 px wide: three, one
+    // and two columns of 150 px pairs: 3*150+2*22+16, 150+16, 2*150+22+16 plus gaps.
+    const std::vector<rg::SectionSpec> specs{ { 11, 150 }, { 4, 150 }, { 8, 150 } };
+    const auto plan = rg::planSections(specs, 1200, 4, 8, 22, 16);
+    QCOMPARE(plan.size(), std::size_t(3));
+    QCOMPARE(plan[0].columns, 3);
+    QCOMPARE(plan[1].columns, 1);
+    QCOMPARE(plan[2].columns, 2);
+    for (const auto &p : plan)
+        QCOMPARE(p.line, 0);
+    int total = 8 * 2;
+    for (const auto &p : plan)
+        total += p.width;
+    QVERIFY(total <= 1200);
+}
+
+void TestResultPlots::grid_aTallerStripWhenTheLineIsTooWide()
+{
+    // The same sections in 700 px: the rows allowed grow until the line fits, fewer columns.
+    const std::vector<rg::SectionSpec> specs{ { 11, 150 }, { 4, 150 }, { 8, 150 } };
+    const auto plan = rg::planSections(specs, 700, 4, 8, 22, 16);
+    int total = 8 * 2;
+    for (const auto &p : plan) {
+        QCOMPARE(p.line, 0);
+        total += p.width;
+    }
+    QVERIFY(total <= 700);
+    QVERIFY(plan[0].columns < 3);
+}
+
+void TestResultPlots::grid_wrapsToLinesOnlyAsALastResort()
+{
+    // Nothing fits one line even in a single column each: the boxes wrap, in order.
+    const std::vector<rg::SectionSpec> specs{ { 5, 300 }, { 5, 300 }, { 5, 300 } };
+    const auto plan = rg::planSections(specs, 700, 5, 8, 22, 16);
+    QCOMPARE(plan[0].line, 0);
+    QCOMPARE(plan[1].line, 0);
+    QCOMPARE(plan[2].line, 1);
+    QVERIFY(rg::planSections({}, 700, 5, 8, 22, 16).empty());
+}
+
+void TestResultPlots::grid_sentencesAreNotesNotRows()
+{
+    QVERIFY(rg::isNoteRow(QString(), u"Computed on valid pixels only."_s));
+    QVERIFY(rg::isNoteRow(u"Note"_s, u"short"_s));
+    QVERIFY(rg::isNoteRow(u"Flux note"_s, u"x"_s));
+    QVERIFY(rg::isNoteRow(u"Result"_s, QString(60, QLatin1Char('x'))));
+    QVERIFY(!rg::isNoteRow(u"Mean"_s, u"3527.12 MJy/sr"_s));
+    QVERIFY(!rg::isNoteRow(u"Notes taken"_s, u"3"_s));
 }
 
 // ── Keys of result tabs (#948) ───────────────────────────────────────────────

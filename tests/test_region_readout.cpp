@@ -201,3 +201,28 @@ void TestRegionReadout::aBoxOnTheOverviewScalesTheSumByTheBlock()
     QCOMPARE(q.mean, 11.0);
     QCOMPARE(q.sum, 99.0 * 4.0);
 }
+
+void TestRegionReadout::aFileNameLosesItsExtension()
+{
+    QCOMPARE(visivo::readoutLayerName(QStringLiteral("Hi-GAL Mosaic 160 um")),
+             QStringLiteral("Hi-GAL Mosaic 160 um"));
+    QCOMPARE(visivo::readoutLayerName(QStringLiteral("field_367d0b87.fits")),
+             QStringLiteral("field_367d0b87"));
+    QCOMPARE(visivo::readoutLayerName(QStringLiteral("a.FITS.gz")), QStringLiteral("a"));
+    const QString cut = visivo::readoutLayerName(QStringLiteral("HIGAL_Mosaic_160um_l030_cutout_367d0b87.fits"), 20);
+    QCOMPARE(cut.size(), 20);
+    QVERIFY(cut.endsWith(QStringLiteral("367d0b87")));
+}
+
+void TestRegionReadout::theBoxStandsClearOfThePanelAxes()
+{
+    // A plot 400..900 wide, 100..500 high (y down) whose axes keep 130 px on the left and 55 at
+    // the bottom: the box starts right of the left gutter and ends above the bottom gutter.
+    const auto spot = visivo::readoutSpotInPlot(400.0, 100.0, 500.0, 130.0, 55.0, 40);
+    QCOMPARE(spot.x, 400 + 130 + 8);
+    QCOMPARE(spot.y, 500 - 55 - 40 - 8);
+    QVERIFY(spot.y + 40 <= 500 - 55);
+    // A plot too short for it: the box is held at the plot's top edge, not above it.
+    const auto tight = visivo::readoutSpotInPlot(0.0, 100.0, 160.0, 0.0, 55.0, 40);
+    QCOMPARE(tight.y, 108);
+}

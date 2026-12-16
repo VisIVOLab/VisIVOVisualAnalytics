@@ -130,8 +130,11 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
             return;
         m_moved = false;
         const QCPRange axis = m_plot->xAxis->range();
-        m_dragging = hist::markerAt(m_plot->xAxis->pixelToCoord(event->pos().x()), m_range.low,
-                                    m_range.high, hist::pickTolerance(axis.size()));
+        // Where the markers are drawn: one the clip leaves out stands at the edge (#948).
+        m_dragging = hist::markerAt(m_plot->xAxis->pixelToCoord(event->pos().x()),
+                                    hist::shownMarker(m_range.low, axis.lower, axis.upper),
+                                    hist::shownMarker(m_range.high, axis.lower, axis.upper),
+                                    hist::pickTolerance(axis.size()));
     });
     QObject::connect(m_plot, &QCustomPlot::mouseMove, this, [this](QMouseEvent *event) {
         if (!sampleUsable())
@@ -139,9 +142,11 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
         const double x = m_plot->xAxis->pixelToCoord(event->pos().x());
         if (m_dragging == hist::Marker::None) {
             // Say a marker can be taken.
+            const QCPRange axis = m_plot->xAxis->range();
             const bool over = m_plot->axisRect()->rect().contains(event->pos())
-                    && hist::markerAt(x, m_range.low, m_range.high,
-                                      hist::pickTolerance(m_plot->xAxis->range().size()))
+                    && hist::markerAt(x, hist::shownMarker(m_range.low, axis.lower, axis.upper),
+                                      hist::shownMarker(m_range.high, axis.lower, axis.upper),
+                                      hist::pickTolerance(axis.size()))
                             != hist::Marker::None;
             m_plot->setCursor(over ? Qt::SplitHCursor : Qt::ArrowCursor);
             return;
@@ -217,13 +222,11 @@ void PixelHistogramWidget::setMarkers(double low, double high)
     m_range = { low, high };
     // A range outside the clipped view would leave the markers off the plot with nothing to
     // grab: widen the view to hold them (the clip keeps dropping the far outliers).
-    const QCPRange view = m_plot->xAxis->range();
     if (m_robust->isChecked() && m_robustUsable) {
         // Rebin when the view must widen to hold them, or may narrow back to the clip.
         const hist::Range span = hist::binningRange(true, m_robustMin, m_robustMax, m_dataMin,
                                                     m_dataMax, m_range);
-        if (span.low != m_bins.vmin || span.high != m_bins.vmax || low < view.lower
-            || high > view.upper) {
+        if (span.low != m_bins.vmin || span.high != m_bins.vmax) {
             this->rebin();
             return;
         }
@@ -319,8 +322,10 @@ void PixelHistogramWidget::placeMarkers()
     const double lowWidth = (fm.horizontalAdvance(lowText) + pad) * perPixel;
     const double highWidth = (fm.horizontalAdvance(highText) + pad) * perPixel;
     const double rowStep = (fm.height() + 6.0) / plotHeight;
-    const auto rows = hist::labelRows(m_range.low, m_range.high, lowWidth, highWidth, axis.lower,
-                                      axis.upper);
+    // A marker the clip leaves out stands at the edge of the plot, with its real value in the label.
+    const double lowAt = hist::shownMarker(m_range.low, axis.lower, axis.upper);
+    const double highAt = hist::shownMarker(m_range.high, axis.lower, axis.upper);
+    const auto rows = hist::labelRows(lowAt, highAt, lowWidth, highWidth, axis.lower, axis.upper);
     const auto place = [&](QCPItemLine *line, QCPItemText *label, const QString &t, double x,
                            int row) {
         line->start->setCoords(x, 1.0);   // bottom of the plot
@@ -331,15 +336,16 @@ void PixelHistogramWidget::placeMarkers()
         const bool right = hist::labelSide(x, axis.lower, axis.upper) == hist::LabelSide::RunsRight;
         label->setPositionAlignment(Qt::AlignTop | (right ? Qt::AlignLeft : Qt::AlignRight));
     };
-    place(m_lowLine, m_lowLabel, lowText, m_range.low, rows.first);
-    place(m_highLine, m_highLabel, highText, m_range.high, rows.second);
+    place(m_lowLine, m_lowLabel, lowText, lowAt, rows.first);
+    place(m_highLine, m_highLabel, highText, highAt, rows.second);
     const auto showApplied = [&](QCPItemLine *line, double marker, double applied) {
         const bool differs = m_hasApplied && std::fabs(applied - marker) > tol;
         line->setVisible(differs);
         if (!differs)
             return;
-        line->start->setCoords(applied, 1.0);
-        line->end->setCoords(applied, 0.0);
+        const double at = hist::shownMarker(applied, axis.lower, axis.upper);
+        line->start->setCoords(at, 1.0);
+        line->end->setCoords(at, 0.0);
     };
     showApplied(m_lowApplied, m_range.low, m_applied.low);
     showApplied(m_highApplied, m_range.high, m_applied.high);

@@ -64,12 +64,15 @@ private slots:
     void binning_clipKeepsBothMarkersOnThePlot();
     void binning_clipInsideTheRobustRangeIsUnchanged();
     void binning_neverBeyondTheData();
+    void binning_defaultMarkersAtTheDataEndsDoNotCancelTheClip();
 
-    void grid_oneColumnWhenNarrowOrUnknown();
-    void grid_columnsFollowTheWidth();
-    void grid_neverMoreColumnsThanRows();
     void grid_fillsColumnByColumn();
     void grid_everyRowHasItsOwnCell();
+    void grid_columnsKeepRowsWithinTheHeight();
+    void grid_sectionsStandSideBySideWhenTheyFit();
+    void grid_aTallerStripWhenTheLineIsTooWide();
+    void grid_wrapsToLinesOnlyAsALastResort();
+    void grid_sentencesAreNotesNotRows();
 
     void resultKey_isPerProduct();
     void resultKey_replacementFindsTheSameKeyOnly();

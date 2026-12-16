@@ -620,7 +620,7 @@ QString vtkWindowImage::baseLayerLabel() const
         return {};
     const QString name = this->layers->data(this->layers->index(this->layers->getMasterIndex()),
                                             Qt::DisplayRole).toString();
-    return visivo::elideMiddleChars(name, 34) + u" (base)"_s;
+    return visivo::readoutLayerName(name) + u" (base)"_s;
 }
 
 void vtkWindowImage::updateRegionReadout()
@@ -704,15 +704,45 @@ void vtkWindowImage::updateRegionReadout()
     // figures on a narrow window would run out past the right edge, where there
     // is nothing to clip it.
     m_regionReadout->setMaximumWidth(std::max(120, ui->vtk->width() - 24));
-    m_regionReadout->adjustSize();
-    // Bottom-left of the viewport, clear of the colorbar on the right — and
-    // above the WCS axis strip VTK draws along the bottom edge, which a 12 px
-    // margin lands squarely on top of (seen by running it: the box covered the
-    // "-0.50" tick label).
-    constexpr int kAxisStripHeight = 44;
-    m_regionReadout->move(12,
-                          std::max(0, ui->vtk->height() - m_regionReadout->height()
-                                              - kAxisStripHeight));
+    // In panels the box sits in the active panel's plot, clear of its axes (the bottom-left of
+    // the whole window is the corner of another panel's axis strip, #948).
+    QRectF plot;   // the active panel's plot in the widget's logical pixels; empty without panels
+    QSizeF gutter;
+    if (this->panelsActive()) {
+        int panel = visivo::panels::panelOfRow(this->m_panelRows, this->currentLayerIndex());
+        if (panel < 0)
+            panel = this->m_activePanel;
+        if (vtkRenderer *ren = this->panelRenderer(panel)) {
+            double vp[4];
+            ren->GetViewport(vp);
+            const double w = ui->vtk->width(), h = ui->vtk->height();
+            plot = QRectF(vp[0] * w, (1.0 - vp[3]) * h, (vp[2] - vp[0]) * w, (vp[3] - vp[1]) * h);
+            const double dpr = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
+            const int size[2] = { std::max(1, static_cast<int>(std::lround(plot.width() * dpr))),
+                                  std::max(1, static_cast<int>(std::lround(plot.height() * dpr))) };
+            const CubeGeom::ImageGutter room = this->wcsGutter(size);
+            gutter = QSizeF(room.left / dpr, room.bottom / dpr);
+        }
+    }
+    if (plot.isValid()) {
+        m_regionReadout->setMaximumWidth(
+                std::max(120, static_cast<int>(plot.width() - gutter.width() - 16)));
+        m_regionReadout->adjustSize();
+        const auto spot = visivo::readoutSpotInPlot(plot.left(), plot.top(), plot.bottom(),
+                                                    gutter.width(), gutter.height(),
+                                                    m_regionReadout->height());
+        m_regionReadout->move(spot.x, spot.y);
+    } else {
+        m_regionReadout->adjustSize();
+        // Bottom-left of the viewport, clear of the colorbar on the right — and
+        // above the WCS axis strip VTK draws along the bottom edge, which a 12 px
+        // margin lands squarely on top of (seen by running it: the box covered the
+        // "-0.50" tick label).
+        constexpr int kAxisStripHeight = 44;
+        m_regionReadout->move(12,
+                              std::max(0, ui->vtk->height() - m_regionReadout->height()
+                                                  - kAxisStripHeight));
+    }
     m_regionReadout->show();
     m_regionReadout->raise();
 }
