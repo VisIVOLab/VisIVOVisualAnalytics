@@ -518,6 +518,11 @@ later, and `DOCKER_BUILDKIT=1` turns it on in an older one. To turn the result i
 | `ghcr.io/visivolab/visivo-backend:<version>` (and `latest`) | amd64, arm64 | The analysis API with the full scientific stack and SoFiA-2. Server-side 3-D rendering reports itself unavailable. |
 | `ghcr.io/visivolab/visivo-backend:<version>-egl` | amd64 | The same, with VTK built from source with EGL, so a node with an NVIDIA GPU renders the cube itself. |
 
+A node without a GPU can serve render sessions (the VR stereo frames and the CPU ray-traced inset) from the CPU image
+plus Mesa's EGL and llvmpipe: `docker build -f docker/Dockerfile --target software-gl .` (not published). It is
+several times slower than a GPU for the 3-D view and cannot allocate a 3-D texture above about 1.8 GiB, which the
+render session accounts for; numbers in [VR reference, A node without a GPU](../vr/reference.md#a-node-without-a-gpu-software-opengl).
+
 The images run as a non-root user and write nothing inside themselves. Their
 entrypoint reads:
 

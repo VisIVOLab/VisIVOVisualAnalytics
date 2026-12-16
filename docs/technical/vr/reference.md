@@ -509,7 +509,8 @@ It asks once for that pose, with the same pose again, `inset` and
 `frame_color: "jpeg"` ([protocol](../backend-api/render.md#stereo-frames-for-a-headset)).
 The backend ray-traces both eyes on the CPU, so level 0 needs no GPU texture and
 no GPU memory, however large the cube (the session itself still needs a render
-window, as every render session does; no run without one is claimed). The page draws the inset only inside its
+window, as every render session does; on a node without a GPU that is Mesa's llvmpipe, measured in
+[A node without a GPU](#a-node-without-a-gpu-software-opengl)). The page draws the inset only inside its
 rectangle, the edge feathered over 15 % of its side, over the tier-1 frame,
 reprojected from its own pose, within the same validity window, fading out when
 the head moves exactly as tier 1 does.
@@ -1110,9 +1111,68 @@ composited inset within 0.8 dB (full views: 2.7 to 10.7 dB under); the tier-1 fr
 in 0.64 to 1.22 s (whole level 0.61 to 0.72 s), the inset takes 0.11 to 1.16 s (answered 0.97 to 1.8 s after the
 view stopped, same caveat).
 
-Not measured here: a cold disk (every run reads the OS file cache; `purge` needs root), a GPU node, the headset's
+Not measured here: a cold disk (every run reads the OS file cache; `purge` needs root), a node with an NVIDIA GPU,
+an x86 CPU node (the software-OpenGL runs below are on the Mac's own cores, in an arm64 container), the headset's
 own decode and reprojection (the Quest checks of #185), and cubes of 2048 samples or more on a side (the level-0
 reference is one GPU texture of at most 2048 samples per side, so a 2400-pixel cube has no GPU reference).
+
+### A node without a GPU (software OpenGL)
+
+Issue [#940](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/940): the render session needs an OpenGL
+context even though the inset marches on the CPU, and a node without a GPU (many HPC partitions, SRC nodes) has none
+unless Mesa provides one. The PyPI VTK wheel carries `vtkEGLRenderWindow`; with Mesa's EGL as the vendor
+(`EGL_KHR_surfaceless_context`, no display, no `/dev/dri`) it draws on the CPU through llvmpipe, so the same render
+process serves tier-1 stereo frames and the inset. The image is the CPU image plus Mesa:
+
+```
+docker build -f docker/Dockerfile --target software-gl -t visivo-backend:software-gl .
+```
+
+`server_side_rendering_available()` is true in it, and the session logs `egl window, OpenGL renderer llvmpipe`.
+Measured with `validation/vr_refinement_tiers.py run` (the same poses, look and 1024 px eyes as above) inside that
+image on the Mac itself: Docker Desktop, linux/arm64, 18 vCPUs and 16 GiB of an M5 Max, Mesa 22.3.6 with LLVM 15,
+VTK 9.7.2, the cubes and their pyramids on the container's own disk. **What works.** Tier-1 frames come as
+whole level and as view-dependent blocks (levels 0 and 1 as on the Mac), the inset is served at tier 2 in all 24
+poses, at level 0 whenever the region fits the 4 GiB CPU budget (else the finest level that does), with depth, and
+nothing crashes. The images agree with the GPU's: on the HI-like thin disc the PSNR against
+the level-0 frame is the Mac's to 0.1 dB in every column (whole level 41.9, blocks 42.5, composited inset 45.4,
+floor 46.3 dB, full views; 42.8, 46.0, 47.0, 47.8 with a crop). The backend suite (`tests/test_render_*.py`,
+`test_volume_raytrace.py`, `test_volume_render.py`) passes in the image with `VISIVO_TEST_EGL_RENDER=1`: 413 tests,
+2 skipped (macOS only).
+
+Times (the six poses, minimum to maximum, median in brackets; the Mac's numbers for the same cube, from
+`validation/out/vr_refinement_tiers.md`, in italics):
+
+| Cube | Tier 1, whole level | Tier 1, blocks, settled | Inset, first | Inset, same region again |
+|---|---|---|---|---|
+| thin disc 1024² × 256 | 0.51 to 0.99 s (0.58) *0.33 to 0.35 s (0.34)* | 0.76 to 1.40 s (0.98) *0.47 to 0.57 s (0.52)* | 0.03 to 1.2 s (0.20) *0.03 to 0.34 s (0.12)* | 0.02 to 0.13 s (0.06) *0.02 to 0.10 s (0.05)* |
+| multiscale 1024³ | 1.2 to 2.6 s (1.6) *0.57 to 0.65 s (0.59)* | 1.2 to 4.4 s (2.4) *0.58 to 0.84 s (0.72)* | 0.07 to 1.7 s (0.37) *0.06 to 0.91 s (0.25)* | 0.05 to 0.33 s (0.12) *0.04 to 0.25 s (0.10)* |
+| discs in noise 2000² × 520 (7.8 GiB) | 1.4 to 2.5 s (1.8) | 1.4 to 3.9 s (1.9) | 0.10 to 2.7 s (0.67) | 0.04 to 0.25 s (0.13) |
+
+The median time from the pose to the settled block frame plus the inset (the 600 ms stillness included) is 1.2 s on
+the thin disc, 3.2 s on the multiscale cube and 3.1 s on the 2000² cube (0.9 to 4.4 s over the 18 poses). The inset
+costs about what it does on the Mac, because it marches on the same cores (the region read and the march are the
+same code; a 3.4 GiB region in 2.7 s); **tier 1 is 1.7 to 3.3 times slower** than a Mac GPU, and
+at the Quest 3's 1680 px per eye the thin disc's blocks settle in 0.8 to 2.7 s (median 1.3 s), the inset in 0.06 to
+0.46 s (median 0.20 s). A tier-1 frame at the rate a GPU gives (a new one every few hundred milliseconds while the head moves) is not
+possible on this software renderer, where the headset's own tier-0 copy carries the motion; the still views the tiers
+exist for (a frame when the head stops, then the inset) are served in a few seconds. A CPU node's own cores
+decide the rest. At 1024 px, tier-1 frames are 58 to 1470 KB with depth and the insets 15 to 410 KB (up to 2.2 MB
+and 1.1 MB at 1680 px).
+
+**What broke, and the fix.** llvmpipe (Mesa 22.3) cannot allocate a 3-D float texture of about 1.8 GiB or more
+(1026² × 440 floats, 1.7 GiB, draws; 1026² × 480, 1.9 GiB, does not): VTK logs `Capabilities check via proxy
+texture 3D allocation failed`, the volume mapper gives no image, and the frame is black, without a depth
+(`depth_unavailable`), with no error. The backend's default 2 GiB GPU budget could choose such a level: level 0 of an
+800³ cube (1.9 GiB with ghosts) drew black. The render session now lowers its budget to 1.5 GiB when its context's
+renderer is llvmpipe, softpipe or swrast (`_ooc.limit_budget_for_renderer`, one warning in the log per session), so
+that the level that fits is chosen (the 800³ cube then draws level 1, 22 % of its pixels lit); the image sets
+`VISIVO_RENDER_OUT_OF_CORE_BYTES` to 1.5 GiB, so that a cube between that and 6 GiB, which would otherwise be loaded
+whole as one texture, goes through its pyramid (on another host with llvmpipe, set that variable to 1610612736 yourself: the
+cap lives in the render process, after the choice of in-core or out-of-core is made). A GPU keeps its budget. A consequence for the validation: the level-0
+reference of `vr_refinement_tiers.py` is one texture, so cubes whose level 0 is above 1.5 GiB (the 1024³ and 2000²
+cubes here) are run with `--no-reference`: the times and the inset's own numbers, no image comparison (the thin disc's
+1.1 GiB level 0 fits and has its reference).
 
 ### Refined frames on the Mac (desktop browser, local backend)
 

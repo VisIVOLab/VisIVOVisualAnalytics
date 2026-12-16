@@ -20,7 +20,7 @@ WebSocket drives) from a pyramid the app's own writer built; this script sends
 
     VISIVO_TOKEN=test PYTHONPATH=backend python validation/vr_refinement_tiers.py run \\
         --cube CUBE.fits --label multiscale --threshold 0.1 --vmax 1 --budget-mib 2048 \\
-        [--eye 1024] [--pyramid-dir DIR] [--out validation/out/local]
+        [--eye 1024] [--pyramid-dir DIR] [--out validation/out/local] [--no-reference]
     python validation/vr_refinement_tiers.py report [--out validation/out/local]
 
 ``run`` writes ``OUT/LABEL/raw.json`` (and the images); ``report`` collects the
@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import csv
 import io
 import json
@@ -83,8 +84,19 @@ def machine() -> dict:
             return subprocess.run(["sysctl", "-n", k], capture_output=True, text=True).stdout.strip()
         except OSError:
             return ""
-    return {"system": platform.platform(), "cpu": sysctl("machdep.cpu.brand_string"),
-            "cores": os.cpu_count(), "ram_gib": round(int(sysctl("hw.memsize") or 0) / 2 ** 30)}
+
+    def proc(path, key):          # Linux (a container): /proc/cpuinfo, /proc/meminfo
+        try:
+            for line in Path(path).read_text().splitlines():
+                if line.startswith(key):
+                    return line.split(":", 1)[1].strip()
+        except OSError:
+            pass
+        return ""
+    ram = int(sysctl("hw.memsize") or 0) or int((proc("/proc/meminfo", "MemTotal") or "0 kB").split()[0]) * 1024
+    return {"system": platform.platform(),
+            "cpu": sysctl("machdep.cpu.brand_string") or proc("/proc/cpuinfo", "model name") or platform.machine(),
+            "cores": os.cpu_count(), "ram_gib": round(ram / 2 ** 30)}
 
 
 def fits_shape(path: str) -> tuple[int, int, int]:
@@ -248,23 +260,30 @@ async def run_dataset(a) -> dict:
            "threshold": a.threshold, "vmax": a.vmax, "env": a.env, "budget_mib": a.budget_mib, "machine": machine(), "loadavg": [round(x, 1) for x in os.getloadavg()], "inset_deg": INSET_DEG,
            "records": []}
     ref_env = dict(blocks=False, budget_bytes=ref_budget, **common)
+    raw["no_reference"] = a.no_reference
     whole_env = dict(blocks=False, budget_bytes=budget, **tuned)
     blocks_env = dict(blocks=True, budget_bytes=budget, **tuned)
     cube_names = list(POSES)
-    async with Driver("ref", a.cube, ref_env, a.eye) as ref:
-        await ref.command(look(a.threshold, a.vmax))
+    # ``--no-reference``: for a cube whose level 0 does not fit one GL texture (a software OpenGL
+    # takes about 1.8 GiB, see _ooc.SOFTWARE_GL_BUDGET_BYTES): the times and the inset's own
+    # numbers, no image comparison.
+    async with (contextlib.nullcontext() if a.no_reference else Driver("ref", a.cube, ref_env, a.eye)) as ref:
+        if ref:
+            await ref.command(look(a.threshold, a.vmax))
         for pname, crop in [(p, c) for p in POSES for c in (False, True)]:
             spec = POSES[pname]
             pose_kw = spec["pose"]
             box = spec["crop"] if crop else None
             voxel = pose_kw["side"] / max(nx, ny, nz)
             tag = f"{pname}_{'crop' if crop else 'full'}"
-            await ref.command({"type": "set_crop", "box": box})
-            rf = (await ref.settle(pose_kw, quality=100))[-1]
-            assert rf.volume.get("level_range") == [0, 0], f"reference is not level 0: {rf.volume}"
-            save(out_dir / "img" / f"{tag}_ref.png", rf.img)
-            # The floor of every comparison below: the same level-0 frame at the page's JPEG 95.
-            r95 = (await ref.settle(pose_kw, quality=95))[-1]
+            rf = r95 = None
+            if ref:
+                await ref.command({"type": "set_crop", "box": box})
+                rf = (await ref.settle(pose_kw, quality=100))[-1]
+                assert rf.volume.get("level_range") == [0, 0], f"reference is not level 0: {rf.volume}"
+                save(out_dir / "img" / f"{tag}_ref.png", rf.img)
+                # The floor of every comparison below: the same level-0 frame at the page's JPEG 95.
+                r95 = (await ref.settle(pose_kw, quality=95))[-1]
             # Fresh whole-level and block sessions for each pose: nothing of an earlier pose
             # in their block caches (the OS cache is warm: the pyramid was just built or read).
             async with Driver("whole", a.cube, whole_env, a.eye) as whole, \
@@ -273,7 +292,8 @@ async def run_dataset(a) -> dict:
                     await d.command(look(a.threshold, a.vmax))
                     await d.command({"type": "set_crop", "box": box})
                 rec = {"pose": pname, "crop": crop,
-                       "reference": {"level_range": rf.volume["level_range"], "ms": rf.ms, "kb": rf.nbytes / 1024}}
+                       "reference": ({"level_range": rf.volume["level_range"], "ms": rf.ms, "kb": rf.nbytes / 1024}
+                                     if rf else None)}
                 wf = await whole.settle(pose_kw, quality=95)
                 bf = await blocks.settle(pose_kw, quality=95)
                 rec["whole"], rec["blocks"] = tier1_record(wf), tier1_record(bf)
@@ -298,12 +318,16 @@ async def run_dataset(a) -> dict:
                 if i1.header.get("tier") == 2:
                     assert rec["rect_matches_header"], f"inset rectangles differ from the header's: {hr} vs {rects}"
                 wl, bl = wf[-1], bf[-1]
-                rec["metrics"] = {"floor": image_metrics(r95.img, rf.img, rects, r95.depth, rf.depth, voxel),
-                                  "whole": image_metrics(wl.img, rf.img, rects, wl.depth, rf.depth, voxel),
-                                  "blocks": image_metrics(bl.img, rf.img, rects, bl.depth, rf.depth, voxel)}
                 save(out_dir / "img" / f"{tag}_whole.png", wl.img)
                 save(out_dir / "img" / f"{tag}_blocks.png", bl.img)
-                if i1.header.get("tier") == 2:
+                rec["metrics"] = {}
+                if rf is not None:
+                    rec["metrics"] = {"floor": image_metrics(r95.img, rf.img, rects, r95.depth, rf.depth, voxel),
+                                      "whole": image_metrics(wl.img, rf.img, rects, wl.depth, rf.depth, voxel),
+                                      "blocks": image_metrics(bl.img, rf.img, rects, bl.depth, rf.depth, voxel)}
+                if i1.header.get("tier") == 2 and rf is None:
+                    save(out_dir / "img" / f"{tag}_inset.png", i1.img)
+                if i1.header.get("tier") == 2 and rf is not None:
                     # The inset alone against the reference's rectangle, and the page's composite.
                     zero = [dict(x=0, y=0, w=r["w"], h=r["h"]) for r in rects]
                     ref_rect = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(rf.img), rects)], axis=1)
@@ -314,9 +338,10 @@ async def run_dataset(a) -> dict:
                     rec["metrics"]["inset_composite"] = image_metrics(comp, rf.img, rects)
                     save(out_dir / "img" / f"{tag}_inset.png", i1.img)
                     save(out_dir / "img" / f"{tag}_composite.png", comp)
+                psnr = (lambda k: f"{rec['metrics'][k]['frame_psnr']:.1f} dB" if rec["metrics"] else "no reference")
                 print(f"[{a.label}] {tag}: whole L{wl.volume.get('level_range')} "
-                      f"{rec['metrics']['whole']['frame_psnr']:.1f} dB | blocks L{bl.volume.get('level_range')} "
-                      f"x{bl.volume.get('blocks')} {rec['metrics']['blocks']['frame_psnr']:.1f} dB, "
+                      f"{psnr('whole')} | blocks L{bl.volume.get('level_range')} "
+                      f"x{bl.volume.get('blocks')} {psnr('blocks')}, "
                       f"{rec['blocks']['t_settled_ms']:.0f} ms | inset tier {i1.header.get('tier')} {i1.ms:.0f} ms "
                       f"({rec['inset_again']['ms']:.0f} ms again)", flush=True)
                 raw["records"].append(rec)
@@ -463,6 +488,8 @@ def rows_of(raw: dict) -> list[dict]:
     """One row per (pose, crop, condition) of a dataset."""
     rows = []
     for rec in raw["records"]:
+        if not rec["metrics"]:          # a --no-reference run: its times are in raw.json
+            continue
         crop = rec["crop"]
         base = {"dataset": raw["label"], "pose": rec["pose"], "crop": "crop" if crop else "full"}
         fl = rec["metrics"]["floor"]
@@ -663,6 +690,8 @@ def main() -> int:
     r.add_argument("--env", action="append", default=[], metavar="K=V",
                    help="backend variables for the whole-level and blocks sessions, e.g. VISIVO_XR_MAX_BLOCKS=16 VISIVO_RENDER_OOC_NODE=128")
     r.add_argument("--eye", type=int, default=1024)
+    r.add_argument("--no-reference", action="store_true",
+                   help="skip the level-0 reference (a cube whose level 0 does not fit one GL texture): times only")
     r.add_argument("--pyramid-dir", default=None)
     r.add_argument("--raytrace-gib", type=float, default=None)
     r.add_argument("--modes", default="", metavar="LIST",

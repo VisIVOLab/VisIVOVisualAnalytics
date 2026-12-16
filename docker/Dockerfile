@@ -275,3 +275,39 @@ LABEL org.opencontainers.image.title="VisIVO backend" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
+
+# ---- CPU image with software OpenGL (no GPU) ---------------------------------
+# The CPU image plus Mesa's EGL and llvmpipe: the PyPI VTK wheel carries
+# vtkEGLRenderWindow, and with Mesa as the EGL vendor it draws on the CPU
+# (llvmpipe, EGL_KHR_surfaceless_context, no display and no /dev/dri). A node
+# without a GPU then serves render sessions: the VR tier-1 stereo frames and
+# the ray-traced inset (docs/technical/vr/reference.md, "On a node without a
+# GPU"). Slow next to a GPU, and meant for checking and for CPU-only sites.
+# Not published: build it with
+#   docker build -f docker/Dockerfile --target software-gl -t visivo-backend:software-gl .
+FROM cpu AS software-gl
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0 libgbm1 libopengl0 \
+    && rm -rf /var/lib/apt/lists/*
+# The image must say what it draws with: a build whose VTK picked another
+# vendor, or no EGL at all, fails here and not on the first session.
+RUN python - <<'CHECK'
+from vtkmodules import vtkRenderingCore as core, vtkRenderingOpenGL2 as gl
+import vtkmodules.vtkRenderingVolumeOpenGL2  # noqa: F401  (registers the volume mapper)
+win = gl.vtkEGLRenderWindow()
+win.SetOffScreenRendering(1)
+win.SetSize(32, 32)
+win.AddRenderer(core.vtkRenderer())
+win.Render()
+caps = win.ReportCapabilities()
+assert "llvmpipe" in caps, "the EGL window is not on llvmpipe:\n" + caps[:400]
+print("vtkEGLRenderWindow on llvmpipe")
+CHECK
+# llvmpipe cannot allocate a 3-D texture above about 1.8 GiB (the render session
+# also lowers its GPU budget to 1.5 GiB when it sees llvmpipe): a cube that size
+# goes through its pyramid instead of being loaded whole.
+ENV VISIVO_RENDER_OUT_OF_CORE_BYTES=1610612736
+USER 10001:10001
+LABEL org.opencontainers.image.title="VisIVO backend (software OpenGL)" \
+      org.opencontainers.image.description="VisIVO Visual Analytics backend with server-side rendering on the CPU (Mesa llvmpipe)"
