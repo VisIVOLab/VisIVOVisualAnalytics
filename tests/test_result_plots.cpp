@@ -424,6 +424,31 @@ void TestResultPlots::drag_neverCrossesTheOtherMarker()
     QVERIFY(low.high > low.low && high.high > high.low);
 }
 
+void TestResultPlots::drag_edgeMarkerMovesOnlyInward()
+{
+    // Clip on: the view is [2, 8], the High marker is the data's end (100), drawn at the edge.
+    const hist::Range now{ 0.0, 100.0 };
+    const auto drag = [&](hist::Marker m, double x) {
+        return hist::draggedRangeInView(m, x, now, 0.0, 100.0, 0.1, 2.0, 8.0);
+    };
+    // A press with jitter at or beyond the edge changes nothing: not 100 -> 8.
+    QCOMPARE(drag(hist::Marker::High, 8.0).high, 100.0);
+    QCOMPARE(drag(hist::Marker::High, 8.4).high, 100.0);
+    QCOMPARE(drag(hist::Marker::High, 50.0).high, 100.0);
+    // Brought inside the view, it moves there.
+    QCOMPARE(drag(hist::Marker::High, 6.0).high, 6.0);
+    // The same for the Low marker at the other edge.
+    QCOMPARE(drag(hist::Marker::Low, 2.0).low, 0.0);
+    QCOMPARE(drag(hist::Marker::Low, -3.0).low, 0.0);
+    QCOMPARE(drag(hist::Marker::Low, 4.0).low, 4.0);
+    // A marker that is in view drags as before, held inside the view.
+    const hist::Range inView{ 3.0, 7.0 };
+    QCOMPARE(hist::draggedRangeInView(hist::Marker::High, 20.0, inView, 0.0, 100.0, 0.1, 2.0, 8.0).high, 8.0);
+    QVERIFY(hist::kDragStartPx >= 2);
+    QVERIFY(hist::markerOffView(hist::Marker::High, now, 2.0, 8.0));
+    QVERIFY(!hist::markerOffView(hist::Marker::High, inView, 2.0, 8.0));
+}
+
 void TestResultPlots::drag_ignoresNonFinite()
 {
     const hist::Range now{ 2.0, 8.0 };
@@ -615,6 +640,17 @@ void TestResultPlots::grid_wrapsToLinesOnlyAsALastResort()
     QCOMPARE(plan[0].line, 0);
     QCOMPARE(plan[1].line, 0);
     QCOMPARE(plan[2].line, 1);
+    // Sections of many rows asked at a low height would be several columns wide: the wrap
+    // pass takes them in one column each (the narrowest), not at the low height's columns.
+    const std::vector<rg::SectionSpec> tall{ { 12, 300 }, { 12, 300 }, { 12, 300 } };
+    const auto wrapped = rg::planSections(tall, 700, 3, 8, 22, 16);
+    for (const auto &p : wrapped) {
+        QCOMPARE(p.columns, 1);
+        QCOMPARE(p.width, rg::boxWidth(300, 1, 22, 16));
+    }
+    QCOMPARE(wrapped[0].line, 0);
+    QCOMPARE(wrapped[1].line, 0);
+    QCOMPARE(wrapped[2].line, 1);
     QVERIFY(rg::planSections({}, 700, 5, 8, 22, 16).empty());
 }
 

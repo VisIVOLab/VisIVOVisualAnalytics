@@ -9,7 +9,6 @@
 class QEvent;
 class QKeyEvent;
 class QLabel;
-class QResizeEvent;
 class QScrollArea;
 class QVBoxLayout;
 
@@ -86,8 +85,8 @@ protected:
     /// On first show, anchor the dialog to the right edge of the parent
     /// window so it reads as a side-sheet rather than a free-floating popup.
     void showEvent(QShowEvent *event) override;
-    /// A result hosted in the row lays its sections out in the room the window has.
-    void resizeEvent(QResizeEvent *event) override;
+    /// A result hosted in the row lays its sections out in the room the window has: the scroll
+    /// area's viewport tells when that changes.
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:

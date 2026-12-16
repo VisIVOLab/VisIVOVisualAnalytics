@@ -149,6 +149,29 @@ inline double shownMarker(double value, double axisLo, double axisHi)
     return std::clamp(value, axisLo, axisHi);
 }
 
+/// How far (px) the pointer must move after a press before a marker is taken along: a click
+/// with a little jitter changes nothing.
+inline constexpr int kDragStartPx = 4;
+
+/// Is marker `which` of `now` drawn at the edge because the view leaves its value out?
+inline bool markerOffView(Marker which, Range now, double axisLo, double axisHi)
+{
+    return (which == Marker::Low && now.low < axisLo) || (which == Marker::High && now.high > axisHi);
+}
+
+/// draggedRange for a plot that shows [axisLo, axisHi]. A marker the clip leaves out is drawn at
+/// the edge; it moves only when the pointer is brought strictly inside the view. At the edge, or
+/// beyond it, the dragged value would be no more than the clamp of where the marker is drawn
+/// (the end of the view), and committing it would change the colour range from the data's end to
+/// the clip's without the user asking (#948).
+inline Range draggedRangeInView(Marker which, double x, Range now, double dataLo, double dataHi,
+                                double minGap, double axisLo, double axisHi)
+{
+    if (markerOffView(which, now, axisLo, axisHi) && !(x > axisLo && x < axisHi))
+        return now;
+    return draggedRange(which, x, now, std::max(dataLo, axisLo), std::min(dataHi, axisHi), minGap);
+}
+
 /// The smallest gap two markers may be apart: a thousandth of the data range.
 inline double minMarkerGap(double dataLo, double dataHi)
 {

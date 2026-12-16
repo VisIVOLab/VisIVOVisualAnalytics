@@ -80,6 +80,8 @@ private:
     visivo::histogram::Bins m_bins;
     visivo::histogram::Range m_range;
     visivo::histogram::Marker m_dragging{ visivo::histogram::Marker::None };
+    int m_pressPx{ 0 };               ///< where the pointer went down (plot px)
+    bool m_pastThreshold{ false };    ///< it has moved far enough since to take the marker along
     bool m_moved{ false };   ///< the marker under the pointer changed value since the press
     QElapsedTimer m_throttle;
     visivo::histogram::Range m_lastEmitted;

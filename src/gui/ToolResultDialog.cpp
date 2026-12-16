@@ -369,12 +369,20 @@ void ToolResultDialog::rebuild()
     // The plan: one column of boxes stacked (a side sheet), or side by side.
     std::vector<rg::SectionPlan> plan(static_cast<std::size_t>(parts.size()));
     int notesHeight = 0;
+    int keyCap = 100000;
     if (hosted) {
+        // A key longer than the room is cut (its tooltip has it whole): a one-column box
+        // must never be wider than the window.
+        int widestValue = 0;
+        for (const Part &part : std::as_const(parts))
+            for (const auto &row : part.figures)
+                widestValue = std::max(widestValue, vfm.horizontalAdvance(row.second));
+        keyCap = availW > 0 ? std::max(60, availW - kBoxPad - kKeyValueGap - widestValue) : 100000;
         std::vector<rg::SectionSpec> specs;
         for (const Part &part : std::as_const(parts)) {
             int keyW = 0, valW = 0;
             for (const auto &row : part.figures) {
-                keyW = std::max(keyW, kfm.horizontalAdvance(row.first + u":"_s));
+                keyW = std::max(keyW, std::min(keyCap, kfm.horizontalAdvance(row.first + u":"_s)));
                 valW = std::max(valW, vfm.horizontalAdvance(row.second));
             }
             specs.push_back({ static_cast<int>(part.figures.size()), keyW + kKeyValueGap + valW });
@@ -435,8 +443,11 @@ void ToolResultDialog::rebuild()
         const int count = static_cast<int>(part.figures.size());
         for (int r = 0; r < count; ++r) {
             const auto cell = rg::cellFor(r, count, columns);
-            grid->addWidget(keyLabel(part.figures[r].first + u":"_s, box), cell.row, cell.column * 3,
-                            Qt::AlignRight | Qt::AlignVCenter);
+            const QString fullKey = part.figures[r].first + u":"_s;
+            QLabel *k = keyLabel(kfm.elidedText(fullKey, Qt::ElideRight, keyCap), box);
+            if (k->text() != fullKey)
+                k->setToolTip(fullKey);
+            grid->addWidget(k, cell.row, cell.column * 3, Qt::AlignRight | Qt::AlignVCenter);
             grid->addWidget(valueLabel(part.figures[r].second, box), cell.row, cell.column * 3 + 1,
                             Qt::AlignLeft | Qt::AlignVCenter);
         }
@@ -470,17 +481,10 @@ void ToolResultDialog::rebuild()
     m_content->show();
 }
 
-void ToolResultDialog::resizeEvent(QResizeEvent *event)
-{
-    QDialog::resizeEvent(event);
-    if (hosted())
-        rebuild();
-}
-
 bool ToolResultDialog::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::Resize && m_scroll && watched == m_scroll->viewport() && hosted())
-        QMetaObject::invokeMethod(this, [this]() { rebuild(); }, Qt::QueuedConnection);
+        rebuild();
     return QDialog::eventFilter(watched, event);
 }
 

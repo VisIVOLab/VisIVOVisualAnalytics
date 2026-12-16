@@ -129,6 +129,8 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
             || !m_plot->axisRect()->rect().contains(event->pos()))
             return;
         m_moved = false;
+        m_pressPx = event->pos().x();
+        m_pastThreshold = false;
         const QCPRange axis = m_plot->xAxis->range();
         // Where the markers are drawn: one the clip leaves out stands at the edge (#948).
         m_dragging = hist::markerAt(m_plot->xAxis->pixelToCoord(event->pos().x()),
@@ -151,11 +153,19 @@ PixelHistogramWidget::PixelHistogramWidget(std::vector<double> sorted, const QSt
             m_plot->setCursor(over ? Qt::SplitHCursor : Qt::ArrowCursor);
             return;
         }
+        // A press with a little jitter takes nothing along: the marker moves after a few pixels.
+        if (!m_pastThreshold) {
+            if (std::abs(event->pos().x() - m_pressPx) < hist::kDragStartPx)
+                return;
+            m_pastThreshold = true;
+        }
         const hist::Range before = m_range;
         // Inside what is on screen: a marker pulled past the clipped view could not be taken
-        // again. (Untick the clip to reach the full range.)
-        m_range = hist::draggedRange(m_dragging, x, m_range, m_bins.vmin, m_bins.vmax,
-                                     hist::minMarkerGap(m_dataMin, m_dataMax));
+        // again. (Untick the clip to reach the full range.) A marker the clip leaves out, drawn
+        // at the edge, moves only once the pointer is inside the view.
+        m_range = hist::draggedRangeInView(m_dragging, x, m_range, m_bins.vmin, m_bins.vmax,
+                                           hist::minMarkerGap(m_dataMin, m_dataMax),
+                                           m_plot->xAxis->range().lower, m_plot->xAxis->range().upper);
         m_moved = m_moved || m_range.low != before.low || m_range.high != before.high;
         this->placeMarkers();
         m_plot->replot(QCustomPlot::rpQueuedReplot);

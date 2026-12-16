@@ -54,6 +54,7 @@ private slots:
     void marker_markersOnEachOtherSplitByThePress();
     void drag_staysInsideTheData();
     void drag_neverCrossesTheOtherMarker();
+    void drag_edgeMarkerMovesOnlyInward();
     void drag_ignoresNonFinite();
     void label_runsInwardFromBothEdges();
     void label_closeMarkersGetTwoRows();

@@ -78,7 +78,7 @@ inline int boxWidth(int pairWidth, int columns, int columnGap, int boxPadding)
 /// sections go side by side on one line, each in as few columns as keep it within
 /// `maxRows` rows; if the line is too wide, the rows allowed grow (the columns get fewer and
 /// the strip taller) until it fits. If it never fits (many sections, a very narrow window)
-/// the boxes wrap onto further lines, in order, at the first height. An empty list gives
+/// the boxes wrap onto further lines, in order, in one column each. An empty list gives
 /// an empty plan.
 inline std::vector<SectionPlan> planSections(const std::vector<SectionSpec> &sections,
                                              int availableWidth, int availableRows,
@@ -109,7 +109,9 @@ inline std::vector<SectionPlan> planSections(const std::vector<SectionSpec> &sec
     for (int maxRows = firstRows; maxRows <= tallest; ++maxRows)
         if (build(maxRows, /*wrap=*/false))
             return plan;
-    build(firstRows, /*wrap=*/true);
+    // The last resort wraps the narrowest boxes there are (one column each, the strip as tall as
+    // its longest section), so that as many as possible stand on a line.
+    build(tallest, /*wrap=*/true);
     return plan;
 }
 
