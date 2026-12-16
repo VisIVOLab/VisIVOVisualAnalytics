@@ -150,6 +150,16 @@ def _trilinear(volume: np.ndarray, idx: np.ndarray) -> np.ndarray:
     return out
 
 
+def section_points(clip, explicit_tf, crop):
+    """``(colour points, opacity points, crop)`` the section is drawn with: the
+    page's own transfer functions (``explicit_tf``) and the clipping box; None
+    without a plane or those functions (the section is the page's, not the
+    desktop's). The stereo frame and the ray-traced inset share it."""
+    if clip is None or explicit_tf is None:
+        return None
+    return explicit_tf[0], explicit_tf[1], crop
+
+
 def tf_colour(points, values: np.ndarray) -> np.ndarray:
     """The colour transfer function ``points`` ([[x, r, g, b], ...]) at
     ``values``, linear between points and clamped past the ends (VTK's)."""

@@ -26,6 +26,48 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - `validation/vr_refinement_tiers.py run --no-reference` times the tiers on a cube whose level 0 does not
   fit one GL texture; `machine()` reads `/proc` on Linux.
 
+### VR inset in every look: MIP, MinIP, isosurface and clipping plane (#939)
+
+- **The ray-traced centre of a still view is no longer limited to emission.** The marcher that
+  draws the inset now has the looks of the GPU frame it lies over: maximum and minimum intensity
+  (the extreme sample through the colour and opacity tables, no depth, as the mapper writes
+  none), the page's clipping plane (the rays start and end at it, the section is composited in
+  front with the nearer depth), and an isosurface (the first crossing of the iso value, lit by
+  the headlight, with the surface's depth), drawn only where it is finer than the surface of the
+  GPU frame (a cube over 256³ voxels: the GPU makes its surface from a coarse copy; below that
+  the frame answers "the isosurface is at full resolution", since a per-pixel surface is no
+  better than the mesh there). The answer is no longer `inset_unavailable` for the other looks. On a synthetic 256-voxel cube the lit pixels differ from a level-0 GPU frame by 1 to
+  2 grey levels, and the rectangle gains 5 to 7 dB over a coarse tier-1 frame in MIP, MinIP
+  and with a plane; the isosurface of a 384³ cube gains 1.7 to 2.6 dB and its depth error drops from
+  about 1 voxel to 0.1. `validation/vr_refinement_tiers.py run --modes` measures it.
+
+### VR page: a synthetic load supersedes a recovery at once (#936)
+
+- **A user's Synthetic load now wins over a cube recovery under way.** The page bumped its load
+  generation only when the synthetic cube had been prepared and shown, so a recovery of the
+  backend cube started just before the click could finish first and reopen that cube (with its
+  notice, session and refinement) under the synthetic one. The generation now moves when the
+  load starts, as for a backend load, and the recovery answers `superseded`. The lifecycle check
+  also waits for the synthetic cube to go on show before reading the page, since its
+  preparation runs off the main thread.
+
+### VR page: the flow layer frees its GPU buffers (#937)
+
+- **Leaving a velocity field releases its streamline and arrow buffers.** The page created them
+  (and the line program) but never deleted them, so every field opened and every cube opened
+  after one left the previous ones on the headset's shared GPU memory, visible in the `flow`
+  category of the GPU-bytes count. `FlowLines.dispose()` now deletes them, and the layers call
+  it whenever the scene leaves the flow mode (another table, another field, the cube closed).
+  A rebuild of the same field replaces the buffers' storage, so it holds one copy. A node test
+  builds, rebuilds and removes a flow layer and checks the counted `flow` bytes are back to zero.
+
+### Spectrum channel cursor (#944)
+
+- **The current-channel cursor of a spectrum is drawn only inside the plot's x range.** A
+  spectrum just added to the row was replotted before its axis had the data range, and the
+  cursor at a value in Hz then sat billions of pixels away, an overflow found by a sanitizer
+  run. Nothing was visible, but the cursor now waits for the range that contains it.
+
 ### Code review follow-ups of #904 and #912 (#931)
 
 - **Export Catalogue looks the overlay up again after the save dialog.** A query of the same

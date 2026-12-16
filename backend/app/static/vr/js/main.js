@@ -1428,13 +1428,28 @@ function loadSynthetic(n, { sync = false } = {}) {
   loads.begin('');              // a newer load than any backend load under way
   const t0 = performance.now();
   checkBudget([n, n, n], 'uint8');
-  const data = V.syntheticCube(n);
-  const info = V.syntheticInfo(n);
-  state.load = { generateMs: performance.now() - t0, mb: data.length / 1e6 };
-  return installCube(info, {
-    data, dims: [n, n, n], encoding: 'uint8', lo: 0, hi: 1, factors: [1, 1, 1], mode: 'synthetic',
-    reducedThreshold: 0.25, bunit: '', fullShape: [n, n, n],
-  }, null, '', null, { sync });
+  // A load starts here, as a backend load's does (the load wrapper above): a recovery of
+  // the cube on show, started before it, is superseded now, not when this
+  // cube has been prepared (it could otherwise finish first and reopen the
+  // backend cube under this one).
+  // Counted as loading while it runs, so a recovery waiting for the backend
+  // cube is postponed, not dropped, when this load fails (shell.js).
+  state.loading++;
+  state.loadGen++;
+  let done;
+  try {
+    const data = V.syntheticCube(n);
+    const info = V.syntheticInfo(n);
+    state.load = { generateMs: performance.now() - t0, mb: data.length / 1e6 };
+    done = installCube(info, {
+      data, dims: [n, n, n], encoding: 'uint8', lo: 0, hi: 1, factors: [1, 1, 1], mode: 'synthetic',
+      reducedThreshold: 0.25, bunit: '', fullShape: [n, n, n],
+    }, null, '', null, { sync });
+  } catch (err) {
+    state.loading--;
+    throw err;
+  }
+  return done.finally(() => { state.loading--; });
 }
 
 /** loadSynthetic from a button or the address: a failure said on the card. */

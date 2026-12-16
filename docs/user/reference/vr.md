@@ -399,8 +399,11 @@ into the picture around it; move your head and it fades out at once. It
 shows *full resolution (level 0)* in the status line; if the part of the cube
 you look at does not fit the backend's memory limit
 (`VISIVO_VR_RAYTRACE_BYTES`, 4 GiB) it says the coarser level it used. It is
-not drawn for maximum or minimum intensity, isosurfaces or with a clipping
-plane (the status line says so).
+drawn in every look: emission, maximum or minimum intensity and with a clipping
+plane (the plane's section included), and for an isosurface when the cube is
+large enough that the surface was made from a coarser copy of it (above 256³
+voxels); a smaller cube's surface is already at full resolution and the status
+line says so. It is not drawn when no volume is on show (the status line says why).
 
 ### Velocity fields
 

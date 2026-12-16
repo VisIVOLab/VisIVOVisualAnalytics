@@ -26,6 +26,17 @@ WebSocket drives) from a pyramid the app's own writer built; this script sends
 ``run`` writes ``OUT/LABEL/raw.json`` (and the images); ``report`` collects the
 ``raw.json`` of every label into ``validation/out/vr_refinement_tiers.{md,csv}``.
 The reference's quality is JPEG 100, the compared frames' the page's 95.
+
+The looks of the inset (issue #939): ``run ... --modes mip,minip,iso,clip`` draws,
+instead of the tiers above, the same three poses in each of those looks (the
+mapper's maximum and minimum intensity blends, the isosurface at
+``--threshold`` (against the cube in core: its level 0; the inset is drawn only
+where the cube's surface comes from a coarser proxy, so use a cube over 256^3), a slanted clipping plane through the middle with its section)
+by a level-0 GPU reference, the tier-1 blocks frame and the ray-traced inset
+over it, and writes ``OUT/LABEL-modes/modes.json`` and a table: the PSNR in the
+inset rectangle (tier 1 alone, the composite the page shows, the inset alone)
+and the depth error where the look has a depth (MIP and MinIP have none, the
+mapper writes none).
 """
 from __future__ import annotations
 
@@ -95,13 +106,15 @@ def fits_shape(path: str) -> tuple[int, int, int]:
 
 
 def set_env(*, blocks: bool, budget_bytes: int, pyramid_dir: str | None, raytrace_gib: float | None,
-            extra: dict | None = None) -> None:
+            extra: dict | None = None, in_core: bool = False) -> None:
     """What the render child reads when it starts (``extra``: further variables,
     e.g. VISIVO_XR_MAX_BLOCKS, set for this session only)."""
     for k in ("VISIVO_XR_MAX_BLOCKS", "VISIVO_RENDER_OOC_NODE"):
         os.environ.pop(k, None)
     os.environ.update(extra or {})
-    os.environ["VISIVO_RENDER_OUT_OF_CORE_BYTES"] = "1"
+    # ``in_core``: the whole cube in memory, so an isosurface is made from level 0
+    # (out of core it is made from the pyramid's coarse proxy, at any budget).
+    os.environ["VISIVO_RENDER_OUT_OF_CORE_BYTES"] = str(1 << 60) if in_core else "1"
     os.environ["VISIVO_RENDER_OOC_BUDGET_BYTES"] = str(int(budget_bytes))
     os.environ["VISIVO_XR_BLOCKS"] = "1" if blocks else "0"
     if pyramid_dir:
@@ -338,6 +351,115 @@ async def run_dataset(a) -> dict:
     return raw
 
 
+#: The looks the ``--modes`` run measures: the commands that put a session in each.
+def mode_commands(mode: str, threshold: float, shape_xyz) -> list[dict]:
+    centre = [(n - 1) / 2.0 for n in shape_xyz]
+    return {"composite": [],
+            "mip": [{"type": "set_blend_mode", "mode": 1}],
+            "minip": [{"type": "set_blend_mode", "mode": 2}],
+            "iso": [{"type": "set_threshold", "value": threshold},
+                    {"type": "set_cube_render_mode", "mode": "isosurface"}],
+            "clip": [{"type": "set_clip_plane", "plane": {"origin": centre, "normal": [0.6, 0.0, -0.8],
+                                                           "section_opacity": 0.85}}]}[mode]
+
+
+async def run_modes(a) -> dict:
+    """``run --modes``: per look and pose, the tier-1 blocks frame, the inset and
+    the composite against the level-0 GPU frame of the same look (see the module
+    doc). Fresh sessions for each look."""
+    from app.render_session import _stereo as S
+    from app.render_session import _stereo_inset as I
+    modes = [m for m in a.modes.split(",") if m]
+    nx, ny, nz = fits_shape(a.cube)
+    out_dir = Path(a.out) / f"{a.label}-modes"
+    ref_budget = (nx + 2) * (ny + 2) * (nz + 2) * 4 * 1.02
+    common = dict(pyramid_dir=a.pyramid_dir, raytrace_gib=a.raytrace_gib)
+    raw = {"label": a.label, "cube": os.path.basename(a.cube), "shape_xyz": [nx, ny, nz], "eye_px": a.eye,
+           "threshold": a.threshold, "vmax": a.vmax, "machine": machine(), "inset_deg": INSET_DEG, "records": []}
+    for mode in modes:
+        cmds = mode_commands(mode, a.threshold, (nx, ny, nz))
+        # The reference of an isosurface is the cube in core (tier 1's out-of-core
+        # surface is the proxy's, which is what the inset is to refine).
+        ref_env = dict(blocks=False, budget_bytes=ref_budget, in_core=(mode == "iso"), **common)
+        async with Driver("ref", a.cube, ref_env, a.eye) as ref, \
+                Driver("blocks", a.cube, dict(blocks=True, budget_bytes=a.budget_mib * 2 ** 20, **common), a.eye) as blocks:
+            for d in (ref, blocks):
+                await d.command(look(a.threshold, a.vmax))
+                for c in cmds:
+                    await d.command(c)
+            for pname, spec in POSES.items():
+                pose_kw = spec["pose"]
+                voxel = pose_kw["side"] / max(nx, ny, nz)
+                rf = (await ref.settle(pose_kw, quality=100))[-1]
+                bf = (await blocks.settle(pose_kw, quality=95))[-1]
+                parsed = S.parse_pose(blocks.pose(pose_kw))
+                rects = [dict(zip("xywh", r)) for r in I.inset_rects(parsed.eyes, a.eye, a.eye, INSET_DEG)]
+                zero = [dict(x=0, y=0, w=r["w"], h=r["h"]) for r in rects]
+                i1 = await blocks.inset(pose_kw)
+                i2 = await blocks.inset(pose_kw)
+                rec = {"mode": mode, "pose": pname, "tier": i1.header.get("tier"),
+                       "unavailable": i1.header.get("inset_unavailable"), "inset_first": inset_record(i1),
+                       "inset_again": inset_record(i2), "reference_level": rf.volume.get("level_range")}
+                if i1.header.get("tier") == 2:
+                    ref_rect = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(rf.img), rects)], axis=1)
+                    ref_dep = None if rf.depth is None else np.concatenate(
+                        [M.crop_rect(e, r) for e, r in zip(M.split_eyes(rf.depth), rects)], axis=1)
+                    # Depth where the inset has it: the reference's rectangle against the inset's.
+                    alone = image_metrics(i1.img, ref_rect, zero, i1.depth, ref_dep, voxel)
+                    comp = M.composite_inset(bf.img, i1.img, rects, i1.header["inset"]["feather"])
+                    rec["metrics"] = {
+                        "blocks": image_metrics(bf.img, rf.img, rects, bf.depth, rf.depth, voxel),
+                        "composite": image_metrics(comp, rf.img, rects),
+                        "inset_alone": {k: v for k, v in alone.items() if k != "lit_fraction"},
+                        "depth_source": i1.depth_source, "depth_unavailable": i1.depth_unavailable,
+                        "tier1_depth_unavailable": bf.depth_unavailable}
+                    save(out_dir / "img" / f"{mode}_{pname}_ref.png", rf.img)
+                    save(out_dir / "img" / f"{mode}_{pname}_blocks.png", bf.img)
+                    save(out_dir / "img" / f"{mode}_{pname}_inset.png", i1.img)
+                    # The reference's rectangle above the inset, to compare by eye.
+                    save(out_dir / "img" / f"{mode}_{pname}_pair.png", np.concatenate([ref_rect, i1.img], axis=0))
+                    save(out_dir / "img" / f"{mode}_{pname}_composite.png", comp)
+                    m = rec["metrics"]
+                    print(f"[{a.label}] {mode} {pname}: rect PSNR tier 1 {m['blocks']['rect_psnr']:.1f} -> composite "
+                          f"{m['composite']['rect_psnr']:.1f} dB (inset alone {m['inset_alone']['rect_psnr']:.1f} dB), "
+                          f"depth {depth_text(m['inset_alone'].get('depth_rect'), i1.depth_unavailable)}, "
+                          f"march {i1.volume.get('march_ms')} ms", flush=True)
+                else:
+                    print(f"[{a.label}] {mode} {pname}: tier {rec['tier']} ({rec['unavailable']})", flush=True)
+                raw["records"].append(rec)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "modes.json").write_text(json.dumps(raw, indent=1, default=float))
+    print(modes_table(raw))
+    return raw
+
+
+def depth_text(d: dict | None, unavailable: str | None) -> str:
+    """The depth error of one inset as a cell: median / 95th percentile in
+    level-0 voxels, or why there is none."""
+    if unavailable:
+        return unavailable
+    if not d or d.get("median_vox") is None or d["median_vox"] != d["median_vox"]:
+        return "no sample"
+    return f"{d['median_vox']:.2g} / {d['p95_vox']:.2g} vox"
+
+
+def modes_table(raw: dict) -> str:
+    """The ``--modes`` run as a markdown table, one row per look and pose."""
+    rows = ["| look | pose | tier | rect PSNR tier 1 (dB) | composite | inset alone | depth median / p95, inset | depth, tier 1 | inset ms (first / again) |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    for r in raw["records"]:
+        m = r.get("metrics")
+        if not m:
+            rows.append(f"| {r['mode']} | {r['pose']} | {r['tier']} | {r['unavailable']} | | | | | |")
+            continue
+        rows.append(f"| {r['mode']} | {r['pose']} | {r['tier']} | {M.fmt(m['blocks']['rect_psnr'])} | "
+                    f"{M.fmt(m['composite']['rect_psnr'])} | {M.fmt(m['inset_alone']['rect_psnr'])} | "
+                    f"{depth_text(m['inset_alone'].get('depth_rect'), m['depth_unavailable'])} | "
+                    f"{depth_text(m['blocks'].get('depth_rect'), m['tier1_depth_unavailable'])} | "
+                    f"{r['inset_first']['ms']:.0f} / {r['inset_again']['ms']:.0f} |")
+    return "\n".join(rows)
+
+
 # -- the report ---------------------------------------------------------------------
 
 #: A depth error over fewer samples than this, or with more than this share of the
@@ -572,6 +694,8 @@ def main() -> int:
                    help="skip the level-0 reference (a cube whose level 0 does not fit one GL texture): times only")
     r.add_argument("--pyramid-dir", default=None)
     r.add_argument("--raytrace-gib", type=float, default=None)
+    r.add_argument("--modes", default="", metavar="LIST",
+                   help="mip,minip,iso,clip (issue #939): measure the inset in those looks instead of the tiers")
     r.add_argument("--out", default=str(DEFAULT_OUT))
     p = sub.add_parser("report")
     p.add_argument("--out", default=str(DEFAULT_OUT))
@@ -579,7 +703,7 @@ def main() -> int:
     if a.cmd == "report":
         report(Path(a.out))
         return 0
-    asyncio.run(run_dataset(a))
+    asyncio.run(run_modes(a) if a.modes else run_dataset(a))
     return 0
 
 
