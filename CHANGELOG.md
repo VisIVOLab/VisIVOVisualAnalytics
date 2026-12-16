@@ -41,6 +41,21 @@ through a default mask, and every tool takes its parameters in the Inspector.
   asks for depth scale 4, so a median message is 16 KB at 1024 px per eye, not the 13 to 409 KB of the scale-1 harness.
 - `render_session._stereo.quantise_depth` is the quantisation step of `encode_depth`, so the
   measurement and the payload share it.
+=======
+### Catalogue overlays: all cross-match columns, show only chosen sources (#950)
+
+- **The cross-match keeps the catalogue's columns.** SIMBAD, 2MASS, NVSS and FIRST used to give the
+  Catalogue table a name and a position only. The backend now returns every other column of the answer
+  (`extra`, with `extra_fields` for their order and units, e.g. `Jmag [mag]`), SIMBAD is also asked for
+  object type, spectral type, parallax, redshift and V/B/K magnitudes, and the columns reach the table
+  and *Export Catalogue…* through the same path a loaded file uses. The Size and Angle columns are left
+  out when no source has a size, and the shape column is called *Shape*.
+- **Show only chosen sources.** Pick sources in the table (Cmd/Shift-click) or on the image (Cmd-click),
+  then right-click the table: *Show only selected*, *Hide selected*, *Show all sources*. Hidden sources are
+  not drawn, labelled, hovered or picked and are not in *Publication Figure…*; they stay in the table
+  (greyed) and in the export, which asks whether to write the shown sources or all. Session Data and the
+  table tab read "12 of 788 shown", and reading the same catalogue again keeps the same sources hidden.
+>>>>>>> 1045f4a3 (Catalogue overlays: all cross-match columns, show only chosen sources (#950))
 
 ### VR inset and stereo frames on a node without a GPU (#940)
 

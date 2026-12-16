@@ -21,6 +21,7 @@
 //                  Activation replays the result window from its record.
 
 #include "vtkWindowImage.h"
+#include "CatalogueOverlayPolicy.h"
 #include "app/BackendClient.h"
 #include "app/DatasetName.h"
 #include "app/PhysicalUnits.h"
@@ -700,10 +701,13 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
                 continue;
             Drawn d{ layer.get(), {} };
             std::vector<std::size_t> vertexCounts;
+            // A band toggled off, or a source the user hid (#950), is not drawn.
+            const std::vector<char> shown = visivo::overlays::shownPolylines(
+                    layer->sourceFirstPolyline, layer->sourcePolylineCount, layer->polylineBand,
+                    layer->hiddenBands, layer->hiddenEntries, layer->polylines.size());
             for (std::size_t p = 0; p < layer->polylines.size(); ++p) {
-                if (p < layer->polylineBand.size() && !layer->polylineBand[p].isEmpty()
-                    && layer->hiddenBands.contains(layer->polylineBand[p]))
-                    continue;   // a band toggled off is not drawn
+                if (!shown[p])
+                    continue;
                 d.polylines.push_back(p);
                 vertexCounts.push_back(layer->polylines[p].size());
             }

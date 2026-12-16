@@ -4,6 +4,7 @@
 #include "CatalogueOverlayUtils.h"
 
 #include <QAbstractItemModel>
+#include <QSet>
 #include <QVector>
 #include <QString>
 #include <QStringList>
@@ -25,9 +26,21 @@ public:
     /// ones every catalogue has. A catalogue is not eight numbers, and the
     /// fluxes and flags beside them are usually why it was opened.
     void setExtraFields(const QStringList &fields);
+    /// The sources the user hid (#950), owned by the overlay: their rows stay, greyed, so
+    /// they can be brought back. Null when none are. Call hiddenEntriesChanged() after the
+    /// set changes.
+    void setHiddenEntries(const QSet<int> *hidden);
+    void hiddenEntriesChanged();
+    /// False when no source has a size: the Size and Angle columns are then not there
+    /// (a point catalogue, a cross-match).
+    bool hasSizeColumns() const { return m_hasSizes; }
     /// True when the catalogue actually has parent/child relations. A plain
     /// catalogue has none, and the view must then show no expander column.
     bool isGrouped() const { return m_grouped; }
+
+    /// @p entries and, for each that heads a group, the other bands of it: what hiding or
+    /// keeping a source row of a grouped catalogue acts on.
+    QSet<int> withChildren(const QSet<int> &entries) const;
 
     /// Entry index behind a model index, or -1. The view speaks model indices,
     /// the overlay speaks entry indices; these two translate between them.
@@ -43,7 +56,9 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
 
 private:
-    static constexpr int kFixedColumns = 8;   ///< the columns every catalogue has
+    static constexpr int kFixedColumns = 8;   ///< the columns of a catalogue with sizes
+    /// Name..Y, plus Size and Angle when some source has a size.
+    int fixedColumns() const { return m_hasSizes ? kFixedColumns : kFixedColumns - 2; }
 
     enum class Column
     {
@@ -73,6 +88,8 @@ private:
     bool m_grouped{ false };
     QString m_frameLabel;
     QStringList m_extraFields;
+    const QSet<int> *m_hidden{ nullptr };
+    bool m_hasSizes{ true };
 };
 
 #endif

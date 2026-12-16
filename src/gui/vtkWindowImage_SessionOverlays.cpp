@@ -79,7 +79,7 @@ void vtkWindowImage::refreshOverlayRows()
     for (const auto &layer : this->m_catalogueLayers) {
         view.rows.push_back(vo::catalogueRow(layer->id, layer->name, layer->sourceCount(),
                                              layer->visible, layer->effectiveColour().name(),
-                                             layer->perBand()));
+                                             layer->perBand(), layer->hiddenCount()));
     }
 
     // The image's own contours, once started, then the sets of layers and files.

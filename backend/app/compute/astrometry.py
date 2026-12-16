@@ -460,8 +460,27 @@ def worker_reproject(
 # ── A-04: External catalogue cross-match ─────────────────────────────────────
 
 
+def _cell_text(value) -> str:
+    """One table cell as the text the Catalogue table shows: masked or NaN is empty."""
+    if value is None or (hasattr(value, "mask") and bool(np.any(getattr(value, "mask")))):
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    try:
+        if isinstance(value, (float, np.floating)):
+            return "" if not np.isfinite(value) else f"{float(value):.8g}"
+        return str(value)
+    except Exception:  # noqa: BLE001 — a cell that cannot be written is left blank
+        return ""
+
+
 def _sources_from_table(table, centre_coord, ra_cands, dec_cands, name_cands, catalogue_id):
     """Extract source dicts from an astroquery result table robustly.
+
+    Each source carries ``_row``, its row of ``table``, so that
+    :func:`_attach_extra` can add the catalogue's other columns to the sources that
+    are kept after the footprint crop and the sub-sample (not to every row the
+    service returned).
 
     Column names drift between astroquery/astropy versions (e.g. SIMBAD went
     from ``RA``/``RA_d`` to lowercase ``ra``/``dec`` in degrees around 0.4.9).
@@ -493,7 +512,7 @@ def _sources_from_table(table, centre_coord, ra_cands, dec_cands, name_cands, ca
     name_col = _pick(name_cands)
 
     out: list[dict[str, Any]] = []
-    for row in table:
+    for row_index, row in enumerate(table):
         try:
             ra_v, dec_v = row[ra_col], row[dec_col]
             try:
@@ -520,10 +539,44 @@ def _sources_from_table(table, centre_coord, ra_cands, dec_cands, name_cands, ca
                 "name": name,
                 "catalogue_id": catalogue_id,
                 "separation_arcsec": sep,
+                "_row": row_index,
             })
         except Exception:  # noqa: BLE001 — one bad row must not sink the query
             continue
     return out
+
+
+def _attach_extra(sources, table, ra_cands, dec_cands, name_cands) -> list[str]:
+    """Give each source its ``extra``: the text of every column of ``table`` other than the
+    position and the name, in the order of the labels returned ("Jmag [mag]" when the
+    column has a unit). Removes ``_row``. Only the rows of ``sources`` are written."""
+    colmap = {str(c).lower(): c for c in table.colnames}
+    name_col = next((colmap[c.lower()] for c in name_cands if c.lower() in colmap), None)
+    position_names = {str(c).lower() for c in (*ra_cands, *dec_cands)}
+    labels: list[str] = []
+    columns = []
+    for c in table.colnames:
+        if str(c).lower() in position_names or c == name_col:
+            continue
+        col = table[c]
+        # A multi-dimensional column has no cell that fits a table row.
+        if getattr(col, "ndim", 1) > 1:
+            continue
+        unit = getattr(col, "unit", None)
+        unit_text = str(unit).strip() if unit is not None else ""
+        labels.append(f"{c} [{unit_text}]" if unit_text else str(c))
+        columns.append(col)
+    for src in sources:
+        row = src.pop("_row", None)
+        src["extra"] = [] if row is None else [_cell_text(col[row]) for col in columns]
+    return labels
+
+
+# What SIMBAD is asked for besides the position: object type, spectral type, parallax,
+# redshift and three magnitudes. A field this astroquery does not know is skipped
+# (simbad_add_fields), so the list can name both generations of field names.
+SIMBAD_EXTRA_FIELDS = ("otype", "sp_type", "plx_value", "rvz_redshift",
+                       "flux(V)", "flux(B)", "flux(K)")
 
 
 def worker_crossmatch(
@@ -595,6 +648,11 @@ def worker_crossmatch(
     sources: list[dict[str, Any]] = []
     answered_by = ""
     truncated = False
+    # Labels of the catalogue's own columns, in the order each source's "extra" lists them.
+    extra_fields: list[str] = []
+    # The answer table and the names of its position and name columns, for _attach_extra.
+    answer_table = None
+    answer_cands: tuple = ((), (), ())
 
     # Upstream row cap: query far more rows than the final display cap so the
     # spread-preserving sub-sample below has the full footprint population to draw
@@ -621,7 +679,7 @@ def worker_crossmatch(
                 # older versions need them requested explicitly. A field the library
                 # does not know is skipped; a host that does not answer is not
                 # (issue #922), so the next host is tried.
-                simbad_add_fields(simbad, ("ra", "dec", "ra(d)", "dec(d)"))
+                simbad_add_fields(simbad, ("ra", "dec", "ra(d)", "dec(d)", *SIMBAD_EXTRA_FIELDS))
                 return simbad.query_region(
                     SkyCoord(ra_cen, dec_cen, unit="deg"),
                     radius=search_radius_deg * _u.deg,
@@ -639,6 +697,8 @@ def worker_crossmatch(
             name_cands=("main_id",),
             catalogue_id="SIMBAD",
         )
+        answer_table = result_table
+        answer_cands = (("ra_d", "ra", "raj2000"), ("dec_d", "dec", "dej2000"), ("main_id",))
     else:
         # Vizier
         vizier_cat = VIZIER_CATALOG_IDS.get(catalogue.upper())
@@ -683,6 +743,9 @@ def worker_crossmatch(
                 name_cands=("_2mass", "2mass", "nvss", "first", "name"),
                 catalogue_id=catalogue.upper(),
             )
+            answer_table = table
+            answer_cands = (("raj2000", "_raj2000", "ra"), ("dej2000", "_dej2000", "de", "dec"),
+                            ("_2mass", "2mass", "nvss", "first", "name"))
 
     # Crop to the *valid* image footprint. The cone query radius is the image
     # half-diagonal (the circle circumscribing the rectangular grid), so it returns
@@ -748,6 +811,12 @@ def worker_crossmatch(
         sources = [sources[int(i * step)] for i in range(max_sources)]
         truncated = True
 
+    # The catalogue's other columns, for the sources that are left.
+    if answer_table is not None and sources:
+        extra_fields = _attach_extra(sources, answer_table, *answer_cands)
+    for src in sources:
+        src.pop("_row", None)
+
     return {
         "n_sources": len(sources),
         "truncated": truncated,
@@ -757,6 +826,8 @@ def worker_crossmatch(
         # The host that answered (a mirror when CDS was down): shown, and logged,
         # so a result can be traced to its source.
         "catalogue_host": answered_by,
+        # The catalogue's own columns (each source's "extra" lists their values in this order).
+        "extra_fields": extra_fields,
         "sources": sources,
     }
 

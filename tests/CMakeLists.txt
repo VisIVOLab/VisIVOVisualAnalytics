@@ -349,6 +349,9 @@ add_executable(VisIVOTests
     test_overlay_tree_rows.cpp
     TestCatalogueOverlays.h
     test_catalogue_overlays.cpp
+    TestCatalogueColumns.h
+    test_catalogue_columns.cpp
+    ${VISIVO_ROOT}/src/gui/CatalogueTableModel.cpp
     TestMeasurementList.h
     test_measurement_list.cpp
     TestArrowGesture.h

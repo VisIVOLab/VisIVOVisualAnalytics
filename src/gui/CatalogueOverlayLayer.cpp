@@ -93,6 +93,20 @@ bool CatalogueOverlayLayer::sourceHiddenByBand(std::size_t source) const
     return !band.isEmpty() && hiddenBands.contains(band);
 }
 
+bool CatalogueOverlayLayer::sourceHidden(std::size_t source) const
+{
+    return sourceHiddenByBand(source) || hiddenEntries.contains(static_cast<int>(source));
+}
+
+int CatalogueOverlayLayer::hiddenCount() const
+{
+    int n = 0;
+    for (const int i : hiddenEntries)
+        if (i >= 0 && i < sourceCount())
+            ++n;
+    return n;
+}
+
 QColor CatalogueOverlayLayer::effectiveColour() const
 {
     return colour.isValid() ? colour : QColor(255, 115, 38);
@@ -153,6 +167,8 @@ void CatalogueOverlayLayer::release()
     labelIndices = {};
     labelTexts = {};
     hiddenBands.clear();
+    hiddenEntries.clear();
+    marked.clear();
     summary.clear();
     hovered = selected = -1;
 }
