@@ -40,6 +40,11 @@ depth, the same definition as the mapper's render-to-image depth. The rays
 come from an off-axis pinhole (:class:`RayFan`), so any eye of a headset, or a
 rectangle of it, is drawn. It runs in bands of rows, so a caller can drop it
 between two of them.
+
+The same marcher draws the session's other looks (issue #939, ``MODES``): the
+mapper's maximum and minimum intensity blends, the clipping planes (the rays
+start and end at them) and the isosurface actor's surface, each with the
+depth rule of the GPU frame it lies over.
 """
 from __future__ import annotations
 
@@ -73,6 +78,9 @@ HIT_OPACITY = 0.02
 # A pixel with no sample above zero opacity: a number, not inf (the kernels are
 # compiled with fastmath, which assumes there are no infinities).
 _NONE = 1e30
+#: The looks of the transfer-function marcher (issue #939), the kernel's
+#: ``mode``: the volume mapper's blend modes and the isosurface actor.
+MODES = {"composite": 0, "mip": 1, "minip": 2, "iso": 3}
 
 
 def _basis(camera: Camera):
@@ -225,15 +233,61 @@ if njit is not None:
                 image[py, px, 2] = b
         return image
 
+    @njit(cache=True, nogil=True, fastmath=True)
+    def _sample_c(grid, gx, gy, gz):
+        """:func:`_sample` with the coordinates held inside the grid: a sample
+        on the face of the box a ray ends at must read the face (rounding puts
+        it a hair outside, where ``_sample`` reads 0), or a surface is found
+        where the volume only ends."""
+        nz, ny, nx = grid.shape
+        return _sample(grid, min(max(gx, 0.0), nx - 1.0), min(max(gy, 0.0), ny - 1.0),
+                       min(max(gz, 0.0), nz - 1.0))
+
+    @njit(cache=True, nogil=True, fastmath=True)
+    def _tf_at(val, tlo, tscale, alpha, rgb):
+        """``(opacity, r, g, b)`` of the transfer tables at ``val`` (linear
+        between the samples, the ends held)."""
+        n_tab = alpha.shape[0]
+        f = (val - tlo) * tscale
+        if f <= 0.0:
+            i0, fr = 0, 0.0
+        elif f >= n_tab - 1:
+            i0, fr = n_tab - 2, 1.0
+        else:
+            i0 = int(f)
+            fr = f - i0
+        return (alpha[i0] + fr * (alpha[i0 + 1] - alpha[i0]),
+                rgb[i0, 0] + fr * (rgb[i0 + 1, 0] - rgb[i0, 0]),
+                rgb[i0, 1] + fr * (rgb[i0 + 1, 1] - rgb[i0, 1]),
+                rgb[i0, 2] + fr * (rgb[i0 + 1, 2] - rgb[i0, 2]))
+
+    @njit(cache=True, nogil=True, fastmath=True)
+    def _grad(vol, gx, gy, gz):
+        """The field's gradient at grid coordinates, by central differences
+        one voxel either side (one-sided at the faces), as the isosurface
+        filter takes its normals."""
+        nz, ny, nx = vol.shape
+        xp, xm = min(gx + 1.0, nx - 1.0), max(gx - 1.0, 0.0)
+        yp, ym = min(gy + 1.0, ny - 1.0), max(gy - 1.0, 0.0)
+        zp, zm = min(gz + 1.0, nz - 1.0), max(gz - 1.0, 0.0)
+        ax = (_sample(vol, xp, gy, gz) - _sample(vol, xm, gy, gz)) / (xp - xm) if xp > xm else 0.0
+        ay = (_sample(vol, gx, yp, gz) - _sample(vol, gx, ym, gz)) / (yp - ym) if yp > ym else 0.0
+        az = (_sample(vol, gx, gy, zp) - _sample(vol, gx, gy, zm)) / (zp - zm) if zp > zm else 0.0
+        return ax, ay, az
+
     @njit(parallel=True, cache=True, nogil=True, fastmath=True)
     def _march_tf(vol, rgb, alpha, tlo, tscale, thr, grid_o, inv_sp, box, eye, d00, ddx, ddy,
-                  t_near, t_far, step, hit_acc, row0, row1, width, height, out, first):
+                  t_near, t_far, step, hit_acc, row0, row1, width, height, out, first,
+                  mode, planes, iso, iso_rgb, nmat):
         """Rows ``row0..row1`` of the transfer-function picture (see
         :func:`render_transfer`). Pixel (u, v) looks along ``d00 + u ddx + v
         ddy`` (v down from the top row), whose depth along the eye's axis is
         1, so the ray's parameter t is the depth of its points and a step of
         ``step`` voxels is ``step / |d|`` of it. ``out`` and ``first`` are
-        written with their rows bottom first, as the GPU frames are."""
+        written with their rows bottom first, as the GPU frames are.
+        ``mode`` is :data:`MODES`; ``planes`` (k, 4): each ``n . x >= c`` keeps
+        its side, the ray starts and ends at them; ``iso``, ``iso_rgb`` and
+        ``nmat`` (voxel normals to the eye's) serve the isosurface."""
         n_tab = alpha.shape[0]
         for py in prange(row0, row1):
             orow = height - 1 - py
@@ -247,6 +301,16 @@ if njit is not None:
                 t0, t1 = _span(eye[0], eye[1], eye[2], dx, dy, dz, box)
                 t0 = max(t0, t_near)
                 t1 = min(t1, t_far)
+                for k in range(planes.shape[0]):
+                    s0 = planes[k, 0] * eye[0] + planes[k, 1] * eye[1] + planes[k, 2] * eye[2] - planes[k, 3]
+                    sd = planes[k, 0] * dx + planes[k, 1] * dy + planes[k, 2] * dz
+                    if abs(sd) < 1e-30:
+                        if s0 < 0.0:
+                            t1 = t0 - 1.0
+                    elif sd > 0.0:
+                        t0 = max(t0, -s0 / sd)
+                    else:
+                        t1 = min(t1, -s0 / sd)
                 out[orow, px, 0] = 0.0
                 out[orow, px, 1] = 0.0
                 out[orow, px, 2] = 0.0
@@ -262,6 +326,82 @@ if njit is not None:
                 t = t0 + jitter * dt
                 r, g, b, acc = 0.0, 0.0, 0.0, 0.0
                 hit = _NONE
+                if mode == 3:
+                    # The first crossing of the iso value, from either side:
+                    # bisected between the two samples that straddle it, lit by
+                    # the headlight (the eye's axis) on a two-sided surface.
+                    tp = t
+                    above = _sample_c(vol, (eye[0] + tp * dx - grid_o[0]) * inv_sp,
+                                    (eye[1] + tp * dy - grid_o[1]) * inv_sp,
+                                    (eye[2] + tp * dz - grid_o[2]) * inv_sp) >= iso
+                    while t < t1:
+                        t += dt
+                        if t > t1:
+                            t = t1
+                        now = _sample_c(vol, (eye[0] + t * dx - grid_o[0]) * inv_sp,
+                                      (eye[1] + t * dy - grid_o[1]) * inv_sp,
+                                      (eye[2] + t * dz - grid_o[2]) * inv_sp) >= iso
+                        if now != above:
+                            lo_t, hi_t = tp, t
+                            for _ in range(8):
+                                mid = 0.5 * (lo_t + hi_t)
+                                m = _sample_c(vol, (eye[0] + mid * dx - grid_o[0]) * inv_sp,
+                                            (eye[1] + mid * dy - grid_o[1]) * inv_sp,
+                                            (eye[2] + mid * dz - grid_o[2]) * inv_sp) >= iso
+                                if m == above:
+                                    lo_t = mid
+                                else:
+                                    hi_t = mid
+                            hit = 0.5 * (lo_t + hi_t)
+                            gx = (eye[0] + hit * dx - grid_o[0]) * inv_sp
+                            gy = (eye[1] + hit * dy - grid_o[1]) * inv_sp
+                            gz = (eye[2] + hit * dz - grid_o[2]) * inv_sp
+                            ax, ay, az = _grad(vol, gx, gy, gz)
+                            nx_ = nmat[0, 0] * ax + nmat[0, 1] * ay + nmat[0, 2] * az
+                            ny_ = nmat[1, 0] * ax + nmat[1, 1] * ay + nmat[1, 2] * az
+                            nz_ = nmat[2, 0] * ax + nmat[2, 1] * ay + nmat[2, 2] * az
+                            nl = math.sqrt(nx_ * nx_ + ny_ * ny_ + nz_ * nz_)
+                            lit = abs(nz_) / nl if nl > 1e-30 else 0.0
+                            r, g, b, acc = lit * iso_rgb[0], lit * iso_rgb[1], lit * iso_rgb[2], 1.0
+                            break
+                        tp = t
+                    out[orow, px, 0] = r
+                    out[orow, px, 1] = g
+                    out[orow, px, 2] = b
+                    out[orow, px, 3] = acc
+                    first[orow, px] = hit
+                    continue
+                if mode != 0:
+                    # Maximum or minimum intensity: the extreme of all the
+                    # ray's samples, through the tables once, at the end (the
+                    # mapper's: no step correction, no depth).
+                    best = -_NONE if mode == 1 else _NONE
+                    seen = False
+                    while t < t1:
+                        val = _sample(vol, (eye[0] + t * dx - grid_o[0]) * inv_sp,
+                                      (eye[1] + t * dy - grid_o[1]) * inv_sp,
+                                      (eye[2] + t * dz - grid_o[2]) * inv_sp)
+                        t += dt
+                        if (val > best) if mode == 1 else (val < best):
+                            best = val
+                            seen = True
+                    if not seen:
+                        # A span shorter than the jittered first sample (the
+                        # silhouette of the box): its middle stands for it,
+                        # as the mapper draws that edge in full.
+                        tm = 0.5 * (t0 + t1)
+                        best = _sample(vol, (eye[0] + tm * dx - grid_o[0]) * inv_sp,
+                                       (eye[1] + tm * dy - grid_o[1]) * inv_sp,
+                                       (eye[2] + tm * dz - grid_o[2]) * inv_sp)
+                        seen = True
+                    if seen:
+                        a, cr, cg, cb = _tf_at(best, tlo, tscale, alpha, rgb)
+                        a = min(max(a, 0.0), 1.0)
+                        out[orow, px, 0] = cr * a
+                        out[orow, px, 1] = cg * a
+                        out[orow, px, 2] = cb * a
+                        out[orow, px, 3] = a
+                    continue
                 while t < t1:
                     gx = (eye[0] + t * dx - grid_o[0]) * inv_sp
                     gy = (eye[1] + t * dy - grid_o[1]) * inv_sp
@@ -437,7 +577,9 @@ def transfer_tables(color_tf, opacity_tf, n: int = 4096) -> TransferTables:
 
 def render_transfer(volume: np.ndarray, tables: TransferTables, fan: RayFan, *, grid_origin,
                     spacing: float, box, step: float, hit_opacity: float = HIT_OPACITY,
-                    band_rows: int | None = None, abort=None):
+                    band_rows: int | None = None, abort=None, mode: str = "composite",
+                    clip_planes=(), iso: float | None = None, iso_rgb=(1.0, 1.0, 1.0),
+                    normal_matrix=None):
     """``(rgba, first)`` of ``volume`` seen through ``fan``, or None when
     ``abort()`` said so between two bands of rows.
 
@@ -450,7 +592,26 @@ def render_transfer(volume: np.ndarray, tables: TransferTables, fan: RayFan, *, 
     corrected to ``step``. ``rgba`` (height, width, 4) float32, the colour
     premultiplied by the opacity, rows bottom first; ``first`` (height,
     width): the depth ``t`` of the first sample above zero opacity (inf: none),
-    rows bottom first. Held under :data:`PARALLEL` for each band."""
+    rows bottom first. Held under :data:`PARALLEL` for each band.
+
+    ``mode`` (:data:`MODES`), the looks of the GPU frame this one lies over:
+
+    * ``"composite"``: as above.
+    * ``"mip"``, ``"minip"``: the largest (smallest) value of the ray's
+      samples, through the tables once: its colour, its opacity, with no step
+      correction, as the mapper's maximum and minimum intensity blends. The
+      mapper writes no depth in them, so ``first`` is inf everywhere.
+    * ``"iso"``: the first crossing of ``iso`` along the ray, from either
+      side, opaque, in ``iso_rgb`` (the colour table at the iso value, as the
+      surface's scalars give it) times the headlight's diffuse term
+      ``|n . axis|`` on a two-sided surface: ``normal_matrix`` (3 x 3) takes a
+      gradient of the volume to the eye's space, so the eye's axis is its z.
+      ``first`` is the crossing's depth.
+
+    ``clip_planes``: ``[(normal, c), ...]``, each keeping ``normal . x >= c``
+    in the fan's coordinates (a slab is two): the rays start and end at the
+    planes (the render session passes none for ``"iso"``: its surface actor is
+    not clipped by the volume mapper's planes)."""
     if njit is None:   # pragma: no cover
         raise RuntimeError("Ray-traced volume rendering needs numba.")
     nz, ny, nx = volume.shape
@@ -468,11 +629,20 @@ def render_transfer(volume: np.ndarray, tables: TransferTables, fan: RayFan, *, 
             np.asarray(fan.eye, dtype=np.float64), np.asarray(fan.d00, dtype=np.float64),
             np.asarray(fan.ddx, dtype=np.float64), np.asarray(fan.ddy, dtype=np.float64),
             float(fan.t_near), float(fan.t_far), float(step), float(hit_opacity))
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {sorted(MODES)}.")
+    planes = np.array([[*np.asarray(n, dtype=np.float64), float(c)] for n, c in clip_planes],
+                      dtype=np.float64).reshape(-1, 4)
+    if mode == "iso" and iso is None:
+        raise ValueError("The isosurface needs its value.")
+    extra = (MODES[mode], planes, float(iso if iso is not None else 0.0),
+             np.asarray(iso_rgb, dtype=np.float64),
+             np.eye(3) if normal_matrix is None else np.asarray(normal_matrix, dtype=np.float64))
     for r0 in range(0, h, rows):
         if abort is not None and abort():
             return None
         with PARALLEL:   # one parallel kernel at a time (app/numba_parallel.py)
-            _march_tf(*args, r0, min(h, r0 + rows), w, h, out, first)
+            _march_tf(*args, r0, min(h, r0 + rows), w, h, out, first, *extra)
     first[first >= _NONE] = np.inf
     return out, first
 

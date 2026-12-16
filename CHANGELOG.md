@@ -13,6 +13,21 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### VR inset in every look: MIP, MinIP, isosurface and clipping plane (#939)
+
+- **The ray-traced centre of a still view is no longer limited to emission.** The marcher that
+  draws the inset now has the looks of the GPU frame it lies over: maximum and minimum intensity
+  (the extreme sample through the colour and opacity tables, no depth, as the mapper writes
+  none), the page's clipping plane (the rays start and end at it, the section is composited in
+  front with the nearer depth), and an isosurface (the first crossing of the iso value, lit by
+  the headlight, with the surface's depth), drawn only where it is finer than the surface of the
+  GPU frame (a cube over 256³ voxels: the GPU makes its surface from a coarse copy; below that
+  the frame answers "the isosurface is at full resolution", since a per-pixel surface is no
+  better than the mesh there). The answer is no longer `inset_unavailable` for the other looks. On a synthetic 256-voxel cube the lit pixels differ from a level-0 GPU frame by 1 to
+  2 grey levels, and the rectangle gains 5 to 7 dB over a coarse tier-1 frame in MIP, MinIP
+  and with a plane; the isosurface of a 384³ cube gains 1.7 to 2.6 dB and its depth error drops from
+  about 1 voxel to 0.1. `validation/vr_refinement_tiers.py run --modes` measures it.
+
 ### Code review follow-ups of #904 and #912 (#931)
 
 - **Export Catalogue looks the overlay up again after the save dialog.** A query of the same

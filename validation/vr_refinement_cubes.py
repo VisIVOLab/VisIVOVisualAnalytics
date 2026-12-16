@@ -125,6 +125,9 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=1024)
     ap.add_argument("--nz", type=int, default=None, help="channels (default n for multiscale, 256 for hidisc)")
     ap.add_argument("--no-pyramid", action="store_true")
+    ap.add_argument("--invert", action="store_true",
+                    help="dim bodies in a bright field (1 - 0.8 v, v clipped to 0..1): a cube whose "
+                         "minimum-intensity projection shows something")
     a = ap.parse_args()
     out = Path(a.outdir)
     out.mkdir(parents=True, exist_ok=True)
@@ -132,10 +135,13 @@ def main() -> None:
         build(Path(a.cube), out)
         return
     nz = a.nz or (a.n if a.kind == "multiscale" else 256)
-    path = out / f"{a.kind}_{a.n}x{a.n}x{nz}.fits"
+    path = out / f"{a.kind}{'_inverse' if a.invert else ''}_{a.n}x{a.n}x{nz}.fits"
     t0 = time.time()
     cube = open_cube(str(path), a.n, a.n, nz, f"synthetic {a.kind}")
     (fill_multiscale if a.kind == "multiscale" else fill_hidisc)(cube, a.n)
+    if a.invert:
+        for z in range(cube.shape[0]):
+            cube[z] = 1.0 - 0.8 * np.clip(cube[z], 0.0, 1.0)
     cube.flush()
     del cube
     print(f"wrote {path} in {time.time() - t0:.0f} s", flush=True)

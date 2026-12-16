@@ -28,6 +28,7 @@ from tests.test_render_stereo import (DIST, IPD, N, RADIUS, SIDE, _can_render, _
 vtk = pytest.importorskip("vtk")
 
 from app.render_session import _ooc  # noqa: E402
+from app.render_session._clip_plane import parse_clip_plane  # noqa: E402
 from app.render_session._common import SessionStats, _build_color_tf, _build_opacity_tf  # noqa: E402
 
 VOXEL = SIDE / N                      # metres per voxel of the synthetic cube
@@ -249,6 +250,113 @@ def test_the_first_hit_is_where_the_opacity_starts_and_the_box_limits_the_pictur
     np.testing.assert_array_equal(a, b)
 
 
+def _march(vol, tab, **kw):
+    return vr.render_transfer(vol, tab, _fan(), grid_origin=(0, 0, 0), spacing=1.0,
+                              box=(0, 7, 0, 7, 0, 15), step=kw.pop("step", 0.5), **kw)
+
+
+def test_mip_and_minip_take_the_ray_s_extreme_through_the_tables_once_and_have_no_depth():
+    # The opacity is the value; one colour. A plateau of 0.8 in a field of 0.2:
+    # the maximum is the plateau's opacity whatever the step (no step
+    # correction: the mapper draws these blends so), the minimum the field's.
+    tab = _tables([(0.0, 0.0), (1.0, 1.0)])
+    hill = np.full((16, 8, 8), 0.2, np.float32)
+    hill[5:11] = 0.8
+    pit = np.full((16, 8, 8), 0.9, np.float32)
+    pit[5:11] = 0.3
+    for step in (0.25, 0.5, 1.0):
+        rgba, first = _march(hill, tab, mode="mip", step=step)
+        mid = rgba[3:5, 3:5]
+        np.testing.assert_allclose(mid[..., 3], 0.8, atol=1e-3)
+        np.testing.assert_allclose(mid[..., 0], 0.8, atol=1e-3)           # premultiplied
+        np.testing.assert_allclose(mid[..., 2], 0.2, atol=1e-3)
+        assert np.isinf(first).all()
+        rgba, first = _march(pit, tab, mode="minip", step=step)
+        np.testing.assert_allclose(rgba[3:5, 3:5, 3], 0.3, atol=1e-3)
+        assert np.isinf(first).all()
+    # Every ray that crosses the box has its extreme, whatever its jittered start.
+    rgba, _ = _march(hill, tab, mode="mip", step=4.0)
+    assert (rgba[..., 3] >= 0.19).all()
+
+
+def test_clipping_planes_start_and_end_the_rays_and_a_slab_is_two():
+    # The slab of the opacity test (value 1, z 5 to 10, 0.2 a voxel): kept from
+    # the plane z = 8 up, 2 voxels of it at full opacity and the top ramp's
+    # half, 1 - 0.8^2.5; the first hit cannot be in front of the plane.
+    vol = np.zeros((16, 8, 8), np.float32)
+    vol[5:11] = 1.0
+    tab = _tables([(0.0, 0.0), (0.4, 0.0), (0.5, 0.2), (1.0, 0.2)])
+    up = np.array([0.0, 0.0, 1.0])
+    rgba, first = _march(vol, tab, clip_planes=[(up, 8.0)])
+    assert rgba[3:5, 3:5, 3].mean() == pytest.approx(1 - 0.8 ** 2.5, abs=0.05)
+    assert np.all(first[3:5, 3:5] >= 18.0 - 1e-3)                    # depth = z + 10
+    # The side the other normal keeps: the front half, z up to 8: 3 voxels and a ramp's half.
+    rgba, first = _march(vol, tab, clip_planes=[(-up, -8.0)])
+    assert rgba[3:5, 3:5, 3].mean() == pytest.approx(1 - 0.8 ** 3.5, abs=0.05)
+    assert np.all(first[3:5, 3:5] < 17.9)
+    # A slab, z 7 to 9: two voxels at full opacity.
+    rgba, _ = _march(vol, tab, clip_planes=[(up, 7.0), (-up, -9.0)])
+    assert rgba[3:5, 3:5, 3].mean() == pytest.approx(1 - 0.8 ** 2.0, abs=0.04)
+    # A plane the ray runs along and that keeps nothing of the picture, and one that keeps all of it.
+    none, first = _march(vol, tab, clip_planes=[(np.array([1.0, 0.0, 0.0]), 20.0)])
+    assert none.max() == 0 and np.isinf(first).all()
+    all_, _ = _march(vol, tab, clip_planes=[(up, -100.0)])
+    np.testing.assert_allclose(all_, _march(vol, tab)[0])
+    # In MIP the planes limit the ray as well: the plateau at z 5..10 is cut away above z = 12.
+    hill = np.full((16, 8, 8), 0.2, np.float32)
+    hill[5:11] = 0.8
+    rgba, _ = _march(hill, _tables([(0.0, 0.0), (1.0, 1.0)]), mode="mip", clip_planes=[(up, 12.0)])
+    assert rgba[3:5, 3:5, 3].mean() == pytest.approx(0.2, abs=1e-3)
+
+
+def test_the_isosurface_is_the_first_crossing_lit_by_the_headlight_from_either_side():
+    # A field R - r: the sphere of radius 3 about (3.5, 3.5, 8). Looking down
+    # +z from z = -10 the rays through the middle meet it at z = 5 (depth 15),
+    # head on: the full diffuse term; towards the silhouette it falls to zero.
+    z, y, x = np.mgrid[0:16, 0:8, 0:8].astype(np.float32)
+    r = np.sqrt((x - 3.5) ** 2 + (y - 3.5) ** 2 + (z - 8.0) ** 2)
+    tab = _tables([(-5.0, 1.0), (5.0, 1.0)], lo=-5.0, hi=5.0)
+    fan = _fan()
+    u, v = np.meshgrid(np.arange(8) + 0.5, np.arange(8) + 0.5)
+    d = fan.d00 + u[..., None] * fan.ddx + v[..., None] * fan.ddy
+    o = fan.eye - np.array([3.5, 3.5, 8.0])
+    b, c = (d * o).sum(-1), (d * d).sum(-1)
+    disc = b * b - c * (o @ o - 9.0)
+    exact = np.where(disc >= 0, (-b - np.sqrt(np.abs(disc))) / c, np.inf)[::-1]   # rows bottom first
+    for field, sign in ((3.0 - r, 1.0), (r - 3.0, -1.0)):
+        rgba, first = _march(field.astype(np.float32), tab, mode="iso", iso=0.0,
+                             iso_rgb=(1.0, 0.5, 0.25))
+        mid = rgba[3:5, 3:5]
+        np.testing.assert_allclose(first[3:5, 3:5], exact[3:5, 3:5], atol=0.12)   # trilinear, not the sphere
+        assert np.all(mid[..., 3] == 1.0) and mid[..., 0].min() > 0.85
+        np.testing.assert_allclose(mid[..., 1] / mid[..., 0], 0.5, rtol=1e-3)
+        # Every pixel the sphere covers is opaque; the rim is darker than the middle.
+        drawn = rgba[..., 3] == 1.0
+        assert drawn.sum() >= 12 and np.array_equal(drawn, np.isfinite(exact))
+        assert rgba[..., 0][drawn].max() > 2 * rgba[..., 0][drawn].min()
+    # The normals go through ``normal_matrix``: a light along the axis seen
+    # through a matrix that turns z into x sees the sphere's side, not its front.
+    turned = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+    rgba, _ = _march((3.0 - r).astype(np.float32), tab, mode="iso", iso=0.0, normal_matrix=turned)
+    assert rgba[3:5, 3:5, 0].max() < 0.3
+    # The surface is open where the volume ends: a volume that is above the
+    # iso value everywhere has no crossing, whatever the rays' rounding at its faces.
+    rgba, first = _march(np.ones((16, 8, 8), np.float32), tab, mode="iso", iso=0.5)
+    assert np.isinf(first).all() and rgba.max() == 0
+    rng = np.random.default_rng(1)
+    for _ in range(10):
+        wobble = _fan()
+        wobble = vr.RayFan(wobble.eye + rng.normal(0, 0.3, 3), wobble.d00 + rng.normal(0, 0.02, 3),
+                           wobble.ddx, wobble.ddy, wobble.t_near, wobble.t_far, 8, 8)
+        _, first = vr.render_transfer(np.ones((16, 8, 8), np.float32), tab, wobble, grid_origin=(0, 0, 0),
+                                      spacing=1.0, box=(0, 7, 0, 7, 0, 15), step=0.5, mode="iso", iso=0.5)
+        assert np.isinf(first).all()
+    with pytest.raises(ValueError, match="value"):
+        _march(vol := np.zeros((16, 8, 8), np.float32), tab, mode="iso")
+    with pytest.raises(ValueError, match="mode"):
+        _march(vol, tab, mode="sum")
+
+
 def test_the_transfer_tables_are_the_functions_themselves_and_the_ends_are_held():
     c = vtk.vtkColorTransferFunction()
     c.AddRGBPoint(0.0, 0, 0, 0)
@@ -400,15 +508,130 @@ def test_without_depth_the_frame_says_so_and_a_video_request_still_gives_a_jpeg(
     assert header["color"]["format"] == "jpeg" and jpeg[:2] == b"\xff\xd8" and header["tier"] == 2
 
 
-def test_a_look_the_marcher_does_not_draw_is_refused_with_its_reason():
-    for change, why in ((lambda s: setattr(s.view, "blend_mode", 1), "MIP"),
-                        (lambda s: setattr(s, "_iso_actor", types.SimpleNamespace(GetVisibility=lambda: 1)), "isosurface"),
-                        (lambda s: setattr(s, "_volume", types.SimpleNamespace(GetVisibility=lambda: 0)), "no volume"),
-                        (lambda s: setattr(s, "_clip_plane", object()), "clipping plane")):
+def test_a_session_without_a_volume_or_a_transfer_function_is_refused_with_its_reason():
+    for change, why in ((lambda s: setattr(s, "_volume", types.SimpleNamespace(GetVisibility=lambda: 0)), "no volume"),
+                        (lambda s: setattr(s, "_opacity_tf", None), "transfer function")):
         session = _Session()
         change(session)
         with pytest.raises(I.InsetUnavailable, match=why):
             session._render_inset_frame_on_thread(S.parse_pose(pose(1, 64, inset=True)))
+
+
+def _surface(session, value=0.5, spacing=2.0):
+    """The session in isosurface mode: the volume hidden, the surface on show,
+    made by tier 1 from samples ``spacing`` apart (a coarser surface than the
+    inset's level 0, so that there is something to refine)."""
+    session._surface_spacing = lambda: spacing
+    session._volume = types.SimpleNamespace(GetVisibility=lambda: 0)
+    session._iso_actor = types.SimpleNamespace(GetVisibility=lambda: 1)
+    session.view.threshold = value
+    return session
+
+
+def test_mip_and_minip_are_drawn_and_have_no_depth_as_the_mappers_frames_have_none():
+    for blend, name in ((1, "MIP"), (2, "MinIP")):
+        session = _Session(1.0 - 0.5 * _sphere_values(), threshold=0.1)
+        session.view.blend_mode = blend
+        frame, _ = _frame(session)
+        header, img, dist = _decode(frame)
+        assert header["tier"] == 2 and header["volume"]["renderer"] == "raytrace"
+        assert header["depth"] is None and dist is None and header["reprojection"] == "pose"
+        assert header["depth_unavailable"] == f"no first-hit depth in {name}"
+        assert (img.max(axis=2) > 20).mean() > 0.2          # the cube's footprint, lit
+
+
+def test_the_isosurface_inset_is_drawn_only_where_it_refines_the_surface_of_tier_1(pyramid, monkeypatch):
+    p = S.parse_pose(pose(2, 96, inset=True))
+    # In core the surface is made from the cube itself, and out of core from a
+    # proxy of the cube's size when it fits 256^3: level 0, nothing to refine,
+    # and the tier-1 frame answers (before any region is read).
+    for session in (_surface(_Session(), spacing=1.0), _surface(_Session(ooc=pyramid), spacing=1.0)):
+        with pytest.raises(I.InsetUnavailable, match=I.ISO_FULL_RESOLUTION):
+            session._render_inset_frame_on_thread(p)
+    assert pyramid._rt_region is None
+    # The real thing: an in-core session's surface comes from its own image.
+    plain = _Session()
+    plain._volume = types.SimpleNamespace(GetVisibility=lambda: 0)
+    plain._iso_actor = types.SimpleNamespace(GetVisibility=lambda: 1)
+    plain.view.threshold = 0.5
+    assert plain._surface_spacing() == 1.0
+    with pytest.raises(I.InsetUnavailable, match="full resolution"):
+        plain._render_inset_frame_on_thread(p)
+    # A proxy of every other voxel (a cube over 256^3): the inset's level 0 refines it.
+    pyramid.proxy_grid = ((0.5, 0.5, 0.5), 2.0)
+    assert _Session(ooc=pyramid)._surface_spacing() == 2.0       # out of core: the proxy's
+    out = _surface(_Session(ooc=pyramid), spacing=2.0)._render_inset_frame_on_thread(p)
+    assert out.header["tier"] == 2 and out.header["volume"]["level"] == 0
+    # ... but not when the budget only gives it the proxy's own level: the region is let go.
+    monkeypatch.setenv("VISIVO_VR_RAYTRACE_BYTES", str((N + 2) ** 3 * 4 // 4))
+    with pytest.raises(I.InsetUnavailable, match="full resolution"):
+        _surface(_Session(ooc=pyramid), spacing=2.0)._render_inset_frame_on_thread(p)
+    assert pyramid._rt_region is None
+
+
+def test_the_isosurface_is_drawn_with_its_surface_depth_and_ignores_the_crop():
+    session = _surface(_Session())
+    frame, _ = _frame(session)
+    header, img, dist = _decode(frame)
+    assert header["tier"] == 2 and header["depth"]["source"] == "raytrace-surface"
+    for i, ex in enumerate((-IPD / 2, IPD / 2)):
+        r = header["inset"]["eyes"][i]
+        want = expected_distance(192, ex)[r["y"]:r["y"] + r["h"], r["x"]:r["x"] + r["w"]]
+        got = dist[:, i * r["w"]:(i + 1) * r["w"]]
+        both = np.isfinite(got) & np.isfinite(want)
+        assert both.sum() > 0.9 * np.isfinite(want).sum()
+        # The 0.5 level of a voxelised sphere lies within half a voxel of its radius.
+        assert np.median(np.abs(got[both] - want[both])) / VOXEL < 0.75
+        lit = img[:, i * r["w"]:(i + 1) * r["w"]].max(axis=2)
+        # Head-on in the middle, grazing towards the silhouette.
+        assert lit[lit.shape[0] // 2 - 2:lit.shape[0] // 2 + 3, lit.shape[1] // 2 - 2:lit.shape[1] // 2 + 3].mean() \
+            > 1.5 * lit[np.isfinite(got) & (lit > 0)].min()
+    # The surface actor is not cropped by the volume mapper's box: nor is the inset.
+    cropped = _surface(_Session())
+    cropped._crop_voxel = (-0.5, N / 2.0, -0.5, N / 2.0, -0.5, N / 2.0)
+    again, _ = _frame(cropped)
+    np.testing.assert_array_equal(_decode(again)[1], img)
+
+
+def test_a_clipping_plane_starts_the_rays_at_it_and_its_section_is_in_front():
+    plain, _ = _frame(_Session())
+    h0, img0, d0 = _decode(plain)
+    centre = float(N - 1) / 2.0
+    # Keep the far half (the eye is at +z): the first hit of the middle rays is the
+    # plane, the sphere's radius further than its front surface.
+    far = _Session()
+    far._clip_plane = parse_clip_plane({"origin": [centre] * 3, "normal": [0, 0, -1]})
+    h1, img1, d1 = _decode(_frame(far)[0])
+    mid = np.s_[d0.shape[0] // 2 - 2:d0.shape[0] // 2 + 3, d0.shape[1] // 4 - 2:d0.shape[1] // 4 + 3]
+    assert h1["tier"] == 2 and h1["depth"]["source"] == "raytrace-first-hit"
+    assert np.median(d1[mid] - d0[mid]) / VOXEL == pytest.approx(RADIUS, abs=2.0)
+    # The near half is kept: the front is untouched.
+    near = _Session()
+    near._clip_plane = parse_clip_plane({"origin": [centre] * 3, "normal": [0, 0, 1]})
+    _, _, d2 = _decode(_frame(near)[0])
+    np.testing.assert_allclose(d2[mid], d0[mid], atol=VOXEL)
+    # With the page's own functions the section is composited in front: red at
+    # the section's opacity over the volume, at the plane's depth.
+    section = _Session()
+    section._clip_plane = parse_clip_plane({"origin": [centre] * 3, "normal": [0, 0, -1],
+                                            "section_opacity": 0.85})
+    section.view.explicit_tf = ([[0.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]],
+                                [[0.0, 0.0], [0.4, 0.0], [0.5, 1.0], [1.0, 1.0]])
+    h3, img3, d3 = _decode(_frame(section)[0])
+    centre_px = (img3.shape[0] // 2, img3.shape[1] // 4)
+    assert img1[centre_px][1] > 150 and img3[centre_px][1] < 0.3 * img1[centre_px][1] + 5
+    np.testing.assert_allclose(d3[mid], d1[mid], atol=VOXEL)
+    # The planes the marcher takes are the ones the page keeps (ClipPlane.keeps).
+    rng = np.random.default_rng(3)
+    pts = rng.uniform(0, N, size=(200, 3))
+    for spec in ({"origin": [10, 20, 30], "normal": [1, 2, -1]},
+                 {"origin": [30, 30, 30], "normal": [0, 1, 1], "thickness": 12.0}):
+        clip = parse_clip_plane(spec)
+        kept = np.ones(len(pts), bool)
+        for n, c in I.clip_planes(clip):
+            kept &= pts @ n >= c
+        np.testing.assert_array_equal(kept, clip.keeps(pts))
+    assert I.clip_planes(None) == []
 
 
 def test_a_crop_limits_the_inset_to_the_box_and_the_region_follows_it():
@@ -789,17 +1012,12 @@ async def test_the_inset_looks_like_the_volume_mappers_frame_of_the_same_pose(tm
         # The inset was answered once: the next frame is the GPU's again.
         await session.apply_command(pose(3, size, dist=0.65, depth={"scale": 1}))
         after = await session.render_frame()
-        # MIP is not drawn by the marcher: the answer is the GPU's frame, with the reason.
-        await session.apply_command({"type": "set_blend_mode", "mode": 1})
-        await session.apply_command(pose(4, size, dist=0.65, inset=True))
-        mip = await session.render_frame()
     finally:
         await session.close()
     h1, a, d1 = _decode(gpu)
     h2, b, d2 = _decode(inset)
     assert h1["tier"] == 1 and h2["tier"] == 2 and "inset" not in h1
     assert _decode(after)[0]["tier"] == 1 and _decode(after)[0]["pose_id"] == 3
-    assert mip.header["tier"] == 1 and "MIP" in mip.header["inset_unavailable"]
     for i in range(2):
         r = h2["inset"]["eyes"][i]
         ref = a[r["y"]:r["y"] + r["h"], i * size + r["x"]:i * size + r["x"] + r["w"]]
@@ -810,6 +1028,82 @@ async def test_the_inset_looks_like_the_volume_mappers_frame_of_the_same_pose(tm
         assert diff[lit].mean() < 3.0 and np.percentile(diff[lit], 95) < 8.0
         gd = d1[r["y"]:r["y"] + r["h"], i * size + r["x"]:i * size + r["x"] + r["w"]]
         md = d2[:, i * r["w"]:(i + 1) * r["w"]]
+        both = np.isfinite(gd) & np.isfinite(md)
+        assert both.sum() > 0.9 * np.isfinite(gd).sum()
+        assert np.median(np.abs(gd[both] - md[both])) / VOXEL < 0.5
+
+
+_MODE_COMMANDS = {
+    "mip": [{"type": "set_blend_mode", "mode": 1}],
+    "minip": [{"type": "set_blend_mode", "mode": 2}],
+    "iso": [{"type": "set_threshold", "value": 0.35}, {"type": "set_cube_render_mode", "mode": "isosurface"}],
+    # The page's own functions (so the section is drawn), a slanted plane through the middle.
+    "clip": [{"type": "set_transfer_functions",
+              "color": [[0.0, 0, 0, 0], [0.1, 0.25, 0.05, 0.0], [0.4, 0.9, 0.4, 0.05], [1.0, 1.0, 1.0, 0.8]],
+              "opacity": [[0.0, 0.0], [0.1, 0.0], [0.1001, 0.08], [1.0, 0.8]]},
+             {"type": "set_clip_plane", "plane": {"origin": [31.5, 31.5, 31.5], "normal": [0.6, 0.0, -0.8]}}],
+}
+
+
+@pytest.mark.skipif(not _can_render(), reason="needs macOS with a logged-in user, or "
+                    "VISIVO_TEST_EGL_RENDER=1 on a host with a real EGL GPU")
+@pytest.mark.parametrize("mode", sorted(_MODE_COMMANDS))
+async def test_the_inset_of_every_look_matches_the_volume_mappers_frame_of_the_same_pose(tmp_path, mode):
+    """MIP, MinIP, isosurface and clipping plane (issue #939): the inset is no
+    longer refused, and the lit pixels of its rectangle differ from the GPU
+    frame's by less than 3 grey levels on average and 8 at the 95th
+    percentile; the depth (clipping plane: the mapper writes none in MIP and
+    MinIP, and the header says so) agrees within half a voxel. An isosurface of
+    a cube in core is refused: tier 1 draws it from level 0 already."""
+    from app.render_session._process import RenderSessionProcess
+
+    z, y, x = np.mgrid[0:N, 0:N, 0:N].astype(np.float32)
+    c = (N - 1) / 2.0
+    r = np.sqrt((x - c) ** 2 + (y - c) ** 2 + (z - c) ** 2)
+    data = (np.clip((24 - r) / 10.0, 0, 1) ** 1.5 * (0.6 + 0.4 * np.sin(x / 5.0) * np.cos(y / 7.0))
+            ).astype(np.float32)
+    data /= data.max()
+    if mode == "minip":                       # a dim body in a bright field: its minimum is the body's
+        data = (1.0 - 0.8 * data).astype(np.float32)
+    path = tmp_path / "soft.fits"
+    fits.PrimaryHDU(data).writeto(path)
+    size = 256
+    session = RenderSessionProcess("inset939", str(path))
+    await session.initialize()
+    try:
+        await session.apply_command({"type": "set_threshold", "value": 0.1})
+        for command in _MODE_COMMANDS[mode]:
+            await session.apply_command(command)
+        await session.apply_command(pose(1, size, dist=0.65, depth={"scale": 1}))
+        gpu = await session.render_frame()
+        await session.apply_command(pose(2, size, dist=0.65, depth={"scale": 1}, inset={"angle_deg": 70}))
+        inset = await session.render_frame()
+    finally:
+        await session.close()
+    h1, a, d1 = _decode(gpu)
+    h2, b, d2 = _decode(inset)
+    if mode == "iso":
+        # The cube is in core: tier 1's surface is made from level 0 already, and
+        # the answer is that frame, with the reason (the inset refines only a
+        # coarser surface; the shading and the depth are checked in the
+        # marcher's unit tests and by validation/vr_refinement_tiers.py --modes).
+        assert h2["tier"] == 1 and h2["inset_unavailable"] == I.ISO_FULL_RESOLUTION
+        return
+    assert h1["tier"] == 1 and h2["tier"] == 2 and "inset_unavailable" not in h2, h2.get("inset_unavailable")
+    if mode in ("mip", "minip"):
+        assert h2["depth"] is None and "no first-hit depth" in h2["depth_unavailable"]
+    for i in range(2):
+        rr = h2["inset"]["eyes"][i]
+        ref = a[rr["y"]:rr["y"] + rr["h"], i * size + rr["x"]:i * size + rr["x"] + rr["w"]]
+        got = b[:, i * rr["w"]:(i + 1) * rr["w"]]
+        lit = np.maximum(ref.max(axis=2), got.max(axis=2)) > 20
+        assert lit.sum() > 500
+        diff = np.abs(ref - got).mean(axis=2)
+        assert diff[lit].mean() < 3.0 and np.percentile(diff[lit], 95) < 8.0
+        if h2["depth"] is None:
+            continue
+        gd = d1[rr["y"]:rr["y"] + rr["h"], i * size + rr["x"]:i * size + rr["x"] + rr["w"]]
+        md = d2[:, i * rr["w"]:(i + 1) * rr["w"]]
         both = np.isfinite(gd) & np.isfinite(md)
         assert both.sum() > 0.9 * np.isfinite(gd).sum()
         assert np.median(np.abs(gd[both] - md[both])) / VOXEL < 0.5
