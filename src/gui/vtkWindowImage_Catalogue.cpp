@@ -1612,19 +1612,28 @@ void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
 void vtkWindowImage::exportCatalogueOverlay()
 {
     // The overlay of the active tab: one file per catalogue, which is what a table is.
-    const CatalogueOverlayLayer *activeLayer = this->activeCatalogue();
-    if (!activeLayer || activeLayer->entries.empty()) {
+    const CatalogueOverlayLayer *chosen = this->activeCatalogue();
+    if (!chosen || chosen->entries.empty()) {
         statusBar()->showMessage(u"No catalogue overlay to export."_s, 4000);
         return;
     }
+    // Only the id outlives the dialog: a query of the same catalogue that
+    // finishes while it is open replaces the overlay (same id, new object), and
+    // a removal deletes it. It is looked up again once the dialog closes.
+    const int overlayId = chosen->id;
     const QString path = visivo::runFileSheet(this, visivo::FileSheetKind::SaveFile,
             u"Export Catalogue"_s,
             QFileInfo(this->filepath).completeBaseName() + u"_"_s
-                    + QString(activeLayer->name).replace(QRegularExpression(u"[^A-Za-z0-9_.-]+"_s), u"_"_s)
+                    + QString(chosen->name).replace(QRegularExpression(u"[^A-Za-z0-9_.-]+"_s), u"_"_s)
                     + u"_catalogue.csv"_s,
             u"CSV (*.csv);;All files (*)"_s);
     if (path.isEmpty())
         return;
+    const CatalogueOverlayLayer *activeLayer = this->catalogueLayerById(overlayId);
+    if (!activeLayer || activeLayer->entries.empty()) {
+        statusBar()->showMessage(u"The catalogue overlay was removed: nothing exported."_s, 4000);
+        return;
+    }
 
     // Written to a temporary and renamed into place: a failure halfway (a full
     // disk) must not leave a truncated catalogue where a good one was, and must
