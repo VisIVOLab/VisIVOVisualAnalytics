@@ -614,13 +614,13 @@ bool vtkWindowImage::updateRegionFromDisplayPosition(int displayX, int displayY)
     return true;
 }
 
-QString vtkWindowImage::baseLayerLabel() const
+QString vtkWindowImage::baseLayerLabel(int maxChars) const
 {
     if (!this->layers || this->layers->rowCount() <= 1)
         return {};
     const QString name = this->layers->data(this->layers->index(this->layers->getMasterIndex()),
                                             Qt::DisplayRole).toString();
-    return visivo::readoutLayerName(name) + u" (base)"_s;
+    return visivo::readoutLayerName(name, maxChars) + u" (base)"_s;
 }
 
 void vtkWindowImage::updateRegionReadout()
@@ -695,15 +695,10 @@ void vtkWindowImage::updateRegionReadout()
     // on all of them with other values, so the readout names the one it measured (#948). The
     // unit is always said: a bare number is not a measurement.
     const QString unit = this->layerShownUnit(this->layers->getMasterIndex());
-    QString text = visivo::regionReadoutText(shapeLabel, quick.sum, quick.mean, quick.validCount,
-                                             quick.sampled, this->baseLayerLabel(), unit);
-    if (m_regionStatsPending)
-        text += u"\nComputing the statistics on the full-resolution data…"_s;
-    m_regionReadout->setText(text);
     // Never wider than the viewport it floats in: a long shape name plus two
     // figures on a narrow window would run out past the right edge, where there
-    // is nothing to clip it.
-    m_regionReadout->setMaximumWidth(std::max(120, ui->vtk->width() - 24));
+    // is nothing to clip it. In a panel it is the panel's plot (below), narrower still.
+    int maxWidth = std::max(120, ui->vtk->width() - 24);
     // In panels the box sits in the active panel's plot, clear of its axes (the bottom-left of
     // the whole window is the corner of another panel's axis strip, #948).
     QRectF plot;   // the active panel's plot in the widget's logical pixels; empty without panels
@@ -724,9 +719,27 @@ void vtkWindowImage::updateRegionReadout()
             gutter = QSizeF(room.left / dpr, room.bottom / dpr);
         }
     }
+    if (plot.isValid())
+        maxWidth = std::max(120, static_cast<int>(plot.width() - gutter.width() - 16));
+    // The name gives way before the numbers and their unit do: a shorter form of the name,
+    // then the name above the numbers, then no name (#948). The box's own padding and border
+    // are not in the text's width.
+    {
+        m_regionReadout->ensurePolished();   // the style sheet's font, not the default one
+        const QFontMetrics fm(m_regionReadout->font());
+        constexpr int kBoxChrome = 24;
+        const QStringList names = this->layers && this->layers->rowCount() > 1
+                ? QStringList{ this->baseLayerLabel(34), this->baseLayerLabel(16) }
+                : QStringList{};
+        QString text = visivo::regionReadoutFitted(
+                shapeLabel, quick.sum, quick.mean, quick.validCount, quick.sampled, names, unit,
+                maxWidth - kBoxChrome, [&fm](const QString &t) { return fm.horizontalAdvance(t); });
+        if (m_regionStatsPending)
+            text += u"\nComputing the statistics on the full-resolution data…"_s;
+        m_regionReadout->setText(text);
+        m_regionReadout->setMaximumWidth(maxWidth);
+    }
     if (plot.isValid()) {
-        m_regionReadout->setMaximumWidth(
-                std::max(120, static_cast<int>(plot.width() - gutter.width() - 16)));
         m_regionReadout->adjustSize();
         const auto spot = visivo::readoutSpotInPlot(plot.left(), plot.top(), plot.bottom(),
                                                     gutter.width(), gutter.height(),

@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QList>
 #include <QPair>
+#include <QSize>
 #include <QString>
 #include <QVector>
 
@@ -78,6 +79,9 @@ protected:
     /// Sees ResultPlotRow::kHostedProperty set: the result is a tab of the row under the image
     /// (#883), which closes it; it keeps no Close button, size grip or side-sheet placement.
     bool event(QEvent *event) override;
+    /// Hosted in the results row: tall enough for the whole of the results at the row's width,
+    /// so the row opens at a height that shows them without a scroll bar (up to its own cap).
+    QSize minimumSizeHint() const override;
     /// A hosted result is closed by its tab, not by Esc or Enter.
     void done(int result) override;
     /// Esc and Enter go on to the window (a tool armed there) instead of closing a hosted page.
@@ -113,6 +117,7 @@ private:
     QWidget     *m_footer        { nullptr };
     QScrollArea *m_scroll        { nullptr };
     QList<SectionData> m_data;
+    int          m_neededHeight { 0 };          ///< hosted: the height the whole content needs
     QString      m_builtKey;                    ///< what m_content was built for
     bool         m_anchored      { false };
 };

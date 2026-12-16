@@ -654,6 +654,26 @@ void TestResultPlots::grid_wrapsToLinesOnlyAsALastResort()
     QVERIFY(rg::planSections({}, 700, 5, 8, 22, 16).empty());
 }
 
+void TestResultPlots::grid_askingForOneRowGivesTheFlattestLine()
+{
+    // A Box's statistics (10 rows), peak (2) and flux (8) in a wide row: one line, and the
+    // fewest rows that line allows, whatever the height the row has (the height is then
+    // measured and asked of the row).
+    const std::vector<rg::SectionSpec> specs{ { 10, 190 }, { 2, 190 }, { 8, 210 } };
+    const auto plan = rg::planSections(specs, 1400, 1, 8, 22, 16);
+    int width = 0, rows = 0;
+    for (std::size_t i = 0; i < plan.size(); ++i) {
+        QCOMPARE(plan[i].line, 0);
+        width += plan[i].width + (i ? 8 : 0);
+        rows = std::max(rows, (specs[i].rows + plan[i].columns - 1) / plan[i].columns);
+    }
+    QVERIFY(width <= 1400);
+    QVERIFY(rows <= 5);
+    // One row less would not fit the line.
+    const auto flatter = rg::planSections(specs, 1400, 1, 8, 22, 16);
+    QCOMPARE(flatter[0].columns, plan[0].columns);
+}
+
 void TestResultPlots::grid_sentencesAreNotesNotRows()
 {
     QVERIFY(rg::isNoteRow(QString(), u"Computed on valid pixels only."_s));

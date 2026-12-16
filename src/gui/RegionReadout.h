@@ -19,7 +19,9 @@
 #include "RegionFullRes.h"
 #include "RegionModel.h"
 
+#include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
@@ -93,7 +95,10 @@ inline QString elideMiddleChars(const QString &text, int maxChars)
 }
 
 /// The layer's name as the readout writes it: a file's extension dropped (".fits", ".fit",
-/// ".fts", with ".gz"), then cut in the middle to @p maxChars so its start and its end stay.
+/// ".fts", with ".gz"). A cutout the backend cached is named "<label>_l000.219_b+00.219__<hash>"
+/// (the label made file-safe, the position, a hash of the request): the position and the hash
+/// are dropped and the label gets its spaces back, so it reads as the survey's own name
+/// ("Hi-GAL Mosaic 160 um"). Then cut in the middle to @p maxChars so its start and its end stay.
 inline QString readoutLayerName(const QString &name, int maxChars = 34)
 {
     QString n = name.trimmed();
@@ -104,7 +109,54 @@ inline QString readoutLayerName(const QString &name, int maxChars = 34)
             n.chop(static_cast<qsizetype>(std::strlen(ext)));
             break;
         }
+    static const QRegularExpression hash(QStringLiteral("__[0-9a-f]{8}$"));
+    static const QRegularExpression position(
+            QStringLiteral("_l\\d+\\.\\d+_b[+-]?\\d+\\.\\d+$"));
+    const qsizetype hashAt = n.indexOf(hash);
+    if (hashAt > 0) {
+        n.truncate(hashAt);
+        const qsizetype posAt = n.indexOf(position);
+        if (posAt > 0)
+            n.truncate(posAt);
+        n.replace(QLatin1Char('_'), QLatin1Char(' '));
+    }
     return elideMiddleChars(n, maxChars);
+}
+
+/// The readout's text for a box @p maxPx wide: @p measure gives a text's width in pixels (its
+/// widest line). The numbers and their unit are never cut: when the one-line text is too wide
+/// the layer's name is shortened (@p layers, from the longest to the shortest form), then the
+/// name and the shape go on a line above the numbers, and last the name is left out.
+template<typename Measure>
+inline QString regionReadoutFitted(const QString &shape, double sum, double mean,
+                                   long long validPixels, bool sampled,
+                                   const QStringList &layers, const QString &unit, int maxPx,
+                                   Measure measure)
+{
+    const auto widest = [&](const QString &text) {
+        int w = 0;
+        for (const QString &line : text.split(QLatin1Char('\n')))
+            w = std::max(w, static_cast<int>(measure(line)));
+        return w;
+    };
+    const QString numbers = regionReadoutText(QString(), sum, mean, validPixels, sampled,
+                                              QString(), unit);
+    QStringList forms = layers;
+    forms << QString();
+    // One line first, then the head above the numbers.
+    for (const bool twoLines : { false, true }) {
+        for (const QString &layer : std::as_const(forms)) {
+            QString head = shape;
+            if (!layer.isEmpty())
+                head = head.isEmpty() ? layer : head + QStringLiteral("  ·  ") + layer;
+            const QString text = twoLines
+                    ? (head.isEmpty() ? numbers : head + QLatin1Char('\n') + numbers)
+                    : regionReadoutText(shape, sum, mean, validPixels, sampled, layer, unit);
+            if (widest(text) <= maxPx)
+                return text;
+        }
+    }
+    return numbers;
 }
 
 /// Where the readout box goes in a panel: the bottom-left corner of the plot, right of the

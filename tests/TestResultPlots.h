@@ -73,6 +73,7 @@ private slots:
     void grid_sectionsStandSideBySideWhenTheyFit();
     void grid_aTallerStripWhenTheLineIsTooWide();
     void grid_wrapsToLinesOnlyAsALastResort();
+    void grid_askingForOneRowGivesTheFlattestLine();
     void grid_sentencesAreNotesNotRows();
 
     void resultKey_isPerProduct();

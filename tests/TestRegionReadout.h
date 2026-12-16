@@ -20,6 +20,8 @@ private slots:
     void theUnitIsKeptOnSampledFigures();
     void aLongNameIsCutInTheMiddle();
     void aFileNameLosesItsExtension();
+    void aCachedCutoutReadsAsItsSurveyName();
+    void theNumbersAndTheUnitAreNeverCut();
     void theBoxStandsClearOfThePanelAxes();
     void aPointOnTheOverviewReadsTheNearestPixel();
     void aPointOnFiniteDataIsNeverNoValidPixels();

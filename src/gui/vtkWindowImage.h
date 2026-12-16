@@ -2133,7 +2133,7 @@ private:
     QString layerShownUnit(int layerRow);
     /// The name of the base layer, elided and marked "(base)", when the window holds more than one
     /// layer; empty with one. A region's numbers are measured on the base only, so they say so (#948).
-    QString baseLayerLabel() const;
+    QString baseLayerLabel(int maxChars = 34) const;
     /// The unit of the file of layer @p layerRow: the base image's, or the BUNIT of another
     /// layer's own file, whatever the layer is shown in.
     QString layerFileUnit(int layerRow);

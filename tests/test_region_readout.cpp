@@ -202,6 +202,46 @@ void TestRegionReadout::aBoxOnTheOverviewScalesTheSumByTheBlock()
     QCOMPARE(q.sum, 99.0 * 4.0);
 }
 
+void TestRegionReadout::aCachedCutoutReadsAsItsSurveyName()
+{
+    // What the backend caches a VLKB cutout as: label, position, hash of the request.
+    QCOMPARE(visivo::readoutLayerName(
+                     QStringLiteral("Hi-GAL_Mosaic_160_um_l000.219_b+00.219__620018e8.fits")),
+             QStringLiteral("Hi-GAL Mosaic 160 um"));
+    QCOMPARE(visivo::readoutLayerName(QStringLiteral("hgal_70um_l040__620018e8.fits")),
+             QStringLiteral("hgal 70um l040"));
+    // No hash: a file the user named keeps its underscores.
+    QCOMPARE(visivo::readoutLayerName(QStringLiteral("my_cube_l1.fits")),
+             QStringLiteral("my_cube_l1"));
+}
+
+void TestRegionReadout::theNumbersAndTheUnitAreNeverCut()
+{
+    const auto measure = [](const QString &t) { return t.size() * 6; };
+    const QStringList layers{ QStringLiteral("Hi-GAL Mosaic 160 um (base)"),
+                              QStringLiteral("Hi-GAL Mosa\u2026 (base)") };
+    const QString unit = QStringLiteral("MJy/sr");
+    const auto text = [&](int px) {
+        return visivo::regionReadoutFitted(QStringLiteral("Box 1"), 3.67e8, 1.2e3, 100, false,
+                                           layers, unit, px, measure);
+    };
+    // Room: one line, the whole name.
+    const QString wide = text(2000);
+    QVERIFY(!wide.contains(u'\n'));
+    QVERIFY(wide.contains(layers[0]));
+    // Less: the shorter name on one line, or the head above the numbers.
+    const QString mid = text(measure(wide) - 6);
+    QVERIFY(!mid.contains(layers[0]));
+    // Narrow: the unit is still in both numbers, whatever was dropped.
+    const QString narrow = text(40 * 6);
+    QCOMPARE(narrow.count(unit), 2);
+    QVERIFY(narrow.contains(QStringLiteral("\u03bc")));
+    // Too narrow for any form: the numbers alone, whole.
+    const QString tiny = text(10);
+    QCOMPARE(tiny.count(unit), 2);
+    QVERIFY(!tiny.contains(QStringLiteral("Box")));
+}
+
 void TestRegionReadout::aFileNameLosesItsExtension()
 {
     QCOMPARE(visivo::readoutLayerName(QStringLiteral("Hi-GAL Mosaic 160 um")),

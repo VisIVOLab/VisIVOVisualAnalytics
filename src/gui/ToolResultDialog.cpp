@@ -1,4 +1,5 @@
 #include "ToolResultDialog.h"
+#include <QCoreApplication>
 #include "ResultGridPlan.h"
 #include "ResultPlotRow.h"
 #include "ToolResultRecord.h"
@@ -339,11 +340,9 @@ void ToolResultDialog::rebuild()
     const int barExtent = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
     const int margins = hosted ? 16 : 28;
     const int viewW = m_scroll->viewport()->width();
-    const int viewH = m_scroll->viewport()->height();
     const int availW = viewW > 0 ? std::max(160, m_scroll->width() - barExtent - margins - 2) : 0;
 
     const QFontMetrics kfm(keyFont()), vfm(valueFont());
-    const int rowPitch = std::max(kfm.height(), vfm.height()) + kRowGap;
 
     // What is a figure, what is a paragraph.
     struct Part
@@ -368,7 +367,6 @@ void ToolResultDialog::rebuild()
 
     // The plan: one column of boxes stacked (a side sheet), or side by side.
     std::vector<rg::SectionPlan> plan(static_cast<std::size_t>(parts.size()));
-    int notesHeight = 0;
     int keyCap = 100000;
     if (hosted) {
         // A key longer than the room is cut (its tooltip has it whole): a one-column box
@@ -387,17 +385,10 @@ void ToolResultDialog::rebuild()
             }
             specs.push_back({ static_cast<int>(part.figures.size()), keyW + kKeyValueGap + valW });
         }
-        // Paragraphs under the grid, as wide as it: rows of text at this width.
-        for (const QString &note : std::as_const(notes)) {
-            const int lines = availW > 0
-                    ? std::max(1, (kfm.horizontalAdvance(note) + availW - 1) / std::max(1, availW)) : 1;
-            notesHeight += lines * kfm.height() + 2;
-        }
-        const int chrome = kBoxTop + kBoxBottom + (notes.isEmpty() ? 0 : 6);
-        const int rowsAvail = viewH > 0
-                ? std::max(2, (viewH - margins - chrome - notesHeight) / rowPitch)
-                : 8;
-        plan = rg::planSections(specs, availW > 0 ? availW : 100000, rowsAvail, kBoxGap, kColumnGap, kBoxPad);
+        // As flat as the width allows: the row is wide and low, and what it needs in height is
+        // then measured below and asked of the row, so the plan does not depend on the height
+        // the row happens to have (no scroll bar, and no loop of the two).
+        plan = rg::planSections(specs, availW > 0 ? availW : 100000, 1, kBoxGap, kColumnGap, kBoxPad);
     }
 
     QString key = hosted ? u"hosted"_s : u"sheet"_s;
@@ -479,6 +470,32 @@ void ToolResultDialog::rebuild()
     }
     m_bodyLayout->insertWidget(0, m_content);
     m_content->show();
+
+    // What the whole of it needs, measured on what was just built (the boxes' real chrome and
+    // the paragraphs' real wrapped lines, not an estimate): the body's margins and spacing,
+    // the header, and the scroll area's frame. The results row reads it as this page's
+    // minimum height and grows to it.
+    if (hosted && availW > 0) {
+        const QMargins bm = m_bodyLayout->contentsMargins();
+        int need = bm.top() + bm.bottom() + column->totalHeightForWidth(availW) + 4;
+        if (m_header && m_header->layout())
+            need += m_header->layout()->hasHeightForWidth()
+                    ? m_header->layout()->totalHeightForWidth(width())
+                    : m_header->sizeHint().height();
+        if (need != m_neededHeight) {
+            m_neededHeight = need;
+            updateGeometry();
+            QCoreApplication::postEvent(this, new QEvent(QEvent::LayoutRequest));
+        }
+    }
+}
+
+QSize ToolResultDialog::minimumSizeHint() const
+{
+    QSize hint = QDialog::minimumSizeHint();
+    if (hosted() && m_neededHeight > hint.height())
+        hint.setHeight(m_neededHeight);
+    return hint;
 }
 
 bool ToolResultDialog::eventFilter(QObject *watched, QEvent *event)

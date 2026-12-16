@@ -20,8 +20,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   slim channel bars (three or more layers) now keep that unit line: they dropped it with their titles.
 - **The region readout says what it measured.** `Box 1 · Hi-GAL Mosaic 160 um (base) · Σ 3.67e+08 MJy/sr
   · μ 3527 MJy/sr`: the base layer (when the window holds more than one) and the unit. The Region
-  Analysis subtitle names the layer too (its title without the file extension, cut in the middle),
-  and in panels the box stands in the active panel's plot, clear of its axes, and Mean, Median, Std dev, RMS and σ(MAD) in its provenance carry
+  Analysis subtitle names the layer too. A cutout the backend cached under
+  `<label>_l000.219_b+00.219__<hash>.fits` reads as its label, "Hi-GAL Mosaic 160 um". In a narrow
+  window or panel the name gives way before the numbers do: a shorter name, then the name above
+  the numbers, then no name, so the values and their unit are never cut. In panels the box stands in the active panel's plot, clear of its axes, and Mean, Median, Std dev, RMS and σ(MAD) in its provenance carry
   the unit as Sum and Peak already did. The "Statistics: a tab of the plots row" provenance line, which
   described the interface and not the measurement, is gone.
 - **A point on an overview has a value.** The live readout of a Point read "no valid pixels" when the point
@@ -30,8 +32,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Result windows fit the row.** In the results row (and in a window popped out of it) the sections
   stand side by side, a long section fills several columns, column by column, as many as the height asks
   for, the spacing is tighter and the title line is left to the tab; a note or any sentence is a paragraph
-  under the grid, wrapped to the window's width, never cut. A region's numbers fit the default row height
-  without scrolling.
+  under the grid, wrapped to the window's width, never cut. The sections are laid out as flat as the width
+  allows and the row opens tall enough for them (its height is measured, not estimated, up to 60 % of
+  the window), so a Box's statistics, peak and flux fit without a scroll bar.
 - **The row is "Results ▾", and numbers are tabs.** The row's menu is renamed. The noise estimate of the
   image window and of the cube window (through a results row the cube window now has under its panes) and
   a result reopened from Session Data open as tabs of the row, one per product: running the tool again
