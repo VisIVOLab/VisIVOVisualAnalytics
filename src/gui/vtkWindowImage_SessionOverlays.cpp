@@ -61,6 +61,13 @@ void vtkWindowImage::setupSessionOverlays()
         if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key);
             layer && layer->id != this->m_activeCatalogueId)
             this->setActiveCatalogue(layer->id);
+        // A ruler or angle picked in Session Data takes the selection from the region: Delete
+        // acts on the region first, so one left selected would be removed instead (#947).
+        const int measId = visivo::meas::idOfKey(key);
+        if (measId > 0 && this->m_measurements.find(measId) && this->m_regions.selectedId() != -1) {
+            this->m_regions.select(-1);
+            this->onRegionListChanged();
+        }
     });
     // After the key event, as the tree sends it: removing a row rewrites the rows.
     connect(tree, &SessionDataTree::overlayRemoveRequested, this, &vtkWindowImage::removeOverlays);
@@ -363,8 +370,8 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
         move->setToolTip(u"Click where it goes now; Esc leaves it where it is."_s);
     }
     menu.addSeparator();
-    QAction *remove = menu.addAction(keys.size() == 1 ? u"Delete"_s
-                                                      : u"Delete %1 Rows"_s.arg(keys.size()));
+    QAction *remove = menu.addAction(keys.size() == 1 ? u"Remove"_s
+                                                      : u"Remove %1 Rows"_s.arg(keys.size()));
     remove->setToolTip(u"Take it off the image."_s);
 
     const QPointer<vtkWindowImage> self(this);

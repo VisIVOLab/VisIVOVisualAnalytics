@@ -61,10 +61,11 @@ void vtkWindowImage::setupPathProfile()
     m_actPathProfile = ui->menuTools->addAction(u"Profile"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(
-            u"Read the values along a line or polyline against the distance along it, averaged "
-            u"across a sampling width, with a position-velocity cut in a linked cube. Drag a line "
-            u"(or click the vertices of a polyline) on the image; settings in Inspector ▸ "
-            u"Parameters. Switching it on ends the region, ruler or probe you had armed."_s);
+            u"Draw a line (or a path) on the image to plot the values along it. Drag a line, or "
+            u"click the vertices of a polyline and double-click to finish; the values are "
+            u"averaged across a sampling width, with a position-velocity cut in a linked cube. "
+            u"Settings in Inspector ▸ Parameters. Switching it on ends the region, ruler or "
+            u"probe you had armed; Esc cancels."_s);
     QObject::connect(m_actPathProfile, &QAction::toggled, this, [this](bool on) {
         if (on) {
             this->refreshPathProfile();

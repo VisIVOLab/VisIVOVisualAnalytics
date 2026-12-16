@@ -841,6 +841,10 @@ struct Hit
 {
     enum Kind { None, Body, OnHandle } kind{ None };
     Handle handle;
+    /// A Body hit that is only inside the region, not on its outline within the tolerance.
+    /// The Point tool lets such a click through to place a point there (#947); an outline
+    /// still grabs the region.
+    bool interior{ false };
 };
 
 /// What a press at `p` lands on. Handles are tried first (only meaningful on
@@ -862,8 +866,9 @@ inline Hit hitTest(const Region &r, const Vec2 &p, double tolerance, double knob
         if (found)
             return { Hit::OnHandle, *found };
     }
-    if (contains(r, p[0], p[1]) || distanceToOutline(r, p) <= tolerance)
-        return { Hit::Body, {} };
+    const bool onOutline = distanceToOutline(r, p) <= tolerance;
+    if (onOutline || contains(r, p[0], p[1]))
+        return { Hit::Body, {}, !onOutline };
     return {};
 }
 
@@ -1540,8 +1545,10 @@ public:
                 best = it->id;
             }
         }
-        if (best >= 0 && hit)
+        if (best >= 0 && hit) {
             hit->kind = Hit::Body;
+            hit->interior = true;
+        }
         return best;
     }
 

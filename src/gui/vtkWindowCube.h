@@ -2288,6 +2288,8 @@ protected:
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
     QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
+    /// The 2-D pointer tools: region shapes, Extract Spectrum and the PV path, one at a time (#947).
+    QPointer<QActionGroup> m_pointerGroup;
     QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionExtractPvDiagram;

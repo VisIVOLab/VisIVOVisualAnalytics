@@ -120,6 +120,12 @@ public:
     /// accumulate title rows). Needed when a slot is reused for a product with different axes.
     void setSpectrumAxisLabels(const QString &xLabel, const QString &yLabel);
 
+    /// The profile is not a spectrum (a cut along a line or a path on the sky): the header
+    /// says @p title instead of "Spectral Profile", and the spectral-only buttons (Load
+    /// Lines…, Clear Lines) are hidden. Fit Gaussian and Compare stay. Call after
+    /// setupSpectrumPlot.
+    void setSpatialProfileTitle(const QString &title);
+
     /// Mark a channel as the "current" one (the slice the cube viewer is
     /// displaying). Drawn as a vertical reference line on the spectrum.
     /// Pass spectralValueAtChannel = NaN to clear the marker.
@@ -405,6 +411,8 @@ private:
     QString      m_backendUrl;
     QString      m_backendToken;
     QPushButton *m_btnFit   { nullptr };
+    QPushButton *m_btnLoadLines { nullptr };   ///< spectral lines only
+    QPushButton *m_btnClearLines { nullptr };
     QCPGraph    *m_fitGraph { nullptr };   ///< overlaid fitted-curve graph
     QCPItemText *m_fitLabel { nullptr };   ///< on-plot fit parameter annotation
     bool         m_fitInProgress { false };

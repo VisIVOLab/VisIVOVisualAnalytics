@@ -18,4 +18,5 @@ private slots:
     void aRulerReadsInPixelsWhenThereIsNoSkyScale();
     void aRowIsKnownByItsKey();
     void hidingKeepsTheMeasurementInTheList();
+    void aClickOnALinePicksThatMeasurement();
 };

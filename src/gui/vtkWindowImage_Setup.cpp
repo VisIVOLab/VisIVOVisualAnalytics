@@ -84,6 +84,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -117,7 +118,9 @@
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QSignalBlocker>
+#include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QDialog>
 #include <QSlider>
 #include <QStringList>
@@ -736,8 +739,11 @@ void vtkWindowImage::setupModeStrip()
     m_regionShapeStrip->setVisible(false);
     layout->addWidget(m_regionShapeStrip);
 
-    // Elided, not wrapped, when the window is narrow: the hint is the first thing to go.
-    m_modeHint = new ElidedLabel(row);
+    // Dropped whole, not wrapped or cut to "c…", when the window is narrow: the hint is the
+    // first thing to go (its tooltip and the in-view prompt keep the text).
+    auto *modeHint = new ElidedLabel(row);
+    modeHint->setWholeOrNothing(true);
+    m_modeHint = modeHint;
     m_modeHint->setStyleSheet(
             QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',monospace;"
                            "font-size:10px;")
@@ -770,6 +776,9 @@ void vtkWindowImage::setupModeStrip()
     m_escapeShortcut->setEnabled(false);
     QObject::connect(m_escapeShortcut, &QShortcut::activated, this,
                      [this]() { this->cancelPendingPlacement(); });
+    // Esc follows the focus: a text field takes it, the image gives it to the tool.
+    QObject::connect(qApp, &QApplication::focusChanged, this,
+                     [this](QWidget *, QWidget *) { this->updateEscapeShortcut(); });
 
     this->syncModeStrip();
 }
@@ -816,6 +825,59 @@ vtkWindowImage::ViewerMode vtkWindowImage::currentViewerMode() const
     return static_cast<ViewerMode>(static_cast<int>(kind));
 }
 
+void vtkWindowImage::updateEscapeShortcut()
+{
+    if (!m_escapeShortcut)
+        return;
+    // Esc ends a placement or any armed tool but the probe; off otherwise so it keeps its
+    // other uses. Off too while a text field of the window has the focus: there Esc belongs to
+    // the field (cancel an edit), not to the tool.
+    visivo::PointerTool armed{};
+    const bool haveTool = this->armedPointerTool(&armed);
+    const QWidget *focus = QApplication::focusWidget();
+    const bool typing = focus && (qobject_cast<const QLineEdit *>(focus)
+                                  || qobject_cast<const QAbstractSpinBox *>(focus)
+                                  || qobject_cast<const QTextEdit *>(focus)
+                                  || qobject_cast<const QPlainTextEdit *>(focus))
+            && this->isAncestorOf(focus);
+    m_escapeShortcut->setEnabled(
+            !typing
+            && (this->m_annotPlaceMode != AnnotPlaceMode::None
+                || this->m_measMode != MeasurementMode::None
+                || (haveTool && visivo::pointerToolCancelsOnEsc(armed))));
+}
+
+bool vtkWindowImage::armedPointerTool(visivo::PointerTool *tool) const
+{
+    using visivo::PointerTool;
+    const auto report = [tool](PointerTool found) {
+        if (tool)
+            *tool = found;
+        return true;
+    };
+    // The pick takes the pointer over everything; Profile is the line or polyline it draws.
+    for (const QAction *pick : { m_actVlkbSources.data(), m_actVlkbFilaments.data(),
+                                 m_actVlkbBubbles.data() })
+        if (pick && pick->isChecked())
+            return report(PointerTool::VlkbPick);
+    if (m_actPathProfile && m_actPathProfile->isChecked()
+        && (this->regionMode == RegionMode::Line || this->regionMode == RegionMode::Polyline))
+        return report(PointerTool::Profile);
+    switch (this->regionMode) {
+    case RegionMode::Box:      return report(PointerTool::Box);
+    case RegionMode::Circle:   return report(PointerTool::Circle);
+    case RegionMode::Polygon:  return report(PointerTool::Polygon);
+    case RegionMode::Annulus:  return report(PointerTool::Annulus);
+    case RegionMode::Point:    return report(PointerTool::Point);
+    case RegionMode::Line:     return report(PointerTool::Line);
+    case RegionMode::Polyline: return report(PointerTool::Polyline);
+    case RegionMode::None:     break;
+    }
+    if (this->probeModeActive)
+        return report(PointerTool::Probe);
+    return false;
+}
+
 void vtkWindowImage::applyViewerMode(ViewerMode mode)
 {
     // Everything goes through the existing actions rather than through the
@@ -851,6 +913,7 @@ void vtkWindowImage::applyViewerMode(ViewerMode mode)
 
     switch (mode) {
     case ViewerMode::Pan:
+        this->disarmDrawingTools();   // the one armed tool of the pointer group, whichever it is
         break;
     case ViewerMode::Probe:
         if (ui->actionProfile)
@@ -900,10 +963,9 @@ void vtkWindowImage::syncModeStrip()
 {
     this->syncProfileTool();
     this->updateViewHint();
-    // Esc ends a placement or a measurement; off otherwise so it keeps its other uses.
-    if (m_escapeShortcut)
-        m_escapeShortcut->setEnabled(this->m_annotPlaceMode != AnnotPlaceMode::None
-                                     || this->m_measMode != MeasurementMode::None);
+    this->updateEscapeShortcut();
+    visivo::PointerTool armed{};
+    const bool haveTool = this->armedPointerTool(&armed);
     if (!m_modeStrip)
         return;
     const ViewerMode mode = this->currentViewerMode();
@@ -935,25 +997,39 @@ void vtkWindowImage::syncModeStrip()
     if (!m_modeHint)
         return;
     // The hint is elided in a narrow window; the tooltip carries it whole.
-    const auto showHint = [this](const QString &text) {
+    const auto showHint = [this](const QString &text, const QString &full = QString()) {
         m_modeHint->setText(text);
-        m_modeHint->setToolTip(text);
+        m_modeHint->setToolTip(full.isEmpty() ? text : full);
+    };
+    // The hint of an armed tool comes from one table (ViewerModeState.h), the same text the
+    // prompt over the image shows.
+    // The strip is short; the tooltip has the whole line, as the prompt over the image does.
+    const auto showToolHint = [&]() {
+        const QString text = visivo::pointerToolHint(armed);
+        showHint(visivo::pointerToolShortHint(armed),
+                 visivo::pointerToolCancelsOnEsc(armed) ? text + u" \u00b7 Esc cancels"_s : text);
     };
     switch (mode) {
     case ViewerMode::Pan:
-        showHint(u"drag: colour range · shift-drag / middle-drag: pan · wheel: zoom"_s);
+        // The VLKB pick has no segment of its own: the strip rests on Pan and says what it asks.
+        if (haveTool && armed == visivo::PointerTool::VlkbPick)
+            showToolHint();
+        else
+            showHint(u"drag: colour range"_s,
+                     u"drag: colour range · shift-drag / middle-drag: pan · wheel: zoom"_s);
         break;
     case ViewerMode::Probe:
-        showHint(u"move over the image · click to freeze"_s);
+        if (haveTool)
+            showToolHint();
+        else
+            showHint(visivo::pointerToolShortHint(visivo::PointerTool::Probe),
+                     visivo::pointerToolHint(visivo::PointerTool::Probe));
         break;
     case ViewerMode::Region:
-        showHint(this->regionMode == RegionMode::Polygon
-                         ? u"click each vertex · double-click to close"_s
-                 : this->regionMode == RegionMode::Polyline
-                         ? u"click each vertex · double-click to finish"_s
-                 : this->regionMode == RegionMode::Point
-                         ? u"click a pixel"_s
-                         : u"drag on the image"_s);
+        if (haveTool)
+            showToolHint();
+        else
+            showHint(u"drag"_s, u"drag on the image"_s);
         break;
     case ViewerMode::Ruler:
         // Ruler and Angle share the segment; the hint names the point that is next.
@@ -1105,8 +1181,11 @@ void vtkWindowImage::styleLayerDock()
     // LAYERS: the list, with what adds one and what blends them.
     auto *layers = new CollapsibleSection(u"LAYERS"_s, true, false, ui->pageLayer);
     ui->labelLayerListHdr->hide();   // the section's header says it
+    // The old header row held only that label (and a Remove button, now the context menu
+    // and Delete), so it is dropped instead of leaving an empty row above Compare.
     page->removeItem(ui->hboxLayerListHdr);
-    layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
+    delete ui->hboxLayerListHdr;
+    ui->hboxLayerListHdr = nullptr;
     // How the layers are compared (#577, #48, #860): Overlay, Blend, Swipe or Step in
     // one control, with the controls of the mode that is on under it. Swipe's two layers
     // are picked on their cards.
@@ -1509,9 +1588,8 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Regions"_s, self->actionPointRegion);
     // Line, polyline and the path profile are ONE tool, Profile, under Measure (#860).
     add(u"Regions"_s, self->m_actEstimateNoise);
-    add(u"Regions"_s, self->m_actRegionProperties);
-    // Undo, Redo and Delete are in the Edit menu; Analyse is the region's right-click menu
-    // (#860): they edit the regions, they are not analysis tools.
+    // Undo, Redo, Delete and Region Properties are in the Edit menu; Analyse is the region's
+    // right-click menu (#860, #947): they edit the regions, they are not analysis tools.
     add(u"Regions"_s, self->m_actHiDistance);
     add(u"Regions"_s, self->m_actImportRegions);
     add(u"Regions"_s, self->m_actExportRegions);
@@ -1547,7 +1625,6 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Measure"_s, self->m_actPathProfile);
     add(u"Measure"_s, self->m_actRuler);
     add(u"Measure"_s, self->m_actAngle);
-    add(u"Measure"_s, self->m_actClearMeas);
     add(u"Measure"_s, self->m_actClearAllMeas);
 
     add(u"Statistics"_s, self->m_actHistogram);
@@ -1585,6 +1662,19 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     return t;
 }
 
+void vtkWindowImage::makeVlkbPickAction(QAction *action, void (vtkWindowImage::*arm)())
+{
+    // A pick takes the pointer for a drag, so its button is a tool of the pointer group: checked
+    // while the pick is armed, a second click or another tool turns it off (#947).
+    visivo::addToPointerGroup(m_pointerGroup, action);
+    QObject::connect(action, &QAction::toggled, this, [this, arm](bool on) {
+        if (on)
+            (this->*arm)();
+        else if (this->m_vlkbPressTag)
+            this->endVlkbRegionSelect(/*immediate=*/true);
+    });
+}
+
 void vtkWindowImage::refreshDataNeedGates()
 {
     // A time x frequency plane has its own set of tools (setDynamicSpectrumMode).
@@ -1598,6 +1688,12 @@ void vtkWindowImage::refreshDataNeedGates()
                         this->m_actVlkbSources.data(), this->m_actVlkbFilaments.data(),
                         this->m_actVlkbBubbles.data(), this->m_actVlkbQuery.data() })
         CommandGate::applyGate(a, sky);
+    // A pick cannot arm while a query runs: grey instead of switching the tool in use off
+    // through the pointer group and then refusing.
+    if (this->m_vlkbCatWatcher.isRunning() && sky.enabled)
+        for (QAction *a : { this->m_actVlkbSources.data(), this->m_actVlkbFilaments.data(),
+                            this->m_actVlkbBubbles.data() })
+            CommandGate::applyGate(a, CommandGate::deny(u"A VLKB query is still running."_s));
     const CommandGate::Gate backend =
             CommandGate::needsBackendDataset(!this->remoteDatasetId.isEmpty());
     for (QAction *a : { this->m_actEstimateNoise.data(), this->m_actImageFit.data() })
@@ -1774,7 +1870,6 @@ void vtkWindowImage::setupSidebar()
 
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
-        cl->addWidget(makeToolBtn(m_actClearMeas, card));
         cl->addWidget(makeToolBtn(m_actClearAllMeas, card));
         toolsLayout->addWidget(card);
     }
@@ -2046,7 +2141,6 @@ void vtkWindowImage::setupSidebar()
 
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
-        cl->addWidget(makeToolBtn(m_actClearMeas, card));
         cl->addWidget(makeToolBtn(m_actClearAllMeas, card));
         toolsLayout->addWidget(card);
     }
@@ -2513,14 +2607,16 @@ void vtkWindowImage::setupSidebar()
         const bool celestial = this->remoteHasCelestialAxes();
         const QString noWcs = u"This image has no celestial WCS, so there is no sky "
                               u"position to query the catalogue over."_s;
+        // They arm the pointer: the button reads on until the drag is done.
+        const QString pickHow = u" Then drag a rectangle on the image for that area, or click once "
+                                u"for all of it; click the button again or press Esc to cancel."_s;
         m_actVlkbSources = ui->menuTools->addAction(u"Overlay VLKB Compact Sources"_s);
         m_actVlkbSources->setEnabled(celestial);
         m_actVlkbSources->setToolTip(
                 celestial ? u"Overlay the VLKB compact sources that fall inside this "
-                            u"image's footprint."_s
+                            u"image's footprint."_s + pickHow
                           : noWcs);
-        QObject::connect(m_actVlkbSources, &QAction::triggered, this,
-                         &vtkWindowImage::overlayVlkbSources);
+        this->makeVlkbPickAction(m_actVlkbSources, &vtkWindowImage::overlayVlkbSources);
 
         m_actExportCatalogue = ui->menuTools->addAction(u"Export Catalogue…"_s);
         m_actExportCatalogue->setToolTip(
@@ -2533,18 +2629,17 @@ void vtkWindowImage::setupSidebar()
         m_actVlkbFilaments->setEnabled(celestial);
         m_actVlkbFilaments->setToolTip(
                 celestial ? u"Overlay the VLKB filaments that cross this image's footprint."_s
+                                    + pickHow
                           : noWcs);
-        QObject::connect(m_actVlkbFilaments, &QAction::triggered, this,
-                         &vtkWindowImage::overlayVlkbFilaments);
+        this->makeVlkbPickAction(m_actVlkbFilaments, &vtkWindowImage::overlayVlkbFilaments);
 
         m_actVlkbBubbles = ui->menuTools->addAction(u"Overlay VLKB Bubbles"_s);
         m_actVlkbBubbles->setEnabled(celestial);
         m_actVlkbBubbles->setToolTip(
                 celestial ? u"Overlay the VLKB bubbles whose rim falls inside this "
-                            u"image's footprint."_s
+                            u"image's footprint."_s + pickHow
                           : noWcs);
-        QObject::connect(m_actVlkbBubbles, &QAction::triggered, this,
-                         &vtkWindowImage::overlayVlkbBubbles);
+        this->makeVlkbPickAction(m_actVlkbBubbles, &vtkWindowImage::overlayVlkbBubbles);
 
         m_actVlkbQuery = ui->menuTools->addAction(u"VLKB Catalogue Query…"_s);
         m_actVlkbQuery->setToolTip(
@@ -2553,6 +2648,10 @@ void vtkWindowImage::setupSidebar()
         QObject::connect(m_actVlkbQuery, &QAction::triggered, this,
                          &vtkWindowImage::openVlkbQueryComposer);
     }
+    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::started, this,
+                     &vtkWindowImage::refreshDataNeedGates);
+    QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::finished, this,
+                     &vtkWindowImage::refreshDataNeedGates, Qt::QueuedConnection);
     QObject::connect(&this->m_vlkbCatWatcher, &QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>>::finished, this,
                      &vtkWindowImage::onVlkbCatalogueReady);
 

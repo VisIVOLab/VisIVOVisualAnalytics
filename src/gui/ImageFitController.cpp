@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPointer>
 
 #include <cmath>
 
@@ -155,10 +156,14 @@ void ImageFitController::onDone(const imf::Request &request, const imf::Request 
     if (error.isEmpty() && !result.valid && result.error.isEmpty())
         return;
     if (!error.isEmpty() || !result.valid) {
+        const QPointer<ImageFitController> alive(this);   // the dialog runs an event loop
         QMessageBox::warning(m_host.parentWidget ? m_host.parentWidget() : nullptr,
                              u"Image Fit"_s,
                              u"The fit could not be done:\n\n%1"_s.arg(error.isEmpty() ? result.error
                                                                                         : error));
+        // After the dialog closes: a failed fit has nothing left to ask either (#947).
+        if (alive && m_host.finished)
+            m_host.finished();
         return;
     }
     const int run = ++m_runCount;
@@ -260,6 +265,8 @@ void ImageFitController::onDone(const imf::Request &request, const imf::Request 
     showTable(productId);
     if (m_host.status)
         m_host.status(imf::summary(result), 8000);
+    if (m_host.finished)
+        m_host.finished();
 }
 
 void ImageFitController::showTable(const QString &productId)

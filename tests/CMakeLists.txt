@@ -565,6 +565,17 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOExternalMapPicker PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+    # The pointer tools are one QActionGroup, and a tool that has run is released (#947).
+    add_executable(VisIVOPointerToolGroupTest
+        test_pointer_tool_group.cpp
+    )
+    set_target_properties(VisIVOPointerToolGroupTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOPointerToolGroupTest PRIVATE ${VISIVO_ROOT}/src/gui)
+    target_link_libraries(VisIVOPointerToolGroupTest PRIVATE Qt::Widgets Qt::Test)
+    add_test(NAME VisIVOPointerToolGroup COMMAND VisIVOPointerToolGroupTest)
+    set_tests_properties(VisIVOPointerToolGroup PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
     # A failed backend task closes its progress sheet and shows its error in front.
     add_executable(VisIVOTaskFailureSheetTest
         test_task_failure_sheet.cpp

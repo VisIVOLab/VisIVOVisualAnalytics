@@ -1404,6 +1404,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
     // Setup Menu Tools
     ui->actionProfile->setCheckable(true);
+    // Every tool that takes the pointer is in this ONE group (#947): arming one turns off the
+    // one before, and each keeps its own toggled() handler to take its mode down. Region
+    // shapes, the Pixel Probe, Ruler, Angle, the annotation placing and the VLKB picks join it
+    // where they are made. Profile rides on the Line / Polyline shape, so it follows it.
+    m_pointerGroup = visivo::makePointerGroup(this, { ui->actionProfile });
     QObject::connect(ui->actionProfile, &QAction::toggled, this, &vtkWindowImage::setProbeModeActive);
     this->actionExtractSpectrum = ui->menuTools->addAction(u"Extract Spectrum"_s);
     this->actionExtractSpectrum->setEnabled(false);   // enabled in dynspec mode
@@ -1437,15 +1442,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
     this->actionAnnulusRegion->setCheckable(true);
-    auto *regionGroup = new QActionGroup(this);
-    regionGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
-    regionGroup->addAction(this->actionBoxRegion);
-    regionGroup->addAction(this->actionCircleRegion);
-    regionGroup->addAction(this->actionPolygonRegion);
-    regionGroup->addAction(this->actionAnnulusRegion);
-    regionGroup->addAction(this->actionPointRegion);
-    regionGroup->addAction(this->actionLineRegion);
-    regionGroup->addAction(this->actionPolylineRegion);
+    for (QAction *shape : { this->actionBoxRegion.data(), this->actionCircleRegion.data(),
+                            this->actionPolygonRegion.data(), this->actionAnnulusRegion.data(),
+                            this->actionPointRegion.data(), this->actionLineRegion.data(),
+                            this->actionPolylineRegion.data() })
+        visivo::addToPointerGroup(m_pointerGroup, shape);
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
     QObject::connect(this->actionCircleRegion, &QAction::toggled, this,
@@ -1591,24 +1592,18 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     m_actRuler->setCheckable(true);
     m_actAngle = ui->menuTools->addAction(u"Angle (3 Points)"_s);
     m_actAngle->setCheckable(true);
-    m_actClearMeas = ui->menuTools->addAction(u"Clear Measurement"_s);
-    m_actClearMeas->setToolTip(u"Remove the measurement being placed, or the ruler or angle selected "
-                               u"in Session Data. Measurements stay on the image until removed."_s);
-    m_actClearMeas->setEnabled(false);
+    // No "Clear Measurement" button: a ruler or an angle is removed by right-click ▸ Remove
+    // (on the image or on its Session Data row) or Delete, like a region (#947).
     m_actClearAllMeas = ui->menuTools->addAction(u"Clear All Measurements"_s);
     m_actClearAllMeas->setToolTip(u"Remove every ruler and angle from the image."_s);
     m_actClearAllMeas->setEnabled(false);
 
-    auto *measGroup = new QActionGroup(this);
-    measGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
-    measGroup->addAction(m_actRuler);
-    measGroup->addAction(m_actAngle);
+    visivo::addToPointerGroup(m_pointerGroup, m_actRuler);
+    visivo::addToPointerGroup(m_pointerGroup, m_actAngle);
     QObject::connect(m_actRuler, &QAction::toggled, this,
                      [this](bool c) { setMeasurementMode(c ? MeasurementMode::Ruler : MeasurementMode::None); });
     QObject::connect(m_actAngle, &QAction::toggled, this,
                      [this](bool c) { setMeasurementMode(c ? MeasurementMode::Angle : MeasurementMode::None); });
-    QObject::connect(m_actClearMeas, &QAction::triggered, this,
-                     &vtkWindowImage::clearMeasurement);
     QObject::connect(m_actClearAllMeas, &QAction::triggered, this,
                      &vtkWindowImage::clearAllMeasurements);
 
@@ -1631,6 +1626,15 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->m_actSaveAnnot = actSaveAnnot;
     auto *actLoadAnnot = ui->menuTools->addAction(u"Load Annotations…"_s);
     this->m_actLoadAnnot = actLoadAnnot;
+    // Placing an annotation holds the pointer for the next click or two, so it is in the pointer
+    // group (#947) through this action, checked while a placement is pending. It is in no menu.
+    m_actAnnotPlacing = new QAction(u"Place Annotation"_s, this);
+    visivo::addToPointerGroup(m_pointerGroup, m_actAnnotPlacing);
+    QObject::connect(m_actAnnotPlacing, &QAction::toggled, this, [this](bool on) {
+        // Turned off by another tool taking the pointer: the pending annotation is dropped.
+        if (!on && this->m_annotPlaceMode != AnnotPlaceMode::None)
+            this->cancelAnnotationPlacement();
+    });
     QObject::connect(actAddText, &QAction::triggered, this, &vtkWindowImage::addTextAnnotation);
     QObject::connect(actAddArrow, &QAction::triggered, this, &vtkWindowImage::addArrowAnnotation);
     QObject::connect(actClearAnnot, &QAction::triggered, this, &vtkWindowImage::clearAnnotations);

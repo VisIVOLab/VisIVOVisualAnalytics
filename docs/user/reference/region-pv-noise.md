@@ -56,7 +56,7 @@ selected region is drawn thicker, lightly filled, with white handles.
 | Delete or Backspace | deletes the selected region, or the PV path when no region is selected and PV mode is on (a 2-D pane must have the focus) |
 | ⌘Z, ⇧⌘Z | undo and redo region changes (a 2-D pane must have the focus) |
 
-The same commands are in *Tools ▸ Regions*: *Region Properties…*, *Analyse
+The same commands are in *Tools ▸ Regions*: *Analyse
 Region*, *Delete Region*, *Undo Region Edit*, *Redo Region Edit*, and the
 tool *HI Mass* (the distance of the HI mass). Where regions overlap, a click on an outline
 picks that region, and inside, the smallest one wins. A click on a catalogue

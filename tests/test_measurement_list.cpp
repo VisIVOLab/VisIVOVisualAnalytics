@@ -106,3 +106,23 @@ void TestMeasurementList::hidingKeepsTheMeasurementInTheList()
     QCOMPARE(list.size(), 1);
     QVERIFY(!list.setVisible(id + 1, false));
 }
+
+void TestMeasurementList::aClickOnALinePicksThatMeasurement()
+{
+    // Right-click ▸ Remove on the image (#947) finds the ruler or angle under the pointer.
+    vm::MeasurementList list;
+    const int ruler = list.add(vm::Kind::Ruler, { { 0, 0 }, { 100, 0 } }, QString()).id;
+    const int angle = list.add(vm::Kind::Angle, { { 0, 50 }, { 50, 50 }, { 50, 100 } }, QString()).id;
+    QCOMPARE(list.idNear({ 40, 2 }, 3.0), ruler);          // beside the ruler
+    QCOMPARE(list.idNear({ 40, 8 }, 3.0), 0);              // too far from every line
+    QCOMPARE(list.idNear({ 20, 49 }, 3.0), angle);         // on the first arm
+    QCOMPARE(list.idNear({ 51, 80 }, 3.0), angle);         // on the second arm
+    QCOMPARE(list.idNear({ 120, 0 }, 3.0), 0);             // past the end of the segment
+    QVERIFY(qFuzzyCompare(vm::distanceToSegment({ 5, 4 }, { 0, 0 }, { 10, 0 }) + 1.0, 5.0));
+    // Where two lines meet the nearer one wins.
+    QCOMPARE(list.idNear({ 50, 52 }, 10.0), angle);
+    // A hidden measurement is not there to be picked.
+    list.setVisible(ruler, false);
+    QCOMPARE(list.idNear({ 40, 2 }, 3.0), 0);
+}
+

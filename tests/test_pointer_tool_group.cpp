@@ -1,0 +1,108 @@
+// test_pointer_tool_group.cpp
+// The QActionGroup behaviour the image and cube windows rely on for their pointer tools
+// (#947): arming one unchecks the one before, the armed one toggles off, and
+// ToolRowText::releasePanelTool switches off a panel tool only. The windows' own wiring is not
+// built here (it needs VTK and a backend); that is checked in the real app. These need real
+// QActions, so they run with a GUI application, not in VisIVOTests (QCoreApplication only).
+
+#include "ElidedLabel.h"
+#include "ToolRowText.h"
+#include "ViewerModeState.h"
+
+#include <QAction>
+#include <QActionGroup>
+#include <QApplication>
+#include <QImage>
+#include <QStringList>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class TestPointerToolGroup : public QObject
+{
+    Q_OBJECT
+private slots:
+    void armingOnePointerToolReleasesTheOneBefore()
+    {
+        // Probe, a region shape, the VLKB pick and the rest are one group: arming B leaves
+        // only B on, and A's toggled(false) runs first, so its teardown precedes B's setup.
+        QObject owner;
+        QAction probe(&owner), box(&owner), vlkb(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &probe, &box });
+        visivo::addToPointerGroup(group, &vlkb);
+        QVERIFY(probe.isCheckable() && box.isCheckable() && vlkb.isCheckable());
+
+        QStringList order;
+        QObject::connect(&probe, &QAction::toggled, &owner,
+                         [&order](bool on) { order << (on ? u"probe on"_s : u"probe off"_s); });
+        QObject::connect(&vlkb, &QAction::toggled, &owner,
+                         [&order](bool on) { order << (on ? u"vlkb on"_s : u"vlkb off"_s); });
+
+        probe.setChecked(true);
+        vlkb.setChecked(true);
+        QVERIFY(!probe.isChecked());
+        QVERIFY(vlkb.isChecked());
+        QCOMPARE(order, (QStringList{ u"probe on"_s, u"probe off"_s, u"vlkb on"_s }));
+
+        box.setChecked(true);
+        QVERIFY(!vlkb.isChecked());
+        QVERIFY(box.isChecked());
+        QCOMPARE(group->checkedAction(), &box);
+    }
+
+    void clickingTheArmedPointerToolLeavesNoneArmed()
+    {
+        QObject owner;
+        QAction ruler(&owner), angle(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &ruler, &angle });
+        ruler.trigger();
+        QVERIFY(ruler.isChecked());
+        ruler.trigger();   // the same button again turns the tool off
+        QVERIFY(!ruler.isChecked());
+        QVERIFY(!group->checkedAction());
+    }
+
+    void aPanelToolIsReleasedOnceItHasRun()
+    {
+        // A one-shot tool is lit only while its block is open: after the run it goes off.
+        QAction power(u"Angular Power Spectrum"_s);
+        power.setCheckable(true);
+        ToolRowText::markPanelTool(&power);
+        power.setChecked(true);
+        QVERIFY(ToolRowText::releasePanelTool(&power));
+        QVERIFY(!power.isChecked());
+        QVERIFY(!ToolRowText::releasePanelTool(&power));   // already off: nothing to do
+        QVERIFY(!ToolRowText::releasePanelTool(nullptr));
+
+        // A real setting or mode (no panel-tool mark) is never switched off by this.
+        QAction live(u"Live Region Spectrum"_s);
+        live.setCheckable(true);
+        live.setChecked(true);
+        QVERIFY(!ToolRowText::releasePanelTool(&live));
+        QVERIFY(live.isChecked());
+    }
+
+    void aHintThatDoesNotFitIsNotPaintedAtAll()
+    {
+        // The mode strip drops its hint whole rather than cut to "c…" (#947).
+        auto paintedPixels = [](int width) {
+            ElidedLabel label;
+            label.setWholeOrNothing(true);
+            label.setText(u"Point: click to place"_s);
+            label.setStyleSheet(u"color:black; background:white;"_s);
+            label.resize(width, 20);
+            const QImage img = label.grab().toImage().convertToFormat(QImage::Format_RGB32);
+            int dark = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    if (qGray(img.pixel(x, y)) < 128)
+                        ++dark;
+            return dark;
+        };
+        QCOMPARE(paintedPixels(15), 0);
+        QVERIFY(paintedPixels(400) > 0);
+    }
+};
+
+QTEST_MAIN(TestPointerToolGroup)
+#include "test_pointer_tool_group.moc"

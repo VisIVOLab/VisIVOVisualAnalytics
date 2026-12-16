@@ -456,29 +456,8 @@ void vtkWindowImage::setProbeModeActive(bool active)
     // left behind — including the early returns.
     const QScopeGuard syncStrip([this]() { this->syncModeStrip(); });
     this->probeModeActive = active;
-    if (active) {
-        if (this->actionBoxRegion && this->actionBoxRegion->isChecked()) {
-            this->actionBoxRegion->setChecked(false);
-        }
-        if (this->actionCircleRegion && this->actionCircleRegion->isChecked()) {
-            this->actionCircleRegion->setChecked(false);
-        }
-        if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
-            this->actionPolygonRegion->setChecked(false);
-        }
-        if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
-            this->actionAnnulusRegion->setChecked(false);
-        }
-        if (this->actionPointRegion && this->actionPointRegion->isChecked()) {
-            this->actionPointRegion->setChecked(false);
-        }
-        if (this->actionLineRegion && this->actionLineRegion->isChecked()) {
-            this->actionLineRegion->setChecked(false);
-        }
-        if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
-            this->actionPolylineRegion->setChecked(false);
-        }
-    }
+    // The tool that had the pointer was turned off before this one went on: the pointer
+    // group (#947) does what the list of unchecks here used to.
     ui->vtk->setCursor(active ? Qt::CrossCursor : Qt::ArrowCursor);
     this->probeFrozen = false;
     if (!active) {
