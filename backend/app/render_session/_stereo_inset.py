@@ -66,7 +66,7 @@ from typing import Any
 import numpy as np
 
 from ._clip_plane import section_points
-from ._stereo import XRFrame, eye_distance, eyes_jpeg, nearest_per_block, pack_depth, stereo_eye
+from ._stereo import XRFrame, eye_distance, eyes_jpeg, eyes_webp, nearest_per_block, pack_depth, stereo_eye
 
 logger = logging.getLogger("visivo.render")
 
@@ -152,6 +152,20 @@ def parse_inset(value: Any) -> float | None:
             or not MIN_INSET_DEG <= angle <= MAX_INSET_DEG:
         raise ValueError(f"inset.angle_deg must be a number in {MIN_INSET_DEG:g}..{MAX_INSET_DEG:g}.")
     return float(angle)
+
+
+#: The encodings an inset may be asked in (``inset.format``): JPEG, the default
+#: and what every page decodes; WebP, which a page asks for when its browser
+#: decodes it (issue #938).
+INSET_FORMATS = ("jpeg", "webp", "webp-lossless")
+
+
+def parse_inset_format(value: Any) -> str:
+    """``inset.format`` of the pose (``"jpeg"`` when absent), checked."""
+    fmt = value.get("format", "jpeg") if isinstance(value, dict) else "jpeg"
+    if fmt not in INSET_FORMATS:
+        raise ValueError(f"inset.format must be one of {', '.join(INSET_FORMATS)}.")
+    return fmt
 
 
 # ── The rectangle of each eye ─────────────────────────────────────────────────
@@ -489,13 +503,19 @@ class InsetMixin:
                 "raytrace-surface" if look.mode == "iso" else "raytrace-first-hit")
         t_depth = time.time()
         quality = pose.quality or self.view.jpeg_quality
-        jpeg = eyes_jpeg(np.concatenate(eyes, axis=1), quality)
+        both = np.concatenate(eyes, axis=1)
+        if pose.inset_format == "jpeg":
+            jpeg, color = eyes_jpeg(both, quality), {"format": "jpeg"}
+        else:
+            lossless = pose.inset_format == "webp-lossless"
+            jpeg = eyes_webp(both, quality, lossless)
+            color = {"format": "webp", "lossless": lossless}
         t_encode = time.time()
         header = {
             "v": 1, "pose_id": pose.pose_id, "t_client": pose.t_client, "tier": 2,
             "eyes": [{"eye": "left", "x": 0, "y": 0, "width": w, "height": h},
                      {"eye": "right", "x": w, "y": 0, "width": w, "height": h}],
-            "color": {"format": "jpeg", "width": 2 * w, "height": h},
+            "color": {**color, "width": 2 * w, "height": h},
             "depth": depth_info,
             "reprojection": "depth" if depth_info else "pose",
             "depth_unavailable": None if depth_info else no_depth,

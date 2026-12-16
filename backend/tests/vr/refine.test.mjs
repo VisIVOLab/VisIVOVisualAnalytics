@@ -438,6 +438,23 @@ test('the inset is asked only after a still pause, with a settled tier-1 frame o
   }
 });
 
+test('the inset is asked as WebP only when allowed and decodable, and WebP frames decode as WebP (#938)', () => {
+  assert.equal(F.insetFormat('auto', true), 'webp');
+  assert.equal(F.insetFormat('webp', true), 'webp');
+  assert.equal(F.insetFormat('jpeg', true), 'jpeg');
+  assert.equal(F.insetFormat('auto', false), 'jpeg');
+  assert.equal(F.insetFormat('nonsense', true), 'jpeg');
+  assert.equal(F.INSET_DEFAULTS.format, 'auto');
+  assert.equal(F.colourMime('webp'), 'image/webp');
+  assert.equal(F.colourMime('jpeg'), 'image/jpeg');
+  assert.equal(F.colourMime(undefined), 'image/jpeg');
+  const canvas = (url) => ({ createElement: () => ({ width: 0, height: 0, toDataURL: () => url }) });
+  assert.equal(F.webpDecodable(canvas('data:image/webp;base64,AAAA')), true);
+  assert.equal(F.webpDecodable(canvas('data:image/png;base64,AAAA')), false, 'a browser that cannot encode WebP gives a PNG');
+  assert.equal(F.webpDecodable({ createElement: () => { throw new Error('no canvas'); } }), false);
+  assert.equal(F.webpDecodable(null), false);
+});
+
 test('the inset words and numbers for the HUD and the recorder (#896)', () => {
   assert.equal(F.insetLevelText({ level: 0 }), 'full resolution (level 0)');
   assert.equal(F.insetLevelText({ level: 2 }), 'level 2 (CPU budget)');

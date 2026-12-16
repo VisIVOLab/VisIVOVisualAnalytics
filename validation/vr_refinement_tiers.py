@@ -37,6 +37,11 @@ over it, and writes ``OUT/LABEL-modes/modes.json`` and a table: the PSNR in the
 inset rectangle (tier 1 alone, the composite the page shows, the inset alone)
 and the depth error where the look has a depth (MIP and MinIP have none, the
 mapper writes none).
+
+``run ... --encodings`` (issue #938) measures the inset's encodings instead: per
+pose, the bytes, encode time and PSNR / SSIM in the inset rectangle against the
+level-0 frame for JPEG 95 (the old default), WebP at several qualities and
+lossless WebP, written to ``OUT/LABEL-encodings/encodings.json``.
 """
 from __future__ import annotations
 
@@ -133,6 +138,7 @@ class Frame:
         self.header = raw.header
         self.ms = ms
         self.nbytes = len(raw.to_bytes())
+        self.color_bytes = len(raw.color)
         self.img = np.asarray(Image.open(io.BytesIO(raw.color)).convert("RGB"))
         d = raw.header.get("depth")
         self.depth = S.decode_depth(raw.depth, d["width"], d["height"], d["z_near"], d["z_far"]) if d and raw.depth else None
@@ -186,9 +192,9 @@ class Driver:
             raise RuntimeError(f"{self.name}: still refining after {limit} frames of the same pose")
         return frames
 
-    async def inset(self, pose_kw: dict, quality: int = 95) -> Frame:
+    async def inset(self, pose_kw: dict, quality: int = 95, fmt: str = "jpeg") -> Frame:
         return await self.ask(pose_kw, quality=quality, frame_color="jpeg",
-                              inset={"angle_deg": INSET_DEG})
+                              inset={"angle_deg": INSET_DEG, "format": fmt})
 
 
 def look(threshold: float, vmax: float) -> dict:
@@ -352,6 +358,87 @@ async def run_dataset(a) -> dict:
 
 
 #: The looks the ``--modes`` run measures: the commands that put a session in each.
+#: WebP qualities tried against the page's JPEG 95 (``run --encodings``).
+WEBP_QUALITIES = (70, 75, 80, 85, 90, 95, 100)
+
+
+def _encode(fn, *args, repeats: int = 3) -> tuple[bytes, float]:
+    """``fn(*args)``'s bytes and its median wall time in ms."""
+    times, out = [], b""
+    for _ in range(repeats):
+        t0 = time.perf_counter()
+        out = fn(*args)
+        times.append(1000 * (time.perf_counter() - t0))
+    return out, float(np.median(times))
+
+
+def encoding_rows(rgb: np.ndarray, ref_rect: np.ndarray) -> list[dict]:
+    """One inset's pixels (the eyes side by side, exact: a lossless frame) in
+    each encoding the backend offers: bytes, encode time and the PSNR / SSIM
+    against the level-0 reference's rectangle, as the page decodes it (Pillow)."""
+    from app.render_session import _stereo as S
+    h, w2 = rgb.shape[:2]
+    # The backend's buffer: RGBA, rows bottom first.
+    rgba = np.ascontiguousarray(np.dstack([rgb, np.full((h, w2), 255, np.uint8)])[::-1])
+    zero = [dict(x=0, y=0, w=w2 // 2, h=h)] * 2
+    rows = []
+    for name, fn, args in ([("jpeg95", S.eyes_jpeg, (rgba, 95))]
+                           + [(f"webp{q}", S.eyes_webp, (rgba, q)) for q in WEBP_QUALITIES]
+                           + [("webp-lossless", S.eyes_webp, (rgba, 100, True))]):
+        data, ms = _encode(fn, *args)
+        dec = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))
+        rows.append({"enc": name, "bytes": len(data), "encode_ms": ms,
+                     "psnr": M.per_eye(M.psnr, dec, ref_rect, zero), "ssim": M.per_eye(M.ssim, dec, ref_rect, zero)})
+    return rows
+
+
+async def run_encodings(a) -> dict:
+    """``run --encodings`` (issue #938): per pose, the ray-traced inset in the
+    encodings the page may ask for. The inset is drawn once, as a lossless WebP
+    (its pixels exact), and encoded here with the backend's own encoders; each
+    is decoded and compared with the level-0 GPU frame's rectangle."""
+    from app.render_session import _stereo as S
+    from app.render_session import _stereo_inset as I
+    nx, ny, nz = fits_shape(a.cube)
+    out_dir = Path(a.out) / f"{a.label}-encodings"
+    ref_budget = (nx + 2) * (ny + 2) * (nz + 2) * 4 * 1.02
+    common = dict(pyramid_dir=a.pyramid_dir, raytrace_gib=a.raytrace_gib)
+    raw = {"label": a.label, "cube": os.path.basename(a.cube), "shape_xyz": [nx, ny, nz], "eye_px": a.eye,
+           "machine": machine(), "loadavg": [round(x, 1) for x in os.getloadavg()], "records": []}
+    async with Driver("ref", a.cube, dict(blocks=False, budget_bytes=ref_budget, **common), a.eye) as ref, \
+            Driver("blocks", a.cube, dict(blocks=True, budget_bytes=a.budget_mib * 2 ** 20, **common), a.eye) as blocks:
+        for d in (ref, blocks):
+            await d.command(look(a.threshold, a.vmax))
+        for pname, crop in [(p, c) for p in POSES for c in (False, True)]:
+            spec = POSES[pname]
+            pose_kw = spec["pose"]
+            for d in (ref, blocks):
+                await d.command({"type": "set_crop", "box": spec["crop"] if crop else None})
+            rf = (await ref.settle(pose_kw, quality=100))[-1]
+            await blocks.settle(pose_kw, quality=95)
+            parsed = S.parse_pose(blocks.pose(pose_kw))
+            rects = [dict(zip("xywh", r)) for r in I.inset_rects(parsed.eyes, a.eye, a.eye, INSET_DEG)]
+            ins = await blocks.inset(pose_kw, fmt="webp-lossless")
+            tag = f"{pname}_{'crop' if crop else 'full'}"
+            if ins.header.get("tier") != 2:
+                print(f"[{a.label}] {tag}: no inset ({ins.header.get('inset_unavailable')})", flush=True)
+                continue
+            ref_rect = np.concatenate([M.crop_rect(e, r) for e, r in zip(M.split_eyes(rf.img), rects)], axis=1)
+            rec = {"pose": pname, "crop": crop, "inset_px": [rects[0]["w"], rects[0]["h"]],
+                   "march_ms": ins.volume.get("march_ms"), "backend_ms": ins.ms,
+                   "wire_lossless_kb": ins.nbytes / 1024,
+                   "depth_kb": (ins.nbytes - ins.color_bytes) / 1024,
+                   "encodings": encoding_rows(np.asarray(ins.img, np.uint8), ref_rect)}
+            raw["records"].append(rec)
+            print(f"[{a.label}] {tag}: " + ", ".join(
+                f"{e['enc']} {e['bytes'] / 1024:.0f} KB {e['psnr']:.1f} dB {e['encode_ms']:.0f} ms" for e in rec["encodings"]
+                if e["enc"] in ("jpeg95", "webp85", "webp90", "webp-lossless")) + f" | march {rec['march_ms']}", flush=True)
+    raw["loadavg_end"] = [round(x, 1) for x in os.getloadavg()]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "encodings.json").write_text(json.dumps(raw, indent=1, default=float))
+    return raw
+
+
 def mode_commands(mode: str, threshold: float, shape_xyz) -> list[dict]:
     centre = [(n - 1) / 2.0 for n in shape_xyz]
     return {"composite": [],
@@ -696,6 +783,8 @@ def main() -> int:
     r.add_argument("--raytrace-gib", type=float, default=None)
     r.add_argument("--modes", default="", metavar="LIST",
                    help="mip,minip,iso,clip (issue #939): measure the inset in those looks instead of the tiers")
+    r.add_argument("--encodings", action="store_true",
+                   help="issue #938: the inset in JPEG, WebP and lossless WebP (bytes, encode time, PSNR) instead of the tiers")
     r.add_argument("--out", default=str(DEFAULT_OUT))
     p = sub.add_parser("report")
     p.add_argument("--out", default=str(DEFAULT_OUT))
@@ -703,7 +792,7 @@ def main() -> int:
     if a.cmd == "report":
         report(Path(a.out))
         return 0
-    asyncio.run(run_modes(a) if a.modes else run_dataset(a))
+    asyncio.run(run_encodings(a) if a.encodings else run_modes(a) if a.modes else run_dataset(a))
     return 0
 
 

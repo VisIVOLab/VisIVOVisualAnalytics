@@ -358,7 +358,7 @@ test('review (#305): lastSwitch is the newest setDataset\'s promise; datasetId c
 
 /** A VXR1 message with a JPEG-sized payload of `n` zero bytes, for any header. */
 function vxr1(header, n = 4) {
-  const h = { ...header, color: { ...(header.color || {}), format: 'jpeg', offset: 0, length: n } };
+  const h = { ...header, color: { format: 'jpeg', ...(header.color || {}), offset: 0, length: n } };
   const json = new TextEncoder().encode(JSON.stringify(h));
   const buf = new Uint8Array(8 + json.length + n);
   buf.set([0x56, 0x58, 0x52, 0x31]);
@@ -430,6 +430,34 @@ test('a still view with a settled GPU frame asks for the inset once, as a JPEG (
   still(120);
   assert.equal(insetPoses().length, 1, 'asked once for this pose, while it waits and after');
   assert.ok(ws);
+  r.setEnabled(false);
+});
+
+test('the inset is asked as WebP where the browser decodes it, as JPEG otherwise or when the setting says so (#938)', async () => {
+  for (const [webp, pref, want] of [[false, 'auto', 'jpeg'], [true, 'auto', 'webp'], [true, 'jpeg', 'jpeg'], [true, 'webp', 'webp'], [false, 'webp', 'jpeg']]) {
+    const { r, insetPoses, still } = await stillWithDraw();
+    r.insetWebp = webp; r.inset.format = pref;
+    still(80);
+    assert.equal(insetPoses().length, 1, `${webp} ${pref}`);
+    assert.equal(insetPoses()[0].inset.format, want, `${webp} ${pref}`);
+    assert.equal(insetPoses()[0].frame_color, 'jpeg', 'a still image, also over the video');
+    r.setEnabled(false);
+  }
+});
+
+test('a WebP inset is decoded as WebP and an inset in a format the page does not decode is dropped (#938)', async () => {
+  const { r, insetPoses, still } = await stillWithDraw();
+  const types = [];
+  globalThis.createImageBitmap = async (blob) => { types.push(blob.type); return { close() {} }; };
+  still(80);
+  const id = insetPoses()[0].pose_id;
+  r._onMessage(vxr1({ ...insetHeader(id), color: { format: 'webp' } }));
+  await tick(); await tick();
+  assert.deepEqual(types, ['image/webp']);
+  assert.ok(r.incomingInset && r.incomingInset.header.color.format === 'webp', 'kept for the next frame');
+  const dropped = r.stats.dropped;
+  r._onMessage(vxr1({ ...insetHeader(id + 1), color: { format: 'avif' } }));
+  assert.equal(r.stats.dropped, dropped + 1);
   r.setEnabled(false);
 });
 
