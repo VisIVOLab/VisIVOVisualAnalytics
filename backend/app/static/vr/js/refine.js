@@ -471,9 +471,35 @@ export function outOfCoreHud(v) {
  * ray-traced on the backend (_stereo_inset.py). `stillMs`: how long the view
  * has to be still before it is asked for (the tier-1 frame is on show by then);
  * `angleDeg`: the angle around the view axis it covers; `timeoutMs`: an inset
- * not answered by then is given up for this pose.
+ * not answered by then is given up for this pose; `format`: 'auto' (WebP when
+ * the browser decodes it, else JPEG), 'webp' or 'jpeg' (issue #938).
  */
-export const INSET_DEFAULTS = { enabled: true, angleDeg: 36, stillMs: 600, timeoutMs: 20000 };
+export const INSET_DEFAULTS = { enabled: true, angleDeg: 36, stillMs: 600, timeoutMs: 20000, format: 'auto' };
+
+/** Does this browser decode WebP? A 1 x 1 canvas encodes one only where it can. */
+export function webpDecodable(doc = globalThis.document) {
+  try {
+    if (!doc) return false;
+    const c = doc.createElement('canvas');
+    c.width = c.height = 1;
+    return c.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch { return false; }
+}
+
+/**
+ * The encoding the inset is asked in: WebP (the backend's `inset.format`) when
+ * the setting allows it and the browser decodes it, else JPEG, which every
+ * browser does. At the same PSNR as JPEG 95 its colour is about 40 % fewer bytes
+ * (docs/technical/vr/reference.md, "The ray-traced inset").
+ */
+export function insetFormat(pref, webp) {
+  return (pref === 'auto' || pref === 'webp') && webp ? 'webp' : 'jpeg';
+}
+
+/** The MIME type a frame's `color.format` is decoded as ('webp', else JPEG). */
+export function colourMime(format) {
+  return format === 'webp' ? 'image/webp' : 'image/jpeg';
+}
 
 /**
  * A column-major `proj` (the eye buffer's, `W` x `H`) narrowed to `rect`

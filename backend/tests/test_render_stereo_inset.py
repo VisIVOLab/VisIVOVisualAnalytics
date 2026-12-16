@@ -49,6 +49,16 @@ def test_a_pose_may_ask_for_an_inset_and_a_bad_one_is_refused():
             S.parse_pose(pose(1, inset=bad))
 
 
+def test_the_inset_may_ask_for_its_encoding_and_an_unknown_one_is_refused_issue_938():
+    assert S.parse_pose(pose(1, inset={"angle_deg": 20})).inset_format == "jpeg"
+    assert S.parse_pose(pose(1, inset=True)).inset_format == "jpeg"
+    for fmt in ("jpeg", "webp", "webp-lossless"):
+        assert S.parse_pose(pose(1, inset={"format": fmt})).inset_format == fmt
+    for bad in ("png", "WEBP", None, 3):
+        with pytest.raises(ValueError, match="inset.format"):
+            S.parse_pose(pose(1, inset={"format": bad}))
+
+
 def test_the_rectangle_covers_the_angle_in_the_projections_own_perspective():
     p = S.parse_pose(pose(1, 400))
     # A 90 degree eye: clip x = tan(angle), so 36 degrees is tan(18 deg) = 0.325 of
@@ -506,6 +516,33 @@ def test_without_depth_the_frame_says_so_and_a_video_request_still_gives_a_jpeg(
     header, jpeg, depth = S.parse_frame(frame.to_bytes())
     assert header["depth"] is None and depth is None and header["reprojection"] == "pose"
     assert header["color"]["format"] == "jpeg" and jpeg[:2] == b"\xff\xd8" and header["tier"] == 2
+
+
+def test_the_webp_encoders_give_the_eyes_back_rows_top_first_and_lossless_exactly_issue_938():
+    rng = np.random.default_rng(3)
+    h, w2 = 24, 40
+    rgb = rng.integers(0, 256, (h, w2, 3), dtype=np.uint8)
+    rgba = np.ascontiguousarray(np.dstack([rgb, np.full((h, w2), 255, np.uint8)])[::-1])   # bottom row first
+    back = np.asarray(Image.open(io.BytesIO(S.eyes_webp(rgba, 95, lossless=True))).convert("RGB"))
+    assert np.array_equal(back, rgb)
+    ramp = np.dstack([np.tile(np.linspace(0, 255, w2, dtype=np.uint8), (h, 1))] * 3)
+    smooth = np.ascontiguousarray(np.dstack([ramp, np.full((h, w2), 255, np.uint8)])[::-1])
+    lossy = np.asarray(Image.open(io.BytesIO(S.eyes_webp(smooth, 95))).convert("RGB"), dtype=np.float32)
+    assert np.abs(lossy - ramp).mean() < 3.0
+
+
+@pytest.mark.parametrize("fmt, lossless", [("webp", False), ("webp-lossless", True)])
+def test_an_inset_asked_as_webp_comes_as_webp_with_the_same_picture_issue_938(fmt, lossless):
+    session = _Session()
+    frame, _ = _frame(session, S.parse_pose(pose(5, 192, depth={"scale": 1}, inset={"angle_deg": 60, "format": fmt})))
+    header, img, dist = _decode(frame)
+    assert header["tier"] == 2 and header["color"]["format"] == "webp" and header["color"]["lossless"] is lossless
+    assert frame.color[:4] == b"RIFF" and frame.color[8:12] == b"WEBP"
+    assert dist is not None and header["depth"]["source"] == "raytrace-first-hit"
+    assert img.shape == (header["color"]["height"], header["color"]["width"], 3)
+    # The picture is the JPEG's (a lossy one at quality 92, the session's), within the codecs' error.
+    jpeg_img = _decode(_frame(session)[0])[1]
+    assert np.abs(img - jpeg_img).mean() < 4.0
 
 
 def test_a_session_without_a_volume_or_a_transfer_function_is_refused_with_its_reason():

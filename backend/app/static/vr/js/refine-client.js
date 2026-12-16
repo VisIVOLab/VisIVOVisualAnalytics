@@ -60,6 +60,7 @@ export class Refiner {
     // The ray-traced inset (tier 2, issue #896): asked once for a still pose
     // when the GPU frame has settled, shown over it, faded as it is.
     this.inset = { ...F.INSET_DEFAULTS, ...this.o.inset };
+    this.insetWebp = F.webpDecodable();    // the browser decodes WebP (#938); a test sets it
     this.insetAsk = null;      // {id, t}: the inset in flight
     this.insetPoseA = null;    // the pose the last inset was asked for
     this.insetOff = '';        // why no inset is asked for now ('' : it is)
@@ -501,7 +502,7 @@ export class Refiner {
 
     const h = parsed.header;
     const [bm, dp] = await Promise.allSettled([
-      bitmap0 || createImageBitmap(new Blob([parsed.color], { type: 'image/jpeg' }),
+      bitmap0 || createImageBitmap(new Blob([parsed.color], { type: F.colourMime(h.color && h.color.format) }),
         { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
       parsed.depth && h.depth
         ? F.inflate(parsed.depth).then((raw) => F.decodeDepth(raw, h.depth.width, h.depth.height, h.depth.z_near, h.depth.z_far))
@@ -531,13 +532,13 @@ export class Refiner {
 
   /**
    * A ray-traced inset (tier 2) arrived for the pose asked: decoded like a GPU
-   * frame, kept in a slot of its own. It always comes as a JPEG (the video
+   * frame, kept in a slot of its own. It comes as a WebP or a JPEG (the video
    * carries the GPU frames), and takes no part in the link's measurements: it
    * is a still, seconds of work on the backend by design.
    */
   _onInsetFrame(parsed, rec, tRecv) {
     const h = parsed.header;
-    if (!h.color || h.color.format !== 'jpeg' || !F.insetRect(h, 0)) { this.stats.dropped++; return; }
+    if (!h.color || !['jpeg', 'webp'].includes(h.color.format) || !F.insetRect(h, 0)) { this.stats.dropped++; return; }
     this.stats.insetServerMs = h.timing_ms ? h.timing_ms.total : NaN;
     this.stats.insetKB = (parsed.color.byteLength + (parsed.depth ? parsed.depth.byteLength : 0)) / 1024;
     this.decoding++;
@@ -681,8 +682,8 @@ export class Refiner {
       refining: !!(this.outOfCore && this.outOfCore.refining), pending: !!this.insetAsk,
       askedForPose: this.insetPoseA !== null && !F.poseChanged(this.insetPoseA, ctx.aCentre, 0.2, 0.0015),
     }) && this.book.outstanding(t) < this._window()) {
-      // The same pose again, as an inset, as a JPEG even over the video (the inset is a still).
-      const id = this._sendPose(ctx, t, { inset: { angle_deg: this.inset.angleDeg }, frame_color: 'jpeg' });
+      // The same pose again, as an inset, as a still image (WebP or JPEG) even over the video.
+      const id = this._sendPose(ctx, t, { inset: { angle_deg: this.inset.angleDeg, format: F.insetFormat(this.inset.format, this.insetWebp) }, frame_color: 'jpeg' });
       this.insetAsk = { id, t };
       this.insetPoseA = Float32Array.from(ctx.aCentre);
       this._emit('inset-asked', { angle_deg: this.inset.angleDeg });

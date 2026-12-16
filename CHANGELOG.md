@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### VR inset: WebP colour (#938)
+
+- **The ray-traced inset travels as a WebP where the browser decodes it.** The pose's
+  `inset` takes a `format` (`jpeg`, the default, `webp` or `webp-lossless`), the VR page asks
+  for WebP when a canvas encodes it (the Quest browser does) and keeps JPEG otherwise;
+  `?inset_format=jpeg|webp` forces one. Measured on 48 insets of five cubes at the same
+  quality 95: the colour is a median 41 % smaller at 1024 px per eye (24 to 73 %) and 40 % at
+  1680 px (19 to 64 %), with a PSNR against the level-0 frame a median 0.9 and 0.3 dB higher;
+  encoding takes 5 to 34 ms against marches of 9 to 820 ms. Lossless WebP was larger than the JPEG on noisy
+  cubes, so it is not used. The depth image is two thirds of a message, so a message is a median 12 % (1024 px)
+  and 8 % (1680 px) smaller. The VR reference no longer says the inset is "a few tens of kilobytes":
+  a message is 13 to 409 KB at 1024 px and up to 1057 KB at 1680 px.
+- `validation/vr_refinement_tiers.py run --encodings` measures the encodings.
+
 ### VR inset and stereo frames on a node without a GPU (#940)
 
 - **A software-OpenGL image.** `docker build -f docker/Dockerfile --target software-gl` adds Mesa's EGL

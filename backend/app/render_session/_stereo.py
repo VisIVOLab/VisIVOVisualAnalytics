@@ -120,6 +120,9 @@ class XRPose:
     # A ray-traced inset of the view's middle instead of the GPU frame (issue
     # #896, _stereo_inset.py): the angle it covers, in degrees; None: the frame.
     inset: float | None = None
+    # How the inset's eyes are encoded (``inset.format``, issue #938): "jpeg",
+    # "webp" (lossy, at ``quality``) or "webp-lossless".
+    inset_format: str = "jpeg"
 
 
 def _matrix(value: Any, name: str) -> np.ndarray:
@@ -269,11 +272,12 @@ def parse_pose(command: dict) -> XRPose:
     if frame_color not in ("jpeg", "h264"):
         raise ValueError("frame_color must be 'jpeg' or 'h264'.")
     aspect = parse_aspect(command.get("aspect"))
-    from ._stereo_inset import parse_inset  # noqa: PLC0415
+    from ._stereo_inset import parse_inset, parse_inset_format  # noqa: PLC0415
     inset = parse_inset(command.get("inset"))
+    inset_format = parse_inset_format(command.get("inset"))
     return XRPose(pose_id, t_client, model, z_stretch, [eyes["left"], eyes["right"]],
                   width, height, depth_scale, quality, background, t_received, step,
-                  frame_color, aspect, inset)
+                  frame_color, aspect, inset, inset_format)
 
 
 def parse_aspect(value: Any) -> tuple[float, float, float]:
@@ -546,6 +550,17 @@ def eyes_jpeg(rgba: np.ndarray, quality: int) -> bytes:
     img = Image.frombuffer("RGBX", (w2, h), np.ascontiguousarray(rgba), "raw", "RGBX", 0, -1)
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=quality, optimize=False, progressive=False)
+    return buf.getvalue()
+
+
+def eyes_webp(rgba: np.ndarray, quality: int, lossless: bool = False) -> bytes:
+    """The same eyes as a WebP (lossy at ``quality``, or lossless): what the
+    ray-traced inset sends to a page whose browser decodes it (issue #938)."""
+    from PIL import Image
+    h, w2 = rgba.shape[:2]
+    img = Image.frombuffer("RGBX", (w2, h), np.ascontiguousarray(rgba), "raw", "RGBX", 0, -1).convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="WEBP", quality=quality, lossless=lossless, method=4)
     return buf.getvalue()
 
 

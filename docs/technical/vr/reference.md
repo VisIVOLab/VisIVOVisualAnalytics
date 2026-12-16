@@ -505,7 +505,8 @@ weight (and its blocks are not still loading), the page asks the backend for a
 **ray-traced inset** of the centre of the view, about 36° wide, drawn from level-0
 data of the part of the cube the view sees and the crop keeps (issue
 [#896](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/896), epic #897).
-It asks once for that pose, with the same pose again, `inset` and
+It asks once for that pose, with the same pose again, `inset` (its angle and the
+encoding, [WebP or JPEG](#the-ray-traced-inset-tier-2)) and
 `frame_color: "jpeg"` ([protocol](../backend-api/render.md#stereo-frames-for-a-headset)).
 The backend ray-traces both eyes on the CPU, so level 0 needs no GPU texture and
 no GPU memory, however large the cube (the session itself still needs a render
@@ -574,9 +575,33 @@ the head moves exactly as tier 1 does.
   frame with `inset_unavailable: "the inset failed: ..."`, never by closing the
   headset's link; a region, with the two slabs of its read, is also bounded to 60 % of the
   memory the process may still allocate (a full node allows no inset).
-- **Transport.** The inset always comes as a JPEG over the WebSocket, also when
-  the tier-1 colour travels as H.264 video: it is a still, a few tens of kilobytes,
-  and the video carries the GPU frames.
+- **Transport and encoding.** The inset always comes over the WebSocket, also when the tier-1
+  colour travels as H.264 video: it is a still, and the video carries the GPU frames. The two
+  eyes' colour is a **WebP** at quality 95 when the browser decodes it (the Quest browser does:
+  the page tests a canvas, `?inset_format=jpeg` forces JPEG, `webp` forces WebP) and a JPEG at
+  quality 95 otherwise (issue [#938](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/938));
+  the header's `color.format` says which. A message is the colour plus the depth image (u16, zlib),
+  and the depth is the larger part: measured on the validation poses, a message is 13 to 409 KB
+  at 1024 px per eye (up to 1057 KB at 1680 px, Quest 3), of which the depth is a median 67 %
+  (76 % at 1680 px). The colour alone was 5 to 63 KB as a JPEG at 1024 px and 20 to 156 KB at 1680 px.
+  Measurements (48 insets: hcg44, Apertif, the thin disc, the 1024³ multiscale and the 2000² × 520
+  cubes, three poses, whole view and crop, `validation/vr_refinement_tiers.py run --encodings`; the
+  pictures decoded and compared with the level-0 GPU frame in the inset's rectangle):
+
+  | | JPEG 95 | WebP 95 | WebP lossless |
+  |---|---|---|---|
+  | colour bytes, 1024 px (30 insets) | median 15 KB (5 to 63) | median 10 KB, 41 % fewer (24 to 73 %) | 1.25 times the JPEG (21 of 48 smaller) |
+  | colour bytes, 1680 px (18 insets) | median 76 KB (20 to 156) | median 47 KB, 40 % fewer (19 to 64 %) | |
+  | PSNR against the reference | | median +0.9 dB at 1024 px, +0.3 dB at 1680 px (worst -1.1) | median -1.0 dB (the JPEG's smoothing of the marcher's noise is closer to a JPEG reference) |
+  | message (colour and depth) | | 4 to 31 % fewer at 1024 px, 4 to 27 % at 1680 px, median 12 and 8 % | |
+  | encode, both eyes | 0.3 to 0.5 ms (1.2 ms at 1680 px) | 5 to 13 ms at 1024 px, 14 to 34 ms at 1680 px (median 12 % of the march, at most 72 %) | 5 to 230 ms (16 to 860 ms at 1680 px) |
+
+  WebP lossy is chosen because it saves at least 19 % of the colour bytes (median 40 %) at the PSNR of
+  the JPEG, for 5 to 34 ms of encoding against marches of 9 to 820 ms; lossless WebP is
+  larger than the JPEG for noisy cubes and much slower, so the page never asks for it (the
+  backend offers it, and the validation uses it for exact pixels). Because the depth image is two thirds of the message, a message is
+  a median 8 to 12 % smaller, not 40 %. The machine was an Apple M5 Max with a load average of
+  3 to 5 during the runs; the times are the median of three encodes of the same picture.
 - **Recorder.** `refine.inset` in the samples (`on`, `off` (why not), `pending`,
   `weight`, `tier`, size, `level`, `region_mb`, `march_ms`, `server_ms`, `kb`,
   `stop_inset`); the events `inset-asked` and `refined-raytraced` (stop → inset on

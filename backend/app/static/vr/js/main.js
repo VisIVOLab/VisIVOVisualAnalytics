@@ -178,7 +178,9 @@ function publishSelection(s) {
 // Refinement (issue #170): the backend's full-quality stereo frames, blended in
 // while the view is still or slow. The page's own rendering is always drawn.
 // ?refine_transport=webrtc|jpeg|auto: the refined colour as H.264 video (#189).
-const refiner = new Refiner(gl, () => backend, { transport: query.get('refine_transport') || 'auto' });
+// ?inset_format=webp|jpeg|auto: the ray-traced inset's encoding (#938; auto: WebP where the browser decodes it).
+const refiner = new Refiner(gl, () => backend, { transport: query.get('refine_transport') || 'auto',
+  inset: { format: query.get('inset_format') || 'auto' } });
 let refineMode = 'auto';      // 'auto' | 'off' (debug: the local picture alone)
 let lookCache = { key: null, look: null };
 
