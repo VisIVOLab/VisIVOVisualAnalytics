@@ -794,6 +794,12 @@ export function createLayers(ctx) {
     decorate(unitAxis.map((a) => `${a}${info.boxMpc > 0 ? ' (Mpc)' : ' (grid units)'}`));
   }
 
+  /** The flow layer's GPU objects freed (the field left, another scene, the cube closed). */
+  function disposeLines() {
+    if (lines) lines.dispose();
+    lines = null;
+  }
+
   function setArrowScale() {
     const f = L.flow;
     if (!f || !f.arr || !lines) return;
@@ -838,7 +844,7 @@ export function createLayers(ctx) {
       R.setLines([], catLines);
     }
     if (mode !== 'points') L.points = null;
-    if (mode !== 'flow') L.flow = null;
+    if (mode !== 'flow') { L.flow = null; disposeLines(); }
     if (mode === 'flow') {
       ctx.refiner.setDataset(null).then(() => {
         if (L.mode === 'flow') ctx.refiner.unavailable = 'a velocity field is drawn by the headset alone (the backend traces its lines)';
@@ -1235,7 +1241,7 @@ export function createLayers(ctx) {
       setLut(ctx.colormap());
       catLines = makeCatLines();
       cloud = null;
-      lines = null;
+      lines = null;                       // the lost context freed them
       if (L.points?.arr) {
         cloud = new PT.PointCloud(gl, lut, { target: ctx.splatTarget || 'auto' });
         cloud.upload(L.points.arr.positions, L.points.arr.colour, L.points.arr.size || null);
