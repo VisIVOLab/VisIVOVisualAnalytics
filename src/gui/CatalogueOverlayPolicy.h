@@ -168,6 +168,21 @@ inline int distinctSources(const std::vector<CatalogueOverlayEntry> &entries)
     return n;
 }
 
+/// Whether the export has radii, angles or outlines to write: some exported source (one of
+/// @p entries not in @p notExported) has a size or is not a point.
+inline bool exportHasGeometry(const std::vector<CatalogueOverlayEntry> &entries,
+                              const QSet<int> &notExported)
+{
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (notExported.contains(static_cast<int>(i)))
+            continue;
+        const CatalogueOverlayEntry &e = entries[i];
+        if (e.radiusX > 0.0 || e.radiusY > 0.0 || e.shape != CatalogueOverlayEntry::Shape::Marker)
+            return true;
+    }
+    return false;
+}
+
 }   // namespace visivo::overlays
 
 #endif   // CatalogueOverlayPolicy_h

@@ -10,6 +10,7 @@
 #include "OverlayTreeRows.h"
 
 #include <QBrush>
+#include <QFont>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -142,7 +143,10 @@ void TestCatalogueColumns::tableGreysTheHiddenSourcesAndSaysSo()
     QVERIFY(model.data(model.index(1, 3), Qt::ForegroundRole).canConvert<QBrush>());
     // The row is still there, with its values.
     QCOMPARE(model.rowCount(), 2);
-    QCOMPARE(model.data(model.index(1, 0)).toString(), u"B"_s);
+    QCOMPARE(model.data(model.index(1, 0)).toString(), u"B  (hidden)"_s);
+    QCOMPARE(model.data(model.index(0, 0)).toString(), u"A"_s);
+    QVERIFY(model.data(model.index(1, 0), Qt::FontRole).value<QFont>().italic());
+    QVERIFY(!model.data(model.index(0, 0), Qt::FontRole).isValid());
 }
 
 void TestCatalogueColumns::hiddenSourcesAreLeftOutOfTheOutlines()
@@ -229,4 +233,19 @@ void TestCatalogueColumns::bandsOfOneSourceCountAsOne()
     QCOMPARE(vo::distinctSources(entries), 2);
     QCOMPARE(vo::distinctSources(entries, { 0, 1, 2 }), 1);
     QCOMPARE(vo::distinctSources(entries, { 1, 3 }), 2);
+}
+
+void TestCatalogueColumns::theExportLeavesOutGeometryOfAPointCatalogue()
+{
+    std::vector<CatalogueOverlayEntry> points{ marker(u"A"_s, 1, 2), marker(u"B"_s, 3, 4) };
+    QVERIFY(!vo::exportHasGeometry(points, {}));
+    // A source with a size, or an outline, brings the columns back.
+    auto sized = points;
+    sized[1].radiusX = 2.0;
+    QVERIFY(vo::exportHasGeometry(sized, {}));
+    auto outlined = points;
+    outlined[0].shape = CatalogueOverlayEntry::Shape::Polyline;
+    QVERIFY(vo::exportHasGeometry(outlined, {}));
+    // ...unless that source is not exported.
+    QVERIFY(!vo::exportHasGeometry(sized, { 1 }));
 }

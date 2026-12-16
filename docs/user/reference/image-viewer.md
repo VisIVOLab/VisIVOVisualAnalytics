@@ -625,7 +625,8 @@ Needs a celestial WCS.
 - *VLKB Catalogue Query…*: preset or hand-written ADQL queries on the VLKB
   catalogues over a Galactic box prefilled with the footprint.
 - *Export Catalogue…*: writes the overlay to CSV, with the sky frame named in
-  the header, and every column the catalogue has. When some sources are hidden (see
+  the header, and every column the catalogue has; the radius, angle and outline columns
+  are written only when some exported source has a size or an outline. When some sources are hidden (see
   below) it asks whether the file holds the shown sources only or all of them.
 
 Several catalogue overlays can be on the image at once, for example the VLKB
@@ -664,7 +665,7 @@ To keep only some sources on the image (for a figure, say), pick them: Cmd-click
 on the image, each picked source getting a selection ring. Then right-click in the
 table for *Show only selected (N)*, *Hide selected (N)* or *Show all sources*. A hidden
 source is not drawn, labelled or picked, and is left out of *Publication Figure…*; it
-stays in the table, greyed, and in the export, so it can be brought back. The overlay's
+stays in the table, in grey italics with "(hidden)" after its name, and in the export, so it can be brought back. The overlay's
 row in Session Data and its tab then read *12 of 788 shown*. Reading the same catalogue
 again (the same file, or the same query) keeps the same sources hidden.
 

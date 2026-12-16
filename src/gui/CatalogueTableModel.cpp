@@ -2,6 +2,7 @@
 
 #include <QBrush>
 #include <QColor>
+#include <QFont>
 #include <QHash>
 #include <QString>
 
@@ -145,13 +146,13 @@ void CatalogueTableModel::hiddenEntriesChanged()
     const int last = columnCount() - 1;
     emit dataChanged(createIndex(0, 0, kTopLevel),
                      createIndex(static_cast<int>(m_groups.size()) - 1, last, kTopLevel),
-                     { Qt::ForegroundRole });
+                     { Qt::ForegroundRole, Qt::FontRole, Qt::DisplayRole });
     for (int g = 0; g < m_groups.size(); ++g) {
         const int kids = static_cast<int>(m_groups.at(g).children.size());
         if (kids > 0)
             emit dataChanged(createIndex(0, 0, static_cast<quintptr>(g)),
                              createIndex(kids - 1, last, static_cast<quintptr>(g)),
-                             { Qt::ForegroundRole });
+                             { Qt::ForegroundRole, Qt::FontRole, Qt::DisplayRole });
     }
 }
 
@@ -211,10 +212,17 @@ QVariant CatalogueTableModel::data(const QModelIndex &index, int role) const
     if (entryIndex < 0 || entryIndex >= static_cast<int>(this->entries->size()))
         return {};
     const CatalogueOverlayEntry &entry = this->entries->at(static_cast<std::size_t>(entryIndex));
-    // A hidden source stays in the list, greyed, so it can be shown again.
-    if (role == Qt::ForegroundRole) {
-        return m_hidden && m_hidden->contains(entryIndex) ? QVariant(QBrush(QColor(128, 128, 128)))
-                                                          : QVariant();
+    // A hidden source stays in the list so it can be shown again, and says so: grey italic
+    // text (a mid grey reads on a light and a dark theme) and "(hidden)" after its name.
+    const bool hidden = m_hidden && m_hidden->contains(entryIndex);
+    if (role == Qt::ForegroundRole)
+        return hidden ? QVariant(QBrush(QColor(128, 128, 128))) : QVariant();
+    if (role == Qt::FontRole) {
+        if (!hidden)
+            return {};
+        QFont italic;
+        italic.setItalic(true);
+        return italic;
     }
     if (index.column() >= fixedColumns()) {
         // A field of the catalogue itself: looked up by name, because not every
@@ -253,9 +261,11 @@ QVariant CatalogueTableModel::data(const QModelIndex &index, int role) const
 
     switch (column) {
     case Column::Name: {
-        const QString name = entry.label.trimmed().isEmpty()
+        QString name = entry.label.trimmed().isEmpty()
                 ? QStringLiteral("Source %1").arg(entryIndex + 1)
                 : entry.label.trimmed();
+        if (hidden)
+            name += QStringLiteral("  (hidden)");
         // A parent says how many more bands are folded under it, so a collapsed
         // row does not hide that there is anything to open.
         if (index.internalId() == kTopLevel && index.row() < m_groups.size()) {

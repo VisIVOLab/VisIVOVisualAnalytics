@@ -934,8 +934,12 @@ void vtkWindowImage::catalogueHiddenSourcesChanged(CatalogueOverlayLayer &layer)
     this->m_cataloguePickStamp[0] = std::numeric_limits<double>::quiet_NaN();
     this->rebuildCatalogueOverlay(layer);
     this->updateCatalogueInfoPanel();
-    if (this->activeCatalogue() == &layer && this->catalogueTableModel)
+    if (this->activeCatalogue() == &layer && this->catalogueTableModel) {
         this->catalogueTableModel->hiddenEntriesChanged();
+        // "(hidden)" widens the first column.
+        if (this->catalogueTableView)
+            this->catalogueTableView->resizeColumnToContents(0);
+    }
     this->refreshCatalogueTabs();
     this->refreshOverlaysBlock();
     this->vtkRender();
@@ -1857,8 +1861,19 @@ void vtkWindowImage::exportCatalogueOverlay()
         << u"# dataset: "_s << this->filepath << u"\n"_s
         << u"# overlay: "_s << activeLayer->summary << u"\n"_s
         << u"# sky frame: "_s << frame << u"\n"_s;
+    // A point catalogue (a cross-match) has no radii, angle or outline to write: the columns
+    // are left out, as the table leaves out Size and Angle.
+    QSet<int> notExported;
+    if (shownOnly) {
+        for (int i = 0; i < activeLayer->sourceCount(); ++i)
+            if (activeLayer->sourceHidden(static_cast<std::size_t>(i)))
+                notExported.insert(i);
+    }
+    const bool geometry = vo::exportHasGeometry(activeLayer->entries, notExported);
     out << (galactic ? u"name,type,band,glon_deg,glat_deg,"_s : u"name,type,band,ra_deg,dec_deg,"_s)
-        << u"x_pix,y_pix,radius_x_pix,radius_y_pix,angle_deg_or_vertices"_s;
+        << u"x_pix,y_pix"_s;
+    if (geometry)
+        out << u",radius_x_pix,radius_y_pix,angle_deg_or_vertices"_s;
     for (const QString &field : activeLayer->extraFields)
         out << u',' << csv(field);
     out << u'\n';
@@ -1879,18 +1894,20 @@ void vtkWindowImage::exportCatalogueOverlay()
         else
             out << u","_s;
         out << u',' << QString::number(e.pixelX, 'f', 3)
-            << u',' << QString::number(e.pixelY, 'f', 3) << u',';
+            << u',' << QString::number(e.pixelY, 'f', 3);
         // Radii/angle whenever the source HAS them - a VLKB ellipse is drawn as a
         // sampled polyline but is still an ellipse - and the vertex count for a
         // genuine outline, so a filament is not exported as a bare centroid.
-        if (e.radiusX > 0.0 || e.radiusY > 0.0)
-            out << QString::number(e.radiusX, 'f', 3) << u','
-                << QString::number(e.radiusY, 'f', 3) << u','
-                << QString::number(e.angleDeg, 'f', 2);
-        else if (e.shape == CatalogueOverlayEntry::Shape::Polyline)
-            out << u",,"_s << QString::number(static_cast<int>(e.polyline.size()));
-        else
-            out << u",,"_s;
+        if (geometry) {
+            if (e.radiusX > 0.0 || e.radiusY > 0.0)
+                out << u',' << QString::number(e.radiusX, 'f', 3) << u','
+                    << QString::number(e.radiusY, 'f', 3) << u','
+                    << QString::number(e.angleDeg, 'f', 2);
+            else if (e.shape == CatalogueOverlayEntry::Shape::Polyline)
+                out << u",,,"_s << QString::number(static_cast<int>(e.polyline.size()));
+            else
+                out << u",,,"_s;
+        }
         // …and the catalogue's own fields, in the same order as the header.
         for (const QString &field : activeLayer->extraFields) {
             QString value;

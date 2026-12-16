@@ -26,4 +26,5 @@ private slots:
     void aGroupHeadStandsForItsBands();
     void twinsAreCarriedOneForOne();
     void bandsOfOneSourceCountAsOne();
+    void theExportLeavesOutGeometryOfAPointCatalogue();
 };
