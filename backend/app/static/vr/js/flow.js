@@ -217,6 +217,21 @@ export class FlowLines {
 
   get bytesOnGpu() { return (this.streamBytes || 0) + (this.arrowBytes || 0); }
 
+  /** Frees the GPU objects (buffers, vertex arrays, program); the object is unusable after. */
+  dispose() {
+    const gl = this.gl;
+    for (const t of [this.stream, this.arrows]) {
+      gl.deleteBuffer(t.buf);
+      gl.deleteBuffer(t.idx);
+      gl.deleteVertexArray(t.vao);
+      t.count = 0;
+    }
+    if (this.prog) gl.deleteProgram(this.prog.p);
+    this.prog = null;
+    this.streamBytes = 0;
+    this.arrowBytes = 0;
+  }
+
   /** One eye: `p` {box (dataToModel: centre, side, lo, hi), speedMin, speedMax (the
    *  colour range), stream, arrows (booleans), clip ({min, max} box fractions, or none)}. */
   draw(view, model, p) {

@@ -23,6 +23,16 @@ through a default mask, and every tool takes its parameters in the Inspector.
   also waits for the synthetic cube to go on show before reading the page, since its
   preparation runs off the main thread.
 
+### VR page: the flow layer frees its GPU buffers (#937)
+
+- **Leaving a velocity field releases its streamline and arrow buffers.** The page created them
+  (and the line program) but never deleted them, so every field opened and every cube opened
+  after one left the previous ones on the headset's shared GPU memory, visible in the `flow`
+  category of the GPU-bytes count. `FlowLines.dispose()` now deletes them, and the layers call
+  it whenever the scene leaves the flow mode (another table, another field, the cube closed).
+  A rebuild of the same field replaces the buffers' storage, so it holds one copy. A node test
+  builds, rebuilds and removes a flow layer and checks the counted `flow` bytes are back to zero.
+
 ### Code review follow-ups of #904 and #912 (#931)
 
 - **Export Catalogue looks the overlay up again after the save dialog.** A query of the same
