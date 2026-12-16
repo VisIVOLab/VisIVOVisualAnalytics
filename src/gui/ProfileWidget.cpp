@@ -1099,9 +1099,19 @@ void ProfileWidget::setSpectrumCurrentChannel(double spectralValueAtChannel)
         // lives on in a row whose plots rescale at every update.
         m_channelMarker->start->setTypeY(QCPItemPosition::ptAxisRectRatio);
         m_channelMarker->end->setTypeY(QCPItemPosition::ptAxisRectRatio);
+        // Drawn only while it lies inside the x range. A spectrum just added replots before
+        // its axis has the data range, and a value in Hz on the default 0..5 axis is a
+        // pixel position beyond an int, which QCustomPlot's rounding does not survive
+        // (#944). The marker is the context: removing it ends the connection.
+        QCPItemLine *marker = m_channelMarker;
+        connect(ui->plot1->xAxis, qOverload<const QCPRange &>(&QCPAxis::rangeChanged), marker,
+                [marker](const QCPRange &range) {
+                    marker->setVisible(range.contains(marker->start->coords().x()));
+                });
     }
     m_channelMarker->start->setCoords(spectralValueAtChannel, 0.0);
     m_channelMarker->end->setCoords(spectralValueAtChannel, 1.0);
+    m_channelMarker->setVisible(ui->plot1->xAxis->range().contains(spectralValueAtChannel));
     ui->plot1->replot();
 }
 
