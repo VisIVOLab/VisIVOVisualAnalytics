@@ -521,8 +521,7 @@ deviation). A *Peak* section gives the maximum and its position: the pixel
 (0-based, as in the probe readout) and the sky position in the frame and format
 set in the WCS menu. For an unresolved source the peak in Jy/beam is its flux
 density. The window opens as a tab of the [result row](#result-plots) under the image,
-named *<region> stats* (its rows fill as many columns as the width holds, so a region's
-numbers fit in the row without scrolling; popped out, the numbers reflow to the width of the window): one tab per region (measuring the region again replaces its tab,
+named *<region> stats* (the sections stand side by side and long ones fill several columns, so a region's numbers fit the row without scrolling; notes are paragraphs under them, and a popped-out tab reflows to the width of its window): one tab per region (measuring the region again replaces its tab,
 measuring another adds one, so regions can be compared), and deleting the region closes
 its tab. The tab takes the region's new name when it is renamed, and says so when the
 region was moved or resized after the measurement. The same figures are in the product's
@@ -813,8 +812,10 @@ cut there.
   the colour bar is on (select another layer and it counts that layer's pixels in
   its unit), the markers follow the colour-map editor, and changing the display
   unit counts the pixels again. A marker stays inside the plotted range;
-  with *Clip* on, the view widens to keep both markers on the plot, so each can be dragged,
-  and the far outliers stay out. On a logarithmic stretch the low end of
+  with *Clip* on, the view widens to keep a colour-range end you set beyond the 99.5 % value on
+  the plot, so it can be dragged, and the far outliers stay out. An end still at the data's
+  minimum or maximum (the default) does not widen it: it is drawn at the edge of the plot with
+  its value in the label. On a logarithmic stretch the low end of
   the colour map cannot be zero or negative: the marker keeps the value you gave
   it, and a dotted line with *colour map from …* in its label shows where the map
   really starts. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
