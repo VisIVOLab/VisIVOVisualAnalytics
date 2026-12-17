@@ -13,6 +13,22 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube results row and region results like the 2-D window (#983)
+
+- **A region analysed on the cube opens a "<region> stats" tab in the results row**, the compact grid
+  of the image window's Region Analysis (Statistics with RMS and σ (MAD), Peak, Flux) for the
+  channel or map on screen, labelled as the readout is. One product per region: Analyse again
+  replaces it, a channel change measures it again, moving the region marks it as of the earlier
+  shape, deleting the region or right-click ▸ Clear Statistics removes it. The spectrum stays in the
+  Spectra row. The Inspector no longer jumps to Parameters when a result lands.
+- **The Results ▾ menu of the cube lists what it can open** (pixel histogram, region statistics),
+  greyed with the reason when it cannot. The pixel histogram is a tab of the row, not a window: its
+  markers stay in step with the colour range, it is read again on a channel change, and its
+  errors go to the status bar.
+- **The noise tab takes its title from the tool's record**, as in the image window.
+- **A region tool stays armed after a region is drawn** (Esc or the tool's button puts it down),
+  and Tools ▸ Contours gains Export Contour Lines….
+
 ### Isosurface legend clear of the colour bar (#976)
 
 - **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the

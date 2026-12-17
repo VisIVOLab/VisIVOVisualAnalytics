@@ -20,6 +20,8 @@ private slots:
     void pointAndLineRegionsAreRegionsOfTheList();
     void aLineThatWentNowhereIsNotARegion();
     void profileRowsSummariseTheLine();
+    void cubeFluxRowsKeepTheImageWindowsNames();
+    void cubeRegionStatsSectionsMatchTheImageWindow();
     void aProfilePathIsALineOfTwoVerticesOrMore();
     void thePixelScaleComesFromTheOffsets();
     void noiseRowsOfAClippedImage();

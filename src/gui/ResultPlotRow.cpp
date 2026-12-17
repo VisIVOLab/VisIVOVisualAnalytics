@@ -351,6 +351,11 @@ bool ResultPlotRow::isFloating(const QWidget *plot) const
     return e && e->window;
 }
 
+QWidget *ResultPlotRow::currentPlot() const
+{
+    return m_tabs ? m_tabs->currentWidget() : nullptr;
+}
+
 QWidget *ResultPlotRow::plotForKey(const QString &key) const
 {
     QStringList keys;   // one per entry; a plot already gone matches nothing

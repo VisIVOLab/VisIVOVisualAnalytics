@@ -710,3 +710,39 @@ void TestResultPlots::resultTabTitle_isTheToolsTitle()
     QCOMPARE(visivo::resultTabTitle(record, u"label"_s), u"Image Noise"_s);
     QCOMPARE(visivo::resultTabTitle({}, u"label"_s), u"label"_s);
 }
+
+void TestResultPlots::cubeOffers_listHistogramAndRegionStatistics()
+{
+    // What the cube window's Results menu offers: the histogram (one at a time) and the numbers
+    // of a region (one tab per region, so the offer stays).
+    rr::PlotOffer hist;
+    hist.title = u"Pixel histogram"_s;
+    hist.openKey = u"histogram"_s;
+    hist.reason = rr::sliceHistogramReason(true, QString());
+    rr::PlotOffer stats;
+    stats.title = u"Region statistics"_s;
+    stats.openKey = u"result:"_s;
+    stats.several = true;
+    stats.reason = rr::regionStatsReason(false, QString());
+    const QList<rr::PlotOffer> all{ hist, stats };
+
+    QCOMPARE(rr::offersToList(all, {}).size(), 2);
+    QVERIFY(rr::offersToList(all, {}).first().possible());
+    // No region selected: greyed, with the reason, not hidden.
+    QCOMPARE(rr::offersToList(all, {}).last().reason, u"select a region"_s);
+    QCOMPARE(rr::offerText(rr::offersToList(all, {}).last()), u"Region statistics (select a region)"_s);
+    // With the histogram open it is not offered again; a region's tab does not hide the offer.
+    const auto open = rr::offersToList(all, { u"histogram"_s, rr::resultKey(u"region-1"_s) });
+    QCOMPARE(open.size(), 1);
+    QCOMPARE(open.first().title, u"Region statistics"_s);
+    // The reasons: nothing drawn yet wins over the gate's; with a slice the gate's own is kept.
+    QCOMPARE(rr::sliceHistogramReason(false, u"x"_s), u"no slice yet"_s);
+    QCOMPARE(rr::sliceHistogramReason(true, u"x"_s), u"x"_s);
+    QCOMPARE(rr::regionStatsReason(true, QString()), QString());
+}
+
+void TestResultPlots::staleRegionNote_saysWhatToDo()
+{
+    QVERIFY(rr::staleRegionNote(false).isEmpty());
+    QVERIFY(rr::staleRegionNote(true).contains(u"Analyse it again"_s));
+}

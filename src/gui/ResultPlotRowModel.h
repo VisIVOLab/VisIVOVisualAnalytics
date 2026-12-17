@@ -48,6 +48,16 @@ inline int regionIdOfStatisticsKey(const QString &key)
     return ok ? id : -1;
 }
 
+/// The note a region's statistics tab carries once the region was moved or resized after the
+/// measurement, or empty while the numbers are of the shape on screen. The image and the cube
+/// window show the same words.
+inline QString staleRegionNote(bool stale)
+{
+    return stale ? QStringLiteral("The region was moved or resized after this measurement: "
+                                  "these numbers are of the earlier shape. Analyse it again.")
+                 : QString();
+}
+
 /// The key of the tab that holds a recorded result (a number result such as the noise estimate):
 /// one tab per product, so running the tool again, or reopening the product from Session Data,
 /// replaces or finds that tab instead of stacking a copy (#948).
@@ -101,6 +111,19 @@ inline QList<PlotOffer> offersToList(const QList<PlotOffer> &offers, const QStri
             out.push_back(o);
     }
     return out;
+}
+
+/// Why the cube window's Results menu cannot open the pixel histogram now: no slice drawn yet,
+/// else the reason the Tools entry is greyed (empty while it is usable).
+inline QString sliceHistogramReason(bool haveSlice, const QString &gateReason)
+{
+    return haveSlice ? gateReason : QStringLiteral("no slice yet");
+}
+
+/// The same for "Region statistics", which is Analyse Region on the selected region.
+inline QString regionStatsReason(bool regionSelected, const QString &gateReason)
+{
+    return regionSelected ? gateReason : QStringLiteral("select a region");
 }
 
 /// The menu text of an offer: its title, and for one that cannot be opened the reason after it.

@@ -51,6 +51,8 @@ public:
 
     /// The open plot of @p key, or null.
     QWidget *plotForKey(const QString &key) const;
+    /// The plot whose tab is selected, or null when none is docked.
+    QWidget *currentPlot() const;
     bool contains(const QWidget *plot) const;
     bool isFloating(const QWidget *plot) const;
     int count() const;

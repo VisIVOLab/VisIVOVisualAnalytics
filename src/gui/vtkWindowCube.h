@@ -187,6 +187,7 @@ class ProfileWidget;
 class PvDiagramWidget;
 class ToolResultDialog;
 class ResultPlotRow;
+class PixelHistogramWidget;
 namespace visivo::resultrow {
 struct PlotOffer;
 }
@@ -3138,9 +3139,33 @@ protected:
     /// default). Returns the id of the spectrum product made (empty: none).
     /// @p fullResSpectrum, when given, is the region's mean spectrum at full
     /// resolution and is used as it is, instead of the 3-D view's samples;
-    /// @p show false makes the product without opening a pane for it.
+    /// @p show false makes the product without opening a pane for it (nor a statistics tab).
+    /// @p statsOnly measures the region again for its statistics tab and nothing else: the
+    /// channel on screen changed, the spectrum is the same.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
-                          const QVector<double> *fullResSpectrum = nullptr, bool show = true);
+                          const QVector<double> *fullResSpectrum = nullptr, bool show = true,
+                          bool statsOnly = false);
+    /// The statistics product of region @p id (one per region, as in the image window): its
+    /// numbers are the "<region> stats" tab of the Results row, and it goes with the region.
+    QString regionStatsProductId(int id) const;
+    bool regionHasStatistics(int id) const;
+    /// Right-click ▸ Clear Statistics: forget the numbers, keep the region.
+    void clearRegionStatistics(int id);
+    /// The tabs of the regions' statistics follow the shape on screen (title, stale mark), and
+    /// the ones measured on a channel are measured again when the channel on screen changes.
+    void refreshRegionStatsTabs();
+    void refreshChannelRegionStats();
+    /// What follows a channel arriving on the slice, once the scrubbing pauses: the region
+    /// statistics tabs and the pixel histogram.
+    void scheduleChannelResults();
+    QPointer<class QTimer> m_channelResultsTimer;
+    /// The plots the Results menu offers beside the open ones (pixel histogram, region
+    /// statistics), asked each time the menu opens.
+    QList<visivo::resultrow::PlotOffer> resultOffers();
+    /// The pixel histogram follows the slice on screen: its sample is read again when
+    /// @p resample, its markers follow the colour range otherwise.
+    void syncSliceHistogram(bool resample);
+    void fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers);
     /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
     /// and the unit its numbers are in; the readout and the statistics both say them (#970).
     struct RegionSurface
@@ -3195,11 +3220,10 @@ protected:
     /// / Faraday-RM workflows in the image viewer. Async via
     /// /v1/cube/save_channel_2d.
     void exportCurrentChannelAs2dFits();
-    /// Tools → "Pixel Histogram…". Opens a floating QCustomPlot window with
-    /// a 256-bin histogram of the **current 2-D slice** pixel values. Two
-    /// draggable cursors (red = low, green = high) live-clip the slice LUT
-    /// range. Re-opening on a different channel rebuilds against the new
-    /// slice data — useful for identifying multi-plane RM products (peak
+    /// Tools → "Pixel Histogram", and the Results menu: the histogram of the **current 2-D
+    /// slice** as a tab of the Results row (the image window's PixelHistogramWidget). Its two
+    /// markers are the slice's colour range and clip it while they are dragged; it is read
+    /// again when the channel changes — useful for identifying multi-plane RM products (peak
     /// pol intensity vs RM vs frac pol) at a glance.
     void showSliceHistogramPanel();
     /// Tools → "Export Moment Map as FITS…". Re-runs the moment with the
@@ -3894,8 +3918,8 @@ protected:
     void updateMomentProvenancePanel();
     void updateSanityPanel();
 
-    // Histogram window (singleton, lives until the user closes it)
-    QPointer<QWidget> m_histogramWindow;
+    // The pixel histogram, a tab of the Results row (one at a time; the row deletes it)
+    QPointer<PixelHistogramWidget> m_histogramWindow;
 
     // Colour-scale stretch (Linear/Log/Sqrt/Square/Power) tracked per display so
     // it survives reopening the LUT dialog and colormap swaps.
@@ -4274,6 +4298,7 @@ protected:
     std::unique_ptr<ContourLayer> m_contourLayer;
     bool m_sliceContoursStarted{ false };
     QPointer<QAction> m_actContours;
+    QPointer<QAction> m_actExportContours;   ///< Tools ▸ Export Contour Lines…
     QPointer<ContourToolBlock> m_contourBlock;
     QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
     /// The set of one 2-D map: drawn on the pane that shows it and, when the map
@@ -5089,15 +5114,15 @@ protected:
     /// @p stableId is non-empty it is used as the product id, so re-computing an
     /// in-place product (e.g. the moment map) updates its row instead of adding
     /// a duplicate. Returns the assigned product id.
-    /// @p revealProvenance auto-switches the Inspector to Provenance (the default:
-    /// a finished result's parameters are what the user wants next). Pass false
-    /// for a transient product created BY arming a tool — the user is working in
-    /// the Analysis tab and must not be thrown out of it.
+    /// @p revealProvenance auto-switches the Inspector to Parameters. Off by default, as in
+    /// the image window: a result's numbers are in its Results tab and the user is working in
+    /// the Analysis tab, which a finished tool must not throw them out of. Pass true only for a
+    /// product whose parameters are the answer.
     QString registerAnalysisProduct(const QString &kind, const QString &label,
                                     const QVariantMap &params, QWidget *window,
                                     const QString &stableId = QString(),
                                     const QString &renderer = QString(),
-                                    bool revealProvenance = true,
+                                    bool revealProvenance = false,
                                     const QVariantMap &origin = {},
                                     bool selectInSession = true,
                                     const QList<ReplayStep> &replay = {},

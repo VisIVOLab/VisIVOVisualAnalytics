@@ -16,6 +16,7 @@
 
 #include <vector>
 
+class vtkImageData;
 class QCPBars;
 class QCPItemLine;
 class QCPItemText;
@@ -31,6 +32,11 @@ public:
     /// unit the values are shown in (empty: none). @p low / @p high: the colour range now.
     PixelHistogramWidget(std::vector<double> sorted, const QString &unit, double low, double high,
                          QWidget *parent = nullptr);
+
+    /// The finite values of @p image, sorted ascending: every pixel up to about half a million,
+    /// a regular sub-sample beyond (the stride used is written to @p stride when given). The
+    /// one sampling both windows hand to the widget.
+    static std::vector<double> sampleOf(vtkImageData *image, int *stride = nullptr);
 
     /// Another sample (the displayed unit changed, a new slice): the plot is redrawn, the
     /// markers keep @p low / @p high. The old sample is freed.

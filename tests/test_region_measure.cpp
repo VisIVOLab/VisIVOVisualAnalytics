@@ -320,3 +320,56 @@ void TestRegionMeasure::noiseWithoutABeamHasNoConversion()
     QVERIFY(!has(rows, u"RMS per pixel"_s));
     QCOMPARE(valueOf(rows, rmsLabel()), u"0.5 K"_s);
 }
+
+void TestRegionMeasure::cubeFluxRowsKeepTheImageWindowsNames()
+{
+    QVERIFY(fluxRowsFromParams({}).isEmpty());   // a map with no flux: no section
+    QVariantMap p;
+    p.insert(u"Integrated flux"_s, u"1.2 Jy km/s"_s);
+    p.insert(u"Flux error from"_s, u"map noise"_s);
+    p.insert(u"Beam area"_s, u"20 pixels"_s);
+    p.insert(u"Flux note"_s, u"a note"_s);
+    p.insert(u"Valid pixels"_s, u"5 / 5"_s);   // not a flux figure
+    const Rows rows = fluxRowsFromParams(p);
+    QCOMPARE(rows.size(), 4);
+    // The image window's order: beam first, the flux, where its error comes from, the notes.
+    QCOMPARE(rows.at(0).first, u"Beam area (pixels)"_s);
+    QCOMPARE(rows.at(1).first, u"Integrated flux"_s);
+    QCOMPARE(rows.at(2).first, u"Flux error from"_s);
+    QCOMPARE(rows.at(3).first, u"Flux note"_s);
+    // A unit with no flux says why under the same name.
+    QVariantMap refused;
+    refused.insert(u"Flux"_s, u"no beam"_s);
+    QCOMPARE(fluxRowsFromParams(refused).first().first, u"Integrated flux"_s);
+}
+
+void TestRegionMeasure::cubeRegionStatsSectionsMatchTheImageWindow()
+{
+    Numbers n;
+    n.validCount = 90;
+    n.totalCount = 100;
+    n.blankedCount = 10;
+    n.maxValue = 3.0;
+    n.sum = 12.0;
+    n.hasPeak = true;
+    n.peakX = 4;
+    n.peakY = 5;
+    QVariantMap flux;
+    flux.insert(u"Integrated flux"_s, u"1 Jy"_s);
+    const auto sections = regionStatsSections(true, n, u"Jy/beam"_s, flux, false);
+    QStringList names;
+    for (const auto &s : sections)
+        names << s.first;
+    QCOMPARE(names, (QStringList{ u"Statistics"_s, u"Peak"_s, u"Flux"_s, u"Note"_s }));
+    // The very rows the image window's statistics have, not a second formatter.
+    QCOMPARE(sections.first().second, statisticsRows(n, u"Jy/beam"_s));
+    QCOMPARE(sections.at(1).second, peakRows(n, u"Jy/beam"_s, QString()));
+    QCOMPARE(sections.last().second.size(), 1);   // no reduced-map note
+    // A reduced map says its numbers are an estimate; a region with no pixel answers in a line.
+    QCOMPARE(regionStatsSections(true, n, QString(), {}, true).last().second.size(), 2);
+    const auto none = regionStatsSections(false, Numbers{}, QString(), {}, false);
+    QCOMPARE(none.size(), 1);
+    QCOMPARE(none.first().second.first().first, u"Result"_s);
+    // The record the tab is made from is the one the Session Data row recognises.
+    QVERIFY(isRegionAnalysisRecord(visivo::encodeResultRecord(u"Region Analysis"_s, QString(), sections)));
+}

@@ -273,26 +273,13 @@ void vtkWindowCube::finishRegionDraft()
         win->Render();
     }
     // The finished draft joins the list, selected, and is measured on the
-    // map it was drawn on.
+    // map it was drawn on. The tool stays armed, as in the image window: the next drag on
+    // empty slice draws another region, a press on a region selects it; Esc or the tool's
+    // button puts it down.
     const int added = this->commitDraftRegion();
     if (added >= 0)
         this->measureNewRegion(added, win);
     win->Render();
-    if (this->regionMode == RegionMode::Box && this->actionBoxRegion && this->actionBoxRegion->isChecked()) {
-        this->actionBoxRegion->setChecked(false);
-    } else if (this->regionMode == RegionMode::Circle && this->actionCircleRegion
-               && this->actionCircleRegion->isChecked()) {
-        this->actionCircleRegion->setChecked(false);
-    } else if (this->regionMode == RegionMode::Annulus && this->actionAnnulusRegion
-               && this->actionAnnulusRegion->isChecked()) {
-        this->actionAnnulusRegion->setChecked(false);
-    } else if (this->regionMode == RegionMode::Polygon && this->actionPolygonRegion
-               && this->actionPolygonRegion->isChecked()) {
-        this->actionPolygonRegion->setChecked(false);
-    } else if (this->regionMode == RegionMode::Polyline && this->actionPolylineRegion
-               && this->actionPolylineRegion->isChecked()) {
-        this->actionPolylineRegion->setChecked(false);
-    }
 }
 
 void vtkWindowCube::setRegionMode(RegionMode mode, bool active)
@@ -780,9 +767,6 @@ bool vtkWindowCube::finalizePolygonRegion()
     const int added = this->commitDraftRegion();
     if (added >= 0)
         this->measureNewRegion(added, win);
-    for (QAction *a : { actionPolygonRegion.data(), actionPolylineRegion.data() }) {
-        if (a && a->isChecked())
-            a->setChecked(false);
-    }
+    // Armed still (finishRegionDraft): the next click starts another polygon.
     return true;
 }
