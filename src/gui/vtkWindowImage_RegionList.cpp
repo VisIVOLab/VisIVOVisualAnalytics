@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "PickTarget.h"
 #include "CommandGate.h"
 #include "ui_vtkWindowImage.h"
 
@@ -162,7 +163,7 @@ void vtkWindowImage::setupRegionList(vtkRenderer *renderer)
 
 void vtkWindowImage::onRegionCameraChanged()
 {
-    this->refreshMeasurementDashes();   // a dashed ruler's dashes keep their length on screen (#964)
+    this->refreshDashedOverlays();   // dashes keep their length on the screen (#964)
     if (this->m_regions.selected() == nullptr || m_regionDrag.active)
         return;
     const double knob = kKnobPx * this->worldPerDisplayPixel();
@@ -534,53 +535,63 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
         return true;
     }
 
-    // Right-click on a ruler or an angle: its menu (Properties…, Remove). Not while one is being placed,
-    // another tool owns the click, or the window is busy.
-    if (eventId == vtkCommand::RightButtonPressEvent && !m_measurements.empty() && !this->isBusy()
-        && m_measPoints.empty() && !this->m_vlkbSelectActive
-        && this->m_annotPlaceMode == AnnotPlaceMode::None) {
-        const int measId = m_measurements.idNear({ p[0], p[1] },
-                                                 kPickPx * this->worldPerDisplayPixel());
-        if (measId > 0) {
-            // Out of the VTK callback: a menu runs its own event loop.
-            QPointer<vtkWindowImage> self(this);
-            QTimer::singleShot(0, this, [self, measId]() {
-                if (self)
-                    self->showMeasurementMenu(measId, QCursor::pos());
-            });
-            return true;
-        }
-    }
-    // Double-click on a ruler or an angle: its properties (#964). Not while one is being
-    // placed (two quick clicks are two points), another tool owns the click, or the window is busy.
-    if (eventId == vtkCommand::LeftButtonDoubleClickEvent && !m_measurements.empty()
-        && !this->isBusy() && !this->m_vlkbSelectActive && !this->annotationOwnsPointer()) {
-        const int measId = m_measurements.idNear({ p[0], p[1] },
-                                                 kPickPx * this->worldPerDisplayPixel());
-        if (measId > 0) {
-            this->openMeasurementProperties(measId);
-            return true;
-        }
-    }
-    // A note or an arrow under the pointer (#949), before the regions: a double-click edits it
-    // and a right click opens its menu on the press, the way a region's and a ruler's do (a
-    // press the menu takes starts no zoom). Only on the text's box or the arrow's line, and
-    // never while a tool owns the pointer; anywhere else the region logic below is as it was.
+    // A double-click or a right click lands on the nearest of a note or an arrow, a ruler or
+    // an angle, and a region (on a tie the smaller target first: PickTarget.h), the same way for
+    // both gestures. A double-click opens its properties, a right click its menu, on the press
+    // (a press the menu takes starts no zoom). Never while a tool owns the pointer (a drawing
+    // tool, a ruler being placed, a note being placed, the VLKB box) or the window is busy;
+    // the probe takes no click. A region that wins is left to the region logic below.
     if ((eventId == vtkCommand::LeftButtonDoubleClickEvent
          || eventId == vtkCommand::RightButtonPressEvent)
-        && !this->m_annotations.empty() && !this->isBusy() && !this->annotationOwnsPointer()) {
-        const int note = this->annotationAt(pos[0], pos[1], this->rendererAt(pos[0], pos[1]));
-        if (note > 0 && eventId == vtkCommand::LeftButtonDoubleClickEvent) {
-            this->openAnnotationProperties(note);
+        && !this->isBusy() && !this->m_vlkbSelectActive && !this->annotationOwnsPointer()) {
+        namespace vp = visivo::pick;
+        const double perPixel = this->worldPerDisplayPixel();   // image pixels per screen pixel
+        vp::Candidate note, ruler, region;
+        if (!this->m_annotations.empty()) {
+            double distance = 0.0;
+            const int id = this->annotationAt(pos[0], pos[1], this->rendererAt(pos[0], pos[1]),
+                                              &distance);
+            if (id > 0)
+                note = { vp::Target::Annotation, id, distance };
+        }
+        if (!m_measurements.empty()) {
+            const auto near = m_measurements.nearest({ p[0], p[1] }, kPickPx * perPixel);
+            if (near.id > 0)
+                ruler = { vp::Target::Measurement, near.id, near.distance / perPixel };
+        }
+        if (this->regionEditingAllowed()) {
+            Hit hit;
+            const int id = this->m_regions.regionAt(p, kPickPx * perPixel,
+                                                    this->m_regionKnobOffset, &hit);
+            if (const Region *r = id >= 0 ? this->m_regions.find(id) : nullptr)
+                region = { vp::Target::Region, id,
+                           hit.kind == Hit::OnHandle
+                                   ? 0.0
+                                   : visivo::regions::distanceToOutline(*r, p) / perPixel };
+        }
+        const vp::Candidate won = vp::pickTarget({ note, ruler, region });
+        const bool doubleClick = eventId == vtkCommand::LeftButtonDoubleClickEvent;
+        if (won.kind == vp::Target::Annotation && doubleClick) {
+            this->openAnnotationProperties(won.id);
             return true;
         }
-        if (note > 0) {
+        if (won.kind == vp::Target::Measurement && doubleClick) {
+            this->openMeasurementProperties(won.id);
+            return true;
+        }
+        if (won.kind == vp::Target::Annotation || won.kind == vp::Target::Measurement) {
             // Out of the VTK callback: a menu runs its own event loop.
             QPointer<vtkWindowImage> self(this);
-            QTimer::singleShot(0, this, [self, note]() {
-                if (self)
-                    self->showMarkMenu(visivo::overlays::annotationKey(note),
-                                       { visivo::overlays::annotationKey(note) }, QCursor::pos());
+            const int id = won.id;
+            const bool isNote = won.kind == vp::Target::Annotation;
+            QTimer::singleShot(0, this, [self, id, isNote]() {
+                if (!self)
+                    return;
+                if (isNote)
+                    self->showMarkMenu(visivo::overlays::annotationKey(id),
+                                       { visivo::overlays::annotationKey(id) }, QCursor::pos());
+                else
+                    self->showMeasurementMenu(id, QCursor::pos());
             });
             return true;
         }

@@ -621,6 +621,11 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(b
                     target->m_measurements.setVisible(made.id, m.visible);
                 }
                 target->syncMeasurementActors();
+                // The new window's camera may not be set yet: the dashes are cut again once it is.
+                QTimer::singleShot(0, target, [target]() {
+                    if (target)
+                        target->refreshDashedOverlays(true);
+                });
             },
             [target, done](const vr::ImportResult &result) {
                 // The new window was closed meanwhile: this one, which still has

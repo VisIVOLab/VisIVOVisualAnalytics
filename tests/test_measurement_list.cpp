@@ -4,6 +4,9 @@
 #include "TestMeasurementList.h"
 
 #include "MeasurementList.h"
+#include "PickTarget.h"
+
+#include <limits>
 
 #include <QJsonObject>
 #include <QTest>
@@ -222,4 +225,46 @@ void TestMeasurementList::aLineStyleHasItsDashes()
     vm::MeasurementStyle wide = s;
     wide.look.lineWidth = 6.0;
     QVERIFY(vm::dashesInImagePixels(wide, 1.0)[0] > vm::dashesInImagePixels(s, 1.0)[0]);
+}
+
+namespace vp = visivo::pick;
+
+void TestMeasurementList::theNearestTargetWins()
+{
+    const auto won = vp::pickTarget({ { vp::Target::Annotation, 1, 3.0 },
+                                      { vp::Target::Measurement, 2, 1.0 },
+                                      { vp::Target::Region, 3, 2.0 } });
+    QVERIFY(won.kind == vp::Target::Measurement);
+    QCOMPARE(won.id, 2);
+}
+
+void TestMeasurementList::aTieGoesToTheSmallerTarget()
+{
+    // Within the tie distance the kinds are ordered: a note, then a measurement, then a region.
+    auto won = vp::pickTarget({ { vp::Target::Region, 3, 2.0 }, { vp::Target::Measurement, 2, 2.4 },
+                                { vp::Target::Annotation, 1, 2.6 } });
+    QVERIFY(won.kind == vp::Target::Annotation);
+    won = vp::pickTarget({ { vp::Target::Region, 3, 2.0 }, { vp::Target::Measurement, 2, 2.4 } });
+    QVERIFY(won.kind == vp::Target::Measurement);
+    // Beyond the tie a farther smaller target does not win.
+    won = vp::pickTarget({ { vp::Target::Region, 3, 0.0 }, { vp::Target::Annotation, 1, 3.0 } });
+    QVERIFY(won.kind == vp::Target::Region);
+}
+
+void TestMeasurementList::nothingNearPicksNothing()
+{
+    QVERIFY(vp::pickTarget({}).kind == vp::Target::None);
+    QVERIFY(vp::pickTarget({ vp::Candidate{} }).kind == vp::Target::None);   // no kind, no distance
+    QVERIFY(vp::pickTarget({ { vp::Target::Region, 3, std::numeric_limits<double>::infinity() } }).kind == vp::Target::None);
+}
+
+void TestMeasurementList::theNearestMeasurementReportsItsDistance()
+{
+    vm::MeasurementList list;
+    const int ruler = list.add(vm::Kind::Ruler, { { 0, 0 }, { 100, 0 } }, QString()).id;
+    list.add(vm::Kind::Ruler, { { 0, 10 }, { 100, 10 } }, QString());
+    const auto near = list.nearest({ 40, 2 }, 5.0);
+    QCOMPARE(near.id, ruler);
+    QCOMPARE(near.distance, 2.0);
+    QCOMPARE(list.nearest({ 40, 50 }, 5.0).id, 0);
 }

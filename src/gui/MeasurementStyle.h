@@ -67,8 +67,7 @@ inline int fontSize(const MeasurementStyle &s)
 /// region's outline and an arrow, with the same lengths (dashLengths).
 inline std::array<double, 2> dashesInImagePixels(const MeasurementStyle &s, double imagePxPerPixel)
 {
-    const auto d = visivo::regions::dashLengths(s.look.lineStyle, lineWidth(s));
-    return { d[0] * imagePxPerPixel, d[1] * imagePxPerPixel };
+    return visivo::regions::scaledDashLengths(s.look.lineStyle, lineWidth(s), imagePxPerPixel);
 }
 
 /// The style as JSON: the region style's own keys (colour, width, style, label_size), then

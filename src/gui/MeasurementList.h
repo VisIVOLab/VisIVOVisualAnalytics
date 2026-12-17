@@ -143,11 +143,17 @@ public:
         return nullptr;
     }
 
-    /// The shown measurement whose line passes within @p tolerance of @p p (world), the
-    /// nearest when several do; 0 when none. What a right-click on the image picks.
-    int idNear(const Point &p, double tolerance) const
+    struct Near
     {
-        int best = 0;
+        int id{ 0 };           ///< 0: none
+        double distance{ 0.0 };
+    };
+
+    /// The shown measurement whose line passes within @p tolerance of @p p (world), the nearest
+    /// when several do, with its distance; id 0 when none. What a click on the image picks.
+    Near nearest(const Point &p, double tolerance) const
+    {
+        Near best;
         double bestDistance = tolerance;
         for (const Measurement &m : m_items) {
             if (!m.visible)
@@ -156,12 +162,14 @@ public:
                 const double d = distanceToSegment(p, a, b);
                 if (d <= bestDistance) {
                     bestDistance = d;
-                    best = m.id;
+                    best = { m.id, d };
                 }
             }
         }
         return best;
     }
+
+    int idNear(const Point &p, double tolerance) const { return nearest(p, tolerance).id; }
 
     bool remove(int id)
     {

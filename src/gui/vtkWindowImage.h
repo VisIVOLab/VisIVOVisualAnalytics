@@ -1723,8 +1723,9 @@ protected:
         vtkSmartPointer<vtkPolyData> data1;
         vtkSmartPointer<vtkPolyData> data2;
     };
-    /// Cut the dashed lines again for the current zoom (a dash is a length on the screen).
-    void refreshMeasurementDashes();
+    /// Cut the dashed lines (a ruler's, an arrow's shaft) again for the current zoom: a dash is a
+    /// length on the screen. @p force even when the zoom is the one they were cut for (a new window).
+    void refreshDashedOverlays(bool force = false);
     void cutMeasurementLines(const visivo::meas::Measurement &m, MeasActors &actors);
     double m_measDashScale{ 0.0 };   ///< image pixels per screen pixel they were cut for
     std::map<int, MeasActors> m_measActors;
@@ -1836,7 +1837,7 @@ protected:
     void applyAnnotationEdit(int id, const QString &text, const visivo::annot::AnnotationStyle &style);
     /// The annotation under display pixel (x, y) of the renderer there, 0 for none. A visible
     /// one only; the last placed (on top) wins.
-    int annotationAt(int x, int y, vtkRenderer *ren) const;
+    int annotationAt(int x, int y, vtkRenderer *ren, double *distance = nullptr) const;
     void addTextAnnotation();
     void addArrowAnnotation();
     void placeAnnotationAt(double worldX, double worldY);

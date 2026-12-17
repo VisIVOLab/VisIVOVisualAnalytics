@@ -20,7 +20,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   line or on its Session Data row), a double-click on the line or on the row, in a *Measurement
   Properties* block of *Inspector ▸ Parameters* built on the region style editor. Changes show at
   once in every panel; the last style set is the start of the next measurement. Measurements
-  from before, or with no style set, look as they did (orange line, yellow reading).
+  from before, or with no style set, look as they did (orange line, yellow reading). A dashed or
+  dotted ruler or arrow keeps the same dash length on the screen at any zoom (the arrow's dashes
+  used to scale with the image). A double-click or right click that could hit a note, a ruler or
+  a region opens the nearest one, a note before a ruler before a region on a tie.
 
 ### Image window: units, readouts and results row (#948)
 

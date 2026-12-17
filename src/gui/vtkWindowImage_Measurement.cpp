@@ -477,24 +477,32 @@ void vtkWindowImage::cutMeasurementLines(const visivo::meas::Measurement &m, Mea
     m_measDashScale = perPixel;
 }
 
-void vtkWindowImage::refreshMeasurementDashes()
+void vtkWindowImage::refreshDashedOverlays(bool force)
 {
-    // Only a change of scale needs it (a pan or a clipping-range update also modifies the camera),
+    // A dash keeps its length on the screen: the dashed lines (a ruler's, an arrow's shaft) are
+    // cut again when the zoom changes. A pan or a clipping-range update also modifies the camera,
     // and only a dashed or dotted line has anything to redo.
-    const bool any = std::any_of(m_measurements.items().begin(), m_measurements.items().end(),
-                                 [](const visivo::meas::Measurement &m) {
-                                     return m.style.look.lineStyle
-                                             != visivo::regions::LineStyle::Solid;
-                                 });
-    if (!any)
+    using visivo::regions::LineStyle;
+    const bool dashedMeasurement = std::any_of(
+            m_measurements.items().begin(), m_measurements.items().end(),
+            [](const visivo::meas::Measurement &m) { return m.style.look.lineStyle != LineStyle::Solid; });
+    const bool dashedArrow = std::any_of(
+            m_annotations.cbegin(), m_annotations.cend(), [](const Annotation &a) {
+                return a.type == Annotation::Arrow && a.style.look.lineStyle != LineStyle::Solid;
+            });
+    if (!dashedMeasurement && !dashedArrow)
         return;
     const double perPixel = this->worldPerDisplayPixel();
-    if (std::abs(perPixel - m_measDashScale) <= 1e-3 * std::max(perPixel, 1e-12))
+    if (!force && std::abs(perPixel - m_measDashScale) <= 1e-3 * std::max(perPixel, 1e-12))
         return;
-    for (const auto &m : m_measurements.items())
-        if (const auto it = m_measActors.find(m.id); it != m_measActors.end())
-            this->cutMeasurementLines(m, it->second);
-    if (ui->vtk->renderWindow())
+    if (dashedMeasurement)
+        for (const auto &m : m_measurements.items())
+            if (const auto it = m_measActors.find(m.id); it != m_measActors.end())
+                this->cutMeasurementLines(m, it->second);
+    m_measDashScale = perPixel;   // before the arrows' rebuild, which reads the zoom itself
+    if (dashedArrow)
+        this->refreshAnnotationOverlay();   // the arrows are cut for the zoom as they are built
+    else if (ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
 }
 

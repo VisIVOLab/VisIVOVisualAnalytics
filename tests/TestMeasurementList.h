@@ -26,4 +26,9 @@ private slots:
     void aNewMeasurementStartsWithTheStyleGivenAndEditingOneLeavesTheOthers();
     void aCustomColourIsUsedForTheLineAndTheReading();
     void aLineStyleHasItsDashes();
+    // Which of a note, a measurement and a region a click lands on (#964)
+    void theNearestTargetWins();
+    void aTieGoesToTheSmallerTarget();
+    void nothingNearPicksNothing();
+    void theNearestMeasurementReportsItsDistance();
 };
