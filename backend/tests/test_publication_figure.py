@@ -1014,7 +1014,9 @@ async def test_the_figure_draws_the_composite_and_a_bar_per_channel(client, ds):
     yb, xb = np.nonzero(blue)
     assert red.sum() > 200 and blue.sum() > 200
     assert xs.mean() < xb.mean()
-    assert any("RGB composite" in n for n in body["notes"])
+    # Nothing is said about the dialog's colour map not applying (the dialog lists the channels
+    # itself), and nothing is wrong with the figure either: the notes are empty.
+    assert body["notes"] == []
 
 
 @pytest.mark.asyncio
@@ -1185,3 +1187,441 @@ def test_a_channel_without_a_stretch_is_linear_as_before():
     assert channel.stretch == "linear" and channel.gamma == 1.0
     ax = _bar_axes("linear", 0.0, 2.0)
     assert ax.get_ylim() == (0.0, 2.0)
+
+
+# -- Colour-bar titles fit the figure (issue #949) ----------------------------
+
+
+def _drawn_bar_titles(side, channels, shape=(100, 400), size=(6.0, 2.0), single=None):
+    """The window extents of the bars' titles and the figure's, after the bars are laid out."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from app.publication_figure import _channel_bars, _fit_bar_title, _level_with_image
+
+    class Req:
+        colorbar_position = side
+        colorbar_label_size = 10
+        tick_size = 9
+    fig = Figure(figsize=size)
+    ax = fig.add_subplot(111)
+    ax.imshow(np.zeros(shape))
+    if single is None:
+        _channel_bars(fig, ax, channels, Req(), "sans-serif")
+    else:
+        cbar = fig.colorbar(ax.images[0], ax=ax, location=side, fraction=0.046, pad=0.04)
+        cbar.set_label(single, fontsize=10)
+        _level_with_image(ax, [cbar.ax], side)
+        _fit_bar_title(cbar, fig, 10, side)
+    FigureCanvasAgg(fig).draw()
+    renderer = fig.canvas.get_renderer()
+    labels = [a.yaxis.label if side in ("left", "right") else a.xaxis.label for a in fig.axes[1:]]
+    return [label.get_window_extent(renderer) for label in labels], fig.bbox, labels
+
+
+@pytest.mark.parametrize("side", ["right", "left", "top", "bottom"])
+def test_long_channel_bar_titles_stay_inside_a_wide_short_figure(side):
+    from app.routers.products import RgbChannelLegend
+
+    channels = [RgbChannelLegend(name="Hi-GAL Mosaic 160 um", high_color=c, vmin=0, vmax=1.5,
+                                 unit="MJy/sr") for c in ("#ff0000", "#00ff00", "#0000ff")]
+    # A wide, short figure for the vertical bars; a narrow, tall one for the horizontal bars.
+    wide = side in ("left", "right")
+    boxes, figure, _ = _drawn_bar_titles(side, channels, shape=(100, 400) if wide else (400, 100),
+                                         size=(6.0, 2.0) if wide else (2.5, 6.0))
+    assert len(boxes) == 3
+    for box in boxes:
+        assert box.x0 >= figure.x0 - 0.5 and box.x1 <= figure.x1 + 0.5, side
+        assert box.y0 >= figure.y0 - 0.5 and box.y1 <= figure.y1 + 0.5, side
+    for i, one in enumerate(boxes):
+        for other in boxes[i + 1:]:
+            assert not one.overlaps(other), side
+
+
+def test_a_long_single_bar_title_is_broken_before_it_is_shrunk():
+    boxes, figure, labels = _drawn_bar_titles(
+        "right", [], single="Hi-GAL Mosaic 160 um (a very long surface brightness unit, MJy/sr)")
+    assert boxes[0].y0 >= figure.y0 - 0.5 and boxes[0].y1 <= figure.y1 + 0.5
+    assert "\n" in labels[0].get_text()
+
+
+def test_a_title_that_fits_is_left_alone():
+    from app.routers.products import RgbChannelLegend
+
+    channels = [RgbChannelLegend(name="R", high_color="#ff0000", vmin=0, vmax=1, unit="Jy")]
+    _, _, labels = _drawn_bar_titles("right", channels, shape=(100, 100), size=(6.0, 5.0))
+    assert labels[0].get_text() == "R (Jy)"
+    assert labels[0].get_fontsize() == 10
+
+
+def test_balanced_lines_split_at_spaces_only():
+    from app.publication_figure import _balanced_lines
+
+    assert _balanced_lines("Hi-GAL Mosaic 160 um", 2).split("\n") == ["Hi-GAL Mosaic", "160 um"]
+    assert _balanced_lines("Unbreakable", 1) == "Unbreakable"
+    assert _balanced_lines("Hi", 2) == "Hi"   # a single short piece is not cut
+
+
+# -- The style of an annotation reaches the figure (issue #949) ----------------
+
+
+def _axes():
+    from matplotlib.figure import Figure
+    ax = Figure().add_subplot(111)
+    ax.imshow(np.zeros((50, 50)))
+    return ax
+
+
+def _text_region(**props):
+    return {"shape": "text", "frame": "image", "unit": "pix", "center": [10.0, 10.0],
+            "text": "jet", "props": props}
+
+
+def _vector_region(**props):
+    return {"shape": "vector", "frame": "image", "unit": "pix", "center": [5.0, 5.0],
+            "length": 20.0, "angle_deg": 30.0, "props": props}
+
+
+def test_a_text_annotation_without_a_style_keeps_its_box():
+    from app.figure_overlays import draw_regions
+
+    ax = _axes()
+    draw_regions(ax, [_text_region()])
+    text = ax.texts[0]
+    assert text.get_bbox_patch() is not None
+    assert text.get_fontweight() == "normal"
+
+
+def test_a_text_annotation_takes_its_colour_size_weight_and_halo():
+    from app.figure_overlays import draw_regions
+
+    ax = _axes()
+    draw_regions(ax, [_text_region(color="#ff0000", fontsize=17, bold=True, halo=True)])
+    text = ax.texts[0]
+    assert text.get_color() == "#ff0000"
+    assert text.get_fontsize() == 17
+    assert text.get_fontweight() == "bold"
+    assert text.get_path_effects()            # the halo
+    assert text.get_bbox_patch() is None      # a styled note has no box behind it
+
+
+def test_a_text_annotation_without_a_halo_is_plain_letters():
+    from app.figure_overlays import draw_regions
+
+    ax = _axes()
+    draw_regions(ax, [_text_region(bold=False, halo=False)])
+    text = ax.texts[0]
+    assert not text.get_path_effects() and text.get_bbox_patch() is None
+    assert text.get_fontweight() == "normal"
+
+
+def test_an_arrow_annotation_takes_its_width_line_and_head():
+    from matplotlib.patches import Polygon
+
+    from app.figure_overlays import draw_regions
+
+    ax = _axes()
+    draw_regions(ax, [_vector_region(color="#00ff00", width=3.0, dash=True, dashlist="2 4",
+                                     head_size=6.0)])
+    shaft = ax.lines[0]
+    assert shaft.get_linewidth() == 3.0
+    assert shaft.get_linestyle() not in ("-", "solid")
+    head = next(p for p in ax.patches if isinstance(p, Polygon))
+    tip, left, right = head.get_xy()[:3]
+    base = (np.array(left) + np.array(right)) / 2
+    # The head is the length asked for in image pixels, along the arrow, and the shaft stops at its base.
+    assert np.hypot(*(np.array(tip) - base)) == pytest.approx(6.0)
+    assert np.allclose(shaft.get_xydata()[-1], base)
+    # An arrow with no head size keeps matplotlib's own head: no polygon, the annotation arrow.
+    ax2 = _axes()
+    draw_regions(ax2, [_vector_region()])
+    assert not ax2.patches and ax2.texts[0].arrow_patch is not None
+
+
+def test_a_head_is_never_more_than_a_third_of_a_short_arrow():
+    from matplotlib.patches import Polygon
+
+    from app.figure_overlays import draw_regions
+
+    ax = _axes()
+    region = _vector_region(head_size=50.0)
+    region["length"] = 10.0
+    draw_regions(ax, [region])
+    head = next(p for p in ax.patches if isinstance(p, Polygon))
+    tip, left, right = head.get_xy()[:3]
+    base = (np.array(left) + np.array(right)) / 2
+    assert np.hypot(*(np.array(tip) - base)) == pytest.approx(3.0)
+
+
+
+# -- A colour-bar title that cannot fit is said, not lost (issue #949) ----------
+
+
+def _bar_notes(side, names, size, shape, crop=False):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from app.publication_figure import _channel_bars
+    from app.routers.products import RgbChannelLegend
+
+    channels = [RgbChannelLegend(name=n, high_color="#ff0000", vmin=0, vmax=1.5, unit="MJy/sr")
+                for n in names]
+
+    class Req:
+        colorbar_position = side
+        colorbar_label_size = 10
+        tick_size = 9
+    Req.crop = crop
+    fig = Figure(figsize=size)
+    ax = fig.add_subplot(111)
+    ax.imshow(np.zeros(shape))
+    notes: list[str] = []
+    _channel_bars(fig, ax, channels, Req(), "sans-serif", notes)
+    FigureCanvasAgg(fig).draw()
+    return notes
+
+
+def test_a_title_that_cannot_fit_adds_a_figure_note():
+    long = "Hi-GAL Mosaic 160 um survey of the inner Galactic plane"
+    # A narrow figure with three long titles: the outermost bar's lines run past the edge.
+    notes = _bar_notes("right", [long] * 3, (2.2, 1.2), (100, 400))
+    assert any("does not fit the figure" in n for n in notes)
+    # With Crop the canvas grows to hold them: nothing to say.
+    assert not _bar_notes("right", [long] * 3, (2.2, 1.2), (100, 400), crop=True)
+
+
+def test_a_title_that_fits_adds_no_note():
+    assert not _bar_notes("right", ["R", "G", "B"], (6.0, 4.0), (100, 100))
+
+
+# -- A file-style title has no spaces to break at (issue #949) ------------------
+
+
+def test_balanced_lines_break_a_name_with_no_spaces_at_its_separators():
+    from app.publication_figure import _balanced_lines
+
+    name = "Mosaic_160_um_l003.074_b-00.219__"
+    for count in (2, 3, 4):
+        lines = _balanced_lines(name, count).split("\n")
+        assert 2 <= len(lines) <= count
+        assert "".join(lines) == name                 # nothing lost, only broken
+        assert all(line for line in lines)
+    # Last resort: one long token with no separator at all is cut inside, in lines of its room.
+    lines = _balanced_lines("A" * 40, 4).split("\n")
+    assert "".join(lines) == "A" * 40 and len(lines) > 1 and max(map(len, lines)) <= 12
+
+
+@pytest.mark.parametrize("text, count", [
+    ("Temperature (K)", 2), ("Brightness", 2), ("Column density", 3),
+    ("Hi-GAL Mosaic 160 um", 6), ("Hi-GAL Mosaic 160 um", 2), ("Surface brightness", 4),
+    ("Hi-GAL Mosaic 160 um (MJy/sr)", 3)])
+def test_a_word_that_fits_a_line_is_never_cut_and_no_line_starts_with_a_space(text, count):
+    from app.publication_figure import _balanced_lines
+
+    lines = _balanced_lines(text, count).split("\n")
+    assert lines and all(line == line.strip() and line for line in lines)
+    # Only whitespace is lost; every word is still whole in one line.
+    assert " ".join(lines).split() == text.split()
+    assert _balanced_lines("Temperature (K)", 2).split("\n") != ["Temperat", "ure (K)"]
+
+
+def test_an_underscore_only_channel_name_fits_a_wide_short_figure():
+    from app.routers.products import RgbChannelLegend
+
+    channels = [RgbChannelLegend(name="Mosaic_160_um_l003.074_b-00.219__", high_color=c,
+                                 vmin=0, vmax=1.5, unit="MJy/sr")
+                for c in ("#ff0000", "#00ff00", "#0000ff")]
+    boxes, figure, labels = _drawn_bar_titles("right", channels, shape=(100, 400), size=(6.0, 2.0))
+    for box, label in zip(boxes, labels):
+        assert box.y0 >= figure.y0 - 0.5 and box.y1 <= figure.y1 + 0.5
+        assert box.x0 >= figure.x0 - 0.5 and box.x1 <= figure.x1 + 0.5
+        assert "\n" in label.get_text()
+        assert label.get_fontsize() >= 6.0            # wrapped, not only shrunk to the floor
+
+
+# -- Notes are sized as in the window and stay in the picture (issue #949) ------
+
+
+def test_a_note_with_the_windows_zoom_covers_the_same_share_of_the_picture():
+    from app.figure_overlays import draw_regions, scale_annotations
+
+    ax = _axes()   # a 50-pixel picture
+    draw_regions(ax, [_text_region(color="#ffff4d", fontsize=14, bold=True, halo=True,
+                                   px_per_screen=2.0),
+                      _vector_region(color="#ffff4d", width=2.0, head_size=8.0, px_per_screen=2.0)])
+    scale_annotations(ax)
+    pt_per_px = ax.bbox.width * 72.0 / ax.figure.dpi / 50.0
+    assert ax.texts[0].get_fontsize() == pytest.approx(14 * 2.0 * pt_per_px)
+    assert ax.lines[0].get_linewidth() == pytest.approx(2.0 * 2.0 * pt_per_px)
+    # The halo is a thin share of the letters, not the fixed outline of a label.
+    halo_width = ax.texts[0].get_path_effects()[0]._gc["linewidth"]
+    assert halo_width == pytest.approx(0.12 * ax.texts[0].get_fontsize())
+    # Twice the figure: twice the points for the same share of the picture.
+    from matplotlib.figure import Figure
+    big = Figure(figsize=(12.0, 9.6)).add_subplot(111)
+    big.imshow(np.zeros((50, 50)))
+    draw_regions(big, [_text_region(fontsize=14, halo=True, px_per_screen=2.0)])
+    scale_annotations(big)
+    assert big.texts[0].get_fontsize() == pytest.approx(
+        14 * 2.0 * big.bbox.width * 72.0 / big.figure.dpi / 50.0)
+
+
+def test_a_note_without_the_zoom_keeps_its_size_in_points():
+    from app.figure_overlays import draw_regions, scale_annotations
+
+    ax = _axes()
+    draw_regions(ax, [_text_region(fontsize=17, halo=True)])
+    scale_annotations(ax)
+    assert ax.texts[0].get_fontsize() == 17
+
+
+def test_a_note_is_clipped_and_does_not_move_the_layout():
+    from app.figure_overlays import draw_regions
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    ax = _axes()
+    renderer = FigureCanvasAgg(ax.figure).get_renderer()
+    before = ax.get_tightbbox(renderer).bounds
+    draw_regions(ax, [{**_text_region(fontsize=200, halo=True), "center": [49.0, 49.0]},
+                      _vector_region(color="#ffffff", head_size=8.0)])
+    assert ax.texts[0].get_clip_on() and not ax.texts[0].get_in_layout()
+    assert ax.get_tightbbox(renderer).bounds == pytest.approx(before)
+
+
+def _border_is_clear(picture: np.ndarray) -> bool:
+    """Nothing but the white background along the saved figure's edges where the bars are (the
+    right-hand part of the top and bottom rows, and the last column): the axes' own x label is
+    not a colour-bar title and is left out."""
+    right = picture.shape[1] * 6 // 10
+    edge = np.concatenate([picture[0, right:], picture[-1, right:], picture[:, -1]])
+    return bool((edge.min(axis=1) > 0.9).all())
+
+
+REAL_NAMES = ["Hi-GAL_Mosaic_160_um_l003.074_b-00.219__620018e8.fits",
+              "Hi-GAL_Mosaic_250_um_l003.074_b-00.219__a3c01f22.fits",
+              "Hi-GAL_Mosaic_350_um_l003.074_b-00.219__77d2b9e0.fits"]
+
+
+def _three_channels(names):
+    return [{"name": n, "low_color": "#000000", "high_color": c, "vmin": 0.0, "vmax": 1500.0,
+             "unit": "MJy/sr"} for n, c in zip(names, ("#ff0000", "#00ff00", "#0000ff"))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("annotated", [False, True])
+async def test_three_long_channel_titles_stay_inside_the_saved_figure(client, ds, annotated):
+    # The saved PNG itself: the figure's outermost pixels hold no title (the layout is
+    # settled after the bars moved, and a big note does not push the block around).
+    notes_in = [{"shape": "text", "frame": "image", "unit": "pix", "center": [2.0, 2.0],
+                 "text": "A very long annotation running off to the right",
+                 "props": {"color": "#ffff4d", "fontsize": 40, "px_per_screen": 2.0,
+                           "bold": True, "halo": True}}] if annotated else []
+    body, picture = await _preview(
+        client, ds, width_in=6.0, height_in=2.0, dpi=250,
+        rgb_png_base64=_composite_png(300, 100), rgb_channels=_three_channels(REAL_NAMES),
+        regions=notes_in)
+    says_so = any("does not fit the figure" in n for n in body["notes"])
+    assert _border_is_clear(picture) or says_so
+
+
+@pytest.mark.asyncio
+async def test_titles_that_fit_after_wrapping_leave_the_border_clear_and_say_nothing(client, ds):
+    names = ["Hi-GAL 160 um", "Hi-GAL 250 um", "Hi-GAL 350 um"]
+    body, picture = await _preview(
+        client, ds, width_in=8.0, height_in=3.0, dpi=200,
+        rgb_png_base64=_composite_png(300, 100), rgb_channels=_three_channels(names))
+    assert _border_is_clear(picture)
+    assert not any("does not fit the figure" in n for n in body["notes"])
+
+
+def test_a_zoom_without_a_size_leaves_the_size_alone():
+    from app.figure_overlays import draw_regions, scale_annotations
+
+    ax = _axes()
+    draw_regions(ax, [_text_region(halo=True, px_per_screen=2.0),
+                      _vector_region(head_size=8.0, px_per_screen=2.0)])
+    scale_annotations(ax)
+    assert ax.texts[0].get_fontsize() == 10.0     # the figure's label size, in points
+    assert ax.lines[0].get_linewidth() == 1.0     # not a screen-pixel size multiplied by a zoom
+
+
+@pytest.mark.asyncio
+async def test_long_underscore_titles_that_fit_leave_the_border_clear_and_say_nothing(client, ds):
+    names = ["Hi-GAL_Mosaic_160_um_l003.074", "Hi-GAL_Mosaic_250_um_l003.074",
+             "Hi-GAL_Mosaic_350_um_l003.074"]
+    body, picture = await _preview(
+        client, ds, width_in=9.0, height_in=3.5, dpi=200,
+        rgb_png_base64=_composite_png(300, 100), rgb_channels=_three_channels(names))
+    assert _border_is_clear(picture)
+    assert not any("does not fit the figure" in n for n in body["notes"])
+
+
+@pytest.mark.parametrize("family", ["sans-serif", "serif", "monospace"])
+@pytest.mark.parametrize("dpi", [72, 100, 250])
+@pytest.mark.parametrize("size", [(6.0, 2.0), (3.0, 1.0), (4.0, 2.5), (9.0, 3.5)])
+@pytest.mark.parametrize("side", ["right", "bottom"])
+def test_the_overflow_note_and_the_saved_file_agree(side, size, dpi, family):
+    # Whatever the font, resolution or size (as another platform's would differ): when the
+    # figure says nothing, nothing of the bars reaches the saved file's edge; when something
+    # does, it says so. Measured on the layout that is saved, at the saving resolution.
+    import matplotlib.image as mpimg
+    from matplotlib.figure import Figure
+
+    from app.publication_figure import _channel_bars
+    from app.routers.products import RgbChannelLegend
+
+    channels = [RgbChannelLegend(name=n, high_color=c, vmin=0, vmax=1500.0, unit="MJy/sr")
+                for n, c in zip(REAL_NAMES, ("#ff0000", "#00ff00", "#0000ff"))]
+
+    class Req:
+        colorbar_position = side
+        colorbar_label_size = 10
+        tick_size = 9
+        crop = False
+    fig = Figure(figsize=size, dpi=dpi)
+    ax = fig.add_subplot(111)
+    ax.imshow(np.zeros((100, 300)))
+    notes: list[str] = []
+    _channel_bars(fig, ax, channels, Req(), family, notes)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi)
+    picture = mpimg.imread(io.BytesIO(buf.getvalue()), format="png")[..., :3]
+    h, w, _ = picture.shape
+    # Only the bars' own part of the edge (the picture's tick labels are not theirs).
+    if side == "right":
+        edge = np.concatenate([picture[0, w * 6 // 10:], picture[-1, w * 6 // 10:], picture[:, -1]])
+    else:
+        edge = np.concatenate([picture[-1], picture[:h // 2, 0], picture[:h // 2, -1]])
+    clear = bool((edge.min(axis=1) > 0.9).all())
+    assert clear or any("does not fit the figure" in n for n in notes)
+
+
+@pytest.mark.parametrize("side", ["right", "left", "bottom", "top"])
+def test_a_cropped_figure_holds_a_title_longer_than_its_bar(side):
+    # bbox_inches="tight" counts a vertical title only as far as its bar is long, so it cut
+    # the title at both ends; the cropped file must hold it whole.
+    import matplotlib.image as mpimg
+    from matplotlib.figure import Figure
+
+    from app.publication_figure import _channel_bars, _save_kwargs
+    from app.routers.products import RgbChannelLegend
+
+    names = ["Hi-GAL Mosaic 160 um", "Hi-GAL Mosaic 250 um", "Hi-GAL Mosaic 350 um"]
+    channels = [RgbChannelLegend(name=n, high_color=c, vmin=0, vmax=1500.0, unit="MJy/sr")
+                for n, c in zip(names, ("#ff0000", "#00ff00", "#0000ff"))]
+
+    class Req:
+        colorbar_position = side
+        colorbar_label_size = 10
+        tick_size = 9
+        crop = True
+    fig = Figure(figsize=(9.0, 3.5), dpi=191)
+    ax = fig.add_subplot(111)
+    ax.imshow(np.zeros((100, 430)))
+    _channel_bars(fig, ax, channels, Req(), "sans-serif", [])
+    buf = io.BytesIO()
+    fig.savefig(buf, **_save_kwargs(fig, 191, "png", True))
+    picture = mpimg.imread(io.BytesIO(buf.getvalue()), format="png")[..., :3]
+    # The tight crop leaves a small margin of white all round: nothing of a title is cut.
+    edge = np.concatenate([picture[0], picture[-1], picture[:, 0], picture[:, -1]])
+    assert (edge.min(axis=1) > 0.9).all()

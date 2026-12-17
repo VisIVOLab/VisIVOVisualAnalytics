@@ -70,7 +70,7 @@ ContourToolBlock::ContourToolBlock(const QString &exportTip, QWidget *parent)
     m_panel = new ContourSettingsPanel(card);
     cardLayout->addWidget(m_panel);
 
-    auto *exportButton = new QPushButton(u"Export Contours…"_s, card);
+    auto *exportButton = new QPushButton(u"Export Contour Lines…"_s, card);
     exportButton->setToolTip(exportTip);
     QObject::connect(exportButton, &QPushButton::clicked, this,
                      &ContourToolBlock::exportRequested);

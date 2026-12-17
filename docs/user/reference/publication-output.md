@@ -35,6 +35,14 @@ backend answers, keeping what you had chosen.
 | *Overlays* | *Beam*, the header's (or the one typed for the dataset) as an ellipse of its true size and orientation; *Scale bar*, angular, with a length in arcsec, arcmin or degrees (the length is typed once a unit is picked; with *auto* it is a round length, written in the unit that suits the image: arcsec below 60″, arcmin below 60′, else degrees, unless you pick one); *Compass*, north and east of the frame the ticks and grid are in, as the pixel grid has them (b and l for Galactic), so an image drawn with another frame than its own gets that frame's compass. Each goes in the corner you pick. *Contours of the window* (the image's own and every other set the window shows, whether from a layer or a file, all together, with the levels, colours, widths and dashes you see), *Regions*, *Text and arrow annotations* and *Catalogue overlays* (every catalogue overlay that is shown, each in its colour, and a VLKB band in its band's colour) are drawn when the window has them. |
 | *Output* | *Format* `png`, `pdf`, `svg` or `eps` (vector for the last three: in an SVG the labels stay <text> elements and in a PDF or EPS they are embedded TrueType, so an editor or a journal can change them); width and height in inches; resolution in dpi (200 by default); *Trim the white margin* (on by default, so the file is a little smaller than the size asked for). |
 
+For a *Blend of layers* the *Image* tab has no colour map, stretch or range: the
+figure draws the picture the window shows, so the tab lists one read-only row per
+channel (its colours, the layer, its stretch and its range in the unit that layer is
+shown in). Those are set in the window's layer cards. The *Colour bars (one per
+channel)* box in *Axes* switches the three bars on or off. A bar's title
+(`name (unit)`) is kept inside the figure: it is set on two lines, then wrapped at its
+spaces, and only then made smaller.
+
 Anything that is asked for and cannot be drawn is said, not skipped: a beam
 needs `BMAJ` and `BMIN` in the header, the scale bar and the compass need a sky
 grid, and a font that is not installed on the backend is refused rather than
@@ -152,6 +160,16 @@ In the image viewer, *Tools ▸ Annotations*:
 
 Annotations are fixed in image coordinates, so they stay on their feature when
 you zoom or change the stretch.
+
+Each annotation has a style (colour, font size, bold, halo, and for an arrow its width, line
+and head size), set in *Annotation Properties* (right-click an annotation ▸ *Properties…*, or
+double-click it). It is saved with *Save Annotations…* and drawn in the Publication Figure
+as the window shows it: the default colour is the window's yellow, and the font size and the
+arrow width are the window's own at its zoom when you open the dialog, so a text and an arrow
+cover the same share of the picture as on screen, whatever the figure's size (the arrow head is
+in image pixels, as in the window). The halo is thin and proportional to the font, and a note is
+cut at the picture's edge, so a long one never runs into the colour bars. Annotations saved
+before this change, or sent without the zoom, keep the size they were given in points.
 
 ## Link Views
 

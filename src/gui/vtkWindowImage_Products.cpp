@@ -683,8 +683,10 @@ visivo::figure::Context vtkWindowImage::publicationFigureContext(std::optional<F
     for (const auto &a : m_annotations)
         if (a.visible && m_annotationsVisible)
             notes.push_back({ a.type == Annotation::Arrow, a.text, a.worldX, a.worldY,
-                              a.arrowEndX, a.arrowEndY });
-    ctx.overlays->annotations = vf::noteRegions(notes);
+                              a.arrowEndX, a.arrowEndY, a.style });
+    // The zoom the window shows them at, so the figure keeps their share of the picture.
+    const double dpr = ui->vtk ? ui->vtk->devicePixelRatioF() : 1.0;
+    ctx.overlays->annotations = vf::noteRegions(notes, this->worldPerDisplayPixelOr(0.0) * dpr, dpr);
     // Every catalogue overlay that is shown (#889), in its own colour. The backend draws a
     // limited number of vertices: past it the budget is shared out so that every overlay
     // still appears (a small one whole, the large ones thinned evenly).

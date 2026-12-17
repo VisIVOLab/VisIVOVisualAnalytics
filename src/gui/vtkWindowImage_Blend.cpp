@@ -3,6 +3,7 @@
 #include "FileSheet.h"
 #include "ImageLayerContext.h"
 #include "ui_vtkWindowImage.h"
+#include "RegionReadout.h"
 
 #include "ImageLayerController.h"
 #include "LayerBlend.h"
@@ -956,7 +957,9 @@ std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFig
         p.lut = visivo::blend::copyTableForWorker(p.lut);
         p.data = pixelsForWorker(p.data);
         visivo::figure::RgbChannel channel;
-        channel.name = p.name;
+        // The survey's own name ("Hi-GAL Mosaic 160 um"), as the readouts show it, not the
+        // file name; the figure wraps a long one itself, so it is not cut here.
+        channel.name = visivo::readoutLayerName(p.name, 80);
         const double *range = p.lut->GetTableRange();
         channel.lo = range[0];
         channel.hi = range[1];

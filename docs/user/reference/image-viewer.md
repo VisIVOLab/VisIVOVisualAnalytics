@@ -697,9 +697,9 @@ again (the same file, or the same query) keeps the same sources hidden.
 - *Show Contours*: contours of the image itself (the image the window was opened
   on). Their settings are in *Inspector ▸ Parameters* while the tool is on (see
   below). Contours of the other layers are started from the *Contours of* box.
-- *Load Contour from FITS…*: contours from another FITS file (for example a
-  radio moment 0 over an optical image), drawn where its WCS puts it on this
-  image. They start at 3, 5, 10 and 20 σ of that file, in one colour, and at
+- *Contours of Another Image…*: contours computed from another FITS image (for
+  example a radio moment 0 over an optical image), drawn where its WCS puts it on
+  this image. They start at 3, 5, 10 and 20 σ of that file, in one colour, and at
   -3 σ, dashed, for a radio image (Jy/beam, or a beam in the header). Where σ
   says nothing about the file (it is zero outside a mask, or the values are all
   positive, as in a density from a simulation) they start at eight logarithmic
@@ -708,8 +708,11 @@ again (the same file, or the same query) keeps the same sources hidden.
   can be stacked; the *Contours of* box at the top of the Parameters tab
   chooses which set the settings below are for, so another file's contours take
   the same controls as the image's own.
-- *Export Contours…*: saves every contour set that is shown, each with its own
-  levels, colours and width (see below).
+- *Export Contour Lines…*: writes the contour lines that are drawn, not the image
+  they come from, for every contour set that is shown, each with its own levels,
+  colours and width (see below). The dialog asks for the format: a DS9 region
+  file (`.reg`, polygons that open in DS9 and CARTA) or a table of vertices
+  (`.csv`).
 - *Clear All Contours*: removes every contour set, those of the layers and of the
   files, and switches the image's own off.
 
@@ -720,7 +723,7 @@ with those of the other layers over whatever is on screen. A layer's contours ar
 placed by the layer's WCS, as the layer itself is, so a layer on another pixel
 grid or turned against the first lines up with it.
 
-1. Turn on *Show Contours* (or load a file with *Load Contour from FITS…*): the
+1. Turn on *Show Contours* (or load a file with *Contours of Another Image…*): the
    contour settings appear in *Inspector ▸ Parameters*. With more than one layer
    or set, the *Contours of* box shows at the top.
 2. The box lists *This image* (the first layer), every other layer by the name
@@ -747,7 +750,7 @@ edited the same way.
 
 The contours have no controls anywhere else: not in the layer list, not in a row
 menu and not in a dialog. The *Contours of* box, the *Show contours* box, *Delete*,
-the settings and *Export Contours…* are one block, the same in the cube viewer
+the settings and *Export Contour Lines…* are one block, the same in the cube viewer
 (see [Cube viewer](cube-viewer.md#contours)).
 
 The contour settings are the same in the image viewer, for contours from
@@ -774,7 +777,7 @@ are built in the background and the previous ones stay on screen until the new
 ones are ready. The dashes of the negative levels are a length on the screen,
 and follow the zoom.
 
-*Export Contours…* writes the lines of every set that is shown (the image's, the
+*Export Contour Lines…* writes the lines of every set that is shown (the image's, the
 layers' and the files', each with its own style) as a DS9 region file, a polygon for each
 closed contour and a segment for one that leaves the image, each with its
 colour, width, dash and its level as a tag (for levels in σ also the noise,
@@ -917,9 +920,22 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
   Overlays block of the left dock counts them. With *Annotations* switched off there, the rows
   are unticked and greyed (a tick would change nothing), and exported figures leave the
   annotations out.
+- *Properties…* on an annotation (right-click it on the image or on its Session Data row, or
+  double-click it) opens *Annotation Properties* in *Inspector ▸ Parameters*: the text, the
+  colour, the font size, *Bold*, *Halo* (a shadow behind the text so it reads on any image)
+  and, for an arrow, its width, line (solid, dashed, dotted) and head size. The colour, width,
+  line and size fields are the ones of *Region Properties*. Changes show at once, in every
+  panel; a field left at *Default* is the look an annotation had before it could be styled
+  (yellow, bold, 14 px, 2 px wide, a head of 8 image pixels). The style you set last is the
+  one the next annotation starts with (editing a note leaves the arrow fields of that style as they were). A note cannot be emptied: the field goes back to its last words, with a hint; delete the annotation to remove it. The dashes and the head are in image pixels, so they
+  follow the zoom as the arrow does. The Session Data row takes the annotation's colour.
 - *Clear Annotations*: removes them all.
 - *Save Annotations…*, *Load Annotations…*: JSON file (default name
-  `<fits-name>.annotations.json`).
+  `<fits-name>.annotations.json`), with each annotation's style; a file saved before the style
+  existed loads with the default look. The Publication Figure draws the same colour, weight, halo and line
+  style (the halo as an outline of the opposite tone). Units: the window draws the font size and
+  the arrow width in screen pixels; the figure draws them as points at its print size. The head is
+  in image pixels in both, so it is the same share of the picture in the figure.
 
 ### Tools ▸ Polarisation
 
@@ -1039,7 +1055,7 @@ Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNI
 *Publication Figure…* is drawn and labelled in the unit shown (its colour range and
 colour bar included), *Image Quality / Artifacts* reports its minimum, maximum, mean,
 median and noise in that unit with the unit named, the *Pixel Histogram* axis names
-it, *Export Contours…* writes it with the levels (a `level_unit` tag in the DS9
+it, *Export Contour Lines…* writes it with the levels (a `level_unit` tag in the DS9
 file, `level[unit]` in the CSV heading), the peaks, background, residual rms and the model and residual maps of *Fit
 Image* are in it, and a threshold or pruning level typed for *Skeleton / Voids*
 is read in it.

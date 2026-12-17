@@ -111,7 +111,8 @@ void vtkWindowImage::refreshOverlayRows()
         view.rows.push_back(vo::measurementRow(m));
     for (const auto &a : std::as_const(this->m_annotations))
         view.rows.push_back(vo::annotationRow(a.id, a.type == Annotation::Arrow, a.number, a.text,
-                                              a.visible, m_annotationsVisible));
+                                              a.visible, m_annotationsVisible,
+                                              a.style.look.color));
     tree->setOverlays(view);
 }
 
@@ -364,8 +365,12 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
     QMenu menu;
     menu.setToolTipsVisible(true);
     QAction *toggle = menu.addAction(shown ? u"Hide"_s : u"Show"_s);
+    QAction *properties = nullptr;
     QAction *move = nullptr;
     if (annotId > 0 && keys.size() == 1) {
+        properties = menu.addAction(u"Properties…"_s);
+        properties->setToolTip(u"Edit its text, colour, font, halo and, for an arrow, its width, "
+                               u"line and head, in the Inspector."_s);
         move = menu.addAction(u"Move…"_s);
         move->setToolTip(u"Click where it goes now; Esc leaves it where it is."_s);
     }
@@ -380,6 +385,8 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
         return;
     if (chosen == toggle)
         this->setOverlaysVisible(keys, !shown);
+    else if (properties && chosen == properties)
+        this->openAnnotationProperties(annotId);
     else if (move && chosen == move)
         this->beginMoveAnnotation(annotId);
     else if (chosen == remove)
@@ -389,8 +396,12 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
 void vtkWindowImage::activateOverlay(const QString &key)
 {
     const vo::Kind kind = vo::kindOfKey(key);
-    if (kind == vo::Kind::Measurement || kind == vo::Kind::Annotation)
-        return;   // nothing to edit: a ruler, an angle, a note or an arrow has no settings
+    if (kind == vo::Kind::Annotation) {
+        this->openAnnotationProperties(vo::annotationIdOfKey(key));   // its words and style (#949)
+        return;
+    }
+    if (kind == vo::Kind::Measurement)
+        return;   // nothing to edit: a ruler or an angle has no settings
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
         // Its settings (labels, bands) are in the Inspector while the overlay is.
         if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key))

@@ -490,7 +490,7 @@ With the diagram's pane active, *Inspector ▸ Display* has, under *Scale*:
 Contours are not a display setting: they are the cube's *Contours* tool, with
 the diagram as one of its sources. Turn on *Tools ▸ Contours ▸ Show Contours*
 with the diagram's pane active, and pick *PV diagram* in the *Contours of* box
-of *Inspector ▸ Parameters*; *Show contours*, *Delete* and *Export Contours…*
+of *Inspector ▸ Parameters*; *Show contours*, *Delete* and *Export Contour Lines…*
 work there as for the other sources (the export is in the diagram's own pixels).
 They are drawn over the diagram with the same settings as the image viewer's and
 the cube's slice (see [Image viewer](image-viewer.md)): levels by count, by n ×

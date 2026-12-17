@@ -8,12 +8,15 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QFutureWatcher>
 #include <QHash>
 #include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLinearGradient>
+#include <QPainter>
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
@@ -59,6 +62,29 @@ QDoubleSpinBox *spin(double lo, double hi, double value, int decimals, QWidget *
     // is typed (through the dialog's one debounce), not only after Tab.
     return s;
 }
+
+/// The colour ramp of one blend channel as a small swatch, from its low colour to its high.
+QPixmap channelSwatch(const RgbChannel &c, qreal dpr)
+{
+    constexpr int kW = 44, kH = 14;
+    QPixmap pm(QSize(kW, kH) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    QPainter p(&pm);
+    QLinearGradient g(0, 0, kW, 0);
+    g.setColorAt(0.0, QColor(c.lowColour));
+    g.setColorAt(1.0, QColor(c.highColour));
+    p.fillRect(QRect(0, 0, kW, kH), g);
+    p.setPen(QColor(128, 128, 128));
+    p.drawRect(QRect(0, 0, kW - 1, kH - 1));
+    return pm;
+}
+
+/// How a channel's stretch reads in the dialog ("linear", "power 2").
+QString stretchText(const RgbChannel &c)
+{
+    const QString s = c.stretch.isEmpty() ? u"linear"_s : c.stretch;
+    return s == u"power"_s ? u"power %1"_s.arg(c.gamma, 0, 'g', 3) : s;
+}
 }   // namespace
 
 struct PublicationFigureDialog::Widgets
@@ -94,6 +120,11 @@ void PublicationFigureDialog::build()
     // ── Image ────────────────────────────────────────────────────────────────
     auto *image = new QWidget(tabs);
     auto *fi = new QFormLayout(image);
+    // A blend of layers is drawn as the picture the window shows: the colour map, stretch
+    // and range belong to each layer, set in the window, so the tab lists the channels and
+    // edits none of them. The editors below still exist (the options are read from them)
+    // but stay out of sight.
+    const bool blended = m_ctx.rgb && !m_ctx.rgb->channels.empty();
     w->cmap = new QComboBox(image);
     w->stretch = combo(kStretches, d.stretch, image);
     w->gamma = spin(0.1, 10.0, d.gamma, 2, image);
@@ -108,21 +139,58 @@ void PublicationFigureDialog::build()
         s->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
     w->percent = spin(50.0, 100.0, d.percent, 1, image, u" %"_s);
     w->percent->setToolTip(u"Without a range, the colours span this percentile of the pixels."_s);
-    fi->addRow(u"Colour map"_s, w->cmap);
+    const auto addImageRow = [&](const QString &label, QWidget *field) {
+        if (blended)
+            field->hide();
+        else
+            fi->addRow(label, field);
+    };
+    addImageRow(u"Colour map"_s, w->cmap);
     // Under the list: that the choice is only close to the window's map, or that the
     // window's is not available. Said, not replaced silently.
     m_cmapNote = new QLabel(image);
     m_cmapNote->setWordWrap(true);
     m_cmapNote->hide();
-    fi->addRow(QString(), m_cmapNote);
-    fi->addRow(u"Stretch"_s, w->stretch);
-    fi->addRow(u"Power exponent"_s, w->gamma);
-    fi->addRow(QString(), w->useRange);
+    addImageRow(QString(), m_cmapNote);
+    addImageRow(u"Stretch"_s, w->stretch);
+    addImageRow(u"Power exponent"_s, w->gamma);
+    addImageRow(QString(), w->useRange);
     // The range is in the unit the window shows, which the figure is drawn in too.
     const QString inUnit = d.valueUnit.isEmpty() ? QString() : u" (%1)"_s.arg(d.valueUnit);
-    fi->addRow(u"Minimum"_s + inUnit, w->vmin);
-    fi->addRow(u"Maximum"_s + inUnit, w->vmax);
-    fi->addRow(u"Clip at"_s, w->percent);
+    addImageRow(u"Minimum"_s + inUnit, w->vmin);
+    addImageRow(u"Maximum"_s + inUnit, w->vmax);
+    addImageRow(u"Clip at"_s, w->percent);
+    if (blended) {
+        // One read-only row per channel: its colours, the layer, the stretch and the range
+        // the window gives it, in the unit that layer is shown in.
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(8);
+        const qreal dpr = devicePixelRatioF();
+        int r = 0;
+        for (const RgbChannel &c : m_ctx.rgb->channels) {
+            auto *swatch = new QLabel(image);
+            swatch->setPixmap(channelSwatch(c, dpr));
+            auto *name = new QLabel(c.name.isEmpty() ? u"Channel %1"_s.arg(r + 1) : c.name, image);
+            name->setTextFormat(Qt::PlainText);
+            name->setMinimumWidth(80);
+            const QString unit = c.unit.isEmpty() ? QString() : u" %1"_s.arg(c.unit);
+            auto *range = new QLabel(u"%1, %2 to %3%4"_s.arg(stretchText(c))
+                                             .arg(c.lo, 0, 'g', 5).arg(c.hi, 0, 'g', 5).arg(unit),
+                                     image);
+            range->setTextFormat(Qt::PlainText);
+            name->setToolTip(name->text());
+            range->setToolTip(range->text());
+            grid->addWidget(swatch, r, 0);
+            grid->addWidget(name, r, 1);
+            grid->addWidget(range, r, 2);
+            ++r;
+        }
+        grid->setColumnStretch(2, 1);
+        fi->addRow(grid);
+        auto *where = new QLabel(u"Set in the window's layer cards."_s, image);
+        where->setEnabled(false);
+        fi->addRow(where);
+    }
     tabs->addTab(image, u"Image"_s);
 
     // ── Text ─────────────────────────────────────────────────────────────────
@@ -158,7 +226,10 @@ void PublicationFigureDialog::build()
                      axes);
     w->frame->setToolTip(u"The sky frame of the ticks and the grid; native is the image's own."_s);
     w->tickFormat = combo({ u"auto"_s, u"sexagesimal"_s, u"degrees"_s }, d.tickFormat, axes);
-    w->colorbar = new QCheckBox(u"Colour bar"_s, axes);
+    w->colorbar = new QCheckBox(
+            m_ctx.rgb && !m_ctx.rgb->channels.empty() ? u"Colour bars (one per channel)"_s
+                                                       : u"Colour bar"_s,
+            axes);
     w->colorbar->setChecked(d.colorbar);
     w->colorbarPosition = combo({ u"right"_s, u"left"_s, u"top"_s, u"bottom"_s },
                                 d.colorbarPosition, axes);
@@ -431,7 +502,9 @@ void PublicationFigureDialog::runPreview()
     // While a range is being typed the minimum may pass the maximum for a moment
     // (the preview follows the keys): that is not asked of the backend, the last
     // picture stays and the status says what is waited for.
-    if (w->useRange->isChecked() && w->vmin->value() >= w->vmax->value()) {
+    // (A blend has no range here: the channels carry theirs.)
+    const bool blended = m_ctx.rgb && !m_ctx.rgb->channels.empty();
+    if (!blended && w->useRange->isChecked() && w->vmin->value() >= w->vmax->value()) {
         m_status->setText(u"The minimum must be below the maximum."_s);
         // A request still out on the old options must not repaint over this: it
         // finishes as stale (dirty), and the retry it triggers comes back here.
@@ -604,6 +677,9 @@ void PublicationFigureDialog::fillColourMaps(const BackendFigureColourMaps &answ
 
 void PublicationFigureDialog::updateColourMapNote()
 {
+    // A blend has no colour map here (its channels are listed instead).
+    if (m_ctx.rgb && !m_ctx.rgb->channels.empty())
+        return;
     QString text;
     const int idx = w->cmap->currentIndex() >= 0 ? w->cmap->currentData().toInt() : -1;
     if (idx >= 0 && idx < m_choices.size())

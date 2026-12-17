@@ -380,7 +380,7 @@ void vtkWindowImage::exportContours()
     for (const auto &ext : std::as_const(m_externalContourLayers))
         take(ext.layer.get());
     if (tooMany) {
-        QMessageBox::information(this, u"Export Contours"_s,
+        QMessageBox::information(this, u"Export Contour Lines"_s,
                                  u"These contours have more than %1 million segments, too many to "
                                  u"write: raise the lowest level, smooth the image or draw fewer "
                                  u"levels."_s.arg(vc::kMaxExportSegments / 1'000'000));
@@ -647,7 +647,7 @@ void vtkWindowImage::addExternalContours()
     // image. They used to be drawn from the raw pixel grid, at the master's
     // pixel (0, 0) and at the other file's pixel scale (issue #500).
     RemoteFileBrowserDialog dialog(this->remoteBackendUrl, this->remoteBackendToken, this);
-    dialog.setPurpose(u"Load Contour from FITS"_s);
+    dialog.setPurpose(u"Contours of Another Image"_s);
     dialog.setFileTypes({ visivo::FileType::Fits }, visivo::FileType::Fits, u"image-layer"_s);
     if (dialog.exec() != QDialog::Accepted)
         return;

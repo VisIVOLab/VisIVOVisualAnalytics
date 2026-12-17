@@ -54,7 +54,7 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     const bool nothing = std::all_of(sources.begin(), sources.end(),
                                      [](const LineSource &s) { return s.segments.empty(); });
     if (nothing) {
-        QMessageBox::information(window, u"Export Contours"_s,
+        QMessageBox::information(window, u"Export Contour Lines"_s,
                                  u"There are no contour lines to export: show the contours first, "
                                  u"with levels that cross the image."_s);
         return;
@@ -62,9 +62,14 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     // The dialogs run their own event loops, and the window may close meanwhile.
     const QPointer<QMainWindow> guard(window);
     bool ok = false;
+    // The lines are written, not the image: say so, since the loader next to this entry
+    // reads an image.
     const QString kind = QInputDialog::getItem(
-            window, u"Export Contours"_s, u"File:"_s,
-            { u"DS9 region file"_s, u"Table of vertices (CSV)"_s }, 0, false, &ok);
+            window, u"Export Contour Lines"_s,
+            u"Writes the contour lines drawn on the image, not the image itself.\n\nFormat:"_s,
+            { u"DS9 region file (.reg): polygons, opens in DS9/CARTA"_s,
+              u"Table of vertices (.csv)"_s },
+            0, false, &ok);
     if (!ok || !guard)
         return;
     const bool isCsv = kind.startsWith(u"Table");
@@ -83,7 +88,7 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     frameKeys << QString();
     const QString frameChoice = frames.size() == 1
             ? frames.first()
-            : QInputDialog::getItem(window, u"Export Contours"_s, u"Coordinates:"_s, frames, 0,
+            : QInputDialog::getItem(window, u"Export Contour Lines"_s, u"Coordinates:"_s, frames, 0,
                                     false, &ok);
     if (frames.size() > 1 && (!ok || !guard))
         return;
@@ -91,7 +96,7 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
 
     const QString suffix = isCsv ? u".csv"_s : u".reg"_s;
     QString path = visivo::runFileSheet(window, visivo::FileSheetKind::SaveFile,
-            u"Export Contours"_s,
+            u"Export Contour Lines"_s,
             QFileInfo(ctx.filePath).baseName() + u"_contours"_s + suffix,
             isCsv ? u"CSV table (*.csv)"_s : u"DS9 region (*.reg)"_s);
     if (path.isEmpty() || !guard)
@@ -108,7 +113,7 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     const QString url = ctx.backendUrl, token = ctx.token, session = ctx.sessionId,
                   dataset = ctx.datasetId;
     auto *progress = new QProgressDialog(u"Writing the contour lines…"_s, u"Cancel"_s, 0, 0, window);
-    progress->setWindowTitle(u"Export Contours"_s);
+    progress->setWindowTitle(u"Export Contour Lines"_s);
     progress->setWindowModality(Qt::WindowModal);
     progress->setMinimumDuration(400);
     progress->setAutoClose(false);
@@ -136,19 +141,19 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
                              return;
                          }
                          if (!r.valid) {
-                             QMessageBox::warning(self, u"Export Contours"_s,
+                             QMessageBox::warning(self, u"Export Contour Lines"_s,
                                                   u"Export failed:\n%1"_s.arg(r.error));
                              return;
                          }
                          QFile out(path);
                          if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                             QMessageBox::warning(self, u"Export Contours"_s,
+                             QMessageBox::warning(self, u"Export Contour Lines"_s,
                                                   u"Cannot write file:\n%1"_s.arg(path));
                              return;
                          }
                          out.write(r.text.toUtf8());
                          out.close();
-                         QMessageBox::information(self, u"Export Contours"_s,
+                         QMessageBox::information(self, u"Export Contour Lines"_s,
                                                   u"Saved %1 contour line(s) to:\n%2%3"_s
                                                           .arg(r.lines).arg(path)
                                                           .arg(r.note.isEmpty() ? QString()

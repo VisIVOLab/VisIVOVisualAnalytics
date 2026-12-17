@@ -105,9 +105,9 @@ void vtkWindowCube::setupContourTool()
             u"them."_s);
 
     m_contourBlock = new ContourToolBlock(
-            u"Save the contours of the source picked as a ds9 region file (a polygon per "
-            u"line, with its colour and width) or as a table of vertices. The PV diagram's "
-            u"are written in its own pixels."_s,
+            u"Write the contour lines of the source picked (not the image itself) as a ds9 "
+            u"region file (a polygon per line, with its colour and width) or as a table of "
+            u"vertices. The PV diagram's are written in its own pixels."_s,
             this);
     m_contourBlock->hide();
     m_contourPanel = m_contourBlock->panel();
@@ -898,7 +898,7 @@ void vtkWindowCube::exportContours()
                         vc::kMaxExportSegments, &tooMany)
                 : vc::LineSource{};
         if (tooMany) {
-            QMessageBox::information(this, u"Export Contours"_s,
+            QMessageBox::information(this, u"Export Contour Lines"_s,
                                      u"These contours have more than %1 million segments, too "
                                      u"many to write: raise the lowest level, smooth the diagram "
                                      u"or draw fewer levels."_s.arg(vc::kMaxExportSegments / 1'000'000));
@@ -919,7 +919,7 @@ void vtkWindowCube::exportContours()
                         vc::kMaxExportSegments, &tooMany)
                 : vc::LineSource{};
         if (tooMany) {
-            QMessageBox::information(this, u"Export Contours"_s,
+            QMessageBox::information(this, u"Export Contour Lines"_s,
                                      u"These contours have more than %1 million segments, too "
                                      u"many to write: raise the lowest level, smooth the image or "
                                      u"draw fewer levels."_s.arg(vc::kMaxExportSegments / 1'000'000));
@@ -955,7 +955,7 @@ void vtkWindowCube::exportContours()
             },
             vc::kMaxExportSegments, &tooMany);
     if (tooMany) {
-        QMessageBox::information(this, u"Export Contours"_s,
+        QMessageBox::information(this, u"Export Contour Lines"_s,
                                  u"These contours have more than %1 million segments, too many to "
                                  u"write: raise the lowest level, smooth the image or draw fewer "
                                  u"levels."_s.arg(vc::kMaxExportSegments / 1'000'000));

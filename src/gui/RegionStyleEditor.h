@@ -13,6 +13,7 @@
 
 #include "RegionModel.h"
 
+#include <QColor>
 #include <QPointer>
 #include <QWidget>
 
@@ -27,8 +28,14 @@ class RegionStyleEditor : public QWidget
     Q_OBJECT
 
 public:
+    /// What the fields are for: a region's outline and label, or an annotation (#949), whose
+    /// "line" is its arrow and whose "label size" is its font size, and which has no label
+    /// to show or hide.
+    enum class For { Region, Annotation };
+
     /// @p multiple: the fields carry a check box and edit a selection.
-    explicit RegionStyleEditor(bool multiple = false, QWidget *parent = nullptr);
+    explicit RegionStyleEditor(bool multiple = false, QWidget *parent = nullptr,
+                               For use = For::Region);
 
     /// Show @p style. In the multiple form no field is ticked.
     void setStyle(const visivo::regions::RegionStyle &style);
@@ -36,6 +43,10 @@ public:
     visivo::regions::RegionStyle style() const { return m_style; }
     /// The fields the user ticked (multiple form); every field otherwise.
     visivo::regions::StyleChange changes() const;
+
+    /// Show or hide the line width and line style rows (the annotation form: a note has no
+    /// arrow, so no line).
+    void setLineFieldsVisible(bool visible);
 
     /// "red" for one of ds9's eight colours, "#rrggbb" for any other: what a
     /// region file reads back as the same colour.
@@ -52,6 +63,8 @@ private:
     bool ticked(const QCheckBox *box) const;
 
     bool m_multiple;
+    bool m_annotation{ false };
+    QColor m_defaultColour;   ///< what "Default" draws: the region cyan, or the annotation yellow
     bool m_filling{ false };
     visivo::regions::RegionStyle m_style;
     QPointer<QPushButton> m_colour;

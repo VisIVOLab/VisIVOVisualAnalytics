@@ -401,6 +401,161 @@ def _level_with_image(ax, bars, side: str) -> None:
             bar_ax.set_position([pic.x0, box.y0, pic.width, box.height])
 
 
+_TITLE_FLOOR = 0.6   # a colour-bar title shrinks to this share of its size, no further
+
+
+_MIN_LINE = 12   # characters: a word this long or shorter is never cut inside
+
+
+def _title_pieces(text: str, room: int) -> list[str]:
+    """``text`` cut into the pieces a line may be broken between: its words, each with the
+    space after it. Only a word longer than ``room`` (the room a line has) is cut further: first
+    after its ``_``, ``-`` and ``.`` (a file-style name has no spaces), and a piece that is
+    still longer is cut every ``room`` characters, as a last resort. A word that fits a line
+    is never cut, whatever the number of lines asked for."""
+    import re  # noqa: PLC0415
+    pieces: list[str] = []
+    for word in re.findall(r"\S+\s*", text):
+        if len(word.rstrip()) <= room:
+            pieces.append(word)
+            continue
+        for part in re.findall(r"[^_.\-\s]*[_.\-\s]+|[^_.\-\s]+", word):
+            while len(part.rstrip()) > room:
+                pieces.append(part[:room])
+                part = part[room:]
+            pieces.append(part)
+    return pieces
+
+
+def _balanced_lines(text: str, count: int) -> str:
+    """``text`` broken into at most ``count`` lines of about one length, at its spaces. Only a
+    word too long for a line (more than the target length, and than ``_MIN_LINE``) is broken
+    inside, after its ``_``, ``-`` or ``.`` and then, last of all, mid-word."""
+    count = max(count, 1)
+    target = len(text) / count
+    pieces = _title_pieces(text, max(int(math.ceil(target)), _MIN_LINE))
+    if count < 2 or len(pieces) < 2:
+        return text
+    lines: list[str] = []
+    current = ""
+    for piece in pieces:
+        grown = len((current + piece).rstrip())
+        # Break where the line is closer to the target than it would be with the piece added
+        # (a space at a line's end is not part of its length).
+        if current and len(lines) < count - 1 and grown - target > target - len(current.rstrip()):
+            lines.append(current.strip())
+            current = piece
+        else:
+            current += piece
+    lines.append(current.strip())
+    return "\n".join(line for line in lines if line)
+
+
+def _fit_bar_title(cbar, fig, size: float, side: str) -> None:
+    """Make a colour bar's title fit the figure. A bar is levelled with the picture, so
+    beside a wide, short picture it is short, and its vertical "name (unit)" is longer than
+    the figure is tall: it ran off the top and the bottom. The title is set on two lines
+    (name, then unit); if that is still too long, the whole title is wrapped (at its spaces, then
+    after any ``_``, ``-`` or ``.``, then inside a word); as a
+    last resort the font shrinks, down to a floor. The room is what the figure leaves on
+    both sides of the bar's centre, since the title is centred on the bar."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
+    label = cbar.long_axis.label
+    # Fitted again after the bars have moved, so it starts from the title as it was set.
+    if not hasattr(label, "_visivo_title"):
+        label._visivo_title = label.get_text()
+    text = label._visivo_title
+    if not text:
+        return
+    label.set_text(text)
+    label.set_fontsize(size)
+    canvas = fig.canvas if isinstance(fig.canvas, FigureCanvasAgg) else FigureCanvasAgg(fig)
+    renderer = canvas.get_renderer()
+    horizontal = side in ("top", "bottom")
+    bar = cbar.ax.get_window_extent(renderer)
+    span = fig.bbox.width if horizontal else fig.bbox.height
+    centre = (bar.x0 + bar.x1) / 2.0 if horizontal else (bar.y0 + bar.y1) / 2.0
+    room = 0.98 * max(0.0, min(span, 2.0 * min(centre, span - centre)))
+
+    def length() -> float:
+        extent = label.get_window_extent(renderer)
+        return extent.width if horizontal else extent.height
+
+    name, sep, unit = text.rpartition(" (")
+    has_unit = bool(sep) and text.endswith(")") and "\n" not in text
+    if not has_unit:
+        name, unit = text, ""
+    candidates = [text]
+    if has_unit:
+        candidates.append(f"{name}\n({unit}")
+    # The whole title wrapped, the unit kept with the name where it fits.
+    candidates += [_balanced_lines(text, count) for count in (2, 3, 4, 6)]
+    shortest, shortest_length = text, float("inf")
+    for candidate in dict.fromkeys(candidates):
+        label.set_text(candidate)
+        measured = length()
+        if measured <= room:
+            return
+        if measured < shortest_length:
+            shortest, shortest_length = candidate, measured
+    label.set_text(shortest)
+    if shortest_length > 0.0:
+        label.set_fontsize(max(size * _TITLE_FLOOR, size * room / shortest_length))
+
+
+def _bar_titles_overflow(fig, cbars) -> bool:
+    """Whether any colour bar, after the bars are laid out, still leaves the figure: its title
+    (too long even at its smallest size, or several lines thick past the figure's edge when
+    there is no room left to bring it back) or the bar itself with its tick labels (a row of
+    bars wider than the figure). The renderer is the one the figure is saved with, and the
+    check runs on the layout that is saved, so the note and the file cannot disagree."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
+    canvas = fig.canvas if isinstance(fig.canvas, FigureCanvasAgg) else FigureCanvasAgg(fig)
+    renderer = canvas.get_renderer()
+    figure = fig.bbox
+    for cbar in cbars:
+        # The bar with its ticks and its label, which settles the label's place beside the ticks.
+        box = cbar.ax.get_tightbbox(renderer)
+        # Within a pixel of the edge counts: ink drawn there reaches the file's edge row.
+        if (box.x0 < figure.x0 + 1.0 or box.x1 > figure.x1 - 1.0
+                or box.y0 < figure.y0 + 1.0 or box.y1 > figure.y1 - 1.0):
+            return True
+    return False
+
+
+_TITLE_OVERFLOW_NOTE = ("A colour bar or its title does not fit the figure (a title is shrunk "
+                        "to 60 % of its size at most): make the figure larger or the title "
+                        "shorter.")
+
+
+def _save_kwargs(fig, dpi: int, fmt: str, crop: bool) -> dict[str, Any]:
+    """How the figure is saved. With Crop the canvas is the tight box of what is drawn, and
+    matplotlib trims a vertical title to the length of its bar when it counts the layout, so a
+    title longer than its bar would be cut at both ends: the titles are named as extra artists,
+    which are counted whole."""
+    kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}
+    if crop:
+        kwargs["bbox_inches"] = "tight"
+        kwargs["bbox_extra_artists"] = list(getattr(fig, "_visivo_bar_titles", []))
+    return kwargs
+
+
+def _settle_bar_titles(fig, ax, cbars, size: float, side: str) -> None:
+    """Fit every bar title, move the bars clear of the labels, and fit again: the room a
+    title has is what the figure leaves on both sides of the bar's centre, and bringing
+    the block back inside the figure moves that centre. A few rounds settle it."""
+    bars = [cbar.ax for cbar in cbars]
+    fig._visivo_bar_titles = [*getattr(fig, "_visivo_bar_titles", []),
+                              *(cbar.long_axis.label for cbar in cbars)]
+    for _ in range(3):
+        for cbar in cbars:
+            _fit_bar_title(cbar, fig, size, side)
+        _clear_of_labels(fig, ax, bars, side)
+    # The last move may have shifted the bars again: the titles are fitted to where they are.
+    for cbar in cbars:
+        _fit_bar_title(cbar, fig, size, side)
+
+
 def _clear_of_labels(fig, ax, bars, side: str, gap_pt: float = 5.0) -> None:
     """Move each colour bar outward until it is clear of the axes' tick labels and axis
     label on its side (and of the bars nearer the picture, with their own labels). The gap
@@ -447,8 +602,10 @@ def _clear_of_labels(fig, ax, bars, side: str, gap_pt: float = 5.0) -> None:
     block = to_fig.transform_bbox(ax.get_tightbbox(renderer))
     for bar_ax in bars:
         block = type(block).union([block, to_fig.transform_bbox(bar_ax.get_tightbbox(renderer))])
-    dx = max(0.0, -block.x0) if block.x0 < 0.0 else min(0.0, 1.0 - block.x1)
-    dy = max(0.0, -block.y0) if block.y0 < 0.0 else min(0.0, 1.0 - block.y1)
+    # With a little margin: a title that only just fits would touch the edge of the file.
+    mx, my = 3.0 / fw, 3.0 / fh
+    dx = mx - block.x0 if block.x0 < mx else min(0.0, 1.0 - mx - block.x1)
+    dy = my - block.y0 if block.y0 < my else min(0.0, 1.0 - my - block.y1)
     # Not past the room the other side has.
     dx = min(dx, 1.0 - block.x1) if dx > 0.0 else max(dx, -block.x0)
     dy = min(dy, 1.0 - block.y1) if dy > 0.0 else max(dy, -block.y0)
@@ -480,7 +637,7 @@ def _channel_norm(channel):
             stretch="linear", gamma=1.0, vmin=lo, vmax=hi, percent=100.0))
 
 
-def _channel_bars(fig, ax, channels, req, family: str) -> None:
+def _channel_bars(fig, ax, channels, req, family: str, notes: list[str] | None = None) -> None:
     """One small colour bar per channel, side by side to the right of the plot (or on
     the side the figure's colour bar is set to), outside the axes: never over the data."""
     from matplotlib.cm import ScalarMappable  # noqa: PLC0415
@@ -515,7 +672,11 @@ def _channel_bars(fig, ax, channels, req, family: str) -> None:
             _space_vertical_ticks(cbar, fig, req.tick_size)
         for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
             lab.set_fontfamily(family)
-    _clear_of_labels(fig, ax, [cbar.ax for cbar in placed], side)
+    _settle_bar_titles(fig, ax, placed, req.colorbar_label_size, side)
+    # With Crop the canvas grows to hold the titles, so only an uncropped figure can lose them.
+    if (notes is not None and not getattr(req, "crop", False)
+            and _bar_titles_overflow(fig, placed)):
+        notes.append(_TITLE_OVERFLOW_NOTE)
 
 
 def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
@@ -543,13 +704,9 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
         figure_dpi = max(20.0, min(figure_dpi, req.preview_px / max(req.width_in, req.height_in)))
     rgb = decode_rgb(req, int(max(req.width_in, req.height_in) * figure_dpi))
     # Over a composite the marks are white, as over any dark picture; the dialog's
-    # colour map and stretch do not apply to it.
+    # colour map and stretch do not apply to it (the dialog lists the channels instead).
     color = "white" if (rgb is not None and req.overlay_color == "auto") \
         else _overlay_color(cmap, req.overlay_color)
-    if rgb is not None:
-        notes.append("The figure shows the window's RGB composite of "
-                     f"{len(req.rgb_channels) or 'its'} layers; the colour map, stretch and range "
-                     "of the dialog do not apply to it.")
     height, width = data.shape
     # A very large image is decimated for a preview before anything is measured on
     # it: the layout is what a preview shows, and percentiles of 400 Mpixel cost
@@ -665,7 +822,7 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
 
         if req.add_colorbar and rgb is not None:
             # One bar per channel instead of the single bar of a colour map.
-            _channel_bars(fig, ax, req.rgb_channels, req, family)
+            _channel_bars(fig, ax, req.rgb_channels, req, family, notes)
             if req.colorbar_position == "top" and req.title:
                 ax.set_title(req.title, fontsize=req.title_size, fontfamily=family,
                              pad=0.046 * req.height_in * 72
@@ -689,12 +846,14 @@ def render(data: np.ndarray, header, wcs, beam, req, *, output_path: str | None,
                 _shorten_horizontal_ticks(cbar, fig, req.tick_size, family)
             for lab in cbar.ax.get_yticklabels() + cbar.ax.get_xticklabels():
                 lab.set_fontfamily(family)
-            _clear_of_labels(fig, ax, [cbar.ax], req.colorbar_position)
+            _settle_bar_titles(fig, ax, [cbar], req.colorbar_label_size, req.colorbar_position)
+            if not req.crop and _bar_titles_overflow(fig, [cbar]):
+                notes.append(_TITLE_OVERFLOW_NOTE)
 
+        # The notes are sized last, from the picture's final size in the figure.
+        ov.scale_annotations(ax)
         buf = io.BytesIO()
-        kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}
-        if req.crop:
-            kwargs["bbox_inches"] = "tight"
+        kwargs = _save_kwargs(fig, dpi, fmt, bool(req.crop))
         import matplotlib  # noqa: PLC0415
         with matplotlib.rc_context(_VECTOR_TEXT_RC):
             if output_path:

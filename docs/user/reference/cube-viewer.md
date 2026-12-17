@@ -699,7 +699,7 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   colour, a colour map or a colour per level; the line width; dashed negative
   levels. They are the same as for the image viewer's contours and are described
   with them in [Image viewer](image-viewer.md).
-- *Export Contours…* in that block saves the contours of the source picked as a
+- *Export Contour Lines…* in that block saves the contours of the source picked as a
   DS9 region file or a table of vertices, in the sky frame of the window or in
   cube pixels. The PV diagram's contours have no sky: they are written in the
   diagram's own pixels (the offset axis along x, the rows along y).

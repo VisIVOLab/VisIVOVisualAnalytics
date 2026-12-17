@@ -14,6 +14,7 @@
 // Pure QtCore, header-only, so it is unit-tested without a window
 // (tests/test_overlay_tree_rows.cpp).
 
+#include "AnnotationStyle.h"
 #include "MeasurementList.h"
 
 #include <QString>
@@ -183,7 +184,7 @@ inline OverlayRow measurementRow(const visivo::meas::Measurement &m)
 /// @p shown is the window's switch for all annotations: with it off no row is ticked
 /// and none can be, since a tick would change nothing on the image.
 inline OverlayRow annotationRow(int id, bool isArrow, int number, const QString &text, bool visible,
-                                bool shown = true)
+                                bool shown = true, const QString &colour = QString())
 {
     constexpr int kMaxText = 32;
     OverlayRow row;
@@ -195,11 +196,12 @@ inline OverlayRow annotationRow(int id, bool isArrow, int number, const QString 
     if (!one.isEmpty())
         row.text += QStringLiteral(" · ")
                 + (one.size() > kMaxText ? one.left(kMaxText - 1) + QStringLiteral("…") : one);
-    row.color = QStringLiteral("#ffff4d");   // the yellow of notes and arrows
+    // The yellow of notes and arrows, or the colour the annotation was given (#949).
+    row.color = colour.isEmpty() ? visivo::annot::kDefaultColourName : colour;
     row.canColour = false;
     row.visible = visible && shown;
-    row.tooltip = QStringLiteral("%1%2. Untick to hide it; right-click to move or remove it "
-                                 "(Delete).")
+    row.tooltip = QStringLiteral("%1%2. Untick to hide it; right-click for Properties, Move or "
+                                 "Delete.")
                           .arg(isArrow ? QStringLiteral("An arrow you placed on the image")
                                        : QStringLiteral("A text you placed on the image"),
                                one.isEmpty() ? QString()

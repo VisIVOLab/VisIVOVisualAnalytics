@@ -214,6 +214,8 @@ add_executable(VisIVOTests
     test_lte_co_request.cpp
     TestPublicationFigure.h
     test_publication_figure.cpp
+    TestAnnotationStyle.h
+    test_annotation_style.cpp
     TestVlkbPosString.h
     test_vlkb_pos_string.cpp
     TestVlkbFixes.h
