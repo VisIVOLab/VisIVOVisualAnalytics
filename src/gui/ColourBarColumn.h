@@ -48,6 +48,8 @@ public:
     /// The furthest reach of the VolumeColorbars shown on `host` from the stack's right edge
     /// (their widths and gaps), not counting any ColourBarStripItem; 0 with none.
     static int barsReach(const QWidget *host);
+    /// Whether a bar shown on `host` is slim (a narrow pane): the strip then keeps tighter gaps.
+    static bool anySlim(const QWidget *host);
 
     explicit ColourBarColumn(QWidget *parent = nullptr);
 

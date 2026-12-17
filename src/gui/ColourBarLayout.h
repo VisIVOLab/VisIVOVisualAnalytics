@@ -769,22 +769,34 @@ inline constexpr double kStripShare = 0.5;
 struct Placement
 {
     Form form = Form::Hidden;
-    int rightOffset = 0;   ///< from the strip's right edge to the legend's right edge
+    int rightOffset = 0;   ///< from the strip's right edge, past the margin, to the legend's right edge
     int width = 0;         ///< 0 when hidden
+    int margin = colourbar::kColumnMargin;   ///< from the strip's right edge to the first bar
 };
 
 /// The legend's place and form: the fullest of `fullW` and `compactW` (its widths) whose strip,
 /// as ColourBarColumn::widthNeeded makes it (gap to the data, reach, margin), stays within
-/// kStripShare of the pane. Never over the bars: the offset starts past their reach.
-inline Placement place(int paneW, int barsReach, int fullW, int compactW)
+/// kStripShare of the pane. Never over the bars: the offset starts past their reach. With `slim`
+/// bars the strip keeps their tighter gap and margin, and so does the legend.
+inline Placement place(int paneW, int barsReach, int fullW, int compactW, bool slim = false)
 {
     const int offset = barsReach > 0 ? barsReach + colourbar::kBarGap : 0;
+    const int margin = slim ? colourbar::kSlimMargin : colourbar::kColumnMargin;
+    const int gap = slim ? colourbar::kSlimGap : colourbar::kDataGap;
     const int allowed = static_cast<int>(paneW * kStripShare);
-    const auto stripFor = [offset](int w) { return colourbar::kDataGap + offset + w + colourbar::kColumnMargin; };
-    if (fullW > 0 && stripFor(fullW) <= allowed)
-        return { Form::Full, offset, fullW };
-    if (compactW > 0 && stripFor(compactW) <= allowed)
-        return { Form::Compact, offset, compactW };
-    return {};
+    const auto stripFor = [=](int w) { return gap + offset + w + margin; };
+    Placement p;
+    p.margin = margin;
+    if (fullW > 0 && stripFor(fullW) <= allowed) {
+        p.form = Form::Full;
+        p.width = fullW;
+    } else if (compactW > 0 && stripFor(compactW) <= allowed) {
+        p.form = Form::Compact;
+        p.width = compactW;
+    } else {
+        return Placement{ Form::Hidden, 0, 0, margin };
+    }
+    p.rightOffset = offset;
+    return p;
 }
 } // namespace visivo::isolegend

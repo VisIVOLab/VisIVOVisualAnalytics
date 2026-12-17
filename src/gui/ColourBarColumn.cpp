@@ -90,7 +90,9 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
     case QEvent::HideToParent:
     case QEvent::Move:
     case QEvent::Resize:
-        if (obj != this && obj->parent() == this)
+        // Not while the items are placing themselves: the refit that asked goes on to the width
+        // they now have.
+        if (obj != this && obj->parent() == this && !m_placingItems)
             refit();
         break;
     default:
@@ -148,6 +150,11 @@ bool anySlimBar(const QWidget *host)
     return false;
 }
 }   // namespace
+
+bool ColourBarColumn::anySlim(const QWidget *host)
+{
+    return anySlimBar(host);
+}
 
 int ColourBarColumn::plotReach(const QWidget *host)
 {

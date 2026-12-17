@@ -11,7 +11,6 @@
 #include <cmath>
 
 namespace {
-constexpr int kMargin = 12;   // from the view's right edge
 constexpr int kTop = 44;      // clear of the view's header controls
 constexpr int kPad = 8;
 constexpr int kSwatch = 12;
@@ -67,12 +66,12 @@ bool IsoLegend::eventFilter(QObject *obj, QEvent *event)
 
 void IsoLegend::reposition()
 {
-    this->layout();
+    this->relayout();
     if (auto *column = qobject_cast<ColourBarColumn *>(parentWidget()))
         column->refit();   // the strip is as wide as what stands in it
 }
 
-void IsoLegend::layout()
+void IsoLegend::relayout()
 {
     QWidget *p = parentWidget();
     if (!p)
@@ -93,8 +92,9 @@ void IsoLegend::layout()
     const il::Placement plan = m_levels.isEmpty()
             ? il::Placement{}
             : il::place(pane->width(), ColourBarColumn::barsReach(p), kPad + fullText + kPad,
-                        kPad + compactText + kPad);
+                        kPad + compactText + kPad, ColourBarColumn::anySlim(p));
     m_form = plan.form;
+    const int kMargin = plan.margin;   // as the bars' own, slim or not
     m_rightOffset = plan.rightOffset;
     if (plan.form == il::Form::Hidden) {
         m_rowsShown = -1;

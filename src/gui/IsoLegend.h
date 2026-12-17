@@ -32,7 +32,7 @@ public:
     static QString rowText(const visivo::isolevels::Level &level, bool compact = false);
 
     int stripRightOffset() const override { return m_rightOffset; }
-    void placeInStrip() override { this->layout(); }
+    void placeInStrip() override { this->relayout(); }
     /// The last row when `hidden` levels do not fit above the host's bottom reserve.
     static QString moreText(int hidden);
 
@@ -41,8 +41,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    void reposition();   ///< layout(), then re-fits the strip
-    void layout();       ///< size and place, from the bars and the pane now
+    void reposition();   ///< relayout(), then re-fits the strip
+    void relayout();     ///< size and place, from the bars and the pane now
 
     QVector<visivo::isolevels::Level> m_levels;
     QString m_unit;
