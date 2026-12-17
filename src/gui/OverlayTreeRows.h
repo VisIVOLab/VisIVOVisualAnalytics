@@ -170,7 +170,7 @@ inline OverlayRow measurementRow(const visivo::meas::Measurement &m)
     row.key = visivo::meas::keyOf(m.id);
     row.kind = Kind::Measurement;
     row.text = visivo::meas::rowText(m);
-    row.color = QStringLiteral("#ffa600");   // the orange the measurement is drawn in
+    row.color = visivo::meas::lineColour(m.style);   // the orange, or the colour it was given (#964)
     row.canColour = false;
     row.visible = m.visible;
     row.tooltip = QStringLiteral("A %1 you measured on the image. Untick to hide it; right-click "

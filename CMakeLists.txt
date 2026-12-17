@@ -745,6 +745,10 @@ set(PROJECT_SOURCES
         src/gui/AnnotationPropertiesBlock.h
         src/gui/AnnotationStyle.h
         src/gui/AnnotationStyleDefaults.h
+        src/gui/MeasurementPropertiesBlock.cpp
+        src/gui/MeasurementPropertiesBlock.h
+        src/gui/MeasurementStyle.h
+        src/gui/MeasurementStyleDefaults.h
         src/gui/RegionPropertiesBlock.cpp
         src/gui/RegionPropertiesBlock.h
         src/gui/RgbToolBlock.cpp

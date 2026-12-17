@@ -162,6 +162,7 @@ void vtkWindowImage::setupRegionList(vtkRenderer *renderer)
 
 void vtkWindowImage::onRegionCameraChanged()
 {
+    this->refreshMeasurementDashes();   // a dashed ruler's dashes keep their length on screen (#964)
     if (this->m_regions.selected() == nullptr || m_regionDrag.active)
         return;
     const double knob = kKnobPx * this->worldPerDisplayPixel();
@@ -533,7 +534,7 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
         return true;
     }
 
-    // Right-click on a ruler or an angle: its menu (Remove). Not while one is being placed,
+    // Right-click on a ruler or an angle: its menu (Properties…, Remove). Not while one is being placed,
     // another tool owns the click, or the window is busy.
     if (eventId == vtkCommand::RightButtonPressEvent && !m_measurements.empty() && !this->isBusy()
         && m_measPoints.empty() && !this->m_vlkbSelectActive
@@ -547,6 +548,17 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
                 if (self)
                     self->showMeasurementMenu(measId, QCursor::pos());
             });
+            return true;
+        }
+    }
+    // Double-click on a ruler or an angle: its properties (#964). Not while one is being
+    // placed (two quick clicks are two points), another tool owns the click, or the window is busy.
+    if (eventId == vtkCommand::LeftButtonDoubleClickEvent && !m_measurements.empty()
+        && !this->isBusy() && !this->m_vlkbSelectActive && !this->annotationOwnsPointer()) {
+        const int measId = m_measurements.idNear({ p[0], p[1] },
+                                                 kPickPx * this->worldPerDisplayPixel());
+        if (measId > 0) {
+            this->openMeasurementProperties(measId);
             return true;
         }
     }

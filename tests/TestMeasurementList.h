@@ -19,4 +19,11 @@ private slots:
     void aRowIsKnownByItsKey();
     void hidingKeepsTheMeasurementInTheList();
     void aClickOnALinePicksThatMeasurement();
+    // The look of a ruler or an angle (#964)
+    void aMeasurementWithNoStyleHasTodaysLook();
+    void aStyleSurvivesItsJson();
+    void aMalformedOrOldStyleKeepsTheDefaults();
+    void aNewMeasurementStartsWithTheStyleGivenAndEditingOneLeavesTheOthers();
+    void aCustomColourIsUsedForTheLineAndTheReading();
+    void aLineStyleHasItsDashes();
 };
