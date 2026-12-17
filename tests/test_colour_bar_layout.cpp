@@ -283,6 +283,11 @@ void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
     // strip and its labels (#948).
     QCOMPARE(cb::slimBarWidth(50, 10), cb::slimBarWidth(50));
     QCOMPARE(cb::slimBarWidth(50, 90), cb::kSlimPad + 90 + cb::kSlimPad);
+    // The short name counts too: the wider of the name and the unit sets the width (#959).
+    QCOMPARE(cb::slimBarWidth(50, 10, 90), cb::kSlimPad + 90 + cb::kSlimPad);
+    QCOMPARE(cb::slimBarWidth(50, 90, 70), cb::slimBarWidth(50, 90));
+    QCOMPARE(cb::slimBarWidth(50, 10, 20), cb::slimBarWidth(50));
+    QCOMPARE(cb::slimBarWidth(50, 0, 5), cb::slimBarWidth(50));
     QCOMPARE(cb::slimColumnWidth({}), 0);
     QCOMPARE(cb::slimColumnWidth({ 80 }), cb::kSlimGap + 80 + cb::kSlimMargin);
     QVERIFY(cb::slimColumnWidth({ 80 }) < cb::columnWidth({ 80 }));
@@ -290,6 +295,30 @@ void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
     QCOMPARE(cb::slimTickIndices(5), QVector<int>({ 0, 2, 4 }));
     QCOMPARE(cb::slimTickIndices(2), QVector<int>({ 0, 1 }));
     QCOMPARE(cb::slimTickIndices(0), QVector<int>());
+}
+
+void TestColourBarLayout::slimNamesDropThePrefixTheBarsShare()
+{
+    // The Blend layers of one survey: only the part that differs stays.
+    QCOMPARE(cb::slimNames({ u"Hi-GAL Mosaic 160 um"_s, u"Hi-GAL Mosaic 250 um"_s,
+                             u"Hi-GAL Mosaic 70 um"_s }),
+             QStringList({ u"160 um"_s, u"250 um"_s, u"70 um"_s }));
+    // Cut at a word boundary: "250" and "2500" do not become "" and "0".
+    QCOMPARE(cb::slimNames({ u"Mosaic 250"_s, u"Mosaic 2500"_s }),
+             QStringList({ u"250"_s, u"2500"_s }));
+    // No shared word: nothing to drop.
+    QCOMPARE(cb::slimNames({ u"Density"_s, u"Pressure"_s }),
+             QStringList({ u"Density"_s, u"Pressure"_s }));
+    // A lone bar, and bars with the same title, keep the whole title.
+    QCOMPARE(cb::slimNames({ u"Hi-GAL Mosaic 160 um"_s }), QStringList({ u"Hi-GAL Mosaic 160 um"_s }));
+    QCOMPARE(cb::slimNames({ u"Flux"_s, u"Flux"_s }), QStringList({ u"Flux"_s, u"Flux"_s }));
+    QCOMPARE(cb::slimNames({ u"Jy/beam"_s, u"Jy/beam"_s }), QStringList({ u"Jy/beam"_s, u"Jy/beam"_s }));
+    // A title that is only the shared prefix is not emptied.
+    QCOMPARE(cb::slimNames({ u"cube_"_s, u"cube_red"_s }), QStringList({ u"cube_"_s, u"red"_s }));
+    // Empty titles stay empty and take no part in the prefix.
+    QCOMPARE(cb::slimNames({ u"cube_a"_s, QString(), u"cube_b"_s }),
+             QStringList({ u"a"_s, QString(), u"b"_s }));
+    QCOMPARE(cb::slimNames({}), QStringList());
 }
 
 void TestColourBarLayout::aShortBarShedsRowsBeforeItsStrip()

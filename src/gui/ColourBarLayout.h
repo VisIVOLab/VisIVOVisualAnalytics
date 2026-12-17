@@ -161,12 +161,57 @@ inline QStringList captionRows(const QString &note)
     return rows;
 }
 
-/// The width of a slim bar: the strip and its tick labels, and its unit line when it keeps one
-/// (`notePx`, the widest row of the note; 0 for none, #948).
-inline int slimBarWidth(int labelsPx, int notePx = 0)
+/// The width of a slim bar: the strip and its tick labels, or the wider of its unit line
+/// (`notePx`, the widest row of the note; 0 for none, #948) and its short name (`namePx`, 0 for
+/// none, #959) when it keeps them.
+inline int slimBarWidth(int labelsPx, int notePx = 0, int namePx = 0)
 {
     return std::max(kSlimPad + kSwatchWidth + kTickLength + 4 + labelsPx + kSlimPad,
-                    kSlimPad + notePx + kSlimPad);
+                    kSlimPad + std::max(notePx, namePx) + kSlimPad);
+}
+
+/// The short names a slim column's bars keep above their unit (#959): each title without the
+/// prefix every bar's title shares ("Hi-GAL Mosaic 160 um", "Hi-GAL Mosaic 250 um" become
+/// "160 um", "250 um"). The prefix is cut at a word boundary, so "250" and "2500" are not cut
+/// to "0". A lone bar, titles that are all alike, or a title that is only the shared prefix keep
+/// the whole title: a name must never come out empty. Empty titles stay empty and do not count
+/// towards the prefix.
+inline QStringList slimNames(const QStringList &titles)
+{
+    QStringList names = titles;
+    QStringList used;
+    for (const QString &t : titles)
+        if (!t.trimmed().isEmpty())
+            used << t.trimmed();
+    if (used.size() < 2)
+        return names;
+    // Bars that all say the same ("Jy/beam" twice) have nothing that differs to show.
+    if (std::all_of(used.cbegin(), used.cend(), [&used](const QString &t) { return t == used.first(); }))
+        return names;
+    int common = used.first().size();
+    for (const QString &t : std::as_const(used)) {
+        int n = 0;
+        while (n < common && n < t.size() && t[n] == used.first()[n])
+            ++n;
+        common = n;
+    }
+    // Back to just after the last separator inside the shared text.
+    int cut = 0;
+    for (int i = common; i > 0; --i) {
+        const QChar before = used.first()[i - 1];
+        if (before == u' ' || before == u'_' || before == u'-' || before == u'/' || before == u':') {
+            cut = i;
+            break;
+        }
+    }
+    if (cut == 0)
+        return names;
+    for (QString &name : names) {
+        const QString rest = name.trimmed().mid(cut).trimmed();
+        if (!name.trimmed().isEmpty() && !rest.isEmpty())
+            name = rest;
+    }
+    return names;
 }
 
 /// The width of the column that holds slim `widths` side by side; 0 for none.

@@ -98,6 +98,7 @@ class TestColourBarLook : public QObject
 private slots:
     void barsOfAStripShareTheirGeometry();
     void aBarKeepsItsWidthWhateverTheChannelWrites();
+    void aSlimBarKeepsEveryTickThatFitsAndItsName();
     void aNoteAddedLaterRealignsTheStrip();
     void everyBarOfAHostTakesANewSpan();
     void bars3InAShortStripKeepAReadableSwatch();
@@ -135,6 +136,46 @@ void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
     // The slim form keeps the same room.
     a.slim = b.slim = true;
     QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
+}
+
+void TestColourBarLook::aSlimBarKeepsEveryTickThatFitsAndItsName()
+{
+    namespace cb = visivo::colourbar;
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    VolumeColorbar::Look look = makeLook(u"Hi-GAL Mosaic 160 um"_s, QString(), QString(), std::nullopt);
+    look.slim = true;
+    // The name is part of the slim width, and the whole title is not (it is the tooltip).
+    const int without = VolumeColorbar::widthFor(fm, look);
+    look.slimName = u"a rather long layer name"_s;
+    QVERIFY(VolumeColorbar::widthFor(fm, look) > without);
+    QCOMPARE(VolumeColorbar::widthFor(fm, look),
+             cb::slimBarWidth(VolumeColorbar::labelsWidth(fm, look), 0,
+                              fm.horizontalAdvance(VolumeColorbar::slimNameRow(fm, look))));
+    // A name past the limit is shortened, so the bar stays narrow.
+    look.slimName = QString(80, QLatin1Char('W'));
+    QVERIFY(fm.horizontalAdvance(VolumeColorbar::slimNameRow(fm, look)) <= cb::kSlimCaptionPx);
+    look.slimName = u"160 um"_s;
+    // The slim bar is drawn: the number of tick marks beside its strip follows its height.
+    const auto tickMarks = [&](int height) {
+        QImage image(VolumeColorbar::widthFor(fm, look) + 4, height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::black);
+        {
+            QPainter painter(&image);
+            VolumeColorbar::paint(painter, image.rect(), fm, look);
+        }
+        const int x = cb::kSlimPad + cb::kSwatchWidth + 1;
+        int marks = 0;
+        bool inMark = false;
+        for (int y = 0; y < image.height(); ++y) {
+            const bool ink = luma(image.pixel(x, y)) > 60;
+            marks += ink && !inMark;
+            inMark = ink;
+        }
+        return marks;
+    };
+    QCOMPARE(tickMarks(400), 5);   // tall: all five fit
+    QCOMPARE(tickMarks(60), 2);    // short: the ends
+    QVERIFY(tickMarks(400) > 3);
 }
 
 void TestColourBarLook::barsOfAStripShareTheirGeometry()

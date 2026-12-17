@@ -65,6 +65,8 @@ public:
     void setNote(const QString &note);
     /// The bar keeps its note when it goes slim (the unit line of a Blend channel, #948).
     void setSlimNote(bool on);
+    /// The untruncated title when `setTitle` got a shortened one (VolumeColorbar::Look::fullTitle).
+    void setFullTitle(const QString &title);
     /// Shown or not; a hidden bar takes no room in its column.
     void setShown(bool shown);
     bool isShown() const { return m_shown; }
@@ -95,6 +97,7 @@ private:
     QString m_keptLabel;                      ///< the widest label shown (m_keepWidest)
     LutScale::Mode m_keptMode{ LutScale::Mode::Linear };
     QString m_title;
+    QString m_fullTitle;
     QString m_note;
     bool m_slimNote{ false };
     bool m_shown{ true };
