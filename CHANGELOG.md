@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Profile hint follows the draw mode (#963)
+
+- With Profile armed, the prompt over the image and the Mode strip name the one gesture of the
+  chosen *Draw* mode: *Profile: drag a line on the image* for a line, *Profile: click points,
+  double-click to finish* for a path, each with *Esc cancels*. The Region strip's Path says the same,
+  and so does the line of text under *Draw* in Inspector ▸ Parameters. They change as soon as
+  *Draw* does.
+- A profile along a path saves with *Save profile as PNG…* and *Save profile as CSV…*; a spectrum
+  keeps *Save spectrum as…*.
+
 ### Colour bars: slim bars keep their ticks and a short name (#959)
 
 - **A slim bar keeps every tick that fits.** With four layers in Blend the channel bars went slim and

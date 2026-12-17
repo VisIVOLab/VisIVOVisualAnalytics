@@ -142,8 +142,7 @@ void vtkWindowImage::refreshPathProfile()
     const auto *r = this->m_regions.selected();
     const bool path = r && visivo::measure::isProfilePath(*r);
     page->setPathText(path ? visivo::measure::pathSummary(*r)
-                           : u"Drag a line (or click the vertices of a polyline) on the image, or "
-                             u"select one in the region list."_s);
+                           : QString());   // the page words the Draw mode's gesture itself
     page->setAvailable(path && !this->remoteDatasetId.isEmpty(),
                        path ? u"This image is not open on a backend: the profile is read from "
                               u"the file there."_s

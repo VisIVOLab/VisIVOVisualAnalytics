@@ -69,7 +69,8 @@ enum class PointerTool
     Point,
     Line,
     Polyline,
-    Profile,   ///< draws a line or a path, so it asks for both
+    ProfileLine,   ///< Profile, drawing a straight line (Inspector > Parameters > Draw = Line)
+    ProfilePath,   ///< Profile, drawing a path of several points (Draw = Polyline)
     VlkbPick,  ///< the rectangle of a VLKB catalogue overlay
 };
 
@@ -88,14 +89,17 @@ inline QString pointerToolHint(PointerTool tool)
     case PointerTool::Polygon:
         return QStringLiteral("click each vertex \u00b7 double-click to close");
     case PointerTool::Polyline:
-        return QStringLiteral("click each vertex \u00b7 double-click to finish");
+        return QStringLiteral("Path: click points, double-click to finish");
     case PointerTool::Point:
         return QStringLiteral("click a pixel");
     case PointerTool::Line:
         return QStringLiteral("drag a line on the image");
-    case PointerTool::Profile:
-        return QStringLiteral("Profile: drag a line on the image \u00b7 Path: click points, "
-                              "double-click to finish");
+    case PointerTool::ProfileLine:
+        // One gesture per draw mode: a drag, or clicks that a double-click ends. Naming both
+        // told a user drawing a line that a double-click did something.
+        return QStringLiteral("Profile: drag a line on the image");
+    case PointerTool::ProfilePath:
+        return QStringLiteral("Profile: click points, double-click to finish");
     case PointerTool::VlkbPick:
         return QStringLiteral("drag a rectangle for that area, or click once for the whole image");
     }
@@ -114,14 +118,17 @@ inline QString pointerToolShortHint(PointerTool tool)
     case PointerTool::Annulus:
         return QStringLiteral("drag");
     case PointerTool::Polygon:
-    case PointerTool::Polyline:
         return QStringLiteral("click the vertices");
+    case PointerTool::Polyline:
+        return QStringLiteral("Path: click points");
     case PointerTool::Point:
         return QStringLiteral("click a pixel");
     case PointerTool::Line:
         return QStringLiteral("drag a line");
-    case PointerTool::Profile:
+    case PointerTool::ProfileLine:
         return QStringLiteral("Profile: drag a line");
+    case PointerTool::ProfilePath:
+        return QStringLiteral("Profile: click points");
     case PointerTool::VlkbPick:
         return QStringLiteral("drag a rectangle");
     }
@@ -141,7 +148,8 @@ inline bool pointerToolCancelsOnEsc(PointerTool tool)
 inline bool pointerToolStartsInsideRegions(PointerTool tool)
 {
     return tool == PointerTool::Point || tool == PointerTool::Line
-            || tool == PointerTool::Polyline || tool == PointerTool::Profile;
+            || tool == PointerTool::Polyline || tool == PointerTool::ProfileLine
+            || tool == PointerTool::ProfilePath;
 }
 
 /// The group that makes the pointer tools exclusive: any one of them, or none (clicking the
