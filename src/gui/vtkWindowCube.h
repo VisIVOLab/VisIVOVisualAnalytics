@@ -3183,6 +3183,8 @@ protected:
     void hideCatalogueSources(const QSet<int> &hide);
     void showAllCatalogueSources();
     void catalogueHiddenSourcesChanged();
+    /// The selected source gets its ring unless it is hidden (#967).
+    bool catalogueSelectionDrawn() const;
     /// The sources the table has picked together (entry indices).
     QSet<int> tableSelectedCatalogueEntries() const;
     /// The Layers row says how many sources are shown once some are hidden.

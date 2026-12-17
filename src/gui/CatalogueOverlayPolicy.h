@@ -192,6 +192,15 @@ inline QSet<int> hiddenExcept(int sourceCount, const QSet<int> &keep)
     return hidden;
 }
 
+/// Whether the ring of hover or selection may be drawn on source @p index: it is a source of
+/// the overlay and not one the user hid (#967). A hidden row can still be selected in the table
+/// (its info shows), but a hidden source is never drawn, ring included.
+inline bool canHighlight(int index, std::size_t sourceCount, const QSet<int> &hiddenEntries)
+{
+    return index >= 0 && static_cast<std::size_t>(index) < sourceCount
+            && !hiddenEntries.contains(index);
+}
+
 /// How many sources are hidden by the user alone (the cube window has no bands to switch
 /// off): the bands of one VLKB source are one source, hidden when all its entries are.
 inline int hiddenSourceCount(const std::vector<CatalogueOverlayEntry> &entries,

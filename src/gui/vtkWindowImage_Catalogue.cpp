@@ -1577,6 +1577,8 @@ void vtkWindowImage::ensureCatalogueDock()
             menu.addSeparator();
             sed = menu.addAction(u"Fit SED of this source…"_s);
             zoom = menu.addAction(u"Zoom to this source"_s);
+            // A hidden source is not on the image: nowhere to zoom to.
+            zoom->setEnabled(!active->sourceHidden(static_cast<std::size_t>(entry)));
         }
         const int overlayId = active->id;
         // What the menu acts on is kept as it was when it opened: a cross-match that finishes
@@ -1965,7 +1967,8 @@ void vtkWindowImage::zoomToCatalogueSourceUnderCursor()
 void vtkWindowImage::centerViewOnCatalogueSource(const CatalogueOverlayLayer &L, int index,
                                                  double zoomFactor)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= L.pixels.size()) {
+    if (index < 0 || static_cast<std::size_t>(index) >= L.pixels.size()
+        || L.sourceHidden(static_cast<std::size_t>(index))) {
         return;
     }
     auto *renderer = ui && ui->vtk && ui->vtk->renderWindow()

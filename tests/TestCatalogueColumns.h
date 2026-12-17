@@ -28,8 +28,10 @@ private slots:
     void bandsOfOneSourceCountAsOne();
     void theExportLeavesOutGeometryOfAPointCatalogue();
     void aSourceIsHiddenWhenAllItsBandsAre();
-    void cubeDrawsNoOutlineOrLabelOfAHiddenSource();
+    void outlineAndLabelRulesSkipHiddenSourcesAsTheCubeUsesThem();
     void showOnlyHidesEverySourceButTheChosenOnes();
-    void cubeKeepsWhatWasHiddenWhenTheSameFileIsReadAgain();
+    void carryRulesKeepWhatWasHiddenWhenTheSameFileIsReadAgain();
     void layersRowSaysHowManySourcesAreShown();
+    void aHiddenSourceHasNoRing();
+    void tableFollowsShowOnlyAndShowAll();
 };

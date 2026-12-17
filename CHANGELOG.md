@@ -18,7 +18,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Show only selected, Hide selected, Show all sources.** The cube window's Catalogue table takes
   several rows (Cmd/Shift-click) and has the image window's right-click menu. A hidden source is
   not drawn, labelled, hovered or picked on the slice and on a moment map; it stays in the table,
-  greyed with "(hidden)", and stays hidden when the same file is read again. The Layers row reads
+  greyed with "(hidden)", and stays hidden when the same file is read again. A hidden row can still be selected for its info, but its ring is not drawn and it cannot be zoomed to (image window too). The Layers row reads
   "Catalogue sources (12 of 788 shown)". The helpers (`hiddenExcept`, `labelledSources`,
   `catalogueCountText`) sit with the image window's in `CatalogueOverlayPolicy.h` and
   `OverlayTreeRows.h`, and the image window uses them too. Tests: `TestCatalogueColumns`.

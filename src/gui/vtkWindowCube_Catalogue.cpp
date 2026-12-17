@@ -583,8 +583,8 @@ void vtkWindowCube::rebuildCatalogueOverlay()
                                            this->selectedCatalogueSourceIndex);
     this->sliceCatalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
     this->momentCatalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
+    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
     this->updateCatalogueOverlayLabels();
 }
 
@@ -677,8 +677,8 @@ void vtkWindowCube::updateCatalogueOverlayLabels()
             && this->hoveredCatalogueSourceIndex != this->selectedCatalogueSourceIndex;
     this->sliceCatalogueHoverOverlayActor->SetVisibility(showHover ? 1 : 0);
     this->momentCatalogueHoverOverlayActor->SetVisibility(showHover ? 1 : 0);
-    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
+    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
 }
 
 void vtkWindowCube::refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick)
@@ -772,7 +772,9 @@ void vtkWindowCube::rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellA
     points->Reset();
     cells->Reset();
 
-    if (sourceIndex >= 0 && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlayEntries.size()
+    // A hidden source has no ring either (#967).
+    if (visivo::overlays::canHighlight(sourceIndex, this->catalogueOverlayEntries.size(),
+                                       this->catalogueOverlayHidden)
         && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourceFirstPolyline.size()
         && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourcePolylineCount.size()) {
         const int first = this->catalogueOverlaySourceFirstPolyline[sourceIndex];
@@ -949,6 +951,7 @@ void vtkWindowCube::ensureCatalogueDock()
         if (picked == 1) {
             menu.addSeparator();
             zoom = menu.addAction(u"Zoom to this source"_s);
+            zoom->setEnabled(!this->catalogueOverlayHidden.contains(entry));
         }
         // What the menu acts on is kept as it was when it opened: a catalogue read again while
         // it is open replaces the entries, and the indices are of the old ones.
@@ -1096,8 +1099,20 @@ void vtkWindowCube::setSelectedCatalogueSourceIndex(int index)
     emit this->catalogueSourceSelectionChanged(index);
 }
 
+bool vtkWindowCube::catalogueSelectionDrawn() const
+{
+    return visivo::overlays::canHighlight(this->selectedCatalogueSourceIndex,
+                                          this->catalogueOverlayEntries.size(),
+                                          this->catalogueOverlayHidden);
+}
+
 void vtkWindowCube::centerViewOnCatalogueSource(int index, double zoomFactor)
 {
+    // A hidden source is not on the slice: there is nothing to centre on (#967).
+    if (this->catalogueOverlayHidden.contains(index)) {
+        this->statusBar()->showMessage(u"This source is hidden: show it first (Show all sources)."_s, 4000);
+        return;
+    }
     // A source the projection rejects has no place to centre on.
     const auto centre = visivo::catalogue::centreOf(this->catalogueOverlayPixels, index);
     if (!centre) {
