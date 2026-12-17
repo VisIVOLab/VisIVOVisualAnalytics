@@ -3,6 +3,7 @@
 #include "gui/Bar3dPlacement.h"
 #include "gui/RenderBackground.h"
 #include "gui/ColourBarLayout.h"
+#include "gui/RegionReadout.h"
 #include "gui/WcsAxisTicks.h"
 
 #include <QtTest>
@@ -302,6 +303,15 @@ void TestColourBarLayout::slimNamesDropThePrefixTheBarsShare()
     // The Blend layers of one survey: only the part that differs stays.
     QCOMPARE(cb::slimNames({ u"Hi-GAL Mosaic 160 um"_s, u"Hi-GAL Mosaic 250 um"_s,
                              u"Hi-GAL Mosaic 70 um"_s }),
+             QStringList({ u"160 um"_s, u"250 um"_s, u"70 um"_s }));
+    // Layers opened from VLKB cutouts are named by their cached files: the slim name is made
+    // from the survey's own name, not from the file name.
+    const auto cutout = [](const QString &band, const QString &hash) {
+        return visivo::readoutLayerName(
+                u"Hi-GAL_Mosaic_%1_l005.751_b-00.518__%2.fits"_s.arg(band, hash), 200);
+    };
+    QCOMPARE(cb::slimNames({ cutout(u"160_um"_s, u"0a1b2c3d"_s), cutout(u"250_um"_s, u"75d9e8f0"_s),
+                             cutout(u"70_um"_s, u"c0ffee12"_s) }),
              QStringList({ u"160 um"_s, u"250 um"_s, u"70 um"_s }));
     // Cut at a word boundary: "250" and "2500" do not become "" and "0".
     QCOMPARE(cb::slimNames({ u"Mosaic 250"_s, u"Mosaic 2500"_s }),

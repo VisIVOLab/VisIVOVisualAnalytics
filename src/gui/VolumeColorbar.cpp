@@ -167,11 +167,12 @@ void VolumeColorbar::setTitle(const QString &title)
     refresh();
 }
 
-void VolumeColorbar::setFullTitle(const QString &title)
+void VolumeColorbar::setFullTitle(const QString &title, const QString &fileName)
 {
-    if (title == m_look.fullTitle)
+    if (title == m_look.fullTitle && fileName == m_look.fileName)
         return;
     m_look.fullTitle = title;
+    m_look.fileName = fileName;
     updateToolTip();
     if (m_look.slim) {   // the column's short names are made from it
         reposition();
@@ -199,7 +200,9 @@ void VolumeColorbar::updateToolTip()
     // tooltip and is left as its owner made it.
     const auto *column = qobject_cast<const ColourBarColumn *>(parentWidget());
     const bool named = m_look.slim && !m_look.slimName.isEmpty() && column && !column->isOverlay();
-    const QString whole = m_look.fullTitle.isEmpty() ? m_look.title : m_look.fullTitle;
+    QString whole = m_look.fullTitle.isEmpty() ? m_look.title : m_look.fullTitle;
+    if (!m_look.fileName.isEmpty() && m_look.fileName != whole)
+        whole += QLatin1Char('\n') + m_look.fileName;
     setToolTip(named ? whole : QString());
     if (named && !m_tooltipTakesMouse && testAttribute(Qt::WA_TransparentForMouseEvents)) {
         m_tooltipTakesMouse = true;

@@ -600,7 +600,9 @@ void vtkWindowImage::syncRgbBars()
         // A file name is one long word, which the bar would not break: its own width would
         // crowd the picture out (#883). The layer list has the whole name.
         bar->setTitle(titleFm.elidedText(p.name, Qt::ElideMiddle, visivo::colourbar::kTextWrapPx));
-        bar->setFullTitle(p.name);   // the slim bar's short name and tooltip (#959)
+        // The slim bar's short name and tooltip (#959): a cutout's file name reads as the survey's
+        // own name ("Hi-GAL Mosaic 250 um"), the file name on a second line.
+        bar->setFullTitle(visivo::readoutLayerName(p.name, 200), p.name);
         bar->setNote(this->layerValueUnit(row));
         bar->setSlimNote(true);   // the unit stays on the bar when many layers make it slim (#948)
         bar->setShown(true);

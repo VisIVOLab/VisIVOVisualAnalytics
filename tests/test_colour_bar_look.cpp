@@ -229,6 +229,10 @@ void TestColourBarLook::aLoneSlimBarHasNoNameAndASideColumnGivesTheTooltip()
     a->setSlim(true);
     QCOMPARE(a->toolTip(), u"Hi-GAL Mosaic 160 um"_s);
     QVERIFY(!a->testAttribute(Qt::WA_TransparentForMouseEvents));
+    // A layer from a cutout: the survey's name, then the file it came from.
+    a->setFullTitle(u"Hi-GAL Mosaic 160 um"_s, u"Hi-GAL_Mosaic_160_um_l005.751_b-00.518__0a1b2c3d.fits"_s);
+    QCOMPARE(a->toolTip(),
+             u"Hi-GAL Mosaic 160 um\nHi-GAL_Mosaic_160_um_l005.751_b-00.518__0a1b2c3d.fits"_s);
     a->setSlim(false);
     QVERIFY(a->toolTip().isEmpty());
     QVERIFY(a->testAttribute(Qt::WA_TransparentForMouseEvents));

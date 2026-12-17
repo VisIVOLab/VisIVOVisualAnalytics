@@ -58,6 +58,9 @@ public:
         /// The whole of the title when `title` was shortened to fit (a layer's file name,
         /// elided); empty when `title` is it. The slim name is made from this (#959).
         QString fullTitle;
+        /// The file the title names, when it differs from `fullTitle` (a layer's cutout file):
+        /// the second line of the slim bar's tooltip.
+        QString fileName;
         /// The short name a slim bar keeps above its note: the title without what the strip's
         /// other bars' titles share (colourbar::slimNames, set by ColourBarColumn); empty for
         /// none. The whole title is the bar's tooltip while it is slim.
@@ -111,8 +114,8 @@ public:
     void setTitle(const QString &title);
     /// A slim bar still writes its note (Look::slimNote).
     void setSlimNote(bool on);
-    /// The untruncated title (Look::fullTitle).
-    void setFullTitle(const QString &title);
+    /// The untruncated title and the file it names (Look::fullTitle, Look::fileName).
+    void setFullTitle(const QString &title, const QString &fileName = QString());
     /// The short name a slim bar writes (Look::slimName); the slim bar's width follows.
     void setSlimName(const QString &name);
     /// Under the title: whether the picture is a visual smoothing or an SPH
