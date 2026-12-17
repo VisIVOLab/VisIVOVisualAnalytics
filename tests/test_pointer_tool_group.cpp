@@ -170,6 +170,57 @@ private slots:
         QVERIFY(live.isChecked());
     }
 
+    void releasingAPanelToolDropsOnlyItsOwnClaimInAStandInStack()
+    {
+        // A stand-in for the Inspector stack (the real one needs the chrome). Several tools can
+        // be on at once (a contour layer and a moment, say), each with its
+        // block on the Inspector's stack. A moment that has run goes off through its own
+        // toggled(false), which releases ITS claim and nobody else's (#969).
+        QAction moment(u"Compute Moment"_s), contours(u"Show Contours"_s);
+        QStringList claims;
+        for (QAction *a : { &moment, &contours }) {
+            a->setCheckable(true);
+            ToolRowText::markPanelTool(a);
+        }
+        QObject::connect(&moment, &QAction::toggled, [&](bool on) {
+            if (on)
+                claims << u"Moment Maps"_s;
+            else
+                claims.removeAll(u"Moment Maps"_s);
+        });
+        QObject::connect(&contours, &QAction::toggled, [&](bool on) {
+            if (on)
+                claims << u"Contours"_s;
+            else
+                claims.removeAll(u"Contours"_s);
+        });
+        contours.setChecked(true);
+        moment.setChecked(true);
+        QCOMPARE(claims, (QStringList{ u"Contours"_s, u"Moment Maps"_s }));
+
+        QVERIFY(ToolRowText::releasePanelTool(&moment));   // it has run
+        QCOMPARE(claims, (QStringList{ u"Contours"_s }));
+        QVERIFY(contours.isChecked());
+        QVERIFY(!ToolRowText::releasePanelTool(&moment));   // a second completion is harmless
+
+        // Switched on again, it is lit again until its next run.
+        moment.setChecked(true);
+        QVERIFY(moment.isChecked());
+        QVERIFY(ToolRowText::releasePanelTool(&moment));
+    }
+
+    void aRunReleasesItsToolOnlyFromTheBlockStillOnScreen()
+    {
+        // 0 is "no block": a headless run (copilot, recipe) started from none, and a tool that
+        // is off now has none live. A run that began in an older session of the tool (it was
+        // switched off and on while the run went on) must not close the block opened since.
+        QVERIFY(ToolRowText::runReleasesTool(3, 3));
+        QVERIFY(!ToolRowText::runReleasesTool(0, 3));   // headless
+        QVERIFY(!ToolRowText::runReleasesTool(3, 0));   // the tool was switched off
+        QVERIFY(!ToolRowText::runReleasesTool(3, 4));   // off and on again: a new block
+        QVERIFY(!ToolRowText::runReleasesTool(0, 0));
+    }
+
     void aHintThatDoesNotFitIsNotPaintedAtAll()
     {
         // The mode strip drops its hint whole rather than cut to "c…" (#947).

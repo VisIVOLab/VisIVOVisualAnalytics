@@ -5,6 +5,7 @@
 // and formatMomentChannelRange().
 
 #include "MomentMapController.h"
+#include "ToolRowText.h"
 
 #include "MomentToolBlock.h"
 #include "ToolProgressSheet.h"
@@ -141,6 +142,7 @@ void MomentMapController::showBlock(int order)
     auto *block = new MomentToolBlock(m_depth, describeMomentScope(m_backendUrl), m_parentWindow);
     block->hide();   // the window mounts it
     m_block = block;
+    ++m_blockSession;
     if (m_noiseSigma > 0.0)
         block->setNoiseEstimate(m_noiseSigma, m_noiseWhere);
     block->setConfig(config);
@@ -173,7 +175,7 @@ void MomentMapController::startComputationHeadless(Config config)
 
 // Dispatch the async moment computation for an already-resolved Config. Shared by
 // the interactive startComputation() and the headless copilot path.
-void MomentMapController::dispatch(const Config &config)
+void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
 {
     const int requestId = ++m_currentRequestId;
 
@@ -205,7 +207,7 @@ void MomentMapController::dispatch(const Config &config)
     QPointer<MomentMapController> self(this);
     auto *watcher = new QFutureWatcher<MomentMapComputeResult>();
     QObject::connect(watcher, &QFutureWatcher<MomentMapComputeResult>::finished,
-                     watcher, [self, watcher, requestId, config]() {
+                     watcher, [self, watcher, requestId, config, fromBlock]() {
         const auto result = watcher->result();
         watcher->deleteLater();
 
@@ -317,6 +319,9 @@ void MomentMapController::dispatch(const Config &config)
         if (self->m_onCompleted) {
             self->m_onCompleted(result, config, summary, details);
         }
+        // Last, so nothing the result opened can re-light the button (#969).
+        if (ToolRowText::runReleasesTool(fromBlock, self->m_block ? self->m_blockSession : 0))
+            emit self->blockRunFinished();
     });
 
     watcher->setFuture(QtConcurrent::run(
@@ -364,7 +369,7 @@ void MomentMapController::computeFromBlock()
                               visivo::moment::toSaved(config, this->displayScale()));
 
     emit this->computationStarted(config);
-    this->dispatch(config);
+    this->dispatch(config, m_blockSession);
     // After dispatch(), which made this run's task control; the sheet's Cancel
     // aborts it, and the run's end closes the sheet (no result handler can run
     // before control returns to the event loop). The sheet is not modal (Quit

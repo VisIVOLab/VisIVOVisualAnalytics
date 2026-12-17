@@ -358,6 +358,23 @@ inline ShowContoursPress showContoursPress(bool toolOn, bool hasSource, bool sou
                                      : ShowContoursPress::TurnOff;
 }
 
+/// A set was just removed (deleted from the box, its map closed, the PV diagram gone): does
+/// Show Contours go off with it? Only when NO set exists any more (a hidden one still counts,
+/// it comes back with the tool) and the box is not on another source that is waiting for its
+/// first set: that block is being configured and must not close under the user's hands.
+/// @p edited is the box's current line (null when the box is empty); @p removedKind/@p removedId
+/// say which line the removal was.
+inline bool contoursToolGoesOffAfterRemoval(int setsLeft, const Target *edited,
+                                            Target::Kind removedKind, const QString &removedId)
+{
+    if (setsLeft > 0)
+        return false;
+    if (!edited)
+        return true;
+    const bool editedIsTheRemoved = edited->kind == removedKind && edited->id == removedId;
+    return edited->hasSet || editedIsTheRemoved;
+}
+
 }   // namespace visivo::contours
 
 #endif   // ContourSets_h

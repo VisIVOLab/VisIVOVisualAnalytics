@@ -13,6 +13,23 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube window: analysis buttons are not left lit after the tool has run (#969)
+
+- **A tool that ran is off.** Compute Moment, Estimate Noise, Channel Maps, Line-width map, Baseline
+  subtraction (unless the run carries a warning), Stack and Isosurface Levels now switch their
+  button off, and close their settings, once they have produced their result, as the image window
+  already did. A run that fails keeps its settings open, with the error in them. Estimate Noise keeps
+  its region outlined while the result window is open, and reopening it over that result no
+  longer wipes the box. Only a run started from the settings block still on screen closes it:
+  a headless run (copilot, recipe) or one that ends after the tool was switched off and on
+  leaves the block alone.
+- **Show Contours goes off with its last set.** Deleting the last contour set, or removing the map
+  that held it, no longer leaves the button lit over nothing. A hidden set still counts, and the
+  tool stays while the box is on another source that is being set up.
+- **Kept on purpose.** Spectral Line Fit (its settings hold the fit table, Clear and Save), Profile
+  Along Path and HI Mass (settings the open plots and Analyse keep reading) and Headset Activity
+  stay lit while their settings are open.
+
 ### Cube window: one pointer tool at a time, armed state visible (#968)
 
 - **Every tool that takes the pointer is one group.** The region shapes, Extract Spectrum, the PV

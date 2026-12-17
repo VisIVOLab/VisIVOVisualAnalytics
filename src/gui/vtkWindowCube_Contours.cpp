@@ -235,7 +235,8 @@ void vtkWindowCube::dropProductContourSet(int index)
     // Every placed copy of the set goes: the one on the pane and the one on the
     // slice. Each is taken off its renderer first and the views are drawn again,
     // so no frame keeps the lines of a map that is gone.
-    const int slot = contourPaneSlot(m_productContours.at(index).productId);
+    const QString removedId = m_productContours.at(index).productId;
+    const int slot = contourPaneSlot(removedId);
     ProductContourSet &set = m_productContours[index];
     set.layer->attach(nullptr);
     if (set.sliceLayer)
@@ -246,6 +247,36 @@ void vtkWindowCube::dropProductContourSet(int index)
         this->sliceWin->Render();
     if (slot >= 0 && m_paneViews[slot])
         m_paneViews[slot]->render();
+    this->releaseContoursToolIfIdle(vc::Target::Kind::Product, removedId);
+}
+
+int vtkWindowCube::contourSetCount() const
+{
+    // Sets that EXIST, drawn or hidden: a hidden one comes back with the tool.
+    int n = (m_sliceContoursStarted && m_contourLayer) ? 1 : 0;
+    n += int(m_productContours.size());
+    for (auto it = m_externalMaps.cbegin(); it != m_externalMaps.cend(); ++it)
+        if (it->layer)
+            ++n;
+    if (this->pvDiagramWidget && this->pvDiagramWidget->hasContours())
+        ++n;
+    return n;
+}
+
+void vtkWindowCube::releaseContoursToolIfIdle(vc::Target::Kind removedKind, const QString &removedId)
+{
+    // Queued: this is reached from loops over the sets, and turning the tool off walks them.
+    QTimer::singleShot(0, this, [this, removedKind, removedId]() {
+        if (!m_actContours || !m_actContours->isChecked())
+            return;
+        if (!vc::contoursToolGoesOffAfterRemoval(this->contourSetCount(), this->editedContourTarget(),
+                                                 removedKind, removedId))
+            return;
+        // An off, not a press: with no set shown on the source in use, a press would start
+        // that source's contours instead (onContoursActionToggled).
+        const QScopedValueRollback<bool> off(m_contoursGateUnarm, true);
+        m_actContours->setChecked(false);
+    });
 }
 
 // ── The "Contours of" box ────────────────────────────────────────────────────
@@ -477,6 +508,7 @@ void vtkWindowCube::dropPvContourSet()
     // off the plot, replots it and frees the engine.
     if (this->pvDiagramWidget && this->pvDiagramWidget->hasContours())
         this->pvDiagramWidget->deleteContours();
+    this->releaseContoursToolIfIdle(vc::Target::Kind::Pv, m_pvProductId);
 }
 
 void vtkWindowCube::setEditedContoursShown(bool on)
@@ -545,6 +577,8 @@ void vtkWindowCube::deleteEditedContourSet()
     this->showEditedContourSet();
     this->statusBar()->showMessage(u"Deleted the contours of %1."_s.arg(t.name), 4000);
     this->renderContourViews(t.id);
+    // The last set is gone: so is the lit button (#969).
+    this->releaseContoursToolIfIdle(t.kind, t.id);
 }
 
 vtkWindowCube::ContourSource vtkWindowCube::activeContourSource() const

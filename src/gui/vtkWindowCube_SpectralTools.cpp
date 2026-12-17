@@ -104,6 +104,7 @@ void vtkWindowCube::setLinewidthToolOn(bool on)
                          &vtkWindowCube::runLinewidth);
         m_linewidthBlock = block;
     }
+    ++m_linewidthSession;
     this->mountToolBlock(kLinewidthTool, m_linewidthBlock);
 }
 
@@ -125,6 +126,9 @@ void vtkWindowCube::runLinewidth()
     const QString sessionId = this->remoteSessionId, datasetId = this->remoteDatasetId;
     const LinewidthBlock::Request req = *request;
 
+    // The tool session this run began in; 0 off, so a run ending after an off/on does not
+    // close the block the user opened since (#969).
+    const quint64 startedIn = ui->actionLinewidthMap->isChecked() ? m_linewidthSession : 0;
     m_linewidthRunning = true;
     block->setBusy(true);
     block->setStatus(req.method.fastPath
@@ -144,7 +148,7 @@ void vtkWindowCube::runLinewidth()
                                                    req.maskEnabled, req.threshold,
                                                    req.restFreqHz, req.method.fastPath);
             },
-            [self, block, sheet, req, sessionId, datasetId](BackendLinewidthResult result) mutable {
+            [self, block, sheet, req, sessionId, datasetId, startedIn](BackendLinewidthResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
                 if (block)
                     block->setBusy(false);
@@ -197,6 +201,12 @@ void vtkWindowCube::runLinewidth()
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
+                // It has run: its button is lit only while its block is open, and the block
+                // has nothing left to ask (the result is a product; a failure stays in it).
+                if (ToolRowText::runReleasesTool(
+                            startedIn,
+                            self->ui->actionLinewidthMap->isChecked() ? self->m_linewidthSession : 0))
+                    ToolRowText::releasePanelTool(self->ui->actionLinewidthMap);
             });
 }
 
@@ -252,6 +262,7 @@ void vtkWindowCube::setBaselineToolOn(bool on)
                          &vtkWindowCube::runBaseline);
         m_baselineBlock = block;
     }
+    ++m_baselineSession;
     this->mountToolBlock(kBaselineTool, m_baselineBlock);
 }
 
@@ -280,6 +291,9 @@ void vtkWindowCube::runBaseline()
             u"baseline"_s, u"Baseline-subtracted cube"_s, { { u"Status"_s, u"running…"_s } },
             nullptr);
 
+    // The tool session this run began in; 0 off, so a run ending after an off/on does not
+    // close the block the user opened since (#969).
+    const quint64 startedIn = ui->actionBaselineSubtract->isChecked() ? m_baselineSession : 0;
     m_baselineRunning = true;
     block->setBusy(true);
     block->setStatus(tr("Subtracting the baseline…"));
@@ -293,8 +307,8 @@ void vtkWindowCube::runBaseline()
                 return client.requestBaseline(datasetId, 0, 0,   // channel range unused
                                               req.polyOrder, req.method, req.lineFree);
             },
-            [self, block, sheet, baselineId, url, token, sessionId,
-             datasetId](BackendBaselineResult result) mutable {
+            [self, block, sheet, baselineId, url, token, sessionId, datasetId,
+             startedIn](BackendBaselineResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
                 if (block)
                     block->setBusy(false);
@@ -378,6 +392,12 @@ void vtkWindowCube::runBaseline()
                 if (block)
                     block->setStatus(shortMsg);
                 self->statusBar()->showMessage(shortMsg, 12000);
+                // A caveat is read in the block, so a run that has one keeps it open.
+                if (result.warning.isEmpty()
+                    && ToolRowText::runReleasesTool(
+                            startedIn,
+                            self->ui->actionBaselineSubtract->isChecked() ? self->m_baselineSession : 0))
+                    ToolRowText::releasePanelTool(self->ui->actionBaselineSubtract);
             });
 }
 
@@ -411,6 +431,7 @@ void vtkWindowCube::setStackToolOn(bool on)
                          &vtkWindowCube::refreshStackList);
         m_stackBlock = block;
     }
+    ++m_stackSession;
     this->mountToolBlock(kStackTool, m_stackBlock);
     this->refreshStackList();   // a cube may have been opened since
 }
@@ -464,6 +485,9 @@ void vtkWindowCube::runStack()
     const QString sessionId = this->remoteSessionId;
     const StackBlock::Request req = *request;
 
+    // The tool session this run began in; 0 off, so a run ending after an off/on does not
+    // close the block the user opened since (#969).
+    const quint64 startedIn = ui->actionStackCubes->isChecked() ? m_stackSession : 0;
     m_stackRunning = true;
     block->setBusy(true);
     block->setStatus(tr("Stacking the spectra…"));
@@ -476,7 +500,7 @@ void vtkWindowCube::runStack()
                 client.setSessionId(sessionId);
                 return client.fetchStackBinary(req.datasetIds, req.method, {}, req.weightBy);
             },
-            [self, block, sheet, req](BackendStackResult result) mutable {
+            [self, block, sheet, req, startedIn](BackendStackResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
                 if (block)
                     block->setBusy(false);
@@ -525,5 +549,9 @@ void vtkWindowCube::runStack()
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
+                if (ToolRowText::runReleasesTool(
+                            startedIn,
+                            self->ui->actionStackCubes->isChecked() ? self->m_stackSession : 0))
+                    ToolRowText::releasePanelTool(self->ui->actionStackCubes);   // it has run (#969)
             });
 }

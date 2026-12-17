@@ -12,6 +12,7 @@
 
 #include <QAction>
 #include <QObject>
+#include <QtGlobal>
 #include <QString>
 #include <QVariant>
 
@@ -47,6 +48,16 @@ inline bool releasePanelTool(QAction *action)
         return false;
     action->setChecked(false);   // its toggled(false) hands the settings block back
     return true;
+}
+
+/// A run may switch its tool off when it ends only if it was started from the block that is
+/// on screen NOW: not a headless run (the copilot, a recipe: @p startedIn is 0), and not a run
+/// whose tool was switched off and on again meanwhile, which put a new block there that the
+/// user may be setting up. Both numbers are the tool's "session" counter, bumped each time its
+/// block is made or its tool is switched on; @p liveNow is 0 while the tool is off.
+inline bool runReleasesTool(quint64 startedIn, quint64 liveNow)
+{
+    return startedIn != 0 && startedIn == liveNow;
 }
 
 /// True when a row shows an on/off mark: a checkable action that is a real
