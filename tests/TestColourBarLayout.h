@@ -56,7 +56,8 @@ private slots:
     void aPaneTooNarrowForItsBarsIsNotShifted();
     void theBlockIsCentredOnWhatTheOverlayDraws();
     void theAxisReachFollowsTheLabelsAsDrawn();
-    void the3dBarsStandBesideTheFramedBoxInAWidePane();
+    void the3dBarsStandBesideTheFramedBoxInAPaneThatIsNotMuchWider();
+    void the3dBarStandsAtTheEdgeOfAPaneMuchWiderThanTall();
     void the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort();
     void aPaneNotMuchWiderThanTallHasNoRoomToMoveAside();
     void aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView();

@@ -28,7 +28,9 @@ public:
     /// Range and current channel are mirrored from the sidebar slice slider.
     void setRange(int minChannel, int maxChannel);
     void setChannel(int channel);                    // 1-based, like ui->spinSlice
-    void setSpectralLabel(const QString &textWithUnit);
+    /// @p fullPrecision, when given, is the value at full precision for the tooltip, while
+    /// @p textWithUnit (the short strip text) is what is shown.
+    void setSpectralLabel(const QString &textWithUnit, const QString &fullPrecision = QString());
     /// A simulation volume's slice (issue #524): the bar names the axis the
     /// plane is normal to ("X", "Y", "Z") instead of "CH", and the readout is
     /// the coordinate ("x = 0.15 pc") with no ν/λ/v symbol. An empty
