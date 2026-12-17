@@ -2213,9 +2213,6 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                                                 result.wcsWarningMessage);
                     this->statusBar()->showMessage(warnText, 8000);
                 }
-                // It has run: the button is lit only while its block is open, and the block
-                // has nothing left to ask. A failed run never gets here and keeps it (#969).
-                ToolRowText::releasePanelTool(ui->actionComputeMoment);
             },
             this);
     // Moments and PV are computed on the axis the window shows (issue #496).
@@ -2239,6 +2236,11 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
             m_recordedProducts.insert(m_lastStatisticsProductId);
         this->addResultPlot(dlg, u"Noise Estimation"_s, key);
     });
+    // A run started from the block on screen has produced its map: the button is lit only
+    // while the block is open, and it has nothing left to ask. A failed run, a headless one
+    // (copilot, recipe) and one from a block closed since never get here (#969).
+    QObject::connect(this->momentController, &MomentMapController::blockRunFinished, this,
+                     [this]() { ToolRowText::releasePanelTool(ui->actionComputeMoment); });
     // One place that reacts to a moment computation actually STARTING, for both
     // entry points (the 2-D mode toggle and the moment-order actions).
     QObject::connect(this->momentController, &MomentMapController::computationStarted, this,

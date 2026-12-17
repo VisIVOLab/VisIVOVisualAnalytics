@@ -2698,6 +2698,11 @@ protected:
     bool m_linewidthRunning{ false };
     bool m_baselineRunning{ false };
     bool m_stackRunning{ false };
+    /// Bumped each time the tool is switched on, so a run that ends later can tell whether the
+    /// block it began in is still the one on screen (ToolRowText::runReleasesTool).
+    quint64 m_linewidthSession{ 0 };
+    quint64 m_baselineSession{ 0 };
+    quint64 m_stackSession{ 0 };
     QPointer<IsoLevelsPanel> m_isoLevelsPanel;
     QPointer<QAction> m_actIsoLevels;
     /// Mount the controls wherever they are hosted; \a reveal also switches to the
@@ -4247,12 +4252,15 @@ protected:
     bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
     bool m_contoursOnBeforeGate{ false };  ///< the view gate switched the tool off while it was on
     bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
-    /// Some contour set (the slice's, a map's, an added map's or the PV diagram's) is drawn.
-    bool anyContourSetShown() const;
-    /// After a set was deleted or its map removed: when none is drawn any more, the tool goes
-    /// off with its block (queued, the caller may be walking the sets). The image window does
-    /// the same (releaseContourToolIfIdle).
-    void releaseContoursToolIfIdle();
+    /// How many contour sets exist (the slice's, the maps', the added maps', the PV
+    /// diagram's), drawn or hidden.
+    int contourSetCount() const;
+    /// After a set was deleted or its map removed: when no set is left and the box is not on
+    /// another source being set up, the tool goes off with its block (queued, the caller may be
+    /// walking the sets; ContourSets.h has the rule). The image window does the same
+    /// (releaseContourToolIfIdle).
+    void releaseContoursToolIfIdle(visivo::contours::Target::Kind removedKind,
+                                   const QString &removedId);
     /// The source Show Contours works on: the map of the active pane (or the PV
     /// diagram), else the slice when it is on screen, else the first map a pane shows.
     struct ContourSource

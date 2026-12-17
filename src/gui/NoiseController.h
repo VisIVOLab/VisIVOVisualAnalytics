@@ -31,6 +31,8 @@
 
 #include <QObject>
 #include <QPointer>
+#include <array>
+#include <QPointer>
 
 #include <functional>
 
@@ -99,9 +101,10 @@ signals:
     /// The block is gone (closeSettings()): the window releases its slot.
     void settingsClosed();
 
-    /// An estimate has landed and its result window is up. The tool has nothing left to ask:
-    /// the window releases its button, and the block closes WITHOUT clearing the region
-    /// overlay, which the result window now owns.
+    /// An estimate started from the block on screen has landed and its result window is up.
+    /// The tool has nothing left to ask: the window releases its button. The block's close
+    /// does not clear the region overlay, which the result window now owns. Not emitted for
+    /// a failed run, or one whose block was closed (and maybe made again) meanwhile.
     void estimateShown();
 
     /// The recipe of the result window just shown, so the product can put the
@@ -142,7 +145,13 @@ private:
     /// Bumped by every estimate; whoever wants to clear the overlay must still
     /// hold the current value.
     quint64 m_previewGeneration{ 0 };
-    bool m_keepPreviewOnClose{ false };   ///< set while estimateShown() is being handled
+    quint64 m_blockSession{ 0 };          ///< bumped for each block made (ToolRowText::runReleasesTool)
+    bool m_blockDrewPreview{ false };     ///< the block on screen has painted the region overlay
+    // The newest result window and the box it shows: a block opened over it and closed without
+    // a run puts that box back instead of wiping it.
+    QPointer<QWidget> m_resultDialog;
+    std::array<int, 6> m_resultRegion{};
+    quint64 m_resultGeneration{ 0 };
     /// The region block, alive while the tool is on in Tools, and the progress sheet.
     QPointer<NoiseRegionBlock> m_regionBlock;
     QPointer<QProgressDialog> m_progressSheet;

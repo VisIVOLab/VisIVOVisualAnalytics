@@ -47,4 +47,5 @@ private slots:
     void pvIsNotListedWhenGoneOrNeverStarted();
     void pvBoxStaysOnTheDiagramAndFollowsTheActivePane();
     void showContoursStartsTheSourceInUseBeforeTurningOff();
+    void showContoursGoesOffOnlyWithItsLastSetAndNotOverASourceBeingSetUp();
 };

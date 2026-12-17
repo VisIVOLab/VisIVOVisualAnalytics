@@ -458,3 +458,26 @@ void TestContourSets::showContoursStartsTheSourceInUseBeforeTurningOff()
     // On with nothing to start (a 3-D pane only): the press turns it off.
     QCOMPARE(vc::showContoursPress(true, false, false), P::TurnOff);
 }
+
+void TestContourSets::showContoursGoesOffOnlyWithItsLastSetAndNotOverASourceBeingSetUp()
+{
+    using K = vc::Target::Kind;
+    vc::Target slice;
+    slice.kind = K::Slice;
+    vc::Target map;
+    map.kind = K::Product;
+    map.id = u"m0"_s;
+
+    // Sets are left (hidden ones count): the tool stays.
+    QCOMPARE(vc::contoursToolGoesOffAfterRemoval(1, &slice, K::Product, u"m1"_s), false);
+    // The last set went, the box is on the very line that was removed: off, with its block.
+    QCOMPARE(vc::contoursToolGoesOffAfterRemoval(0, &slice, K::Slice, QString()), true);
+    // An empty box: nothing to configure, off.
+    QCOMPARE(vc::contoursToolGoesOffAfterRemoval(0, nullptr, K::Product, u"m1"_s), true);
+    // The last set went from a map that was closed while the box sits on another source that
+    // has no set yet: the user is setting it up, the block stays.
+    QCOMPARE(vc::contoursToolGoesOffAfterRemoval(0, &map, K::Product, u"m1"_s), false);
+    // Same id, different kind (the PV diagram and a map share the product-id space): not it.
+    QCOMPARE(vc::contoursToolGoesOffAfterRemoval(0, &map, K::Pv, u"m0"_s), false);
+    QCOMPARE(vc::contoursToolGoesOffAfterRemoval(0, &map, K::Product, u"m0"_s), true);
+}
