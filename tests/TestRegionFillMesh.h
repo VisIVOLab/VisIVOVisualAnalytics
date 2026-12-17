@@ -17,6 +17,9 @@ private slots:
     void anOutlineVtkContourTriangulatorOverFilledIsFilledExactly();
     void everyTriangleLiesInsideTheOutline();
     void randomSimplePolygonsAreFilledExactly();
+    void collinearAndRepeatedVerticesChangeNothing();
+    void aSelfIntersectingOutlineEndsWithoutAnAreaClaim();
+    void aHoleOutsideTheOutlineIsDropped();
     void anAnnulusIsFilledBetweenItsRings();
     void aBoxAnnulusAndAnEmptyInnerLoop();
     void degenerateLoopsGiveNoFill();

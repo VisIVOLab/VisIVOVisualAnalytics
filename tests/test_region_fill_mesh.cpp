@@ -171,6 +171,74 @@ void TestRegionFillMesh::randomSimplePolygonsAreFilledExactly()
     QVERIFY(checked > 500);
 }
 
+void TestRegionFillMesh::collinearAndRepeatedVerticesChangeNothing()
+{
+    std::mt19937 gen(961);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    int checked = 0;
+    for (int it = 0; it < 4000; ++it) {
+        const int n = 3 + int(gen() % 8);
+        Loop v;
+        for (int i = 0; i < n; ++i)
+            v.push_back({ std::round(u(gen) * 60.0), std::round(u(gen) * 60.0) });
+        if (!isSimple(v) || areaOf(v) < 1.0)
+            continue;
+        // Every edge gets a vertex at its middle (collinear, exact in double), some vertices are repeated, and the first closes the loop.
+        Loop w;
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            const auto &a = v[i], &b = v[(i + 1) % v.size()];
+            w.push_back(a);
+            if (gen() % 2)
+                w.push_back(a);
+            if (gen() % 2)
+                w.push_back({ (a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 });
+        }
+        if (gen() % 2)
+            w.push_back(w.front());
+        ++checked;
+        const double filled = reg::triangulateFill({ w }).area();
+        if (std::abs(filled - areaOf(v)) > 1e-9 * areaOf(v))
+            QFAIL(qPrintable(QStringLiteral("polygon %1: filled %2, area %3").arg(it).arg(filled).arg(areaOf(v))));
+    }
+    QVERIFY(checked > 300);
+}
+
+void TestRegionFillMesh::aSelfIntersectingOutlineEndsWithoutAnAreaClaim()
+{
+    // A bow-tie, and random scribbles: the call must come back with valid indices.
+    const auto sound = [](const reg::FillMesh &m) {
+        for (const auto &t : m.triangles)
+            for (int k : t)
+                if (k < 0 || std::size_t(k) >= m.points.size())
+                    return false;
+        return true;
+    };
+    QVERIFY(sound(reg::triangulateFill({ { { 0, 0 }, { 10, 10 }, { 10, 0 }, { 0, 10 } } })));
+    std::mt19937 gen(962);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    for (int it = 0; it < 500; ++it) {
+        Loop v;
+        const int n = 3 + int(gen() % 14);
+        for (int i = 0; i < n; ++i)
+            v.push_back({ std::round(u(gen) * 20.0), std::round(u(gen) * 20.0) });
+        QVERIFY(sound(reg::triangulateFill({ v })));
+        QVERIFY(sound(reg::triangulateFill({ v, circle(3.0, 12) })));
+    }
+}
+
+void TestRegionFillMesh::aHoleOutsideTheOutlineIsDropped()
+{
+    const Loop box{ { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+    Loop away = circle(2.0, 16), across = circle(3.0, 16);
+    for (auto &p : away)
+        p[0] += 40.0;
+    for (auto &p : across)
+        p[0] += 10.0;   // straddles the right edge
+
+    QCOMPARE(reg::triangulateFill({ box, away }).area(), 100.0);
+    QCOMPARE(reg::triangulateFill({ box, across }).area(), 100.0);
+}
+
 void TestRegionFillMesh::anAnnulusIsFilledBetweenItsRings()
 {
     const Loop outer = circle(20.0, 96), inner = circle(8.0, 96);

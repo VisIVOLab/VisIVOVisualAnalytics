@@ -90,6 +90,9 @@ public:
         update(list, knobOffset, ToWorld());
     }
 
+    /// The selected region's fill actor (for tests).
+    vtkActor *fillActor() const { return m_fillActor; }
+
     /// Show or hide every actor at once (the list is kept).
     void setVisible(bool visible);
     bool visible() const { return m_visible; }

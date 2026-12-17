@@ -12,7 +12,6 @@
 #include <QtTest/QtTest>
 
 #include <vtkActor.h>
-#include <vtkActorCollection.h>
 #include <vtkAlgorithm.h>
 #include <vtkCellArray.h>
 #include <vtkMapper.h>
@@ -52,31 +51,11 @@ struct Filled
     vtkIdType triangles{ 0 };
 };
 
-Filled filledBy(const std::vector<reg::Vec2> &poly, bool selected = true)
+/// The triangles the overlay's own fill actor draws (none when it is hidden).
+Filled fillOf(const RegionListOverlay &overlay)
 {
-    reg::RegionList list;
-    reg::Region r;
-    r.shape = reg::Shape::Polygon;
-    r.points = poly;
-    const int id = list.add(r);
-    if (selected)
-        list.select(id);
-    else
-        list.select(-1);
-
-    vtkNew<vtkRenderer> renderer;
-    RegionListOverlay overlay;
-    overlay.attach(renderer);
-    overlay.update(list, 0.0, [](const reg::Vec2 &p) { return std::array<double, 3>{ p[0], p[1], 0.0 }; });
-
-    // The fill is the one actor with the light opacity.
-    vtkActor *fill = nullptr;
-    vtkActorCollection *actors = renderer->GetActors();
-    actors->InitTraversal();
-    while (vtkActor *a = actors->GetNextActor())
-        if (a->GetProperty()->GetOpacity() < 1.0)
-            fill = a;
     Filled out;
+    vtkActor *fill = overlay.fillActor();
     if (!fill || !fill->GetVisibility())
         return out;
     vtkAlgorithm *source = fill->GetMapper()->GetInputAlgorithm();
@@ -98,6 +77,26 @@ Filled filledBy(const std::vector<reg::Vec2> &poly, bool selected = true)
         ++out.triangles;
     }
     return out;
+}
+
+Filled filledBy(const std::vector<reg::Vec2> &poly, bool selected = true)
+{
+    reg::RegionList list;
+    reg::Region r;
+    r.shape = reg::Shape::Polygon;
+    r.points = poly;
+    const int id = list.add(r);
+    if (selected)
+        list.select(id);
+    else
+        list.select(-1);
+
+    vtkNew<vtkRenderer> renderer;
+    RegionListOverlay overlay;
+    overlay.attach(renderer);
+    overlay.update(list, 0.0, [](const reg::Vec2 &p) { return std::array<double, 3>{ p[0], p[1], 0.0 }; });
+
+    return fillOf(overlay);
 }
 
 }   // namespace
@@ -177,30 +176,7 @@ void TestRegionFill::theFillIsRebuiltWhenTheSelectionMoves()
     vtkNew<vtkRenderer> renderer;
     RegionListOverlay overlay;
     overlay.attach(renderer);
-    const auto fillArea = [&] {
-        vtkActorCollection *actors = renderer->GetActors();
-        actors->InitTraversal();
-        double area = -1.0;
-        while (vtkActor *a = actors->GetNextActor()) {
-            if (a->GetProperty()->GetOpacity() >= 1.0 || !a->GetVisibility())
-                continue;
-            vtkAlgorithm *src = a->GetMapper()->GetInputAlgorithm();
-            src->Update();
-            auto *t = vtkPolyData::SafeDownCast(src->GetOutputDataObject(0));
-            area = 0.0;
-            vtkCellArray *polys = t->GetPolys();
-            vtkIdType n = 0;
-            const vtkIdType *ids = nullptr;
-            polys->InitTraversal();
-            while (polys->GetNextCell(n, ids)) {
-                double q[3][3];
-                for (int i = 0; i < 3; ++i)
-                    t->GetPoint(ids[i], q[i]);
-                area += vtkTriangle::TriangleArea(q[0], q[1], q[2]);
-            }
-        }
-        return area;
-    };
+    const auto fillArea = [&] { return fillOf(overlay).area; };
     const auto toWorld = [](const reg::Vec2 &v) { return std::array<double, 3>{ v[0], v[1], 0.0 }; };
     list.select(c);
     overlay.update(list, 0.0, toWorld);
@@ -235,26 +211,7 @@ void TestRegionFill::anAnnulusIsFilledBetweenItsRings()
     // The ring of two 96-gons.
     const double k = 0.5 * 96 * std::sin(2.0 * M_PI / 96);
     const double expected = k * (15.0 * 15.0 - 5.0 * 5.0);
-    vtkActorCollection *actors = renderer->GetActors();
-    actors->InitTraversal();
-    double area = -1.0;
-    while (vtkActor *a = actors->GetNextActor()) {
-        if (a->GetProperty()->GetOpacity() >= 1.0 || !a->GetVisibility())
-            continue;
-        vtkAlgorithm *src = a->GetMapper()->GetInputAlgorithm();
-        src->Update();
-        auto *t = vtkPolyData::SafeDownCast(src->GetOutputDataObject(0));
-        area = 0.0;
-        vtkIdType n = 0;
-        const vtkIdType *ids = nullptr;
-        t->GetPolys()->InitTraversal();
-        while (t->GetPolys()->GetNextCell(n, ids)) {
-            double q[3][3];
-            for (int i = 0; i < 3; ++i)
-                t->GetPoint(ids[i], q[i]);
-            area += vtkTriangle::TriangleArea(q[0], q[1], q[2]);
-        }
-    }
+    const double area = fillOf(overlay).area;
     // VTK points are single precision: the ring is exact to a few millionths.
     QVERIFY(std::abs(area - expected) < 1e-5 * expected);
 }

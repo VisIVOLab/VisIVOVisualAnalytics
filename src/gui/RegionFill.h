@@ -69,6 +69,33 @@ inline bool segmentsTouch(const P2 &a, const P2 &b, const P2 &c, const P2 &d)
             || (d3 == 0 && onSeg(c, d, a)) || (d4 == 0 && onSeg(c, d, b));
 }
 
+/// Whether `hole` lies inside `outer`: every vertex in it and no edge of one
+/// crossing an edge of the other. A hole that fails this cannot be bridged.
+inline bool holeInside(const std::vector<P2> &outer, const std::vector<P2> &hole)
+{
+    const auto inLoop = [&](const P2 &q) {
+        bool in = false;
+        for (std::size_t i = 0, j = outer.size() - 1; i < outer.size(); j = i++)
+            if ((outer[i][1] > q[1]) != (outer[j][1] > q[1])
+                && q[0] < (outer[j][0] - outer[i][0]) * (q[1] - outer[i][1]) / (outer[j][1] - outer[i][1])
+                                + outer[i][0])
+                in = !in;
+        return in;
+    };
+    for (const P2 &q : hole)
+        if (!inLoop(q))
+            return false;
+    const auto crosses = [](const P2 &a, const P2 &b, const P2 &c, const P2 &d) {
+        const double d1 = cross(a, b, c), d2 = cross(a, b, d), d3 = cross(c, d, a), d4 = cross(c, d, b);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    };
+    for (std::size_t i = 0; i < outer.size(); ++i)
+        for (std::size_t j = 0; j < hole.size(); ++j)
+            if (crosses(outer[i], outer[(i + 1) % outer.size()], hole[j], hole[(j + 1) % hole.size()]))
+                return false;
+    return true;
+}
+
 }   // namespace fill_detail
 
 /// The fill of a region: its vertices and the triangles over them (indices into
@@ -110,6 +137,8 @@ inline FillMesh triangulateFill(const std::vector<std::vector<std::array<double,
         hole = cleaned(loops[1]);
         if (hole.size() < 3 || signedArea(hole) == 0.0)
             hole.clear();
+        else if (!holeInside(outer, hole))
+            hole.clear();   // not a hole of this outline: fill the outline alone
         else if (signedArea(hole) > 0.0)
             std::reverse(hole.begin(), hole.end());   // a hole runs the other way round
     }

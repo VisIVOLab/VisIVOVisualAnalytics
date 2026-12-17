@@ -1005,10 +1005,10 @@ endif()
 # The real RegionListOverlay, attached to a renderer that is never rendered: the
 # fill is a plain triangulation, so no GL context is needed. A process of its own
 # (VTK, which VisIVOTests does not link), only built where VTK is found.
-if (NOT TARGET VTK::FiltersGeneral)
-    find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel FiltersGeneral RenderingCore)
+if (NOT TARGET VTK::RenderingCore)
+    find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel RenderingCore)
 endif()
-if (TARGET VTK::FiltersGeneral AND TARGET VTK::RenderingCore AND TARGET Qt6::Gui)
+if (TARGET VTK::CommonDataModel AND TARGET VTK::RenderingCore AND TARGET Qt6::Gui)
     add_executable(VisIVORegionFillTest
         test_region_fill.cpp
         ${VISIVO_ROOT}/src/gui/RegionListOverlay.cpp
@@ -1018,7 +1018,7 @@ if (TARGET VTK::FiltersGeneral AND TARGET VTK::RenderingCore AND TARGET Qt6::Gui
         ${VISIVO_ROOT}/src ${VISIVO_ROOT}/src/gui)
     target_link_libraries(VisIVORegionFillTest PRIVATE
         Qt::Gui Qt::Test
-        VTK::CommonCore VTK::CommonDataModel VTK::FiltersGeneral VTK::RenderingCore)
+        VTK::CommonCore VTK::CommonDataModel VTK::RenderingCore)
     add_test(NAME VisIVORegionFill COMMAND VisIVORegionFillTest)
     set_tests_properties(VisIVORegionFill PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
