@@ -40,7 +40,7 @@ namespace {
 // The same allowance the VLKB panel gives a single search.
 constexpr int kSearchTimeoutMs = 120000;
 // What the archive's batch job accepts (VISIVO_VLKB_MCUTOUT_MAX_ITEMS default).
-constexpr int kMaxCutouts = 500;
+constexpr int kMaxCutouts = 200;
 
 enum Tab { SourcesTab = 0, ImagesTab = 1, CubesTab = 2 };
 

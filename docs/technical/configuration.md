@@ -303,7 +303,7 @@ refused. Redirects are checked with the same policy.
 | `VISIVO_VLKB_ALLOWED_HOSTS` | unset | Allowlist for VLKB TAP, cut-out, multi-cutout and SED-fit requests. |
 | `VISIVO_VLKB_MAX_BYTES` | `8 GiB` | Largest single cut-out download. |
 | `VISIVO_VLKB_MCUTOUT_TIMEOUT` | `300` | Socket timeout of each multi-cutout archive call. |
-| `VISIVO_VLKB_MCUTOUT_MAX_ITEMS` | `500` | Datasets in one multi-cutout batch. |
+| `VISIVO_VLKB_MCUTOUT_MAX_ITEMS` | `200` | Datasets in one multi-cutout batch. |
 | `VISIVO_VLKB_MCUTOUT_MAX_BYTES` | `16 GiB` | Largest multi-cutout results archive. |
 | `VISIVO_VLKB_MCUTOUT_MAX_EXTRACTED` | `32 GiB` | Total unpacked size of that archive. |
 | `VISIVO_VLKB_MCUTOUT_MAX_MEMBERS` | `2000` | Entries in that archive. |

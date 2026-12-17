@@ -47,7 +47,7 @@ logger = logging.getLogger("visivo.backend")
 UWS_PATH = "/soda/async/uws"
 _TIMEOUT_S = float(os.environ.get("VISIVO_VLKB_MCUTOUT_TIMEOUT", "300"))
 _MAX_ARCHIVE_BYTES = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_BYTES", str(16 * 1024**3)))
-_MAX_ITEMS = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_ITEMS", "500"))
+_MAX_ITEMS = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_ITEMS", "200"))
 _MAX_REPORT_BYTES = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_REPORT", str(8 * 1024**2)))
 _MAX_EXTRACTED_BYTES = int(
     os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_EXTRACTED", str(32 * 1024**3)))

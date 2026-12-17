@@ -252,7 +252,7 @@ and the totals are capped.
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `VISIVO_VLKB_MCUTOUT_TIMEOUT` | 300 s | Socket timeout for each archive call |
-| `VISIVO_VLKB_MCUTOUT_MAX_ITEMS` | 500 | Datasets in one batch |
+| `VISIVO_VLKB_MCUTOUT_MAX_ITEMS` | 200 | Datasets in one batch |
 | `VISIVO_VLKB_MCUTOUT_MAX_BYTES` | 16 GiB | Results archive download |
 | `VISIVO_VLKB_MCUTOUT_MAX_EXTRACTED` | 32 GiB | Total unpacked size |
 | `VISIVO_VLKB_MCUTOUT_MAX_MEMBERS` | 2000 | Entries in the archive |
