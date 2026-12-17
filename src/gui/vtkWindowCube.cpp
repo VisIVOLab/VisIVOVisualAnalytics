@@ -3354,7 +3354,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     // Setup Slice UI
     this->refreshSpectralAxisUi();
-    ui->lineSpectral->setText(this->formatSpectralAxisValue(0.0));
+    ui->lineSpectral->setText(this->formatSpectralStripValue(0.0));
     QObject::connect(ui->sliderSlice, &QSlider::actionTriggered, this,
                      &vtkWindowCube::sliceSliderChanged);
     QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this,
@@ -3379,6 +3379,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         QWidget *scrubberHost = this->m_renderHost ? this->m_renderHost : ui->vtkCube;
         this->channelOverlay = new ChannelOverlay(scrubberHost);
         scrubberHost->installEventFilter(this->channelOverlay);
+        // The colour-bar column over the same host never stands above the strip (#980).
+        if (this->m_barColumn3d)
+            this->m_barColumn3d->keepStripOnTop(this->channelOverlay);
         // The ray-traced page draws its own frames from its own controls: the
         // channel slider is for the Local and Remote pages only.
         if (this->m_renderStack && scrubberHost == this->m_renderHost) {
@@ -7811,7 +7814,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         this->m_cubeGridStats = grid;
     }
     this->refreshCubeStatRows();
-    ui->lineSpectral->setText(this->formatSpectralAxisValue(clampedSlice));
+    ui->lineSpectral->setText(this->formatSpectralStripValue(clampedSlice));
     this->refreshSpectralAxisUi();
     this->updateChannelCursors(clampedSlice);   // the spin box above was written under a blocker
     qDebug().noquote()

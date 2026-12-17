@@ -466,7 +466,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     this->m_sliceErrorOnStatusBar = false;   // a slice arrived; the error is stale now
     ui->lineSpectral->setText(this->m_simulationVolume
                                       ? this->sliceCoordinateText(result.index)
-                                      : this->formatSpectralAxisValue(result.index));
+                                      : this->formatSpectralStripValue(result.index));
     // The floating channel scrubber is normally driven by spinSlice::valueChanged,
     // which we just blocked — update it explicitly so it tracks every displayed
     // slice (cached / fetched / linked).
@@ -602,7 +602,7 @@ void vtkWindowCube::updateRemoteSliceDragFeedback(int sliceIndex)
     this->currentRequestedRemoteSliceIndex = clampedSlice;
     ui->lineSpectral->setText(this->m_simulationVolume
                                       ? this->sliceCoordinateText(clampedSlice)
-                                      : this->formatSpectralAxisValue(clampedSlice));
+                                      : this->formatSpectralStripValue(clampedSlice));
     this->updateRemoteCuttingPlane(clampedSlice);
     this->updateChannelCursors(clampedSlice);   // the slider is under the finger: follow it
     ui->vtkCube->renderWindow()->Render();

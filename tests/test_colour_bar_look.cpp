@@ -716,6 +716,16 @@ void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
     // The view keeps the whole host, and the mouse goes through the column to it.
     QCOMPARE(view->geometry(), host->rect());
     QVERIFY(column->testAttribute(Qt::WA_TransparentForMouseEvents));
+    // A pane much wider than tall: the bars stand at its edge, with no empty band right of them
+    // (#980), and with nothing to slide to.
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    // A pane only a little wider than tall keeps the framed spot, a few pixels short of the edge.
+    const int colW = column->width();
+    parent.resize(500 + 2 * (40 + colW + 6), 500);
+    QCoreApplication::processEvents();
+    QVERIFY(column->isOverlay());
+    QVERIFY(!column->isBeside());
+    QCOMPARE(column->width(), colW);
     // No camera known (a streamed page): the framed position, a gap right of the box's area.
     const int framed = cb::bar3dFramedX(host->width(), host->height(), column->width());
     QCOMPARE(column->x(), framed);

@@ -374,7 +374,7 @@ void vtkWindowCube::applyLinkedChannel(int channel0, double fraction, double spe
     if (this->channelOverlay) {   // the floating scrubber too (immediate feedback)
         for (ChannelOverlay *co : this->channelOverlays()) {
             co->setChannel(target + 1);
-            co->setSpectralLabel(this->formatSpectralAxisValue(target));
+            co->setSpectralLabel(this->formatSpectralStripValue(target));
         }
     }
     // Programmatic request; the result path sets the widgets via QSignalBlocker,

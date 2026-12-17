@@ -3788,6 +3788,9 @@ protected:
     SpectralAxisDescriptor spectralAxisDescriptor() const;
     double spectralAxisValue(double datasetVoxelIndex, bool *ok = nullptr) const;
     QString formatSpectralAxisValue(double datasetVoxelIndex, int precision = 12) const;
+    /// The value as the channel strips show it (visivo::spectral::stripValueText): the digits the
+    /// channel's width needs, the same text for the 2-D and the 3-D strip (#980).
+    QString formatSpectralStripValue(double datasetVoxelIndex) const;
     QString spectralAxisTitle() const;
     /// Give @p plot the spectral-axis context the line overlay needs (CTYPE,
     /// unit, rest frequency).

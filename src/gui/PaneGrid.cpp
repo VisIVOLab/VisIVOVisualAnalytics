@@ -502,10 +502,13 @@ void PaneGrid::styleChrome(QFrame *frame, QLabel *dot, QWidget *header, bool act
     static constexpr QLatin1StringView kInactiveDot("#3A4247");
     const QLatin1StringView pri(VisivoTheme::kPrimary());
     const QLatin1StringView warn(VisivoTheme::kWarning());
+    // The frame's border and padding together are 2 px in every state (the armed border is 2 px
+    // thick, the others 1 px + 1 px of padding), so arming a tool never moves or resizes what the
+    // frame holds (#980).
     if (frame)
         frame->setStyleSheet(
-                armed ? QStringLiteral("QFrame#paneFrame { border: 2px solid %1; }").arg(warn)
-                      : QStringLiteral("QFrame#paneFrame { border: 1px solid %1; }")
+                armed ? QStringLiteral("QFrame#paneFrame { border: 2px solid %1; padding: 0px; }").arg(warn)
+                      : QStringLiteral("QFrame#paneFrame { border: 1px solid %1; padding: 1px; }")
                                 .arg(active ? pri : kInactiveBorder));
     if (dot)
         dot->setStyleSheet(
