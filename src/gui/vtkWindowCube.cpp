@@ -3354,7 +3354,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     // Setup Slice UI
     this->refreshSpectralAxisUi();
-    ui->lineSpectral->setText(this->formatSpectralStripValue(0.0));
+    this->setSpectralReadout(0.0);
     QObject::connect(ui->sliderSlice, &QSlider::actionTriggered, this,
                      &vtkWindowCube::sliceSliderChanged);
     QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this,
@@ -3404,7 +3404,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         for (ChannelOverlay *co : this->channelOverlays()) {
             co->setRange(ui->spinSlice->minimum(), ui->spinSlice->maximum());
             co->setChannel(ui->spinSlice->value());
-            co->setSpectralLabel(ui->lineSpectral->text());
+            this->pushSpectralReadout(co);
             co->show();
             // Overlay → sidebar spin: drives the existing slice-fetch pipeline.
             QObject::connect(co, &ChannelOverlay::channelChanged, this, [this](int v) {
@@ -3418,7 +3418,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this, [this](int v) {
             for (ChannelOverlay *co : this->channelOverlays()) {
                 co->setChannel(v);
-                co->setSpectralLabel(ui->lineSpectral->text());
+                this->pushSpectralReadout(co);
             }
             // The spectrum plots' channel marker follows the slice: updateChannelCursors().
             this->updateChannelCursors(v - 1);
@@ -7814,7 +7814,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         this->m_cubeGridStats = grid;
     }
     this->refreshCubeStatRows();
-    ui->lineSpectral->setText(this->formatSpectralStripValue(clampedSlice));
+    this->setSpectralReadout(clampedSlice);
     this->refreshSpectralAxisUi();
     this->updateChannelCursors(clampedSlice);   // the spin box above was written under a blocker
     qDebug().noquote()
@@ -10051,7 +10051,7 @@ bool vtkWindowCube::ensureSliceForTools()
         && this->channelOverlay2d) {
         QWidget *host = m_paneViews[sliceSlot]->widget();
         attachChannelBar2d(host);
-        this->channelOverlay2d->setSpectralLabel(ui->lineSpectral->text());
+        this->pushSpectralReadout(this->channelOverlay2d);
         this->channelOverlay2d->show();
         QResizeEvent ev(host->size(), host->size());
         QCoreApplication::sendEvent(host, &ev);   // place it at the host's bottom edge
@@ -10113,7 +10113,7 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
         this->setSliceRangeLocked(this->m_sliceRangeLockedBeforeBackdrop);
         if (this->channelOverlay)
             for (ChannelOverlay *co : this->channelOverlays())
-                co->setSpectralLabel(ui->lineSpectral->text());
+                this->pushSpectralReadout(co);
         if (this->channelOverlay2d) {
             this->channelOverlay2d->show();   // channels on the slice again
             QResizeEvent ev(ui->vtkImage->size(), ui->vtkImage->size());

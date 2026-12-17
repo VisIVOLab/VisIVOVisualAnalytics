@@ -32,7 +32,7 @@ void TestPaneFrameGeometry::armingAPaneLeavesItsContentWhereItWas()
     auto *frame = new QFrame(&top);
     frame->setObjectName(u"paneFrame"_s);
     auto *layout = new QVBoxLayout(frame);
-    layout->setContentsMargins(1, 1, 1, 1);
+    layout->setContentsMargins(0, 0, 0, 0);   // as PaneGrid and ResultPlotRow build it
     layout->setSpacing(0);
     auto *view = new QWidget(frame);
     layout->addWidget(view, 1);
@@ -47,7 +47,8 @@ void TestPaneFrameGeometry::armingAPaneLeavesItsContentWhereItWas()
     };
     PaneGrid::styleChrome(frame, nullptr, nullptr, /*active=*/false, /*armed=*/false);
     const QRect idle = contentRect();
-    QVERIFY(idle.width() > 600);
+    // The content size before this change: a 1 px border and a 1 px layout margin, 2 px a side.
+    QCOMPARE(idle, QRect(2, 2, 640 - 4, 480 - 4));
     // Every state the frame can be in: the content's rectangle is the same, to the pixel.
     for (const bool active : { false, true }) {
         for (const bool armed : { true, false, true }) {

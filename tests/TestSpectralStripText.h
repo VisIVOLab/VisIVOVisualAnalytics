@@ -11,7 +11,7 @@ class TestSpectralStripText : public QObject
 private slots:
     void aVelocityIsWrittenToAHundredthOfTheChannelWidth();
     void aFrequencyKeepsTheDigitsItsChannelsNeed();
-    void theTextIsShortAndTheSameWhateverThePane();
+    void theTextIsShortEnoughToShowWhole();
     void noUnitOrFrameLeavesNoStraySpace();
     void aBadStepOrValueIsHandled();
 };

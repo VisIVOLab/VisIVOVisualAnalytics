@@ -40,13 +40,11 @@ void TestSpectralStripText::aFrequencyKeepsTheDigitsItsChannelsNeed()
     QVERIFY(a != b);
 }
 
-void TestSpectralStripText::theTextIsShortAndTheSameWhateverThePane()
+void TestSpectralStripText::theTextIsShortEnoughToShowWhole()
 {
-    // The long number the 2-D strip showed in full and the 3-D strip had to cut.
+    // The long number ("120.378699771 km/s LSRK") a narrow strip had to cut.
     const QString text = stripValueText(120.378699771, 1.3, u"km/s"_s, u"LSRK"_s);
     QVERIFY(text.size() <= 18);
-    // A pure function of its arguments: the two strips call it with the same ones.
-    QCOMPARE(text, stripValueText(120.378699771, 1.3, u"km/s"_s, u"LSRK"_s));
 }
 
 void TestSpectralStripText::noUnitOrFrameLeavesNoStraySpace()
@@ -62,9 +60,20 @@ void TestSpectralStripText::aBadStepOrValueIsHandled()
     QCOMPARE(stripDecimals(0.0), 2);
     QCOMPARE(stripDecimals(std::numeric_limits<double>::quiet_NaN()), 2);
     QCOMPARE(stripDecimals(std::numeric_limits<double>::infinity()), 2);
-    // A tiny step is capped, a huge one reaches zero decimals.
-    QCOMPARE(stripDecimals(1e-12), 9);
+    // A huge step reaches zero decimals.
     QCOMPARE(stripDecimals(1e9), 0);
+    // Past nine decimals the text is in significant digits, so a fine axis still tells
+    // neighbouring channels apart (a wavelength in metres with a 1e-10 m channel).
+    QCOMPARE(stripDecimals(1e-12), 14);
+    QVERIFY(stripDecimals(1e-9) > visivo::spectral::kMaxFixedDecimals);
+    const double fine = 2.1e-10;
+    const QString a = stripValueText(0.2110611, fine, u"m"_s, QString());
+    const QString b = stripValueText(0.2110611 + fine, fine, u"m"_s, QString());
+    QVERIFY2(a != b, qPrintable(a + u" / "_s + b));
+    // A value that rounds to zero has no minus sign.
+    QCOMPARE(stripValueText(-0.001, 1.3, u"km/s"_s, QString()), u"0.00 km/s"_s);
+    QCOMPARE(stripValueText(-0.0, 1.3, QString(), QString()), u"0.00"_s);
+    QCOMPARE(stripValueText(-0.004, 0.5, QString(), QString()), u"-0.004"_s);
     // A value that is not a number gives no text (the caller falls back).
     QVERIFY(stripValueText(std::nan(""), 1.0, u"km/s"_s, QString()).isEmpty());
 }

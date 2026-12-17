@@ -111,7 +111,7 @@ void PaneGrid::build(bool installColumns)
         auto *frame = new QFrame();
         frame->setObjectName(u"paneFrame"_s);
         auto *v = new QVBoxLayout(frame);
-        v->setContentsMargins(1, 1, 1, 1);
+        v->setContentsMargins(0, 0, 0, 0);
         v->setSpacing(0);
 
         const HeaderParts parts = makeHeader(frame);
@@ -183,7 +183,7 @@ void PaneGrid::buildRow(QSplitter *outer)
     auto *frame = new QFrame();
     frame->setObjectName(u"paneFrame"_s);
     auto *v = new QVBoxLayout(frame);
-    v->setContentsMargins(1, 1, 1, 1);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
 
     const HeaderParts parts = makeHeader(frame, /*withDetach=*/false);
@@ -503,8 +503,9 @@ void PaneGrid::styleChrome(QFrame *frame, QLabel *dot, QWidget *header, bool act
     const QLatin1StringView pri(VisivoTheme::kPrimary());
     const QLatin1StringView warn(VisivoTheme::kWarning());
     // The frame's border and padding together are 2 px in every state (the armed border is 2 px
-    // thick, the others 1 px + 1 px of padding), so arming a tool never moves or resizes what the
-    // frame holds (#980).
+    // thick, the others 1 px + 1 px of padding), and the frames' layouts add no margin of their
+    // own: the content keeps the 2 px inset it had beside a 1 px border and a 1 px margin, and
+    // arming a tool never moves or resizes what the frame holds (#980).
     if (frame)
         frame->setStyleSheet(
                 armed ? QStringLiteral("QFrame#paneFrame { border: 2px solid %1; padding: 0px; }").arg(warn)
