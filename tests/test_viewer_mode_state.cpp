@@ -3,6 +3,7 @@
 
 #include "TestViewerModeState.h"
 
+#include "ProfileSaveWording.h"
 #include "ViewerModeState.h"
 
 #include <QTest>
@@ -49,7 +50,7 @@ void TestViewerModeState::probeYieldsToEveryTool()
     QCOMPARE(viewerModeFor(false, false, true, true), ViewerModeKind::Annotate);
 }
 
-void TestViewerModeState::everyPointerToolHasAHintAndProfileAsksForALine()
+void TestViewerModeState::everyPointerToolHasAHintAndProfileNamesOneGesture()
 {
     for (PointerTool tool : { PointerTool::Probe, PointerTool::Box, PointerTool::Circle,
                               PointerTool::Polygon, PointerTool::Annulus, PointerTool::Point,
@@ -91,4 +92,25 @@ void TestViewerModeState::everyPointerToolHasAHintAndProfileAsksForALine()
     QVERIFY(visivo::pointerToolCancelsOnEsc(PointerTool::ProfileLine));
     QVERIFY(visivo::pointerToolCancelsOnEsc(PointerTool::ProfilePath));
     QVERIFY(visivo::pointerToolCancelsOnEsc(PointerTool::VlkbPick));
+}
+
+void TestViewerModeState::aProfileSavesAsAProfileAndASpectrumAsASpectrum()
+{
+    // The widget's Save buttons, dialogs and file names come from this one table (#963); a
+    // slot reused for a spectrum asks for the spectrum wording again.
+    const visivo::ProfileSaveWording profile = visivo::profileSaveWording(true, 12, 34);
+    QCOMPARE(profile.pngButton, u"Save profile as PNG…"_s);
+    QCOMPARE(profile.csvButton, u"Save profile as CSV…"_s);
+    QCOMPARE(profile.pngTitle, u"Save profile as PNG"_s);
+    QCOMPARE(profile.pngName, u"profile.png"_s);
+    QCOMPARE(profile.csvName, u"profile.csv"_s);   // a profile is not of a pixel
+    const visivo::ProfileSaveWording spectrum = visivo::profileSaveWording(false, 12, 34);
+    QCOMPARE(spectrum.pngButton, u"Save spectrum as PNG…"_s);
+    QCOMPARE(spectrum.csvButton, u"Save spectrum as CSV…"_s);
+    QCOMPARE(spectrum.pngTitle, u"Save spectrum as PNG"_s);
+    QCOMPARE(spectrum.pngName, u"spectrum.png"_s);
+    QCOMPARE(spectrum.csvName, u"spectrum_x12_y34.csv"_s);
+    QCOMPARE(visivo::profileSaveWording(false).csvName, u"spectrum.csv"_s);
+    QVERIFY(profile.noDataText.contains(u"profile"_s));
+    QVERIFY(spectrum.noDataText.contains(u"spectrum"_s));
 }

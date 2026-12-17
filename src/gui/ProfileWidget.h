@@ -126,6 +126,11 @@ public:
     /// setupSpectrumPlot.
     void setSpatialProfileTitle(const QString &title);
 
+    /// True when the widget shows a profile along a path rather than a spectrum: the Save
+    /// buttons, dialogs and default names say which. Every setup that (re)uses the widget for
+    /// a spectrum puts it back to false.
+    void setSavesProfile(bool profile);
+
     /// Mark a channel as the "current" one (the slice the cube viewer is
     /// displaying). Drawn as a vertical reference line on the spectrum.
     /// Pass spectralValueAtChannel = NaN to clear the marker.

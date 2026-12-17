@@ -1,4 +1,5 @@
 #include "ProfileWidget.h"
+#include "ProfileSaveWording.h"
 #include "ui_ProfileWidget.h"
 
 #include "vtkInteractorStyleProfile.h"
@@ -287,6 +288,7 @@ void ProfileWidget::setupImagePlots(const QString &xLabel, const QString &yLabel
 
 void ProfileWidget::setupSpectrumPlot()
 {
+    this->setSavesProfile(false);
     this->applyUsageModeUi();
     if (!this->astro || !this->interactor) {
         return;
@@ -322,13 +324,9 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     this->applyUsageModeUi();
     ui->plot2->hide();
     if (m_btnSavePlot2) m_btnSavePlot2->hide();
-    if (m_btnSavePlot1)
-        m_btnSavePlot1->setText(u"Save spectrum as PNG…"_s);
-    if (m_btnSaveCsv) {
-        m_btnSaveCsv->setText(u"Save spectrum as CSV…"_s);
+    this->setSavesProfile(false);   // setSpatialProfileTitle() says otherwise, after this
+    if (m_btnSaveCsv)
         m_btnSaveCsv->show();
-    }
-    m_spatialProfile = false;   // setSpatialProfileTitle() says otherwise, after this
     // Remember the axis labels for the CSV header (so columns aren't just
     // "x" / "y" — they say e.g. "velocity (m/s)" / "intensity (K)").
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
@@ -724,12 +722,17 @@ void ProfileWidget::setSpatialProfileTitle(const QString &title)
         m_btnLoadLines->hide();
     if (m_btnClearLines)
         m_btnClearLines->hide();
-    // What it saves is a profile along a path, not a spectrum (#963).
-    m_spatialProfile = true;
+    this->setSavesProfile(true);
+}
+
+void ProfileWidget::setSavesProfile(bool profile)
+{
+    m_spatialProfile = profile;
+    const visivo::ProfileSaveWording w = visivo::profileSaveWording(profile);
     if (m_btnSavePlot1)
-        m_btnSavePlot1->setText(u"Save profile as PNG…"_s);
+        m_btnSavePlot1->setText(w.pngButton);
     if (m_btnSaveCsv)
-        m_btnSaveCsv->setText(u"Save profile as CSV…"_s);
+        m_btnSaveCsv->setText(w.csvButton);
 }
 
 void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &yLabel)
@@ -737,6 +740,7 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
     // Refresh the spectrum axis titles WITHOUT re-running setupSpectrumPlot (which insertRow(0)s
     // a title element and would accumulate rows). Lets a slot reused for a different product
     // (e.g. a channel-axis stack after a velocity-axis pin) show correct labels.
+    this->setSavesProfile(false);   // a slot reused for a spectrum saves spectra
     if (!ui->plot1) return;
     // A CHANGED spectral axis invalidates the line-ID overlay: its markers are
     // stored as coordinates ON THAT AXIS (rest frequency + redshift + unit have
@@ -2413,8 +2417,9 @@ void ProfileWidget::savePlot1PngNow()
     m_dialogInProgress = true;
     auto _guard = qScopeGuard([&alive]() { if (alive) alive->m_dialogInProgress = false; });
 
+    const visivo::ProfileSaveWording wording = visivo::profileSaveWording(m_spatialProfile);
     const QString path = runAppModalSaveDialog(
-            this, u"Save plot as PNG"_s, u"profile.png"_s, u"png"_s,
+            this, wording.pngTitle, wording.pngName, u"png"_s,
             { u"PNG image (*.png)"_s, u"All files (*)"_s });
     if (!alive) return;
     if (!path.isEmpty())
@@ -2559,19 +2564,14 @@ void ProfileWidget::saveSpectrumCsvBody()
     const int             px        = m_pixelX;
     const int             py        = m_pixelY;
 
-    const QString csvTitle = m_spatialProfile ? u"Save profile as CSV"_s : u"Save spectrum as CSV"_s;
+    const visivo::ProfileSaveWording wording = visivo::profileSaveWording(m_spatialProfile, px, py);
+    const QString csvTitle = wording.csvTitle;
     if (key.isEmpty() || values.isEmpty() || key.size() != values.size()) {
-        QMessageBox::information(this, csvTitle,
-                                 m_spatialProfile
-                                         ? u"No profile to export yet."_s
-                                         : u"No spectrum to export yet. Pick a pixel on the slice first."_s);
+        QMessageBox::information(this, csvTitle, wording.noDataText);
         return;
     }
 
-    const QString chosen = this->chooseCsvPath(
-            csvTitle,
-            m_spatialProfile ? u"profile.csv"_s
-            : px >= 0 && py >= 0 ? u"spectrum_x%1_y%2.csv"_s.arg(px).arg(py) : u"spectrum.csv"_s);
+    const QString chosen = this->chooseCsvPath(csvTitle, wording.csvName);
     if (!alive || chosen.isEmpty())
         return;   // widget destroyed during the dialog, or the user cancelled (not an error)
 

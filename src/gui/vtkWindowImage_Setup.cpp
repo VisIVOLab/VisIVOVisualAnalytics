@@ -731,7 +731,7 @@ void vtkWindowImage::setupModeStrip()
     m_regionShapeStrip->addItem(u"Annulus"_s, u"Annular region: inner and outer radius."_s);
     m_regionShapeStrip->addItem(u"Point"_s, u"Point region: click a pixel for its value and position."_s);
     m_regionShapeStrip->addItem(u"Line"_s, u"Line region: drag for the profile along it."_s);
-    m_regionShapeStrip->addItem(u"Path"_s, u"Polyline region: click each vertex, double-click to finish; "
+    m_regionShapeStrip->addItem(u"Path"_s, u"Path region: click points, double-click to finish; "
                                            u"the profile along it is in Tools."_s);
     m_regionShapeStrip->setCurrentIndex(0);
     // Only meaningful while Region is armed — a shape picker for a mode you are
