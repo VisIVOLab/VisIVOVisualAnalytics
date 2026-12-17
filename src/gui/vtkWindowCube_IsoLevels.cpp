@@ -10,6 +10,7 @@
 // that knows "the isosurface" still finds one; the others are in
 // m_isoExtraActors. The editor is IsoLevelsPanel (a block of the Inspector), the numbers IsoLevels.h.
 
+#include "ToolRowText.h"
 #include "vtkWindowCube.h"
 
 #include "IsoLegend.h"
@@ -177,14 +178,22 @@ IsoLevelsPanel *vtkWindowCube::buildIsoLevelsPanel()
     setup.opacityRange = this->m_isoOpacityRange;
     auto *panel = new IsoLevelsPanel(setup, this);
     panel->hide();   // the tool mounts it in the Inspector
+    // The surfaces are the result, and the panel is rebuilt from them when the tool comes
+    // back: once they are drawn the button is not left lit for a block with nothing to ask.
     QObject::connect(panel, &IsoLevelsPanel::applied, this,
-                     [this](const QVector<Level> &levels) { this->setIsoLevels(levels); });
+                     [this](const QVector<Level> &levels) {
+                         this->setIsoLevels(levels);
+                         ToolRowText::releasePanelTool(this->m_actIsoLevels);
+                     });
     QObject::connect(panel, &IsoLevelsPanel::rampChanged, this,
                      [this](Ramp ramp, OpacityRange range) {
                          this->m_isoRamp = ramp;
                          this->m_isoOpacityRange = range;
                      });
     QObject::connect(panel, &IsoLevelsPanel::singleSurfaceRequested, this,
-                     [this]() { this->clearIsoLevels(); });
+                     [this]() {
+                         this->clearIsoLevels();
+                         ToolRowText::releasePanelTool(this->m_actIsoLevels);
+                     });
     return panel;
 }

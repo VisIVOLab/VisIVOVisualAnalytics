@@ -146,6 +146,10 @@ signals:
     void settingsRequested(QWidget *block);
     /// The block is gone (closeSettings()): the window releases its slot.
     void settingsClosed();
+    /// A run started from the block that is still on screen has produced its map: the tool
+    /// has nothing left to ask. Not emitted for a headless run, a failed one, or one whose
+    /// block was closed (and maybe made again) meanwhile.
+    void blockRunFinished();
 
 public slots:
     // Shows the parameters in the Inspector with defaultOrder selected (the block's
@@ -166,7 +170,9 @@ private:
     double displayScale() const;
     double m_noiseSigma{ 0.0 };   ///< 0: no estimate this session
     QString m_noiseWhere;
-    void dispatch(const Config &config);   ///< async compute for a resolved Config (shared)
+    /// async compute for a resolved Config (shared). @p fromBlock: the session number of the
+    /// block the run was started from, 0 for a headless run (see ToolRowText::runReleasesTool).
+    void dispatch(const Config &config, quint64 fromBlock = 0);
     /// Compute pressed in the block: validate, remember the parameters for this
     /// cube, raise the progress sheet and dispatch. The block stays on screen and
     /// is ready for the next set of parameters.
@@ -199,6 +205,7 @@ private:
     std::shared_ptr<visivo::BackendTaskControl> m_taskControl;
     /// The parameters block, alive while the tool is on in Tools.
     QPointer<MomentToolBlock> m_block;
+    quint64 m_blockSession{ 0 };   ///< bumped for each block made: tells a run which block it began in
     QString m_lastError;
 };
 

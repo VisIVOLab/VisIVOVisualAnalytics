@@ -116,6 +116,10 @@ void vtkWindowCube::setupNoiseTool()
                      [this](QWidget *block) { this->mountToolBlock(kNoiseTool, block); });
     QObject::connect(this->noiseController, &NoiseController::settingsClosed, this,
                      [this]() { this->unmountToolBlock(kNoiseTool, nullptr); });
+    // The estimate is a tab of the results row: the button is lit only while its block is
+    // open, so it goes off with the block once the numbers are up (#969).
+    QObject::connect(this->noiseController, &NoiseController::estimateShown, this,
+                     [this]() { ToolRowText::releasePanelTool(this->actionEstimateNoise); });
 }
 
 // ── Channel Maps ─────────────────────────────────────────────────────────────
@@ -180,6 +184,8 @@ void vtkWindowCube::generateChannelMaps()
                                   u"Channel maps %1..%2"_s.arg(cfg.channelStart + 1)
                                           .arg(cfg.channelEnd + 1),
                                   cmParams, win);
+    // The grid is up: the button is lit only while the block that asks for one is open (#969).
+    ToolRowText::releasePanelTool(this->m_actChannelMaps);
 }
 
 // ── Isosurface Levels ────────────────────────────────────────────────────────

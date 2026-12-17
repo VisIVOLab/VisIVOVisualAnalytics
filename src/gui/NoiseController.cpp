@@ -4,6 +4,7 @@
 // connection, startNoiseEstimation(), and showNoiseEstimateResult().
 
 #include "NoiseController.h"
+#include "ToolRowText.h"
 
 #include "ToolProgressSheet.h"
 
@@ -115,6 +116,8 @@ void NoiseController::startEstimation()
     auto *blockPtr = new NoiseRegionBlock(m_width, m_height, m_depth, m_parentWindow);
     blockPtr->hide();   // the window mounts it
     m_regionBlock = blockPtr;
+    ++m_blockSession;
+    m_blockDrewPreview = false;
     NoiseRegionBlock &dlg = *blockPtr;
     // A run started before the tool was switched off may still be going: the
     // new block must not offer an Estimate that runEstimate() would refuse.
@@ -130,7 +133,14 @@ void NoiseController::startEstimation()
     auto *cube = qobject_cast<vtkWindowCube *>(m_parentWindow);
     if (cube) {
         QObject::connect(&dlg, &NoiseRegionBlock::regionPreviewChanged, cube,
-                         [cube, blockPtr](int x0, int x1, int y0, int y1, int c0, int c1) {
+                         [this, cube, blockPtr](int x0, int x1, int y0, int y1, int c0, int c1) {
+                             // The block now owns the overlay (a newer owner than any result
+                             // window): closing it clears what it drew, or puts that window's
+                             // box back (closeSettings).
+                             if (!m_blockDrewPreview) {
+                                 m_blockDrewPreview = true;
+                                 ++m_previewGeneration;
+                             }
                              // Claim the shared overlay: the crop and mask windows
                              // draw the same box, and whoever is editing owns it.
                              cube->claimRegionPreview(blockPtr);
@@ -175,9 +185,20 @@ void NoiseController::closeSettings()
     if (block)
         block->deleteLater();
     m_regionBlock.clear();
-    // Only if nothing newer owns the overlay: the user can run an estimate, switch
-    // the tool off, and still have a result window showing the region it sampled.
-    this->clearPreviewIfCurrent(m_previewGeneration);
+    // Only what this block drew goes. If a result window is still open, the box it shows
+    // comes back (the block painted over it when it opened on the saved region); a block that
+    // drew nothing, or whose estimate landed (the result owns the box), leaves the overlay alone.
+    if (m_blockDrewPreview) {
+        m_blockDrewPreview = false;
+        auto *cube = qobject_cast<vtkWindowCube *>(m_parentWindow);
+        if (m_resultDialog && cube) {
+            cube->setNoiseRegionPreview(m_resultRegion[0], m_resultRegion[1], m_resultRegion[2],
+                                        m_resultRegion[3], m_resultRegion[4], m_resultRegion[5]);
+            m_previewGeneration = m_resultGeneration;   // its closing clears the box again
+        } else {
+            this->clearPreviewIfCurrent(m_previewGeneration);
+        }
+    }
 }
 
 void NoiseController::runEstimate(NoiseRegionBlock *block)
@@ -205,6 +226,8 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
     }
 
     block->setStatus({});
+    // The block this run began in, as a session number: 0 once that block is gone (#969).
+    const quint64 startedIn = block == m_regionBlock ? m_blockSession : 0;
     // Remember this region for the dataset so the block comes back pre-filled.
     if (cube) {
         AnalysisParamStore().save(cube->datasetPersistKey(), u"noise"_s, {
@@ -249,7 +272,7 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
     QPointer<NoiseController> self(this);
     auto *watcher = new QFutureWatcher<CubeNoiseEstimateResult>();
     QObject::connect(watcher, &QFutureWatcher<CubeNoiseEstimateResult>::finished,
-                     watcher, [self, watcher, datasetId, sessionId]() {
+                     watcher, [self, watcher, datasetId, sessionId, startedIn]() {
         const auto result = watcher->result();
         watcher->deleteLater();
 
@@ -289,6 +312,11 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
                     QStringLiteral("noise"));
 
             self->showResult(result);
+            // Last, so nothing the result opened can re-light the button; only for a run
+            // from the block still on screen (#969).
+            if (ToolRowText::runReleasesTool(startedIn,
+                                             self->m_regionBlock ? self->m_blockSession : 0))
+                emit self->estimateShown();
         }
 
         // Always call back so vtkWindowCube can re-evaluate action availability.
@@ -435,6 +463,13 @@ void NoiseController::showResult(const CubeNoiseEstimateResult &result)
             this->clearPreviewIfCurrent(generation);
         });
     }
+
+    // The result owns the overlay now, until its window closes or a newer estimate replaces it.
+    m_blockDrewPreview = false;
+    m_resultDialog = dlg;
+    m_resultRegion = { result.x0, result.x1, result.y0, result.y1, result.channelStart,
+                       result.channelEnd };
+    m_resultGeneration = m_previewGeneration;
 
     if (m_resultHost)
         m_resultHost(dlg);
