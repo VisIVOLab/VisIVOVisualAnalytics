@@ -265,6 +265,8 @@ add_executable(VisIVOTests
     test_live_region_spectra.cpp
     TestRegionModel.h
     test_region_model.cpp
+    TestRegionFillMesh.h
+    test_region_fill_mesh.cpp
     TestRegionFlux.h
     test_region_flux.cpp
     TestRegionMeasure.h
@@ -996,6 +998,29 @@ if (TARGET VTK::CommonDataModel)
         Qt::Core Qt::Test VTK::CommonCore VTK::CommonDataModel)
     add_test(NAME VisIVOImageFitMaps COMMAND VisIVOImageFitMapsTest)
     set_tests_properties(VisIVOImageFitMaps PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# ── The selected region's fill (issue #960) ──────────────────────────────────
+# The real RegionListOverlay, attached to a renderer that is never rendered: the
+# fill is a plain triangulation, so no GL context is needed. A process of its own
+# (VTK, which VisIVOTests does not link), only built where VTK is found.
+if (NOT TARGET VTK::FiltersGeneral)
+    find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel FiltersGeneral RenderingCore)
+endif()
+if (TARGET VTK::FiltersGeneral AND TARGET VTK::RenderingCore AND TARGET Qt6::Gui)
+    add_executable(VisIVORegionFillTest
+        test_region_fill.cpp
+        ${VISIVO_ROOT}/src/gui/RegionListOverlay.cpp
+    )
+    set_target_properties(VisIVORegionFillTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVORegionFillTest PRIVATE
+        ${VISIVO_ROOT}/src ${VISIVO_ROOT}/src/gui)
+    target_link_libraries(VisIVORegionFillTest PRIVATE
+        Qt::Gui Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersGeneral VTK::RenderingCore)
+    add_test(NAME VisIVORegionFill COMMAND VisIVORegionFillTest)
+    set_tests_properties(VisIVORegionFill PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 

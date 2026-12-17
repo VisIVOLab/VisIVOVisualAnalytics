@@ -139,7 +139,6 @@ class vtkImageStack;
 class vtkLegendScaleActorWCS;
 class vtkLookupTable;
 class vtkCellArray;
-class vtkContourTriangulator;
 class vtkLineSource;
 class vtkPoints;
 class vtkPolyData;
@@ -976,7 +975,6 @@ private:
     vtkNew<vtkPolyData> regionPolygonData;
     vtkNew<vtkActor> regionPolygonActor;
     vtkNew<vtkPolyData> regionPolygonFillData;
-    vtkNew<vtkContourTriangulator> regionPolygonTriangulator;
     vtkNew<vtkActor> regionPolygonFillActor;
     void setupRenderer();
     void mouseCallback();

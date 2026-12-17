@@ -201,7 +201,6 @@ class vtkActor;
 class vtkCubeAxesActor;
 class vtkGPUVolumeRayCastMapper;
 class vtkColorTransferFunction;
-class vtkContourTriangulator;
 class vtkCoordinate;
 class vtkFlyingEdges2D;
 class vtkFlyingEdges3D;
@@ -4078,7 +4077,6 @@ protected:
     vtkNew<vtkPolyData> sliceRegionPolygonData;
     vtkNew<vtkActor> sliceRegionPolygonActor;
     vtkNew<vtkPolyData> sliceRegionPolygonFillData;
-    vtkNew<vtkContourTriangulator> sliceRegionPolygonTriangulator;
     vtkNew<vtkActor> sliceRegionPolygonFillActor;
     vtkNew<vtkPoints> slicePvPoints;
     vtkNew<vtkCellArray> slicePvCells;
@@ -4397,7 +4395,6 @@ protected:
     vtkNew<vtkPolyData> momentRegionPolygonData;
     vtkNew<vtkActor> momentRegionPolygonActor;
     vtkNew<vtkPolyData> momentRegionPolygonFillData;
-    vtkNew<vtkContourTriangulator> momentRegionPolygonTriangulator;
     vtkNew<vtkActor> momentRegionPolygonFillActor;
     vtkNew<vtkPoints> momentPvPoints;
     vtkNew<vtkCellArray> momentPvCells;

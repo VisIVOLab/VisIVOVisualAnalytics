@@ -463,7 +463,6 @@ void vtkWindowImage::setupRenderer()
     this->regionAnnulusFillActor->GetProperty()->SetRepresentationToSurface();
     this->regionAnnulusFillActor->VisibilityOff();
     ren->AddActor(this->regionAnnulusFillActor);
-    this->regionPolygonTriangulator->SetInputData(this->regionPolygonFillData);
     vtkNew<vtkPolyDataMapper> regionPolygonMapper;
     regionPolygonMapper->SetInputData(this->regionPolygonData);
     this->regionPolygonActor->SetMapper(regionPolygonMapper);
@@ -472,7 +471,7 @@ void vtkWindowImage::setupRenderer()
     this->regionPolygonActor->VisibilityOff();
     ren->AddActor(this->regionPolygonActor);
     vtkNew<vtkPolyDataMapper> regionPolygonFillMapper;
-    regionPolygonFillMapper->SetInputConnection(this->regionPolygonTriangulator->GetOutputPort());
+    regionPolygonFillMapper->SetInputData(this->regionPolygonFillData);
     this->regionPolygonFillActor->SetMapper(regionPolygonFillMapper);
     this->regionPolygonFillActor->GetProperty()->SetColor(0.2, 0.9, 1.0);
     this->regionPolygonFillActor->GetProperty()->SetOpacity(0.18);
