@@ -191,6 +191,21 @@ CubeUiAssembler::~CubeUiAssembler() = default;
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Moved from class scope: only used in this translation unit.
+QString CubeUiAssembler::blendTooltip(int mode)
+{
+    switch (mode) {
+    case 1:
+        return u"MIP: the brightest value along each ray. Shows the peaks wherever they lie "
+               u"in depth."_s;
+    case 2:
+        return u"MinIP: the faintest value along each ray. For absorption: dark clouds and "
+               u"dips against a bright background."_s;
+    default:
+        return u"Composite: emission and absorption, each voxel adding light and hiding what "
+               u"is behind it, as the opacity ramp (the threshold) says."_s;
+    }
+}
+
 QPixmap CubeUiAssembler::buildLutPreview(const QString &name, int w, int h)
 {
     vtkNew<vtkLookupTable> lut;
@@ -264,15 +279,9 @@ QWidget *CubeUiAssembler::buildThresholdPage()
         cl->addWidget(lbl);
 
         m_comboVolumeMode = new SegmentedToggle();
-        m_comboVolumeMode->addItem(
-                u"Composite"_s,
-                u"Full ray-casting with opacity transfer function."_s);
-        m_comboVolumeMode->addItem(
-                u"MIP"_s,
-                u"Maximum intensity projection along each ray."_s);
-        m_comboVolumeMode->addItem(
-                u"MinIP"_s,
-                u"Minimum intensity projection along each ray."_s);
+        m_comboVolumeMode->addItem(u"Composite"_s, blendTooltip(0));
+        m_comboVolumeMode->addItem(u"MIP"_s, blendTooltip(1));
+        m_comboVolumeMode->addItem(u"MinIP"_s, blendTooltip(2));
         m_comboVolumeMode->setToolTip(
                 u"Choose the volume blending method."_s);
         m_comboVolumeMode->setCurrentIndex(0);

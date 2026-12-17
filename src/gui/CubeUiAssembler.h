@@ -68,6 +68,9 @@ public:
     /// Build a small gradient-ramp pixmap for a named VTK LUT, used as
     /// the icon in color-map combo boxes across the app.
     static QPixmap buildLutPreview(const QString &lutName, int w = 48, int h = 12);
+    /// What each volume blend mode shows (0 Composite, 1 MIP, 2 MinIP): the
+    /// Blend buttons and the View > Volume Rendering menu say the same.
+    static QString blendTooltip(int mode);
 
     /// Build a full-width QToolButton in the canonical sidebar style
     /// (text-only, Expanding size policy, disabled placeholder). Callers

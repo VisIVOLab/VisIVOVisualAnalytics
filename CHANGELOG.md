@@ -13,6 +13,21 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube 3-D view: MinIP rim, cutting-plane colours, Isosurface colour controls and mode (#981)
+
+- **MinIP draws no bright rim along the edge of blank areas, of the default mask or of the cut.**
+  A linear sample between a voxel and a blank or excluded neighbour is a value that exists nowhere
+  in the data; under the minimum projection it climbed through the top of the opacity ramp and was
+  drawn opaque in the top colour. MinIP now reads each voxel as it is (locally and on the
+  backend's renderer); Composite and MIP are unchanged. The Blend buttons say what each mode shows.
+- **The cutting plane's colour map is under 3-D Layers ▸ Cutting plane**, with Edit, bound to the
+  2-D slice's own table: the plane and the slice change together. Any change of that table (map,
+  Edit, Linear/Log/Sqrt, clip, range) repaints the plane in the 3-D view at once, without a click.
+- **Isosurface mode shows Surface color only**: the volume's Color map and Edit are hidden there.
+- **In Isosurface mode the volume and its bar no longer show for a moment** after a colour-map
+  change, Edit, a unit switch, a threshold change, a full-resolution swap or a Local/Remote
+  switch: one step (`applyCube3dMode`) keeps the surface held until the next one arrives.
+
 ### Isosurface legend clear of the colour bar (#976)
 
 - **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the

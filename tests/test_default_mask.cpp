@@ -382,6 +382,33 @@ void TestDefaultMask::aMinimumIntensityRayIgnoresTheExcludedVoxels()
     QVERIFY(double(*std::min_element(dst.begin(), dst.end())) > 3.0);
 }
 
+void TestDefaultMask::minIpReadsVoxelsAsTheyAreSoThereIsNoRim()
+{
+    // Only the minimum-intensity projection reads nearest; the others stay linear.
+    QVERIFY(nearestSamples(kMinIntensityBlend));
+    QVERIFY(!nearestSamples(0));
+    QVERIFY(!nearestSamples(1));
+
+    // Why: a linear sample between a kept voxel and the excluded value above the
+    // data takes every value in between, among them the plateau, which the
+    // opacity draws opaque in the top colour. A ray that grazes the edge of the
+    // footprint can see nothing else, so the edge shows as a bright rim.
+    const double top = 5.0;
+    const Excluded e = excludedValue(kMinIntensityBlend, top, 5.0, -1.f);
+    const double kept = 1.0;
+    int onPlateau = 0;
+    for (int i = 0; i <= 100; ++i) {
+        const double sample = kept + (double(e.value) - kept) * i / 100.0;
+        if (sample > top && sample <= e.plateau)
+            ++onPlateau;
+    }
+    QVERIFY(onPlateau > 0);
+    // Read as they are, the samples are the kept voxel or the excluded one,
+    // never the plateau between them.
+    for (const double sample : { kept, double(e.value) })
+        QVERIFY(!(sample > top && sample <= e.plateau));
+}
+
 void TestDefaultMask::theLargestFiniteValueSkipsBlanks()
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
