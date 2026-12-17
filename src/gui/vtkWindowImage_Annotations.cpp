@@ -606,7 +606,7 @@ void vtkWindowImage::refreshAnnotationOverlay()
                                ann.worldX, ann.worldY,
                                ann.arrowEndX, ann.arrowEndY,
                                visivo::annot::effectiveHeadSize(style),
-                               visivo::annot::shaftDashes(style));
+                               visivo::annot::shaftDashes(style, this->worldPerDisplayPixel()));
             vtkNew<vtkPolyData> arrowData;
             arrowData->SetPoints(pts);
             arrowData->SetLines(cells);
@@ -794,14 +794,16 @@ void vtkWindowImage::applyAnnotationEdit(int id, const QString &text,
     this->refreshAnnotationOverlay();
 }
 
-int vtkWindowImage::annotationAt(int x, int y, vtkRenderer *ren) const
+int vtkWindowImage::annotationAt(int x, int y, vtkRenderer *ren, double *distance) const
 {
     if (!ren || !m_annotationsVisible)
         return 0;
     // Device pixels, as the click's: the tolerance and the text grow with a Retina screen.
     const double dpr = ui->vtk ? ui->vtk->devicePixelRatioF() : 1.0;
     const double kTolerance = 4.0 * dpr;   // as the regions' pick
-    // The last one placed is on top.
+    // The nearest wins; of equal ones the last placed (on top).
+    int best = 0;
+    double bestDistance = kTolerance;
     for (std::size_t i = m_annotations.size(); i-- > 0;) {
         const Annotation &a = m_annotations[i];
         if (!a.visible || i >= m_annotTextActors.size())
@@ -817,12 +819,16 @@ int vtkWindowImage::annotationAt(int x, int y, vtkRenderer *ren) const
         size[1] = std::max(size[1], guess[1] * dpr);
         const auto at = worldToDisplay(ren, a.worldX, a.worldY);
         const auto tip = worldToDisplay(ren, a.arrowEndX, a.arrowEndY);
-        if (visivo::annot::hitsAnnotation(x, y, at[0], at[1], size[0], size[1],
-                                          a.type == Annotation::Arrow, tip[0], tip[1],
-                                          kTolerance))
-            return a.id;
+        const double d = visivo::annot::annotationDistance(
+                x, y, at[0], at[1], size[0], size[1], a.type == Annotation::Arrow, tip[0], tip[1]);
+        if (d <= kTolerance && (best == 0 || d < bestDistance)) {
+            best = a.id;
+            bestDistance = d;
+        }
     }
-    return 0;
+    if (best > 0 && distance)
+        *distance = bestDistance;
+    return best;
 }
 
 void vtkWindowImage::toggleBlink(bool active)

@@ -561,14 +561,16 @@ def labelled_number(texts: list[str], label: str) -> float | None:
     """The number after `label` in a list of labels and values.
 
     The readout cards are label/value pairs in layout order, so the value is
-    simply the next entry — and "64769 / 64769" counts as its first number.
+    simply the next entry — and "64769 / 64769" counts as its first number, and
+    "0.25 Jy/beam" as 0.25 (a statistic carries its unit, #970).
     """
     for position, value in enumerate(texts):
         if value.rstrip(":").strip().lower() != label.rstrip(":").strip().lower():
             continue
         for candidate in texts[position + 1:position + 2]:
             with contextlib_suppress():
-                return float(candidate.split("/")[0].strip())
+                head = candidate.split("/")[0].split()
+                return float(head[0] if head else "")
     return None
 
 
@@ -1198,7 +1200,7 @@ def _region(app: App) -> None:
     minimum = labelled_number(texts, "Min")
     maximum = labelled_number(texts, "Max")
     mean = labelled_number(texts, "Mean")
-    scatter = labelled_number(texts, "Std Dev")
+    scatter = labelled_number(texts, "Std dev")
     if None in (valid, minimum, maximum, mean, scatter):
         raise AssertionError(f"the statistics could not be read: {texts}")
     if valid <= 0:

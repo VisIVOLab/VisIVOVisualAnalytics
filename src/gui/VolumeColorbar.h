@@ -48,12 +48,23 @@ public:
         /// labels are narrower, so its width does not follow the range of the channel on
         /// screen and the picture beside it does not change size (#841).
         QString labelReserve;
-        /// The slim bar of a pane too narrow for the full one: no title, note or
-        /// caption, three ticks, tighter padding (ColourBarLayout.h).
+        /// The slim bar of a pane too narrow for the full one: no title or caption, the ticks
+        /// that fit its height (three on a short bar), a short name and, with slimNote, the
+        /// unit, tighter padding (ColourBarLayout.h).
         bool slim = false;
         /// A slim bar keeps its note (the unit of a Blend channel, whose title is dropped with
         /// the rest): without it, many layers leave bars that say nothing of what they show (#948).
         bool slimNote = false;
+        /// The whole of the title when `title` was shortened to fit (a layer's file name,
+        /// elided); empty when `title` is it. The slim name is made from this (#959).
+        QString fullTitle;
+        /// The file the title names, when it differs from `fullTitle` (a layer's cutout file):
+        /// the second line of the slim bar's tooltip.
+        QString fileName;
+        /// The short name a slim bar keeps above its note: the title without what the strip's
+        /// other bars' titles share (colourbar::slimNames, set by ColourBarColumn); empty for
+        /// none. The whole title is the bar's tooltip while it is slim.
+        QString slimName;
         /// The note broken into short rows (colourbar::kSlimCaptionPx), one sentence per row
         /// first, so a bar whose caption is long still fits a narrow view (#734). A look with
         /// no bar wraps through `slim`, as it did (captionOnly).
@@ -103,6 +114,10 @@ public:
     void setTitle(const QString &title);
     /// A slim bar still writes its note (Look::slimNote).
     void setSlimNote(bool on);
+    /// The untruncated title and the file it names (Look::fullTitle, Look::fileName).
+    void setFullTitle(const QString &title, const QString &fileName = QString());
+    /// The short name a slim bar writes (Look::slimName); the slim bar's width follows.
+    void setSlimName(const QString &name);
     /// Under the title: whether the picture is a visual smoothing or an SPH
     /// reconstruction (ParticleSplatDefaults); empty for none.
     void setNote(const QString &note);
@@ -140,6 +155,9 @@ public:
     /// bar's own strip and labels take (colourbar::textLimitPx), so a long description does not
     /// widen the column (#846); shorter still when Look::noteWrapped.
     static QStringList noteLines(const QFontMetrics &fm, const Look &look);
+    /// The slim bar's name row: Look::slimName on one row, shortened in the middle past
+    /// colourbar::kSlimCaptionPx; empty for none (#959).
+    static QString slimNameRow(const QFontMetrics &fm, const Look &look);
     /// The rows of the title, wrapped like the note.
     static QStringList titleLines(const QFontMetrics &fm, const Look &look);
     /// The rows of the threshold caption, wrapped like the note.
@@ -187,6 +205,11 @@ private:
     /// Repaints this bar and the others of its strip: their rows follow each other's text.
     void refresh();
     void refreshSiblings();
+    /// A slim bar with a short name in a side column shows the whole title as its tooltip, and
+    /// takes the mouse for it (the bars are otherwise transparent to it); every other bar is
+    /// left as it was.
+    void updateToolTip();
+    bool m_tooltipTakesMouse{ false };   ///< updateToolTip() cleared the bar's mouse transparency
 
     Look m_look;
     int m_rightOffset{ 0 };

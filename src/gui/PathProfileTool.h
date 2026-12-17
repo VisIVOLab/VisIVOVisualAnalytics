@@ -53,7 +53,8 @@ public:
 
     /// The sampling width, in pixels.
     int widthPixels() const;
-    /// The path being profiled ("Polyline 1: 4 vertices, 120.4 px"), or what to do.
+    /// The path being profiled ("Polyline 1: 4 vertices, 120.4 px"), or what to do. Empty in an
+    /// image window says how to draw one in the words of the Draw mode.
     void setPathText(const QString &text);
     /// The channel a cube's profile is taken in ("channel 12"); ignored for an image.
     void setChannelText(const QString &text);
@@ -82,6 +83,8 @@ private:
 
     bool m_cube;
     QPointer<QLabel> m_path;
+    QString m_pathText;   ///< the summary of the selected path; empty when none
+    void refreshPathLabel();
     QPointer<QLabel> m_channel;
     QPointer<SegmentedToggle> m_draw;   ///< Line | Polyline; image windows only
     QPointer<QSpinBox> m_width;

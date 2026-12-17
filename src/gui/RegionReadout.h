@@ -123,6 +123,82 @@ inline QString readoutLayerName(const QString &name, int maxChars = 34)
     return elideMiddleChars(n, maxChars);
 }
 
+/// What a cube's region numbers were measured on, in words: the channel (with the spectral
+/// value the cube formats for it, "channel 123 (1420.4 MHz)"), the slice of another axis, or
+/// the map shown (a moment map, by its name). The cube's readout and its statistics say this
+/// in the place the image window puts the layer's name (#970).
+///
+/// @p channel is 0-based, -1 when it is not known. @p spectral is the cube's own text for the
+/// channel, given only when the cube's spectral axis is physical (the caller reads that from the
+/// axis descriptor): empty, the label is the channel's number alone. @p mapName, when given, is
+/// what was measured instead of a channel. @p sliceAxis is the letter of the axis a slice was
+/// cut along when that is not the spectral one.
+inline QString regionSurfaceLabel(int channel, const QString &spectral, const QString &mapName,
+                                  const QString &sliceAxis = QString())
+{
+    if (!mapName.trimmed().isEmpty())
+        return readoutLayerName(mapName, 40);
+    if (channel < 0)
+        return QStringLiteral("current 2D slice");
+    const QString axis = sliceAxis.trimmed();
+    if (!axis.isEmpty())
+        return QStringLiteral("slice %1 along %2").arg(channel + 1).arg(axis);
+    QString label = QStringLiteral("channel %1").arg(channel + 1);
+    const QString value = spectral.trimmed();
+    if (!value.isEmpty())
+        label += QStringLiteral(" (%1)").arg(value);
+    return label;
+}
+
+/// Which map a cube's region was measured on, when it is a map and not a channel: the product
+/// id, empty for a channel. One answer for the readout, the statistics and the flux, so a slice
+/// wearing a moment map is that map in all of them (#970).
+///
+/// A Channels pane (@p onChannels) is a channel. A product pane is its product. Otherwise the 2-D
+/// view's own surface: the slice (a channel, unless it wears a map, @p backdropId) or the moment
+/// the pipeline holds, else the one computed last.
+inline QString regionSurfaceProductId(const QString &paneProduct, bool onChannels,
+                                      bool viewingSlice, const QString &backdropId,
+                                      const QString &pipelineId, const QString &lastComputedId)
+{
+    if (onChannels)
+        return QString();
+    if (!paneProduct.isEmpty())
+        return paneProduct;
+    if (viewingSlice)
+        return backdropId;
+    return pipelineId.isEmpty() ? lastComputedId : pipelineId;
+}
+
+/// The unit of a region's numbers: the map's own when a map was measured, the cube's shown
+/// brightness unit for a channel; "-" (the backend's "none") reads as no unit.
+inline QString regionSurfaceUnit(const QString &productId, const QString &productUnit,
+                                 const QString &brightnessUnit)
+{
+    const QString unit = (productId.isEmpty() ? brightnessUnit : productUnit).trimmed();
+    return unit == QStringLiteral("-") ? QString() : unit;
+}
+
+/// A region's sum and pixel counts on a map shown below the cube's resolution: a displayed
+/// pixel stands for a block of the file's, so Σ and the counts are scaled by the block's area
+/// (on one basis, as regionQuickStats does for the image window) and marked as estimates.
+struct RegionBlockScaled
+{
+    double sum{ 0. };
+    long long validCount{ 0 };
+    long long totalCount{ 0 };
+    bool estimate{ false };
+};
+inline RegionBlockScaled regionScaledByBlock(double sum, long long validCount, long long totalCount,
+                                             double spacingX, double spacingY, bool reduced)
+{
+    if (!reduced)
+        return { sum, validCount, totalCount, false };
+    const double block = std::max(1.0, spacingX) * std::max(1.0, spacingY);
+    return { sum * block, static_cast<long long>(std::llround(validCount * block)),
+             static_cast<long long>(std::llround(totalCount * block)), true };
+}
+
 /// The readout's text for a box @p maxPx wide: @p measure gives a text's width in pixels (its
 /// widest line). The numbers and their unit are never cut: when the one-line text is too wide
 /// the layer's name is shortened (@p layers, from the longest to the shortest form), then the

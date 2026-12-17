@@ -9472,6 +9472,9 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         // Gone with the catalogue tools on a cube without sky coordinates
         // (applyMomentToolGate hides the action).
         QAction *act = actionShowCatalogueOverlay;
+        // The box's text says "N of M shown" once some sources are hidden (#967).
+        m_catalogueLayerCheck = catalogueRow->findChild<QCheckBox *>();
+        refreshCatalogueLayerLabel();
         catalogueRow->setVisible(act->isVisible());
         QObject::connect(act, &QAction::changed, catalogueRow, [catalogueRow, act]() {
             if (catalogueRow->isHidden() == act->isVisible())

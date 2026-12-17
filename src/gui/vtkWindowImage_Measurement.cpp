@@ -18,6 +18,8 @@
 #include "ImageLayerLoadTask.h"
 #include "LUTCustomizerDialog.h"
 #include "LayerListModel.h"
+#include "MeasurementPropertiesBlock.h"
+#include "MeasurementStyleDefaults.h"
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
 #include "qcustomplot.h"
@@ -143,6 +145,65 @@ std::array<double, 2> worldOfVoxel(LayerListModel *layers, const std::array<int,
     return { mo[0] + (p[0] - me[0]) * ms[0], mo[1] + (p[1] - me[2]) * ms[1] };
 }
 
+/// The style a new ruler or angle starts with: the last one set in Measurement Properties,
+/// read once from Settings.ini and kept up to date as it is written (#964).
+visivo::meas::MeasurementStyle &lastMeasurementStyle()
+{
+    static visivo::meas::MeasurementStyle style = visivo::meas::loadLastMeasurementStyle();
+    return style;
+}
+
+/// A line's colour and width from the style.
+void styleLines(const visivo::meas::MeasurementStyle &style, std::initializer_list<vtkActor *> lines)
+{
+    const QColor colour(visivo::meas::lineColour(style));
+    for (vtkActor *line : lines) {
+        if (!line)
+            continue;
+        line->GetProperty()->SetColor(colour.redF(), colour.greenF(), colour.blueF());
+        line->GetProperty()->SetLineWidth(static_cast<float>(visivo::meas::lineWidth(style)));
+    }
+}
+
+/// The segment a-b as the polydata a line actor draws: whole for a solid line, else cut into
+/// dashes of the style's lengths (image pixels).
+void fillLine(vtkPolyData *data, const std::array<double, 2> &a, const std::array<double, 2> &b,
+              const std::array<double, 2> &dash)
+{
+    vtkNew<vtkPoints> points;
+    vtkNew<vtkCellArray> cells;
+    const auto segment = [&](double ax, double ay, double bx, double by) {
+        const vtkIdType i = points->InsertNextPoint(ax, ay, 0.0);
+        const vtkIdType j = points->InsertNextPoint(bx, by, 0.0);
+        cells->InsertNextCell(2);
+        cells->InsertCellPoint(i);
+        cells->InsertCellPoint(j);
+    };
+    if (dash[0] > 0.0) {
+        for (const auto &piece : visivo::regions::dashPolyline({ { a[0], a[1] }, { b[0], b[1] } },
+                                                               false, dash[0], dash[1]))
+            for (std::size_t k = 1; k < piece.size(); ++k)
+                segment(piece[k - 1][0], piece[k - 1][1], piece[k][0], piece[k][1]);
+    } else {
+        segment(a[0], a[1], b[0], b[1]);
+    }
+    data->SetPoints(points);
+    data->SetLines(cells);
+    data->Modified();
+}
+
+void styleLabel(const visivo::meas::MeasurementStyle &style, vtkTextActor *label)
+{
+    if (!label)
+        return;
+    const QColor colour(visivo::meas::labelColour(style));
+    auto *tp = label->GetTextProperty();
+    tp->SetColor(colour.redF(), colour.greenF(), colour.blueF());
+    tp->SetFontSize(visivo::meas::fontSize(style));
+    tp->SetBold(style.bold);
+    tp->SetShadow(style.halo);
+}
+
 vtkRenderer *firstRenderer(vtkRenderWindow *window)
 {
     return window ? window->GetRenderers()->GetFirstRenderer() : nullptr;
@@ -265,6 +326,9 @@ void vtkWindowImage::refreshMeasurementOverlay()
         m_measLabelActor->VisibilityOff();
 
     if (m_measMode != MeasurementMode::None) {
+        // The one in hand is drawn in the colour and width the next one will stay in.
+        styleLines(lastMeasurementStyle(), { m_measLineActor1, m_measLineActor2 });
+        styleLabel(lastMeasurementStyle(), m_measLabelActor);
         const MeasView v = this->measurementView(kind, pts);
         if (v.line1) {
             m_measLine1->SetPoint1(v.a1[0], v.a1[1], 0.0);
@@ -295,7 +359,8 @@ void vtkWindowImage::commitMeasurement()
     for (const auto &p : m_measPoints)
         world.push_back(worldOfVoxel(this->layers, p));
     const MeasView v = this->measurementView(kind, world);
-    const auto &made = m_measurements.add(kind, std::move(world), v.summary);
+    const auto &made = m_measurements.add(kind, std::move(world), v.summary,
+                                          lastMeasurementStyle());
     const QString name = visivo::meas::rowText(made);
     // The one in hand is empty again: the next click starts another.
     this->clearMeasurementDraft();
@@ -344,17 +409,13 @@ void vtkWindowImage::syncMeasurementActors()
         it = m_measActors.erase(it);
     }
     if (ren) {
-        const auto makeLine = [ren](const std::array<double, 2> &a, const std::array<double, 2> &b) {
-            vtkNew<vtkLineSource> source;
-            source->SetPoint1(a[0], a[1], 0.0);
-            source->SetPoint2(b[0], b[1], 0.0);
+        // The line's own polydata, filled below with the style's dashes.
+        const auto makeLine = [ren](vtkPolyData *data) {
             vtkNew<vtkPolyDataMapper> mapper;
-            mapper->SetInputConnection(source->GetOutputPort());
+            mapper->SetInputData(data);
             auto actor = vtkSmartPointer<vtkActor>::New();
             actor->SetMapper(mapper);
-            actor->GetProperty()->SetColor(1.0, 0.65, 0.0);
-            actor->GetProperty()->SetLineWidth(2.0);   // solid: the dashed one is still in hand
-            ren->AddActor(actor);
+            ren->AddActor(actor);   // its colour and width are the measurement's style, below
             return actor;
         };
         for (const auto &m : m_measurements.items()) {
@@ -362,19 +423,20 @@ void vtkWindowImage::syncMeasurementActors()
                 continue;
             const MeasView v = this->measurementView(m.kind, m.world);
             MeasActors actors;
-            if (v.line1)
-                actors.line1 = makeLine(v.a1, v.b1);
-            if (v.line2)
-                actors.line2 = makeLine(v.a2, v.b2);
+            if (v.line1) {
+                actors.ends1 = { v.a1, v.b1 };
+                actors.data1 = vtkSmartPointer<vtkPolyData>::New();
+                actors.line1 = makeLine(actors.data1);
+            }
+            if (v.line2) {
+                actors.ends2 = { v.a2, v.b2 };
+                actors.data2 = vtkSmartPointer<vtkPolyData>::New();
+                actors.line2 = makeLine(actors.data2);
+            }
             if (!v.label.isEmpty()) {
                 actors.label = vtkSmartPointer<vtkTextActor>::New();
                 actors.label->SetInput(v.label.toUtf8().constData());
-                auto *tp = actors.label->GetTextProperty();
-                tp->SetColor(1.0, 0.85, 0.1);
-                tp->SetFontSize(14);
-                tp->SetBold(true);
-                tp->SetShadow(true);
-                CubeWcs::applyOverlayFont(tp);   // ′ and ″ in the label (#877)
+                CubeWcs::applyOverlayFont(actors.label->GetTextProperty());   // ′ and ″ (#877)
                 actors.label->GetPositionCoordinate()->SetCoordinateSystemToWorld();
                 actors.label->SetPosition(v.labelAt[0], v.labelAt[1]);
                 ren->AddViewProp(actors.label);
@@ -388,14 +450,59 @@ void vtkWindowImage::syncMeasurementActors()
             if (it->second.line1) it->second.line1->SetVisibility(m.visible);
             if (it->second.line2) it->second.line2->SetVisibility(m.visible);
             if (it->second.label) it->second.label->SetVisibility(m.visible);
+            styleLines(m.style, { it->second.line1, it->second.line2 });
+            styleLabel(m.style, it->second.label);
+            this->cutMeasurementLines(m, it->second);
         }
     }
+    this->closeMeasurementPropertiesIfGone();
     if (m_actClearAllMeas)
         m_actClearAllMeas->setEnabled(!m_measurements.empty());
     this->refreshOverlayRows();
     this->updateDeleteAction();
     this->syncModeStrip();
     if (ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::cutMeasurementLines(const visivo::meas::Measurement &m, MeasActors &actors)
+{
+    // A dash is a length on the screen, so it is cut for the zoom the window has now.
+    const double perPixel = this->worldPerDisplayPixel();
+    const auto dash = visivo::meas::dashesInImagePixels(m.style, perPixel);
+    if (actors.data1)
+        fillLine(actors.data1, actors.ends1[0], actors.ends1[1], dash);
+    if (actors.data2)
+        fillLine(actors.data2, actors.ends2[0], actors.ends2[1], dash);
+    m_measDashScale = perPixel;
+}
+
+void vtkWindowImage::refreshDashedOverlays(bool force)
+{
+    // A dash keeps its length on the screen: the dashed lines (a ruler's, an arrow's shaft) are
+    // cut again when the zoom changes. A pan or a clipping-range update also modifies the camera,
+    // and only a dashed or dotted line has anything to redo.
+    using visivo::regions::LineStyle;
+    const bool dashedMeasurement = std::any_of(
+            m_measurements.items().begin(), m_measurements.items().end(),
+            [](const visivo::meas::Measurement &m) { return m.style.look.lineStyle != LineStyle::Solid; });
+    const bool dashedArrow = std::any_of(
+            m_annotations.cbegin(), m_annotations.cend(), [](const Annotation &a) {
+                return a.type == Annotation::Arrow && a.style.look.lineStyle != LineStyle::Solid;
+            });
+    if (!dashedMeasurement && !dashedArrow)
+        return;
+    const double perPixel = this->worldPerDisplayPixel();
+    if (!force && std::abs(perPixel - m_measDashScale) <= 1e-3 * std::max(perPixel, 1e-12))
+        return;
+    if (dashedMeasurement)
+        for (const auto &m : m_measurements.items())
+            if (const auto it = m_measActors.find(m.id); it != m_measActors.end())
+                this->cutMeasurementLines(m, it->second);
+    m_measDashScale = perPixel;   // before the arrows' rebuild, which reads the zoom itself
+    if (dashedArrow)
+        this->refreshAnnotationOverlay();   // the arrows are cut for the zoom as they are built
+    else if (ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
 }
 
@@ -478,13 +585,72 @@ void vtkWindowImage::showMeasurementMenu(int id, const QPoint &globalPos)
     QMenu menu;
     menu.setToolTipsVisible(true);
     menu.setTitle(visivo::meas::rowText(*m));
+    QAction *properties = menu.addAction(u"Properties…"_s);
+    properties->setToolTip(u"Edit its colour, line, width and the size of its reading, in the "
+                           u"Inspector."_s);
+    menu.addSeparator();
     QAction *remove = menu.addAction(u"Remove"_s);
     remove->setToolTip(u"Take this %1 off the image."_s.arg(visivo::meas::kindName(m->kind).toLower()));
     const QPointer<vtkWindowImage> self(this);
-    if (menu.exec(globalPos) != remove || !self)
+    QAction *chosen = menu.exec(globalPos);
+    if (!self)
+        return;
+    if (chosen == properties) {
+        this->openMeasurementProperties(id);
+        return;
+    }
+    if (chosen != remove)
         return;
     this->removeMeasurements({ id });
     this->statusBar()->showMessage(u"Measurement removed."_s, 4000);
+}
+
+void vtkWindowImage::openMeasurementProperties(int id)
+{
+    const visivo::meas::Measurement *m = m_measurements.find(id);
+    if (!m)
+        return;
+    if (!m_measPropertiesBlock) {
+        m_measPropertiesBlock = new MeasurementPropertiesBlock(this);
+        m_measPropertiesBlock->hide();   // mounted below
+        QObject::connect(m_measPropertiesBlock, &MeasurementPropertiesBlock::closeRequested, this,
+                         [this]() { this->closeMeasurementProperties(); });
+        QObject::connect(m_measPropertiesBlock, &MeasurementPropertiesBlock::measurementEdited, this,
+                         &vtkWindowImage::applyMeasurementEdit);
+    }
+    m_measPropertiesBlock->showMeasurement(
+            m->id, u"%1 %2"_s.arg(visivo::meas::kindName(m->kind)).arg(m->number), m->style);
+    this->mountToolBlock(u"Measurement Properties"_s, m_measPropertiesBlock);
+    m_measPropertiesBlock->activateWindow();   // a tool window; harmless in the Inspector
+}
+
+void vtkWindowImage::closeMeasurementPropertiesIfGone()
+{
+    // The measurement its properties were open for is gone (removed or cleared).
+    if (m_measPropertiesBlock && !m_measurements.find(m_measPropertiesBlock->measurementId()))
+        this->closeMeasurementProperties();
+}
+
+void vtkWindowImage::closeMeasurementProperties()
+{
+    if (!m_measPropertiesBlock)
+        return;
+    this->unmountToolBlock(u"Measurement Properties"_s, m_measPropertiesBlock);
+    m_measPropertiesBlock->deleteLater();
+    m_measPropertiesBlock = nullptr;
+}
+
+void vtkWindowImage::applyMeasurementEdit(int id, const visivo::meas::MeasurementStyle &style)
+{
+    if (!m_measurements.setStyle(id, style))
+        return;
+    // What the next ruler or angle starts with; written only when it changed.
+    if (!(lastMeasurementStyle() == style)) {
+        lastMeasurementStyle() = style;
+        visivo::meas::saveLastMeasurementStyle(style);
+    }
+    // The actors are shared by every panel, so styling them is the edit in all of them.
+    this->syncMeasurementActors();
 }
 
 void vtkWindowImage::clearMeasurementDraft()

@@ -2803,6 +2803,16 @@ protected:
     std::vector<int> catalogueOverlayLabelIndices;
     QStringList catalogueOverlayLabels;
     QString catalogueOverlaySummary;
+    /// Sources the user chose not to show (#967): not drawn, labelled, hovered or picked on the
+    /// slice. They stay in the table (greyed) and come back with "Show all sources".
+    QSet<int> catalogueOverlayHidden;
+    /// What the overlay was read from (the file's full path); the same file read again keeps
+    /// what was hidden. Empty for a catalogue classified in the headset.
+    QString catalogueOverlaySourceKey;
+    /// True while a click in the table is being answered: syncCatalogueTableSelection() then
+    /// leaves the table alone, or a Cmd-click would drop the rows picked together.
+    bool m_catalogueSelectionFromTable{ false };
+    QPointer<QCheckBox> m_catalogueLayerCheck;   ///< the Layers row: "Catalogue sources (N of M shown)"
     int hoveredCatalogueSourceIndex{ -1 };
     int selectedCatalogueSourceIndex{ -1 };
     double regionAnnulusInnerRadius{ 0.0 };
@@ -3110,6 +3120,14 @@ protected:
     /// @p show false makes the product without opening a pane for it.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
                           const QVector<double> *fullResSpectrum = nullptr, bool show = true);
+    /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
+    /// and the unit its numbers are in; the readout and the statistics both say them (#970).
+    struct RegionSurface
+    {
+        QString text;
+        QString unit;
+    };
+    RegionSurface regionSurface(const QString &paneProduct, bool onChannels) const;
     /// The beam-aware flux of @p region on the map @p image (issue #401):
     /// integrated flux in Jy (a channel) or Jy km/s (a moment 0), its error
     /// from the nearest background region or the map noise, the beam area,
@@ -3173,7 +3191,21 @@ protected:
     void extractCurrentPvDiagram();
     void loadCatalogueOverlay();
     /// Puts parsed entries on the cube and in the table; false when none could be placed.
-    bool installCatalogueOverlay(const CatalogueOverlayParseResult &parsed);
+    /// @p sourceKey names what @p parsed was read from: the same key as the overlay it
+    /// replaces keeps the sources the user hid (empty never does).
+    bool installCatalogueOverlay(const CatalogueOverlayParseResult &parsed,
+                                 const QString &sourceKey = {});
+    /// "Show only selected", "Hide selected" and "Show all sources" of the table's menu (#967).
+    void showOnlyCatalogueSources(const QSet<int> &keep);
+    void hideCatalogueSources(const QSet<int> &hide);
+    void showAllCatalogueSources();
+    void catalogueHiddenSourcesChanged();
+    /// The selected source gets its ring unless it is hidden (#967).
+    bool catalogueSelectionDrawn() const;
+    /// The sources the table has picked together (entry indices).
+    QSet<int> tableSelectedCatalogueEntries() const;
+    /// The Layers row says how many sources are shown once some are hidden.
+    void refreshCatalogueLayerLabel();
     void clearCatalogueOverlay();
     void setCatalogueOverlayVisible(bool visible);
     void rebuildCatalogueOverlay();
