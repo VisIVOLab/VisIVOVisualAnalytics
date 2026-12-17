@@ -11,6 +11,7 @@ class TestAnnotationStyle : public QObject
     Q_OBJECT
 
 private slots:
+    void theDistanceToAnnotationIsTheNearestOfTextAndShaft();
     void aNewArrowsHeadFollowsTheZoom();
     void aFileWithoutStyleLoadsAsTodaysLook();
     void aStyleSurvivesItsJson();

@@ -113,7 +113,7 @@ Shift click selects several rows.
 | *Regions* | one row per region, with the sum and mean measured on it (for example `Box 1 · Box   Σ 12.35 Jy/beam  μ 0.04123`) | the statistics of the region; measures it first when it never was (a point or a region without area opens its properties). A region moved or resized since shows `(region changed)` after its numbers, and a double-click measures it again | *Properties…*, *Analyse*, *Clear Statistics* (forgets the numbers, keeps the region; *Analyse* or a double-click on the row measures it again), *Rename…*, *Hide*, *Delete*, *Export…* |
 | *Overlays* ▸ *name · N sources* | one catalogue overlay (a file, a cross-match, *VLKB compact sources*, *VLKB filaments*…); each one has its own row | selects it: the Catalogue table shows its tab and its settings are in the Inspector | *Hide* or *Show*, *Colour…* (*Band Colours…* for VLKB compact sources, which opens the band colours in the Inspector), *Show Labels*, *Remove* |
 | *Overlays* ▸ *Contours · name* | the image's own contours, and one row for each set of a layer or of a FITS file | the contour settings of that set in the Inspector | *Hide* or *Show*, *Colour…*, *Edit Levels…*, *Remove* |
-| *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | nothing | *Hide* or *Show*, *Delete* |
+| *Overlays* ▸ *Ruler 1 · 20.5′*, *Angle 1 · 91.2°* | a ruler or an angle that stays on the image, with its value | *Measurement Properties* in the Inspector | *Hide* or *Show*, *Properties…*, *Delete* |
 | *Overlays* ▸ *Text 1 · …*, *Arrow 1 · …* | a note or an arrow placed on the image, with its text | nothing | *Hide* or *Show*, *Move…*, *Delete* |
 | *QUAL*, *FIGU*, *SED* rows | Image Quality, a publication figure, a SED fit | *Image Quality*: the result window again. *FIGU*: the Publication Figure dialog with the options the figure was made with (*Open the File* is in the menu). *SED*: the SED window with its photometry and fits | *Remove from Session* and the entries above |
 
@@ -813,7 +813,15 @@ cut there.
   measure again, switch tools or pan and the earlier ones remain, as many as you like. Each is a
   row under *Overlays* in Session Data (`Ruler 1 · 20.5′`, `Angle 1 · 91.2°`) with a check box to
   hide it and *Remove* in its menu and on the Delete key. Right-click on a ruler or an angle on
-  the image has *Remove* too. There is no *Clear Measurement* button.
+  the image has *Properties…* and *Remove* too. There is no *Clear Measurement* button.
+- *Measurement Properties*: *Properties…* in either menu, a double-click on the line, or a
+  double-click on its Session Data row opens, in *Inspector ▸ Parameters*, the colour, the line
+  width, the line style (solid, dashed, dotted) and the size of its reading, with *Bold* and *Halo*
+  for the reading. A custom colour is used for the line and its reading; *Default* is the orange
+  line with the yellow reading. Changes show at once, in every panel, and the last style you set
+  is the start of the next ruler or angle (also the dashed line you see while placing it). A
+  measurement carries its style to the new window when the image is replaced; the Publication
+  Figure does not draw measurements.
 - While a ruler, an angle or an annotation waits for a click, a line at the top of the
   image says which click is next. *Esc* cancels the one being placed and nothing else (a
   second *Esc* leaves the tool); the ones already on the image stay.

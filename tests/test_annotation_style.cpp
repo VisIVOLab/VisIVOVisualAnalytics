@@ -137,9 +137,11 @@ void TestAnnotationStyle::theFigureCarriesColourSizeWeightHaloAndArrow()
 
 void TestAnnotationStyle::aSolidShaftHasNoDashes()
 {
-    QCOMPARE(shaftDashes(AnnotationStyle())[0], 0.0);
-    const auto dashed = shaftDashes(styled());
+    QCOMPARE(shaftDashes(AnnotationStyle(), 3.0)[0], 0.0);
+    const auto dashed = shaftDashes(styled(), 1.0);
     QVERIFY(dashed[0] > 0.0 && dashed[1] > 0.0);
+    // Dashes keep their length on the screen: 4 image pixels per screen pixel, 4 times as long.
+    QCOMPARE(shaftDashes(styled(), 4.0)[0], 4.0 * dashed[0]);
 }
 
 void TestAnnotationStyle::aClickFindsTheTextOrTheShaft()
@@ -230,4 +232,15 @@ void TestAnnotationStyle::aNewArrowsHeadFollowsTheZoom()
     QCOMPARE(headForZoom(0.1), kDefaultHeadSize);
     QCOMPARE(headForZoom(0.0), 0.0);
     QCOMPARE(headForZoom(1e9), kMaxHeadSize);
+}
+
+void TestAnnotationStyle::theDistanceToAnnotationIsTheNearestOfTextAndShaft()
+{
+    // Inside the text: 0. Beside it: the gap. An arrow from (100, 100) to (200, 100): the shaft.
+    QCOMPARE(annotationDistance(120, 108, 100, 100, 60, 14, false, 0, 0), 0.0);
+    QCOMPARE(annotationDistance(95, 105, 100, 100, 60, 14, false, 0, 0), 5.0);
+    QCOMPARE(annotationDistance(150, 130, 100, 100, 60, 14, true, 200, 100), 16.0);   // the text is nearer
+    QCOMPARE(annotationDistance(190, 103, 100, 100, 60, 14, true, 200, 100), 3.0);
+    // The corner is measured as a distance, not as a square.
+    QVERIFY(annotationDistance(170, 120, 100, 100, 60, 14, false, 0, 0) > 11.0);   // 10 across, 6 up
 }

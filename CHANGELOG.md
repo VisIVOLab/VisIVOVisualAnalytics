@@ -13,6 +13,18 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Ruler and Angle styles (#964)
+
+- **Rulers and angles have a style.** Colour, line width, line style (solid, dashed, dotted) and
+  the size of the reading, with bold and halo, edited from *Properties…* (right-click on the
+  line or on its Session Data row), a double-click on the line or on the row, in a *Measurement
+  Properties* block of *Inspector ▸ Parameters* built on the region style editor. Changes show at
+  once in every panel; the last style set is the start of the next measurement. Measurements
+  from before, or with no style set, look as they did (orange line, yellow reading). A dashed or
+  dotted ruler or arrow keeps the same dash length on the screen at any zoom (the arrow's dashes
+  used to scale with the image). A double-click or right click that could hit a note, a ruler or
+  a region opens the nearest one, a note before a ruler before a region on a tie.
+
 ### Profile hint follows the draw mode (#963)
 
 - With Profile armed, the prompt over the image and the Mode strip name the one gesture of the
