@@ -3252,18 +3252,19 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // setExclusive(false) let the user check Circle and Polygon together, which left the viewer
     // in an undefined region mode. Each action keeps its own toggled() handler, which tears its
     // mode down; the per-pane gates (applyMomentToolGate) still say which can arm.
-    this->m_pointerGroup = visivo::makePointerGroup(
-            this, { this->actionBoxRegion.data(), this->actionCircleRegion.data(),
-                    this->actionPolygonRegion.data(), this->actionAnnulusRegion.data(),
-                    this->actionPolylineRegion.data(), ui->actionExtractSpectrum,
-                    this->actionExtractPvDiagram.data(), this->m_actKinematicLasso.data(),
-                    this->actionPickSpectrum3d.data() });
+    this->m_pointerGroup = visivo::makePointerGroup(this);
+    for (const visivo::CubePointerTool tool : visivo::kCubePointerTools)
+        visivo::addToPointerGroup(this->m_pointerGroup, this->pointerActionFor(tool));
     // The lasso's "Refine on 2-D map" takes the slice pointer too, without being an action of
     // the group: arming any other tool ends it (the lasso itself keeps it, it is its own mode).
+    // Connected to changed(), which Qt emits BEFORE toggled(): the refine gives the interactor
+    // style and the cursor back first, so the tool being armed finds them as it expects. On
+    // toggled() it would run after the probe's, the PV's and the pick's own handlers and
+    // overwrite what they just set (#968).
     for (QAction *a : m_pointerGroup->actions())
         if (a != this->m_actKinematicLasso.data())
-            QObject::connect(a, &QAction::toggled, this, [this](bool on) {
-                if (on && this->m_lassoEditActive)
+            QObject::connect(a, &QAction::changed, this, [this, a]() {
+                if (a->isChecked() && this->m_lassoEditActive)
                     this->endLassoEdit();
             });
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
@@ -11740,8 +11741,8 @@ void vtkWindowCube::refreshPaneActiveStyles()
     // shortcut is otherwise the maximized-pane restore, and stays disabled while
     // neither applies so an idle Esc never steals the key from a focused child.
     if (m_escRestoreShortcut)
-        m_escRestoreShortcut->setEnabled(armed2d || armed3d || m_maximizedPane >= 0
-                                         || m_paneGrid->rowMaximised());
+        m_escRestoreShortcut->setEnabled(armed2d || armed3d || lassoSuspended()
+                                         || m_maximizedPane >= 0 || m_paneGrid->rowMaximised());
     for (int i = 0; i < 4; ++i) {
         const bool active = (m_activePane == i) && !m_rowSelected;
         const bool armedHere = (armed3d && m_slots[i].view.kind == ViewId::View3D)
@@ -12494,6 +12495,11 @@ bool vtkWindowCube::anyTool2dArmed() const
             || m_lassoEditActive;   // the lasso's refine takes the slice pointer too (#968)
 }
 
+bool vtkWindowCube::lassoSuspended() const
+{
+    return !m_lassoActive && m_lassoHasSeed;
+}
+
 bool vtkWindowCube::anyTool3dArmed() const
 {
     const auto armed = [](const QAction *a) { return a && a->isChecked(); };
@@ -12516,21 +12522,45 @@ bool vtkWindowCube::paneIsArmedTarget(int slot) const
     return false;
 }
 
+QAction *vtkWindowCube::pointerActionFor(visivo::CubePointerTool tool) const
+{
+    using visivo::CubePointerTool;
+    switch (tool) {
+    case CubePointerTool::BoxRegion:       return actionBoxRegion.data();
+    case CubePointerTool::CircleRegion:    return actionCircleRegion.data();
+    case CubePointerTool::PolygonRegion:   return actionPolygonRegion.data();
+    case CubePointerTool::AnnulusRegion:   return actionAnnulusRegion.data();
+    case CubePointerTool::PolylineRegion:  return actionPolylineRegion.data();
+    case CubePointerTool::ExtractSpectrum: return ui->actionExtractSpectrum;
+    case CubePointerTool::PvPath:          return actionExtractPvDiagram.data();
+    case CubePointerTool::KinematicLasso:  return m_actKinematicLasso.data();
+    case CubePointerTool::Pick3dSpectrum:  return actionPickSpectrum3d.data();
+    }
+    return nullptr;
+}
+
 bool vtkWindowCube::disarmArmedTools()
 {
-    bool any = false;
     // The lasso's refine is inside the lasso: Esc leaves it first, the next Esc the lasso.
     if (m_lassoEditActive) {
         this->endLassoEdit();
-        any = true;
-    } else {
-        // The group holds every tool that takes the pointer (#968): one list, not a copy of it.
-        for (QAction *a : m_pointerGroup ? m_pointerGroup->actions() : QList<QAction *>()) {
-            if (a && a->isChecked()) {
-                a->setChecked(false);   // its own toggled() handler tears the tool down
-                any = true;
-            }
+        this->statusBar()->showMessage(u"Tool disarmed."_s, 2000);
+        return true;
+    }
+    bool any = false;
+    // The group holds every tool that takes the pointer (#968): one list, not a copy of it.
+    for (QAction *a : m_pointerGroup ? m_pointerGroup->actions() : QList<QAction *>()) {
+        if (a && a->isChecked()) {
+            a->setChecked(false);   // its own toggled() handler tears the tool down
+            any = true;
         }
+    }
+    // A lasso that another tool displaced keeps its selection and its controls, and has no lit
+    // button to click off: with nothing armed, Esc closes it. After the armed tools, before
+    // the pane restore (#968).
+    if (!any && lassoSuspended()) {
+        this->clearKinematicLassoSelection();
+        any = true;
     }
     if (any)
         this->statusBar()->showMessage(u"Tool disarmed."_s, 2000);
@@ -14655,7 +14685,7 @@ void vtkWindowCube::restorePaneMaximize()
     m_activePane = wasActive;
     m_rowSelected = false;
     if (m_escRestoreShortcut)
-        m_escRestoreShortcut->setEnabled(anyTool2dArmed() || anyTool3dArmed());
+        m_escRestoreShortcut->setEnabled(anyTool2dArmed() || anyTool3dArmed() || lassoSuspended());
     applyPaneLayout(m_preMaxPaneCount);     // re-applies frame/column visibility + fits
 }
 

@@ -20,6 +20,7 @@
 #include <QObject>
 #include <QString>
 
+#include <array>
 #include <initializer_list>
 
 namespace visivo {
@@ -169,6 +170,30 @@ inline void addToPointerGroup(QActionGroup *group, QAction *action)
     action->setCheckable(true);
     group->addAction(action);
 }
+
+/// The tools of the cube window that take the pointer. The window builds its group from this
+/// list (one switch maps each to its action, so a new entry cannot be left without one), and a
+/// test pins what is in it: dropping the lasso or the 3-D pick fails there.
+enum class CubePointerTool
+{
+    BoxRegion,
+    CircleRegion,
+    PolygonRegion,
+    AnnulusRegion,
+    PolylineRegion,
+    ExtractSpectrum,   ///< the probe
+    PvPath,
+    KinematicLasso,    ///< acts in the 3-D view
+    Pick3dSpectrum,    ///< acts in the 3-D view
+};
+
+inline constexpr std::array<CubePointerTool, 9> kCubePointerTools{
+    CubePointerTool::BoxRegion,       CubePointerTool::CircleRegion,
+    CubePointerTool::PolygonRegion,   CubePointerTool::AnnulusRegion,
+    CubePointerTool::PolylineRegion,  CubePointerTool::ExtractSpectrum,
+    CubePointerTool::PvPath,          CubePointerTool::KinematicLasso,
+    CubePointerTool::Pick3dSpectrum,
+};
 
 /// True when some action of the group other than `self` is checked. Asked from `self`'s
 /// toggled(false): the group unchecks the old tool only after the new one is already checked,

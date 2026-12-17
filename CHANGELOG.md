@@ -22,7 +22,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   rules are unchanged.
 - **The lasso keeps its selection when another tool takes over.** Arming a slice tool only stops the
   lasso from listening; its selection and its Inspector controls stay, and clicking *Kinematic Lasso*
-  again resumes. Turning the lasso off yourself, or *Esc*, still closes it.
+  again resumes. Turning the lasso off yourself closes it, and so does *Esc* with nothing armed.
 - **Refine on 2-D map is a tool too.** It ends when another tool is armed, arming it turns off the
   slice tool that was on, the slice wears the armed border meanwhile, and *Esc* leaves the refine
   before the lasso.

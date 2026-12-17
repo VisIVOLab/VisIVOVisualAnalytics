@@ -1482,13 +1482,13 @@ void vtkWindowCube::setLassoEditActive(bool on)
 
 void vtkWindowCube::endLassoEdit()
 {
+    // Through the button, with its signals: its toggled(false) disables the Add/Subtract row
+    // and ends the mode. The button may be lit without the mode (it was refused, or the mask
+    // changed under it), and the mode may be on without it, so both are checked.
+    if (this->m_lassoEditToggle && this->m_lassoEditToggle->isChecked())
+        this->m_lassoEditToggle->setChecked(false);
     if (this->m_lassoEditActive)
         this->setLassoEditActive(false);
-    // The button may be lit without the mode (it was refused, or the mask changed under it).
-    if (this->m_lassoEditToggle) {
-        QSignalBlocker blk(this->m_lassoEditToggle);
-        this->m_lassoEditToggle->setChecked(false);
-    }
 }
 
 bool vtkWindowCube::mapDisplayToFullVoxel(int dx, int dy, int &outX, int &outY) const
@@ -1721,6 +1721,7 @@ void vtkWindowCube::clearKinematicLassoSelection()
     if (this->m_lassoCountLabel) this->m_lassoCountLabel->setText(u"-"_s);
     // Back to the start: re-arm the call-to-action so it's obvious a click is needed.
     if (this->m_lassoActive) this->showLassoHint(true);
+    this->refreshPaneActiveStyles();   // Esc has nothing left to close here
 }
 
 void vtkWindowCube::applyLassoMask(const QString &mode)
