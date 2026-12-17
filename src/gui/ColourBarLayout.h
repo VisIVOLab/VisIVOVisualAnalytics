@@ -173,11 +173,14 @@ inline int slimBarWidth(int labelsPx, int notePx = 0, int namePx = 0)
 /// The short names a slim column's bars keep above their unit (#959): each title without the
 /// prefix every bar's title shares ("Hi-GAL Mosaic 160 um", "Hi-GAL Mosaic 250 um" become
 /// "160 um", "250 um"). The prefix is cut at a word boundary, so "250" and "2500" are not cut
-/// to "0". A lone bar, titles that are all alike, or a title that is only the shared prefix keep
-/// the whole title: a name must never come out empty. Empty titles stay empty and do not count
-/// towards the prefix.
+/// to "0". Titles that are all alike, or a title that is only the shared prefix, keep the whole
+/// title. A column of fewer than two bars has no name at all: the name tells bars apart, and a
+/// lone bar widened by a title could push a narrow pane from slim to hidden. Empty titles stay
+/// empty and do not count towards the prefix.
 inline QStringList slimNames(const QStringList &titles)
 {
+    if (titles.size() < 2)
+        return QStringList(titles.size(), QString());
     QStringList names = titles;
     QStringList used;
     for (const QString &t : titles)

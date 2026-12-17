@@ -193,10 +193,21 @@ void VolumeColorbar::setSlimName(const QString &name)
 
 void VolumeColorbar::updateToolTip()
 {
-    const bool named = m_look.slim && !m_look.slimName.isEmpty();
+    // Only in a side column (a ColourBarColumn that is not an overlay): the bar then stands in
+    // a gutter with nothing to click on. A bar attached straight to a view, or in an overlay
+    // column (the 3-D views, whose column is transparent to the mouse as a whole), gets no
+    // tooltip and is left as its owner made it.
+    const auto *column = qobject_cast<const ColourBarColumn *>(parentWidget());
+    const bool named = m_look.slim && !m_look.slimName.isEmpty() && column && !column->isOverlay();
     const QString whole = m_look.fullTitle.isEmpty() ? m_look.title : m_look.fullTitle;
     setToolTip(named ? whole : QString());
-    setAttribute(Qt::WA_TransparentForMouseEvents, !named);
+    if (named && !m_tooltipTakesMouse && testAttribute(Qt::WA_TransparentForMouseEvents)) {
+        m_tooltipTakesMouse = true;
+        setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    } else if (!named && m_tooltipTakesMouse) {
+        m_tooltipTakesMouse = false;
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);   // as it was before we took it
+    }
 }
 
 void VolumeColorbar::setSlimNote(bool on)
@@ -434,6 +445,8 @@ bool VolumeColorbar::event(QEvent *event)
     case QEvent::Show:
     case QEvent::ParentAboutToChange:   // the strip it leaves
     case QEvent::ParentChange:          // the strip it joins
+        if (event->type() == QEvent::ParentChange)
+            updateToolTip();   // a side column gives the tooltip, anything else does not
         refreshSiblings();
         break;
     default:

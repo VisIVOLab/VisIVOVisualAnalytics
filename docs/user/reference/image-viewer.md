@@ -401,7 +401,7 @@ the single bar. The strip never takes more than a quarter of the window's width:
 with many layers the bars go slim and, if that is still too much, stand in two or three
 rows one above the other. A slim bar keeps every label that fits its height (three on a
 short bar), a short name (the layer's name without the words all the layers share, so
-"Hi-GAL Mosaic 160 um" reads "160 um") and its unit; hover it for the whole name. A bar's top colour is the
+"Hi-GAL Mosaic 160 um" reads "160 um") and its unit; hover it for the whole name (side strips only). A bar's top colour is the
 colour the picture adds at that value, after the balance of *Colour by wavelength*.
 *Publication Figure…* draws
 the blend as it looks on screen, with the same bars beside the plot.

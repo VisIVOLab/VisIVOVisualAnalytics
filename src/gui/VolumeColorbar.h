@@ -202,9 +202,11 @@ private:
     /// Repaints this bar and the others of its strip: their rows follow each other's text.
     void refresh();
     void refreshSiblings();
-    /// A slim bar with a short name shows the whole title as its tooltip, and then takes the
-    /// mouse (the bars are otherwise transparent to it); any other bar lets it through.
+    /// A slim bar with a short name in a side column shows the whole title as its tooltip, and
+    /// takes the mouse for it (the bars are otherwise transparent to it); every other bar is
+    /// left as it was.
     void updateToolTip();
+    bool m_tooltipTakesMouse{ false };   ///< updateToolTip() cleared the bar's mouse transparency
 
     Look m_look;
     int m_rightOffset{ 0 };

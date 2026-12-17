@@ -309,8 +309,10 @@ void TestColourBarLayout::slimNamesDropThePrefixTheBarsShare()
     // No shared word: nothing to drop.
     QCOMPARE(cb::slimNames({ u"Density"_s, u"Pressure"_s }),
              QStringList({ u"Density"_s, u"Pressure"_s }));
-    // A lone bar, and bars with the same title, keep the whole title.
-    QCOMPARE(cb::slimNames({ u"Hi-GAL Mosaic 160 um"_s }), QStringList({ u"Hi-GAL Mosaic 160 um"_s }));
+    // A lone bar has no name (a title would widen it for nothing); bars with the same title keep
+    // the whole title.
+    QCOMPARE(cb::slimNames({ u"Hi-GAL Mosaic 160 um"_s }), QStringList({ QString() }));
+    QCOMPARE(cb::slimNames({}), QStringList());
     QCOMPARE(cb::slimNames({ u"Flux"_s, u"Flux"_s }), QStringList({ u"Flux"_s, u"Flux"_s }));
     QCOMPARE(cb::slimNames({ u"Jy/beam"_s, u"Jy/beam"_s }), QStringList({ u"Jy/beam"_s, u"Jy/beam"_s }));
     // A title that is only the shared prefix is not emptied.
@@ -318,7 +320,6 @@ void TestColourBarLayout::slimNamesDropThePrefixTheBarsShare()
     // Empty titles stay empty and take no part in the prefix.
     QCOMPARE(cb::slimNames({ u"cube_a"_s, QString(), u"cube_b"_s }),
              QStringList({ u"a"_s, QString(), u"b"_s }));
-    QCOMPARE(cb::slimNames({}), QStringList());
 }
 
 void TestColourBarLayout::aShortBarShedsRowsBeforeItsStrip()
