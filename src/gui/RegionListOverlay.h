@@ -91,7 +91,7 @@ public:
     }
 
     /// The selected region's fill actor (for tests).
-    vtkActor *fillActor() const { return m_fillActor; }
+    vtkActor *fillActor() const;
 
     /// Show or hide every actor at once (the list is kept).
     void setVisible(bool visible);

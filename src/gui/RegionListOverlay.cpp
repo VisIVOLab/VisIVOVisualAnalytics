@@ -403,3 +403,8 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
     m_pointData->Modified();
     m_handleData->Modified();
 }
+
+vtkActor *RegionListOverlay::fillActor() const
+{
+    return m_fillActor;
+}
