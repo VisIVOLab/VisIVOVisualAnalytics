@@ -17,8 +17,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 - With Profile armed, the prompt over the image and the Mode strip name the one gesture of the
   chosen *Draw* mode: *Profile: drag a line on the image* for a line, *Profile: click points,
-  double-click to finish* for a path, each with *Esc cancels*. The Region strip's Path says the same.
-  They change as soon as *Draw* does.
+  double-click to finish* for a path, each with *Esc cancels*. The Region strip's Path says the same,
+  and so does the line of text under *Draw* in Inspector ▸ Parameters. They change as soon as
+  *Draw* does.
 - A profile along a path saves with *Save profile as PNG…* and *Save profile as CSV…*; a spectrum
   keeps *Save spectrum as…*.
 
