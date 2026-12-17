@@ -23,6 +23,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **The cutting plane's colour map is under 3-D Layers ▸ Cutting plane**, with Edit, bound to the
   2-D slice's own table: the plane and the slice change together. Any change of that table (map,
   Edit, Linear/Log/Sqrt, clip, range) repaints the plane in the 3-D view at once, without a click.
+  On a Remote view the slice's map is sent to the backend's plane too, from either picker.
 - **Isosurface mode shows Surface color only**: the volume's Color map and Edit are hidden there.
 - **In Isosurface mode the volume and its bar no longer show for a moment** after a colour-map
   change, Edit, a unit switch, a threshold change, a full-resolution swap or a Local/Remote

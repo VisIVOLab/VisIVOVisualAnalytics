@@ -260,7 +260,8 @@ prints its one spectral value once.
   line of sight, good for finding emission), *MinIP* (faintest sample, for
   absorption). Hover a button for what it shows. MinIP reads each voxel as it
   is (no blending between neighbours), so the edge of a blank area or of the
-  default mask shows no bright rim; Composite and MIP blend as before.
+  default mask shows no bright rim; Composite and MIP blend as before. The price
+  is that MinIP looks blockier than the others when you zoom in close.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.

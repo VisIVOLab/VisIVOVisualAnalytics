@@ -263,8 +263,8 @@ inline Excluded excludedValue(int blendMode, double dataMax, double span, float 
     return e;
 }
 
-/// Whether the volume reads its voxels as they are (nearest) rather than blended
-/// between neighbours (linear). MinIP does: it takes the smallest sample on the
+/// How the volume reads between voxels in a blend mode: nearest (the voxels as they
+/// are) or linear (blended between neighbours). MinIP reads nearest: it takes the smallest sample on the
 /// ray, and a linear sample between a real voxel and an excluded or blank one is
 /// a value that exists nowhere in the data. Between a voxel and the excluded value
 /// above the data it climbs through the opacity's plateau and is drawn opaque in
@@ -272,9 +272,11 @@ inline Excluded excludedValue(int blendMode, double dataMax, double span, float 
 /// between a voxel and the blank value below it, it is the smallest sample on
 /// every ray that grazes the edge. Nearest has only the voxels' own values.
 /// Composite and MIP are not changed.
-inline bool nearestSamples(int blendMode)
+enum class Interpolation { Linear, Nearest };
+
+inline Interpolation interpolationFor(int blendMode)
 {
-    return blendMode == kMinIntensityBlend;
+    return blendMode == kMinIntensityBlend ? Interpolation::Nearest : Interpolation::Linear;
 }
 
 /// The largest finite value of ``count`` voxels (nothing if none is finite).

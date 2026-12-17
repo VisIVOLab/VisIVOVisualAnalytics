@@ -1160,11 +1160,8 @@ void vtkWindowCube::setupCubeRenderer()
     vtkNew<vtkVolumeProperty> volumeProperty;
     volumeProperty->SetColor(this->volumeColorTransferFunction);
     volumeProperty->SetScalarOpacity(this->volumeOpacity);
-    // Linear, but MinIP reads the voxels as they are (visivo::defmask::nearestSamples).
-    if (visivo::defmask::nearestSamples(this->m_volumeBlendMode))
-        volumeProperty->SetInterpolationTypeToNearest();
-    else
-        volumeProperty->SetInterpolationTypeToLinear();
+    // Linear, but MinIP reads the voxels as they are (visivo::defmask::interpolationFor).
+    this->setVolumeInterpolation(volumeProperty, this->m_volumeBlendMode);
     vtkNew<vtkGPUVolumeRayCastMapper> volumeMapper;
     volumeMapper->SetInputConnection(this->cubeDisplaySource->GetOutputPort());
     // The mode chosen so far (Composite unless set before the volume existed,

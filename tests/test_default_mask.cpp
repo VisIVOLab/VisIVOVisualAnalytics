@@ -382,13 +382,17 @@ void TestDefaultMask::aMinimumIntensityRayIgnoresTheExcludedVoxels()
     QVERIFY(double(*std::min_element(dst.begin(), dst.end())) > 3.0);
 }
 
-void TestDefaultMask::minIpReadsVoxelsAsTheyAreSoThereIsNoRim()
+void TestDefaultMask::theBlendModeChoosesHowTheVolumeReadsBetweenVoxels()
 {
-    // Only the minimum-intensity projection reads nearest; the others stay linear.
-    QVERIFY(nearestSamples(kMinIntensityBlend));
-    QVERIFY(!nearestSamples(0));
-    QVERIFY(!nearestSamples(1));
+    // Only the minimum-intensity projection reads nearest; the others stay linear. The
+    // view sets this on its volume property at its setup and at every blend change.
+    QCOMPARE(interpolationFor(kMinIntensityBlend), Interpolation::Nearest);
+    QCOMPARE(interpolationFor(0), Interpolation::Linear);
+    QCOMPARE(interpolationFor(1), Interpolation::Linear);
+}
 
+void TestDefaultMask::aLinearSampleOnTheEdgeIsTheMinIpRim()
+{
     // Why: a linear sample between a kept voxel and the excluded value above the
     // data takes every value in between, among them the plateau, which the
     // opacity draws opaque in the top colour. A ray that grazes the edge of the

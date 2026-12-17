@@ -1858,7 +1858,13 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         qDebug().noquote()
                 << QStringLiteral("[remote-iso] debounce fired checked=%1")
                            .arg(ui->actionIsosurface->isChecked());
-        if (this->cubeOpenWatcher.isRunning() || !ui->actionIsosurface->isChecked()) {
+        if (!ui->actionIsosurface->isChecked()) {
+            return;
+        }
+        // A swap of the data is still being applied: try again, so the surface hidden
+        // until then is always replaced.
+        if (this->cubeOpenWatcher.isRunning()) {
+            this->isosurfaceDebounceTimer.start(150);
             return;
         }
 
@@ -2654,6 +2660,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                  this->statusMessageClearTimer.stop();
                                  this->statusBar()->showMessage(result.errorMessage);
                              }
+                             this->discardIsosurface();
                              this->setCubeRenderModeLocally(false);
                              ui->actionVolume->setChecked(true);
                              ui->vtkCube->renderWindow()->Render();
@@ -3444,6 +3451,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->setCubeOpenActionsEnabled(false);
     ui->actionIsosurface->setChecked(false);
     ui->actionVolume->setChecked(true);
+    this->discardIsosurface();   // a surface of the cube it replaces
     this->setCubeRenderModeLocally(false);
     this->setRemoteCubeDisplayState(RemoteCubeDisplayState::Preview);
     this->startRemotePreviewLoad();
@@ -3775,6 +3783,16 @@ void vtkWindowCube::applyColorMapByName(const QString &name)
         this->broadcastLinkedColour();
 }
 
+void vtkWindowCube::setVolumeInterpolation(vtkVolumeProperty *property, int blendMode)
+{
+    if (!property)
+        return;
+    if (visivo::defmask::interpolationFor(blendMode) == visivo::defmask::Interpolation::Nearest)
+        property->SetInterpolationTypeToNearest();
+    else
+        property->SetInterpolationTypeToLinear();
+}
+
 void vtkWindowCube::applyVolumeBlendMode(int idx)
 {
     // Tracked for linked-views sync, and recorded even before the volume
@@ -3797,12 +3815,7 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     // MinIP reads the voxels as they are, so a sample between a voxel and a
     // blank or excluded neighbour is not a value of its own (no bright rim along
     // the footprint edge). The refined blocks share this property.
-    if (auto *property = this->volume->GetProperty()) {
-        if (visivo::defmask::nearestSamples(idx))
-            property->SetInterpolationTypeToNearest();
-        else
-            property->SetInterpolationTypeToLinear();
-    }
+    this->setVolumeInterpolation(this->volume->GetProperty(), idx);
     // The masked copy's excluded voxels depend on the blend mode (#755).
     this->refreshMaskedVolume();
     // And the threshold is the mask's start in every blend mode.
@@ -3939,6 +3952,15 @@ void vtkWindowCube::applySliceLutByName(const QString &name)
             this->lutSlice->SetTableValue(i, tmp[n - 1 - i].data());
     }
     this->lutSlice->Modified();
+
+    // A streamed view colours its cutting plane on the backend: it takes the name too
+    // (from the 2-D Display's picker, the plane's, and the editor).
+    if (this->m_effectiveRenderMode == RenderMode::Remote) {
+        QVariantMap cmd;
+        cmd[u"type"_s] = u"set_slice_lut"_s;
+        cmd[u"name"_s] = name;
+        this->sendRemoteRenderStateCommand(cmd);
+    }
 
     if (this->active2dWin() && this->viewingSlice()) {
         this->active2dWin()->Render();
@@ -7766,9 +7788,15 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // The surface on screen was made from the data this swap replaces (another sampling,
     // or the same cube in another unit): out of sight until the new one arrives, but the
     // mode is not undone, and the volume does not stand in for it (applyCube3dMode, below).
-    this->m_isoStale = true;
-    for (vtkActor *surface : this->isoSurfaceActors())
-        surface->SetVisibility(0);
+    // A swap made in Volume mode leaves nothing to wait for: the surface is dropped, so a
+    // later switch to Isosurface shows the volume until the new surface is made.
+    if (ui->actionIsosurface->isChecked() && this->isosurfaceMeshHeld()) {
+        this->m_isoStale = true;
+        for (vtkActor *surface : this->isoSurfaceActors())
+            surface->SetVisibility(0);
+    } else {
+        this->discardIsosurface();
+    }
     // Fields added to the box (issue #525) are read again on the grid now drawn.
     this->fieldsFollowMainCube();
     if (result.momentImageData) {
@@ -7940,6 +7968,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
                     ui->actionIsosurface->setChecked(false);
                     ui->actionVolume->setChecked(true);
                 }
+                this->discardIsosurface();
                 this->setCubeRenderModeLocally(false);
             } else {
                 // Push the isosurface recompute well after the GPU has settled
@@ -16233,6 +16262,9 @@ void vtkWindowCube::changeCubeRender()
     // the master; suppressed when this switch is itself a linked-driven update).
     if (this->m_linkViews && !this->m_applyingLinkedUpdate)
         this->broadcastLinkedRenderMode();
+    // A surface left hidden by a swap is of the data before it: nothing to show or wait for.
+    if (this->m_isoStale)
+        this->discardIsosurface();
     if (ui->actionIsosurface->isChecked()) {
         this->scheduleIsosurfaceRecompute();
         // The surface held stays (the volume only stands in where there is none yet).
@@ -16598,6 +16630,7 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
             }
             auto *source = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
             if (!source) {
+                this->discardIsosurface();   // nothing to compute from: the volume stands in
                 return;
             }
 
@@ -16653,6 +16686,7 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
                                  this->statusBar()->showMessage(result.errorMessage.isEmpty()
                                                                         ? u"Remote isocontour is empty."_s
                                                                         : result.errorMessage);
+                                 this->discardIsosurface();
                                  this->setCubeRenderModeLocally(false);
                                  ui->actionVolume->setChecked(true);
                                  ui->vtkCube->renderWindow()->Render();
@@ -17518,8 +17552,26 @@ void vtkWindowCube::setCubeRenderModeLocally(bool isosurfaceMode)
 
 bool vtkWindowCube::isosurfaceMeshHeld() const
 {
-    // The actor is made with its first mesh and kept (replaced, never emptied).
-    return this->currentIsosurfaceActor != nullptr;
+    return this->m_isoHeld && this->currentIsosurfaceActor != nullptr;
+}
+
+void vtkWindowCube::discardIsosurface()
+{
+    // No surface to wait for (a failed or empty compute, a cube replaced, a swap made in
+    // Volume mode): the surface leaves the scene, so the volume stands in again instead of
+    // an empty view. The actor stays for its colour, which the next surface takes over.
+    this->m_isoHeld = false;
+    this->m_isoStale = false;
+    this->m_isoDrawnValues.clear();
+    if (ui->vtkCube && ui->vtkCube->renderWindow()) {
+        if (auto *renderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()) {
+            if (this->currentIsosurfaceActor && renderer->HasViewProp(this->currentIsosurfaceActor))
+                renderer->RemoveActor(this->currentIsosurfaceActor);
+        }
+    }
+    this->removeIsoExtraActors();
+    this->refreshIsoLegend();
+    this->applyCube3dMode();
 }
 
 void vtkWindowCube::applyCube3dMode()
@@ -17547,6 +17599,7 @@ void vtkWindowCube::applyCube3dMode()
 void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
 {
     if (!result.mesh || result.mesh->GetNumberOfPoints() == 0 || result.mesh->GetNumberOfPolys() == 0) {
+        this->discardIsosurface();   // no surface to wait for: the volume stands in
         return;
     }
     // The isosurface fetch is async; if the representation was switched back to
@@ -17592,6 +17645,7 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
         this->persistentStatusActive = false;
         this->statusMessageClearTimer.stop();
         this->statusBar()->showMessage(u"Remote isocontour mesh has invalid bounds."_s);
+        this->discardIsosurface();
         this->setCubeRenderModeLocally(false);
         ui->actionVolume->setChecked(true);
         ui->vtkCube->renderWindow()->Render();
@@ -17698,6 +17752,7 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
     }
     this->applyIsoLevelStyle();
     this->m_isoStale = false;
+    this->m_isoHeld = true;
     apply3dRenderingVisibility();   // a fresh isosurface must honour the layer toggle
     qDebug().noquote()
             << QStringLiteral("[perf][isosurface] actor creation+swap: %1 ms")

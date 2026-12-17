@@ -201,6 +201,7 @@ class vtkAxisActor2D;
 class vtkActor;
 class vtkCubeAxesActor;
 class vtkGPUVolumeRayCastMapper;
+class vtkVolumeProperty;
 class vtkColorTransferFunction;
 class vtkCoordinate;
 class vtkFlyingEdges2D;
@@ -2063,6 +2064,7 @@ protected:
     /// Full user-interaction path: update state, apply pipeline, Render.
     void applyColorMapByName(const QString &name);
     void applyVolumeBlendMode(int idx);  // 0=Composite, 1=MIP, 2=MinIP
+    static void setVolumeInterpolation(vtkVolumeProperty *property, int blendMode);
     /// Cinematic lighting of the 3-D volume (issue #101): shading from the
     /// data's gradients and screen-space ambient occlusion. A look for figures
     /// and talks; colours, threshold and colour bar keep their meaning.
@@ -3749,7 +3751,9 @@ protected:
     /// The surface on screen belongs to the data before a swap (full resolution, a new
     /// unit): hidden, not replaced by the volume, until the new one arrives.
     bool m_isoStale{ false };
+    bool m_isoHeld{ false };           ///< a surface made from this cube is in the scene
     bool isosurfaceMeshHeld() const;   ///< a surface (maybe stale) is there to draw
+    void discardIsosurface();          ///< no surface to wait for: out of the scene, volume stands in
     /// THE place that makes the scene follow the mode: in Isosurface mode the volume and
     /// its bar never show once there is a surface, whichever path just touched the
     /// colours, the unit, the threshold or the data. Cheap when nothing has to change.
