@@ -84,11 +84,11 @@ def differences(out: Path, cases: list[tuple[str, ...]]) -> Path:
     paper, the label if left out): inside the inset's rectangle of the left
     eye, the level-0 reference and the absolute difference from it (largest
     over the colour channels) of the whole level, the tier-1 blocks and the
-    tier-2 inset as the page shows it over tier 1, each with its PSNR. The
+    tier-2 inset as the page shows it over tier 1, each with the PSNR of that
+    left-eye patch (the run's ``rect_psnr`` is the mean of both eyes). The
     colour images of the tiers look alike at print size; the differences show
     where each tier corrects."""
-    cols = [("whole", "whole", "whole level"), ("blocks", "blocks", "tier 1: blocks"),
-            ("composite", "inset_composite", "tier 2: inset, as shown")]
+    cols = [("whole", "whole level"), ("blocks", "tier 1: blocks"), ("composite", "tier 2: inset, as shown")]
     side = (WIDTH - 0.55) / 4
     fig, axes = plt.subplots(len(cases), 4, figsize=(WIDTH, len(cases) * (side + 0.32)),
                              squeeze=False, constrained_layout=True)
@@ -96,7 +96,6 @@ def differences(out: Path, cases: list[tuple[str, ...]]) -> Path:
         raw = json.loads((out / label / "raw.json").read_text())
         img = out / label / "img"
         pname, view = tag.rsplit("_", 1)
-        rec = next(r for r in raw["records"] if r["pose"] == pname and r["crop"] == (view == "crop"))
         r = _left_rect(raw, pname)
         name = name[0] if name else label
 
@@ -110,16 +109,21 @@ def differences(out: Path, cases: list[tuple[str, ...]]) -> Path:
         a.imshow(ref.astype(np.uint8), interpolation="nearest")
         a.set_title("level-0 reference", fontsize=6)
         a.set_ylabel(f"{name}, {nx}\u00d7{ny}\u00d7{nz}\n{pname}, {'crop' if view == 'crop' else 'whole volume'}", fontsize=6)
-        for j, (key, metric, title) in enumerate(cols, start=1):
-            d = np.abs(patch(key) - ref).max(axis=2)
-            m = rec["metrics"].get(metric)
+        for j, (key, title) in enumerate(cols, start=1):
             a = axes[i, j]
-            im = a.imshow(d, cmap="magma", vmin=0, vmax=DIFF_MAX, interpolation="nearest")
-            a.set_title(title + (f"\n{m['rect_psnr']:.1f} dB" if m else ""), fontsize=6)
+            if not (img / f"{tag}_{key}.png").exists():      # e.g. no tier-2 frame in this case
+                a.set_title(title, fontsize=6)
+                a.text(0.5, 0.5, "not drawn", ha="center", va="center", fontsize=6, transform=a.transAxes)
+                continue
+            frame = patch(key)
+            im = a.imshow(np.abs(frame - ref).max(axis=2), cmap="magma", vmin=0, vmax=DIFF_MAX,
+                          interpolation="nearest")
+            a.set_title(f"{title}\n{M.psnr(frame, ref):.1f} dB", fontsize=6)
         for a in axes[i]:
             a.set_xticks([])
             a.set_yticks([])
-        cb = fig.colorbar(im, ax=axes[i, 1:].tolist(), location="right", shrink=0.9, pad=0.01, aspect=25)
+        cb = fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(0, DIFF_MAX), "magma"), ax=axes[i, 1:].tolist(),
+                          location="right", shrink=0.9, pad=0.01, aspect=25)
         cb.ax.tick_params(labelsize=5, width=0.4, length=2)
         cb.set_label("|difference| (8-bit levels)", fontsize=5)
     path = out / "vr_refinement_tiers_differences.pdf"
