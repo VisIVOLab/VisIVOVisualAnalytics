@@ -26,6 +26,17 @@ through a default mask, and every tool takes its parameters in the Inspector.
   A column with a single bar has no name (nothing to tell apart), and the tooltip shows in the side
   column only, not in the overlay columns of the 3-D views.
 
+### Regions: the light fill follows a concave polygon (#960)
+
+- **A notch is no longer filled.** The light fill of the selected polygon, and of the polygon being
+  drawn (image window, cube slice and moment windows), is now triangulated by one exact routine
+  (`RegionFill.h`) instead of `vtkContourTriangulator`, whose ear clipping could cut a triangle across a
+  notch of a simple concave polygon: on a six-vertex outline of 4231 pixels it shaded 5351. The fill
+  now covers the outline's area and nothing else, annuli included (a ring is filled between its
+  loops); the outline and the statistics were already right. The Publication Figure draws outlines
+  only, so it was not affected. Tests: `TestRegionFillMesh` (areas, start and direction, a seeded run of
+  random polygons) and `VisIVORegionFillTest` (the real overlay).
+
 ### Image window: units, readouts and results row (#948)
 
 - **Blend channel bars follow *Show as*.** Changing the display unit of a layer (or of the base) now

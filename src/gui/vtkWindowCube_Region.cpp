@@ -415,8 +415,7 @@ void vtkWindowCube::refreshRegionOverlay()
                                       vtkPolyData *annulusFillData, vtkActor *annulusFillActor,
                                       vtkPoints *polygonPoints, vtkCellArray *polygonCells,
                                       vtkPolyData *polygonData, vtkActor *polygonActor,
-                                      vtkPolyData *polygonFillData, vtkContourTriangulator *polygonTriangulator,
-                                      vtkActor *polygonFillActor) {
+                                      vtkPolyData *polygonFillData, vtkActor *polygonFillActor) {
         if (!imageData || this->regionMode == RegionMode::None || !this->regionValid) {
             topActor->VisibilityOff();
             bottomActor->VisibilityOff();
@@ -534,15 +533,13 @@ void vtkWindowCube::refreshRegionOverlay()
                 polygonData->SetLines(polygonCells);
                 polygonData->Modified();
                 if (drawVertices.size() >= 3) {
-                    polygonFillData->SetPoints(polygonPoints);
-                    polygonFillData->SetLines(polygonCells);
-                    polygonFillData->Modified();
-                    if (closed) {
-                        polygonTriangulator->Update();
-                        polygonFillActor->SetVisibility(true);
-                    } else {
-                        polygonFillActor->SetVisibility(false);
-                    }
+                    // The fill is the outline's own triangles, a notch included (#960).
+                    std::vector<visivo::regions::Vec2> outline;
+                    outline.reserve(drawVertices.size());
+                    for (const auto &v : drawVertices)
+                        outline.push_back({ double(v[0]), double(v[1]) });
+                    const bool filled = RegionListOverlay::buildFill(polygonFillData, { outline });
+                    polygonFillActor->SetVisibility(closed && filled);
                 } else {
                     polygonFillActor->SetVisibility(false);
                 }
@@ -570,7 +567,7 @@ void vtkWindowCube::refreshRegionOverlay()
                   this->sliceRegionAnnulusFillCells, this->sliceRegionAnnulusFillData,
                   this->sliceRegionAnnulusFillActor, this->sliceRegionPolygonPoints,
                   this->sliceRegionPolygonCells, this->sliceRegionPolygonData, this->sliceRegionPolygonActor,
-                  this->sliceRegionPolygonFillData, this->sliceRegionPolygonTriangulator,
+                  this->sliceRegionPolygonFillData,
                   this->sliceRegionPolygonFillActor);
     updateOverlay(draftWin == this->momentWin.GetPointer()
                           ? vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0))
@@ -585,7 +582,7 @@ void vtkWindowCube::refreshRegionOverlay()
                   this->momentRegionAnnulusFillActor, this->momentRegionPolygonPoints,
                   this->momentRegionPolygonCells, this->momentRegionPolygonData,
                   this->momentRegionPolygonActor, this->momentRegionPolygonFillData,
-                  this->momentRegionPolygonTriangulator, this->momentRegionPolygonFillActor);
+                  this->momentRegionPolygonFillActor);
 
     // On a Product pane the draft is drawn as a region of a one-region list,
     // placed like the list there (RegionPanePlacement.h).
