@@ -471,6 +471,67 @@ void TestColourBarLayout::theIsoLegendKeepsTheRowsThatFit()
     QCOMPARE(rowsThatFit(0, 100, 16), 0);
 }
 
+void TestColourBarLayout::theIsoLegendNeverOverlapsTheBars()
+{
+    namespace il = visivo::isolegend;
+    // Bars of one to three stacked fields (as stackBars does), several legend widths, panes from
+    // a narrow one to a maximised one, and level counts up to the kMaxLevels order.
+    for (const int slim : { 0, 1 }) {
+    for (const int bars : { 0, 1, 2, 3 }) {
+        const int margin = slim ? cb::kSlimMargin : cb::kColumnMargin;
+        const int dataGap = slim ? cb::kSlimGap : cb::kDataGap;
+        const int barW = 96;
+        const int barsReach = bars == 0 ? 0 : bars * barW + (bars - 1) * cb::kBarGap;
+        for (const int fullW : { 90, 130, 190 }) {
+            const int compactW = fullW - 50;
+            for (int paneW = 200; paneW <= 2400; paneW += 37) {
+                const il::Placement p = il::place(paneW, barsReach, fullW, compactW, slim);
+                if (p.form == il::Form::Hidden) {
+                    QCOMPARE(p.width, 0);
+                    continue;
+                }
+                QCOMPARE(p.width, p.form == il::Form::Full ? fullW : compactW);
+                QCOMPARE(p.margin, margin);
+                // The strip as the column makes it: gap to the data, reach, margin.
+                const int reach = std::max(barsReach, p.rightOffset + p.width);
+                const int strip = dataGap + reach + margin;
+                QVERIFY2(strip <= paneW * il::kStripShare, qPrintable(QString::number(paneW)));
+                // Rectangles in the strip's pixels, x from its left edge.
+                const QRect legend(strip - margin - p.rightOffset - p.width, 0, p.width, 100);
+                const QRect barBlock(strip - margin - barsReach, 0, barsReach, 100);
+                if (bars > 0) {
+                    QVERIFY2(!legend.intersects(barBlock),
+                             qPrintable(u"pane %1 bars %2 legend %3"_s.arg(paneW).arg(bars).arg(fullW)));
+                    // A gap, not just no overlap.
+                    QVERIFY(barBlock.left() - legend.right() - 1 >= cb::kBarGap);
+                }
+                QVERIFY(legend.left() >= dataGap);   // clear of the data side too
+            }
+        }
+    }
+    }
+    // The wider the pane, the fuller the legend; it never grows back after shrinking away.
+    int rank = 0;
+    for (int paneW = 200; paneW <= 2400; paneW += 10) {
+        const il::Form f = il::place(paneW, 200, 140, 90).form;
+        const int r = f == il::Form::Hidden ? 0 : f == il::Form::Compact ? 1 : 2;
+        QVERIFY(r >= rank);
+        rank = r;
+    }
+    QCOMPARE(rank, 2);
+    // No bars: the legend stands at the strip's edge.
+    QCOMPARE(il::place(1000, 0, 140, 90).rightOffset, 0);
+    // Rows: for every pane height and level count the legend's rows end above the bottom reserve.
+    for (int h = 200; h <= 1200; h += 53) {
+        for (int levels = 1; levels <= 12; ++levels) {
+            const int rowHeight = 16, room = h - 44 - 48 - 40;
+            const int shown = il::rowsThatFit(levels, room, rowHeight);
+            if (shown >= 0)
+                QVERIFY((shown + (shown < levels ? 1 : 0)) * rowHeight <= std::max(room, rowHeight));
+        }
+    }
+}
+
 void TestColourBarLayout::the3dBarFollowsWhatIsColoured()
 {
     // Volume mode with a volume on screen: the volume's bar (threshold caption and all).

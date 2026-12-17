@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ColourBarColumn.h"
 #include "ColourBarLayout.h"
 #include "IsoLevels.h"
 
@@ -10,11 +11,12 @@
 
 /// The legend of the 3-D view's isosurfaces (issue #526): one row per level,
 /// highest first, with its colour, its value and its opacity. Floats at the
-/// right edge of the view's colour-bar strip (ColourBarColumn), where the
-/// volume's colour bar is when the volume is drawn, so it is never over the
-/// data, and lets the mouse through. Drawn like that
-/// bar: light text with a dark halo, no box, so it reads on any background.
-class IsoLegend : public QWidget
+/// left of the bars in the view's colour-bar strip (ColourBarColumn), so it is
+/// never over the data nor over a bar, and lets the mouse through. The unit is
+/// said once, under the header. In a narrow pane the opacity column goes, then
+/// the legend (visivo::isolegend::place). Drawn like the bars: light text with
+/// a dark halo, no box, so it reads on any background.
+class IsoLegend : public QWidget, public ColourBarStripItem
 {
     Q_OBJECT
 
@@ -26,8 +28,11 @@ public:
     /// What it lists; `unit` follows each value. An empty list shows nothing.
     void setLevels(const QVector<visivo::isolevels::Level> &levels, const QString &unit);
 
-    /// The text of a row: the level's value, then its opacity in percent.
-    static QString rowText(const visivo::isolevels::Level &level, const QString &unit);
+    /// The text of a row: the level's value, then its opacity in percent unless `compact`.
+    static QString rowText(const visivo::isolevels::Level &level, bool compact = false);
+
+    int stripRightOffset() const override { return m_rightOffset; }
+    void placeInStrip() override { this->relayout(); }
     /// The last row when `hidden` levels do not fit above the host's bottom reserve.
     static QString moreText(int hidden);
 
@@ -36,9 +41,12 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    void reposition();
+    void reposition();   ///< relayout(), then re-fits the strip
+    void relayout();     ///< size and place, from the bars and the pane now
 
     QVector<visivo::isolevels::Level> m_levels;
     QString m_unit;
     int m_rowsShown = 0;
+    int m_rightOffset = 0;
+    visivo::isolegend::Form m_form = visivo::isolegend::Form::Hidden;
 };

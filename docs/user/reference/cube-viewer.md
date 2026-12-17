@@ -276,8 +276,11 @@ prints its one spectral value once.
   each other (depth peeling). The table's columns and rows size themselves to
   the level values and the spin boxes. *Apply* draws them without closing the
   editor; changing only colours or opacities needs no new extraction. A legend
-  at the right edge lists each level highest first with its value and
-  opacity. With levels in use the threshold no longer moves the surfaces (it
+  in the colour-bar strip, left of the bars, lists each level highest first with its value and
+  opacity; the unit is written once under the header. In a narrow pane the opacity column goes
+  first and then the legend (the table in the Inspector has everything). It never covers a bar
+  or the cutting plane's caption; like the bars, it stands over the picture's margin and moves
+  aside from the data, or beside the view when the pane is too narrow for that. With levels in use the threshold no longer moves the surfaces (it
   still drives the volume); *One surface at the threshold* goes back. A level
   above the data's maximum has no surface and is named in the status bar; the
   surfaces together are bounded to 4 M triangles, sampling the cube as for one

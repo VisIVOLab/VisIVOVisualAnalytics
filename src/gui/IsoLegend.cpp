@@ -11,7 +11,6 @@
 #include <cmath>
 
 namespace {
-constexpr int kMargin = 12;   // from the view's right edge
 constexpr int kTop = 44;      // clear of the view's header controls
 constexpr int kPad = 8;
 constexpr int kSwatch = 12;
@@ -21,7 +20,6 @@ constexpr int kGap = 6;
 IsoLegend::IsoLegend(QWidget *parent)
     : QWidget(parent)
 {
-    setProperty(ColourBarColumn::kColourBarItem, true);   // it stands in the bars' strip
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_TranslucentBackground);
     QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -51,11 +49,12 @@ void IsoLegend::setLevels(const QVector<visivo::isolevels::Level> &levels, const
     update();
 }
 
-QString IsoLegend::rowText(const visivo::isolevels::Level &level, const QString &unit)
+QString IsoLegend::rowText(const visivo::isolevels::Level &level, bool compact)
 {
-    return QStringLiteral("%1   %2 %")
-            .arg(visivo::isolevels::label(level.value, unit))
-            .arg(static_cast<int>(std::lround(level.opacity * 100.0)));
+    const QString value = visivo::isolevels::label(level.value);
+    if (compact)
+        return value;
+    return QStringLiteral("%1   %2 %").arg(value).arg(static_cast<int>(std::lround(level.opacity * 100.0)));
 }
 
 bool IsoLegend::eventFilter(QObject *obj, QEvent *event)
@@ -67,42 +66,65 @@ bool IsoLegend::eventFilter(QObject *obj, QEvent *event)
 
 void IsoLegend::reposition()
 {
+    this->relayout();
+    if (auto *column = qobject_cast<ColourBarColumn *>(parentWidget()))
+        column->refit();   // the strip is as wide as what stands in it
+}
+
+void IsoLegend::relayout()
+{
     QWidget *p = parentWidget();
     if (!p)
         return;
+    namespace il = visivo::isolegend;
     const QFontMetrics fm(font());
-    int text = fm.horizontalAdvance(QStringLiteral("Isosurfaces"));
-    for (const auto &level : m_levels)
-        text = std::max(text, kSwatch + kGap + fm.horizontalAdvance(rowText(level, m_unit)));
+    // Header: the name, and the unit once under it (not on every row).
+    int headerW = fm.horizontalAdvance(QStringLiteral("Isosurfaces"));
+    if (!m_unit.isEmpty())
+        headerW = std::max(headerW, fm.horizontalAdvance(m_unit));
+    int fullText = headerW, compactText = headerW;
+    for (const auto &level : m_levels) {
+        fullText = std::max(fullText, kSwatch + kGap + fm.horizontalAdvance(rowText(level, false)));
+        compactText = std::max(compactText, kSwatch + kGap + fm.horizontalAdvance(rowText(level, true)));
+    }
+    // The strip's own pane (the column's host), not the strip: its form depends on the room.
+    const QWidget *pane = p->parentWidget() ? p->parentWidget() : p;
+    const il::Placement plan = m_levels.isEmpty()
+            ? il::Placement{}
+            : il::place(pane->width(), ColourBarColumn::barsReach(p), kPad + fullText + kPad,
+                        kPad + compactText + kPad, ColourBarColumn::anySlim(p));
+    m_form = plan.form;
+    const int kMargin = plan.margin;   // as the bars' own, slim or not
+    m_rightOffset = plan.rightOffset;
+    if (plan.form == il::Form::Hidden) {
+        m_rowsShown = -1;
+        setGeometry(p->width() - kMargin - m_rightOffset, kTop, 0, 0);
+        return;
+    }
     // The rows that fit above the host's bottom reserve (the 3-D view's channel
     // slider, ColourBarColumn::setBottomReserve); the others are counted in a
     // last "+N more" row, highest levels kept.
+    const int headerRows = m_unit.isEmpty() ? 1 : 2;
     const int rowHeight = fm.height() + 2;
     const int room = p->height() - kTop - std::max(kMargin, ColourBarColumn::bottomReserveOf(p))
-            - (kPad + fm.height() + 4 + kPad);
+            - (kPad + headerRows * fm.height() + 4 + kPad);
     const int total = static_cast<int>(m_levels.size());
-    m_rowsShown = visivo::isolegend::rowsThatFit(total, room, rowHeight);
+    m_rowsShown = il::rowsThatFit(total, room, rowHeight);
     if (m_rowsShown < 0) {
-        // Not even the header and the "+N more" line fit above the slider.
-        setGeometry(p->width() - kMargin, kTop, 0, 0);
-        if (auto *column = qobject_cast<ColourBarColumn *>(p))
-            column->refit();
+        m_form = il::Form::Hidden;
+        setGeometry(p->width() - kMargin - m_rightOffset, kTop, 0, 0);
         return;
     }
-    if (m_rowsShown < total)
-        text = std::max(text, fm.horizontalAdvance(moreText(total - m_rowsShown)));
-    const int w = kPad + text + kPad;
+    const int w = plan.width;   // the "+N more" line is elided to it when painted
     const int rows = m_rowsShown + (m_rowsShown < total ? 1 : 0);
-    const int h = kPad + fm.height() + 4 + rows * rowHeight + kPad;
-    setGeometry(p->width() - w - kMargin, kTop, w, h);
+    const int h = kPad + headerRows * fm.height() + 4 + rows * rowHeight + kPad;
+    setGeometry(p->width() - w - kMargin - m_rightOffset, kTop, w, h);
     raise();   // above the render surface
-    if (auto *column = qobject_cast<ColourBarColumn *>(p))
-        column->refit();   // the strip is as wide as what stands in it
 }
 
 void IsoLegend::paintEvent(QPaintEvent *)
 {
-    if (m_levels.isEmpty() || m_rowsShown < 0)
+    if (m_levels.isEmpty() || m_rowsShown < 0 || m_form == visivo::isolegend::Form::Hidden)
         return;
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -120,7 +142,12 @@ void IsoLegend::paintEvent(QPaintEvent *)
     };
     int y = kPad + fm.ascent();
     label(kPad, y, QStringLiteral("Isosurfaces"));
+    if (!m_unit.isEmpty()) {
+        y += fm.height();
+        label(kPad, y, m_unit);
+    }
     y += fm.height() + 4;
+    const bool compact = m_form == visivo::isolegend::Form::Compact;
     // Highest level first: the inner surface of an emission peak is the top row.
     const int total = static_cast<int>(m_levels.size());
     const int last = total - std::min(m_rowsShown, total);
@@ -133,11 +160,11 @@ void IsoLegend::paintEvent(QPaintEvent *)
         painter.setPen(QColor(255, 255, 255, 160));
         painter.setBrush(level.colour);
         painter.drawRect(kPad, top, kSwatch, kSwatch);
-        label(kPad + kSwatch + kGap, y, rowText(level, m_unit));
+        label(kPad + kSwatch + kGap, y, rowText(level, compact));
         y += fm.height() + 2;
     }
     if (last > 0)
-        label(kPad, y, moreText(last));
+        label(kPad, y, fm.elidedText(moreText(last), Qt::ElideRight, width() - 2 * kPad));
 }
 
 QString IsoLegend::moreText(int hidden)

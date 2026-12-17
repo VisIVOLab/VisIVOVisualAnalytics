@@ -17,12 +17,26 @@ class QPainter;
 class QStackedWidget;
 class QTimer;
 
+/// A widget other than a VolumeColorbar that stands in the strip (the isosurface legend). The
+/// strip counts it in its width and asks it to place itself, left of the bars, whenever a bar
+/// or the pane changes.
+class ColourBarStripItem
+{
+public:
+    virtual ~ColourBarStripItem() = default;
+    /// From the strip's right edge to this item's right edge, as placeInStrip last set it.
+    virtual int stripRightOffset() const = 0;
+    /// Works out the item's size and place from the bars now in the strip and the pane's width;
+    /// never re-fits the strip (the strip is asking).
+    virtual void placeInStrip() = 0;
+};
+
 /// The strip beside a view that holds its colour bars (issue #682): the bars
 /// are never drawn over the data. The view and the column sit side by side in
 /// a host (ColourBarColumn::wrap), so the data viewport is narrower by the
 /// column, locally, on a streamed frame and in a ray-traced image alike. The
 /// column is as wide as the bars in it (VolumeColorbar, IsoLegend: attach them
-/// to the column; they stand side by side from its right edge) and has no width
+/// to the column; the bars stand side by side from its right edge, an IsoLegend left of them) and has no width
 /// at all when none is shown. Its background is the view's, so the strip reads
 /// as part of the picture; a saved picture adds the same strip (see
 /// renderexport::Annotations::columnWidth).
@@ -31,9 +45,11 @@ class ColourBarColumn : public QWidget
     Q_OBJECT
 
 public:
-    /// A widget other than a VolumeColorbar that stands in the strip sets this
-    /// property to true (setProperty), and is placed by its own code.
-    static constexpr const char *kColourBarItem = "colourBarItem";
+    /// The furthest reach of the VolumeColorbars shown on `host` from the stack's right edge
+    /// (their widths and gaps), not counting any ColourBarStripItem; 0 with none.
+    static int barsReach(const QWidget *host);
+    /// Whether a bar shown on `host` is slim (a narrow pane): the strip then keeps tighter gaps.
+    static bool anySlim(const QWidget *host);
 
     explicit ColourBarColumn(QWidget *parent = nullptr);
 
@@ -215,6 +231,8 @@ private:
     bool m_lastNone{ false };
     double m_lastRight{ 0.0 };   ///< the data's right edge as last logged (log throttle)
     std::function<std::optional<double>()> m_dataRight;
+    bool m_placingItems{ false };
+    void placeItems();   ///< asks each ColourBarStripItem to place itself
     void stackWithinShare(const QList<VolumeColorbar *> &bars);
     void placeOverlay();
     /// Overlay or beside the view, by the host's shape (visivo::colourbar::bar3dBesideView).

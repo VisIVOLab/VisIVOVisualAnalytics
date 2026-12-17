@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Isosurface legend clear of the colour bar (#976)
+
+- **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the
+  colour-bar strip, left of the bars (and of the cutting plane's caption), at any pane size, with the bars' own
+  gaps (slim bars included). The
+  unit is written once under the header instead of on every row; in a narrow pane the opacity
+  column is dropped, then the legend, so the strip never takes more than half of the pane.
+  Saved pictures and movie frames carry the bars as before, with no blank band where the legend
+  stands on screen.
+
 ### Cube catalogue: hidden sources follow into VR, Cmd-click picks several on the slice (#974)
 
 - **The headset drops what the desktop hides.** Hide selected, Show only selected and Show all

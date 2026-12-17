@@ -39,6 +39,7 @@ private slots:
     void tooNarrowPaneHidesTheBar();
     void aBottomReserveKeepsTheBarClearOfTheSlider();
     void theIsoLegendKeepsTheRowsThatFit();
+    void theIsoLegendNeverOverlapsTheBars();
     void theMasterBarStandsOnlyWhereNothingElseHasBars();
     void the3dBarFollowsWhatIsColoured();
     void the3dBarIsDecidedOncePerState();
