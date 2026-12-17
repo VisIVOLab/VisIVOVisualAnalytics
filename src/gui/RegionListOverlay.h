@@ -23,7 +23,6 @@
 #include <vector>
 
 class vtkActor;
-class vtkContourTriangulator;
 class vtkPolyData;
 class vtkRenderer;
 class vtkTextActor;
@@ -61,6 +60,13 @@ public:
     /// The cyan the drawing tools have always used, for a region with no colour.
     static std::array<unsigned char, 3> colour(const visivo::regions::Region &region);
 
+    /// Fill @p out with the triangles of a filled outline, mapped to the world by
+    /// @p toWorld (the identity when empty): `loops[0]` is the outline, `loops[1]`
+    /// a hole in it. The same fill the overlay draws for the selected region, for the
+    /// polygon a window is drawing. Returns whether there is anything to draw.
+    static bool buildFill(vtkPolyData *out, const std::vector<std::vector<visivo::regions::Vec2>> &loops,
+                          const ToWorld &toWorld = ToWorld());
+
     RegionListOverlay();
     ~RegionListOverlay();
     RegionListOverlay(const RegionListOverlay &) = delete;
@@ -83,6 +89,9 @@ public:
     {
         update(list, knobOffset, ToWorld());
     }
+
+    /// The selected region's fill actor (for tests).
+    vtkActor *fillActor() const;
 
     /// Show or hide every actor at once (the list is kept).
     void setVisible(bool visible);
@@ -109,7 +118,6 @@ private:
     Layer &layerFor(double width, bool selected);
     std::vector<Layer> m_layers;
     vtkSmartPointer<vtkPolyData> m_fillData;
-    vtkSmartPointer<vtkContourTriangulator> m_fillTriangulator;
     vtkSmartPointer<vtkActor> m_fillActor;
     vtkSmartPointer<vtkPolyData> m_pointData;       ///< point regions
     vtkSmartPointer<vtkActor> m_pointActor;

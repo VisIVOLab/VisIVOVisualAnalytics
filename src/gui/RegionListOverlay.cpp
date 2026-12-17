@@ -1,10 +1,10 @@
 #include "RegionListOverlay.h"
 #include "CubeWcsUtil.h"
+#include "RegionFill.h"
 
 #include <vtkActor.h>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
-#include <vtkContourTriangulator.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -64,6 +64,28 @@ void applyOffset(vtkPolyDataMapper *mapper, double units)
 
 }   // namespace
 
+bool RegionListOverlay::buildFill(vtkPolyData *out, const std::vector<std::vector<Vec2>> &loops,
+                                  const ToWorld &toWorld)
+{
+    out->Initialize();
+    const visivo::regions::FillMesh mesh = visivo::regions::triangulateFill(loops);
+    if (mesh.triangles.empty())
+        return false;
+    vtkNew<vtkPoints> points;
+    for (const Vec2 &p : mesh.points) {
+        const auto w = toWorld ? toWorld(p) : std::array<double, 3>{ p[0], p[1], 0.0 };
+        points->InsertNextPoint(w[0], w[1], w[2]);
+    }
+    vtkNew<vtkCellArray> triangles;
+    for (const auto &t : mesh.triangles) {
+        const vtkIdType ids[3] = { t[0], t[1], t[2] };
+        triangles->InsertNextCell(3, ids);
+    }
+    out->SetPoints(points);
+    out->SetPolys(triangles);
+    return true;
+}
+
 std::array<unsigned char, 3> RegionListOverlay::colour(const Region &r)
 {
     const QColor c(r.color);
@@ -75,7 +97,6 @@ std::array<unsigned char, 3> RegionListOverlay::colour(const Region &r)
 
 RegionListOverlay::RegionListOverlay()
     : m_fillData(vtkSmartPointer<vtkPolyData>::New())
-    , m_fillTriangulator(vtkSmartPointer<vtkContourTriangulator>::New())
     , m_fillActor(vtkSmartPointer<vtkActor>::New())
     , m_pointData(vtkSmartPointer<vtkPolyData>::New())
     , m_pointActor(vtkSmartPointer<vtkActor>::New())
@@ -112,9 +133,8 @@ void RegionListOverlay::attach(vtkRenderer *renderer, const Style &style)
     };
     // The outlines come one actor per width (layerFor).
 
-    m_fillTriangulator->SetInputData(m_fillData);
     vtkNew<vtkPolyDataMapper> fillMapper;
-    fillMapper->SetInputConnection(m_fillTriangulator->GetOutputPort());
+    fillMapper->SetInputData(m_fillData);
     fillMapper->ScalarVisibilityOff();
     offset(fillMapper);
     m_fillActor->SetMapper(fillMapper);
@@ -364,22 +384,16 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
     }
 
     // A light fill says which region is selected; an annulus is filled between
-    // its rings (the inner loop runs the other way round, a hole).
+    // its rings (the inner loop is a hole). A concave polygon is filled inside its
+    // outline only (#960).
     m_fillData->Initialize();
     m_haveFill = false;
     if (m_style.fill && sel && visivo::regions::hasArea(sel->shape)
         && sel->shape != visivo::regions::Shape::Point) {
-        auto loops = visivo::regions::outlines(*sel);
-        if (loops.size() > 1)
-            std::reverse(loops[1].begin(), loops[1].end());
-        vtkNew<vtkPoints> fp;
-        vtkNew<vtkCellArray> fl;
-        appendLoops(loops, toWorld, fp, fl, nullptr, {});
-        m_fillData->SetPoints(fp);
-        m_fillData->SetLines(fl);
+        const auto loops = visivo::regions::outlines(*sel);
+        m_haveFill = buildFill(m_fillData, loops, toWorld);
         const auto rgb = colour(*sel);
         m_fillActor->GetProperty()->SetColor(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0);
-        m_haveFill = fl->GetNumberOfCells() > 0;
     }
     m_fillData->Modified();
     m_fillActor->SetVisibility(m_visible && m_haveFill);
@@ -388,4 +402,9 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
         m_labels[std::size_t(i)]->SetVisibility(m_visible && i < m_labelsShown);
     m_pointData->Modified();
     m_handleData->Modified();
+}
+
+vtkActor *RegionListOverlay::fillActor() const
+{
+    return m_fillActor;
 }
