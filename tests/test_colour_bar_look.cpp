@@ -98,6 +98,8 @@ class TestColourBarLook : public QObject
 private slots:
     void barsOfAStripShareTheirGeometry();
     void aBarKeepsItsWidthWhateverTheChannelWrites();
+    void aSlimBarKeepsEveryTickThatFitsAndItsName();
+    void aLoneSlimBarHasNoNameAndASideColumnGivesTheTooltip();
     void aNoteAddedLaterRealignsTheStrip();
     void everyBarOfAHostTakesANewSpan();
     void bars3InAShortStripKeepAReadableSwatch();
@@ -135,6 +137,105 @@ void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
     // The slim form keeps the same room.
     a.slim = b.slim = true;
     QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
+}
+
+void TestColourBarLook::aSlimBarKeepsEveryTickThatFitsAndItsName()
+{
+    namespace cb = visivo::colourbar;
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    VolumeColorbar::Look look = makeLook(u"Hi-GAL Mosaic 160 um"_s, QString(), QString(), std::nullopt);
+    look.slim = true;
+    // The name is part of the slim width, and the whole title is not (it is the tooltip).
+    const int without = VolumeColorbar::widthFor(fm, look);
+    look.slimName = u"a rather long layer name"_s;
+    QVERIFY(VolumeColorbar::widthFor(fm, look) > without);
+    QCOMPARE(VolumeColorbar::widthFor(fm, look),
+             cb::slimBarWidth(VolumeColorbar::labelsWidth(fm, look), 0,
+                              fm.horizontalAdvance(VolumeColorbar::slimNameRow(fm, look))));
+    // A name past the limit is shortened, so the bar stays narrow.
+    look.slimName = QString(80, QLatin1Char('W'));
+    QVERIFY(fm.horizontalAdvance(VolumeColorbar::slimNameRow(fm, look)) <= cb::kSlimCaptionPx);
+    look.slimName = u"160 um"_s;
+    // The slim bar is drawn: the number of tick marks beside its strip follows its height.
+    const auto tickMarks = [&](int height) {
+        QImage image(VolumeColorbar::widthFor(fm, look) + 4, height, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::black);
+        {
+            QPainter painter(&image);
+            VolumeColorbar::paint(painter, image.rect(), fm, look);
+        }
+        // Only inside the strip's own rows: the name row above it can ink the same column.
+        const int x = cb::kSlimPad + cb::kSwatchWidth + 1;
+        const QPair<int, int> strip = swatchRows(image, cb::kSlimPad + 1);
+        int marks = 0;
+        bool inMark = false;
+        for (int y = strip.first; y <= strip.second; ++y) {
+            const bool ink = luma(image.pixel(x, y)) > 60;
+            marks += ink && !inMark;
+            inMark = ink;
+        }
+        return marks;
+    };
+    QCOMPARE(tickMarks(400), 5);   // tall: all five fit
+    const int shortMarks = tickMarks(50);   // short: the ends and the middle at most
+    QVERIFY(shortMarks >= 1 && shortMarks <= 3);
+}
+
+void TestColourBarLook::aLoneSlimBarHasNoNameAndASideColumnGivesTheTooltip()
+{
+    namespace cb = visivo::colourbar;
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const auto titled = [](const QString &title) {
+        return makeLook(title, QString(), QString(), std::nullopt);
+    };
+    // One bar in the pane: no name, so its width is what it was (the strip and its labels).
+    QWidget host;
+    host.resize(300, 400);
+    auto *first = new VolumeColorbar(&host);
+    first->setLook(titled(u"Hi-GAL Mosaic 160 um"_s));
+    first->attachTo(&host);
+    host.show();
+    ColourBarColumn::fitToPane(&host, 300.0, 40.0, 0.0);
+    QVERIFY(first->look().slimName.isEmpty());
+    VolumeColorbar::Look slim = first->look();
+    slim.slim = true;
+    QCOMPARE(VolumeColorbar::widthFor(fm, slim),
+             cb::slimBarWidth(VolumeColorbar::labelsWidth(fm, slim)));
+    // Two bars: each gets the part of its title that differs.
+    auto *second = new VolumeColorbar(&host);
+    second->setLook(titled(u"Hi-GAL Mosaic 250 um"_s));
+    second->attachTo(&host);
+    second->show();   // a child made after the host was shown starts hidden
+    ColourBarColumn::fitToPane(&host, 300.0, 40.0, 0.0);
+    QCOMPARE(first->look().slimName, u"160 um"_s);
+    QCOMPARE(second->look().slimName, u"250 um"_s);
+    // A bar on a view (not in a column) keeps the mouse transparency its owner gave it.
+    first->setSlim(true);
+    QVERIFY(first->toolTip().isEmpty());
+    QVERIFY(first->testAttribute(Qt::WA_TransparentForMouseEvents));
+
+    // In a side column a named slim bar shows the whole title and takes the mouse for it; back
+    // to the full form it is transparent again.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrap(view);
+    auto *a = new VolumeColorbar(column);
+    a->setLook(titled(u"Hi-GAL Mosaic 160 um"_s));
+    auto *b = new VolumeColorbar(column);
+    b->setLook(titled(u"Hi-GAL Mosaic 250 um"_s));
+    a->setSlimName(u"160 um"_s);
+    a->setSlim(true);
+    QCOMPARE(a->toolTip(), u"Hi-GAL Mosaic 160 um"_s);
+    QVERIFY(!a->testAttribute(Qt::WA_TransparentForMouseEvents));
+    // A layer from a cutout: the survey's name, then the file it came from.
+    a->setFullTitle(u"Hi-GAL Mosaic 160 um"_s, u"Hi-GAL_Mosaic_160_um_l005.751_b-00.518__0a1b2c3d.fits"_s);
+    QCOMPARE(a->toolTip(),
+             u"Hi-GAL Mosaic 160 um\nHi-GAL_Mosaic_160_um_l005.751_b-00.518__0a1b2c3d.fits"_s);
+    a->setSlim(false);
+    QVERIFY(a->toolTip().isEmpty());
+    QVERIFY(a->testAttribute(Qt::WA_TransparentForMouseEvents));
 }
 
 void TestColourBarLook::barsOfAStripShareTheirGeometry()

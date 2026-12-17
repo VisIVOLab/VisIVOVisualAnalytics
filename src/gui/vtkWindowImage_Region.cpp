@@ -888,11 +888,13 @@ void vtkWindowImage::refreshRegionOverlay()
             this->regionPolygonData->SetLines(this->regionPolygonCells);
             this->regionPolygonData->Modified();
             if (drawVertices.size() >= 3 && closed) {
-                this->regionPolygonFillData->SetPoints(this->regionPolygonPoints);
-                this->regionPolygonFillData->SetLines(this->regionPolygonCells);
-                this->regionPolygonFillData->Modified();
-                this->regionPolygonTriangulator->Update();
-                this->regionPolygonFillActor->SetVisibility(true);
+                // The fill is the outline's own triangles, a notch included (#960).
+                std::vector<visivo::regions::Vec2> outline;
+                outline.reserve(drawVertices.size());
+                for (const auto &v : drawVertices)
+                    outline.push_back({ double(v[0]), double(v[1]) });
+                this->regionPolygonFillActor->SetVisibility(
+                        RegionListOverlay::buildFill(this->regionPolygonFillData, { outline }));
             } else {
                 this->regionPolygonFillActor->SetVisibility(false);
             }
