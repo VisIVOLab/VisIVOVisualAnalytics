@@ -30,6 +30,7 @@ private slots:
     void thresholdCaptionSaysWhenOutsideTheRange();
     void aThresholdTakenFromMinIsNotBelowIt();
     void slimBarKeepsTheStripAndThreeTicks();
+    void slimNamesDropThePrefixTheBarsShare();
     void ticksThinOutOnAShortBar();
     void aShortBarShedsRowsBeforeItsStrip();
     void everyBarOfAGutterSpansTheImage();

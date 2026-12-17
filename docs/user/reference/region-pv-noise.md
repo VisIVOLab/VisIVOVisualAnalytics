@@ -224,12 +224,18 @@ The spectrum works as for a probed pixel (stats bar, smoothing,
 [Cube viewer](cube-viewer.md)).
 
 The 2-D statistics are in the product's provenance (*Inspector ▸
-Parameters*): *Valid pixels*, *Blanked / NaN*, *Min*, *Max*, *Mean*, *Median*,
-*Sum*, *Std dev* and *RMS (√⟨x²⟩)* (the standard deviation is about the mean,
-the RMS about zero), *Peak* and its pixel, measured on the plane the region was
-drawn on, and on a channel or a
-moment-0 map the flux (see [Region flux and HI mass](#region-flux-and-hi-mass)).
-In the image viewer a *Region Analysis* window shows them and adds σ (MAD)
+Parameters*): *Valid pixels*, *Blanked / NaN*, *Min*, *Max*, *Mean*, *Median*
+and *Std dev* (about the mean), each with the unit of the map measured
+(the cube's brightness unit, e.g. *Jy/beam*, on a channel; the map's own unit, e.g.
+*Jy/beam km/s*, on a moment map). *2D stats from* names the
+data they were measured on: the channel with its spectral value (*channel 123
+(1420.4 MHz)*), or the moment map by its name, and the pane when it was a product
+pane. On a channel or a moment-0 map the flux follows (see
+[Region flux and HI mass](#region-flux-and-hi-mass)). The status bar line reads
+as the image viewer's readout does: *Region 1 · channel 123 (1420.4 MHz) ·
+Σ 12.5 Jy/beam · μ 0.25 Jy/beam · median … · n/N px*; on a map shown below the
+cube's resolution Σ is scaled by the block each pixel stands for and marked ≈.
+In the image viewer a *Region Analysis* window shows them, with *Sum*, *RMS (√⟨x²⟩)*, *Peak* and its pixel, and adds σ (MAD)
 (1.4826 × median absolute deviation), the flux (*Flux*) with the peak
 SNR, and per-layer values for a Stokes
 set. Blank pixels are left out.

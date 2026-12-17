@@ -14,6 +14,8 @@
 // Pure QtCore, header-only, so it is unit-tested without a window
 // (tests/test_measurement_list.cpp).
 
+#include "MeasurementStyle.h"
+
 #include <QString>
 
 #include <algorithm>
@@ -44,6 +46,7 @@ struct Measurement
     std::vector<Point> world;
     QString summary;        ///< "20.5′" or "91.2°": what the row shows after the name
     bool visible{ true };
+    MeasurementStyle style;   ///< colour, width, line, label (#964); the default is today's look
 };
 
 /// "Ruler 1 · 20.5′".
@@ -115,7 +118,8 @@ class MeasurementList
 {
 public:
     /// Adds a finished measurement; it takes the next free number of its kind.
-    const Measurement &add(Kind kind, std::vector<Point> world, const QString &summary)
+    const Measurement &add(Kind kind, std::vector<Point> world, const QString &summary,
+                           const MeasurementStyle &style = MeasurementStyle())
     {
         Measurement m;
         m.id = ++m_lastId;
@@ -126,6 +130,7 @@ public:
         ++m.number;
         m.world = std::move(world);
         m.summary = summary;
+        m.style = style;
         m_items.push_back(std::move(m));
         return m_items.back();
     }
@@ -138,11 +143,17 @@ public:
         return nullptr;
     }
 
-    /// The shown measurement whose line passes within @p tolerance of @p p (world), the
-    /// nearest when several do; 0 when none. What a right-click on the image picks.
-    int idNear(const Point &p, double tolerance) const
+    struct Near
     {
-        int best = 0;
+        int id{ 0 };           ///< 0: none
+        double distance{ 0.0 };
+    };
+
+    /// The shown measurement whose line passes within @p tolerance of @p p (world), the nearest
+    /// when several do, with its distance; id 0 when none. What a click on the image picks.
+    Near nearest(const Point &p, double tolerance) const
+    {
+        Near best;
         double bestDistance = tolerance;
         for (const Measurement &m : m_items) {
             if (!m.visible)
@@ -151,12 +162,14 @@ public:
                 const double d = distanceToSegment(p, a, b);
                 if (d <= bestDistance) {
                     bestDistance = d;
-                    best = m.id;
+                    best = { m.id, d };
                 }
             }
         }
         return best;
     }
+
+    int idNear(const Point &p, double tolerance) const { return nearest(p, tolerance).id; }
 
     bool remove(int id)
     {
@@ -166,6 +179,16 @@ public:
             return false;
         m_items.erase(it);
         return true;
+    }
+
+    bool setStyle(int id, const MeasurementStyle &style)
+    {
+        for (Measurement &m : m_items)
+            if (m.id == id) {
+                m.style = style;
+                return true;
+            }
+        return false;
     }
 
     bool setVisible(int id, bool visible)

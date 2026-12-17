@@ -215,6 +215,21 @@ void showHiddenHint(QWidget *host, bool show)
     hint->raise();
 }
 
+/// Gives each bar of the column the short name it writes when slim: its title without the prefix
+/// the column's titles share (#959). Set whatever the form, so the slim width measured before a
+/// bar goes slim already counts the name.
+void applySlimNames(const QList<VolumeColorbar *> &bars)
+{
+    QStringList titles;
+    for (const VolumeColorbar *bar : bars) {
+        const VolumeColorbar::Look &look = bar->look();
+        titles << (look.fullTitle.isEmpty() ? look.title : look.fullTitle);
+    }
+    const QStringList names = visivo::colourbar::slimNames(titles);
+    for (int i = 0; i < bars.size(); ++i)
+        bars[i]->setSlimName(names[i]);
+}
+
 }   // namespace
 
 int ColourBarColumn::roomIfFull(const QWidget *host)
@@ -252,6 +267,7 @@ ColourBarColumn::PaneFit ColourBarColumn::fitToPane(QWidget *host, double paneWi
         showHiddenHint(host, false);
         return out;
     }
+    applySlimNames(bars);
     // What each form of the bars takes, measured without changing them.
     const QFontMetrics fm(VolumeColorbar::barFont());
     QVector<int> fullWidths, slimWidths;
@@ -597,6 +613,7 @@ void ColourBarColumn::setMaxShare(double share)
 
 void ColourBarColumn::stackWithinShare(const QList<VolumeColorbar *> &bars)
 {
+    applySlimNames(bars);
     const QFontMetrics fm(VolumeColorbar::barFont());
     QVector<int> full, slim;
     for (const VolumeColorbar *bar : bars) {

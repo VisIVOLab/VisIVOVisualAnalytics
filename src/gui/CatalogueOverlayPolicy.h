@@ -181,6 +181,53 @@ inline int hiddenSourceCount(const std::vector<CatalogueOverlayEntry> &entries,
     return distinctSources(entries) - distinctSources(entries, shown);
 }
 
+/// The sources the user hides when only @p keep are to be shown, of @p sourceCount: every
+/// other index. The image and the cube window both answer "Show only selected" with it.
+inline QSet<int> hiddenExcept(int sourceCount, const QSet<int> &keep)
+{
+    QSet<int> hidden;
+    for (int i = 0; i < sourceCount; ++i)
+        if (!keep.contains(i))
+            hidden.insert(i);
+    return hidden;
+}
+
+/// Whether the ring of hover or selection may be drawn on source @p index: it is a source of
+/// the overlay and not one the user hid (#967). A hidden row can still be selected in the table
+/// (its info shows), but a hidden source is never drawn, ring included.
+inline bool canHighlight(int index, std::size_t sourceCount, const QSet<int> &hiddenEntries)
+{
+    return index >= 0 && static_cast<std::size_t>(index) < sourceCount
+            && !hiddenEntries.contains(index);
+}
+
+/// How many sources are hidden by the user alone (the cube window has no bands to switch
+/// off): the bands of one VLKB source are one source, hidden when all its entries are.
+inline int hiddenSourceCount(const std::vector<CatalogueOverlayEntry> &entries,
+                             const QSet<int> &hiddenEntries)
+{
+    std::vector<char> hidden(entries.size(), 0);
+    for (const int i : hiddenEntries)
+        if (i >= 0 && static_cast<std::size_t>(i) < hidden.size())
+            hidden[static_cast<std::size_t>(i)] = 1;
+    return hiddenSourceCount(entries, hidden);
+}
+
+/// The sources that get a label on the cube's slice: those with some text that are not
+/// hidden (#967), the first @p maxLabels of them in file order.
+inline std::vector<int> labelledSources(const QStringList &labels, const QSet<int> &hiddenEntries,
+                                        std::size_t sourceCount, int maxLabels)
+{
+    std::vector<int> indices;
+    for (std::size_t i = 0; i < sourceCount && static_cast<int>(indices.size()) < maxLabels; ++i) {
+        if (hiddenEntries.contains(static_cast<int>(i)))
+            continue;
+        if (!labels.value(static_cast<qsizetype>(i)).trimmed().isEmpty())
+            indices.push_back(static_cast<int>(i));
+    }
+    return indices;
+}
+
 /// Whether the export has radii, angles or outlines to write: some exported source (one of
 /// @p entries not in @p notExported) has a size or is not a point.
 inline bool exportHasGeometry(const std::vector<CatalogueOverlayEntry> &entries,

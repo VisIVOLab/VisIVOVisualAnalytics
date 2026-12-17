@@ -122,6 +122,16 @@ inline OverlayRow catalogueRow(int sources, bool visible, const QString &color, 
     return row;
 }
 
+/// "12 of 788 shown" when the user kept only some of the sources (#950), else "788 sources".
+/// The image window's Session Data row and the cube window's Layers row both say it.
+inline QString catalogueCountText(int sources, int hiddenSources)
+{
+    if (hiddenSources > 0)
+        return QStringLiteral("%1 of %2 shown").arg(sources - hiddenSources).arg(sources);
+    return QStringLiteral("%1 source%2").arg(sources).arg(sources == 1 ? QStringLiteral("")
+                                                                       : QStringLiteral("s"));
+}
+
 /// One catalogue overlay of several (#889): "VLKB filaments · 12 sources". The row
 /// carries the overlay's own name, colour and visibility. @p perBand as above.
 inline OverlayRow catalogueRow(int id, const QString &name, int sources, bool visible,
@@ -129,11 +139,7 @@ inline OverlayRow catalogueRow(int id, const QString &name, int sources, bool vi
 {
     OverlayRow row = catalogueRow(sources, visible, color, perBand);
     row.key = catalogueKey(id);
-    // "12 of 788 shown" when the user kept only some of the sources (#950).
-    const QString count = hiddenSources > 0
-            ? QStringLiteral("%1 of %2 shown").arg(sources - hiddenSources).arg(sources)
-            : QStringLiteral("%1 source%2").arg(sources).arg(sources == 1 ? QStringLiteral("")
-                                                                          : QStringLiteral("s"));
+    const QString count = catalogueCountText(sources, hiddenSources);
     // With some sources hidden the count leads the row, so a narrow sidebar that
     // elides the end still shows how many are drawn; the name is in the tooltip too.
     const QString label = name.isEmpty() ? QStringLiteral("Catalogue") : name;
@@ -170,7 +176,7 @@ inline OverlayRow measurementRow(const visivo::meas::Measurement &m)
     row.key = visivo::meas::keyOf(m.id);
     row.kind = Kind::Measurement;
     row.text = visivo::meas::rowText(m);
-    row.color = QStringLiteral("#ffa600");   // the orange the measurement is drawn in
+    row.color = visivo::meas::lineColour(m.style);   // the orange, or the colour it was given (#964)
     row.canColour = false;
     row.visible = m.visible;
     row.tooltip = QStringLiteral("A %1 you measured on the image. Untick to hide it; right-click "

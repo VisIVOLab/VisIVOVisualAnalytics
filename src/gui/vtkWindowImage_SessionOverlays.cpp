@@ -367,6 +367,11 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
     QAction *toggle = menu.addAction(shown ? u"Hide"_s : u"Show"_s);
     QAction *properties = nullptr;
     QAction *move = nullptr;
+    if (measId > 0 && keys.size() == 1) {
+        properties = menu.addAction(u"Properties…"_s);
+        properties->setToolTip(u"Edit its colour, line, width and the size of its reading, in the "
+                               u"Inspector."_s);
+    }
     if (annotId > 0 && keys.size() == 1) {
         properties = menu.addAction(u"Properties…"_s);
         properties->setToolTip(u"Edit its text, colour, font, halo and, for an arrow, its width, "
@@ -385,8 +390,12 @@ void vtkWindowImage::showMarkMenu(const QString &key, const QStringList &keys,
         return;
     if (chosen == toggle)
         this->setOverlaysVisible(keys, !shown);
-    else if (properties && chosen == properties)
-        this->openAnnotationProperties(annotId);
+    else if (properties && chosen == properties) {
+        if (measId > 0)
+            this->openMeasurementProperties(measId);
+        else
+            this->openAnnotationProperties(annotId);
+    }
     else if (move && chosen == move)
         this->beginMoveAnnotation(annotId);
     else if (chosen == remove)
@@ -400,8 +409,10 @@ void vtkWindowImage::activateOverlay(const QString &key)
         this->openAnnotationProperties(vo::annotationIdOfKey(key));   // its words and style (#949)
         return;
     }
-    if (kind == vo::Kind::Measurement)
-        return;   // nothing to edit: a ruler or an angle has no settings
+    if (kind == vo::Kind::Measurement) {
+        this->openMeasurementProperties(visivo::meas::idOfKey(key));   // its colour and line (#964)
+        return;
+    }
     if (vo::kindOfKey(key) == vo::Kind::Catalogue) {
         // Its settings (labels, bands) are in the Inspector while the overlay is.
         if (const CatalogueOverlayLayer *layer = this->catalogueLayerOfKey(key))
