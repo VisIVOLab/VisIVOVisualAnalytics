@@ -509,7 +509,11 @@ void vtkWindowImage::extractSpectrum2D()
     plot->setAttribute(Qt::WA_DeleteOnClose);
     plot->setWindowTitle(u"Extracted Spectrum"_s);
     plot->setUsageMode(ProfileWidget::UsageMode::RegionStatic, title);
-    plot->setupSpectrumPlot(this->remoteOverlayAxisTitle(1), u"Mean value"_s);
+    // The values are the pixels as shown, so the axis and the stats line carry the unit Show as
+    // has now.
+    const QString unit = this->shownBunit().trimmed();
+    const QString yLabel = unit.isEmpty() ? u"Mean value"_s : u"Mean value (%1)"_s.arg(unit);
+    plot->setupSpectrumPlot(this->remoteOverlayAxisTitle(1), yLabel);
     plot->updateSpectrumPlot(freqAxis, meanValues, title, /*live=*/false);
 
     QVariantMap params;
@@ -532,6 +536,7 @@ void vtkWindowImage::extractSpectrum2D()
 
     const QString pid = this->scopedProductId(u"spectrum-%1"_s.arg(++m_extractedSpectrumCount));
     m_extractedSpectra.insert(pid, { freqAxis, meanValues });
+    m_extractedSpectrumYLabels.insert(pid, yLabel);
     // The plot goes in the row under the image; removing the row frees it (forgetResultProduct).
     this->addResultPlot(plot, u"Extracted spectrum"_s, u"spectrum:"_s + pid);
     this->registerAnalysisProduct(u"spectrum"_s, u"Extracted spectrum"_s, params, pid, record,

@@ -3,7 +3,9 @@
 
 #include "TestSpectrumRow.h"
 
+#include "ProfileSaveWording.h"
 #include "SpectrumRowModel.h"
+#include "SpectrumStatsText.h"
 
 #include <QSet>
 #include <QTest>
@@ -365,4 +367,124 @@ void TestSpectrumRow::pick_nothingToPickFrom()
 {
     QCOMPARE(sr::nearestIndex({}, 1.0), -1);
     QCOMPARE(sr::nearestIndex({ 1.0, 2.0 }, std::numeric_limits<double>::quiet_NaN()), -1);
+}
+
+void TestSpectrumRow::probeText_liveHeldAndKept()
+{
+    QCOMPARE(sr::probeStateText(sr::ProbeState::Live, 102, 47),
+             u"pixel (102, 47)  \u00B7  \U0001F7E2 live"_s);
+    QCOMPARE(sr::probeStateText(sr::ProbeState::Kept, 102, 47, u"Spectrum 3"_s),
+             u"pixel (102, 47)  \u00B7  \U0001F4BE saved as Spectrum 3"_s);
+    QCOMPARE(sr::probeStateText(sr::ProbeState::Held, 102, 47),
+             u"\U0001F512 held at pixel (102, 47)  \u00B7  click the slice to move it"_s);
+}
+
+void TestSpectrumRow::probeText_heldNeverSaysPinned()
+{
+    // "Pin Spectrum" keeps a curve; a frozen probe is held. One word for each.
+    const QString held = sr::probeStateText(sr::ProbeState::Held, 1, 2);
+    QVERIFY(!held.contains(u"pinned"_s, Qt::CaseInsensitive));
+    QVERIFY(!held.contains(u"click again"_s, Qt::CaseInsensitive));
+}
+
+void TestSpectrumRow::keepHint_onlyForOneLiveCurve()
+{
+    const QString hint = sr::keepHint(1, true);
+    QCOMPARE(hint, u"Keep this spectrum (+), then click another pixel to compare. "
+                   u"Region spectra are added too."_s);
+    QVERIFY(sr::keepHint(1, false).isEmpty());   // a kept spectrum alone: nothing to explain
+    QVERIFY(sr::keepHint(2, true).isEmpty());    // already comparing
+    QVERIFY(sr::keepHint(0, true).isEmpty());
+}
+
+void TestSpectrumRow::saveWording_aSpectrumIsSavedAsASpectrum()
+{
+    // The cube's plots keep their save buttons (no more Save CSV / Save PNG in Analysis).
+    const visivo::ProfileSaveWording w = visivo::profileSaveWording(false, 5, 6);
+    QCOMPARE(w.csvButton, u"Save spectrum as CSV…"_s);
+    QCOMPARE(w.pngButton, u"Save spectrum as PNG…"_s);
+    QCOMPARE(w.csvName, u"spectrum_x5_y6.csv"_s);
+}
+
+namespace {
+namespace ss = visivo::spectrumstats;
+QVector<double> channels(int n)
+{
+    QVector<double> k;
+    for (int i = 0; i < n; ++i)
+        k << 10.0 + 2.0 * i;   // 2 km/s wide
+    return k;
+}
+}
+
+void TestSpectrumRow::stats_carryTheUnitOfTheValueAxis()
+{
+    const QVector<double> v{ 1.0, 2.0, 3.0, 4.0, 5.0 };
+    const QString t = ss::text(ss::compute(channels(5), v), u"Jy/beam"_s, u"km/s"_s);
+    QVERIFY(t.contains(u"Min=1 Jy/beam"_s));
+    QVERIFY(t.contains(u"Max=5 Jy/beam"_s));
+    QVERIFY(t.contains(u"Mean=3 Jy/beam"_s));
+    QVERIFY(t.contains(u"Median=3 Jy/beam"_s));
+    QVERIFY(t.contains(u"RMS=3.31662 Jy/beam"_s));
+    QVERIFY(t.contains(u"\u03c3(MAD)=1.4826 Jy/beam"_s));
+    QVERIFY(t.startsWith(u"N=5   "_s));
+}
+
+void TestSpectrumRow::stats_noUnitWhenTheAxisNamesNone()
+{
+    const QVector<double> v{ 1.0, 2.0, 3.0 };
+    const QString t = ss::text(ss::compute(channels(3), v), QString(), QString());
+    QVERIFY(t.contains(u"Min=1   "_s));
+    QVERIFY(t.contains(u"\u222b=12"_s));
+    QVERIFY(!t.contains(u"Jy"_s));
+}
+
+void TestSpectrumRow::stats_theIntegralIsInValueTimesAxisUnit()
+{
+    const QVector<double> v{ 1.0, 2.0, 3.0 };
+    // sum 6 x channel width 2
+    QCOMPARE(ss::compute(channels(3), v).integral, 12.0);
+    QCOMPARE(ss::integralUnit(u"Jy/beam"_s, u"km/s"_s), u"Jy/beam\u00B7km/s"_s);
+    QVERIFY(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, u"km/s"_s)
+                    .endsWith(u"\u222b=12 Jy/beam\u00B7km/s"_s));
+    // Half a unit is no unit: the integral stays bare when the spectral axis names none.
+    QVERIFY(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, QString()).endsWith(u"\u222b=12"_s));
+    QVERIFY(ss::integralUnit(QString(), u"km/s"_s).isEmpty());
+}
+
+void TestSpectrumRow::stats_followShowAs()
+{
+    // The unit is read from the value-axis title, which Show as rewrites.
+    const QVector<double> v{ 1.0, 3.0 };
+    const auto unitIn = [&](const QString &title) {
+        return ss::text(ss::compute(channels(2), v), sr::writtenUnitOfAxisTitle(title), u"km/s"_s);
+    };
+    QVERIFY(unitIn(u"Intensity (Jy/beam)"_s).contains(u"Max=3 Jy/beam"_s));
+    QVERIFY(unitIn(u"Intensity (K)"_s).contains(u"Max=3 K"_s));
+    QVERIFY(unitIn(u"Mean value (mJy/beam)"_s).contains(u"Max=3 mJy/beam"_s));
+    QVERIFY(!unitIn(u"Mean value"_s).contains(u"Jy"_s));
+}
+
+void TestSpectrumRow::stats_numbersOfAKnownSpectrum()
+{
+    // NaN and inf are skipped; the median of an even count is the mean of the middle two.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const QVector<double> v{ 1.0, nan, 2.0, 3.0, std::numeric_limits<double>::infinity(), 10.0 };
+    const ss::Stats s = ss::compute(channels(6), v);
+    QCOMPARE(s.n, 4);
+    QCOMPARE(s.min, 1.0);
+    QCOMPARE(s.max, 10.0);
+    QCOMPARE(s.mean, 4.0);
+    QCOMPARE(s.median, 2.5);
+    // |x - 2.5| = 1.5 0.5 0.5 7.5 -> median 1.0
+    QCOMPARE(s.sigmaMad, 1.4826);
+    // key spacing is 2 and the sum of the finite values 16
+    QCOMPARE(s.integral, 32.0);
+}
+
+void TestSpectrumRow::stats_allNaNIsSaidSo()
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(ss::text(ss::compute(channels(2), { nan, nan }), u"K"_s, u"km/s"_s),
+             u"N=0 (all NaN)"_s);
 }

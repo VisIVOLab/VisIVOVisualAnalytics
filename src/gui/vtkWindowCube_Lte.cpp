@@ -71,9 +71,9 @@ void vtkWindowCube::setLteToolOn(bool on)
     bool haveWindow = false;
     // A spectrum pane can hold a product on another axis (a stack is in
     // channels): its range is in this cube's unit only when its axis says so.
-    if (this->m_specInspTarget && this->m_specInspTarget->hasSpectrum()
-        && this->m_specInspTarget->spectrumXAxisLabel() == this->spectralAxisTitle()) {
-        const auto w = this->m_specInspTarget->currentFitWindow();
+    if (this->m_spectrumTarget && this->m_spectrumTarget->hasSpectrum()
+        && this->m_spectrumTarget->spectrumXAxisLabel() == this->spectralAxisTitle()) {
+        const auto w = this->m_spectrumTarget->currentFitWindow();
         if (w.active)
             haveWindow = setWindow(w.xMin, w.xMax, u"the spectrum's fit range"_s);
     }

@@ -108,7 +108,7 @@ Spectral axis
   `VOPT`, `VELO-LSR`). The cube viewer's status bar shows its kind and unit.
 
 Spectral smoothing
-  Display-only smoothing of the spectrum plot (*Smooth:* in the SPECTRUM panel):
+  Display-only smoothing of the spectrum plot (*Smooth:* on the spectrum plot):
   Hanning, boxcar of 3, 5 or 7 channels, Gaussian of σ = 1 or 2 channels. It
   does not change exported data.
 

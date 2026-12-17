@@ -13,6 +13,23 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube Spectra row like the 2-D window's plots (#982)
+
+- **The row's plots keep their own controls.** Smooth, Fit Gaussian, range, Load/Clear Lines,
+  Compare, and Save spectrum as CSV…/PNG… sit on each plot, as in the image window, and the
+  SPECTRUM block at the top of Inspector ▸ Analysis is gone: Analysis lists tools only.
+  *Fit Lines…* and the live region spectrum's Keep, Keep all regions and Overlay all regions
+  moved to the row header.
+- **Adding a second spectrum is visible.** *Keep (+)* in the row header runs Pin Spectrum, a
+  line says "Keep this spectrum (+), then click another pixel to compare. Region spectra are
+  added too." while the row holds one live curve, and a held probe reads "held at pixel (x, y)
+  · click the slice to move it" instead of "pinned, click again to resume".
+- **A spectrum leaves the row by right-click.** Remove takes it out of the row; Remove from
+  Session also frees its arrays and the backend's copy.
+- **The stats line carries the unit.** Min/Max/Mean/RMS/Median/σ/∫ are written in the unit of
+  the value axis, which follows Show as, in the cube and in the image window's extracted
+  spectra.
+
 ### Isosurface legend clear of the colour bar (#976)
 
 - **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the

@@ -27,8 +27,10 @@
 #include "ProfileWidget.h"
 #include "ResultPlotRow.h"
 #include "ResultPlotRowModel.h"
+#include "theme/VisivoTheme.h"
 
 #include <QComboBox>
+#include <QLabel>
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QScrollArea>
@@ -118,7 +120,20 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     // and must not fall through to the scroll area when it lands beside one.
     m_rowScroll->installEventFilter(this);
     m_rowScroll->viewport()->installEventFilter(this);
-    row.viewHostLayout->addWidget(m_rowScroll);
+    // One line above the plots says how to get a second curve while there is a single live one.
+    auto *body = new QWidget(row.viewHost);
+    auto *bodyLayout = new QVBoxLayout(body);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->setSpacing(0);
+    m_rowHint = new QLabel(body);
+    m_rowHint->setWordWrap(true);
+    m_rowHint->setContentsMargins(10, 3, 10, 3);
+    m_rowHint->setStyleSheet(u"color: %1; font-size: 11px;"_s.arg(
+            QString::fromLatin1(VisivoTheme::kOnSurfaceVariant())));
+    m_rowHint->hide();
+    bodyLayout->addWidget(m_rowHint);
+    bodyLayout->addWidget(m_rowScroll, 1);
+    row.viewHostLayout->addWidget(body);
 
     // The title is the row's view menu: which spectra are in it.
     if (row.titleBtn) {
@@ -160,6 +175,64 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
                              [this]() { this->closeSpectrumRow(); });
         });
     }
+
+    // What the plots' own chrome (smoothing, fit, lines, compare, save) does not have, here in
+    // the header of the row: it acts on the row, not on one plot.
+    // Keep (+): the existing Pin Spectrum, so the curve stays and the next click adds another.
+    m_rowKeepBtn = new QToolButton();
+    m_rowKeepBtn->setText(u"Keep (+)"_s);
+    m_rowKeepBtn->setAutoRaise(true);
+    m_rowKeepBtn->setCursor(Qt::PointingHandCursor);
+    m_rowKeepBtn->setToolTip(
+            u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ Pin Spectrum). "
+            u"It stays in the row, and the next click on the slice adds another curve beside it."_s);
+    if (row.controls)
+        row.controls->addWidget(m_rowKeepBtn);
+    QObject::connect(m_rowKeepBtn, &QToolButton::clicked, this, [this]() {
+        this->pinCurrentSpectrum();
+    });
+
+    // The selected region's live spectrum: the same actions as Tools ▸ Regions.
+    m_rowRegionsBtn = new QToolButton();
+    m_rowRegionsBtn->setText(u"Region ▾"_s);
+    m_rowRegionsBtn->setAutoRaise(true);
+    m_rowRegionsBtn->setPopupMode(QToolButton::InstantPopup);
+    m_rowRegionsBtn->setCursor(Qt::PointingHandCursor);
+    m_rowRegionsBtn->setToolTip(u"Keep the region's spectrum, keep every region's, or lay the other "
+                                u"regions' spectra over it."_s);
+    auto *regionMenu = new QMenu(m_rowRegionsBtn);
+    m_rowRegionsBtn->setMenu(regionMenu);
+    QObject::connect(regionMenu, &QMenu::aboutToShow, this, [this, regionMenu]() {
+        regionMenu->clear();
+        QAction *keep = regionMenu->addAction(u"Keep as product"_s);
+        keep->setToolTip(u"Save this region's spectrum in Session Data with its statistics "
+                         u"(the same as Analyse Region)."_s);
+        QObject::connect(keep, &QAction::triggered, this, [this]() { this->keepLiveRegionSpectrum(); });
+        if (m_actKeepAllRegionSpectra)
+            regionMenu->addAction(m_actKeepAllRegionSpectra);
+        if (m_actOverlayRegionSpectra)
+            regionMenu->addAction(m_actOverlayRegionSpectra);
+    });
+    m_rowRegionsBtn->hide();
+    if (row.controls)
+        row.controls->addWidget(m_rowRegionsBtn);
+
+    // The many-line fit is a tool with parameters: this switches it on (Tools ▸ Spectral ▸
+    // Spectral Line Fit), and its parameters open in Inspector ▸ Parameters.
+    m_rowFitLinesBtn = new QToolButton();
+    m_rowFitLinesBtn->setText(u"Fit Lines…"_s);
+    m_rowFitLinesBtn->setCheckable(true);
+    m_rowFitLinesBtn->setAutoRaise(true);
+    m_rowFitLinesBtn->setCursor(Qt::PointingHandCursor);
+    m_rowFitLinesBtn->setToolTip(
+            u"Fit 1 to 8 Gaussian or Lorentzian lines with a baseline to the selected spectrum "
+            u"(Tools ▸ Spectral ▸ Spectral Line Fit). Parameters in Inspector ▸ Parameters."_s);
+    if (row.controls)
+        row.controls->addWidget(m_rowFitLinesBtn);
+    QObject::connect(m_rowFitLinesBtn, &QToolButton::clicked, this, [this](bool on) {
+        if (m_actLineFit)
+            m_actLineFit->setChecked(on);
+    });
 
     // Layered / Split: the same two words as a pane's fields.
     m_rowModeCombo = new QComboBox();
@@ -329,8 +402,8 @@ void vtkWindowCube::closeSpectrumRow()
     // The panes are all there is again: the tools that act on them (Extract Spectrum on the 2D
     // Slice) are available again, whichever pane was selected before the row took the focus.
     this->applyMomentToolGate();
-    if (wasSelected || m_specInspTarget)
-        this->updateSpectrumInspectorControls();
+    if (wasSelected || m_spectrumTarget)
+        this->updateSpectrumTarget();
     if (wasOpen)
         this->saveLayoutSettings();
 }
@@ -360,7 +433,15 @@ void vtkWindowCube::applyRowHeight(int gridHeight)
         return;
     const int total = (gridHeight >= 0 ? gridHeight : m_gridSplitter->height())
             - m_gridSplitter->handleWidth();
-    const int h = sr::rowHeightFor(total, m_rowFraction);
+    // One plot with its own header, stats line and save buttons needs more than the common
+    // floor to leave the curve readable; several plots scroll instead.
+    int floor = sr::kMinRowHeight;
+    if (m_rowPlots.size() == 1 && m_rowPlots[0].view) {
+        const int hint = m_rowHint && !m_rowHint->isHidden() ? m_rowHint->sizeHint().height() : 0;
+        floor = std::max(floor, PaneGrid::kHeaderHeight + hint + m_rowPlots[0].view->chromeHeight()
+                                        + sr::kReadablePlotHeight);
+    }
+    const int h = sr::rowHeightFor(total, m_rowFraction, floor);
     if (h <= 0)
         return;
     const QList<int> now = m_gridSplitter->sizes();
@@ -435,6 +516,13 @@ void vtkWindowCube::rebuildSpectrumRow()
                          [this]() { this->requestRowAlignment(); });
         QObject::connect(v, &ProfileWidget::channelPicked, this,
                          [this](double value) { this->onRowChannelPicked(value); });
+        // Right-click on a curve: Remove / Delete, as on the 2-D row's tabs.
+        QObject::connect(v, &ProfileWidget::curveMenuRequested, this,
+                         [this, view = QPointer<ProfileWidget>(v)](const QPoint &global, const QString &id) {
+                             for (int i = 0; i < m_rowPlots.size(); ++i)
+                                 if (m_rowPlots[i].view == view)
+                                     this->showRowCurveMenu(i, global, id);
+                         });
         static_cast<QVBoxLayout *>(m_rowTracks->layout())->addWidget(v, 1);
         v->show();
         RowPlot p;
@@ -466,6 +554,7 @@ void vtkWindowCube::rebuildSpectrumRow()
                 p.ids << curves[groups[g][k]].id;
         if (!p.view)
             continue;
+        p.view->setPrimaryTag(p.primary);   // what a right-click on its main curve answers with
         // Other curves in the plot: the zoom of the old set does not fit them.
         QStringList was = previousIds, now = p.ids;
         was.sort();
@@ -478,8 +567,9 @@ void vtkWindowCube::rebuildSpectrumRow()
     this->applyRowPlotStyles();
     m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
     this->syncRowChrome();
+    this->applyRowHeight();   // the floor depends on the plots (a lone plot with its chrome)
     this->updateChannelCursors();
-    this->updateSpectrumInspectorControls();
+    this->updateSpectrumTarget();
 }
 
 void vtkWindowCube::zoomRowPlotUnder(const QWheelEvent *wheel)
@@ -522,7 +612,8 @@ void vtkWindowCube::applyRowPlotStyles()
         if (!v)
             continue;
         v->setStackedStyle(stacked, showX[i]);
-        v->setMinimumHeight(sr::kMinPlotHeight + (showX[i] ? sr::kXAxisAllowance : 0));
+        // The plot's own header, stats line and save buttons come on top of the plot itself.
+        v->setMinimumHeight(v->chromeHeight() + sr::kMinPlotHeight + (showX[i] ? sr::kXAxisAllowance : 0));
     }
     this->requestRowAlignment();
 }
@@ -578,6 +669,7 @@ void vtkWindowCube::applyRowOverlays(const RowPlot &plot)
                 continue;
             ProfileWidget::OverlayCurve c;
             c.name = it->label;
+            c.tag = plot.ids[k];
             c.colour = colourOf(plot.ids[k]);
             c.key = it->key;
             c.values = it->values;
@@ -658,6 +750,28 @@ void vtkWindowCube::syncRowChrome()
         const QSignalBlocker block(m_rowModeCombo);
         m_rowModeCombo->setCurrentIndex(m_rowModeCombo->findData(int(m_rowMode)));
     }
+    // Keep (+) is the Pin Spectrum tool: on when it is (a probed curve to keep).
+    if (m_rowKeepBtn) {
+        const bool can = m_actPinSpectrum && m_actPinSpectrum->isEnabled();
+        m_rowKeepBtn->setEnabled(can);
+        if (!can)
+            m_rowKeepBtn->setToolTip(
+                    u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ Pin "
+                    u"Spectrum). Probe a pixel on the slice first (Extract Spectrum)."_s);
+    }
+    if (m_rowRegionsBtn)
+        m_rowRegionsBtn->setVisible(!m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId));
+    if (m_rowFitLinesBtn && m_actLineFit) {
+        const QSignalBlocker block(m_rowFitLinesBtn);
+        m_rowFitLinesBtn->setChecked(m_actLineFit->isChecked());
+    }
+    if (m_rowHint) {
+        const bool onlyLive = m_rowSpectra.size() == 1
+                && (m_rowSpectra.first() == m_spectrumLiveId || m_rowSpectra.first() == m_regionLiveId);
+        const QString hint = sr::keepHint(int(m_rowSpectra.size()), onlyLive);
+        m_rowHint->setText(hint);
+        m_rowHint->setVisible(!hint.isEmpty());
+    }
     const PaneGrid::Slot &row = m_paneGrid->row();
     if (!row.qualifier)
         return;
@@ -674,6 +788,33 @@ void vtkWindowCube::syncRowChrome()
     row.qualifier->setText(bits.join(u"  ·  "_s));
 }
 
+void vtkWindowCube::showRowCurveMenu(int plot, const QPoint &globalPos, const QString &productId)
+{
+    // A right-click on a curve of the row. The curve is the one under the cursor (the plot's main
+    // one when the click is on the plot, not on a curve); an overlay the plot does not know as a
+    // product (a comparison curve, another region's live one) has no menu.
+    if (plot < 0 || plot >= m_rowPlots.size() || productId.isEmpty() || !m_products1d.contains(productId))
+        return;
+    this->selectSpectrumRow(plot);
+    const bool live = productId == m_spectrumLiveId || productId == m_regionLiveId;
+    const QString label = m_products1d.value(productId).label;
+    QMenu menu;
+    menu.addAction(label.isEmpty() ? productId : label)->setEnabled(false);
+    // The row's own path, the same as unticking it in Spectra ▾: the plot lets go of the curve
+    // and the row closes with its last one. A kept spectrum stays in Session Data.
+    QAction *remove = menu.addAction(u"Remove"_s);
+    remove->setToolTip(live ? u"Take the live spectrum out of the row; Spectra ▾ ▸ Open a spectrum "
+                              u"brings it back."_s
+                            : u"Take it out of the row. It stays in Session Data."_s);
+    QObject::connect(remove, &QAction::triggered, this,
+                     [this, productId]() { this->removeSpectrumFromRow(productId); });
+    // A kept spectrum can also go from the session, as from the Session Data row: its client
+    // arrays and what the backend holds for it are released. A live one belongs to its tool.
+    if (!live)
+        this->appendSessionRemoveAction(menu, productId);
+    menu.exec(globalPos);
+}
+
 // ── The row as the selected pane ─────────────────────────────────────────────
 
 void vtkWindowCube::selectSpectrumRow(int plot)
@@ -687,7 +828,7 @@ void vtkWindowCube::selectSpectrumRow(int plot)
     // The tree (and its Provenance) on the plot's spectrum.
     if (QString pid; this->rowInspectorTarget(&pid, /*selected=*/true) && !pid.isEmpty())
         this->selectSessionSpectrum(pid);
-    this->updateSpectrumInspectorControls();
+    this->updateSpectrumTarget();
 }
 
 bool vtkWindowCube::selectSpectrumInRow(const QString &id)

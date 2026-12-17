@@ -1,5 +1,6 @@
 #include "ProfileWidget.h"
 #include "ProfileSaveWording.h"
+#include "SpectrumStatsText.h"
 #include "ui_ProfileWidget.h"
 
 #include "vtkInteractorStyleProfile.h"
@@ -537,6 +538,29 @@ void ProfileWidget::buildSpectrumHeader()
     auto *vLayout = qobject_cast<QVBoxLayout *>(this->layout());
     vLayout->insertWidget(0, m_specHeader);
 
+    // A right-click on the plot is the host's to answer (the cube's row removes a spectrum
+    // with it): this finds which curve is under the cursor.
+    ui->plot1->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(ui->plot1, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QString tag = m_primaryTag;
+        double best = 12.0;   // px: a click farther from every curve is on the plot, not a curve
+        const int graphs = ui->plot1->graphCount();
+        for (int i = 0; i < graphs; ++i) {
+            QCPGraph *g = ui->plot1->graph(i);
+            const double d = g->selectTest(pos, false);
+            if (d < 0.0 || d >= best)
+                continue;
+            best = d;
+            if (g == ui->plot1->graph(0))
+                tag = m_primaryTag;
+            else if (const qsizetype k = m_overlayGraphs.indexOf(g); k >= 0 && k < m_overlayTags.size())
+                tag = m_overlayTags[k];
+            else
+                tag.clear();   // a comparison overlay: no product behind it
+        }
+        emit curveMenuRequested(ui->plot1->mapToGlobal(pos), tag);
+    });
+
     // ── STATS BAR (below the plot, above the footer) ────────────────────────
     m_specStatsBar = new QFrame(this);
     m_specStatsBar->setObjectName(u"profileSpecStats"_s);
@@ -585,7 +609,7 @@ void ProfileWidget::refreshSpectrumHeader()
 
     // Status badge — coloured pill: 🟢 Live | 🔒 Pinned
     if (m_frozen) {
-        m_specStatusLabel->setText(u"\U0001F512 Pinned"_s);
+        m_specStatusLabel->setText(u"\U0001F512 Held"_s);
         m_specStatusLabel->setStyleSheet(
                 u"font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px;"
                 u"background: rgba(232,168,64,0.18); color: %1;"_s.arg(tWarn()));
@@ -606,9 +630,9 @@ void ProfileWidget::refreshSpectrumHeader()
     if (!m_wcsLabel.isEmpty()) parts << m_wcsLabel;
     QString text = parts.join(u"  ·  "_s);
     if (m_frozen) {
-        text += u"\nClick the slice again to unpin and resume live updates."_s;
+        text += u"\nHeld at this pixel. Click the slice to move it."_s;
     } else {
-        text += u"\nHover the slice for a live preview; click a pixel to pin its spectrum."_s;
+        text += u"\nHover the slice for a live preview; click a pixel to hold its spectrum."_s;
     }
     m_specMetaLabel->setText(text);
 }
@@ -760,6 +784,7 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
         m_axisUnit.clear();
         m_axisRestFreqHz = 0.0;
     }
+    const QString prevY = m_yLabelText;
     m_xLabelText = newX;
     m_yLabelText = yLabel.isEmpty() ? u"Intensity"_s : yLabel;
     this->applyAxisTitles();
@@ -768,6 +793,11 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
     m_lastSpectrumYLabel = yLabel.isEmpty() ? u"intensity"_s     : yLabel;
     ui->plot1->replot();
+    // Show as changed the unit: the stats line, written in the old one, is written again.
+    namespace sr = visivo::spectrumrow;
+    if (sr::writtenUnitOfAxisTitle(prevY) != sr::writtenUnitOfAxisTitle(m_yLabelText)
+        && !m_lastSpectrumKey.isEmpty() && !m_lastSpectrumValues.isEmpty())
+        this->refreshSpectrumStats(m_lastSpectrumKey, this->displayedSpectrumValues());
 }
 
 void ProfileWidget::applyAxisTitles()
@@ -885,29 +915,17 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
     }
 }
 
-// ── Pane migration: hide inline chrome + public action wrappers ───────────────
+// ── Calls from the host window ───────────────────────────────────────────────
 
-void ProfileWidget::setPaneChromeHidden(bool hidden)
+int ProfileWidget::chromeHeight() const
 {
-    // Embedded pane products drive their controls from Inspector › Analysis, so hide the inline
-    // header toolbar, stats bar and save footer, leaving just the plot. Standalone windows keep
-    // them. Built lazily by setupSpectrumPlot() — guard each pointer.
-    if (m_specHeader)   m_specHeader->setVisible(!hidden);
-    if (m_specStatsBar) m_specStatsBar->setVisible(!hidden);
-    if (m_specFooter)   m_specFooter->setVisible(!hidden);
-}
-
-void ProfileWidget::applySmoothingCode(int code)
-{
-    if (!m_smoothCombo) return;
-    const int idx = m_smoothCombo->findData(code);
-    if (idx >= 0)
-        m_smoothCombo->setCurrentIndex(idx);   // → currentIndexChanged → applySmoothAndReplot
-}
-
-int ProfileWidget::smoothingCode() const
-{
-    return m_smoothCombo ? m_smoothCombo->currentData().toInt() : 0;
+    int h = 0;
+    for (const QWidget *w : { static_cast<const QWidget *>(m_specHeader),
+                              static_cast<const QWidget *>(m_specStatsBar),
+                              static_cast<const QWidget *>(m_specFooter) })
+        if (w && !w->isHidden())
+            h += w->sizeHint().height();
+    return h;
 }
 
 void ProfileWidget::fitGaussianNow()        { this->requestLineFit(); }
@@ -935,10 +953,7 @@ void ProfileWidget::clearFitNow()
         ui->plot1->replot();
     emit spectrumChanged();   // the Inspector's Clear Fit greys itself out again
 }
-void ProfileWidget::loadLinesFromFile()     { this->loadLineIdFile(); }
-void ProfileWidget::clearLines()            { this->clearLineIdOverlay(); }
 void ProfileWidget::saveSpectrumCsvNow()    { this->saveSpectrumCsv(); }
-void ProfileWidget::saveSpectrumPngNow()    { this->savePlot1Png(); }
 
 QString ProfileWidget::spectrumXAxisLabel() const
 {
@@ -950,11 +965,6 @@ QString ProfileWidget::statsText() const
     return m_specStatsLabel ? m_specStatsLabel->text() : QString();
 }
 
-QString ProfileWidget::statsToolTip() const
-{
-    return m_specStatsLabel ? m_specStatsLabel->toolTip() : QString();
-}
-
 void ProfileWidget::refreshSpectrumStats(const QVector<double> &spectralKey,
                                          const QVector<double> &values)
 {
@@ -963,83 +973,11 @@ void ProfileWidget::refreshSpectrumStats(const QVector<double> &spectralKey,
         emit spectrumChanged();
         return;
     }
-
-    double mn = std::numeric_limits<double>::infinity();
-    double mx = -std::numeric_limits<double>::infinity();
-    double sum = 0.0;
-    double sumSq = 0.0;
-    int n = 0;
-    for (double v : values) {
-        if (std::isfinite(v)) {
-            mn = std::min(mn, v);
-            mx = std::max(mx, v);
-            sum += v;
-            sumSq += v * v;
-            ++n;
-        }
-    }
-    if (n == 0) {
-        m_specStatsLabel->setText(u"N=0 (all NaN)"_s);
-        emit spectrumChanged();
-        return;
-    }
-    const double mean = sum / n;
-    // Population RMS (root-mean-square of the values themselves — useful as
-    // a quick noise indicator on line-free spectra; for the "RMS of residuals
-    // around the mean" use sqrt(variance) instead).
-    const double rms = std::sqrt(sumSq / n);
-
-    // Integrated flux: rectangular sum f * dv, where dv comes from the median
-    // channel spacing on the X axis. This is a useful science readout
-    // (column density proxy, line flux) and matches what moment-0 would
-    // give over the same range.
-    double integral = std::numeric_limits<double>::quiet_NaN();
-    if (spectralKey.size() == values.size() && spectralKey.size() >= 2) {
-        QVector<double> deltas;
-        deltas.reserve(spectralKey.size() - 1);
-        for (int i = 1; i < spectralKey.size(); ++i) {
-            deltas.push_back(std::abs(spectralKey[i] - spectralKey[i - 1]));
-        }
-        std::sort(deltas.begin(), deltas.end());
-        const double dv = deltas[deltas.size() / 2];
-        double s = 0.0;
-        for (double v : values) {
-            if (std::isfinite(v)) s += v;
-        }
-        integral = s * dv;
-    }
-
-    auto fmt = [](double v) -> QString {
-        return QString::number(v, 'g', 6);
-    };
-
-    // Robust pair: the median, and σ = 1.4826·MAD — the noise of a line-free
-    // spectrum that one bright line barely moves (RMS includes the line).
-    QVector<double> finite;
-    finite.reserve(n);
-    for (double v : values)
-        if (std::isfinite(v))
-            finite.push_back(v);
-    const auto medianOf = [](QVector<double> &v) {
-        const auto mid = v.begin() + v.size() / 2;
-        std::nth_element(v.begin(), mid, v.end());
-        double m = *mid;
-        if (v.size() % 2 == 0)
-            m = 0.5 * (m + *std::max_element(v.begin(), mid));
-        return m;
-    };
-    const double median = medianOf(finite);
-    for (double &v : finite)
-        v = std::abs(v - median);
-    const double sigmaMad = 1.4826 * medianOf(finite);
-
-    QString text = u"N=%1   Min=%2   Max=%3   Mean=%4   RMS=%5   Median=%6   \u03c3(MAD)=%7"_s
-                           .arg(n).arg(fmt(mn)).arg(fmt(mx)).arg(fmt(mean)).arg(fmt(rms))
-                           .arg(fmt(median)).arg(fmt(sigmaMad));
-    if (std::isfinite(integral)) {
-        text += u"   ∫=%1"_s.arg(fmt(integral));
-    }
-    m_specStatsLabel->setText(text);
+    // The figures carry the unit the value axis names, which follows Show as.
+    const visivo::spectrumstats::Stats stats = visivo::spectrumstats::compute(spectralKey, values);
+    m_specStatsLabel->setText(visivo::spectrumstats::text(
+            stats, visivo::spectrumrow::writtenUnitOfAxisTitle(m_yLabelText),
+            visivo::spectrumrow::writtenUnitOfAxisTitle(m_xLabelText)));
     emit spectrumChanged();
 }
 
@@ -2027,9 +1965,11 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
     for (QCPGraph *g : m_overlayGraphs)
         ui->plot1->removeGraph(g);
     m_overlayGraphs.clear();
+    m_overlayTags.clear();
     m_overlayPrimaryName = primaryName;
     m_overlayPrimaryColour = primaryColour;
     for (const OverlayCurve &c : curves) {
+        m_overlayTags << c.tag;
         auto *g = ui->plot1->addGraph();
         g->setData(c.key, c.values);
         QPen pen(c.colour.isValid() ? c.colour : QColor(160, 160, 160));

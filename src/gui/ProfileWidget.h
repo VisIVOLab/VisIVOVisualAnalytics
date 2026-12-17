@@ -11,6 +11,7 @@
 #include <QColor>
 #include <QList>
 #include <QPoint>
+#include <QStringList>
 #include <QWidget>
 #include <QVector>
 
@@ -188,6 +189,7 @@ public:
         QColor colour;
         QVector<double> key;
         QVector<double> values;
+        QString tag;   ///< what the host calls it (a product id); handed back by curveMenuRequested
     };
     /// Replace the host's overlay curves (an empty list takes them all off).
     /// While there are any, the legend is shown and the main curve is drawn in
@@ -195,22 +197,15 @@ public:
     /// and are not part of the CSV export, which is the main curve.
     void setOverlaySpectra(const QVector<OverlayCurve> &curves, const QString &primaryName = QString(),
                            const QColor &primaryColour = QColor());
+    /// What the host calls the main curve (a product id), handed back by curveMenuRequested.
+    void setPrimaryTag(const QString &tag) { m_primaryTag = tag; }
     int overlaySpectrumCount() const { return static_cast<int>(m_overlayGraphs.size()); }
     int  pinnedSpectrumCount() const { return static_cast<int>(m_pinnedGraphs.size()); }
 
-    // ── Pane migration (the spectrum controls move to Inspector › Analysis) ────
-    // When this ProfileWidget is EMBEDDED as a pane product, its own header toolbar /
-    // stats bar / save footer are hidden and the identical controls are driven from the
-    // Inspector via the public methods below. A standalone (probe/region window) widget
-    // keeps its inline chrome. See vtkWindowCube::updateSpectrumInspectorControls().
+    // ── Calls from the host window ───────────────────────────────────────────
+    // The plot keeps its own controls in its header, stats bar and save footer, in the cube
+    // window as in the image window; these are the same actions for a host that triggers them.
 
-    /// Hide (true) or show (false) the inline chrome — header toolRow, stats bar, save
-    /// footer — leaving just the plot. No-op before setupSpectrumPlot() built them.
-    void setPaneChromeHidden(bool hidden);
-
-    /// Public action wrappers so the Inspector's Spectrum panel can drive THIS widget.
-    void applySmoothingCode(int code);           ///< set the smoothing kernel (combo data value)
-    int  smoothingCode() const;                  ///< current kernel code (0 = none)
     void fitGaussianNow();                        ///< run the backend Gaussian fit + overlay
     void clearFitNow();                           ///< remove the fitted-curve overlay + its label
     /// Spectral-axis context for the line overlay: the axis CTYPE (FREQ / VOPT /
@@ -246,10 +241,7 @@ public:
     QString spectrumYAxisLabel() const { return m_lastSpectrumYLabel; }
     /// Ask where to save and write @p csv there (the fit's parameter table).
     bool saveFitTable(const QString &csv, const QString &suggestedName);
-    void loadLinesFromFile();                     ///< open the Line-ID CSV picker + overlay
-    void clearLines();                            ///< remove the Line-ID overlay
     void saveSpectrumCsvNow();                     ///< export the raw spectrum as CSV
-    void saveSpectrumPngNow();                     ///< export the plot as PNG
     /// What an export (CSV, PNG) must wait for: called with the export to run,
     /// it calls it when ready, now or later, or never to cancel it. The live
     /// region spectrum keeps a full-resolution product with it first (#521).
@@ -272,7 +264,10 @@ public:
     /// The x-axis title now on the plot, which says what the fit range is in.
     QString spectrumXAxisLabel() const;
     QString statsText() const;                    ///< the current stats-bar text (or empty)
-    QString statsToolTip() const;                 ///< its tooltip: fit warnings and caveats
+
+    /// The height of the header, stats line and save footer that come with a spectrum plot (the
+    /// parts that are showing), for a host that gives the plot a least height of its own.
+    int chromeHeight() const;
 
     /// The two profiles of an image, side by side or one above the other (the result row's
     /// switch); a tab with one plot has none to arrange.
@@ -288,9 +283,14 @@ signals:
     /// The user clicked the plot at this spectral value (only while setLinkedAxisSignals is on).
     void channelPicked(double spectralValue);
 
-    /// Emitted whenever the displayed spectrum / its stats / pin set changes, so an external
-    /// (Inspector) controls panel can refresh its stats readout + enabled/pin state.
+    /// Emitted whenever the displayed spectrum / its stats / pin set changes, so the host can
+    /// refresh what depends on it (the line fit's target and its enabled state).
     void spectrumChanged();
+
+    /// A right-click on the plot. @p tag is the host's name for the curve under the cursor (the
+    /// main curve's when none is close), empty for a curve the host did not name (a comparison
+    /// overlay). The host shows the menu: the plot has none of its own.
+    void curveMenuRequested(const QPoint &globalPos, const QString &tag);
 
     /// Emitted when the user toggles the Pin button in the header. The cube
     /// viewer connects this to its probeFrozen state so the spectrum freezes
@@ -372,6 +372,8 @@ private:
     QVector<QCPGraph *> m_pinnedGraphs;
     QVector<QCPGraph *> m_overlayGraphs;   ///< the host's curves (setOverlaySpectra)
     QString m_overlayPrimaryName;          ///< the main curve's legend entry while they are on
+    QStringList m_overlayTags;             ///< the host's names for m_overlayGraphs, same order
+    QString m_primaryTag;                  ///< the host's name for the main curve
     QColor m_overlayPrimaryColour;
     QString m_lastSpectrumTitle;  ///< last title passed to updateSpectrumPlot (pin label default)
     QPushButton *m_btnPin       { nullptr };

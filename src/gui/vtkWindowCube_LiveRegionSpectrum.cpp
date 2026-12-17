@@ -406,7 +406,7 @@ void vtkWindowCube::applyLiveRegionSpectrum(const Region &region, const QVector<
     }
     this->updateLiveRegionHeader();
     this->pushLiveRegionOverlay();
-    this->updateSpectrumInspectorControls();
+    this->updateSpectrumTarget();
 }
 
 QString vtkWindowCube::liveRegionQualifier() const
@@ -469,7 +469,7 @@ void vtkWindowCube::stopLiveRegionSpectrum()
             mountView(i);
         }
     refreshPaneChrome();
-    this->updateSpectrumInspectorControls();
+    this->updateSpectrumTarget();
 }
 
 // ── Overlay of all regions ───────────────────────────────────────────────────
@@ -606,10 +606,6 @@ void vtkWindowCube::setLiveRegionOverlayAll(bool on)
             const QSignalBlocker b(a);
             a->setChecked(on);
         }
-    if (m_specInspOverlayAll && m_specInspOverlayAll->isChecked() != on) {
-        const QSignalBlocker b(m_specInspOverlayAll);
-        m_specInspOverlayAll->setChecked(on);
-    }
     if (!m_liveRegionSpectra)
         return;
     // Turning it on from nothing selected has nothing to lay over yet.

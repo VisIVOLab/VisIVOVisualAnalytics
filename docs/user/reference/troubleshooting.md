@@ -187,8 +187,8 @@ Plane*).
 ### My spectrum disappeared when I closed Extract Spectrum
 
 Only the live curve, the one following the cursor, goes with the tool. A
-clicked pixel (*pinned*) is kept as a spectrum product in Session Data. Use
-*Tools ▸ Spectral ▸ Pin Spectrum* to keep a curve. *Compare* in the SPECTRUM panel only
+clicked pixel (*held*) is kept as a spectrum product in Session Data. Use
+*Keep (+)* in the Spectra row header (*Tools ▸ Spectral ▸ Pin Spectrum*) to keep a curve. *Compare* on the plot only
 overlays a curve on the plot and saves nothing.
 
 ### "Load Lines…" drew nothing

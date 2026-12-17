@@ -1402,7 +1402,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
             syncSessionTreeToActivePane();
             applyMomentToolGate();   // §5.1b: probe/region/PV disabled while a moment is active
             updateActiveMapStats();   // 2D stats block follows the active pane
-            updateSpectrumInspectorControls();   // Spectrum panel follows the active pane
+            updateSpectrumTarget();   // Spectrum panel follows the active pane
         });
         // setupInspector()/start() run at the END of the constructor — the
         // Analysis-tab tools reference QActions created later below.
@@ -11320,7 +11320,7 @@ void vtkWindowCube::setActivePane(int pane)
     else if (rowWasSelected) {
         // The same pane, taken back from the row: the tree leaves the row's spectrum too.
         this->syncSessionTreeToActivePane();
-        this->updateSpectrumInspectorControls();
+        this->updateSpectrumTarget();
     }
 }
 
@@ -12052,24 +12052,23 @@ ProfileWidget *vtkWindowCube::createSpectrumView(const QString &xLabel, const QS
         sp->installEventFilter(this);   // click-to-activate (§5.1)
         // Qt event filters are NOT recursive: a click lands on the child QCustomPlot, so filter
         // the descendants too or a non-active spectrum pane's body won't click-to-activate — then
-        // the Inspector's Spectrum controls would target the wrong pane. Built by
+        // the spectrum tools would target the wrong pane. Built by
         // setupSpectrumPlot above, so the children exist now.
         const auto spKids = sp->findChildren<QWidget *>();
         for (QWidget *kid : spKids)
             kid->installEventFilter(this);
-        // The spectrum controls now live in Inspector › Analysis (they drove this widget's
-        // clutter); hide the inline chrome and give it the backend so the Inspector's Fit works.
-        sp->setPaneChromeHidden(true);
+        // The plot keeps its own controls (smoothing, fit, lines, compare, save), as in the image
+        // window; it needs the backend for its Gaussian fit.
         sp->setBackend(this->remoteBackendUrl, this->remoteBackendToken);
         // NOT the axis context here: this slot's FIRST product may be on another
         // axis (a channel-axis stack), and pushing the cube's CTYPE / unit /
         // RESTFRQ unconditionally left "Load Lines…" converting to velocity and
         // drawing the numbers as channel indices. mountView decides,
         // both ways, on every mount.
-        // Keep the Inspector's Spectrum panel live when THIS pane is the active target.
+        // The line fit follows the plot it is aimed at when its spectrum changes.
         QObject::connect(sp, &ProfileWidget::spectrumChanged, this, [this, sp]() {
-            if (m_specInspTarget == sp)
-                updateSpectrumInspectorControls();
+            if (m_spectrumTarget == sp)
+                updateSpectrumTarget();
         });
         return sp;
     }
@@ -12787,11 +12786,11 @@ QString vtkWindowCube::liveSpectrumQualifier() const
 {
     // The pixel and the state of the live spectrum, for the header of whatever shows it: a pane's
     // qualifier and the spectrum row's. Three states, each with its own next step.
-    const QString px = u"pixel (%1, %2)"_s.arg(this->probeVoxel[0]).arg(this->probeVoxel[1]);
-    return !this->probeFrozen ? px + u"  \u00B7  \U0001F7E2 live"_s
-            : m_lastProbeSpectrumPinned
-            ? px + u"  \u00B7  \U0001F4BE saved as %1"_s.arg(m_lastProbeSpectrumProduct)
-            : px + u"  \u00B7  \U0001F512 pinned, click again to resume"_s;
+    namespace sr = visivo::spectrumrow;
+    const sr::ProbeState state = !this->probeFrozen ? sr::ProbeState::Live
+            : m_lastProbeSpectrumPinned ? sr::ProbeState::Kept : sr::ProbeState::Held;
+    return sr::probeStateText(state, this->probeVoxel[0], this->probeVoxel[1],
+                              m_lastProbeSpectrumProduct);
 }
 
 void vtkWindowCube::updateLiveSpectrumHeader()
@@ -12803,34 +12802,32 @@ void vtkWindowCube::updateLiveSpectrumHeader()
     QStringList parts{ u"Spectrum at the probe (live)"_s, px };
     if (!m_lastProbeContext.isEmpty())
         parts << m_lastProbeContext;
-    // A pane's ProfileWidget runs in RegionStatic mode (its Live/Pinned pill and
-    // click-to-pin hint are suppressed by design), so the tool's state and the
-    // ways OUT of it go in the meta line — otherwise the whole interaction is
-    // undiscoverable: hover tracks, one click pins, a second click resumes, and
-    // nothing on screen said any of that, so the tool read as "never finishes".
-    // Three states, each with its own next step — the one that was missing is
-    // "already saved": ending the tool then removes the live row and adds
-    // nothing, which read as losing the spectrum rather than as it being safe.
+    // A plot's ProfileWidget runs in RegionStatic mode (its Live/Pinned pill and click-to-pin
+    // hint are suppressed by design), so the tool's state and the ways OUT of it go in the meta
+    // line: otherwise the whole interaction is undiscoverable (hover tracks, a click holds the
+    // spectrum at its pixel, another click moves it, and nothing on screen said any of that, so
+    // the tool read as "never finishes"). Three states, each with its own next step; "already
+    // saved" is the one that stops ending the tool from reading as losing the spectrum.
     const QString hint = !this->probeFrozen
-            ? u"\U0001F7E2 Live - hover the slice to track, click a pixel to pin its spectrum"_s
+            ? u"\U0001F7E2 Live - hover the slice to track, click a pixel to hold its spectrum"_s
             : m_lastProbeSpectrumPinned
             ? u"\U0001F4BE Saved as \u201C%1\u201D in Session Data  ·  click the slice "
-              u"again to resume tracking"_s.arg(m_lastProbeSpectrumProduct)
-            : u"\U0001F512 Pinned - click the slice again to resume tracking  ·  "
-              u"ending the tool (Extract Spectrum / Esc) keeps this spectrum in "
-              u"Session Data  ·  \u201CPin Spectrum\u201D keeps it now"_s;
+              u"to move the probe"_s.arg(m_lastProbeSpectrumProduct)
+            : u"\U0001F512 Held at this pixel - click the slice to move it  ·  "
+              u"+ (or Tools ▸ Spectral ▸ Pin Spectrum) keeps it in Session Data  ·  "
+              u"ending the tool (Extract Spectrum / Esc) keeps it too"_s;
+    const QString meta = parts.join(u"  \u00B7  "_s);
     for (int i = 0; i < 4; ++i)
         if (m_slots[i].view.kind == ViewId::Product
             && m_slots[i].view.productId == m_spectrumLiveId && m_paneSpectra[i]) {
-            // The meta line is set for a standalone ProfileWidget only — an EMBEDDED
-            // pane one runs with setPaneChromeHidden(true), which hides m_specHeader
-            // and with it that label. The visible surface is the pane's own header
-            // row, so the state chip goes in its qualifier (the instructions are in
-            // the status bar, where there is room for them).
-            m_paneSpectra[i]->setSpectrumMeta(parts.join(u"  \u00B7  "_s), hint);
+            m_paneSpectra[i]->setSpectrumMeta(meta, hint);
             if (m_slots[i].qualifier)
                 m_slots[i].qualifier->setText(this->liveSpectrumQualifier());
         }
+    // …and the plot of the spectrum row that draws it.
+    for (const RowPlot &p : std::as_const(m_rowPlots))
+        if (p.view && p.primary == m_spectrumLiveId)
+            p.view->setSpectrumMeta(meta, hint);
 }
 
 QWidget *vtkWindowCube::emptyStateWidget(const PaneView &v)
@@ -13656,7 +13653,7 @@ void vtkWindowCube::refreshPaneChrome()
         refreshPaneLutStrip(i);            // §5.4: keep each header strip on its pane's LUT
     m_linkNoReceiverHintShown = false;     // §5.5: pane composition changed → re-arm the hint
     updateActiveMapStats();          // active pane view may have changed → refresh 2D stats
-    updateSpectrumInspectorControls();   // Spectrum panel follows the active pane's product
+    updateSpectrumTarget();   // Spectrum panel follows the active pane's product
     pushProductPaneBadges();         // (#4) tree pane-number badges follow the pane layout
     // The live spectrum's "pixel (x, y) · pinned" state, cleared by the qualifier
     // reset above. Nothing else rewrites it while the probe is frozen — no hover
@@ -14210,10 +14207,6 @@ void vtkWindowCube::setupInspector()
             });
     }
 
-    // Migrated spectrum controls at the TOP of the Analysis tab (shown only while the active
-    // pane is a spectrum product). The pane itself is left chrome-less.
-    this->buildSpectrumInspectorControls(panel);
-
     // (Pane-layout 1/2/4 + Linked now live in the centre toolbar — setupPaneChrome.)
     // Wire the toolbar Linked chip ↔ m_actLinkViews now that the action exists.
     if (this->m_paneLinkedBtn && this->m_actLinkViews) {
@@ -14236,214 +14229,14 @@ void vtkWindowCube::setupInspector()
     this->parkOrphanDirectChildren();
 }
 
-void vtkWindowCube::buildSpectrumInspectorControls(InspectorPanel *panel)
+void vtkWindowCube::updateSpectrumTarget()
 {
-    using namespace Qt::StringLiterals;
-    if (!panel)
-        return;
-
-    auto *section = new QWidget();
-    auto *col = new QVBoxLayout(section);
-    col->setContentsMargins(4, 4, 4, 8);
-    col->setSpacing(6);
-
-    const QLatin1StringView fgMuted(VisivoTheme::kOnSurfaceVariant());
-    const QLatin1StringView fg(VisivoTheme::kOnSurface());
-
-    auto *caption = new QLabel(u"SPECTRUM"_s);
-    caption->setStyleSheet(QStringLiteral("color:%1; %2 padding:2px 2px;")
-                                   .arg(fgMuted, VisivoTheme::sectionHeaderCss()));
-    col->addWidget(caption);
-
-    m_specInspTitle = new QLabel(u"-"_s);
-    m_specInspTitle->setStyleSheet(
-            QStringLiteral("color:%1; font-family:'Lato'; font-size:12px; font-weight:600;").arg(fg));
-    m_specInspTitle->setWordWrap(true);
-    col->addWidget(m_specInspTitle);
-
-    // Smoothing row (same kernel codes as ProfileWidget's inline combo).
-    auto *smoothRow = new QHBoxLayout();
-    smoothRow->setSpacing(6);
-    auto *smoothLabel = new QLabel(u"Smooth:"_s);
-    smoothLabel->setStyleSheet(QStringLiteral("color:%1; font-size:11px;").arg(fgMuted));
-    m_specInspSmooth = new QComboBox();
-    m_specInspSmooth->addItem(u"None"_s, 0);
-    m_specInspSmooth->addItem(u"Hanning"_s, 1);
-    m_specInspSmooth->addItem(u"Boxcar 3"_s, 3);
-    m_specInspSmooth->addItem(u"Boxcar 5"_s, 5);
-    m_specInspSmooth->addItem(u"Boxcar 7"_s, 7);
-    m_specInspSmooth->addItem(u"Gaussian σ=1"_s, 10);
-    m_specInspSmooth->addItem(u"Gaussian σ=2"_s, 20);
-    m_specInspSmooth->setToolTip(u"Spectral smoothing kernel (display only; CSV export stays raw)."_s);
-    smoothRow->addWidget(smoothLabel);
-    smoothRow->addWidget(m_specInspSmooth, 1);
-    col->addLayout(smoothRow);
-
-    auto *fitRangeRow = new QHBoxLayout();
-    fitRangeRow->setSpacing(6);
-    auto *fitRangeLabel = new QLabel(u"Fit:"_s);
-    fitRangeLabel->setStyleSheet(QStringLiteral("color:%1; font-size:11px;").arg(fgMuted));
-    m_specInspFitRange = new QComboBox();
-    ProfileWidget::populateFitRangeCombo(m_specInspFitRange);
-    fitRangeRow->addWidget(fitRangeLabel);
-    fitRangeRow->addWidget(m_specInspFitRange, 1);
-    col->addLayout(fitRangeRow);
-    QObject::connect(m_specInspFitRange, qOverload<int>(&QComboBox::activated), this,
-                     [this](int index) {
-                         QPointer<ProfileWidget> target = m_specInspTarget;
-                         if (!target || !m_specInspFitRange)
-                             return;
-                         const auto mode = static_cast<visivo::linefit::RangeMode>(
-                                 m_specInspFitRange->itemData(index).toInt());
-                         if (mode == visivo::linefit::RangeMode::Typed
-                             && !target->editTypedFitRange()) {
-                             if (target)
-                                 target->setFitRangeMode(target->fitRangeMode());
-                             return;
-                         }
-                         if (target)
-                             target->setFitRangeMode(mode);
-                     });
-
-    // Action buttons in a 2-column grid.
-    const QString btnCss = VisivoTheme::sidebarToolButtonStyleSheet();
-    auto mkBtn = [&](const QString &text, const QString &tip) {
-        auto *b = new QPushButton(text);
-        b->setStyleSheet(btnCss);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        if (!tip.isEmpty())
-            b->setToolTip(tip);
-        return b;
-    };
-    m_specInspFit        = mkBtn(u"Fit Gaussian"_s,
-                                 u"Fit a single Gaussian (+ linear baseline) via the backend."_s);
-    m_specInspClearFit   = mkBtn(u"Clear Fit"_s,
-                                 u"Remove the fitted Gaussian overlay and its summary."_s);
-    m_specInspLoadLines  = mkBtn(u"Load Lines…"_s,
-                                 u"Overlay spectral-line markers from a CSV (frequency,label)."_s);
-    m_specInspClearLines = mkBtn(u"Clear Lines"_s, u"Remove the line-ID overlay."_s);
-    // "Compare", not "Pin Spectrum" — SPECTRAL ▸ Pin Spectrum in the tool list
-    // above saves the curve as a product in Session Data, and this one only lays
-    // it on the plot for comparison. One label for both was the reason a user
-    // pinned a spectrum and then could not find it in Session Data.
-    m_specInspPin        = mkBtn(u"Compare"_s,
-                                 u"Keep the current curve on this plot as a comparison "
-                                 u"overlay - display only, NOT saved as a product "
-                                 u"(that is Tools ▸ Spectral ▸ Pin Spectrum)."_s);
-    m_specInspClearPins  = mkBtn(u"Clear Overlays"_s,
-                                 u"Remove all comparison curves from this plot."_s);
-    m_specInspSaveCsv    = mkBtn(u"Save CSV…"_s, u"Export the raw spectrum as CSV."_s);
-    m_specInspSavePng    = mkBtn(u"Save PNG…"_s, u"Export the plot as a PNG image."_s);
-
-    auto *grid = new QGridLayout();
-    grid->setHorizontalSpacing(6);
-    grid->setVerticalSpacing(4);
-    // One row per action, with its own "clear" beside it — the pairing is the
-    // point: every overlay this panel can add, it can also take away.
-    grid->addWidget(m_specInspFit,        0, 0);
-    grid->addWidget(m_specInspClearFit,   0, 1);
-    grid->addWidget(m_specInspLoadLines,  1, 0);
-    grid->addWidget(m_specInspClearLines, 1, 1);
-    grid->addWidget(m_specInspPin,        2, 0);
-    grid->addWidget(m_specInspClearPins,  2, 1);
-    grid->addWidget(m_specInspSaveCsv,    3, 0);
-    grid->addWidget(m_specInspSavePng,    3, 1);
-    // The many-line fit is a tool with parameters: this switches it on, and the
-    // parameters open in Inspector ▸ Parameters (the Fit Gaussian above is the
-    // one-click single line).
-    m_specInspFitLines = mkBtn(u"Fit Lines…"_s,
-                               u"Fit 1 to 8 Gaussian or Lorentzian lines with a baseline "
-                               u"(Tools ▸ Spectral ▸ Spectral Line Fit). Parameters in Inspector ▸ "
-                               u"Parameters."_s);
-    m_specInspFitLines->setCheckable(true);
-    grid->addWidget(m_specInspFitLines, 4, 0, 1, 2);
-    QObject::connect(m_specInspFitLines, &QPushButton::clicked, this, [this](bool on) {
-        if (m_actLineFit)
-            m_actLineFit->setChecked(on);
-    });
-    col->addLayout(grid);
-
-    // The live region spectrum's own controls (#521): keep it, lay all the
-    // regions' spectra over it. Shown only while the target IS that spectrum.
-    m_specInspLiveRegion = new QWidget();
-    auto *liveCol = new QVBoxLayout(m_specInspLiveRegion);
-    liveCol->setContentsMargins(0, 0, 0, 0);
-    liveCol->setSpacing(4);
-    m_specInspKeep = mkBtn(u"Keep as product"_s,
-                           u"Save this region's spectrum in Session Data with its statistics "
-                           u"(the same as Analyse Region)."_s);
-    m_specInspOverlayAll = new QCheckBox(u"Overlay all regions"_s);
-    m_specInspOverlayAll->setStyleSheet(
-            QStringLiteral("color:%1; font-size:11px;").arg(fgMuted));
-    m_specInspOverlayAll->setToolTip(
-            u"Lay the spectra of all the other regions over this one, each in its region's "
-            u"colour and under its name."_s);
-    m_specInspKeepAll = mkBtn(u"Keep all regions"_s,
-                              u"One full-resolution spectrum product in Session Data for every "
-                              u"region, run in the background; it can be cancelled."_s);
-    liveCol->addWidget(m_specInspKeep);
-    liveCol->addWidget(m_specInspKeepAll);
-    liveCol->addWidget(m_specInspOverlayAll);
-    col->addWidget(m_specInspLiveRegion);
-    m_specInspLiveRegion->setVisible(false);
-    QObject::connect(m_specInspKeep, &QPushButton::clicked, this,
-                     [this]() { this->keepLiveRegionSpectrum(); });
-    QObject::connect(m_specInspKeepAll, &QPushButton::clicked, this,
-                     [this]() { this->keepAllRegionSpectra(); });
-    QObject::connect(m_specInspOverlayAll, &QCheckBox::toggled, this,
-                     [this](bool on) { this->setLiveRegionOverlayAll(on); });
-
-    m_specInspStats = new QLabel(u"-"_s);
-    m_specInspStats->setStyleSheet(
-            QStringLiteral("color:%1; font-size:10px; font-family:'JetBrains Mono','SF Mono',monospace;")
-                    .arg(fg));
-    m_specInspStats->setWordWrap(true);
-    m_specInspStats->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    col->addWidget(m_specInspStats);
-
-    // Wire the controls ONCE to the CURRENT target (m_specInspTarget), so no per-pane rewiring is
-    // needed — retargeting just repoints the pointer + reflects state.
-    QObject::connect(m_specInspSmooth, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                     [this](int) {
-                         if (m_specInspTarget && m_specInspSmooth)
-                             m_specInspTarget->applySmoothingCode(
-                                     m_specInspSmooth->currentData().toInt());
-                     });
-    auto onTarget = [this](void (ProfileWidget::*fn)()) {
-        return [this, fn]() { if (m_specInspTarget) (m_specInspTarget->*fn)(); };
-    };
-    QObject::connect(m_specInspFit,        &QPushButton::clicked, this, onTarget(&ProfileWidget::fitGaussianNow));
-    QObject::connect(m_specInspClearFit,   &QPushButton::clicked, this, onTarget(&ProfileWidget::clearFitNow));
-    QObject::connect(m_specInspLoadLines,  &QPushButton::clicked, this, onTarget(&ProfileWidget::loadLinesFromFile));
-    QObject::connect(m_specInspClearLines, &QPushButton::clicked, this, onTarget(&ProfileWidget::clearLines));
-    QObject::connect(m_specInspPin,        &QPushButton::clicked, this,
-                     [this]() { if (m_specInspTarget) m_specInspTarget->pinCurrentSpectrum(); });
-    QObject::connect(m_specInspClearPins,  &QPushButton::clicked, this,
-                     [this]() { if (m_specInspTarget) m_specInspTarget->clearPinnedSpectra(); });
-    QObject::connect(m_specInspSaveCsv,    &QPushButton::clicked, this, onTarget(&ProfileWidget::saveSpectrumCsvNow));
-    QObject::connect(m_specInspSavePng,    &QPushButton::clicked, this, onTarget(&ProfileWidget::saveSpectrumPngNow));
-
-    m_spectrumInspector = section;
-    panel->addAnalysisSection(section);
-    section->setVisible(false);   // shown only when the active pane is a spectrum
-}
-
-void vtkWindowCube::updateSpectrumInspectorControls()
-{
-    using namespace Qt::StringLiterals;
-    if (!m_spectrumInspector)
-        return;
-    // Target: the spectrum the user is working on — the SELECTED pane, or, while a
-    // probe tool is running, the live preview that tool is driving.
-    //
-    // Those are the only two answers that mean anything. Selection alone made the
-    // controls appear only after clicking the plot and vanish again on a click in
-    // the 3-D view (the tool was running the whole time). But "any spectrum pane
-    // on screen" is equally wrong the other way: with the tool closed there is no
-    // current spectrum, only products, so a panel of fit / pin / export controls
-    // aimed at whichever one happens to be mounted is aimed at nothing the user
-    // pointed at. No spectrum selected and no tool running → no panel.
+    // The plot the window's spectrum tools act on (the line fit, the LTE fit): the spectrum the
+    // user is working on, which is the SELECTED pane, or, while a probe tool runs, the live
+    // preview that tool is driving. Selection alone lost the target on a click in the 3-D view
+    // while the tool was still running; "any spectrum on screen" is wrong the other way, since
+    // with the tool closed nothing was pointed at. No spectrum selected and no tool running:
+    // no target.
     auto spectrumSlot = [this]() {
         auto isSpectrum = [this](int i) {
             return m_slots[i].view.kind == ViewId::Product
@@ -14456,8 +14249,8 @@ void vtkWindowCube::updateSpectrumInspectorControls()
             for (int i = 0; i < 4; ++i)
                 if (isSpectrum(i) && m_slots[i].view.productId == m_spectrumLiveId)
                     return i;
-        // …and so is the selected region's live spectrum, whose Keep and overlay
-        // controls would otherwise need a click on the plot first.
+        // …and so is the selected region's live spectrum, which would otherwise need a click
+        // on the plot first.
         if (!m_regionLiveId.isEmpty())
             for (int i = 0; i < 4; ++i)
                 if (isSpectrum(i) && m_slots[i].view.productId == m_regionLiveId)
@@ -14477,55 +14270,10 @@ void vtkWindowCube::updateSpectrumInspectorControls()
     }
     if (!sp)
         sp = this->rowInspectorTarget(&pid, /*selected=*/false);
-    m_specInspTarget = sp;
-    if (!sp) {
-        m_spectrumInspector->setVisible(false);
-        if (m_actLineFit && m_actLineFit->isChecked())
-            this->refreshLineFitTarget();   // the line fit has nothing to fit now
-        return;
-    }
-    m_spectrumInspector->setVisible(true);
-    m_specInspTitle->setText(m_products1d.value(pid).label);
-    if (m_specInspLiveRegion) {
-        const bool liveRegion = !m_regionLiveId.isEmpty() && pid == m_regionLiveId;
-        m_specInspLiveRegion->setVisible(liveRegion);
-        if (liveRegion && m_specInspOverlayAll) {
-            const QSignalBlocker b(m_specInspOverlayAll);
-            m_specInspOverlayAll->setChecked(m_liveRegionOverlayAll);
-        }
-    }
-    {   // reflect the pane's current smoothing without echoing back into it
-        QSignalBlocker b(m_specInspSmooth);
-        const int idx = m_specInspSmooth->findData(sp->smoothingCode());
-        if (idx >= 0)
-            m_specInspSmooth->setCurrentIndex(idx);
-    }
-    if (m_specInspFitRange) {
-        QSignalBlocker b(m_specInspFitRange);
-        const int idx = m_specInspFitRange->findData(static_cast<int>(sp->fitRangeMode()));
-        if (idx >= 0)
-            m_specInspFitRange->setCurrentIndex(idx);
-    }
-    const bool haveSpec = sp->hasSpectrum();
-    m_specInspFit->setEnabled(haveSpec && sp->canFit());
-    m_specInspClearFit->setEnabled(sp->hasFit());
-    m_specInspPin->setEnabled(haveSpec);
-    m_specInspClearPins->setEnabled(sp->pinnedSpectrumCount() > 0);
-    m_specInspClearPins->setText(sp->pinnedSpectrumCount() > 0
-                                         ? u"Clear Overlays (%1)"_s.arg(sp->pinnedSpectrumCount())
-                                         : u"Clear Overlays"_s);
-    m_specInspSaveCsv->setEnabled(haveSpec);
-    m_specInspSavePng->setEnabled(haveSpec);
-    const QString stats = sp->statsText();
-    m_specInspStats->setText(stats.isEmpty() ? u"-"_s : stats);
-    m_specInspStats->setToolTip(sp->statsToolTip());
-    if (m_specInspFitLines) {
-        // The button mirrors the tool: it is on while Tools ▸ Spectral ▸ Spectral Line Fit is.
-        const QSignalBlocker b(m_specInspFitLines);
-        m_specInspFitLines->setChecked(m_actLineFit && m_actLineFit->isChecked());
-    }
+    m_spectrumTarget = sp;
     if (m_actLineFit && m_actLineFit->isChecked())
-        this->refreshLineFitTarget();
+        this->refreshLineFitTarget();   // …or has nothing to fit now, when there is no plot
+    this->syncRowChrome();   // the row header's buttons follow the plot and the tools
 }
 
 void vtkWindowCube::refreshCubeStatRows()
@@ -15924,6 +15672,7 @@ void vtkWindowCube::applyMomentToolGate()
     const CubeToolGate::Decision sd = CubeToolGate::evaluate(stateIn);
 
     applyGate(m_actPinSpectrum.data(), m_cubeActionsEnabled && sd.pinSpectrum, reasonNoProbe);
+    this->syncRowChrome();   // the row's Keep (+) is this tool
     applyGate(m_actExportCubeRegion.data(), m_cubeActionsEnabled && sd.exportRegion,
               reasonNoRegion);
     // One "select a region first" under the group's first entry is enough: the

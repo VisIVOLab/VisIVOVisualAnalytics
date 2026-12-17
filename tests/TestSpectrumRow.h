@@ -51,4 +51,14 @@ private slots:
     void pick_theNearestKeyIsTheChannel();
     void pick_aDescendingAxisPicksToo();
     void pick_nothingToPickFrom();
+    void probeText_liveHeldAndKept();
+    void probeText_heldNeverSaysPinned();
+    void keepHint_onlyForOneLiveCurve();
+    void saveWording_aSpectrumIsSavedAsASpectrum();
+    void stats_carryTheUnitOfTheValueAxis();
+    void stats_noUnitWhenTheAxisNamesNone();
+    void stats_theIntegralIsInValueTimesAxisUnit();
+    void stats_followShowAs();
+    void stats_numbersOfAKnownSpectrum();
+    void stats_allNaNIsSaidSo();
 };

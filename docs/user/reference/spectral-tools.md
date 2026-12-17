@@ -2,8 +2,8 @@
 
 Tools that work along the spectral axis of a cube in the
 [cube viewer](cube-viewer.md). Two act on a spectrum already in the spectrum row or a pane (line
-identification, Gaussian fit and the fit of several lines), from *Inspector ▸
-Analysis ▸ SPECTRUM*. Four
+identification and the Gaussian fit, from the controls of the plot itself, and the fit of several
+lines, from *Fit Lines…* in the row header or *Tools ▸ Spectral*). Four
 compute over the cube, from *Tools ▸ Spectral*: line-width map, baseline
 subtraction, stacking and the LTE analysis of CO isotopologues. Each is
 switched on with its check mark in the Tools menu (or from *Inspector ▸
@@ -20,7 +20,7 @@ How to get a spectrum (probe, 3-D pick, region) is on the
 
 ## Line identification
 
-*Load Lines…* in the SPECTRUM panel draws a line list on the plot as dashed
+*Load Lines…* on the plot draws a line list on the plot as dashed
 amber markers with labels. *Clear Lines* removes them; they are also removed
 when the pane shows a product on a different spectral axis.
 
@@ -49,7 +49,7 @@ for a published identification load a CDMS, JPL or Splatalogue export.
 
 ## Gaussian line fit
 
-*Fit Gaussian* in the SPECTRUM panel fits one Gaussian plus a linear baseline
+*Fit Gaussian* on the plot fits one Gaussian plus a linear baseline
 to the displayed spectrum on the backend and draws the model as an orange
 dashed curve. The stats bar shows peak, centre and FWHM with 1σ errors, the
 integral and the residual rms. *Clear Fit* removes it.
@@ -75,11 +75,11 @@ integral and the residual rms. *Clear Fit* removes it.
 
 ## Fitting several lines
 
-*Fit Lines…* in the SPECTRUM panel, or *Tools ▸ Spectral ▸ Spectral Line Fit*,
+*Fit Lines…* in the row header, or *Tools ▸ Spectral ▸ Spectral Line Fit*,
 fits 1 to 8 lines together, each a Gaussian or a Lorentzian, with no baseline,
 a constant or a linear one. The settings are in *Inspector ▸ Parameters*; the
 tool fits the spectrum of the selected pane (or of the spectrum row when that is selected), and the fit range is the one chosen
-in the *Fit* menu of the SPECTRUM panel.
+in the range menu beside *Fit Gaussian* on the plot.
 
 - *Components* sets how many lines. Each *Line* has a shape and three boxes,
   *Centre*, *FWHM* and *Peak* (the height above the baseline), in the units of

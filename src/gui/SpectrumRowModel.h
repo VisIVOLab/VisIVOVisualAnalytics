@@ -151,16 +151,23 @@ inline QString foldUnitCase(const QString &unit)
     return out;
 }
 
-/// The unit of a value axis title: what is in the last pair of parentheses ("Intensity
-/// (Jy/beam)" -> "jy/beam"), empty when the title names none ("Mean value"). Trimmed and folded
-/// by foldUnitCase, so "Jy/Beam" and "Jy/beam" are one unit but "MJy/sr" and "mJy/sr" are two.
-inline QString unitOfAxisTitle(const QString &title)
+/// What is in the last pair of parentheses of an axis title ("Intensity (Jy/beam)" ->
+/// "Jy/beam"), as written and trimmed: for showing. Empty when the title names none.
+inline QString writtenUnitOfAxisTitle(const QString &title)
 {
     const qsizetype close = title.lastIndexOf(QLatin1Char(')'));
     const qsizetype open = close > 0 ? title.lastIndexOf(QLatin1Char('('), close) : -1;
     if (open < 0 || close < open)
         return {};
-    return foldUnitCase(title.mid(open + 1, close - open - 1).trimmed());
+    return title.mid(open + 1, close - open - 1).trimmed();
+}
+
+/// The unit of a value axis title for comparing ("Intensity (Jy/beam)" -> "jy/beam"), empty
+/// when the title names none ("Mean value"). Folded by foldUnitCase, so "Jy/Beam" and
+/// "Jy/beam" are one unit but "MJy/sr" and "mJy/sr" are two.
+inline QString unitOfAxisTitle(const QString &title)
+{
+    return foldUnitCase(writtenUnitOfAxisTitle(title));
 }
 
 /// The x key of a curve: the spectral axis its title names, or the cube's own when it names none.
@@ -201,6 +208,8 @@ inline QList<bool> showXAxis(const QStringList &xKeys)
 
 /// The least a stacked plot is tall (px): below it the row scrolls rather than squashing them.
 constexpr int kMinPlotHeight = 84;
+/// The plot a lone curve is left with once the plot's own header and footer are counted (px).
+constexpr int kReadablePlotHeight = 150;
 /// What the plot that shows the x axis needs on top of that, for the tick labels and the title.
 constexpr int kXAxisAllowance = 40;
 
@@ -328,6 +337,38 @@ inline QString curveColour(int index)
                                             "#C77DFF", "#9BC53D", "#F4D35E", "#EE6C93" };
     constexpr int n = int(sizeof(kColours) / sizeof(kColours[0]));
     return QString::fromLatin1(kColours[((index % n) + n) % n]);
+}
+
+// ── What the header says ──────────────────────────────────────────────────────
+
+/// The probe's live spectrum is following the mouse, held at its pixel by a click, or already
+/// kept as a product.
+enum class ProbeState { Live, Held, Kept };
+
+/// The header text of the live probe spectrum, the same for a pane's qualifier and the row's.
+/// "Held" is the frozen probe: the word "pinned" is left to Pin Spectrum, which keeps a curve.
+inline QString probeStateText(ProbeState state, int px, int py, const QString &keptAs = QString())
+{
+    const QString pixel = QStringLiteral("pixel (%1, %2)").arg(px).arg(py);
+    switch (state) {
+    case ProbeState::Live:
+        return pixel + QStringLiteral("  \u00B7  \U0001F7E2 live");
+    case ProbeState::Kept:
+        return pixel + QStringLiteral("  \u00B7  \U0001F4BE saved as %1").arg(keptAs);
+    case ProbeState::Held:
+        break;
+    }
+    return QStringLiteral("\U0001F512 held at %1  \u00B7  click the slice to move it").arg(pixel);
+}
+
+/// The one line shown while the row holds a single live curve: how to get a second one. Empty
+/// when the row has more than one curve or the one it has is a kept product.
+inline QString keepHint(int curveCount, bool onlyCurveIsLive)
+{
+    if (curveCount != 1 || !onlyCurveIsLive)
+        return {};
+    return QStringLiteral("Keep this spectrum (+), then click another pixel to compare. "
+                          "Region spectra are added too.");
 }
 
 // ── Saved layout ──────────────────────────────────────────────────────────────

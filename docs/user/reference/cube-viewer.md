@@ -844,33 +844,53 @@ whatever the layout.
   dragging) moves the slice to that channel. Both stay linked while the slice
   is in view.
 - Click the row or a plot to make it the selected pane: Session Data selects
-  that plot's spectrum (in *Split*, the one you clicked) and *Inspector ▸ Analysis ▸
-  SPECTRUM* then acts on that plot's main curve (the live spectrum when the
-  plot has one, else the first added), and *File ▸ Export Selected View* saves
-  its CSV. To fit or smooth one spectrum of several, split them or put it in a
-  pane.
+  that plot's spectrum (in *Split*, the one you clicked), *Fit Lines…* in the
+  row header fits that plot's main curve (the live spectrum when the plot has
+  one, else the first added), and *File ▸ Export Selected View* saves its CSV.
+  To fit or smooth one spectrum of several, split them or put it in a pane.
+- *Keep (+)* in the row header runs *Tools ▸ Spectral ▸ Pin Spectrum*: the
+  probed spectrum becomes a product, stays in the row, and the next click on
+  the slice adds a new live curve beside it. While the row holds one live curve
+  a line above the plots says so. While the probe is held by a click, the
+  header reads *held at pixel (x, y) · click the slice to move it*. Spectra of
+  regions are added to the row too.
+- With the selected region's live spectrum in the row, *Region ▾* in the header
+  offers *Keep as product* (the same as *Analyse Region*), *Keep Spectra of All
+  Regions* and *Overlay All Region Spectra*, the same actions as *Tools ▸
+  Regions*.
+- Right-click a curve (or the plot) for *Remove*, which takes the spectrum out of
+  the row and leaves it in Session Data, and *Remove from Session*, which also
+  frees its arrays and what the backend holds for it. A live spectrum has only
+  *Remove*: it goes with its tool, and *Spectra ▾ ▸ Open a spectrum* brings it
+  back.
 - A spectrum can still be put in an ordinary pane on purpose from the pane's ▾
   menu or *Show in ▸ Pane N*.
 
 ## Spectrum controls
 
-The controls of a spectrum, in the row or in a pane, are in
-*Inspector ▸ Analysis ▸ SPECTRUM*.
+Every spectrum plot, in the row or in a pane, carries its own controls, as the
+image window's plots do. *Inspector ▸ Analysis* lists tools only.
 
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and
   wheel zoom. A dashed vertical line marks the channel shown in the slice.
-- Stats bar: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`, `σ(MAD)` (1.4826 ×
-  median absolute deviation) and `∫` (integral over the visible spectrum).
+- Stats line under the plot: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`,
+  `σ(MAD)` (1.4826 × median absolute deviation) and `∫` (integral over the
+  spectrum). The figures carry the unit of the value axis, which follows
+  *Show as* (for example `Max=3.2 Jy/beam`), and `∫` carries it times the
+  spectral unit (`Jy/beam·km/s`). The image window's spectra write theirs the
+  same way.
 - *Smooth*: display-only kernel (*None*, *Hanning*, *Boxcar 3 / 5 / 7*,
-  *Gaussian σ=1 / σ=2*). *Save CSV…* writes the raw data.
-- *Fit Gaussian* / *Clear Fit*, *Fit Lines…*, *Load Lines…* / *Clear Lines*: see
-  [Spectral analysis tools](spectral-tools.md).
+  *Gaussian σ=1 / σ=2*). *Save spectrum as CSV…* writes the raw data.
+- *Fit Gaussian* / *Clear Fit* and the range menu beside them, *Load Lines…* /
+  *Clear Lines*: see [Spectral analysis tools](spectral-tools.md). *Fit Lines…*
+  (several lines, parameters in *Inspector ▸ Parameters*) is in the row header,
+  and switches *Tools ▸ Spectral ▸ Spectral Line Fit* on.
 - *Compare* / *Clear Overlays*: keeps the current curve on the plot as a
   coloured comparison curve with a legend, so spectra of several regions or
-  pixels overlay. Display only; use *Tools ▸ Spectral ▸ Pin Spectrum* to keep a
-  curve as a product.
-- *Save PNG…*, *Save CSV…*: the picture, or the data as two columns with `#`
-  lines giving the dataset, pixel and sky position.
+  pixels overlay. Display only; use *Keep (+)* in the row header (or *Tools ▸
+  Spectral ▸ Pin Spectrum*) to keep a curve as a product.
+- *Save spectrum as PNG…*, *Save spectrum as CSV…*: the picture, or the data as
+  two columns with `#` lines giving the dataset, pixel and sky position.
 
 ## View and WCS menus
 

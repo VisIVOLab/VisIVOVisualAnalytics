@@ -169,6 +169,7 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
         m_plotRow->closeKey(u"power-spectrum:"_s + id);
     }
     m_extractedSpectra.remove(id);
+    m_extractedSpectrumYLabels.remove(id);
     m_figureOptions.remove(id);
     m_powerSpectra.remove(id);
     m_powerSpectrumFits.remove(id);
