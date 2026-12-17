@@ -101,6 +101,7 @@ class DatasetBeamControl;
 class DatasetUnitControl;
 class ToolResultDialog;
 class AnnotationPropertiesBlock;
+class MeasurementPropertiesBlock;
 class RegionPropertiesBlock;
 class HiMassBlock;
 class RgbToolBlock;
@@ -677,7 +678,9 @@ private:
     /// The tool that has the pointer now, for its hint and its Esc (None: nothing armed).
     /// The first of these is the one the next click goes to.
     bool armedPointerTool(visivo::PointerTool *tool) const;
-    /// Whether a tool that owns the next click is armed (the probe does not count).
+    /// Whether a tool that owns the next click is armed (the probe does not count): a drawing
+    /// tool, a ruler or angle, a note being placed. A double-click or right click on a note or
+    /// a measurement is theirs only while none is.
     bool annotationOwnsPointer() const;
     /// A press that hit only the inside of a region, with a tool armed that draws from the press.
     bool drawingStartsInside(const visivo::regions::Hit &hit) const;
@@ -1712,8 +1715,28 @@ protected:
         vtkSmartPointer<vtkActor> line1;
         vtkSmartPointer<vtkActor> line2;
         vtkSmartPointer<vtkTextActor> label;
+        /// The lines' geometry, cut into dashes for a dashed or dotted style (#964): the
+        /// ends (world) and the polydata the actor draws.
+        std::array<std::array<double, 2>, 2> ends1{}, ends2{};
+        vtkSmartPointer<vtkPolyData> data1;
+        vtkSmartPointer<vtkPolyData> data2;
     };
+    /// Cut the dashed lines (a ruler's, an arrow's shaft) again for the current zoom: a dash is a
+    /// length on the screen. @p force even when the zoom is the one they were cut for (a new window).
+    void refreshDashedOverlays(bool force = false);
+    void cutMeasurementLines(const visivo::meas::Measurement &m, MeasActors &actors);
+    double m_measDashScale{ 0.0 };   ///< image pixels per screen pixel they were cut for
     std::map<int, MeasActors> m_measActors;
+    /// Measurement Properties (#964): the look of one ruler or angle, in the Inspector. Opened
+    /// by Properties… (the image's menu, Session Data's) and a double-click on the line.
+    QPointer<MeasurementPropertiesBlock> m_measPropertiesBlock;
+    void openMeasurementProperties(int id);
+    void closeMeasurementProperties();
+    /// Close the block when its measurement is no longer in the list.
+    void closeMeasurementPropertiesIfGone();
+    /// The block's edit of measurement @p id: drawn at once; the style becomes the one the next
+    /// ruler or angle starts with.
+    void applyMeasurementEdit(int id, const visivo::meas::MeasurementStyle &style);
     double angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const;
 
     // ── Histogram panel ──────────────────────────────────────────────────────
@@ -1812,7 +1835,7 @@ protected:
     void applyAnnotationEdit(int id, const QString &text, const visivo::annot::AnnotationStyle &style);
     /// The annotation under display pixel (x, y) of the renderer there, 0 for none. A visible
     /// one only; the last placed (on top) wins.
-    int annotationAt(int x, int y, vtkRenderer *ren) const;
+    int annotationAt(int x, int y, vtkRenderer *ren, double *distance = nullptr) const;
     void addTextAnnotation();
     void addArrowAnnotation();
     void placeAnnotationAt(double worldX, double worldY);

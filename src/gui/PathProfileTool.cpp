@@ -7,6 +7,7 @@
 #include "ProfileWidget.h"
 #include "PvPathGeometry.h"
 #include "RegionMeasure.h"
+#include "ViewerModeState.h"
 #include "ToolResultDialog.h"
 #include "theme/SegmentedToggle.h"
 #include "theme/VisivoTheme.h"
@@ -50,7 +51,10 @@ PathProfileSettings::PathProfileSettings(bool cube, QWidget *parent) : QWidget(p
         m_draw->addItem(u"Line"_s, u"Drag a straight line across the image."_s);
         m_draw->addItem(u"Polyline"_s, u"Click each vertex of a path, double-click to finish."_s);
         QObject::connect(m_draw, &SegmentedToggle::currentIndexChanged, this,
-                         [this](int index) { emit drawShapeChanged(index == 1); });
+                         [this](int index) {
+                             refreshPathLabel();
+                             emit drawShapeChanged(index == 1);
+                         });
         form->addRow(u"Draw"_s, m_draw);
     }
     m_width = new QSpinBox(this);
@@ -83,6 +87,7 @@ PathProfileSettings::PathProfileSettings(bool cube, QWidget *parent) : QWidget(p
     QObject::connect(m_measure, &QPushButton::clicked, this, &PathProfileSettings::measureRequested);
     QObject::connect(m_pv, &QPushButton::clicked, this, &PathProfileSettings::pvRequested);
     refreshWidthText();
+    refreshPathLabel();
     setAvailable(false, u"Select a line or polyline region first."_s);
     setPvAvailable(false, {});
 }
@@ -98,6 +103,7 @@ void PathProfileSettings::setDrawsPolyline(bool polyline)
         return;
     const QSignalBlocker block(m_draw);
     m_draw->setCurrentIndex(polyline ? 1 : 0);
+    refreshPathLabel();
 }
 
 int PathProfileSettings::widthPixels() const
@@ -107,8 +113,24 @@ int PathProfileSettings::widthPixels() const
 
 void PathProfileSettings::setPathText(const QString &text)
 {
-    if (m_path)
-        m_path->setText(text);
+    m_pathText = text;
+    refreshPathLabel();
+}
+
+void PathProfileSettings::refreshPathLabel()
+{
+    if (!m_path)
+        return;
+    // No path yet: say how to make one, in the words of the armed Draw mode (the same table as
+    // the prompt over the image), not both gestures (#963).
+    if (m_pathText.isEmpty() && m_draw) {
+        const visivo::PointerTool tool = drawsPolyline() ? visivo::PointerTool::ProfilePath
+                                                         : visivo::PointerTool::ProfileLine;
+        m_path->setText(visivo::pointerToolHint(tool)
+                        + u", or select one in the region list."_s);
+        return;
+    }
+    m_path->setText(m_pathText);
 }
 
 void PathProfileSettings::setChannelText(const QString &text)

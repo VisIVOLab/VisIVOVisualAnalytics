@@ -647,6 +647,15 @@ the same sky grid and on the 3-D cutting plane. See
 on moment maps. Needs a celestial WCS. A `.reg` or `.crtf` file chosen here is
 read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
+To keep only some sources on the slice, pick rows of the Catalogue table (Cmd-click, Ctrl on
+Linux and Windows, or Shift-click) and right-click for *Show only selected (N)*, *Hide selected
+(N)* or *Show all sources*; with one row picked the menu also has *Zoom to this source*. A hidden
+source is not drawn, labelled, hovered or picked, on the slice or on a moment map. It stays in
+the table, in grey italics with "(hidden)" after its name, so it can be brought back, and the
+*Catalogue sources* box under Layers reads *(12 of 788 shown)*. Reading the same file again
+keeps the same sources hidden; *Clear Catalogue Overlay* forgets them. The cube's catalogue
+overlay is not sent to the headset: there the catalogue is chosen in the VR view itself.
+
 ### Export
 
 - *Export Selected View…*: exports what the focused pane shows; the entry

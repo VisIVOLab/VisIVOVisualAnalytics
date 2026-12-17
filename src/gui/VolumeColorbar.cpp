@@ -108,8 +108,11 @@ void VolumeColorbar::attachTo(QWidget *host)
 void VolumeColorbar::setLook(const Look &look)
 {
     const bool slim = m_look.slim;   // the pane's decision (fitToPane), not the source's
+    const QString slimName = m_look.slimName;   // the column's, from the strip's other titles
     m_look = look;
     m_look.slim = slim;
+    m_look.slimName = slimName;
+    updateToolTip();
     reposition();   // the width follows the longest label
     refresh();
 }
@@ -159,8 +162,55 @@ void VolumeColorbar::setTitle(const QString &title)
     if (title == m_look.title)
         return;
     m_look.title = title;
+    updateToolTip();
     reposition();
     refresh();
+}
+
+void VolumeColorbar::setFullTitle(const QString &title, const QString &fileName)
+{
+    if (title == m_look.fullTitle && fileName == m_look.fileName)
+        return;
+    m_look.fullTitle = title;
+    m_look.fileName = fileName;
+    updateToolTip();
+    if (m_look.slim) {   // the column's short names are made from it
+        reposition();
+        refresh();
+    }
+}
+
+void VolumeColorbar::setSlimName(const QString &name)
+{
+    if (name == m_look.slimName)
+        return;
+    m_look.slimName = name;
+    updateToolTip();
+    if (m_look.slim) {   // only a slim bar writes it
+        reposition();
+        refresh();
+    }
+}
+
+void VolumeColorbar::updateToolTip()
+{
+    // Only in a side column (a ColourBarColumn that is not an overlay): the bar then stands in
+    // a gutter with nothing to click on. A bar attached straight to a view, or in an overlay
+    // column (the 3-D views, whose column is transparent to the mouse as a whole), gets no
+    // tooltip and is left as its owner made it.
+    const auto *column = qobject_cast<const ColourBarColumn *>(parentWidget());
+    const bool named = m_look.slim && !m_look.slimName.isEmpty() && column && !column->isOverlay();
+    QString whole = m_look.fullTitle.isEmpty() ? m_look.title : m_look.fullTitle;
+    if (!m_look.fileName.isEmpty() && m_look.fileName != whole)
+        whole += QLatin1Char('\n') + m_look.fileName;
+    setToolTip(named ? whole : QString());
+    if (named && !m_tooltipTakesMouse && testAttribute(Qt::WA_TransparentForMouseEvents)) {
+        m_tooltipTakesMouse = true;
+        setAttribute(Qt::WA_TransparentForMouseEvents, false);
+    } else if (!named && m_tooltipTakesMouse) {
+        m_tooltipTakesMouse = false;
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);   // as it was before we took it
+    }
 }
 
 void VolumeColorbar::setSlimNote(bool on)
@@ -210,11 +260,7 @@ void VolumeColorbar::setRightOffset(int pixels)
 int VolumeColorbar::labelsWidth(const QFontMetrics &fm, const Look &look)
 {
     int labels = look.labelReserve.isEmpty() ? 0 : fm.horizontalAdvance(look.labelReserve);
-    if (look.slim) {
-        for (const int i : visivo::colourbar::slimTickIndices(look.ticks.size()))
-            labels = std::max(labels, fm.horizontalAdvance(look.ticks[i].second));
-        return labels;
-    }
+    // A slim bar keeps every tick that fits its height (#959), so its labels may be any of them.
     for (const auto &tick : look.ticks)
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
     return labels;
@@ -237,7 +283,8 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
     const int labels = labelsWidth(fm, look);
     if (look.slim)
         return visivo::colourbar::slimBarWidth(
-                labels, look.slimNote ? widestRow(fm, noteLines(fm, look)) : 0);
+                labels, look.slimNote ? widestRow(fm, noteLines(fm, look)) : 0,
+                fm.horizontalAdvance(slimNameRow(fm, look)));
     // The text rows wrap at the bar's own width (#846), so the column is as wide as the strip
     // and its labels need unless a single word is wider.
     const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
@@ -270,6 +317,11 @@ QStringList VolumeColorbar::noteLines(const QFontMetrics &fm, const Look &look)
         limit = std::min(limit, visivo::colourbar::kSlimCaptionPx);
     return visivo::colourbar::wrapRows(visivo::colourbar::captionRows(look.note), limit,
                                        [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+}
+
+QString VolumeColorbar::slimNameRow(const QFontMetrics &fm, const Look &look)
+{
+    return fm.elidedText(look.slimName, Qt::ElideMiddle, visivo::colourbar::kSlimCaptionPx);
 }
 
 QStringList VolumeColorbar::titleLines(const QFontMetrics &fm, const Look &look)
@@ -338,6 +390,7 @@ void VolumeColorbar::setSlim(bool slim)
     if (slim == m_look.slim)
         return;
     m_look.slim = slim;
+    updateToolTip();
     reposition();
     refresh();
 }
@@ -395,6 +448,8 @@ bool VolumeColorbar::event(QEvent *event)
     case QEvent::Show:
     case QEvent::ParentAboutToChange:   // the strip it leaves
     case QEvent::ParentChange:          // the strip it joins
+        if (event->type() == QEvent::ParentChange)
+            updateToolTip();   // a side column gives the tooltip, anything else does not
         refreshSiblings();
         break;
     default:
@@ -485,13 +540,15 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         painter.drawLine(a, b);
     };
 
-    // The slim bar keeps the strip and three ticks only.
+    // The slim bar keeps the strip, the ticks that fit and, above them, a short name and the unit.
     const bool slim = look.slim;
     const int kPad = slim ? visivo::colourbar::kSlimPad : ::kPad;
-    const QStringList titleRows = slim ? QStringList() : titleLines(fm, look);
+    const QString slimName = slim ? slimNameRow(fm, look) : QString();
+    const QStringList titleRows = slim ? (slimName.isEmpty() ? QStringList() : QStringList{ slimName })
+                                       : titleLines(fm, look);
     const QStringList noteRows = slim && !look.slimNote ? QStringList() : noteLines(fm, look);
     const QStringList captionRows = slim ? QStringList() : thresholdLines(fm, look);
-    bool titleRow = !slim && (!titleRows.isEmpty() || look.reserveTitle);
+    bool titleRow = slim ? !titleRows.isEmpty() : (!titleRows.isEmpty() || look.reserveTitle);
     bool noteRow = (!slim && (!noteRows.isEmpty() || look.reserveNote)) || (slim && !noteRows.isEmpty());
     bool captionRow = !slim && (!captionRows.isEmpty() || look.reserveCaption);
     // A bar in a short host (a small pane, three fields) sheds its rows rather than
@@ -546,17 +603,11 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         label(kPad, height - kPad - fm.descent() - (written.size() - 1 - i) * lineHeight, written[i]);
     const int tickX = kPad + kSwatchWidth;
     // The ticks that fit the bar's height without their labels overprinting: a bar
-    // in a small pane is short. A slim bar keeps three at most.
+    // in a small pane is short, and then keeps three (ticksThatFit falls back to them).
     QVector<double> positions;
     for (const auto &tick : look.ticks)
         positions << tick.first;
     QVector<int> shown = visivo::colourbar::ticksThatFit(positions, span, fm.height() + 2);
-    if (slim) {
-        const QVector<int> slimKeep = visivo::colourbar::slimTickIndices(look.ticks.size());
-        shown.erase(std::remove_if(shown.begin(), shown.end(),
-                                   [&slimKeep](int i) { return !slimKeep.contains(i); }),
-                    shown.end());
-    }
     for (const int i : shown) {
         const auto &[position, text] = look.ticks[i];
         const int y = yAt(position);

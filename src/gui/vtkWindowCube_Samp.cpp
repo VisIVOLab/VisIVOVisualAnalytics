@@ -137,7 +137,8 @@ void vtkWindowCube::sampReleaseIn(vtkRenderWindow *win, vtkImageData *imageData)
     // position the user means to point at.
     if (this->m_sampPressTaken || this->isInteractionToolActive())
         return;
-    if (this->catalogueOverlayLoaded && this->selectedCatalogueSourceIndex >= 0)
+    // A hidden source, selected from the table, is not on the slice to be clicked.
+    if (this->catalogueOverlayLoaded && this->catalogueSelectionDrawn())
         return;
     auto *renderer = win->GetRenderers()->GetFirstRenderer();
     if (!renderer || !imageData)

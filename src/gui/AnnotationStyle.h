@@ -181,12 +181,14 @@ inline QJsonObject arrowProps(const AnnotationStyle &s, double pxPerScreen = 0.0
     return p;
 }
 
-/// The dash and gap of an arrow's shaft in image pixels, for the line style and width it has;
-/// {0, 0} for a solid one. Image pixels, not screen pixels: an arrow is fixed to the image,
-/// as its head is, so its dashes follow the zoom.
-inline std::array<double, 2> shaftDashes(const AnnotationStyle &s)
+/// The dash and gap of an arrow's shaft in image pixels, for the line style and width it has,
+/// when one screen pixel covers @p imagePxPerPixel of them; {0, 0} for a solid one. The
+/// dashes keep their length on the screen, as a measurement's and a region's do, so the shaft
+/// is cut again when the zoom changes (its head, in image pixels, follows the zoom).
+inline std::array<double, 2> shaftDashes(const AnnotationStyle &s, double imagePxPerPixel)
 {
-    return visivo::regions::dashLengths(s.look.lineStyle, effectiveArrowWidth(s));
+    return visivo::regions::scaledDashLengths(s.look.lineStyle, effectiveArrowWidth(s),
+                                              imagePxPerPixel);
 }
 
 /// The squared distance from (px, py) to the segment a-b.
@@ -216,17 +218,26 @@ inline std::array<double, 2> estimatedTextSize(const QString &text, int fontSize
     return { widest * fontSize * (bold ? 0.65 : 0.6), lines * fontSize * 1.3 };
 }
 
-/// Whether a click at (px, py) is on a note or an arrow, all in display pixels: inside the
-/// text's rectangle (its lower left corner at (tx, ty), @p w by @p h) or within @p tolerance of
-/// an arrow's shaft (from the label corner to the tip at (ex, ey)). A text with no size
-/// (empty) is only its anchor.
+/// How far a click at (px, py) is from a note or an arrow, all in display pixels: 0 inside the
+/// text's rectangle (its lower left corner at (tx, ty), @p w by @p h), else the distance to it,
+/// or to an arrow's shaft (from the label corner to the tip at (ex, ey)) when that is nearer.
+/// A text with no size (empty) is only its anchor.
+inline double annotationDistance(double px, double py, double tx, double ty, double w, double h,
+                                 bool arrow, double ex, double ey)
+{
+    const double dx = std::max({ tx - px, 0.0, px - (tx + w) });
+    const double dy = std::max({ ty - py, 0.0, py - (ty + h) });
+    double d = std::hypot(dx, dy);
+    if (arrow)
+        d = std::min(d, std::sqrt(segmentDistance2(px, py, tx, ty, ex, ey)));
+    return d;
+}
+
+/// Whether a click is on a note or an arrow: within @p tolerance of it (annotationDistance).
 inline bool hitsAnnotation(double px, double py, double tx, double ty, double w, double h,
                            bool arrow, double ex, double ey, double tolerance)
 {
-    if (px >= tx - tolerance && px <= tx + w + tolerance && py >= ty - tolerance
-        && py <= ty + h + tolerance)
-        return true;
-    return arrow && segmentDistance2(px, py, tx, ty, ex, ey) <= tolerance * tolerance;
+    return annotationDistance(px, py, tx, ty, w, h, arrow, ex, ey) <= tolerance;
 }
 
 }   // namespace visivo::annot

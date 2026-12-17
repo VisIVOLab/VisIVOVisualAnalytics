@@ -31,7 +31,9 @@ public:
     /// What the fields are for: a region's outline and label, or an annotation (#949), whose
     /// "line" is its arrow and whose "label size" is its font size, and which has no label
     /// to show or hide.
-    enum class For { Region, Annotation };
+    ///< A ruler or an angle (#964) is like an annotation, but its "line" is the measurement's
+    ///< and its "label size" is the size of its reading.
+    enum class For { Region, Annotation, Measurement };
 
     /// @p multiple: the fields carry a check box and edit a selection.
     explicit RegionStyleEditor(bool multiple = false, QWidget *parent = nullptr,
@@ -63,8 +65,8 @@ private:
     bool ticked(const QCheckBox *box) const;
 
     bool m_multiple;
-    bool m_annotation{ false };
-    QColor m_defaultColour;   ///< what "Default" draws: the region cyan, or the annotation yellow
+    For m_use{ For::Region };
+    QColor m_defaultColour;   ///< what "Default" draws: the region cyan, the annotation yellow, the ruler orange
     bool m_filling{ false };
     visivo::regions::RegionStyle m_style;
     QPointer<QPushButton> m_colour;

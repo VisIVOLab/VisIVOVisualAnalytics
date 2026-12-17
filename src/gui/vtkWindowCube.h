@@ -2794,6 +2794,16 @@ protected:
     std::vector<int> catalogueOverlayLabelIndices;
     QStringList catalogueOverlayLabels;
     QString catalogueOverlaySummary;
+    /// Sources the user chose not to show (#967): not drawn, labelled, hovered or picked on the
+    /// slice. They stay in the table (greyed) and come back with "Show all sources".
+    QSet<int> catalogueOverlayHidden;
+    /// What the overlay was read from (the file's full path); the same file read again keeps
+    /// what was hidden. Empty for a catalogue classified in the headset.
+    QString catalogueOverlaySourceKey;
+    /// True while a click in the table is being answered: syncCatalogueTableSelection() then
+    /// leaves the table alone, or a Cmd-click would drop the rows picked together.
+    bool m_catalogueSelectionFromTable{ false };
+    QPointer<QCheckBox> m_catalogueLayerCheck;   ///< the Layers row: "Catalogue sources (N of M shown)"
     int hoveredCatalogueSourceIndex{ -1 };
     int selectedCatalogueSourceIndex{ -1 };
     double regionAnnulusInnerRadius{ 0.0 };
@@ -3172,7 +3182,21 @@ protected:
     void extractCurrentPvDiagram();
     void loadCatalogueOverlay();
     /// Puts parsed entries on the cube and in the table; false when none could be placed.
-    bool installCatalogueOverlay(const CatalogueOverlayParseResult &parsed);
+    /// @p sourceKey names what @p parsed was read from: the same key as the overlay it
+    /// replaces keeps the sources the user hid (empty never does).
+    bool installCatalogueOverlay(const CatalogueOverlayParseResult &parsed,
+                                 const QString &sourceKey = {});
+    /// "Show only selected", "Hide selected" and "Show all sources" of the table's menu (#967).
+    void showOnlyCatalogueSources(const QSet<int> &keep);
+    void hideCatalogueSources(const QSet<int> &hide);
+    void showAllCatalogueSources();
+    void catalogueHiddenSourcesChanged();
+    /// The selected source gets its ring unless it is hidden (#967).
+    bool catalogueSelectionDrawn() const;
+    /// The sources the table has picked together (entry indices).
+    QSet<int> tableSelectedCatalogueEntries() const;
+    /// The Layers row says how many sources are shown once some are hidden.
+    void refreshCatalogueLayerLabel();
     void clearCatalogueOverlay();
     void setCatalogueOverlayVisible(bool visible);
     void rebuildCatalogueOverlay();

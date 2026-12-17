@@ -1,6 +1,7 @@
 #include "RegionStyleEditor.h"
 
 #include "AnnotationStyle.h"
+#include "MeasurementStyle.h"
 
 #include <QCheckBox>
 #include <QColor>
@@ -52,8 +53,11 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
     : QWidget(parent), m_multiple(multiple)
 {
     const bool note = use == For::Annotation;
-    m_annotation = note;
-    m_defaultColour = note ? QColor(visivo::annot::kDefaultColourName) : kDefaultColour;
+    const bool meas = use == For::Measurement;
+    const bool own = note || meas;   // not a region: no label to show or hide
+    m_use = use;
+    m_defaultColour = note ? QColor(visivo::annot::kDefaultColourName)
+                           : meas ? QColor(visivo::meas::kDefaultLineColourName) : kDefaultColour;
     auto *form = new QFormLayout(this);
     form->setContentsMargins(0, 0, 0, 0);
     // A row too wide for "label | field" drops its field under the label, whole,
@@ -84,6 +88,7 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
     cl->setContentsMargins(0, 0, 0, 0);
     m_colour = new QPushButton(colourRow);
     m_colour->setToolTip(note ? u"Colour of the text and the arrow."_s
+                              : meas ? u"Colour of the line and of its reading."_s
                               : u"Colour of the outline and the label. Written to ds9 and CRTF "
                                 u"files as color=."_s);
     m_colourDefault = new QPushButton(u"Default"_s, colourRow);
@@ -100,6 +105,7 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
     m_width->setSpecialValueText(u"Default"_s);
     m_width->setKeyboardTracking(false);
     m_width->setToolTip(note ? u"Width of the arrow's line in screen pixels."_s
+                             : meas ? u"Width of the line in screen pixels."_s
                              : u"Width of the outline in screen pixels (ds9 width=, CRTF "
                                u"linewidth=). The selected region is drawn a little wider."_s);
     form->addRow(rowLabel(note ? u"Arrow width"_s : u"Line width"_s, m_widthTick, { m_width }),
@@ -112,6 +118,7 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
         m_line->addItem(name, static_cast<int>(s));
     }
     m_line->setToolTip(note ? u"Solid, dashed or dotted arrow."_s
+                            : meas ? u"Solid, dashed or dotted line."_s
                             : u"Solid, dashed or dotted (ds9 dash= and dashlist=, CRTF "
                               u"linestyle=)."_s);
     form->addRow(rowLabel(note ? u"Arrow line"_s : u"Line style"_s, m_lineTick, { m_line }),
@@ -122,7 +129,7 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
                        u"and in the publication figure."_s);
     // An annotation is its own text: there is no label to show. The box stays (read() and
     // setStyle() touch it) but is not in the form.
-    if (note)
+    if (own)
         m_show->hide();
     else
         form->addRow(rowLabel(u"Label"_s, m_showTick, { m_show }), m_show);
@@ -130,11 +137,12 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent, For use)
     m_labelSize = new QSpinBox(this);
     m_labelSize->setRange(0, kMaxLabelSize);
     // The window draws an annotation's text in screen pixels; a label is in points.
-    m_labelSize->setSuffix(note ? u" px"_s : u" pt"_s);
+    m_labelSize->setSuffix(own ? u" px"_s : u" pt"_s);
     m_labelSize->setSpecialValueText(u"Default"_s);
     m_labelSize->setKeyboardTracking(false);
     m_labelSize->setToolTip(note ? u"Size of the text in screen pixels. The figure draws it in points at print "
                                    u"size."_s
+                                 : meas ? u"Size of the reading (the distance or the angle) in screen pixels."_s
                                  : u"Size of the label (ds9 font=, CRTF fontsize=)."_s);
     form->addRow(rowLabel(note ? u"Font size"_s : u"Label size"_s, m_sizeTick, { m_labelSize }),
                  m_labelSize);
@@ -213,7 +221,10 @@ StyleChange RegionStyleEditor::changes() const
 void RegionStyleEditor::chooseColour()
 {
     const QColor start = QColor(m_style.color).isValid() ? QColor(m_style.color) : m_defaultColour;
-    const QColor c = visivo::runColourSheet(this, start, m_annotation ? u"Annotation colour"_s : u"Region colour"_s);
+    const QColor c = visivo::runColourSheet(this, start,
+                                                 m_use == For::Annotation ? u"Annotation colour"_s
+                                                 : m_use == For::Measurement ? u"Measurement colour"_s
+                                                                             : u"Region colour"_s);
     if (!c.isValid())
         return;
     m_style.color = colourName(c);
