@@ -13,6 +13,26 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube window: region readout and stats name the data and the unit (#970)
+
+- **Analyse Region says what it measured.** The status line is the image window's readout text
+  (`visivo::regionReadoutText`): `Region 1 · channel 123 (1420.4 MHz) · Σ 12.5 Jy/beam · μ 0.25 Jy/beam
+  · median 0.2 Jy/beam · 50/60 px`. On a moment map it names the map (`Moment 0 (HI)`), on a slice
+  cut along another axis `slice 8 along x`. The channel's spectral value is the one the cube formats
+  elsewhere (velocity or frequency, in the frame shown). The *2D stats from* provenance line, the
+  spectrum plot's caption and the "no valid pixels" message use the same words in place of "current
+  2D slice" and "current moment map".
+- **Every statistic carries its unit.** *Min*, *Max*, *Mean*, *Median* and *Std dev* gain the unit of
+  the map measured (the cube's shown brightness unit on a channel, the moment's own unit on a map), as
+  Sum and Peak do in the image window. The *Std Dev* key is now *Std dev*, as in the image window.
+- **A slice wearing a moment map is that map for the flux too.** The readout, the statistics and the
+  flux now resolve the measured surface through one function (`regionSurfaceProductId`); the flux
+  used to treat such a slice as a channel (Jy with a per-channel beam note beside statistics in the
+  moment's unit). On a map shown below the cube's resolution the pixel counts are scaled by the
+  block with Σ, so both are on one basis.
+  Tests: `TestRegionReadout` (channel, moment and slice labels; the surface choice; the block scaling;
+  the readout text).
+
 ### Cube window: keep only chosen catalogue sources (#967)
 
 - **Show only selected, Hide selected, Show all sources.** The cube window's Catalogue table takes
