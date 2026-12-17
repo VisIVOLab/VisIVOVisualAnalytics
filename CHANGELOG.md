@@ -21,6 +21,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **A slim bar names its layer.** Above the unit it writes the part of the name that differs, without the
   prefix the column's bars share ("Hi-GAL Mosaic 160 um" reads "160 um"); the whole name is the tooltip.
   The bar's width counts the name. It applies to every bar column: Blend channels, panels and the cube.
+  The Blend bars are titled by the layer's own name ("Hi-GAL Mosaic 250 um"), as the readout and the
+  figures write it, not by the cached file name, which is the second line of the tooltip.
   A column with a single bar has no name (nothing to tell apart), and the tooltip shows in the side
   column only, not in the overlay columns of the 3-D views.
 
