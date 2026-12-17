@@ -1,6 +1,7 @@
 #ifndef vtkWindowCube_H
 #define vtkWindowCube_H
 
+#include "ViewerModeState.h"
 #include "LutPanelTarget.h"
 #include "ToolSettingsStack.h"
 #include "ContourLayer.h"
@@ -1177,6 +1178,9 @@ private:
     /// A tool that draws on the 2-D slice / listens to the 3-D interactor is armed.
     bool anyTool2dArmed() const;
     bool anyTool3dArmed() const;
+    /// The lasso was turned off by another tool, not by the user, and still holds its
+    /// selection and controls (Esc closes it).
+    bool lassoSuspended() const;
     /// This pane shows the view an armed tool is listening to. Such a pane keeps
     /// taking mouse input even when it is not the active pane — otherwise the
     /// user cannot select another pane (to reach its controls) without silently
@@ -1184,6 +1188,8 @@ private:
     bool paneIsArmedTarget(int slot) const;
     /// Un-arm every armed interaction tool. True if any was armed (Esc).
     bool disarmArmedTools();
+    /// The action of a cube pointer tool (the list is visivo::kCubePointerTools).
+    QAction *pointerActionFor(visivo::CubePointerTool tool) const;
     // §3.2 B3: each pane that shows a Product gets its OWN display-only Pane2DView
     // (independent camera / LUT / colorbar / WCS overlay), reading the shared per-product
     // imageData from m_products2d — so Moment 0 ∥ Moment 1 (and the same product twice)
@@ -2299,7 +2305,8 @@ protected:
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
     QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
-    /// The 2-D pointer tools: region shapes, Extract Spectrum and the PV path, one at a time (#947).
+    /// Every tool that takes the pointer: region shapes, Extract Spectrum, the PV path, the
+    /// kinematic lasso and the 3-D spectrum pick, one at a time (#947, #968).
     QPointer<QActionGroup> m_pointerGroup;
     QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
@@ -2457,6 +2464,8 @@ protected:
     QPushButton *m_lassoEditAddBtn{ nullptr };
     QPushButton *m_lassoEditSubBtn{ nullptr };
     void setLassoEditActive(bool on);
+    /// Leave the refine mode and release its button. Safe when it is not on.
+    void endLassoEdit();
     void onLassoEditClick();
     void onLassoEditMove();
     void commitLassoEditPolygon();

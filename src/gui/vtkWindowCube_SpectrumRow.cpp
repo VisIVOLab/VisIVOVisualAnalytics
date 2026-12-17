@@ -351,7 +351,7 @@ void vtkWindowCube::setSpectrumRowMaximised(bool on)
     this->applyMomentToolGate();
     if (m_escRestoreShortcut)
         m_escRestoreShortcut->setEnabled(m_paneGrid->rowMaximised() || m_maximizedPane >= 0
-                                         || anyTool2dArmed() || anyTool3dArmed());
+                                         || anyTool2dArmed() || anyTool3dArmed() || lassoSuspended());
 }
 
 void vtkWindowCube::applyRowHeight(int gridHeight)
