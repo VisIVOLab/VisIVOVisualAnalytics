@@ -1160,7 +1160,8 @@ void vtkWindowCube::setupCubeRenderer()
     vtkNew<vtkVolumeProperty> volumeProperty;
     volumeProperty->SetColor(this->volumeColorTransferFunction);
     volumeProperty->SetScalarOpacity(this->volumeOpacity);
-    volumeProperty->SetInterpolationTypeToLinear();
+    // Linear, but MinIP reads the voxels as they are (visivo::defmask::interpolationFor).
+    this->setVolumeInterpolation(volumeProperty, this->m_volumeBlendMode);
     vtkNew<vtkGPUVolumeRayCastMapper> volumeMapper;
     volumeMapper->SetInputConnection(this->cubeDisplaySource->GetOutputPort());
     // The mode chosen so far (Composite unless set before the volume existed,
@@ -1430,9 +1431,12 @@ void vtkWindowCube::setupSliceRenderer()
     this->m_sliceBar->setKeepWidestLabels(true);
     // The cutting plane in the 3-D view is coloured by this table (Isosurface mode shows its
     // bar there): when the slice's colours or range change, that bar follows (#840).
+    // The same signal repaints the cutting plane, whose colours are this table's, and
+    // keeps its picker under the 3-D Layers on it: one place for every change of the table.
     QObject::connect(this->m_sliceBar, &LutColourBar::refreshed, this, [this]() {
         if (this->m_volumeColorbar)
             this->updateVolumeBar();
+        this->onSliceLutChanged();
     });
     this->m_sliceBar->setShown(true);
 

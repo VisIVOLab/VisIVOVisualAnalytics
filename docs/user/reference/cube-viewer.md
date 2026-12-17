@@ -216,7 +216,10 @@ not on the sky names its linear axes instead.
   (a region's flux notes it as approximate).
 - *Cutting plane*: the current channel drawn in the 3-D view. *View ▸ Cutting
   Plane Opacity*, or *Opacity* under *Cutting plane* in *LAYERS*, sets how much
-  of the volume shows through.
+  of the volume shows through. Its *Color map* (and *Edit*) under *Cutting plane*
+  is the 2-D slice's own table: the plane and the slice change together, from
+  either side, and the plane repaints at once for the map, the scale, the clip
+  and the range.
 - Regions are drawn on the cutting plane in their colours (the selected one
   thicker) and follow every edit made on the slice. They hide with the plane.
   With *Remote* rendering the backend draws them in its frames; a list of
@@ -258,7 +261,10 @@ prints its one spectral value once.
 - *Volume*: semi-transparent rendering of the cube. *Blend* (or *View ▸
   Volume Rendering*): *Composite* (default), *MIP* (brightest sample along each
   line of sight, good for finding emission), *MinIP* (faintest sample, for
-  absorption).
+  absorption). Hover a button for what it shows. MinIP reads each voxel as it
+  is (no blending between neighbours), so the edge of a blank area or of the
+  default mask shows no bright rim; Composite and MIP blend as before. The price
+  is that MinIP looks blockier than the others when you zoom in close.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.
@@ -487,7 +493,8 @@ it has shown for its variable and scale.)
 
 ### Colour maps
 
-- *Color map* in *DISPLAY*: Inferno, Viridis, Magma, Plasma, Cividis and
+- *Color map* in *DISPLAY* (Volume mode; in Isosurface mode the surface is one colour,
+  *Surface color*, and the cutting plane's map is under *LAYERS*): Inferno, Viridis, Magma, Plasma, Cividis and
   others, among them the white-to-hue maps *Purples*, *Blues*, *Greens*, *Reds*,
   *Greys* and *Oranges* (each also reversed, `_r`).
 - *Edit* (3-D view active): the 3-D LUT editor, with the cube's histogram,

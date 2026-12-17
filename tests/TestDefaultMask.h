@@ -32,6 +32,8 @@ private slots:
     void aMaskStartBelowMinIsNotWarnedAbout();
     void theExcludedValueIsNeutralInEveryBlendMode();
     void aMinimumIntensityRayIgnoresTheExcludedVoxels();
+    void theBlendModeChoosesHowTheVolumeReadsBetweenVoxels();
+    void aLinearSampleOnTheEdgeIsTheMinIpRim();
     void theLargestFiniteValueSkipsBlanks();
     void backInLocalAnUntypedPlainViewTakesTheMasksOne();
     void aPreviewAnswerCarriesTheDecodedMask();
