@@ -379,6 +379,7 @@ BackendMcutoutSubmitResult BackendClient::submitVlkbMcutout(
             { QStringLiteral("id"), item.id },
             { QStringLiteral("pos"), item.pos },
             { QStringLiteral("possys"), QStringLiteral("GALACTIC") },
+            { QStringLiteral("src-id"), item.group },
         });
     }
     const QJsonObject body{
