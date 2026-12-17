@@ -565,7 +565,7 @@ test('the page wires the hub: requests through pageFetch, no keepalive on the po
   const main = readFileSync(new URL('../../app/static/vr/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /setInterval\(hubTick, 250\)/);
   assert.match(main, /onRecord: \(r, detail\) => reportProduct\(r, detail\)/);
-  assert.match(main, /onCommand: \(cmd\) => \(cmd\.type === 'mask' \? maskFromDesktop\(cmd\) : showFromDesktop\(cmd\)\)/);
+  assert.match(main, /onCommand: \(cmd\) => \(cmd\.type === 'mask' \? maskFromDesktop\(cmd\)\s+: cmd\.type === 'catalogue_filter' \? filterFromDesktop\(cmd\) : showFromDesktop\(cmd\)\)/);
   // The frame loop never calls the hub.
   const frame = main.slice(main.indexOf('function onXRFrame('), main.indexOf('function setEyeBufferScale('));
   assert.ok(frame.length > 1000 && !/hub\./.test(frame));
@@ -700,4 +700,10 @@ test('review (#279): a product saved but not posted resolves with its file (post
     }
     hub.stop();
   }
+});
+
+test('a catalogue_filter command is one the page acts on (issue #974)', () => {
+  assert.equal(H.commandUsable({ seq: 3, type: 'catalogue_filter', dataset_id: 'd', path: '/p.fits',
+    sources: { mode: 'hide', entries: [] } }), true);
+  assert.equal(H.commandUsable({ seq: 3, type: 'other', dataset_id: 'd', path: '/p.fits' }), false);
 });

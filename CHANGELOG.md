@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube catalogue: hidden sources follow into VR, Cmd-click picks several on the slice (#974)
+
+- **The headset drops what the desktop hides.** Hide selected, Show only selected and Show all
+  sources in the cube's Catalogue table are sent to the headsets showing that cube
+  (`catalogue_filter` command on the headset hub); the page removes those sources, matched by name
+  and position, from the catalogue layer it loaded itself, and follows later changes live.
+- **Cmd-click on the slice picks several sources.** As in the image window, Cmd-click (Ctrl
+  elsewhere) on a source adds it to the Catalogue table's selection, with a ring on each, ready for
+  Show only selected. With a pointer tool armed the click stays the tool's.
+
 ### Cube window: analysis buttons are not left lit after the tool has run (#969)
 
 - **A tool that ran is off.** Compute Moment, Estimate Noise, Channel Maps, Line-width map, Baseline

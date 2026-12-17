@@ -109,6 +109,107 @@ export function overlaySegments(ov, shape, extent, clip, opts = {}) {
   return { segs, labels, drawn };
 }
 
+// ── The sources the desktop hid (issue #974) ─────────────────────────────
+// The desktop's cube window keeps the sources the user hid ("Show only
+// selected", "Hide selected") and sends them over the headset hub as
+// {mode: 'hide' | 'only', entries: [[label, lon, lat], ...]}: the page drops
+// them from its own catalogue layer. A source is told by its name and its
+// position in the catalogue's own frame (the headset loads its catalogue by
+// itself: the order of the two lists is not shared), not by drawing order.
+
+/** Tolerance of the position match, degrees (about 0.7 arcsec). */
+export const FILTER_TOLERANCE_DEG = 2e-4;
+
+/** A source's name as both sides write it: VLKB bands add " (250 um)". */
+export function filterName(label) {
+  return String(label ?? '').replace(/\s*\(\s*\d+(\.\d+)?\s*um\s*\)\s*$/i, '').trim().toLowerCase();
+}
+
+/** Is the filter `f` (with its `cube` {dataset_id, path}) for the cube `open` ({dataset_id}) / `path`? */
+export function filterFitsCube(f, open, path) {
+  if (!f || !f.cube) return false;
+  if (open && open.dataset_id && f.cube.dataset_id === open.dataset_id) return true;
+  return !!path && !!f.cube.path && f.cube.path === path;
+}
+
+/** The filter of a hub command's `sources`, or null when it is not one. */
+export function parseSourceFilter(sources) {
+  if (!sources || (sources.mode !== 'hide' && sources.mode !== 'only') || !Array.isArray(sources.entries)) return null;
+  const entries = [];
+  for (const e of sources.entries) {
+    if (Array.isArray(e) && e.length >= 3 && Number.isFinite(e[1]) && Number.isFinite(e[2])) {
+      entries.push({ name: filterName(e[0]), lon: e[1], lat: e[2] });
+    }
+  }
+  return { mode: sources.mode, entries, frame: sources.frame === 'icrs' || sources.frame === 'galactic' ? sources.frame : '' };
+}
+
+/** Is source `s` within the position tolerance of entry `e`? */
+function nearby(e, s) {
+  if (Math.abs(e.lat - s.lat) > FILTER_TOLERANCE_DEG) return false;
+  let dl = Math.abs(e.lon - s.lon) % 360;
+  if (dl > 180) dl = 360 - dl;
+  return dl <= FILTER_TOLERANCE_DEG / Math.max(0.05, Math.cos((s.lat * Math.PI) / 180));
+}
+
+/**
+ * The indices of `ov.sources` the filter names, as a Set. An entry names the
+ * sources at its position (within FILTER_TOLERANCE_DEG) that carry its name;
+ * when only one source of the page is there, its name need not agree (the
+ * desktop and the backend may pick different name columns of a file). A
+ * source without lon/lat is never named.
+ */
+function namedSources(ov, filter) {
+  const named = new Set();
+  const sources = ov.sources || [];
+  const order = [];
+  for (let i = 0; i < sources.length; i++) {
+    if (Number.isFinite(sources[i].lon) && Number.isFinite(sources[i].lat)) order.push(i);
+  }
+  order.sort((a, b) => sources[a].lat - sources[b].lat);
+  const lats = order.map((i) => sources[i].lat);
+  for (const e of filter.entries) {
+    let lo = 0, hi = lats.length;                       // first source with lat >= e.lat - tolerance
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (lats[mid] < e.lat - FILTER_TOLERANCE_DEG) lo = mid + 1; else hi = mid; }
+    const near = [];
+    for (let k = lo; k < order.length && lats[k] <= e.lat + FILTER_TOLERANCE_DEG; k++) {
+      if (nearby(e, sources[order[k]])) near.push(order[k]);
+    }
+    if (near.length === 1) named.add(near[0]);
+    else for (const i of near) if (filterName(sources[i].label) === e.name) named.add(i);
+  }
+  return named;
+}
+
+/**
+ * The indices of `ov.sources` the filter hides, as a Set (empty: nothing is
+ * hidden). `hide`: the sources its entries name. `only`: every source its
+ * entries do not name; when none of them is named the desktop's catalogue is
+ * not this one, and nothing is hidden.
+ */
+export function hiddenSources(ov, filter) {
+  const hidden = new Set();
+  if (!ov || !ov.valid || !filter || !filter.entries.length) return hidden;
+  // The desktop's positions are in its catalogue's frame: another frame than the page's
+  // catalogue is not comparable, nothing is filtered (catalogue_pixels' source_frame).
+  if (filter.frame && ov.source_frame && filter.frame !== ov.source_frame) return hidden;
+  const named = namedSources(ov, filter);
+  if (filter.mode === 'hide') return named;
+  if (!named.size) return hidden;
+  const sources = ov.sources || [];
+  // A source with no position cannot be matched: it is kept, not guessed hidden.
+  for (let i = 0; i < sources.length; i++) {
+    if (!named.has(i) && Number.isFinite(sources[i].lon) && Number.isFinite(sources[i].lat)) hidden.add(i);
+  }
+  return hidden;
+}
+
+/** `drawn(i)` of overlaySegments for a hidden set and the caller's own `drawn` (or none). */
+export function drawnExcept(hidden, other) {
+  if (!hidden || !hidden.size) return other || null;
+  return other ? (i) => !hidden.has(i) && other(i) : (i) => !hidden.has(i);
+}
+
 /** One line of the panel and HUD about an overlay. */
 export function overlaySummary(ov) {
   if (!ov) return '';

@@ -106,6 +106,21 @@ passed on only when given. **404** when that page is not connected (the
 desktop then opens one the usual way). A `show` replaces an older `show` the
 page has not acknowledged, a `mask` an older `mask`. Response: `{"seq": 41, "client": "q3-7f2a"}`.
 
+`catalogue_filter` (#974) carries the catalogue sources the user hid in the
+desktop's cube window: `dataset_id` and `path` are the cube the page shows, and
+`sources` is `{"mode": "hide" | "only", "entries": [[label, lon, lat], ...]}`
+(`hide` names the hidden sources, `only` the ones kept; at most 1200 entries,
+lon/lat in degrees in the catalogue's own frame). The page drops them from its
+own catalogue layer by name and position (within 0.7 arcsec; a source alone at
+a position is named whatever its label), never by order, and keeps the filter
+across overlay loads. Show all is an empty `hide`; a newer `catalogue_filter`
+replaces an older one not acknowledged. An `only` that names nothing in the
+page's catalogue is ignored (the desktop's catalogue is another one). `sources.frame` (`icrs` | `galactic`, optional) is the frame of lon/lat: a page whose
+`catalogue_pixels` answer is in another `source_frame` filters nothing. The page ties the filter to
+the `dataset_id`/`path` of the command: it applies only while that cube is on show and drops it when
+another cube is installed. An `only` never hides a source with no position; the desktop never sends
+a cut `only` (it falls back to `hide`, cut if need be, and says so in its status bar).
+
 ### `GET /v1/vr/headset/commands?client=&after=&wait=`
 The page's long poll. `after` acknowledges every command up to it (they are
 dropped); the answer holds the commands above it, waiting up to `wait`
