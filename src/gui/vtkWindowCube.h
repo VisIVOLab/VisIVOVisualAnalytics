@@ -3753,6 +3753,7 @@ protected:
     bool m_isoStale{ false };
     bool m_isoHeld{ false };           ///< a surface made from this cube is in the scene
     bool isosurfaceMeshHeld() const;   ///< a surface (maybe stale) is there to draw
+    void cancelIsosurfaceCompute();    ///< what is in flight is stale, and not a duplicate of the next
     void discardIsosurface();          ///< no surface to wait for: out of the scene, volume stands in
     /// THE place that makes the scene follow the mode: in Isosurface mode the volume and
     /// its bar never show once there is a surface, whichever path just touched the

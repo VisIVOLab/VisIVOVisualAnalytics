@@ -7790,6 +7790,9 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // mode is not undone, and the volume does not stand in for it (applyCube3dMode, below).
     // A swap made in Volume mode leaves nothing to wait for: the surface is dropped, so a
     // later switch to Isosurface shows the volume until the new surface is made.
+    // A compute started on the data before the swap must not be drawn when it ends, nor
+    // stand in the way of the one after it (the duplicate check skips an equal request).
+    this->cancelIsosurfaceCompute();
     if (ui->actionIsosurface->isChecked() && this->isosurfaceMeshHeld()) {
         this->m_isoStale = true;
         for (vtkActor *surface : this->isoSurfaceActors())
@@ -17555,11 +17558,22 @@ bool vtkWindowCube::isosurfaceMeshHeld() const
     return this->m_isoHeld && this->currentIsosurfaceActor != nullptr;
 }
 
+void vtkWindowCube::cancelIsosurfaceCompute()
+{
+    // Its answer is stale (another id) and its slot is free: whoever asks next is not
+    // taken for a duplicate of it.
+    ++this->currentIsosurfaceRequestId;
+    this->remoteIsosurfaceRequestInFlight = false;
+    this->inFlightRemoteIsosurfaceThreshold = std::numeric_limits<double>::quiet_NaN();
+    this->m_isoInFlightLevels.clear();
+}
+
 void vtkWindowCube::discardIsosurface()
 {
     // No surface to wait for (a failed or empty compute, a cube replaced, a swap made in
     // Volume mode): the surface leaves the scene, so the volume stands in again instead of
     // an empty view. The actor stays for its colour, which the next surface takes over.
+    this->cancelIsosurfaceCompute();
     this->m_isoHeld = false;
     this->m_isoStale = false;
     this->m_isoDrawnValues.clear();
