@@ -80,6 +80,22 @@ class HeadsetSky(BaseModel):
     cosmology: str = Field("Planck18", pattern=r"^[A-Za-z0-9_.+-]{1,32}$")
 
 
+#: The most sources a catalogue filter names (issue #974): one [label, lon, lat]
+#: each, in the 64 KiB body of a command.
+MAX_FILTER_SOURCES = 1200
+
+
+class CatalogueFilter(BaseModel):
+    """The sources of the desktop's catalogue overlay the user hid (#974):
+    ``hide`` names the hidden ones, ``only`` the ones kept (the rest hidden).
+    A source is [label, lon, lat] in the catalogue's own frame (degrees), the
+    way catalogue_pixels answers it; the page matches by name and position."""
+    mode: Literal["hide", "only"]
+    # The frame of lon/lat; "" when unknown. A page whose catalogue is in another frame ignores it.
+    frame: Literal["", "icrs", "galactic"] = ""
+    entries: list[tuple[str, float, float]] = Field(default_factory=list, max_length=MAX_FILTER_SOURCES)
+
+
 #: The most a layer set may weigh as JSON: sixteen layers with control-point
 #: colour maps fit with room to spare.
 MAX_LAYER_SET_BYTES = 32 * 1024
@@ -183,7 +199,8 @@ class HeadsetRemoveResponse(BaseModel):
 class HeadsetCommandRequest(BaseModel):
     client: str | None = Field(None, pattern=_CLIENT_PATTERN)
     # show: a cube; mask: a label mask over the cube on show (issue #282).
-    type: Literal["show", "mask"]
+    # catalogue_filter: the catalogue sources hidden on the desktop (issue #974).
+    type: Literal["show", "mask", "catalogue_filter"]
     dataset_id: str = Field(..., min_length=1, max_length=128)
     path: str = Field(..., min_length=1, max_length=4096)
     kind: str | None = Field(None, min_length=1, max_length=32)
@@ -191,6 +208,8 @@ class HeadsetCommandRequest(BaseModel):
     sky: HeadsetSky | None = None
     # show: a snapshot's components drawn together (issue #662).
     layers: LayerSet | None = None
+    # catalogue_filter: which sources of the page's catalogue layer to drop.
+    sources: CatalogueFilter | None = None
 
 
 class HeadsetCommandResponse(BaseModel):
@@ -417,7 +436,10 @@ async def headset_command(
     ``mask`` (issue #282): a label mask (a SoFiA-2 mask, a desktop mask) on
     the cube's grid, shown over the cube the page shows (``dataset_id`` the
     mask's in this session, ``path`` its file); a newer ``mask`` replaces an
-    older one not acknowledged."""
+    older one not acknowledged. ``catalogue_filter`` (issue #974): the sources of
+    the desktop's catalogue overlay the user hid (``sources``: mode hide or only,
+    entries [label, lon, lat]); the page drops them from its catalogue layer,
+    and a newer one replaces the older (Show all is an empty ``hide``)."""
     body = await _read_body(request, HeadsetCommandRequest)
     _refuse_token(body.client, body.dataset_id, body.path, body.kind)
     cmd_body: dict[str, Any] = {"dataset_id": body.dataset_id, "path": body.path}
@@ -429,6 +451,8 @@ async def headset_command(
         cmd_body["sky"] = body.sky.model_dump()
     if body.layers is not None and body.type == "show":
         cmd_body["layers"] = body.layers
+    if body.sources is not None and body.type == "catalogue_filter":
+        cmd_body["sources"] = body.sources.model_dump()
     queued = H.hub_for(session).queue_command(body.client, body.type, cmd_body)
     if queued is None:
         raise HTTPException(404, "No headset page is connected in this session"

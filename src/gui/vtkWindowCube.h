@@ -1321,6 +1321,12 @@ private:
     QPointer<VrSpectatorWindow> m_headsetSpectator;
     QPointer<QLabel> m_headsetStatusLabel;
     bool m_headsetShowing{ false };
+    /// Headsets (client ids) told a non-empty hidden-sources set (#974); a send in flight is
+    /// followed by one more when the set changed meanwhile, so the last state wins.
+    QSet<QString> m_catalogueFilterTold;
+    bool m_catalogueFilterInFlight{ false };
+    QString catalogueOverlayFrame;   ///< the parser's frame label of the overlay's positions
+    bool m_catalogueFilterPending{ false };
     /// Follow the headset's look (issue #268): on unless the user unticked
     /// it, read from the app's settings when the window is made. Not the
     /// checkbox's state: the panel may never be built.
@@ -1337,6 +1343,10 @@ private:
     void refreshHeadsetActivityEnabled();   ///< greyed with no headset and no activity
     void ensureHeadsetActivityPanel();
     void showCubeOnHeadset();
+    /// The catalogue sources hidden here go to the headsets showing this cube (#974), which drop
+    /// them from their own catalogue layer. @p force: the set changed (every headset is told,
+    /// Show all included); else only a headset not yet told gets a non-empty set.
+    void syncCatalogueFilterToHeadset(bool force, const QString &shownClient = {});
     void watchHeadset();
     void openHeadsetProduct(const VrHub::Event &event);
     void openHeadsetSpectrum(const VrHub::Event &event, const VrHub::Product &product);
@@ -2817,6 +2827,12 @@ protected:
     /// True while a click in the table is being answered: syncCatalogueTableSelection() then
     /// leaves the table alone, or a Cmd-click would drop the rows picked together.
     bool m_catalogueSelectionFromTable{ false };
+    /// Sources picked together on the slice with Cmd-click or in the table (#974), drawn with
+    /// the selection ring; empty while one source or none is selected. The table's selection is
+    /// what Show only / Hide selected act on.
+    QSet<int> m_cataloguePicked;
+    bool m_catalogueCmdPick{ false };   ///< a Cmd-click is changing the selection
+    void toggleCataloguePicked(int index);
     QPointer<QCheckBox> m_catalogueLayerCheck;   ///< the Layers row: "Catalogue sources (N of M shown)"
     int hoveredCatalogueSourceIndex{ -1 };
     int selectedCatalogueSourceIndex{ -1 };
@@ -3221,8 +3237,9 @@ protected:
     void refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick);
     int catalogueSourceIndexNearDisplayPosition(int displayX, int displayY,
                                                 vtkRenderer *renderer, double *distancePx = nullptr) const;
+    /// Rings @p sourceIndex and, for the selection ring, every source picked with it (#974).
     void rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellArray *cells, vtkPolyData *data,
-                                          int sourceIndex);
+                                          int sourceIndex, const QSet<int> &also = {});
     void updateCatalogueInfoPanel();
     QString catalogueSourceSummary(int sourceIndex) const;
     void ensureCatalogueDock();

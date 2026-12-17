@@ -28,6 +28,7 @@
 //
 // Widget-free and header-only: unit-tested in tests/test_vr_headset_hub.cpp.
 
+#include "CatalogueOverlayUtils.h"
 #include "FitsSpectrumTable.h"
 #include "MissingRoute.h"
 #include "ProductRegistry.h"
@@ -42,6 +43,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QRegularExpression>
+#include <QSet>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -340,6 +342,109 @@ inline QJsonObject maskCommandBody(const VrLink::Inputs &in, const QString &clie
     if (!client.isEmpty())
         body.insert(QStringLiteral("client"), client);
     return body;
+}
+
+/// The catalogue sources the user hid in the cube window, as the headset's page takes them
+/// (POST /v1/vr/headset/command, type "catalogue_filter", issue #974). The headset loads its
+/// own catalogue, so the sources are named by name and position, never by index:
+/// `sources`: {mode: "hide" | "only", entries: [[label, lon, lat], ...]} (degrees, in the
+/// entry's own frame; "hide" names the hidden ones, "only" the shown ones). The smaller list
+/// goes; "only" only when every shown entry has a position to name it by. Show all is an
+/// empty "hide".
+struct CatalogueFilter
+{
+    QJsonObject body;      ///< the command body
+    int named{ 0 };        ///< entries in the list sent
+    bool complete{ true }; ///< false: the list was too long for the hub's body (or some hidden
+                           ///< entries have no sky position), the headset shows more than the desktop
+};
+
+/// Most entries one command carries (routers/headset.py MAX_FILTER_SOURCES).
+constexpr int kMaxFilterSources = 1200;
+
+inline bool hasFilterPosition(const CatalogueOverlayEntry &e)
+{
+    const bool sky = e.frame == CatalogueOverlayEntry::Frame::Sky || e.hasSkyPosition;
+    return sky && std::isfinite(e.raDeg) && std::isfinite(e.decDeg);
+}
+
+inline QJsonArray filterEntry(const CatalogueOverlayEntry &e)
+{
+    return QJsonArray{ e.label, e.raDeg, e.decDeg };
+}
+
+/// The frame of an overlay's lon/lat the hub takes ("icrs" | "galactic"), from the parser's frame
+/// label ("FK5/ICRS (RA/DEC degrees)", "Galactic", "ICRS"); "" when it is not one of them.
+inline QString filterFrameOf(const QString &frameLabel)
+{
+    if (frameLabel.contains(u"galactic", Qt::CaseInsensitive))
+        return QStringLiteral("galactic");
+    if (frameLabel.contains(u"icrs", Qt::CaseInsensitive) || frameLabel.contains(u"fk5", Qt::CaseInsensitive))
+        return QStringLiteral("icrs");
+    return {};
+}
+
+inline CatalogueFilter catalogueFilter(const VrLink::Inputs &in,
+                                       const std::vector<CatalogueOverlayEntry> &entries,
+                                       const QSet<int> &hidden, const QString &client = {},
+                                       const QString &frame = {})
+{
+    QJsonArray hide, keep;
+    bool hiddenUnnamed = false, shownUnnamed = false;
+    int shown = 0;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const bool isHidden = hidden.contains(static_cast<int>(i));
+        const bool positioned = hasFilterPosition(entries[i]);
+        if (!isHidden)
+            ++shown;
+        if (!positioned) {
+            (isHidden ? hiddenUnnamed : shownUnnamed) = true;
+            continue;
+        }
+        (isHidden ? hide : keep).append(filterEntry(entries[i]));
+    }
+    // What one command takes: at most kMaxFilterSources entries and 60 KiB (the hub's body is 64).
+    const auto fits = [](const QJsonArray &list, QJsonArray *out) {
+        constexpr qsizetype kMaxBodyBytes = 60 * 1024;
+        qsizetype bytes = 0;
+        QJsonArray kept;
+        bool whole = true;
+        for (int i = 0; i < list.size(); ++i) {
+            bytes += QJsonDocument(list.at(i).toArray()).toJson(QJsonDocument::Compact).size() + 1;
+            if (i >= kMaxFilterSources || bytes > kMaxBodyBytes) {
+                whole = false;
+                break;
+            }
+            kept.append(list.at(i));
+        }
+        *out = kept;
+        return whole;
+    };
+    // "only" names what stays: the shorter list when no shown entry is without a position and at
+    // least one stays. A cut "only" would hide sources that should be shown, so it is never
+    // sent: "hide" goes instead, and if that is cut too the headset shows more than the desktop.
+    QJsonArray list;
+    bool useOnly = !shownUnnamed && shown > 0 && keep.size() < hide.size();
+    if (useOnly && !fits(keep, &list))
+        useOnly = false;
+    bool complete = true;
+    if (!useOnly) {
+        complete = fits(hide, &list) && !hiddenUnnamed;
+    }
+    CatalogueFilter f;
+    f.named = list.size();
+    f.complete = complete;
+    QJsonObject sources{ { QStringLiteral("mode"), useOnly ? QStringLiteral("only") : QStringLiteral("hide") },
+                         { QStringLiteral("entries"), list } };
+    if (!frame.isEmpty())
+        sources.insert(QStringLiteral("frame"), frame);
+    f.body = QJsonObject{ { QStringLiteral("type"), QStringLiteral("catalogue_filter") },
+                          { QStringLiteral("dataset_id"), in.datasetId },
+                          { QStringLiteral("path"), in.path },
+                          { QStringLiteral("sources"), sources } };
+    if (!client.isEmpty())
+        f.body.insert(QStringLiteral("client"), client);
+    return f;
 }
 
 struct CommandResult

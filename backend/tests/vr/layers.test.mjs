@@ -498,3 +498,100 @@ test('#300 review: under an uncovered refined frame the rows recover from a cut 
   assert.ok(naive.drops.length > 3 * gated.drops.length, `${naive.drops.length} drops against ${gated.drops.length}`);
   assert.ok(naive.drops.filter((t) => t > 60_000).length >= 3, 'still probing after a minute');
 });
+
+// ── The sources the desktop hid (issue #974) ──────────────────────────────
+const filterOv = () => ({
+  valid: true,
+  sources: [
+    { label: 'G1', lon: 10.5, lat: -0.25, x: 1, y: 1, z: null },
+    { label: 'G2', lon: 11.0, lat: 0.5, x: 2, y: 2, z: null },
+    { label: 'G2 (250 um)', lon: 11.0, lat: 0.5, x: 2, y: 2, z: null, band: '250' },
+    { label: 'G3', lon: 359.9999, lat: 0, x: 3, y: 3, z: null },
+    { label: 'nopos', x: 4, y: 4, z: null },
+  ],
+});
+const sorted = (set) => [...set].sort((a, b) => a - b);
+
+test('a hide filter drops the named sources by name and position, not by order', () => {
+  const f = CT.parseSourceFilter({ mode: 'hide', entries: [['G2', 11.0001, 0.5], ['G3', 0.0001, 0], ['G1', 50, 50]] });
+  // G2 and its band twin (the " (250 um)" suffix is not part of the name); G3 across RA 0/360; G1 elsewhere is another source.
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), f)), [1, 2, 3]);
+  // The same set in another order of the page's list hides the same sources.
+  const ov = filterOv();
+  ov.sources.reverse();
+  assert.deepEqual(sorted(CT.hiddenSources(ov, f)).map((i) => ov.sources[i].label).sort(), ['G2', 'G2 (250 um)', 'G3']);
+});
+
+test('an only filter keeps the named sources, and leaves a foreign catalogue alone', () => {
+  const only = CT.parseSourceFilter({ mode: 'only', entries: [['G1', 10.5, -0.25]] });
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), only)), [1, 2, 3]);
+  const foreign = CT.parseSourceFilter({ mode: 'only', entries: [['X', 1, 1]] });
+  assert.equal(CT.hiddenSources(filterOv(), foreign).size, 0);
+});
+
+test('Show all, a malformed filter and a missing overlay hide nothing', () => {
+  assert.equal(CT.hiddenSources(filterOv(), CT.parseSourceFilter({ mode: 'hide', entries: [] })).size, 0);
+  assert.equal(CT.parseSourceFilter({ mode: 'keep', entries: [] }), null);
+  assert.equal(CT.parseSourceFilter(null), null);
+  assert.deepEqual(CT.parseSourceFilter({ mode: 'hide', entries: [['a', 1], 'x', ['b', 1, 2]] }).entries, [{ name: 'b', lon: 1, lat: 2 }]);
+  assert.equal(CT.hiddenSources(null, CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 1, 1]] })).size, 0);
+});
+
+test('hidden sources are not drawn, labelled or counted by overlaySegments', () => {
+  const ov = filterOv();
+  const clip = { min: [0, 0, 0], max: [1, 1, 1] };
+  const all = CT.overlaySegments(ov, [10, 10, 10], [1, 1, 1], clip, { labels: true });
+  const hidden = CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] }));
+  const drawn = CT.drawnExcept(hidden, null);
+  const some = CT.overlaySegments(ov, [10, 10, 10], [1, 1, 1], clip, { labels: true, drawn });
+  assert.equal(some.drawn, all.drawn - 1);
+  assert.ok(!some.labels.some((l) => l.text === 'G1') && all.labels.some((l) => l.text === 'G1'));
+  // The source list's own thinning still applies with it.
+  const both = CT.drawnExcept(hidden, (i) => i !== 0 && i !== 1);
+  assert.equal(both(0), false);
+  assert.equal(both(1), false);
+  assert.equal(both(2), true);
+  assert.equal(CT.drawnExcept(new Set(), null), null);
+});
+
+test('a source alone at the position is named whatever the name column (issue #974)', () => {
+  const ov = filterOv();
+  const f = CT.parseSourceFilter({ mode: 'hide', entries: [['Source 1', 10.5, -0.25]] });
+  assert.deepEqual(sorted(CT.hiddenSources(ov, f)), [0]);
+  // Two sources at one place (the bands of one source): the name tells them apart.
+  const twin = { valid: true, sources: [{ label: 'A', lon: 5, lat: 5 }, { label: 'B', lon: 5, lat: 5 }] };
+  assert.deepEqual(sorted(CT.hiddenSources(twin, CT.parseSourceFilter({ mode: 'hide', entries: [['B', 5, 5]] }))), [1]);
+  assert.equal(CT.hiddenSources(twin, CT.parseSourceFilter({ mode: 'hide', entries: [['C', 5, 5]] })).size, 0);
+});
+
+test('a filter is tied to its cube, and the frame and unmatched sources are respected (issue #974)', () => {
+  const f = { ...CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] }), cube: { dataset_id: 'd1', path: '/a.fits' } };
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd1' }, ''), true);
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'other' }, '/a.fits'), true);   // the same file under another id
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd2' }, '/b.fits'), false);
+  assert.equal(CT.filterFitsCube({ ...f, cube: null }, { dataset_id: 'd1' }, '/a.fits'), false);
+  // Another frame than the page's catalogue: nothing is filtered; the same or an unknown one is.
+  const ov = { ...filterOv(), source_frame: 'galactic' };
+  const hide = CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]], frame: 'icrs' });
+  assert.equal(CT.hiddenSources(ov, hide).size, 0);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]], frame: 'galactic' })).size, 1);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] })).size, 1);
+  // only: a source with no position is kept, not guessed hidden.
+  const only = CT.parseSourceFilter({ mode: 'only', entries: [['G1', 10.5, -0.25]] });
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), only)), [1, 2, 3]);
+});
+
+test('a filter is tied to its cube, and the frame and unmatched sources are respected (issue #974)', () => {
+  const f = { ...CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] }), cube: { dataset_id: 'd1', path: '/a.fits' } };
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd1' }, ''), true);
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'other' }, '/a.fits'), true);
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd2' }, '/b.fits'), false);
+  assert.equal(CT.filterFitsCube({ ...f, cube: null }, { dataset_id: 'd1' }, '/a.fits'), false);
+  const ov = { ...filterOv(), source_frame: 'galactic' };
+  const entries = [['G1', 10.5, -0.25]];
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries, frame: 'icrs' })).size, 0);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries, frame: 'galactic' })).size, 1);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries })).size, 1);
+  // only: a source with no position is kept, not guessed hidden.
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), CT.parseSourceFilter({ mode: 'only', entries }))), [1, 2, 3]);
+});
