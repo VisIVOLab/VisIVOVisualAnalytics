@@ -53,6 +53,14 @@ public:
     /// Overlay is greyed while a model is being built.
     void setBusy(bool busy);
 
+    /// What the last fit found, and what the last overlaid model leaves behind: the two
+    /// lines under the fit button. A new fit drops the overlay line (it described another
+    /// model). Both are saved with the parameters.
+    void setFitSummary(const QString &text);
+    void setOverlaySummary(const QString &text);
+    QString fitSummary() const { return m_fitText; }
+    QString overlaySummary() const { return m_overlayText; }
+
 signals:
     void overlayRequested();
     void fitRequested();
@@ -63,7 +71,10 @@ private:
     /// The table's rings as typed (see parseRings).
     QVector<visivo::kinematic::Ring> tableRings(QString *error) const;
 
+    void refreshSummary();
+
     QString m_dataset;
+    QString m_fitText, m_overlayText;
     QPointer<QDoubleSpinBox> m_x0, m_y0, m_pa, m_incl, m_rmax, m_vsys, m_vrot, m_sigma;
     QPointer<QCheckBox> m_perRing;
     QPointer<QTableWidget> m_ringTable;

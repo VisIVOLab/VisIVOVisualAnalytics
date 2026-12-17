@@ -232,12 +232,13 @@ inline bool cubeToPointerTool(CubePointerTool tool, PointerTool *out)
 
 /// What the armed cube tool wants the user to do, in one line (the prompt over its view). The
 /// gestures the 2-D window has come from its table; the PV path, the lasso and the 3-D pick
-/// are the cube's own.
+/// are the cube's own. Empty for the probe (Extract Spectrum), as in the 2-D window: it takes
+/// no click, so it says nothing.
 inline QString cubePointerToolHint(CubePointerTool tool)
 {
     PointerTool shared{};
     if (cubeToPointerTool(tool, &shared))
-        return pointerToolHint(shared);
+        return shared == PointerTool::Probe ? QString() : pointerToolHint(shared);
     switch (tool) {
     case CubePointerTool::PvPath:
         return QStringLiteral("PV path: click points, double-click to finish");
@@ -250,6 +251,14 @@ inline QString cubePointerToolHint(CubePointerTool tool)
         break;
     }
     return {};
+}
+
+/// True when the prompt of a cube tool ends with "Esc cancels": the 2-D table's rule for the
+/// gestures it has, always for the cube's own tools.
+inline bool cubePointerToolCancelsOnEsc(CubePointerTool tool)
+{
+    PointerTool shared{};
+    return !cubeToPointerTool(tool, &shared) || pointerToolCancelsOnEsc(shared);
 }
 
 /// The lasso's "Refine on 2-D map" takes the slice pointer too, without being a tool of the

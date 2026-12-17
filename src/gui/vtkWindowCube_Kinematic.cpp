@@ -32,6 +32,7 @@
 #include "ui_vtkWindowCube.h"
 
 #include "AnalysisParamStore.h"
+#include "app/ProductRegistry.h"
 #include "app/BackendClient.h"
 
 #include <vtkActor.h>
@@ -240,10 +241,7 @@ void vtkWindowCube::clearKinematicModelOverlay()
     this->m_kinematicModelPeak = 0.0;
     // Drop the 2-D channel-map contour too (image now null → removed).
     this->updateKinematic2dContour();
-    this->releaseToolSettings(kKinematicOverlayTool);
-    this->refreshToolSettingsPanel(/*reveal=*/false);
-    if (this->m_kinematicPanel)
-        this->m_kinematicPanel->hide();
+    this->unmountToolBlock(kKinematicOverlayTool, this->m_kinematicSettings);
 }
 
 void vtkWindowCube::setKinematicToolOn(bool on)
@@ -318,7 +316,9 @@ void vtkWindowCube::runKinematicFit()
     // Switching the tool off mid-fit deletes the watcher with the block, and its result is
     // never handled: the request is over either way.
     this->m_kinFitRequest = watcher;
-    QObject::connect(watcher, &QObject::destroyed, this, [this, watcher]() {
+    QObject::connect(watcher, &QObject::destroyed, this, [this, watcher, sheet]() {
+        if (sheet)
+            sheet->close();   // the tool was switched off mid-fit: the sheet has no result to wait for
         if (this->m_kinFitRequest != watcher)
             return;   // an older request, long handled
         this->m_kinFitRequest = nullptr;
@@ -362,8 +362,7 @@ void vtkWindowCube::runKinematicFit()
         for (const BackendKinematicRing &ring : r.rings)
             fit.rings.append(Ring{ ring.r, ring.pa, ring.incl, ring.vrot });
         block->setModel(fit);
-        block->fitInfo()->setText(describeKinematicFit(r));
-        block->fitInfo()->setProperty("fitShown", true);
+        block->setFitSummary(describeKinematicFit(r));
         this->publishKinematicFit(r, selection, fitCall);
     });
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
@@ -395,6 +394,8 @@ void vtkWindowCube::runKinematicOverlay()
         return;
     }
     block->setStatus({});
+    block->setOverlaySummary({});   // the residual of the model before this one
+    this->refreshKinematicFitAvailability();
     this->m_kinematicBusy = true;
     block->setBusy(true);
     const int nx = this->remoteDatasetWidth, ny = this->remoteDatasetHeight,
@@ -431,6 +432,9 @@ void vtkWindowCube::runKinematicOverlay()
             : u"%1 rings, centre (%2, %3), V_sys %4"_s.arg(rings.size())
                       .arg(m.x0, 0, 'f', 1).arg(m.y0, 0, 'f', 1).arg(m.vsys, 0, 'f', 1);
     this->m_kinematicLaunchParams = { { u"Model"_s, modelText } };
+    // The fit the parameters came from, kept with the row since the block goes with the tool.
+    if (!block->fitSummary().isEmpty())
+        this->m_kinematicLaunchParams.insert(u"Fit"_s, block->fitSummary());
     this->m_kinematicWatcher.setFuture(QtConcurrent::run(
             &fetchKinematicModelWorker, this->remoteBackendUrl, this->remoteBackendToken,
             this->remoteSessionId, this->remoteDatasetId, nx, ny, nz,
@@ -464,9 +468,9 @@ void vtkWindowCube::runKinematicOverlay()
     // Owned by the window, not the block: the build usually ends the tool, and the residual
     // is published after that. The summary line goes to the block's text if it is still up.
     auto *rw = new QFutureWatcher<BackendKinematicResidualResult>(this);
-    QPointer<QLabel> infoLabel(block->fitInfo());
+    QPointer<KinematicModelBlock> infoBlock(block);
     QObject::connect(rw, &QFutureWatcher<BackendKinematicResidualResult>::finished, this,
-                     [this, rw, infoLabel, params, mask, o, d, generation]() mutable {
+                     [this, rw, infoBlock, params, mask, o, d, generation]() mutable {
         const BackendKinematicResidualResult r = rw->result();
         rw->deleteLater();
         // Only the latest Overlay's residual, and only for the selection still
@@ -479,7 +483,7 @@ void vtkWindowCube::runKinematicOverlay()
             return;
         // Publish once THIS Overlay's model is the one on screen: the build may
         // still be running, or may fail and leave the previous overlay up.
-        auto publish = [this, r, infoLabel, params, mask, o, d, generation]() mutable {
+        auto publish = [this, r, infoBlock, params, mask, o, d, generation]() mutable {
             // Deferred until the model is in place: still this Overlay, still
             // this selection?
             if (generation != this->m_kinOverlayGeneration || this->m_lassoMaskBytes != mask
@@ -501,13 +505,18 @@ void vtkWindowCube::runKinematicOverlay()
                 this->addImageProduct(u"kinematics"_s, u"kinfit-resid-overlaid"_s,
                                       u"Residual v − v_model (overlaid model)"_s, img, u"km/s"_s,
                                       params, u"CoolWarm"_s, /*symmetricRange=*/true);
-            if (infoLabel) {
-                QString text = infoLabel->text().section(u"\nOverlaid model: "_s, 0, 0);
-                if (!infoLabel->property("fitShown").toBool())
-                    text.clear();
-                infoLabel->setText((text.isEmpty() ? QString() : text + u"\n"_s)
-                                 + u"Overlaid model: "_s + line);
-                infoLabel->setProperty("fitShown", true);
+            // The line stays with what is kept of the tool: in its block while it is open, in the
+            // settings the next session starts from, and in the overlay's row.
+            if (infoBlock)
+                infoBlock->setOverlaySummary(line);
+            QVariantMap saved = AnalysisParamStore().load(this->filepath, u"kinematic"_s);
+            saved.insert(u"overlaySummary"_s, line);
+            AnalysisParamStore().save(this->filepath, u"kinematic"_s, saved);
+            if (!this->m_kinematicProductId.isEmpty()) {
+                QVariantMap rowParams =
+                        ProductRegistry::instance().product(this->m_kinematicProductId).params;
+                rowParams.insert(u"Residual"_s, line);
+                ProductRegistry::instance().setParams(this->m_kinematicProductId, rowParams);
             }
             this->statusBar()->showMessage(u"Overlaid model: "_s + line, 8000);
         };
@@ -787,12 +796,7 @@ void vtkWindowCube::onKinematicModelReady()
     this->registerAnalysisProduct(u"kinematics"_s, u"Kinematic model overlay"_s, rowParams,
                                   /*window=*/nullptr, this->m_kinematicProductId, QString(),
                                   /*revealProvenance=*/false, {}, /*selectInSession=*/false);
-    if (this->m_kinematicSettings && this->lassoInspectorPanel())
-        this->claimToolSettings(kKinematicOverlayTool, this->m_kinematicSettings);
-    else if (this->m_kinematicPanel) {
-        this->m_kinematicPanel->show();
-        this->m_kinematicPanel->raise();
-    }
+    this->mountToolBlock(kKinematicOverlayTool, this->m_kinematicSettings);
     // Draw the 2-D channel-map contour for the current channel (default-on).
     this->updateKinematic2dContour();
 
@@ -982,26 +986,7 @@ void vtkWindowCube::ensureKinematicPanel()
         }
     });
 
-    // No Remove button: the overlay is a row of Session Data, and goes with right-click ▸
-    // Remove or Delete there, like every other product.
-    auto *removeNote = new QLabel(
-            u"Remove it from Session Data: right-click its row ▸ Remove, or select it and press "
-            u"Delete."_s, body);
-    removeNote->setWordWrap(true);
-    removeNote->setStyleSheet(u"color: palette(mid); font-size: 10px;"_s);
-    form->addRow(removeNote);
+    // No Remove button: the overlay is a row of Session Data (right-click ▸ Remove, or Delete).
 
     this->m_kinematicSettings = body;
-    if (!this->lassoInspectorPanel()) {
-        // No workspace chrome (a bare cube window): a dock of its own, so the
-        // overlay can still be restyled.
-        auto *dock = new QDockWidget(u"Kinematic Model"_s, this);
-        dock->setObjectName(u"kinematicModelDock"_s);
-        dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-        dock->setWidget(body);
-        this->addDockWidget(Qt::RightDockWidgetArea, dock);
-        if (ui->menuView)
-            ui->menuView->addAction(dock->toggleViewAction());
-        this->m_kinematicPanel = dock;
-    }
 }

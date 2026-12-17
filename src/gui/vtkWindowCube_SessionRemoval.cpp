@@ -173,6 +173,9 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     // backend for it).
     if (!m_kinematicProductId.isEmpty() && id == m_kinematicProductId) {
         m_kinematicProductId.clear();
+        // A residual still on its way belongs to the overlay that is going: it must not publish.
+        ++m_kinOverlayGeneration;
+        m_kinPendingResidual = nullptr;
         this->clearKinematicModelOverlay();
     }
 

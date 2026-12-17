@@ -221,6 +221,19 @@ private slots:
         // The saved set is what a new session starts from.
         const QVariantMap saved = block.savedParameters();
         QCOMPARE(saved.value(QStringLiteral("incl")).toDouble(), 50.0);
+        // The table, its switch and the summaries come back from what was saved, so closing the
+        // tool after a build loses none of it.
+        block.setFitSummary(QStringLiteral("fit: PA 10"));
+        block.setOverlaySummary(QStringLiteral("median 3"));
+        KinematicModelBlock again(100, 100, QString());
+        again.restore(block.savedParameters());
+        QVERIFY(again.model(&m, &problem));
+        QCOMPARE(m.rings.size(), 3);
+        QCOMPARE(again.fitSummary(), QStringLiteral("fit: PA 10"));
+        QCOMPARE(again.overlaySummary(), QStringLiteral("median 3"));
+        // A new fit drops the line about the model before it.
+        again.setFitSummary(QStringLiteral("second fit"));
+        QVERIFY(again.overlaySummary().isEmpty());
         // A ring that does not read is refused with the reason, not run as a zero.
         auto *table = block.findChild<QTableWidget *>();
         QVERIFY(table);

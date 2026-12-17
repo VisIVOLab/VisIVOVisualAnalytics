@@ -3355,10 +3355,8 @@ protected:
     std::array<double, 3> m_kinematicLaunchOrigin{ 0., 0., 0. };
     // Live overlay controls, created lazily and shown while an overlay exists;
     // its widgets mutate the actor/contour directly. They live in the
-    // Inspector's Parameters tab; m_kinematicPanel is the fallback dock used
-    // only when this window has no workspace chrome to host them.
+    // Inspector's Parameters tab (a tool window when there is no workspace chrome).
     QPointer<QWidget> m_kinematicSettings;
-    QPointer<QDockWidget> m_kinematicPanel;
     QPointer<QSlider> m_kinOpacitySlider;
     QPointer<QSlider> m_kinLevelSlider;
     QPointer<QComboBox> m_kinRepCombo;

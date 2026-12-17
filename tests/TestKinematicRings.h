@@ -13,6 +13,7 @@ private slots:
     void radiusAndInclinationAreRangeChecked();
     void radiiMustBeDistinct();
     void seedAndNextRingFollowTheDisc();
+    void aTableSurvivesBeingSavedAsText();
 };
 
 #endif  // TestKinematicRings_h

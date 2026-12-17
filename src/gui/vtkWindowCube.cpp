@@ -11787,31 +11787,36 @@ void vtkWindowCube::refreshToolHints()
     };
     for (int i = 0; i < 4; ++i) {
         QWidget *host = nullptr;
-        QString hint;
+        QString prompt;
         const bool shown = m_slots[i].frame && m_slots[i].frame->isVisible();
         const ViewId kind = m_slots[i].view.kind;
         visivo::CubePointerTool tool{};
+        // The 2-D rules: what the tool wants, and "Esc cancels" when Esc leaves it.
+        const auto promptFor = [&tool]() {
+            return visivo::pointerToolPrompt(visivo::cubePointerToolHint(tool),
+                                             visivo::cubePointerToolCancelsOnEsc(tool));
+        };
         if (shown && kind == ViewId::View3D) {
             host = m_renderHost;
             // The lasso asks for its click until it has a source; then the border says it is on.
             if (armedTool(true, &tool) && !(tool == visivo::CubePointerTool::KinematicLasso
                                            && m_lassoHasSeed))
-                hint = visivo::cubePointerToolHint(tool);
+                prompt = promptFor();
         } else if (shown && kind == ViewId::Slice2D) {
             host = ui->vtkImage;
             if (armedTool(false, &tool))
-                hint = visivo::cubePointerToolHint(tool);
+                prompt = promptFor();
             else if (m_lassoEditActive)
-                hint = visivo::cubeLassoRefineHint();
+                prompt = visivo::pointerToolPrompt(visivo::cubeLassoRefineHint());
         } else if (shown && kind == ViewId::Product && m_paneViews[i] && paneIsArmedTarget(i)) {
             host = m_paneViews[i]->widget();
             if (armedTool(false, &tool))
-                hint = visivo::cubePointerToolHint(tool);
+                prompt = promptFor();
         }
-        if (host && !hint.isEmpty()) {
+        if (host && !prompt.isEmpty()) {
             if (!m_toolHints[i])
                 m_toolHints[i] = new ViewHintLabel(host);
-            m_toolHints[i]->showOn(host, visivo::pointerToolPrompt(hint));
+            m_toolHints[i]->showOn(host, prompt);
         } else if (m_toolHints[i]) {
             m_toolHints[i]->clearHint();
         }

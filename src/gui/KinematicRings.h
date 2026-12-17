@@ -61,6 +61,33 @@ inline QVector<Ring> parseRings(const QVector<QStringList> &rows, QString *error
     return out;
 }
 
+/// The table's text rows as one string, for a settings file: rows by ";", cells by a space.
+/// The cells are kept as typed, so a half-edited table comes back as it was left.
+inline QString tableToText(const QVector<QStringList> &rows)
+{
+    QStringList lines;
+    for (const QStringList &cells : rows) {
+        QStringList clean;
+        for (const QString &cell : cells)
+            clean << cell.simplified().remove(QLatin1Char(' ')).remove(QLatin1Char(';'));
+        lines << clean.join(QLatin1Char(' '));
+    }
+    return lines.join(QLatin1Char(';'));
+}
+
+/// The rows tableToText() wrote (four cells each; a short row is padded with empty cells).
+inline QVector<QStringList> tableFromText(const QString &text)
+{
+    QVector<QStringList> rows;
+    for (const QString &line : text.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        QStringList cells = line.split(QLatin1Char(' '));
+        while (cells.size() < 4)
+            cells << QString();
+        rows.append(cells.mid(0, 4));
+    }
+    return rows;
+}
+
 /// The two rings the table starts from when per-ring mode is first switched on: the inner
 /// third of the disc at half the rotation velocity, the edge at the full one.
 inline QVector<Ring> seedRings(double rmax, double pa, double incl, double vrot)

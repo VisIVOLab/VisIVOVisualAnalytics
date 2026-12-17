@@ -71,3 +71,16 @@ void TestKinematicRings::seedAndNextRingFollowTheDisc()
     QCOMPARE(visivo::kinematic::nextRingRadius(2, 30.0, 40.0), 40.0);  // a quarter of the disc beyond
     QCOMPARE(visivo::kinematic::nextRingRadius(2, 5.0, 2.0), 6.0);     // at least one pixel
 }
+
+void TestKinematicRings::aTableSurvivesBeingSavedAsText()
+{
+    // The table as typed, a half-edited cell included, comes back as it was left (#984).
+    const QVector<QStringList> rows{ { u"10"_s, u"30"_s, u"60"_s, u"90"_s },
+                                     { u"20.5"_s, u"3x"_s, u"62.5"_s, u"-120"_s } };
+    const QString text = visivo::kinematic::tableToText(rows);
+    QVERIFY(!text.contains(u','));   // a settings file reads a comma as a list
+    QCOMPARE(visivo::kinematic::tableFromText(text), rows);
+    QVERIFY(visivo::kinematic::tableFromText({}).isEmpty());
+    // A short row is padded, so the table never has a missing cell.
+    QCOMPARE(visivo::kinematic::tableFromText(u"5 6"_s).value(0).size(), 4);
+}

@@ -190,10 +190,22 @@ bool KinematicModelBlock::model(Model *out, QString *problem) const
 
 QVariantMap KinematicModelBlock::savedParameters() const
 {
+    // The ring table is saved as typed, with its switch and the fit's summary, so closing the
+    // tool after a build loses none of it.
+    QVector<QStringList> rows;
+    for (int row = 0; row < m_ringTable->rowCount(); ++row) {
+        QStringList cells;
+        for (int c = 0; c < 4; ++c)
+            cells << (m_ringTable->item(row, c) ? m_ringTable->item(row, c)->text() : QString());
+        rows.append(cells);
+    }
     return { { u"x0"_s, m_x0->value() },     { u"y0"_s, m_y0->value() },
              { u"pa"_s, m_pa->value() },     { u"incl"_s, m_incl->value() },
              { u"rmax"_s, m_rmax->value() }, { u"vsys"_s, m_vsys->value() },
-             { u"vrot"_s, m_vrot->value() }, { u"sigma"_s, m_sigma->value() } };
+             { u"vrot"_s, m_vrot->value() }, { u"sigma"_s, m_sigma->value() },
+             { u"perRing"_s, m_perRing->isChecked() },
+             { u"rings"_s, visivo::kinematic::tableToText(rows) },
+             { u"fitSummary"_s, m_fitText }, { u"overlaySummary"_s, m_overlayText } };
 }
 
 void KinematicModelBlock::restore(const QVariantMap &saved)
@@ -207,7 +219,48 @@ void KinematicModelBlock::restore(const QVariantMap &saved)
     for (const auto &[key, spin] : fields)
         if (saved.contains(QString::fromLatin1(key)))
             spin->setValue(saved.value(QString::fromLatin1(key)).toDouble());
+    // The rings first, then the switch: switching on seeds a table only when there is none.
+    m_ringTable->setRowCount(0);
+    for (const QStringList &cells :
+         visivo::kinematic::tableFromText(saved.value(u"rings"_s).toString())) {
+        const int row = m_ringTable->rowCount();
+        m_ringTable->insertRow(row);
+        for (int c = 0; c < 4; ++c)
+            m_ringTable->setItem(row, c, new QTableWidgetItem(cells[c]));
+    }
+    m_perRing->setChecked(saved.value(u"perRing"_s).toBool());
+    m_fitText = saved.value(u"fitSummary"_s).toString();
+    m_overlayText = saved.value(u"overlaySummary"_s).toString();
+    refreshSummary();
     setStatus(u"↺ Restored from your last session for this cube."_s);
+}
+
+void KinematicModelBlock::setFitSummary(const QString &text)
+{
+    m_fitText = text;
+    m_overlayText.clear();   // it described the model before this fit
+    refreshSummary();
+}
+
+void KinematicModelBlock::setOverlaySummary(const QString &text)
+{
+    m_overlayText = text;
+    refreshSummary();
+}
+
+void KinematicModelBlock::refreshSummary()
+{
+    QStringList lines;
+    if (!m_fitText.isEmpty())
+        lines << m_fitText;
+    if (!m_overlayText.isEmpty())
+        lines << u"Overlaid model: "_s + m_overlayText;
+    // "fitShown" tells the window to keep this text instead of its instructions.
+    m_fitInfo->setProperty("fitShown", !lines.isEmpty());
+    if (lines.isEmpty())
+        m_fitInfo->clear();
+    else
+        m_fitInfo->setText(lines.join(u'\n'));
 }
 
 void KinematicModelBlock::setModel(const Model &fit)
