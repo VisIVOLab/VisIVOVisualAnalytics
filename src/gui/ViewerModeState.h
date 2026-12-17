@@ -170,6 +170,21 @@ inline void addToPointerGroup(QActionGroup *group, QAction *action)
     group->addAction(action);
 }
 
+/// True when some action of the group other than `self` is checked. Asked from `self`'s
+/// toggled(false): the group unchecks the old tool only after the new one is already checked,
+/// so a tool that is switched off by arming another sees it here, and one the user switched off
+/// by clicking it again does not. A tool whose off path destroys work (the kinematic lasso's
+/// selection) uses it to suspend instead of close.
+inline bool pointerToolDisplacedBy(const QActionGroup *group, const QAction *self)
+{
+    if (!group)
+        return false;
+    for (const QAction *other : group->actions())
+        if (other != self && other->isChecked())
+            return true;
+    return false;
+}
+
 }   // namespace visivo
 
 #endif   // ViewerModeState_h

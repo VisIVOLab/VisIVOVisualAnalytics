@@ -62,6 +62,55 @@ private slots:
         QVERIFY(!group->checkedAction());
     }
 
+    void theCubeWindowsToolsAreOneGroup()
+    {
+        // The cube's group (#968): the region shapes, the probe, the PV path, the lasso and the
+        // 3-D pick. Whichever is armed, arming any other leaves exactly that one on.
+        QObject owner;
+        QAction box(&owner), circle(&owner), polygon(&owner), annulus(&owner), polyline(&owner);
+        QAction probe(&owner), pv(&owner), lasso(&owner), pick3d(&owner);
+        QActionGroup *group = visivo::makePointerGroup(
+                &owner, { &box, &circle, &polygon, &annulus, &polyline, &probe, &pv, &lasso,
+                          &pick3d });
+        QCOMPARE(group->actions().size(), 9);
+        const QList<QAction *> all = group->actions();
+        for (QAction *first : all)
+            for (QAction *second : all) {
+                first->setChecked(true);
+                second->setChecked(true);
+                int on = 0;
+                for (const QAction *a : all)
+                    on += a->isChecked() ? 1 : 0;
+                QCOMPARE(on, 1);
+                QVERIFY(second->isChecked());
+                second->setChecked(false);
+                QVERIFY(!group->checkedAction());
+            }
+    }
+
+    void aToolSwitchedOffByAnotherSeesItsSuccessor()
+    {
+        // The lasso suspends (keeps its selection) when a tool took the pointer, and closes
+        // when the user switched it off: it tells them apart from its own toggled(false).
+        QObject owner;
+        QAction lasso(&owner), probe(&owner), pick3d(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &lasso, &probe, &pick3d });
+        QList<bool> displaced;
+        QObject::connect(&lasso, &QAction::toggled, &owner, [&](bool on) {
+            if (!on)
+                displaced << visivo::pointerToolDisplacedBy(group, &lasso);
+        });
+
+        lasso.setChecked(true);
+        probe.setChecked(true);   // another tool arms: the lasso is displaced
+        lasso.setChecked(true);
+        lasso.setChecked(false);  // the user turns it off, nothing else is on
+        lasso.setChecked(true);
+        pick3d.setChecked(true);
+        QCOMPARE(displaced, (QList<bool>{ true, false, true }));
+        QVERIFY(!visivo::pointerToolDisplacedBy(nullptr, &lasso));
+    }
+
     void aPanelToolIsReleasedOnceItHasRun()
     {
         // A one-shot tool is lit only while its block is open: after the run it goes off.

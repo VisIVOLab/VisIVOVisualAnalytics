@@ -17,6 +17,7 @@
 #include "CubeRegionGeom.h"
 #include "InspectorPanel.h"
 #include "KinematicLevelField.h"
+#include "ViewerModeState.h"
 #include "WorkspaceChrome.h"
 #include "app/BackendClient.h"
 
@@ -183,9 +184,12 @@ void vtkWindowCube::setKinematicLassoActive(bool active)
         // the green surface behind with no controls to Apply or Clear it is the
         // one state the user cannot get out of. Clearing without closing is what
         // the panel's own "Clear selection" is for.
-        if (this->m_lassoDisarmIsSuspend) {
-            // The 3-D view left the layout: keep the selection and its controls so
-            // they are still there when the pane comes back.
+        // Another pointer tool being armed also ends the listening, not the work: the group
+        // turned the lasso off to hand the pointer over, and a selection grown and refined is
+        // not thrown away for that (#968). Clicking the lasso off, or Esc, still closes it.
+        if (this->m_lassoDisarmIsSuspend || visivo::pointerToolDisplacedBy(m_pointerGroup, m_actKinematicLasso)) {
+            // The 3-D view left the layout, or another tool took the pointer: keep the
+            // selection and its controls so they are still there when the tool comes back.
             this->updateLassoSeedMarkerVisibility();
         } else {
             this->clearKinematicLassoSelection();   // releases the Parameters tab: m_lassoActive is already false
@@ -388,11 +392,7 @@ void vtkWindowCube::requestLassoSelection()
     this->m_lassoMaskHandEdited = false;
     // The mask is about to be recomputed → any in-progress 2-D refinement is against
     // a stale mask; tear it down so its observers don't edit the wrong array.
-    if (this->m_lassoEditActive) this->setLassoEditActive(false);
-    if (this->m_lassoEditToggle) {
-        QSignalBlocker b(this->m_lassoEditToggle);
-        this->m_lassoEditToggle->setChecked(false);
-    }
+    this->endLassoEdit();
     this->setLassoApplyEnabled(false);   // block Apply on a soon-to-be-superseded surface
     // Busy feedback scoped to the 3-D widget (not a global override cursor, which
     // could stick if the window closes mid-grow) + a prominent status.
@@ -630,11 +630,7 @@ void vtkWindowCube::clearPresentedLassoSelection(bool render)
     // live with no mask under them. Reachable without any edit having been
     // committed (edit mode on, then drag Reach to an empty level set), so it
     // cannot be left to the hand-edited teardown.
-    if (this->m_lassoEditActive) this->setLassoEditActive(false);
-    if (this->m_lassoEditToggle) {
-        QSignalBlocker b(this->m_lassoEditToggle);
-        this->m_lassoEditToggle->setChecked(false);
-    }
+    this->endLassoEdit();
     this->updateLassoMaskOverlay(render);
     this->rebuildLassoIsosurface(false);
     this->setLassoApplyEnabled(false);
@@ -692,11 +688,7 @@ vtkWindowCube::LassoLevels vtkWindowCube::showLassoSelectionFromLevels(int reach
             discarded ? u" 2-D refinements discarded, Reach regrows the mask."_s : QString();
     if (discarded) {
         this->m_lassoMaskHandEdited = false;
-        if (this->m_lassoEditActive) this->setLassoEditActive(false);
-        if (this->m_lassoEditToggle) {
-            QSignalBlocker b(this->m_lassoEditToggle);
-            this->m_lassoEditToggle->setChecked(false);
-        }
+        this->endLassoEdit();
     }
     if (sel.count <= 0) {
         // Legitimate with a carve seed: the budget can exclude everything the add
@@ -1432,6 +1424,13 @@ void vtkWindowCube::setLassoEditActive(bool on)
             this->m_lassoEditActive = false;
             return;
         }
+        // The refine owns the slice pointer: whatever was armed there is turned off through
+        // its own path first, which also puts the image interactor style back before the
+        // refine replaces it. The lasso itself stays (the refine is its own mode).
+        if (m_pointerGroup)
+            for (QAction *a : m_pointerGroup->actions())
+                if (a != this->m_actKinematicLasso.data() && a->isChecked())
+                    a->setChecked(false);
         this->m_lassoEditActive = true;
         this->m_lassoEditIren = iren;
         // Peer 2-D tools share this interactor's permanent observers; those callbacks
@@ -1477,6 +1476,18 @@ void vtkWindowCube::setLassoEditActive(bool on)
         this->m_lassoEditVerts.clear();
         this->refreshLassoEditPreview();
         this->statusBar()->clearMessage();
+    }
+    this->refreshPaneActiveStyles();   // the slice wears the armed border while the refine is on
+}
+
+void vtkWindowCube::endLassoEdit()
+{
+    if (this->m_lassoEditActive)
+        this->setLassoEditActive(false);
+    // The button may be lit without the mode (it was refused, or the mask changed under it).
+    if (this->m_lassoEditToggle) {
+        QSignalBlocker blk(this->m_lassoEditToggle);
+        this->m_lassoEditToggle->setChecked(false);
     }
 }
 
@@ -1699,11 +1710,7 @@ void vtkWindowCube::clearKinematicLassoSelection()
     this->m_lassoMaskBytes.clear();
     this->refreshShowInHeadset();   // nothing left to send
     this->refreshKinematicFitAvailability();
-    if (this->m_lassoEditActive) this->setLassoEditActive(false);
-    if (this->m_lassoEditToggle) {
-        QSignalBlocker blk(this->m_lassoEditToggle);
-        this->m_lassoEditToggle->setChecked(false);
-    }
+    this->endLassoEdit();
     this->updateLassoMaskOverlay(true);     // remove the 2-D outline
     this->setLassoApplyEnabled(false);
     // Nothing selected and nothing to pick with → give the Parameters tab back.

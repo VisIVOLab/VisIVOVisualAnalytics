@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube window: one pointer tool at a time, armed state visible (#968)
+
+- **Every tool that takes the pointer is one group.** The region shapes, Extract Spectrum, the PV
+  path, the Kinematic Lasso and Pick Spectrum on Plane Click: arming one turns off the one before,
+  so the lit button, the amber pane border and the tool that owns the pointer are always the same
+  one (the lasso and the 3-D pick used to stay on beside a slice tool). The per-pane availability
+  rules are unchanged.
+- **The lasso keeps its selection when another tool takes over.** Arming a slice tool only stops the
+  lasso from listening; its selection and its Inspector controls stay, and clicking *Kinematic Lasso*
+  again resumes. Turning the lasso off yourself, or *Esc*, still closes it.
+- **Refine on 2-D map is a tool too.** It ends when another tool is armed, arming it turns off the
+  slice tool that was on, the slice wears the armed border meanwhile, and *Esc* leaves the refine
+  before the lasso.
+
 ### Regions: the light fill follows a concave polygon (#960)
 
 - **A notch is no longer filled.** The light fill of the selected polygon, and of the polygon being

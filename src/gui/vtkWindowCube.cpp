@@ -3245,17 +3245,27 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
     this->actionAnnulusRegion->setCheckable(true);
-    // ONE group for every tool that takes the 2-D pointer (#947): the region shapes, Extract
-    // Spectrum (the probe) and the PV path. At most one is armed at a time, or none (clicking
-    // the armed one turns it off). The old setExclusive(false) let the user check Circle and
-    // Polygon together, which left the viewer in an undefined region mode. The 3-D tools (the
-    // lasso, the 3-D spectrum pick) act in another view and are not in it. Each action keeps
-    // its own toggled() handler, which tears its mode down.
+    // ONE group for every tool that takes the pointer (#947, #968): the region shapes, Extract
+    // Spectrum (the probe), the PV path, the kinematic lasso and the 3-D spectrum pick. At most
+    // one is armed at a time, or none (clicking the armed one turns it off), so the lit button,
+    // the amber pane border and the tool that owns the pointer are always the same one. The old
+    // setExclusive(false) let the user check Circle and Polygon together, which left the viewer
+    // in an undefined region mode. Each action keeps its own toggled() handler, which tears its
+    // mode down; the per-pane gates (applyMomentToolGate) still say which can arm.
     this->m_pointerGroup = visivo::makePointerGroup(
             this, { this->actionBoxRegion.data(), this->actionCircleRegion.data(),
                     this->actionPolygonRegion.data(), this->actionAnnulusRegion.data(),
                     this->actionPolylineRegion.data(), ui->actionExtractSpectrum,
-                    this->actionExtractPvDiagram.data() });
+                    this->actionExtractPvDiagram.data(), this->m_actKinematicLasso.data(),
+                    this->actionPickSpectrum3d.data() });
+    // The lasso's "Refine on 2-D map" takes the slice pointer too, without being an action of
+    // the group: arming any other tool ends it (the lasso itself keeps it, it is its own mode).
+    for (QAction *a : m_pointerGroup->actions())
+        if (a != this->m_actKinematicLasso.data())
+            QObject::connect(a, &QAction::toggled, this, [this](bool on) {
+                if (on && this->m_lassoEditActive)
+                    this->endLassoEdit();
+            });
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
     QObject::connect(this->actionCircleRegion, &QAction::toggled, this,
@@ -4863,24 +4873,7 @@ void vtkWindowCube::setPvModeActive(bool active)
     // No width prompt: the width is a control of the diagram itself, editable at
     // any time, and the last one used is kept.
     this->ensureSliceForTools();   // a moment pane becomes the slice to draw on
-    if (this->probeModeActive && ui->actionExtractSpectrum->isChecked()) {
-        ui->actionExtractSpectrum->setChecked(false);
-    }
-    if (this->actionBoxRegion && this->actionBoxRegion->isChecked()) {
-        this->actionBoxRegion->setChecked(false);
-    }
-    if (this->actionCircleRegion && this->actionCircleRegion->isChecked()) {
-        this->actionCircleRegion->setChecked(false);
-    }
-    if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
-        this->actionPolygonRegion->setChecked(false);
-    }
-    if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
-        this->actionPolylineRegion->setChecked(false);
-    }
-    if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
-        this->actionAnnulusRegion->setChecked(false);
-    }
+    // The tool that was armed before is off already: the pointer group turned it off first (#968).
     this->pvDragging = false;
     const bool pvComputing = this->pvController && this->pvController->isBusy();
     if ((this->pvDiagramWidget || pvComputing) && this->pvPolylineVertices.size() >= 2) {
@@ -12497,7 +12490,8 @@ bool vtkWindowCube::anyTool2dArmed() const
     return armed(ui->actionExtractSpectrum) || armed(actionExtractPvDiagram.data())
             || armed(actionBoxRegion.data()) || armed(actionCircleRegion.data())
             || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data())
-            || armed(actionPolylineRegion.data());
+            || armed(actionPolylineRegion.data())
+            || m_lassoEditActive;   // the lasso's refine takes the slice pointer too (#968)
 }
 
 bool vtkWindowCube::anyTool3dArmed() const
@@ -12525,14 +12519,17 @@ bool vtkWindowCube::paneIsArmedTarget(int slot) const
 bool vtkWindowCube::disarmArmedTools()
 {
     bool any = false;
-    for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
-                        actionBoxRegion.data(), actionCircleRegion.data(),
-                        actionPolygonRegion.data(), actionAnnulusRegion.data(),
-                        actionPolylineRegion.data(),
-                        m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
-        if (a && a->isChecked()) {
-            a->setChecked(false);   // its own toggled() handler tears the tool down
-            any = true;
+    // The lasso's refine is inside the lasso: Esc leaves it first, the next Esc the lasso.
+    if (m_lassoEditActive) {
+        this->endLassoEdit();
+        any = true;
+    } else {
+        // The group holds every tool that takes the pointer (#968): one list, not a copy of it.
+        for (QAction *a : m_pointerGroup ? m_pointerGroup->actions() : QList<QAction *>()) {
+            if (a && a->isChecked()) {
+                a->setChecked(false);   // its own toggled() handler tears the tool down
+                any = true;
+            }
         }
     }
     if (any)
@@ -14159,11 +14156,7 @@ void vtkWindowCube::setupInspector()
     // amber frame says which. Wired here, once, for all of them — by this point
     // every action exists — rather than in each toggle handler (three of which
     // have early-return branches that would silently skip it).
-    for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
-                        actionBoxRegion.data(), actionCircleRegion.data(),
-                        actionPolygonRegion.data(), actionAnnulusRegion.data(),
-                        actionPolylineRegion.data(),
-                        m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
+    for (QAction *a : m_pointerGroup ? m_pointerGroup->actions() : QList<QAction *>()) {
         if (a)
             QObject::connect(a, &QAction::toggled, this, [this]() {
                 this->refreshPaneActiveStyles();   // amber armed border + Esc availability
@@ -16030,13 +16023,8 @@ void vtkWindowCube::changeImageRenderer()
 {
     // Leaving the channel-map view invalidates 2-D mask editing (the moment map maps
     // differently) → tear it down cleanly while the slice interactor is still current.
-    if (this->m_lassoEditActive && !ui->actionSlice->isChecked()) {
-        this->setLassoEditActive(false);
-        if (this->m_lassoEditToggle) {
-            QSignalBlocker blk(this->m_lassoEditToggle);
-            this->m_lassoEditToggle->setChecked(false);
-        }
-    }
+    if (this->m_lassoEditActive && !ui->actionSlice->isChecked())
+        this->endLassoEdit();
 
     double imgRange[2];
     vtkImageData *imgForStats = nullptr;

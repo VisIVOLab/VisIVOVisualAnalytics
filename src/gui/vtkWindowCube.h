@@ -2299,7 +2299,8 @@ protected:
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
     QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
-    /// The 2-D pointer tools: region shapes, Extract Spectrum and the PV path, one at a time (#947).
+    /// Every tool that takes the pointer: region shapes, Extract Spectrum, the PV path, the
+    /// kinematic lasso and the 3-D spectrum pick, one at a time (#947, #968).
     QPointer<QActionGroup> m_pointerGroup;
     QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
@@ -2457,6 +2458,8 @@ protected:
     QPushButton *m_lassoEditAddBtn{ nullptr };
     QPushButton *m_lassoEditSubBtn{ nullptr };
     void setLassoEditActive(bool on);
+    /// Leave the refine mode and release its button. Safe when it is not on.
+    void endLassoEdit();
     void onLassoEditClick();
     void onLassoEditMove();
     void commitLassoEditPolygon();
