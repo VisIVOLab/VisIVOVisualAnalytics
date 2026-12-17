@@ -1449,12 +1449,14 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     }
     // The readout's own text (shape, what it was measured on, Σ and μ with their unit), the
     // one the image window writes (#970); the median, the pixel count and the flux follow.
-    // On a reduced map a displayed pixel stands for a block of the file's: the sum is scaled
-    // as the flux's is, and marked as an estimate.
-    const double block = std::max(1.0, grid.spacingX) * std::max(1.0, grid.spacingY);
+    // On a reduced map a displayed pixel stands for a block of the file's: Σ and the counts
+    // are scaled on one basis, and marked as an estimate.
+    const visivo::RegionBlockScaled scaled = visivo::regionScaledByBlock(
+            stats.sum, stats.validCount, stats.totalCount, grid.spacingX, grid.spacingY,
+            grid.reduced());
     const QString readout = visivo::regionReadoutText(
-            label, grid.reduced() ? stats.sum * block : stats.sum, stats.mean,
-            stats.validCount, grid.reduced(), surface.text, surface.unit);
+            label, scaled.sum, stats.mean, scaled.validCount, scaled.estimate, surface.text,
+            surface.unit);
     // The flux in the status line too: on a moment-0 map it is the number asked for.
     const QString fluxNote = params.contains(u"Integrated flux"_s)
             ? u" · flux %1"_s.arg(params.value(u"Integrated flux"_s).toString())
@@ -1462,8 +1464,8 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     const QString statusHead = u"%1 · median %2 · %3/%4 px%5"_s
                                        .arg(readout,
                                             visivo::measure::withUnit(stats.median, surface.unit, 5))
-                                       .arg(stats.validCount)
-                                       .arg(stats.totalCount)
+                                       .arg(scaled.validCount)
+                                       .arg(scaled.totalCount)
                                        .arg(fluxNote);
 
     if (haveSpectrum) {
@@ -1575,40 +1577,33 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
 vtkWindowCube::RegionSurface vtkWindowCube::regionSurface(const QString &paneProduct,
                                                            bool onChannels) const
 {
-    // The map the numbers are of: a product pane's own, or what the 2-D view shows: the slice
-    // (wearing a map, when it does) or the moment pipeline's map; the same choice that
-    // stampRegionSurface() records in the origin.
-    QString productId;
-    if (!onChannels) {
-        if (!paneProduct.isEmpty())
-            productId = paneProduct;
-        else if (this->viewingSlice())
-            productId = m_sliceBackdropProductId;
-        else
-            productId = m_momentPipelineProductId.isEmpty() ? m_lastComputedMomentProductId
-                                                            : m_momentPipelineProductId;
-    }
+    // One resolution of the surface for the readout, the statistics and the flux; the same
+    // choice stampRegionSurface() records in the origin.
+    const QString productId = visivo::regionSurfaceProductId(
+            paneProduct, onChannels, this->viewingSlice(), m_sliceBackdropProductId,
+            m_momentPipelineProductId, m_lastComputedMomentProductId);
     RegionSurface surface;
+    surface.unit = visivo::regionSurfaceUnit(productId, m_products2d.value(productId).unit,
+                                             this->m_brightnessUnit);
     if (!productId.isEmpty()) {
-        const Product2D product = m_products2d.value(productId);
-        surface.text = product.label.isEmpty() ? u"current moment map"_s
-                                               : visivo::regionSurfaceLabel(-1, {}, product.label);
-        surface.unit = product.unit;
+        const QString name = m_products2d.value(productId).label;
+        surface.text = name.isEmpty() ? u"current moment map"_s
+                                      : visivo::regionSurfaceLabel(-1, {}, name);
     } else if (onChannels || this->viewingSlice()) {
         // A channel of the cube: the one on screen, not the one the spin box is moving to.
         const int channel = this->m_displayedSliceIndex >= 0
                 ? this->m_displayedSliceIndex
                 : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
         const bool alongZ = onChannels || this->sliceAlongZ();
+        // The spectral value only when the axis is physical: a channel-number axis has none.
+        const auto axis = this->spectralAxisDescriptor();
+        const bool physical = axis.kind != SpectralAxisKind::Channel && axis.physical;
         surface.text = visivo::regionSurfaceLabel(
-                channel, alongZ ? this->formatSpectralAxisValue(channel, 8) : QString(), {},
-                alongZ ? QString() : visivo::simvol::axisLetter(m_sliceAxis));
-        surface.unit = this->m_brightnessUnit;
+                channel, alongZ && physical ? this->formatSpectralAxisValue(channel, 8) : QString(),
+                {}, alongZ ? QString() : visivo::simvol::axisLetter(m_sliceAxis));
     } else {
         surface.text = u"current moment map"_s;
     }
-    if (surface.unit == u"-"_s)
-        surface.unit.clear();
     return surface;
 }
 
@@ -1617,18 +1612,17 @@ void vtkWindowCube::insertRegionFluxParams(QVariantMap &params, vtkImageData *im
                                            double sum, long validCount,
                                            const QString &paneProduct, bool onChannels) const
 {
-    // The map measured: a channel (in the cube's BUNIT) or a product (a
-    // moment in its own unit, Jy/beam m/s for a moment 0). Without a pane the
-    // 2-D view shows the slice or the moment computed last.
-    const bool onSlice = paneProduct.isEmpty() && this->viewingSlice();
-    const bool onChannel = onChannels || onSlice;
-    const QString productId =
-            onChannel ? QString() : paneProduct.isEmpty() ? m_lastComputedMomentProductId : paneProduct;
+    // The map measured: a channel (in the cube's BUNIT) or a product (a moment in its own
+    // unit, Jy/beam m/s for a moment 0). The same resolution as the readout's (regionSurface):
+    // a slice wearing a map is that map, not a channel (#970).
+    const QString productId = visivo::regionSurfaceProductId(
+            paneProduct, onChannels, this->viewingSlice(), m_sliceBackdropProductId,
+            m_momentPipelineProductId, m_lastComputedMomentProductId);
+    const bool onChannel = productId.isEmpty() && (onChannels || this->viewingSlice());
     const Product2D product = this->m_products2d.value(productId);
     const bool isMoment = productId.startsWith(u"moment"_s);
-    QString mapUnit = onChannel ? this->m_brightnessUnit : product.unit;
-    if (mapUnit == u"-"_s)
-        mapUnit.clear();
+    const QString mapUnit = visivo::regionSurfaceUnit(productId, product.unit,
+                                                      this->m_brightnessUnit);
     // The unit decides what the sum of a region is (issues #401, #416): a flux
     // in Jy for Jy/beam, Jy/pixel or MJy/sr, Σ W ΔΩ for K, nothing for a unit
     // that is unknown. The cube's unit is BUNIT or the one the backend

@@ -30,4 +30,6 @@ private slots:
     void aCubeRegionNamesItsChannelAndSpectralValue();
     void aCubeRegionNamesTheMomentMapItWasMeasuredOn();
     void aCubeReadoutCarriesTheChannelAndTheUnit();
+    void theSurfaceIsOneChoiceForReadoutAndFlux();
+    void aReducedMapScalesTheSumAndTheCountsOnOneBasis();
 };

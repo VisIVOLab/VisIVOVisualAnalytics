@@ -15,7 +15,10 @@ using visivo::kRegionReadoutBudget;
 using visivo::regionQuickStats;
 using visivo::regionReadoutText;
 using visivo::regionSampleStride;
+using visivo::regionScaledByBlock;
 using visivo::regionSurfaceLabel;
+using visivo::regionSurfaceProductId;
+using visivo::regionSurfaceUnit;
 
 void TestRegionReadout::aSmallRegionIsReadWhole()
 {
@@ -101,8 +104,7 @@ void TestRegionReadout::aCubeRegionNamesItsChannelAndSpectralValue()
              QStringLiteral("channel 123 (1420.4 MHz)"));
     QCOMPARE(regionSurfaceLabel(0, QStringLiteral("-120.5 km/s LSRK"), {}),
              QStringLiteral("channel 1 (-120.5 km/s LSRK)"));
-    // A cube with no physical axis formats the channel's own number: not said twice.
-    QCOMPARE(regionSurfaceLabel(4, QStringLiteral("4"), {}), QStringLiteral("channel 5"));
+    // A cube with no physical axis gives no spectral text: the channel's number alone.
     QCOMPARE(regionSurfaceLabel(4, {}, {}), QStringLiteral("channel 5"));
     // A slice cut along another axis is not a channel.
     QCOMPARE(regionSurfaceLabel(7, QString(), {}, QStringLiteral("x")),
@@ -140,6 +142,51 @@ void TestRegionReadout::aCubeReadoutCarriesTheChannelAndTheUnit()
     QVERIFY(regionReadoutText(QStringLiteral("Region 1"), 1.0, 1.0, 4, false,
                               QStringLiteral("Moment 0"), QStringLiteral("Jy/beam km/s"))
                     .endsWith(QStringLiteral("μ 1 Jy/beam km/s")));
+}
+
+void TestRegionReadout::theSurfaceIsOneChoiceForReadoutAndFlux()
+{
+    const QString none;
+    // A channel: a Channels pane, or the slice with no map on it.
+    QVERIFY(regionSurfaceProductId({}, true, true, none, QStringLiteral("moment1"), none).isEmpty());
+    QVERIFY(regionSurfaceProductId({}, false, true, none, QStringLiteral("moment1"), none).isEmpty());
+    // The slice wearing a moment map is that map, not a channel.
+    QCOMPARE(regionSurfaceProductId({}, false, true, QStringLiteral("moment0"),
+                                    QStringLiteral("moment1"), none),
+             QStringLiteral("moment0"));
+    // A product pane is its product, even beside a backdrop.
+    QCOMPARE(regionSurfaceProductId(QStringLiteral("moment2"), false, true,
+                                    QStringLiteral("moment0"), none, none),
+             QStringLiteral("moment2"));
+    // The moment view: the pipeline's map, else the one computed last.
+    QCOMPARE(regionSurfaceProductId({}, false, false, none, QStringLiteral("moment1"),
+                                    QStringLiteral("moment0")),
+             QStringLiteral("moment1"));
+    QCOMPARE(regionSurfaceProductId({}, false, false, none, none, QStringLiteral("moment0")),
+             QStringLiteral("moment0"));
+    // The unit follows the surface: the map's own on a map, the shown brightness on a channel.
+    QCOMPARE(regionSurfaceUnit(QStringLiteral("moment0"), QStringLiteral("Jy/beam m/s"),
+                               QStringLiteral("Jy/beam")),
+             QStringLiteral("Jy/beam m/s"));
+    QCOMPARE(regionSurfaceUnit({}, QStringLiteral("Jy/beam m/s"), QStringLiteral("Jy/beam")),
+             QStringLiteral("Jy/beam"));
+    QVERIFY(regionSurfaceUnit(QStringLiteral("moment0"), QStringLiteral("-"), QStringLiteral("K"))
+                    .isEmpty());
+}
+
+void TestRegionReadout::aReducedMapScalesTheSumAndTheCountsOnOneBasis()
+{
+    const auto full = regionScaledByBlock(10.0, 20, 25, 4.0, 4.0, false);
+    QCOMPARE(full.sum, 10.0);
+    QCOMPARE(full.validCount, 20LL);
+    QVERIFY(!full.estimate);
+    const auto reduced = regionScaledByBlock(10.0, 20, 25, 2.0, 3.0, true);
+    QCOMPARE(reduced.sum, 60.0);
+    QCOMPARE(reduced.validCount, 120LL);
+    QCOMPARE(reduced.totalCount, 150LL);
+    QVERIFY(reduced.estimate);
+    // A spacing below 1 never shrinks the block.
+    QCOMPARE(regionScaledByBlock(10.0, 20, 25, 0.5, 0.5, true).sum, 10.0);
 }
 
 void TestRegionReadout::theUnitIsKeptOnSampledFigures()

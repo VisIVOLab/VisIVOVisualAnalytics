@@ -226,7 +226,8 @@ The spectrum works as for a probed pixel (stats bar, smoothing,
 The 2-D statistics are in the product's provenance (*Inspector ▸
 Parameters*): *Valid pixels*, *Blanked / NaN*, *Min*, *Max*, *Mean*, *Median*
 and *Std dev* (about the mean), each with the unit of the map measured
-(*Jy/beam* on a channel, *Jy/beam km/s* on a moment 0). *2D stats from* names the
+(the cube's brightness unit, e.g. *Jy/beam*, on a channel; the map's own unit, e.g.
+*Jy/beam km/s*, on a moment map). *2D stats from* names the
 data they were measured on: the channel with its spectral value (*channel 123
 (1420.4 MHz)*), or the moment map by its name, and the pane when it was a product
 pane. On a channel or a moment-0 map the flux follows (see

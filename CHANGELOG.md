@@ -25,7 +25,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Every statistic carries its unit.** *Min*, *Max*, *Mean*, *Median* and *Std dev* gain the unit of
   the map measured (the cube's shown brightness unit on a channel, the moment's own unit on a map), as
   Sum and Peak do in the image window. The *Std Dev* key is now *Std dev*, as in the image window.
-  Tests: `TestRegionReadout` (channel, moment and slice labels; the readout text).
+- **A slice wearing a moment map is that map for the flux too.** The readout, the statistics and the
+  flux now resolve the measured surface through one function (`regionSurfaceProductId`); the flux
+  used to treat such a slice as a channel (Jy with a per-channel beam note beside statistics in the
+  moment's unit). On a map shown below the cube's resolution the pixel counts are scaled by the
+  block with Σ, so both are on one basis.
+  Tests: `TestRegionReadout` (channel, moment and slice labels; the surface choice; the block scaling;
+  the readout text).
 
 ### Regions: the light fill follows a concave polygon (#960)
 
