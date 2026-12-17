@@ -33,17 +33,7 @@ using namespace Qt::StringLiterals;
 
 QString vtkWindowImage::worldLabelAtPixel(double x, double y) const
 {
-    if (!this->remoteHasCelestialAxes())
-        return {};
-    double nativeX = 0.0, nativeY = 0.0, frameX = 0.0, frameY = 0.0;
-    if (!this->remoteNativeSkyAt(x, y, nativeX, nativeY)
-        || !this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY))
-        return {};
-    // The same text as the probe readout, in the frame and format chosen.
-    return u"%1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0),
-                                 this->formatRemoteOverlayCoordinate(0, frameX),
-                                 this->selectedFrameAxisTitle(1),
-                                 this->formatRemoteOverlayCoordinate(1, frameY));
+    return visivo::measure::worldLabelAt(*this, x, y);
 }
 
 void vtkWindowImage::setupPathProfile()

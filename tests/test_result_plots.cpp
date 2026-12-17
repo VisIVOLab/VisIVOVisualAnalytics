@@ -746,3 +746,18 @@ void TestResultPlots::staleRegionNote_saysWhatToDo()
     QVERIFY(rr::staleRegionNote(false).isEmpty());
     QVERIFY(rr::staleRegionNote(true).contains(u"Analyse it again"_s));
 }
+
+void TestResultPlots::staleChannelNote_namesBothChannelsAndWhatHappens()
+{
+    const QString waiting = rr::staleChannelNote(rr::ChannelStale::RefreshesWhenShown, 12, 40, {});
+    QVERIFY(waiting.contains(u"channel 12"_s));
+    QVERIFY(waiting.contains(u"channel 40"_s));
+    QVERIFY(waiting.contains(u"when this tab is shown"_s));
+    const QString gone = rr::staleChannelNote(rr::ChannelStale::SurfaceUnavailable, 12, 40,
+                                              u"a map is shown under the slice"_s);
+    QVERIFY(gone.contains(u"channel 12"_s));
+    QVERIFY(gone.contains(u"a map is shown under the slice"_s));
+    QVERIFY(gone.contains(u"cannot be measured"_s));
+    // Never an empty note: a tab with another channel's numbers always says so.
+    QVERIFY(!waiting.isEmpty() && !gone.isEmpty());
+}

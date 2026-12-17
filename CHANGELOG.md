@@ -19,8 +19,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   of the image window's Region Analysis (Statistics with RMS and σ (MAD), Peak, Flux) for the
   channel or map on screen, labelled as the readout is. One product per region: Analyse again
   replaces it, a channel change measures it again, moving the region marks it as of the earlier
-  shape, deleting the region or right-click ▸ Clear Statistics removes it. The spectrum stays in the
-  Spectra row. The Inspector no longer jumps to Parameters when a result lands.
+  shape, deleting the region or right-click ▸ Clear Statistics removes it. Only the tab on show is
+  measured again on a channel change; the others name their channel and refresh when shown, and
+  a channel that cannot be measured (a map under the slice) is flagged, not left quietly. The spectrum stays in the
+  Spectra row. No result switches the Inspector to Parameters any more, in any cube tool.
 - **The Results ▾ menu of the cube lists what it can open** (pixel histogram, region statistics),
   greyed with the reason when it cannot. The pixel histogram is a tab of the row, not a window: its
   markers stay in step with the colour range, it is read again on a channel change, and its

@@ -161,6 +161,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     QObject::connect(m_tabs, &QTabWidget::currentChanged, this, [this]() {
         this->syncArrangeButton();
         this->updateMinimumHeight();
+        emit this->currentPlotChanged(m_tabs->currentWidget());
     });
     QObject::connect(m_tabs, &QTabWidget::tabCloseRequested, this, [this](int i) {
         if (QWidget *plot = m_tabs->widget(i))

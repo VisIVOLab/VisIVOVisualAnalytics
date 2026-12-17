@@ -29,6 +29,12 @@ void vtkWindowCube::buildResultRow(QSplitter *outer)
     if (m_resultRow || !outer)
         return;
     m_resultRow = new ResultPlotRow(outer, this);
+    // A region's statistics tab measured on an earlier channel is measured again once it is on
+    // show; until then it says so.
+    QObject::connect(m_resultRow, &ResultPlotRow::currentPlotChanged, this, [this](QWidget *tab) {
+        if (tab && !m_regionStatsChannelNote.isEmpty())
+            this->refreshChannelRegionStats(tab);
+    });
     // What the Results menu opens besides the tabs that are open: as in the image window.
     m_resultRow->setOfferProvider([this]() { return this->resultOffers(); });
     // A result that opens or closes (its tab's X) changes the boxes of the product rows that

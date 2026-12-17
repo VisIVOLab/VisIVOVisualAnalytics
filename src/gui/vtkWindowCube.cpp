@@ -2281,8 +2281,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                  u"noise"_s, label, params,
                                  /*window=*/nullptr,
                                  this->scopedProductId(stableKey),
-                                 /*renderer=*/QString(),
-                                 /*revealProvenance=*/false);
+                                 /*renderer=*/QString());
                      });
     // σ, measured once, is the currency of the tools that need a noise level:
     // the moment mask, the line-width mask and the Kinematic Lasso use it from
@@ -2592,8 +2591,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 this->adoptHeadsetPv(pvVerts, pvWidth, pvParams, pvReplay, pvCaveat);
                 this->registerAnalysisProduct(u"pv"_s, u"PV diagram"_s, pvParams,
                                               this->pvDiagramWidget, this->m_pvProductId,
-                                              u"pvdiagram"_s, /*revealProvenance=*/!refreshInPlace,
-                                              pvOrigin, /*selectInSession=*/!refreshInPlace,
+                                              u"pvdiagram"_s, pvOrigin, /*selectInSession=*/!refreshInPlace,
                                               pvReplay, pvCaveat);
                 // A first result goes where it can be SEEN, like a region spectrum: a
                 // free pane, else the layout grows (1→2→4); never borrowed. With every
@@ -5948,6 +5946,14 @@ void vtkWindowCube::showSliceHistogramPanel()
         // gutter did not change.
         if (self->sliceWin)
             self->sliceWin->Render();
+        // A channel that arrived while the marker was held is read now that it is let go.
+        if (self->m_histogramResamplePending) {
+            self->m_histogramResamplePending = false;
+            QTimer::singleShot(0, self, [self]() {
+                if (self)
+                    self->syncSliceHistogram(/*resample=*/true);
+            });
+        }
     });
     m_histogramWindow = panel;
     panel->setApplied(clipLow, clipHigh);
@@ -5994,6 +6000,11 @@ void vtkWindowCube::syncSliceHistogram(bool resample)
     if (!m_histogramWindow)
         return;
     if (resample) {
+        // Not under a marker the user is dragging: it would jump to the new channel's range.
+        if (m_histogramWindow->dragging()) {
+            m_histogramResamplePending = true;
+            return;
+        }
         this->fillSliceHistogram(m_histogramWindow, /*keepMarkers=*/false);
         return;
     }
@@ -8731,7 +8742,6 @@ QString vtkWindowCube::scopedProductId(const QString &stem) const
 QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QString &label,
                                                const QVariantMap &params, QWidget *window,
                                                const QString &stableId, const QString &renderer,
-                                               bool revealProvenance,
                                                const QVariantMap &origin,
                                                bool selectInSession,
                                                const QList<ReplayStep> &replay,
@@ -8754,13 +8764,11 @@ QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QStrin
     p.replayCaveat = replayCaveat;
     const QString id = ProductRegistry::instance().registerProduct(std::move(p));
     if (this->m_workspaceChrome) {
-        // Select the new product first (so Provenance is populated), then auto-expand
-        // the Inspector onto Provenance (§4.1.4) — otherwise the tab reveals empty
-        // (§3.0b (c)). Also refresh the left rail's product count.
+        // Select the new product so Provenance is populated, and refresh the left rail's
+        // product count. The Inspector stays on the tab the user is working in, as in the image
+        // window: a result's numbers are in its Results tab, its provenance one click away.
         if (selectInSession)
             this->m_workspaceChrome->selectSessionProduct(id);
-        if (revealProvenance)
-            this->m_workspaceChrome->revealParametersTab();
         // Count only THIS window's products (the registry is session-wide; a sibling window on
         // the same dataset shares parentKey but has a different ownerId).
         const auto dsProducts =
@@ -8783,7 +8791,7 @@ void vtkWindowCube::recordSourceFindRun(const QString &label, const QVariantMap 
     // No window: the dialog is closed long before the row is reopened, and
     // what reopens is the mask cube named in the params.
     this->registerAnalysisProduct(u"sourcefind"_s, label, params, nullptr, QString(), QString(),
-                                  /*revealProvenance=*/true, {}, /*selectInSession=*/true, replay);
+                                  {}, /*selectInSession=*/true, replay);
 }
 
 QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
@@ -12384,7 +12392,7 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
             this->sliceWin->Render();
     }
     this->registerAnalysisProduct(kind, label, params, this, productId, u"image2d"_s,
-                                  /*revealProvenance=*/true, /*origin=*/{},
+                                  /*origin=*/{},
                                   /*selectInSession=*/true, replay);
 
     auto visible = [&](int i) { return m_slots[i].frame && m_slots[i].frame->isVisible(); };
@@ -12450,7 +12458,7 @@ void vtkWindowCube::pinCurrentSpectrum()
     const QVariantMap origin = visivo::encodeProbeOrigin(m_lastProbeVoxel);
     params.insert(u"Measured on"_s, visivo::describeOrigin(origin));
     this->registerAnalysisProduct(u"spectrum"_s, label, params, this, productId,
-                                  u"spectrum1d"_s, /*revealProvenance=*/true, origin);
+                                  u"spectrum1d"_s, origin);
 
     // A pin is PERMANENT: it joins the spectrum row (#843), beside the live spectrum if that
     // is still there, and never takes or adds a pane.
@@ -12755,7 +12763,7 @@ void vtkWindowCube::startLiveSpectrum()
     // in Inspector ▸ Analysis, and jumping the panel to an empty Provenance page
     // ("No recorded parameters") took the tool list out from under them.
     this->registerAnalysisProduct(u"spectrum"_s, s.label, QVariantMap{}, this, m_spectrumLiveId,
-                                  u"spectrum1d"_s, /*revealProvenance=*/false);
+                                  u"spectrum1d"_s);
     ProductRegistry::instance().setStatus(m_spectrumLiveId, u"live"_s);   // italic/muted in tree
 
     // The live preview opens in the spectrum row (#843): no pane is taken or added, so the slice
@@ -17685,7 +17693,7 @@ QString vtkWindowCube::ensureFieldRow(const QString &name, const QString &path, 
             u"field"_s, u"Field: %1"_s.arg(name), params, nullptr, productId,
             // Showable in a pane (#798): double-click puts the variable in one, as any map.
             this->m_simulationVolume ? u"image2d"_s : QString(),
-            /*revealProvenance=*/false, {}, /*selectInSession=*/false);
+            {}, /*selectInSession=*/false);
     // Opened when the headset switches to this field (followHeadsetField).
     const QString id = registered.isEmpty() ? productId : registered;
     this->m_fieldProductIds.insert(path, id);

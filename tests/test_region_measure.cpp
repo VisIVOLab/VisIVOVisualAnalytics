@@ -365,6 +365,9 @@ void TestRegionMeasure::cubeRegionStatsSectionsMatchTheImageWindow()
     QCOMPARE(sections.first().second, statisticsRows(n, u"Jy/beam"_s));
     QCOMPARE(sections.at(1).second, peakRows(n, u"Jy/beam"_s, QString()));
     QCOMPARE(sections.last().second.size(), 1);   // no reduced-map note
+    // The peak's sky position is on its row, as in the image window.
+    const auto withSky = regionStatsSections(true, n, u"Jy/beam"_s, flux, false, u"RA=1  Dec=2"_s);
+    QVERIFY(withSky.at(1).second.last().second.contains(u"RA=1  Dec=2"_s));
     // A reduced map says its numbers are an estimate; a region with no pixel answers in a line.
     QCOMPARE(regionStatsSections(true, n, QString(), {}, true).last().second.size(), 2);
     const auto none = regionStatsSections(false, Numbers{}, QString(), {}, false);

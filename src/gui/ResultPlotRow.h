@@ -100,6 +100,9 @@ public:
 signals:
     /// The number of plots, docked or floating, changed.
     void countChanged(int count);
+    /// The tab on show changed (a null plot when none is docked): what a tab measures only
+    /// while it is read (the cube's region statistics) is measured now.
+    void currentPlotChanged(QWidget *plot);
 
 private:
     struct Entry

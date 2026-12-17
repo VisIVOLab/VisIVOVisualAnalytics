@@ -185,6 +185,10 @@ class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
+namespace visivo::measure {
+template <class Window>
+QString worldLabelAt(const Window &w, double x, double y);
+}
 class ToolResultDialog;
 class ResultPlotRow;
 class PixelHistogramWidget;
@@ -424,6 +428,8 @@ struct RemoteKinematicSelectResult
 class vtkWindowCube : public QMainWindow
 {
     Q_OBJECT
+    template <class Window>
+    friend QString visivo::measure::worldLabelAt(const Window &w, double x, double y);
 
 public:
     // A dataset must always be opened via the backend (datasetId is required).
@@ -3154,7 +3160,16 @@ protected:
     /// The tabs of the regions' statistics follow the shape on screen (title, stale mark), and
     /// the ones measured on a channel are measured again when the channel on screen changes.
     void refreshRegionStatsTabs();
-    void refreshChannelRegionStats();
+    /// The channel on screen changed (or, with @p onlyTab, that tab came on show): the region
+    /// tabs measured on a channel are measured again when shown, marked when they wait or when
+    /// their surface is gone. See ResultPlotRowModel.h (staleChannelNote).
+    void refreshChannelRegionStats(const QWidget *onlyTab = nullptr);
+    /// Whether the slice shows the channel itself now (no map under it, on screen, drawn); else
+    /// @p why says in a few words what is in the way.
+    bool channelSurfaceAvailable(QString *why = nullptr) const;
+    QHash<QString, QString> m_regionStatsChannelNote;   ///< by stats product: the stale-channel note
+    bool m_refreshingChannelStats{ false };
+    bool m_histogramResamplePending{ false };   ///< a channel arrived while a marker was dragged
     /// What follows a channel arriving on the slice, once the scrubbing pauses: the region
     /// statistics tabs and the pixel histogram.
     void scheduleChannelResults();
@@ -3877,6 +3892,8 @@ protected:
     int remoteNativeCelestialFrame() const;
     visivo::SkyFrame remoteNativeSkyFrame() const;
     bool remoteHasCelestialAxes() const;
+    /// The sky position of file pixel (x, y), as the probe readout writes it (empty: none).
+    QString worldLabelAtPixel(double x, double y) const;
     /// True, after saying so, when the file is in FK4-NO-E: its sky is never
     /// converted, so a catalogue cannot be placed on it (issue #575).
     bool catalogueBlockedByFrame(const QString &title);
@@ -5114,15 +5131,10 @@ protected:
     /// @p stableId is non-empty it is used as the product id, so re-computing an
     /// in-place product (e.g. the moment map) updates its row instead of adding
     /// a duplicate. Returns the assigned product id.
-    /// @p revealProvenance auto-switches the Inspector to Parameters. Off by default, as in
-    /// the image window: a result's numbers are in its Results tab and the user is working in
-    /// the Analysis tab, which a finished tool must not throw them out of. Pass true only for a
-    /// product whose parameters are the answer.
     QString registerAnalysisProduct(const QString &kind, const QString &label,
                                     const QVariantMap &params, QWidget *window,
                                     const QString &stableId = QString(),
                                     const QString &renderer = QString(),
-                                    bool revealProvenance = false,
                                     const QVariantMap &origin = {},
                                     bool selectInSession = true,
                                     const QList<ReplayStep> &replay = {},

@@ -150,6 +150,24 @@ inline Rows peakRows(const Numbers &n, const QString &unit, const QString &world
     return rows;
 }
 
+/// The sky position of file pixel (@p x, @p y) as the probe readout writes it, in the frame and
+/// format the window has chosen; empty without celestial axes. For any window with those
+/// accessors (the image and the cube window), so the two say a position in the same words.
+template <class Window>
+QString worldLabelAt(const Window &w, double x, double y)
+{
+    if (!w.remoteHasCelestialAxes())
+        return {};
+    double nativeX = 0.0, nativeY = 0.0, frameX = 0.0, frameY = 0.0;
+    if (!w.remoteNativeSkyAt(x, y, nativeX, nativeY)
+        || !w.convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY))
+        return {};
+    return QStringLiteral("%1=%2  %3=%4").arg(w.selectedFrameAxisTitle(0),
+                                              w.formatRemoteOverlayCoordinate(0, frameX),
+                                              w.selectedFrameAxisTitle(1),
+                                              w.formatRemoteOverlayCoordinate(1, frameY));
+}
+
 /// The "Flux" section of a region measured on the cube, from the flux figures the cube already
 /// works out for the product's Parameters (insertRegionFluxParams): the same names the image
 /// window's Flux section uses, in its order, so the two tabs read alike. Empty when the
@@ -180,10 +198,12 @@ inline Rows fluxRowsFromParams(const QVariantMap &params)
 /// The sections of the "<region> stats" tab of a region measured on the cube: the rows the
 /// image window's Region Analysis window has (Statistics, Peak, Flux), so the two read alike.
 /// @p valid false (no valid pixel) gives the one-line answer the image window gives.
+/// @p peakWorld: the sky position of the peak pixel (worldLabelAt), or empty.
 /// @p reduced: the numbers are of a reduced map, Σ and the counts scaled to the file's pixels.
 inline QList<QPair<QString, Rows>> regionStatsSections(bool valid, const Numbers &n,
                                                        const QString &unit,
-                                                       const QVariantMap &fluxParams, bool reduced)
+                                                       const QVariantMap &fluxParams, bool reduced,
+                                                       const QString &peakWorld = QString())
 {
     QList<QPair<QString, Rows>> sections;
     if (!valid) {
@@ -195,7 +215,7 @@ inline QList<QPair<QString, Rows>> regionStatsSections(bool valid, const Numbers
         return sections;
     }
     sections.append({ QStringLiteral("Statistics"), statisticsRows(n, unit) });
-    sections.append({ QStringLiteral("Peak"), peakRows(n, unit, QString()) });
+    sections.append({ QStringLiteral("Peak"), peakRows(n, unit, peakWorld) });
     const Rows flux = fluxRowsFromParams(fluxParams);
     if (!flux.isEmpty())
         sections.append({ QStringLiteral("Flux"), flux });

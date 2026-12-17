@@ -898,8 +898,7 @@ void vtkWindowCube::publishKinematicFit(const BackendKinematicFitResult &r,
                                   u"Source properties: %1 %2"_s.arg(f(r.flux, 1),
                                           r.fluxIsJy ? u"Jy km/s"_s : u"(BUNIT km/s)"_s),
                                   props, /*window=*/nullptr, this->scopedProductId(u"kinfit-props"_s),
-                                  /*renderer=*/QString(), /*revealProvenance=*/false,
-                                  /*origin=*/{}, /*selectInSession=*/true,
+                                  /*renderer=*/QString(), /*origin=*/{}, /*selectInSession=*/true,
                                   /*replay=*/{ fitCall },
                                   /*replayCaveat=*/u"The fit ran on the lasso selection's mask, "
                                                    u"which this record describes but does not "

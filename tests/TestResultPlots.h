@@ -81,4 +81,5 @@ private slots:
     void resultTabTitle_isTheToolsTitle();
     void cubeOffers_listHistogramAndRegionStatistics();
     void staleRegionNote_saysWhatToDo();
+    void staleChannelNote_namesBothChannelsAndWhatHappens();
 };
