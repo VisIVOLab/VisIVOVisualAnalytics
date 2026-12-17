@@ -862,7 +862,8 @@ bool vtkWindowImage::armedPointerTool(visivo::PointerTool *tool) const
             return report(PointerTool::VlkbPick);
     if (m_actPathProfile && m_actPathProfile->isChecked()
         && (this->regionMode == RegionMode::Line || this->regionMode == RegionMode::Polyline))
-        return report(PointerTool::Profile);
+        return report(this->regionMode == RegionMode::Polyline ? PointerTool::ProfilePath
+                                                               : PointerTool::ProfileLine);
     switch (this->regionMode) {
     case RegionMode::Box:      return report(PointerTool::Box);
     case RegionMode::Circle:   return report(PointerTool::Circle);

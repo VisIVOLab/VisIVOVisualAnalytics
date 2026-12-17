@@ -324,8 +324,11 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     if (m_btnSavePlot2) m_btnSavePlot2->hide();
     if (m_btnSavePlot1)
         m_btnSavePlot1->setText(u"Save spectrum as PNG…"_s);
-    if (m_btnSaveCsv)
+    if (m_btnSaveCsv) {
+        m_btnSaveCsv->setText(u"Save spectrum as CSV…"_s);
         m_btnSaveCsv->show();
+    }
+    m_spatialProfile = false;   // setSpatialProfileTitle() says otherwise, after this
     // Remember the axis labels for the CSV header (so columns aren't just
     // "x" / "y" — they say e.g. "velocity (m/s)" / "intensity (K)").
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
@@ -721,6 +724,12 @@ void ProfileWidget::setSpatialProfileTitle(const QString &title)
         m_btnLoadLines->hide();
     if (m_btnClearLines)
         m_btnClearLines->hide();
+    // What it saves is a profile along a path, not a spectrum (#963).
+    m_spatialProfile = true;
+    if (m_btnSavePlot1)
+        m_btnSavePlot1->setText(u"Save profile as PNG…"_s);
+    if (m_btnSaveCsv)
+        m_btnSaveCsv->setText(u"Save profile as CSV…"_s);
 }
 
 void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &yLabel)
@@ -2550,21 +2559,25 @@ void ProfileWidget::saveSpectrumCsvBody()
     const int             px        = m_pixelX;
     const int             py        = m_pixelY;
 
+    const QString csvTitle = m_spatialProfile ? u"Save profile as CSV"_s : u"Save spectrum as CSV"_s;
     if (key.isEmpty() || values.isEmpty() || key.size() != values.size()) {
-        QMessageBox::information(this, u"Save spectrum as CSV"_s,
-                                 u"No spectrum to export yet. Pick a pixel on the slice first."_s);
+        QMessageBox::information(this, csvTitle,
+                                 m_spatialProfile
+                                         ? u"No profile to export yet."_s
+                                         : u"No spectrum to export yet. Pick a pixel on the slice first."_s);
         return;
     }
 
     const QString chosen = this->chooseCsvPath(
-            u"Save spectrum as CSV"_s,
-            px >= 0 && py >= 0 ? u"spectrum_x%1_y%2.csv"_s.arg(px).arg(py) : u"spectrum.csv"_s);
+            csvTitle,
+            m_spatialProfile ? u"profile.csv"_s
+            : px >= 0 && py >= 0 ? u"spectrum_x%1_y%2.csv"_s.arg(px).arg(py) : u"spectrum.csv"_s);
     if (!alive || chosen.isEmpty())
         return;   // widget destroyed during the dialog, or the user cancelled (not an error)
 
     QFile out(chosen);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
-        QMessageBox::warning(this, u"Save spectrum as CSV"_s,
+        QMessageBox::warning(this, csvTitle,
                              u"Could not open file for writing:\n%1\n\n%2"_s
                                      .arg(chosen, out.errorString()));
         return;

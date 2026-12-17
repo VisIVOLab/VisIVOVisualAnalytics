@@ -411,6 +411,7 @@ private:
     QString      m_backendUrl;
     QString      m_backendToken;
     QPushButton *m_btnFit   { nullptr };
+    bool m_spatialProfile { false };   ///< a profile along a path: it saves a profile, not a spectrum
     QPushButton *m_btnLoadLines { nullptr };   ///< spectral lines only
     QPushButton *m_btnClearLines { nullptr };
     QCPGraph    *m_fitGraph { nullptr };   ///< overlaid fitted-curve graph
