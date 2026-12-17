@@ -396,6 +396,18 @@ ColourBarColumn *ColourBarColumn::wrapOverlay(QWidget *content)
     return column;
 }
 
+void ColourBarColumn::keepStripOnTop(QWidget *strip)
+{
+    m_topStrip = strip;
+    this->raiseTopStrip();
+}
+
+void ColourBarColumn::raiseTopStrip()
+{
+    if (m_topStrip && m_topStrip->parentWidget() == parentWidget())
+        m_topStrip->raise();
+}
+
 void ColourBarColumn::setDataRightProvider(std::function<std::optional<double>()> provider)
 {
     m_dataRight = std::move(provider);
@@ -446,6 +458,7 @@ void ColourBarColumn::refreshMode()
     this->updateMode();
     this->placeOverlay();
     this->updateAside();
+    this->raiseTopStrip();
 }
 
 void ColourBarColumn::followPageBackground(QStackedWidget *stack,
@@ -494,6 +507,7 @@ void ColourBarColumn::updateMode()
         row->removeWidget(this);
     }
     row->activate();
+    this->raiseTopStrip();   // the column, painted whole beside the view, must not cover it
     update();
 }
 
@@ -510,6 +524,7 @@ void ColourBarColumn::placeOverlay()
     if (geometry() != target)
         setGeometry(target);
     raise();
+    this->raiseTopStrip();
 }
 
 void ColourBarColumn::updateAside()

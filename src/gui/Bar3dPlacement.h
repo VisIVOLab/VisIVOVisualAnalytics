@@ -3,10 +3,11 @@
 // Bar3dPlacement.h
 // Where the colour bars stand over a 3-D view (#846). The view keeps its whole width and the
 // mouse; the bars' column is an overlay on an opaque plate. It stands right of the box's
-// framed area, a moderate distance from it, so a wide pane has no large gap between the box and
-// its bars; when a zoom or a pan brings the projected data up to the plate it slides to the
-// pane's right edge, and comes back only once the data has left it with room to spare (no
-// flicker). Pure maths (no VTK, no widgets) so it can be unit-tested.
+// framed area, a moderate distance from it; when a zoom or a pan brings the projected data up to
+// the plate it slides to the pane's right edge, and comes back only once the data has left it
+// with room to spare (no flicker). In a pane much wider than tall the framed spot would leave a
+// wide empty band right of the bars (#980), so there the bars simply stand at the edge, as they
+// do beside the 2-D picture. Pure maths (no VTK, no widgets) so it can be unit-tested.
 
 #include "ColourBarLayout.h"
 #include "SubfindTargetFraming.h"
@@ -23,6 +24,7 @@ inline constexpr int kBoxGap = 16;            ///< from the box's framed area to
 inline constexpr int kAsideGap = 8;           ///< the data this close to the plate counts as reaching it
 inline constexpr int kAsideHysteresis = 24;   ///< it comes back once the data is this far clear
 inline constexpr int kMinPlacementPx = 16;    ///< a host shorter than this is not placed against
+inline constexpr int kFramedMaxRoom = 48;     ///< the framed spot is used only this close to the edge
 
 /// The column's x when the bars stand against the pane's edge.
 inline int bar3dEdgeX(int paneW, int columnW)
@@ -33,11 +35,17 @@ inline int bar3dEdgeX(int paneW, int columnW)
 /// The column's x when the bars stand beside the box's framed area: the box is centred and, in a
 /// wide pane, about as wide as the view is tall (the camera fits the vertical angle), so the plate
 /// starts `kBoxGap` right of centre + half the height. Never further right than the pane's edge
-/// (in a pane about as wide as it is tall it simply is the edge) and never left of 0.
+/// (in a pane about as wide as it is tall it simply is the edge) and never left of 0. Where the
+/// edge is more than `kFramedMaxRoom` further right, the bars stand at the edge instead: only a
+/// spot that is close to the edge anyway is worth framing (#980).
 inline int bar3dFramedX(int paneW, int paneH, int columnW)
 {
     const int plateLeft = paneW / 2 + paneH / 2 + kBoxGap;
-    return std::clamp(plateLeft - kDataGap, 0, bar3dEdgeX(paneW, columnW));
+    const int edge = bar3dEdgeX(paneW, columnW);
+    const int framed = plateLeft - kDataGap;
+    if (edge - framed > kFramedMaxRoom)
+        return edge;
+    return std::clamp(framed, 0, edge);
 }
 
 /// The x of the column: beside the framed area, or at the pane's edge once the bars have moved

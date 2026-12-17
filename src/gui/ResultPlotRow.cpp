@@ -92,7 +92,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     m_frame = new QFrame();
     m_frame->setObjectName(u"paneFrame"_s);
     auto *v = new QVBoxLayout(m_frame);
-    v->setContentsMargins(1, 1, 1, 1);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
 
     // The chrome every pane has (cube window's spectrum row, image panels): the same header.

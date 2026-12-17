@@ -13,6 +13,19 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube panes: colour bar at the edge, channel value not cut, armed border without a shift (#980)
+
+- **The 3-D colour bar stands at the right edge of a wide pane.** In a pane much wider than tall
+  (a maximised one) it no longer stands at about 70 % of the width with an empty band on its
+  right; the isosurface legend stays left of it.
+- **The channel strip's value is whole.** The strip's spectral value is written to a hundredth of the
+  channel width ("120.38 km/s LSRK") by one formatter for the 3-D and the 2-D strip, and the
+  colour-bar column is kept below the strip in every mode, so the strip is not cut where the column
+  begins.
+- **Arming a tool no longer shifts the pictures.** A pane's border and padding take 2 px in every
+  state, so the amber armed border does not shrink the picture inside it (the same frame is used by
+  the image window).
+
 ### Isosurface legend clear of the colour bar (#976)
 
 - **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the

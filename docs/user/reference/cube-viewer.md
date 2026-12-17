@@ -21,6 +21,9 @@ for regions, [Regions](../use-cases/04-regions.md).
   a camera you turned or zoomed keeps its orientation and relative zoom; the
   particle window does the same. The box is framed in the part of the pane
   that is not under the channel slider, in the local and in the remote 3-D view.
+  The channel slider runs the whole width of the 3-D pane, as it does on the 2-D slice, and
+  the colour bars stay above it; its spectral value ("120.38 km/s LSRK") is written with the
+  digits a channel needs, the same text in both panes, so it is not cut.
   A window opens with one pane, the 3-D view. When you open the same file
   again it comes back with the panes you left it with; another file starts
   with the one pane again (the widths of the docks are kept for every file).
@@ -461,10 +464,12 @@ none.)
 
 In the 3-D view of the cube and of the particle window the view keeps the whole
 pane and the mouse works everywhere on it. The bars stand on a plate in the colour
-of the view's background, over the view, a moderate distance right of the box's
-framed area: in a wide pane they are near the box, not against the pane's edge. When
-a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
-and come back once the box has moved clear. On the local page the client reads its own
+of the view's background, over the view. In a pane much wider than tall (a maximised
+pane, say) they stand against the pane's right edge, as beside the 2-D picture, with no
+empty band right of them; in a pane only a little wider than tall they stand a short
+distance right of the box's framed area. From there, when a zoom or a pan brings the box
+up to the bars they slide to the pane's right edge, and come back once the box has moved
+clear. On the local page the client reads its own
 camera; on a streamed (Remote) page it asks the backend for the camera the picture is
 drawn with after you let go of a turn, a zoom or a pan, and after a resize, so the bars
 slide a moment after the gesture, not during a drag. A ray-traced page has no camera to
@@ -552,7 +557,8 @@ Rules that decide availability:
   another tool being armed (the lasso only stops listening; click it again to resume, or press *Esc* with nothing armed to close it). The
   lasso's *Refine on 2-D map…* is part of the group's rule too: it ends when another tool is
   armed, and arming it turns off the slice tool that was on.
-- While a tool is armed, the pane it listens to has an amber border and keeps
+- While a tool is armed, the pane it listens to has an amber border (drawn within the pane's
+  frame: the picture does not move or shrink when you arm or disarm) and keeps
   taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
   armed tool); with nothing armed it closes a lasso that another tool paused (its selection
   and controls), and then restores a maximised pane.
