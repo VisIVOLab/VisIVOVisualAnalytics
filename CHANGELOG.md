@@ -13,6 +13,19 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Colour bars: slim bars keep their ticks and a short name (#959)
+
+- **A slim bar keeps every tick that fits.** With four layers in Blend the channel bars went slim and
+  kept three ticks even when tall; they now keep as many as fit their height (the rule full bars use),
+  and fall back to three only on a short bar.
+- **A slim bar names its layer.** Above the unit it writes the part of the name that differs, without the
+  prefix the column's bars share ("Hi-GAL Mosaic 160 um" reads "160 um"); the whole name is the tooltip.
+  The bar's width counts the name. It applies to every bar column: Blend channels, panels and the cube.
+  The Blend bars are titled by the layer's own name ("Hi-GAL Mosaic 250 um"), as the readout and the
+  figures write it, not by the cached file name, which is the second line of the tooltip.
+  A column with a single bar has no name (nothing to tell apart), and the tooltip shows in the side
+  column only, not in the overlay columns of the 3-D views.
+
 ### Regions: the light fill follows a concave polygon (#960)
 
 - **A notch is no longer filled.** The light fill of the selected polygon, and of the polygon being
