@@ -15,6 +15,7 @@ using visivo::kRegionReadoutBudget;
 using visivo::regionQuickStats;
 using visivo::regionReadoutText;
 using visivo::regionSampleStride;
+using visivo::regionSurfaceLabel;
 
 void TestRegionReadout::aSmallRegionIsReadWhole()
 {
@@ -91,6 +92,54 @@ void TestRegionReadout::theTextNamesTheLayerAndTheUnit()
     QVERIFY(regionReadoutText(QStringLiteral("Box"), 0.0, 0.0, 0, false, QStringLiteral("L"),
                               QStringLiteral("Jy"))
                     .contains(QStringLiteral("Box  ·  L  ·  no valid pixels")));
+}
+
+void TestRegionReadout::aCubeRegionNamesItsChannelAndSpectralValue()
+{
+    // The channel is 0-based inside, 1-based for the reader; the cube's own spectral text follows.
+    QCOMPARE(regionSurfaceLabel(122, QStringLiteral("1420.4 MHz"), {}),
+             QStringLiteral("channel 123 (1420.4 MHz)"));
+    QCOMPARE(regionSurfaceLabel(0, QStringLiteral("-120.5 km/s LSRK"), {}),
+             QStringLiteral("channel 1 (-120.5 km/s LSRK)"));
+    // A cube with no physical axis formats the channel's own number: not said twice.
+    QCOMPARE(regionSurfaceLabel(4, QStringLiteral("4"), {}), QStringLiteral("channel 5"));
+    QCOMPARE(regionSurfaceLabel(4, {}, {}), QStringLiteral("channel 5"));
+    // A slice cut along another axis is not a channel.
+    QCOMPARE(regionSurfaceLabel(7, QString(), {}, QStringLiteral("x")),
+             QStringLiteral("slice 8 along x"));
+    // Nothing known of the plane: the older wording.
+    QCOMPARE(regionSurfaceLabel(-1, {}, {}), QStringLiteral("current 2D slice"));
+}
+
+void TestRegionReadout::aCubeRegionNamesTheMomentMapItWasMeasuredOn()
+{
+    // A map wins over the channel, and its name reads as the layer's does.
+    QCOMPARE(regionSurfaceLabel(12, QStringLiteral("1420.4 MHz"), QStringLiteral("Moment 0 (HI)")),
+             QStringLiteral("Moment 0 (HI)"));
+    QCOMPARE(regionSurfaceLabel(-1, {}, QStringLiteral("cube_moment0.fits.gz")),
+             QStringLiteral("cube_moment0"));
+    // A long name is cut in the middle, not at its unit.
+    const QString longName = QStringLiteral("Moment 0 of NGC 1234 between 1000 and 2000 km/s [Jy/beam km/s]");
+    const QString shown = regionSurfaceLabel(-1, {}, longName);
+    QVERIFY(shown.size() <= 40);
+    QVERIFY(shown.startsWith(QStringLiteral("Moment 0")));
+    QVERIFY(shown.endsWith(QStringLiteral("km/s]")));
+}
+
+void TestRegionReadout::aCubeReadoutCarriesTheChannelAndTheUnit()
+{
+    // The status line of Analyse Region: shape, what was measured, then Σ and μ in the unit.
+    const QString text = regionReadoutText(
+            QStringLiteral("Region 1"), 12.5, 0.25, 50, false,
+            regionSurfaceLabel(122, QStringLiteral("1420.4 MHz"), {}),
+            QStringLiteral("Jy/beam"));
+    QCOMPARE(text,
+             QStringLiteral("Region 1  ·  channel 123 (1420.4 MHz)  ·  Σ 12.5 Jy/beam"
+                            "  ·  μ 0.25 Jy/beam"));
+    // On a moment 0 the unit has the velocity in it, and is kept whole.
+    QVERIFY(regionReadoutText(QStringLiteral("Region 1"), 1.0, 1.0, 4, false,
+                              QStringLiteral("Moment 0"), QStringLiteral("Jy/beam km/s"))
+                    .endsWith(QStringLiteral("μ 1 Jy/beam km/s")));
 }
 
 void TestRegionReadout::theUnitIsKeptOnSampledFigures()

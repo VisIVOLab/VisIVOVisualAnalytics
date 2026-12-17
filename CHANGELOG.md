@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube window: region readout and stats name the data and the unit (#970)
+
+- **Analyse Region says what it measured.** The status line is the image window's readout text
+  (`visivo::regionReadoutText`): `Region 1 · channel 123 (1420.4 MHz) · Σ 12.5 Jy/beam · μ 0.25 Jy/beam
+  · median 0.2 Jy/beam · 50/60 px`. On a moment map it names the map (`Moment 0 (HI)`), on a slice
+  cut along another axis `slice 8 along x`. The channel's spectral value is the one the cube formats
+  elsewhere (velocity or frequency, in the frame shown). The *2D stats from* provenance line, the
+  spectrum plot's caption and the "no valid pixels" message use the same words in place of "current
+  2D slice" and "current moment map".
+- **Every statistic carries its unit.** *Min*, *Max*, *Mean*, *Median* and *Std dev* gain the unit of
+  the map measured (the cube's shown brightness unit on a channel, the moment's own unit on a map), as
+  Sum and Peak do in the image window. The *Std Dev* key is now *Std dev*, as in the image window.
+  Tests: `TestRegionReadout` (channel, moment and slice labels; the readout text).
+
 ### Regions: the light fill follows a concave polygon (#960)
 
 - **A notch is no longer filled.** The light fill of the selected polygon, and of the polygon being

@@ -29,6 +29,7 @@
 #include "PathProfileTool.h"
 #include "ProductOrigin.h"
 #include "ProfileWidget.h"
+#include "RegionReadout.h"
 #include "RegionCubeSampling.h"
 #include <QVTKOpenGLNativeWidget.h>
 #include "RegionFlux.h"
@@ -1370,18 +1371,19 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     vtkImageData *imageData = this->regionPaneImage(win);
     const visivo::DisplayGrid grid = this->regionDisplayGrid(win);
     const ListRegionStatistics stats = statisticsOnImage(imageData, grid, region);
-    const auto fmt = [](double v) { return QString::number(v, 'g', 8); };
     const QString label = region.name;
     // A Product pane measures its own map: named, so the numbers say which.
     const int paneSlot = this->regionPaneSlot(win);
     const QString paneProduct = paneSlot >= 0 ? m_slots[paneSlot].view.productId : QString();
     const bool onChannels = !paneProduct.isEmpty() && paneProduct == channelMirrorId();
-    const QString mapLabel = paneProduct.isEmpty() ? QString()
-                                                   : m_products2d.value(paneProduct).label;
-    const QString statsScope = paneProduct.isEmpty()
-            ? (this->viewingSlice() ? u"current 2D slice"_s : u"current moment map"_s)
-            : onChannels ? u"current channel (Channels pane)"_s
-                         : u"%1 (pane %2)"_s.arg(mapLabel).arg(paneSlot + 1);
+    const RegionSurface surface = this->regionSurface(paneProduct, onChannels);
+    // The map or channel the numbers are of, said where they are read (#970); a pane adds its
+    // own name to it.
+    QString statsScope = surface.text;
+    if (onChannels)
+        statsScope += u" (Channels pane)"_s;
+    else if (!paneProduct.isEmpty())
+        statsScope += u" (pane %1)"_s.arg(paneSlot + 1);
     // The measured region goes into the product, so opening its Session Data
     // row puts it back in the list (restoreProductOrigin).
     QVariantMap origin = visivo::encodeListRegionOrigin(
@@ -1424,11 +1426,15 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     params.insert(u"Valid pixels"_s, u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));
     if (stats.valid) {
         params.insert(u"Blanked / NaN"_s, QString::number(stats.blankedCount));
-        params.insert(u"Min"_s, fmt(stats.minValue));
-        params.insert(u"Max"_s, fmt(stats.maxValue));
-        params.insert(u"Mean"_s, fmt(stats.mean));
-        params.insert(u"Median"_s, fmt(stats.median));
-        params.insert(u"Std Dev"_s, fmt(stats.stddev));
+        // Every figure with the unit it is in, as the image window does (#970).
+        const auto withUnit = [&surface](double v) {
+            return visivo::measure::withUnit(v, surface.unit);
+        };
+        params.insert(u"Min"_s, withUnit(stats.minValue));
+        params.insert(u"Max"_s, withUnit(stats.maxValue));
+        params.insert(u"Mean"_s, withUnit(stats.mean));
+        params.insert(u"Median"_s, withUnit(stats.median));
+        params.insert(visivo::measure::stdLabel(), withUnit(stats.stddev));
         this->insertRegionFluxParams(params, imageData, grid, region, stats.sum,
                                      stats.validCount, paneProduct, onChannels);
     }
@@ -1441,10 +1447,24 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                 6000);
         return QString();
     }
+    // The readout's own text (shape, what it was measured on, Σ and μ with their unit), the
+    // one the image window writes (#970); the median, the pixel count and the flux follow.
+    // On a reduced map a displayed pixel stands for a block of the file's: the sum is scaled
+    // as the flux's is, and marked as an estimate.
+    const double block = std::max(1.0, grid.spacingX) * std::max(1.0, grid.spacingY);
+    const QString readout = visivo::regionReadoutText(
+            label, grid.reduced() ? stats.sum * block : stats.sum, stats.mean,
+            stats.validCount, grid.reduced(), surface.text, surface.unit);
     // The flux in the status line too: on a moment-0 map it is the number asked for.
     const QString fluxNote = params.contains(u"Integrated flux"_s)
             ? u" · flux %1"_s.arg(params.value(u"Integrated flux"_s).toString())
             : QString();
+    const QString statusHead = u"%1 · median %2 · %3/%4 px%5"_s
+                                       .arg(readout,
+                                            visivo::measure::withUnit(stats.median, surface.unit, 5))
+                                       .arg(stats.validCount)
+                                       .arg(stats.totalCount)
+                                       .arg(fluxNote);
 
     if (haveSpectrum) {
         const QString plotTitle = u"Mean per channel, %1"_s.arg(label);
@@ -1525,18 +1545,12 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                                                       origin, stats.validCount,
                                                       stats.totalCount, statsScope);
         this->statusBar()->showMessage(
-                !show ? u"%1: mean %2 · median %3 · %4/%5 px - spectrum kept in Session Data."_s
-                                .arg(label, fmt(stats.mean) + fluxNote, fmt(stats.median))
-                                .arg(stats.validCount)
-                                .arg(stats.totalCount)
-                : (pane >= 0 ? u"%1: mean %2 · median %3 · %4/%5 px - spectrum in pane %6, full "
-                             u"stats in Inspector › Parameters."_s
-                           : u"%1: mean %2 · median %3 · %4/%5 px - spectrum in its own "
-                             u"window (no free pane), full stats in Inspector › Parameters.%6"_s)
-                        .arg(label, fmt(stats.mean) + fluxNote, fmt(stats.median))
-                        .arg(stats.validCount)
-                        .arg(stats.totalCount)
-                        .arg(pane >= 0 ? QString::number(pane + 1) : QString()),
+                !show ? u"%1 - spectrum kept in Session Data."_s.arg(statusHead)
+                : (pane >= 0 ? u"%1 - spectrum in pane %2, full stats in Inspector › Parameters."_s
+                                       .arg(statusHead)
+                                       .arg(pane + 1)
+                             : u"%1 - spectrum in its own window (no free pane), full stats in "
+                               u"Inspector › Parameters."_s.arg(statusHead)),
                 6000);
         return pid;
     }
@@ -1554,12 +1568,48 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                                   /*revealProvenance=*/true, origin);
     m_regionStatsProducts.insert(pid, region.id);
     this->statusBar()->showMessage(
-            u"%1: mean %2 · median %3 · %4/%5 px (no cube spectrum; stats saved in Session Data)."_s
-                    .arg(label, fmt(stats.mean) + fluxNote, fmt(stats.median))
-                    .arg(stats.validCount)
-                    .arg(stats.totalCount),
-            6000);
+            u"%1 (no cube spectrum; stats saved in Session Data)."_s.arg(statusHead), 6000);
     return QString();
+}
+
+vtkWindowCube::RegionSurface vtkWindowCube::regionSurface(const QString &paneProduct,
+                                                           bool onChannels) const
+{
+    // The map the numbers are of: a product pane's own, or what the 2-D view shows: the slice
+    // (wearing a map, when it does) or the moment pipeline's map; the same choice that
+    // stampRegionSurface() records in the origin.
+    QString productId;
+    if (!onChannels) {
+        if (!paneProduct.isEmpty())
+            productId = paneProduct;
+        else if (this->viewingSlice())
+            productId = m_sliceBackdropProductId;
+        else
+            productId = m_momentPipelineProductId.isEmpty() ? m_lastComputedMomentProductId
+                                                            : m_momentPipelineProductId;
+    }
+    RegionSurface surface;
+    if (!productId.isEmpty()) {
+        const Product2D product = m_products2d.value(productId);
+        surface.text = product.label.isEmpty() ? u"current moment map"_s
+                                               : visivo::regionSurfaceLabel(-1, {}, product.label);
+        surface.unit = product.unit;
+    } else if (onChannels || this->viewingSlice()) {
+        // A channel of the cube: the one on screen, not the one the spin box is moving to.
+        const int channel = this->m_displayedSliceIndex >= 0
+                ? this->m_displayedSliceIndex
+                : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
+        const bool alongZ = onChannels || this->sliceAlongZ();
+        surface.text = visivo::regionSurfaceLabel(
+                channel, alongZ ? this->formatSpectralAxisValue(channel, 8) : QString(), {},
+                alongZ ? QString() : visivo::simvol::axisLetter(m_sliceAxis));
+        surface.unit = this->m_brightnessUnit;
+    } else {
+        surface.text = u"current moment map"_s;
+    }
+    if (surface.unit == u"-"_s)
+        surface.unit.clear();
+    return surface;
 }
 
 void vtkWindowCube::insertRegionFluxParams(QVariantMap &params, vtkImageData *image,

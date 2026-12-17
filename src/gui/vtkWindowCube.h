@@ -3101,6 +3101,14 @@ protected:
     /// @p show false makes the product without opening a pane for it.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
                           const QVector<double> *fullResSpectrum = nullptr, bool show = true);
+    /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
+    /// and the unit its numbers are in; the readout and the statistics both say them (#970).
+    struct RegionSurface
+    {
+        QString text;
+        QString unit;
+    };
+    RegionSurface regionSurface(const QString &paneProduct, bool onChannels) const;
     /// The beam-aware flux of @p region on the map @p image (issue #401):
     /// integrated flux in Jy (a channel) or Jy km/s (a moment 0), its error
     /// from the nearest background region or the map noise, the beam area,

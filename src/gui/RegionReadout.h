@@ -123,6 +123,33 @@ inline QString readoutLayerName(const QString &name, int maxChars = 34)
     return elideMiddleChars(n, maxChars);
 }
 
+/// What a cube's region numbers were measured on, in words: the channel (with the spectral
+/// value the cube formats for it, "channel 123 (1420.4 MHz)"), the slice of another axis, or
+/// the map shown (a moment map, by its name). The cube's readout and its statistics say this
+/// in the place the image window puts the layer's name (#970).
+///
+/// @p channel is 0-based, -1 when it is not known. @p spectral is the cube's own text for the
+/// channel; it is left out when it is only the channel's number again (a cube with no physical
+/// axis). @p mapName, when given, is what was measured instead of a channel. @p sliceAxis is
+/// the letter of the axis a slice was cut along when that is not the spectral one.
+inline QString regionSurfaceLabel(int channel, const QString &spectral, const QString &mapName,
+                                  const QString &sliceAxis = QString())
+{
+    if (!mapName.trimmed().isEmpty())
+        return readoutLayerName(mapName, 40);
+    if (channel < 0)
+        return QStringLiteral("current 2D slice");
+    const QString axis = sliceAxis.trimmed();
+    if (!axis.isEmpty())
+        return QStringLiteral("slice %1 along %2").arg(channel + 1).arg(axis);
+    QString label = QStringLiteral("channel %1").arg(channel + 1);
+    const QString value = spectral.trimmed();
+    static const QRegularExpression onlyDigits(QStringLiteral("^\\d+$"));
+    if (!value.isEmpty() && !onlyDigits.match(value).hasMatch())
+        label += QStringLiteral(" (%1)").arg(value);
+    return label;
+}
+
 /// The readout's text for a box @p maxPx wide: @p measure gives a text's width in pixels (its
 /// widest line). The numbers and their unit are never cut: when the one-line text is too wide
 /// the layer's name is shortened (@p layers, from the longest to the shortest form), then the
