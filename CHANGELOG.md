@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube window: keep only chosen catalogue sources (#967)
+
+- **Show only selected, Hide selected, Show all sources.** The cube window's Catalogue table takes
+  several rows (Cmd/Shift-click) and has the image window's right-click menu. A hidden source is
+  not drawn, labelled, hovered or picked on the slice and on a moment map; it stays in the table,
+  greyed with "(hidden)", and stays hidden when the same file is read again. The Layers row reads
+  "Catalogue sources (12 of 788 shown)". The helpers (`hiddenExcept`, `labelledSources`,
+  `catalogueCountText`) sit with the image window's in `CatalogueOverlayPolicy.h` and
+  `OverlayTreeRows.h`, and the image window uses them too. Tests: `TestCatalogueColumns`.
+
 ### Regions: the light fill follows a concave polygon (#960)
 
 - **A notch is no longer filled.** The light fill of the selected polygon, and of the polygon being

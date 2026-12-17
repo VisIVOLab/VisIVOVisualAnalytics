@@ -903,10 +903,7 @@ void vtkWindowImage::setCatalogueLayerLabels(CatalogueOverlayLayer &layer, bool 
 
 void vtkWindowImage::showOnlyCatalogueSources(CatalogueOverlayLayer &layer, const QSet<int> &keep)
 {
-    layer.hiddenEntries.clear();
-    for (int i = 0; i < layer.sourceCount(); ++i)
-        if (!keep.contains(i))
-            layer.hiddenEntries.insert(i);
+    layer.hiddenEntries = vo::hiddenExcept(layer.sourceCount(), keep);
     this->catalogueHiddenSourcesChanged(layer);
 }
 
