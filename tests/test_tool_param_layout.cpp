@@ -13,6 +13,7 @@
 #include "BaselineBlock.h"
 #include "FilterEditorBlocks.h"
 #include "IsoLevelsPanel.h"
+#include "KinematicModelBlock.h"
 #include "LinewidthBlock.h"
 #include "LteParamBlock.h"
 #include "MomentToolBlock.h"
@@ -176,6 +177,56 @@ private slots:
         };
         const QString clipped = clippedAt(make, width);
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void kinematicModelFits_data() { momentBlockFits_data(); }
+    void kinematicModelFits()
+    {
+        QFETCH(int, width);
+        // Restored from a session, with the per-ring table on and a fit's summary under the
+        // button: the tallest and widest the block gets.
+        const auto make = []() -> QWidget * {
+            auto *block = new KinematicModelBlock(512, 480, QStringLiteral("/data/NGC3137.fits"));
+            block->restore({ { QStringLiteral("x0"), 250.5 }, { QStringLiteral("vsys"), 1087.123 } });
+            KinematicModelBlock::Model fit;
+            fit.x0 = 250.5; fit.y0 = 240.5; fit.pa = 12.0; fit.incl = 60.0; fit.rmax = 80.0;
+            fit.vsys = 1087.123; fit.vrot = 135.4; fit.sigma = 11.0;
+            fit.rings = { { 20, 10, 55, 90 }, { 40, 12, 58, 120 }, { 80, 14, 60, 135 } };
+            block->setModel(fit);
+            block->fitInfo()->setText(QStringLiteral(
+                    "Fit: PA 12.0 deg, i 60.0 deg, V_rot 135.4 km/s over three rings, median "
+                    "residual 4.2 km/s."));
+            return block;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void kinematicModelReadsBackWhatIsTyped()
+    {
+        KinematicModelBlock block(100, 100, QString());
+        KinematicModelBlock::Model m;
+        QString problem;
+        QVERIFY(block.model(&m, &problem));
+        QVERIFY(m.rings.isEmpty());   // per-ring is off: a flat disc
+        KinematicModelBlock::Model fit;
+        fit.x0 = 40; fit.y0 = 41; fit.pa = 10; fit.incl = 50; fit.rmax = 30; fit.vsys = 5;
+        fit.vrot = 100; fit.sigma = 8;
+        fit.rings = { { 10, 5, 40, 60 }, { 20, 6, 45, 80 }, { 30, 7, 50, 100 } };
+        block.setModel(fit);   // three rings: per-ring comes on
+        QVERIFY(block.model(&m, &problem));
+        QCOMPARE(m.rings.size(), 3);
+        QCOMPARE(m.x0, 40.0);
+        QCOMPARE(m.rings[2][3], 100.0);
+        // The saved set is what a new session starts from.
+        const QVariantMap saved = block.savedParameters();
+        QCOMPARE(saved.value(QStringLiteral("incl")).toDouble(), 50.0);
+        // A ring that does not read is refused with the reason, not run as a zero.
+        auto *table = block.findChild<QTableWidget *>();
+        QVERIFY(table);
+        table->item(1, 2)->setText(QStringLiteral("abc"));
+        QVERIFY(!block.model(&m, &problem));
+        QVERIFY(problem.contains(QStringLiteral("Ring 2")));
     }
 
     void stackFits_data() { momentBlockFits_data(); }

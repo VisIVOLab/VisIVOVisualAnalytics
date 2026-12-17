@@ -15,5 +15,6 @@ private slots:
     void theModeHoldingTheMouseWins();
     void probeYieldsToEveryTool();
     void everyPointerToolHasAHintAndProfileNamesOneGesture();
+    void everyCubePointerToolHasAPromptFromTheSameTable();
     void aProfileSavesAsAProfileAndASpectrumAsASpectrum();
 };

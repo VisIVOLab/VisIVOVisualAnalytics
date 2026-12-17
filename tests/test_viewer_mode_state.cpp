@@ -94,6 +94,36 @@ void TestViewerModeState::everyPointerToolHasAHintAndProfileNamesOneGesture()
     QVERIFY(visivo::pointerToolCancelsOnEsc(PointerTool::VlkbPick));
 }
 
+void TestViewerModeState::everyCubePointerToolHasAPromptFromTheSameTable()
+{
+    using visivo::CubePointerTool;
+    // The cube's tools are the ones its pointer group arms: none is left without a prompt (#984).
+    for (const CubePointerTool tool : visivo::kCubePointerTools)
+        QVERIFY2(!visivo::cubePointerToolHint(tool).isEmpty(), "a cube tool without a hint");
+    // The gestures the 2-D window has are read from ITS table, not worded again.
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::BoxRegion),
+             visivo::pointerToolHint(PointerTool::Box));
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::PolygonRegion),
+             visivo::pointerToolHint(PointerTool::Polygon));
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::PolylineRegion),
+             visivo::pointerToolHint(PointerTool::Polyline));
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::ExtractSpectrum),
+             visivo::pointerToolHint(PointerTool::Probe));
+    // The cube's own tools name their gesture.
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::PvPath).contains(u"double-click"_s));
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso).contains(u"double-click"_s));
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso).contains(u"rotate"_s));
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::Pick3dSpectrum).contains(u"plane"_s));
+    // The lasso and the 3-D pick act in the 3-D view, the rest on the slice.
+    for (const CubePointerTool tool : visivo::kCubePointerTools)
+        QCOMPARE(visivo::cubePointerToolActsIn3d(tool),
+                 tool == CubePointerTool::KinematicLasso || tool == CubePointerTool::Pick3dSpectrum);
+    // One wording for how to leave, in both windows.
+    QCOMPARE(visivo::pointerToolPrompt(u"drag"_s), u"drag  \u00b7  Esc cancels"_s);
+    QCOMPARE(visivo::pointerToolPrompt(u"drag"_s, /*escCancels=*/false), u"drag"_s);
+    QVERIFY(visivo::pointerToolPrompt({}).isEmpty());
+}
+
 void TestViewerModeState::aProfileSavesAsAProfileAndASpectrumAsASpectrum()
 {
     // The widget's Save buttons, dialogs and file names come from this one table (#963); a

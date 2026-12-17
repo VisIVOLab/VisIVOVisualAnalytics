@@ -1542,9 +1542,10 @@ def _kinematic_lasso(app: App) -> None:
 def _kinematic_model(app: App) -> None:
     """The tilted-ring model overlay is built by the backend."""
     mark = app.ops.mark()
-    menu_item(["Tools", "Sources  Kinematics", "Kinematic Model Overlay…"])
-    if not wait_for(lambda: any("Kinematic" in w for w in windows()), timeout=20):
-        raise AssertionError("the kinematic model dialog never opened")
+    menu_item(["Tools", "Sources  Kinematics", "Kinematic Model Overlay"])
+    # Its parameters are a block of Inspector > Parameters, with Overlay at the bottom.
+    if not wait_for(lambda: button_center("Overlay") is not None, timeout=20):
+        raise AssertionError("the kinematic model parameters never opened in the Inspector")
     app.click_button_until("Overlay", lambda: app.ops.count("cube/kinematic_model_bin", mark))
     if app.ops.failed("cube/kinematic_model_bin", mark):
         raise AssertionError("the backend reported the kinematic model as failed")

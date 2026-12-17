@@ -6,6 +6,7 @@
 #include "FieldSelection.h"
 #include "WindowCloseShortcut.h"
 #include "ToolRowText.h"
+#include "ViewHintLabel.h"
 #include "MovieExporter.h"
 
 #include "FilterFitsDialog.h"
@@ -3182,12 +3183,17 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     // Kinematic-model overlay (F2): contour a tilted-ring rotating-disk model
     // over the cube to highlight gas departing from regular rotation.
-    m_actKinematicModel = ui->menuTools->addAction(u"Kinematic Model Overlay…"_s);
+    m_actKinematicModel = ui->menuTools->addAction(u"Kinematic Model Overlay"_s);
+    // A panel tool: on while its parameters are open in Inspector ▸ Parameters, off once it has
+    // built the model (or when it is switched off).
+    m_actKinematicModel->setCheckable(true);
+    ToolRowText::markPanelTool(m_actKinematicModel);
     m_actKinematicModel->setToolTip(
             u"Overlay a tilted-ring rotating-disk model on the cube to highlight "
-            u"gas that departs from regular rotation (anomalous / extra-planar)."_s);
-    QObject::connect(m_actKinematicModel, &QAction::triggered,
-                     this, &vtkWindowCube::showKinematicModelDialog);
+            u"gas that departs from regular rotation (anomalous / extra-planar). The model's "
+            u"parameters are set in Inspector ▸ Parameters."_s);
+    QObject::connect(m_actKinematicModel, &QAction::toggled,
+                     this, &vtkWindowCube::setKinematicToolOn);
     QObject::connect(&this->m_kinematicWatcher,
                      &QFutureWatcher<RemoteKinematicModelResult>::finished,
                      this, &vtkWindowCube::onKinematicModelReady);
@@ -11760,8 +11766,56 @@ void vtkWindowCube::refreshPaneActiveStyles()
         m_paneGrid->styleSlot(i, active, armedHere);   // border, dot and header wash
     }
     m_paneGrid->styleRow(m_rowSelected && spectrumRowOpen());
+    refreshToolHints();
     refreshPaneCursors();
     refreshPaneInteractors();   // §5.1: keep the live interactor in step with the active pane
+}
+
+void vtkWindowCube::refreshToolHints()
+{
+    // The armed tool that listens to the 3-D view, or to the slice and the maps. One at a time
+    // (the pointer group), so the first checked one is it.
+    const auto armedTool = [this](bool in3d, visivo::CubePointerTool *out) {
+        for (const visivo::CubePointerTool tool : visivo::kCubePointerTools) {
+            const QAction *a = this->pointerActionFor(tool);
+            if (a && a->isChecked() && visivo::cubePointerToolActsIn3d(tool) == in3d) {
+                *out = tool;
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int i = 0; i < 4; ++i) {
+        QWidget *host = nullptr;
+        QString hint;
+        const bool shown = m_slots[i].frame && m_slots[i].frame->isVisible();
+        const ViewId kind = m_slots[i].view.kind;
+        visivo::CubePointerTool tool{};
+        if (shown && kind == ViewId::View3D) {
+            host = m_renderHost;
+            // The lasso asks for its click until it has a source; then the border says it is on.
+            if (armedTool(true, &tool) && !(tool == visivo::CubePointerTool::KinematicLasso
+                                           && m_lassoHasSeed))
+                hint = visivo::cubePointerToolHint(tool);
+        } else if (shown && kind == ViewId::Slice2D) {
+            host = ui->vtkImage;
+            if (armedTool(false, &tool))
+                hint = visivo::cubePointerToolHint(tool);
+            else if (m_lassoEditActive)
+                hint = visivo::cubeLassoRefineHint();
+        } else if (shown && kind == ViewId::Product && m_paneViews[i] && paneIsArmedTarget(i)) {
+            host = m_paneViews[i]->widget();
+            if (armedTool(false, &tool))
+                hint = visivo::cubePointerToolHint(tool);
+        }
+        if (host && !hint.isEmpty()) {
+            if (!m_toolHints[i])
+                m_toolHints[i] = new ViewHintLabel(host);
+            m_toolHints[i]->showOn(host, visivo::pointerToolPrompt(hint));
+        } else if (m_toolHints[i]) {
+            m_toolHints[i]->clearHint();
+        }
+    }
 }
 
 void vtkWindowCube::syncPick3d2d()

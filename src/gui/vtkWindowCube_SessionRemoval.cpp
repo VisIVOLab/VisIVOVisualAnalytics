@@ -168,6 +168,14 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         }
     }
 
+    // The kinematic model overlay: its 3-D surface, the model cube behind it and the 2-D
+    // contour go with the row (the model lives on the client only; nothing is held on the
+    // backend for it).
+    if (!m_kinematicProductId.isEmpty() && id == m_kinematicProductId) {
+        m_kinematicProductId.clear();
+        this->clearKinematicModelOverlay();
+    }
+
     this->dropExternalMap(id);   // its contours leave the slice and the other panes
     // A component fit's numbers, table and unkept ellipses (its model and
     // residual maps are products of their own, dropped by their own rows).

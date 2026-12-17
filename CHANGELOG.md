@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube tools: prompt over the view, Kinematic Model in the Inspector (#984)
+
+- **An armed cube tool says what to do, over its view.** The region shapes, Extract Spectrum, the
+  PV path, the Kinematic Lasso and the 3-D spectrum pick show a short prompt at the top of the pane they listen to
+  ("drag on the image", "click points, double-click to finish", then "Esc cancels"), as the 2-D
+  window does, from the same hint table. It replaces the lasso's own text in the 3-D view and
+  goes away once the lasso has a source.
+- **The Kinematic Model's parameters are in Inspector ▸ Parameters**, not in a dialog: the disc,
+  the optional per-ring table, *Fit from the lasso selection*, *Overlay* and *Save rings…*.
+  The tool is lit while its block is open and switches itself off once the model is built.
+- **The built overlay is a row of Session Data**, removed with right-click ▸ Remove or Delete;
+  the *Remove overlay* button is gone. Removing it frees the 3-D surface, the model cube and
+  the 2-D contour.
+
 ### Isosurface legend clear of the colour bar (#976)
 
 - **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the

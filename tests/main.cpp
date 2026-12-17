@@ -54,6 +54,7 @@
 #include "TestStokesCompanion.h"
 #include "TestSpectralAxisInfer.h"
 #include "TestKinematicLevelField.h"
+#include "TestKinematicRings.h"
 #include "TestRayVoxelPick.h"
 #include "TestSedBuilder.h"
 #include "TestSedPlotStyle.h"
@@ -254,6 +255,7 @@ int main(int argc, char *argv[])
     { TestStokesCompanion t; status |= QTest::qExec(&t, argc, argv); }
     { TestSpectralAxisInfer t; status |= QTest::qExec(&t, argc, argv); }
     { TestKinematicLevelField t; status |= QTest::qExec(&t, argc, argv); }
+    { TestKinematicRings t; status |= QTest::qExec(&t, argc, argv); }
     { TestRayVoxelPick     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSedBuilder       t; status |= QTest::qExec(&t, argc, argv); }
     { TestSedPlotStyle     t; status |= QTest::qExec(&t, argc, argv); }
