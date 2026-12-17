@@ -1325,6 +1325,7 @@ private:
     /// followed by one more when the set changed meanwhile, so the last state wins.
     QSet<QString> m_catalogueFilterTold;
     bool m_catalogueFilterInFlight{ false };
+    QString catalogueOverlayFrame;   ///< the parser's frame label of the overlay's positions
     bool m_catalogueFilterPending{ false };
     /// Follow the headset's look (issue #268): on unless the user unticked
     /// it, read from the app's settings when the window is made. Not the
@@ -1345,7 +1346,7 @@ private:
     /// The catalogue sources hidden here go to the headsets showing this cube (#974), which drop
     /// them from their own catalogue layer. @p force: the set changed (every headset is told,
     /// Show all included); else only a headset not yet told gets a non-empty set.
-    void syncCatalogueFilterToHeadset(bool force);
+    void syncCatalogueFilterToHeadset(bool force, const QString &shownClient = {});
     void watchHeadset();
     void openHeadsetProduct(const VrHub::Event &event);
     void openHeadsetSpectrum(const VrHub::Event &event, const VrHub::Product &product);

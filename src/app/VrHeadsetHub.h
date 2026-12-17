@@ -373,9 +373,21 @@ inline QJsonArray filterEntry(const CatalogueOverlayEntry &e)
     return QJsonArray{ e.label, e.raDeg, e.decDeg };
 }
 
+/// The frame of an overlay's lon/lat the hub takes ("icrs" | "galactic"), from the parser's frame
+/// label ("FK5/ICRS (RA/DEC degrees)", "Galactic", "ICRS"); "" when it is not one of them.
+inline QString filterFrameOf(const QString &frameLabel)
+{
+    if (frameLabel.contains(u"galactic", Qt::CaseInsensitive))
+        return QStringLiteral("galactic");
+    if (frameLabel.contains(u"icrs", Qt::CaseInsensitive) || frameLabel.contains(u"fk5", Qt::CaseInsensitive))
+        return QStringLiteral("icrs");
+    return {};
+}
+
 inline CatalogueFilter catalogueFilter(const VrLink::Inputs &in,
                                        const std::vector<CatalogueOverlayEntry> &entries,
-                                       const QSet<int> &hidden, const QString &client = {})
+                                       const QSet<int> &hidden, const QString &client = {},
+                                       const QString &frame = {})
 {
     QJsonArray hide, keep;
     bool hiddenUnnamed = false, shownUnnamed = false;
@@ -391,42 +403,45 @@ inline CatalogueFilter catalogueFilter(const VrLink::Inputs &in,
         }
         (isHidden ? hide : keep).append(filterEntry(entries[i]));
     }
-    // "only" names what stays: the shorter list when no shown entry is without a position
-    // and at least one stays (an "only" of nothing would be read as another catalogue).
-    const bool useOnly = !shownUnnamed && shown > 0 && keep.size() < hide.size();
-    QJsonArray list = useOnly ? keep : hide;
-    bool complete = useOnly || !hiddenUnnamed;
-    if (list.size() > kMaxFilterSources) {
-        complete = false;
-        QJsonArray cut;
-        for (int i = 0; i < kMaxFilterSources; ++i)
-            cut.append(list.at(i));
-        list = cut;
-    }
-    // The hub takes 64 KiB a command: long names shorten the list rather than lose the command.
-    constexpr qsizetype kMaxBodyBytes = 60 * 1024;
-    qsizetype bytes = 0;
-    for (int i = 0; i < list.size(); ++i) {
-        bytes += QJsonDocument(list.at(i).toArray()).toJson(QJsonDocument::Compact).size() + 1;
-        if (bytes > kMaxBodyBytes) {
-            QJsonArray cut;
-            for (int k = 0; k < i; ++k)
-                cut.append(list.at(k));
-            list = cut;
-            complete = false;
-            break;
+    // What one command takes: at most kMaxFilterSources entries and 60 KiB (the hub's body is 64).
+    const auto fits = [](const QJsonArray &list, QJsonArray *out) {
+        constexpr qsizetype kMaxBodyBytes = 60 * 1024;
+        qsizetype bytes = 0;
+        QJsonArray kept;
+        bool whole = true;
+        for (int i = 0; i < list.size(); ++i) {
+            bytes += QJsonDocument(list.at(i).toArray()).toJson(QJsonDocument::Compact).size() + 1;
+            if (i >= kMaxFilterSources || bytes > kMaxBodyBytes) {
+                whole = false;
+                break;
+            }
+            kept.append(list.at(i));
         }
+        *out = kept;
+        return whole;
+    };
+    // "only" names what stays: the shorter list when no shown entry is without a position and at
+    // least one stays. A cut "only" would hide sources that should be shown, so it is never
+    // sent: "hide" goes instead, and if that is cut too the headset shows more than the desktop.
+    QJsonArray list;
+    bool useOnly = !shownUnnamed && shown > 0 && keep.size() < hide.size();
+    if (useOnly && !fits(keep, &list))
+        useOnly = false;
+    bool complete = true;
+    if (!useOnly) {
+        complete = fits(hide, &list) && !hiddenUnnamed;
     }
     CatalogueFilter f;
     f.named = list.size();
     f.complete = complete;
+    QJsonObject sources{ { QStringLiteral("mode"), useOnly ? QStringLiteral("only") : QStringLiteral("hide") },
+                         { QStringLiteral("entries"), list } };
+    if (!frame.isEmpty())
+        sources.insert(QStringLiteral("frame"), frame);
     f.body = QJsonObject{ { QStringLiteral("type"), QStringLiteral("catalogue_filter") },
                           { QStringLiteral("dataset_id"), in.datasetId },
                           { QStringLiteral("path"), in.path },
-                          { QStringLiteral("sources"),
-                            QJsonObject{ { QStringLiteral("mode"), useOnly ? QStringLiteral("only")
-                                                                          : QStringLiteral("hide") },
-                                         { QStringLiteral("entries"), list } } } };
+                          { QStringLiteral("sources"), sources } };
     if (!client.isEmpty())
         f.body.insert(QStringLiteral("client"), client);
     return f;

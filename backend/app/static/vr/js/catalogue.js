@@ -125,6 +125,13 @@ export function filterName(label) {
   return String(label ?? '').replace(/\s*\(\s*\d+(\.\d+)?\s*um\s*\)\s*$/i, '').trim().toLowerCase();
 }
 
+/** Is the filter `f` (with its `cube` {dataset_id, path}) for the cube `open` ({dataset_id}) / `path`? */
+export function filterFitsCube(f, open, path) {
+  if (!f || !f.cube) return false;
+  if (open && open.dataset_id && f.cube.dataset_id === open.dataset_id) return true;
+  return !!path && !!f.cube.path && f.cube.path === path;
+}
+
 /** The filter of a hub command's `sources`, or null when it is not one. */
 export function parseSourceFilter(sources) {
   if (!sources || (sources.mode !== 'hide' && sources.mode !== 'only') || !Array.isArray(sources.entries)) return null;
@@ -134,7 +141,7 @@ export function parseSourceFilter(sources) {
       entries.push({ name: filterName(e[0]), lon: e[1], lat: e[2] });
     }
   }
-  return { mode: sources.mode, entries };
+  return { mode: sources.mode, entries, frame: sources.frame === 'icrs' || sources.frame === 'galactic' ? sources.frame : '' };
 }
 
 /** Is source `s` within the position tolerance of entry `e`? */
@@ -183,11 +190,17 @@ function namedSources(ov, filter) {
 export function hiddenSources(ov, filter) {
   const hidden = new Set();
   if (!ov || !ov.valid || !filter || !filter.entries.length) return hidden;
+  // The desktop's positions are in its catalogue's frame: another frame than the page's
+  // catalogue is not comparable, nothing is filtered (catalogue_pixels' source_frame).
+  if (filter.frame && ov.source_frame && filter.frame !== ov.source_frame) return hidden;
   const named = namedSources(ov, filter);
   if (filter.mode === 'hide') return named;
   if (!named.size) return hidden;
   const sources = ov.sources || [];
-  for (let i = 0; i < sources.length; i++) if (!named.has(i)) hidden.add(i);
+  // A source with no position cannot be matched: it is kept, not guessed hidden.
+  for (let i = 0; i < sources.length; i++) {
+    if (!named.has(i) && Number.isFinite(sources[i].lon) && Number.isFinite(sources[i].lat)) hidden.add(i);
+  }
   return hidden;
 }
 

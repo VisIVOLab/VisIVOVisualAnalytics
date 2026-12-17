@@ -276,6 +276,7 @@ bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &p
     const bool sameCatalogue = !sourceKey.isEmpty() && sourceKey == this->catalogueOverlaySourceKey;
     this->catalogueOverlayHidden.clear();
     this->catalogueOverlaySourceKey = sourceKey;
+    this->catalogueOverlayFrame = parsed.frameLabel;
     this->catalogueOverlayExtraFields = parsed.extraFields;
     this->catalogueOverlayEntries.clear();
     this->catalogueOverlayPixels.clear();
@@ -445,6 +446,7 @@ void vtkWindowCube::clearCatalogueOverlay()
     this->hoveredCatalogueSourceIndex = -1;
     this->selectedCatalogueSourceIndex = -1;
     this->m_cataloguePicked.clear();
+    this->catalogueOverlayFrame.clear();
     this->catalogueOverlayPoints->Reset();
     this->catalogueOverlayCells->Reset();
     this->catalogueOverlayData->Modified();

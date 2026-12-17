@@ -546,6 +546,26 @@ void TestVrHeadsetHub::hiddenCatalogueSourcesGoByNameAndPosition()
     QCOMPARE(cut.named, VrHub::kMaxFilterSources);
     QVERIFY(!cut.complete);
     QVERIFY(!QJsonDocument(cut.body).toJson().contains("secret-token"));
+
+    // A keep list that would be cut is never sent as "only" (it would hide sources that stay):
+    // "hide" goes, cut too, and it says so.
+    std::vector<CatalogueOverlayEntry> big;
+    for (int i = 0; i < 6000; ++i)
+        big.push_back(entry(QStringLiteral("S%1").arg(i), i * 0.001, 0.0));
+    QSet<int> hiddenBig;
+    for (int i = 0; i < 3500; ++i)
+        hiddenBig.insert(i);
+    const VrHub::CatalogueFilter cutOnly = VrHub::catalogueFilter(in, big, hiddenBig);
+    QCOMPARE(cutOnly.body.value(u"sources"_s).toObject().value(u"mode"_s).toString(), u"hide"_s);
+    QCOMPARE(cutOnly.named, VrHub::kMaxFilterSources);
+    QVERIFY(!cutOnly.complete);
+
+    // The frame of the positions goes with them, and is read from the parser's label.
+    QCOMPARE(VrHub::filterFrameOf(u"FK5/ICRS (RA/DEC degrees)"_s), u"icrs"_s);
+    QCOMPARE(VrHub::filterFrameOf(u"Galactic"_s), u"galactic"_s);
+    QCOMPARE(VrHub::filterFrameOf(u"DS9 regions"_s), QString());
+    const VrHub::CatalogueFilter framed = VrHub::catalogueFilter(in, entries, { 1 }, {}, u"icrs"_s);
+    QCOMPARE(framed.body.value(u"sources"_s).toObject().value(u"frame"_s).toString(), u"icrs"_s);
 }
 
 void TestVrHeadsetHub::aLabelMaskGoesAsAMaskLayer()

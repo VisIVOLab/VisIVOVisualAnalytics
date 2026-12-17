@@ -231,7 +231,9 @@ void vtkWindowCube::toggleProbeFreeze()
     if (this->catalogueOverlayLoaded && !this->pvModeActive && this->regionMode == RegionMode::None
         && !cmdWithTool) {
         this->refreshCatalogueOverlayInteraction(position[0], position[1], true);
-        if (this->selectedCatalogueSourceIndex >= 0) {
+        // A Cmd-click is only ever a pick (a miss included): never the probe's pin (#974).
+        const bool cmdPick = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+        if (this->selectedCatalogueSourceIndex >= 0 || cmdPick) {
             this->sliceWin->Render();
             this->momentWin->Render();
             return;

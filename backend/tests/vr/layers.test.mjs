@@ -524,7 +524,7 @@ test('a hide filter drops the named sources by name and position, not by order',
 
 test('an only filter keeps the named sources, and leaves a foreign catalogue alone', () => {
   const only = CT.parseSourceFilter({ mode: 'only', entries: [['G1', 10.5, -0.25]] });
-  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), only)), [1, 2, 3, 4]);
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), only)), [1, 2, 3]);
   const foreign = CT.parseSourceFilter({ mode: 'only', entries: [['X', 1, 1]] });
   assert.equal(CT.hiddenSources(filterOv(), foreign).size, 0);
 });
@@ -562,4 +562,36 @@ test('a source alone at the position is named whatever the name column (issue #9
   const twin = { valid: true, sources: [{ label: 'A', lon: 5, lat: 5 }, { label: 'B', lon: 5, lat: 5 }] };
   assert.deepEqual(sorted(CT.hiddenSources(twin, CT.parseSourceFilter({ mode: 'hide', entries: [['B', 5, 5]] }))), [1]);
   assert.equal(CT.hiddenSources(twin, CT.parseSourceFilter({ mode: 'hide', entries: [['C', 5, 5]] })).size, 0);
+});
+
+test('a filter is tied to its cube, and the frame and unmatched sources are respected (issue #974)', () => {
+  const f = { ...CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] }), cube: { dataset_id: 'd1', path: '/a.fits' } };
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd1' }, ''), true);
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'other' }, '/a.fits'), true);   // the same file under another id
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd2' }, '/b.fits'), false);
+  assert.equal(CT.filterFitsCube({ ...f, cube: null }, { dataset_id: 'd1' }, '/a.fits'), false);
+  // Another frame than the page's catalogue: nothing is filtered; the same or an unknown one is.
+  const ov = { ...filterOv(), source_frame: 'galactic' };
+  const hide = CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]], frame: 'icrs' });
+  assert.equal(CT.hiddenSources(ov, hide).size, 0);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]], frame: 'galactic' })).size, 1);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] })).size, 1);
+  // only: a source with no position is kept, not guessed hidden.
+  const only = CT.parseSourceFilter({ mode: 'only', entries: [['G1', 10.5, -0.25]] });
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), only)), [1, 2, 3]);
+});
+
+test('a filter is tied to its cube, and the frame and unmatched sources are respected (issue #974)', () => {
+  const f = { ...CT.parseSourceFilter({ mode: 'hide', entries: [['G1', 10.5, -0.25]] }), cube: { dataset_id: 'd1', path: '/a.fits' } };
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd1' }, ''), true);
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'other' }, '/a.fits'), true);
+  assert.equal(CT.filterFitsCube(f, { dataset_id: 'd2' }, '/b.fits'), false);
+  assert.equal(CT.filterFitsCube({ ...f, cube: null }, { dataset_id: 'd1' }, '/a.fits'), false);
+  const ov = { ...filterOv(), source_frame: 'galactic' };
+  const entries = [['G1', 10.5, -0.25]];
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries, frame: 'icrs' })).size, 0);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries, frame: 'galactic' })).size, 1);
+  assert.equal(CT.hiddenSources(ov, CT.parseSourceFilter({ mode: 'hide', entries })).size, 1);
+  // only: a source with no position is kept, not guessed hidden.
+  assert.deepEqual(sorted(CT.hiddenSources(filterOv(), CT.parseSourceFilter({ mode: 'only', entries }))), [1, 2, 3]);
 });

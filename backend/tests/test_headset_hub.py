@@ -188,13 +188,31 @@ async def test_catalogue_filter_command_is_queued_and_replaced(client, auth_head
     got = await _poll(client, h, "page-1")
     assert got["commands"] == [{"seq": r2.json()["seq"], "type": "catalogue_filter", "dataset_id": "ds-1",
                                 "path": "/data/a.fits",
-                                "sources": {"mode": "only", "entries": [["G2", 11.0, 0.5]]}}]
+                                "sources": {"mode": "only", "frame": "", "entries": [["G2", 11.0, 0.5]]}}]
     # Show all is an empty hide; a wrong mode, a malformed entry or too many sources are 422.
     assert (await send({"mode": "hide", "entries": []})).status_code == 200
     assert (await send({"mode": "keep", "entries": []})).status_code == 422
     assert (await send({"mode": "hide", "entries": [["G1", 1.0]]})).status_code == 422
     too_many = [["s", 1.0, 2.0]] * (R.MAX_FILTER_SOURCES + 1)
     assert (await send({"mode": "hide", "entries": too_many})).status_code == 422
+
+
+async def test_a_filter_queued_behind_a_show_arrives_after_it(client, auth_headers):
+    """The desktop sends the filter right after the show: both reach the page, in that order (issue #974)."""
+    h = await _session(client, auth_headers)
+    await _hello(client, h, "page-1")
+    assert (await _show(client, h, client="page-1", path="/data/a.fits")).status_code == 200
+    r = await client.post("/v1/vr/headset/command", headers=h, json={
+        "client": "page-1", "type": "catalogue_filter", "dataset_id": "ds-1", "path": "/data/a.fits",
+        "sources": {"mode": "hide", "frame": "icrs", "entries": [["G1", 1.0, 2.0]]}})
+    assert r.status_code == 200, r.text
+    got = await _poll(client, h, "page-1")
+    assert [c["type"] for c in got["commands"]] == ["show", "catalogue_filter"]
+    assert got["commands"][1]["sources"]["frame"] == "icrs"
+    bad = await client.post("/v1/vr/headset/command", headers=h, json={
+        "client": "page-1", "type": "catalogue_filter", "dataset_id": "ds-1", "path": "/data/a.fits",
+        "sources": {"mode": "hide", "frame": "fk4", "entries": []}})
+    assert bad.status_code == 422
 
 
 async def test_commands_are_bounded_per_page():

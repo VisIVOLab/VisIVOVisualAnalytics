@@ -91,6 +91,8 @@ class CatalogueFilter(BaseModel):
     A source is [label, lon, lat] in the catalogue's own frame (degrees), the
     way catalogue_pixels answers it; the page matches by name and position."""
     mode: Literal["hide", "only"]
+    # The frame of lon/lat; "" when unknown. A page whose catalogue is in another frame ignores it.
+    frame: Literal["", "icrs", "galactic"] = ""
     entries: list[tuple[str, float, float]] = Field(default_factory=list, max_length=MAX_FILTER_SOURCES)
 
 
