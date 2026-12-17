@@ -104,6 +104,13 @@ void LutColourBar::setNote(const QString &note)
         m_bar->setNote(note);
 }
 
+void LutColourBar::setSlimNote(bool on)
+{
+    m_slimNote = on;
+    if (m_bar)
+        m_bar->setSlimNote(on);
+}
+
 void LutColourBar::setShown(bool shown)
 {
     m_shown = shown;
@@ -166,6 +173,7 @@ void LutColourBar::refresh()
             });
     m_bar->setTitle(m_title);
     m_bar->setNote(m_note);
+    m_bar->setSlimNote(m_slimNote);
     // The room for the labels: the widest of the whole range's, else the widest so far.
     const QFontMetrics fm(VolumeColorbar::barFont());
     const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };

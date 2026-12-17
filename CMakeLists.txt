@@ -823,6 +823,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Amr.cpp
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_SpectrumRow.cpp
+        src/gui/vtkWindowCube_ResultRow.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
         src/gui/vtkWindowCube_SpectralTools.cpp

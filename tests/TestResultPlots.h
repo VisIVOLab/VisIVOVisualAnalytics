@@ -54,9 +54,29 @@ private slots:
     void marker_markersOnEachOtherSplitByThePress();
     void drag_staysInsideTheData();
     void drag_neverCrossesTheOtherMarker();
+    void drag_edgeMarkerMovesOnlyInward();
     void drag_ignoresNonFinite();
     void label_runsInwardFromBothEdges();
     void label_closeMarkersGetTwoRows();
     void label_text();
     void axis_titleNamesTheUnit();
+
+    void binning_unclippedIsTheWholeData();
+    void binning_clipKeepsBothMarkersOnThePlot();
+    void binning_clipInsideTheRobustRangeIsUnchanged();
+    void binning_neverBeyondTheData();
+    void binning_defaultMarkersAtTheDataEndsDoNotCancelTheClip();
+
+    void grid_fillsColumnByColumn();
+    void grid_everyRowHasItsOwnCell();
+    void grid_columnsKeepRowsWithinTheHeight();
+    void grid_sectionsStandSideBySideWhenTheyFit();
+    void grid_aTallerStripWhenTheLineIsTooWide();
+    void grid_wrapsToLinesOnlyAsALastResort();
+    void grid_askingForOneRowGivesTheFlattestLine();
+    void grid_sentencesAreNotesNotRows();
+
+    void resultKey_isPerProduct();
+    void resultKey_replacementFindsTheSameKeyOnly();
+    void resultTabTitle_isTheToolsTitle();
 };

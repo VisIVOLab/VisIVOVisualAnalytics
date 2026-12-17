@@ -279,6 +279,10 @@ void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
     QCOMPARE(cb::slimBarWidth(50),
              cb::kSlimPad + cb::kSwatchWidth + cb::kTickLength + 4 + 50 + cb::kSlimPad);
     QVERIFY(cb::slimBarWidth(50) < cb::barWidth(50, 20, 0, 0, 120));
+    // A slim bar that keeps its unit line is as wide as the unit needs, never narrower than the
+    // strip and its labels (#948).
+    QCOMPARE(cb::slimBarWidth(50, 10), cb::slimBarWidth(50));
+    QCOMPARE(cb::slimBarWidth(50, 90), cb::kSlimPad + 90 + cb::kSlimPad);
     QCOMPARE(cb::slimColumnWidth({}), 0);
     QCOMPARE(cb::slimColumnWidth({ 80 }), cb::kSlimGap + 80 + cb::kSlimMargin);
     QVERIFY(cb::slimColumnWidth({ 80 }) < cb::columnWidth({ 80 }));

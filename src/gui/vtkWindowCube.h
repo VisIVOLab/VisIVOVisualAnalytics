@@ -185,6 +185,7 @@ class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
 class ToolResultDialog;
+class ResultPlotRow;
 namespace visivo::resultrow {
 struct PlotOffer;
 }
@@ -1734,6 +1735,17 @@ protected:
     /// product's params. A statistics product has no file and no pane, so this
     /// is what "open" means for it.
     void showRecordedResult(const AnalysisProduct &product);
+    // ── The row of results under the panes (#948) ────────────────────────────────
+    // The numbers of a tool (the noise estimate, a recorded result reopened from Session Data) are
+    // tabs of the same row the image window uses (ResultPlotRow, ToolResultDialog hosted in it),
+    // not free windows. It sits under the spectrum row, hidden until a result opens.
+    void buildResultRow(QSplitter *outer);
+    /// Take @p result into a tab named @p title; a result of the same @p key replaces its tab.
+    void addResultPlot(QWidget *result, const QString &title, const QString &key);
+    /// The tab that shows the recorded result of @p productId, or null; and closing it.
+    QWidget *recordedResultTab(const QString &productId) const;
+    void closeRecordedResult(const QString &productId);
+    QPointer<ResultPlotRow> m_resultRow;
     void completeBaselineProduct(const QString &productId, const QString &newDatasetId,
                                  const QString &outputPath, const QString &summary);
     /// Undo a half-started switch to remote rendering (guard, ticker, buttons,

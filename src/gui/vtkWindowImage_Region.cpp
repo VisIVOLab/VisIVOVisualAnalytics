@@ -187,60 +187,6 @@ bool visitBounds(vtkImageData *imageData, const visivo::regions::Region &region,
     return out[1] >= out[0] && out[3] >= out[2];
 }
 
-/// Sum and mean only, in one pass, over at most a fixed budget of pixels.
-///
-/// The full statistics sort the values (median, MAD); doing that on every mouse
-/// move costs a tenth of a second on a megapixel region. This is what the live
-/// readout can afford — and when it has to sample, it says so, because a sampled
-/// sum scaled back up is an estimate and must not be read as the flux.
-struct RegionQuickStats
-{
-    double sum{ 0. };
-    double mean{ 0. };
-    long long validCount{ 0 };
-    bool sampled{ false };
-};
-
-RegionQuickStats computeRegionQuickStats(vtkImageData *imageData,
-                                         const visivo::regions::Region &region,
-                                         const visivo::DisplayGrid &grid)
-{
-    RegionQuickStats quick;
-    int b[4];
-    if (!imageData || !visitBounds(imageData, region, grid, b))
-        return quick;
-    int extent[6];
-    imageData->GetExtent(extent);
-
-    const long long box = static_cast<long long>(b[1] - b[0] + 1) * (b[3] - b[2] + 1);
-    const int stride = visivo::regionSampleStride(box);
-    quick.sampled = stride > 1;
-
-    double sum = 0.0;
-    long long counted = 0;
-    for (int y = b[2]; y <= b[3]; y += stride) {
-        for (int x = b[0]; x <= b[1]; x += stride) {
-            if (!visivo::displayedVoxelIn(region, grid, x, y))
-                continue;
-            const double value = imageData->GetScalarComponentAsDouble(x, y, extent[4], 0);
-            if (!std::isfinite(value))
-                continue;
-            sum += value;
-            ++counted;
-        }
-    }
-    if (counted == 0)
-        return quick;
-
-    quick.mean = sum / static_cast<double>(counted);
-    // Scale the sum back to the whole region: the mean is unbiased under
-    // sampling, the sum is not.
-    const double scale = static_cast<double>(stride) * static_cast<double>(stride);
-    quick.sum = quick.sampled ? sum * scale : sum;
-    quick.validCount = quick.sampled ? static_cast<long long>(counted * scale) : counted;
-    return quick;
-}
-
 RegionStatistics computeRegionStatistics2D(vtkImageData *imageData,
                                            const visivo::regions::Region &region,
                                            const visivo::DisplayGrid &grid)
@@ -668,6 +614,15 @@ bool vtkWindowImage::updateRegionFromDisplayPosition(int displayX, int displayY)
     return true;
 }
 
+QString vtkWindowImage::baseLayerLabel(int maxChars) const
+{
+    if (!this->layers || this->layers->rowCount() <= 1)
+        return {};
+    const QString name = this->layers->data(this->layers->index(this->layers->getMasterIndex()),
+                                            Qt::DisplayRole).toString();
+    return visivo::readoutLayerName(name, maxChars) + u" (base)"_s;
+}
+
 void vtkWindowImage::updateRegionReadout()
 {
     if (!ui->vtk)
@@ -719,39 +674,88 @@ void vtkWindowImage::updateRegionReadout()
                              QLatin1StringView(VisivoTheme::kSurfaceContainer())));
     }
 
-    auto quick = computeRegionQuickStats(imageData, *shown, this->displayGrid());
-    // Below full resolution a displayed pixel stands for a block: the sum is
-    // scaled by its area and marked as an estimate, and the readout says so;
-    // the statistics on release come from the file (issue #95).
+    int extent[6];
+    imageData->GetExtent(extent);
+    const int z = extent[4];
+    auto quick = visivo::regionQuickStats(
+            *shown, this->displayGrid(), { extent[0], extent[1], extent[2], extent[3] },
+            [imageData, z](int x, int y) { return imageData->GetScalarComponentAsDouble(x, y, z, 0); });
+    // Below full resolution a displayed pixel stands for a block: the sum is scaled by its area
+    // and marked as an estimate (done by the helper), and the readout says so; the statistics
+    // on release come from the file (issue #95).
     double spacing[3];
     imageData->GetSpacing(spacing);
     if (spacing[0] > 1.001) {
         const int block = static_cast<int>(std::lround(spacing[0]));
-        quick.sum *= spacing[0] * spacing[1];
-        quick.validCount = static_cast<long long>(quick.validCount * spacing[0] * spacing[1]);
-        quick.sampled = true;
         shapeLabel += this->m_displayAveraged
                 ? u" (overview, %1\u00d7%1 means)"_s.arg(block)
                 : u" (overview, 1 in %1\u00d7%1)"_s.arg(block);
     }
-    QString text = visivo::regionReadoutText(shapeLabel, quick.sum, quick.mean,
-                                             quick.validCount, quick.sampled);
-    if (m_regionStatsPending)
-        text += u"\nComputing the statistics on the full-resolution data…"_s;
-    m_regionReadout->setText(text);
+    // The numbers are the base layer's. With several layers (always in panels) the region sits
+    // on all of them with other values, so the readout names the one it measured (#948). The
+    // unit is always said: a bare number is not a measurement.
+    const QString unit = this->layerShownUnit(this->layers->getMasterIndex());
     // Never wider than the viewport it floats in: a long shape name plus two
     // figures on a narrow window would run out past the right edge, where there
-    // is nothing to clip it.
-    m_regionReadout->setMaximumWidth(std::max(120, ui->vtk->width() - 24));
-    m_regionReadout->adjustSize();
-    // Bottom-left of the viewport, clear of the colorbar on the right — and
-    // above the WCS axis strip VTK draws along the bottom edge, which a 12 px
-    // margin lands squarely on top of (seen by running it: the box covered the
-    // "-0.50" tick label).
-    constexpr int kAxisStripHeight = 44;
-    m_regionReadout->move(12,
-                          std::max(0, ui->vtk->height() - m_regionReadout->height()
-                                              - kAxisStripHeight));
+    // is nothing to clip it. In a panel it is the panel's plot (below), narrower still.
+    int maxWidth = std::max(120, ui->vtk->width() - 24);
+    // In panels the box sits in the active panel's plot, clear of its axes (the bottom-left of
+    // the whole window is the corner of another panel's axis strip, #948).
+    QRectF plot;   // the active panel's plot in the widget's logical pixels; empty without panels
+    QSizeF gutter;
+    if (this->panelsActive()) {
+        int panel = visivo::panels::panelOfRow(this->m_panelRows, this->currentLayerIndex());
+        if (panel < 0)
+            panel = this->m_activePanel;
+        if (vtkRenderer *ren = this->panelRenderer(panel)) {
+            double vp[4];
+            ren->GetViewport(vp);
+            const double w = ui->vtk->width(), h = ui->vtk->height();
+            plot = QRectF(vp[0] * w, (1.0 - vp[3]) * h, (vp[2] - vp[0]) * w, (vp[3] - vp[1]) * h);
+            const double dpr = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
+            const int size[2] = { std::max(1, static_cast<int>(std::lround(plot.width() * dpr))),
+                                  std::max(1, static_cast<int>(std::lround(plot.height() * dpr))) };
+            const CubeGeom::ImageGutter room = this->wcsGutter(size);
+            gutter = QSizeF(room.left / dpr, room.bottom / dpr);
+        }
+    }
+    if (plot.isValid())
+        maxWidth = std::max(120, static_cast<int>(plot.width() - gutter.width() - 16));
+    // The name gives way before the numbers and their unit do: a shorter form of the name,
+    // then the name above the numbers, then no name (#948). The box's own padding and border
+    // are not in the text's width.
+    {
+        m_regionReadout->ensurePolished();   // the style sheet's font, not the default one
+        const QFontMetrics fm(m_regionReadout->font());
+        constexpr int kBoxChrome = 24;
+        const QStringList names = this->layers && this->layers->rowCount() > 1
+                ? QStringList{ this->baseLayerLabel(34), this->baseLayerLabel(16) }
+                : QStringList{};
+        QString text = visivo::regionReadoutFitted(
+                shapeLabel, quick.sum, quick.mean, quick.validCount, quick.sampled, names, unit,
+                maxWidth - kBoxChrome, [&fm](const QString &t) { return fm.horizontalAdvance(t); });
+        if (m_regionStatsPending)
+            text += u"\nComputing the statistics on the full-resolution data…"_s;
+        m_regionReadout->setText(text);
+        m_regionReadout->setMaximumWidth(maxWidth);
+    }
+    if (plot.isValid()) {
+        m_regionReadout->adjustSize();
+        const auto spot = visivo::readoutSpotInPlot(plot.left(), plot.top(), plot.bottom(),
+                                                    gutter.width(), gutter.height(),
+                                                    m_regionReadout->height());
+        m_regionReadout->move(spot.x, spot.y);
+    } else {
+        m_regionReadout->adjustSize();
+        // Bottom-left of the viewport, clear of the colorbar on the right — and
+        // above the WCS axis strip VTK draws along the bottom edge, which a 12 px
+        // margin lands squarely on top of (seen by running it: the box covered the
+        // "-0.50" tick label).
+        constexpr int kAxisStripHeight = 44;
+        m_regionReadout->move(12,
+                              std::max(0, ui->vtk->height() - m_regionReadout->height()
+                                                  - kAxisStripHeight));
+    }
     m_regionReadout->show();
     m_regionReadout->raise();
 }
@@ -1014,8 +1018,11 @@ void vtkWindowImage::analyzeRegion(int id)
         // outlive this window: the statistics used to exist only inside a dialog
         // with WA_DeleteOnClose, so closing it meant drawing the region again.
         QList<QPair<QString, QList<QPair<QString, QString>>>> sections;
-        const QString subtitle =
-                QStringLiteral("%1  ·  computed on %2").arg(region.name, scope);
+        // Measured on the base layer: with several layers the subtitle says which (#948).
+        const QString baseLayer = this->baseLayerLabel();
+        const QString subtitle = baseLayer.isEmpty()
+                ? QStringLiteral("%1  ·  computed on %2").arg(region.name, scope)
+                : QStringLiteral("%1  ·  %2  ·  computed on %3").arg(region.name, baseLayer, scope);
 
         if (!stats.valid && region.shape == visivo::regions::Shape::Point) {
             sections.append({ u"Point"_s,
@@ -1156,19 +1163,19 @@ void vtkWindowImage::analyzeRegion(int id)
         QVariantMap params;
         params.insert(u"Region"_s, region.name);
         params.insert(u"Scope"_s, scope);
-        params.insert(u"Statistics"_s, u"A tab of the plots row under the image"_s);
         if (stats.valid) {
             params.insert(u"Valid pixels"_s,
                           u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));
             params.insert(u"Sum"_s, visivo::measure::withUnit(stats.sum, this->shownBunit()));
-            params.insert(u"Mean"_s,   QStringLiteral("%1").arg(stats.mean,     0, 'g', 8));
-            params.insert(u"Median"_s, QStringLiteral("%1").arg(stats.median,   0, 'g', 8));
+            // Every figure with the unit it is in, as Sum and Peak are (#948).
+            params.insert(u"Mean"_s,   visivo::measure::withUnit(stats.mean,   this->shownBunit()));
+            params.insert(u"Median"_s, visivo::measure::withUnit(stats.median, this->shownBunit()));
             params.insert(visivo::measure::stdLabel(),
-                          QStringLiteral("%1").arg(stats.stddev, 0, 'g', 8));
+                          visivo::measure::withUnit(stats.stddev, this->shownBunit()));
             if (stats.hasRmsUnweighted)
                 params.insert(visivo::measure::rmsLabel(),
-                              QStringLiteral("%1").arg(stats.rmsUnweighted, 0, 'g', 8));
-            params.insert(u"σ (MAD)"_s,QStringLiteral("%1").arg(stats.madSigma, 0, 'g', 8));
+                              visivo::measure::withUnit(stats.rmsUnweighted, this->shownBunit()));
+            params.insert(u"σ (MAD)"_s, visivo::measure::withUnit(stats.madSigma, this->shownBunit()));
             params.insert(u"Peak"_s, visivo::measure::withUnit(stats.maxValue, this->shownBunit()));
             if (stats.hasPeak)
                 params.insert(u"Peak pixel"_s, u"%1, %2"_s.arg(std::llround(stats.peakX))

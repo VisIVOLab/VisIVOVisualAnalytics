@@ -6,7 +6,9 @@
 
 #include "HistogramModel.h"
 #include "ProfileSkyAxis.h"
+#include "ResultGridPlan.h"
 #include "ResultPlotRowModel.h"
+#include "ToolResultRecord.h"
 
 #include <QTest>
 
@@ -422,6 +424,31 @@ void TestResultPlots::drag_neverCrossesTheOtherMarker()
     QVERIFY(low.high > low.low && high.high > high.low);
 }
 
+void TestResultPlots::drag_edgeMarkerMovesOnlyInward()
+{
+    // Clip on: the view is [2, 8], the High marker is the data's end (100), drawn at the edge.
+    const hist::Range now{ 0.0, 100.0 };
+    const auto drag = [&](hist::Marker m, double x) {
+        return hist::draggedRangeInView(m, x, now, 0.0, 100.0, 0.1, 2.0, 8.0);
+    };
+    // A press with jitter at or beyond the edge changes nothing: not 100 -> 8.
+    QCOMPARE(drag(hist::Marker::High, 8.0).high, 100.0);
+    QCOMPARE(drag(hist::Marker::High, 8.4).high, 100.0);
+    QCOMPARE(drag(hist::Marker::High, 50.0).high, 100.0);
+    // Brought inside the view, it moves there.
+    QCOMPARE(drag(hist::Marker::High, 6.0).high, 6.0);
+    // The same for the Low marker at the other edge.
+    QCOMPARE(drag(hist::Marker::Low, 2.0).low, 0.0);
+    QCOMPARE(drag(hist::Marker::Low, -3.0).low, 0.0);
+    QCOMPARE(drag(hist::Marker::Low, 4.0).low, 4.0);
+    // A marker that is in view drags as before, held inside the view.
+    const hist::Range inView{ 3.0, 7.0 };
+    QCOMPARE(hist::draggedRangeInView(hist::Marker::High, 20.0, inView, 0.0, 100.0, 0.1, 2.0, 8.0).high, 8.0);
+    QVERIFY(hist::kDragStartPx >= 2);
+    QVERIFY(hist::markerOffView(hist::Marker::High, now, 2.0, 8.0));
+    QVERIFY(!hist::markerOffView(hist::Marker::High, inView, 2.0, 8.0));
+}
+
 void TestResultPlots::drag_ignoresNonFinite()
 {
     const hist::Range now{ 2.0, 8.0 };
@@ -469,4 +496,217 @@ void TestResultPlots::axis_titleNamesTheUnit()
 {
     QCOMPARE(hist::axisTitle(u"Jy/beam"_s), u"Pixel value (Jy/beam)"_s);
     QCOMPARE(hist::axisTitle(u"  "_s), u"Pixel value"_s);
+}
+
+// ── Histogram range with the clip on (#948) ──────────────────────────────────
+
+void TestResultPlots::binning_unclippedIsTheWholeData()
+{
+    const auto r = hist::binningRange(false, 2.0, 8.0, 0.0, 10.0, { 1.0, 9.0 });
+    QCOMPARE(r.low, 0.0);
+    QCOMPARE(r.high, 10.0);
+}
+
+void TestResultPlots::binning_clipKeepsBothMarkersOnThePlot()
+{
+    // The High marker (colour range) lies above the 99.5 % value, inside the data: the view
+    // widens to take it in, the far outliers above it stay out.
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 3.0, 40.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 40.0);
+    QVERIFY(r.high < 100.0);
+    // A Low marker below the robust range too.
+    const auto both = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 0.5, 40.0 });
+    QCOMPARE(both.low, 0.5);
+}
+
+void TestResultPlots::binning_clipInsideTheRobustRangeIsUnchanged()
+{
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 3.0, 7.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 8.0);
+}
+
+void TestResultPlots::binning_neverBeyondTheData()
+{
+    // A colour range that reaches past the data is not a choice either: the clip still clips.
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 10.0, { -3.0, 25.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 8.0);
+    // A marker that is not a number does not move the view.
+    const auto nan = hist::binningRange(true, 2.0, 8.0, 0.0, 10.0,
+                                        { std::numeric_limits<double>::quiet_NaN(), 5.0 });
+    QCOMPARE(nan.low, 2.0);
+    QCOMPARE(nan.high, 8.0);
+}
+
+void TestResultPlots::binning_defaultMarkersAtTheDataEndsDoNotCancelTheClip()
+{
+    // The colour range starts as the data's min and max: ticking the clip must narrow the view
+    // to the robust range, not stay on the whole data (the cube slice histogram, #948).
+    const auto r = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 0.0, 100.0 });
+    QCOMPARE(r.low, 2.0);
+    QCOMPARE(r.high, 8.0);
+    // Within a thousandth of the end still counts as the end.
+    const auto near = hist::binningRange(true, 2.0, 8.0, 0.0, 100.0, { 0.05, 99.95 });
+    QCOMPARE(near.low, 2.0);
+    QCOMPARE(near.high, 8.0);
+    // A marker the clip leaves out is drawn at the edge of the view.
+    QCOMPARE(hist::shownMarker(100.0, 2.0, 8.0), 8.0);
+    QCOMPARE(hist::shownMarker(0.0, 2.0, 8.0), 2.0);
+    QCOMPARE(hist::shownMarker(5.0, 2.0, 8.0), 5.0);
+}
+
+// ── Result rows in columns (#948) ────────────────────────────────────────────
+
+namespace rg = visivo::resultgrid;
+
+void TestResultPlots::grid_fillsColumnByColumn()
+{
+    // Seven rows in two columns: 4 down the first, 3 down the second; the order reads down.
+    QCOMPARE(rg::cellFor(0, 7, 2).row, 0);
+    QCOMPARE(rg::cellFor(0, 7, 2).column, 0);
+    QCOMPARE(rg::cellFor(3, 7, 2).row, 3);
+    QCOMPARE(rg::cellFor(3, 7, 2).column, 0);
+    QCOMPARE(rg::cellFor(4, 7, 2).row, 0);
+    QCOMPARE(rg::cellFor(4, 7, 2).column, 1);
+    QCOMPARE(rg::cellFor(6, 7, 2).row, 2);
+    QCOMPARE(rg::cellFor(6, 7, 2).column, 1);
+}
+
+void TestResultPlots::grid_everyRowHasItsOwnCell()
+{
+    for (int rows : { 1, 2, 5, 8, 13 }) {
+        for (int cols = 1; cols <= 5; ++cols) {
+            QSet<QPair<int, int>> seen;
+            for (int i = 0; i < rows; ++i) {
+                const auto c = rg::cellFor(i, rows, cols);
+                QVERIFY(c.column >= 0 && c.column < cols);
+                seen.insert({ c.row, c.column });
+            }
+            QCOMPARE(seen.size(), rows);
+        }
+    }
+    QCOMPARE(rg::cellFor(5, 8, 1).row, 5);
+    QCOMPARE(rg::cellFor(5, 8, 1).column, 0);
+}
+
+void TestResultPlots::grid_columnsKeepRowsWithinTheHeight()
+{
+    QCOMPARE(rg::columnsFor(11, 4), 3);
+    QCOMPARE(rg::columnsFor(4, 4), 1);
+    QCOMPARE(rg::columnsFor(5, 4), 2);
+    QCOMPARE(rg::columnsFor(0, 4), 1);
+    QCOMPARE(rg::columnsFor(7, 0), 7);   // no height: one row per column, never a division by zero
+}
+
+void TestResultPlots::grid_sectionsStandSideBySideWhenTheyFit()
+{
+    // Statistics (11 rows), Peak (4), Flux (8) in a row 4 rows high and 1200 px wide: three, one
+    // and two columns of 150 px pairs: 3*150+2*22+16, 150+16, 2*150+22+16 plus gaps.
+    const std::vector<rg::SectionSpec> specs{ { 11, 150 }, { 4, 150 }, { 8, 150 } };
+    const auto plan = rg::planSections(specs, 1200, 4, 8, 22, 16);
+    QCOMPARE(plan.size(), std::size_t(3));
+    QCOMPARE(plan[0].columns, 3);
+    QCOMPARE(plan[1].columns, 1);
+    QCOMPARE(plan[2].columns, 2);
+    for (const auto &p : plan)
+        QCOMPARE(p.line, 0);
+    int total = 8 * 2;
+    for (const auto &p : plan)
+        total += p.width;
+    QVERIFY(total <= 1200);
+}
+
+void TestResultPlots::grid_aTallerStripWhenTheLineIsTooWide()
+{
+    // The same sections in 700 px: the rows allowed grow until the line fits, fewer columns.
+    const std::vector<rg::SectionSpec> specs{ { 11, 150 }, { 4, 150 }, { 8, 150 } };
+    const auto plan = rg::planSections(specs, 700, 4, 8, 22, 16);
+    int total = 8 * 2;
+    for (const auto &p : plan) {
+        QCOMPARE(p.line, 0);
+        total += p.width;
+    }
+    QVERIFY(total <= 700);
+    QVERIFY(plan[0].columns < 3);
+}
+
+void TestResultPlots::grid_wrapsToLinesOnlyAsALastResort()
+{
+    // Nothing fits one line even in a single column each: the boxes wrap, in order.
+    const std::vector<rg::SectionSpec> specs{ { 5, 300 }, { 5, 300 }, { 5, 300 } };
+    const auto plan = rg::planSections(specs, 700, 5, 8, 22, 16);
+    QCOMPARE(plan[0].line, 0);
+    QCOMPARE(plan[1].line, 0);
+    QCOMPARE(plan[2].line, 1);
+    // Sections of many rows asked at a low height would be several columns wide: the wrap
+    // pass takes them in one column each (the narrowest), not at the low height's columns.
+    const std::vector<rg::SectionSpec> tall{ { 12, 300 }, { 12, 300 }, { 12, 300 } };
+    const auto wrapped = rg::planSections(tall, 700, 3, 8, 22, 16);
+    for (const auto &p : wrapped) {
+        QCOMPARE(p.columns, 1);
+        QCOMPARE(p.width, rg::boxWidth(300, 1, 22, 16));
+    }
+    QCOMPARE(wrapped[0].line, 0);
+    QCOMPARE(wrapped[1].line, 0);
+    QCOMPARE(wrapped[2].line, 1);
+    QVERIFY(rg::planSections({}, 700, 5, 8, 22, 16).empty());
+}
+
+void TestResultPlots::grid_askingForOneRowGivesTheFlattestLine()
+{
+    // A Box's statistics (10 rows), peak (2) and flux (8) in a wide row: one line, and the
+    // fewest rows that line allows, whatever the height the row has (the height is then
+    // measured and asked of the row).
+    const std::vector<rg::SectionSpec> specs{ { 10, 190 }, { 2, 190 }, { 8, 210 } };
+    const auto plan = rg::planSections(specs, 1400, 1, 8, 22, 16);
+    int width = 0, rows = 0;
+    for (std::size_t i = 0; i < plan.size(); ++i) {
+        QCOMPARE(plan[i].line, 0);
+        width += plan[i].width + (i ? 8 : 0);
+        rows = std::max(rows, (specs[i].rows + plan[i].columns - 1) / plan[i].columns);
+    }
+    QVERIFY(width <= 1400);
+    QVERIFY(rows <= 5);
+    // One row less would not fit the line.
+    const auto flatter = rg::planSections(specs, 1400, 1, 8, 22, 16);
+    QCOMPARE(flatter[0].columns, plan[0].columns);
+}
+
+void TestResultPlots::grid_sentencesAreNotesNotRows()
+{
+    QVERIFY(rg::isNoteRow(QString(), u"Computed on valid pixels only."_s));
+    QVERIFY(rg::isNoteRow(u"Note"_s, u"short"_s));
+    QVERIFY(rg::isNoteRow(u"Flux note"_s, u"x"_s));
+    QVERIFY(rg::isNoteRow(u"Result"_s, QString(60, QLatin1Char('x'))));
+    QVERIFY(!rg::isNoteRow(u"Mean"_s, u"3527.12 MJy/sr"_s));
+    QVERIFY(!rg::isNoteRow(u"Notes taken"_s, u"3"_s));
+}
+
+// ── Keys of result tabs (#948) ───────────────────────────────────────────────
+
+void TestResultPlots::resultKey_isPerProduct()
+{
+    QCOMPARE(rr::resultKey(u"noise"_s), u"result:noise"_s);
+    QVERIFY(rr::resultKey(u"a"_s) != rr::resultKey(u"b"_s));
+    // Not the key of a region's statistics tab.
+    QCOMPARE(rr::regionIdOfStatisticsKey(rr::resultKey(u"5"_s)), -1);
+}
+
+void TestResultPlots::resultKey_replacementFindsTheSameKeyOnly()
+{
+    // A second run of the noise estimate meets the tab of the first; another product's does not.
+    const QStringList open{ u"histogram"_s, rr::resultKey(u"noise"_s), rr::resultKey(u"quality"_s) };
+    QCOMPARE(rr::indexOfKey(open, rr::resultKey(u"noise"_s)), 1);
+    QCOMPARE(rr::indexOfKey(open, rr::resultKey(u"other"_s)), -1);
+    // A plot without a subject is never replaced; an empty key finds nothing, even among empties.
+    QCOMPARE(rr::indexOfKey({ QString(), u"histogram"_s }, QString()), -1);
+}
+
+void TestResultPlots::resultTabTitle_isTheToolsTitle()
+{
+    const QVariantMap record = visivo::encodeResultRecord(u"Image Noise"_s, u"sub"_s, {});
+    QCOMPARE(visivo::resultTabTitle(record, u"label"_s), u"Image Noise"_s);
+    QCOMPARE(visivo::resultTabTitle({}, u"label"_s), u"label"_s);
 }

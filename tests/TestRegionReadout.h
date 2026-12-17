@@ -16,4 +16,15 @@ private slots:
     void theTextCarriesBothNumbers();
     void sampledFiguresAreMarkedAsEstimates();
     void anEmptyRegionSaysSoInsteadOfShowingZero();
+    void theTextNamesTheLayerAndTheUnit();
+    void theUnitIsKeptOnSampledFigures();
+    void aLongNameIsCutInTheMiddle();
+    void aFileNameLosesItsExtension();
+    void aCachedCutoutReadsAsItsSurveyName();
+    void theNumbersAndTheUnitAreNeverCut();
+    void theBoxStandsClearOfThePanelAxes();
+    void aPointOnTheOverviewReadsTheNearestPixel();
+    void aPointOnFiniteDataIsNeverNoValidPixels();
+    void aPointOnABlankPixelHasNoValue();
+    void aBoxOnTheOverviewScalesTheSumByTheBlock();
 };

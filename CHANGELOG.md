@@ -13,6 +13,37 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Image window: units, readouts and results row (#948)
+
+- **Blend channel bars follow *Show as*.** Changing the display unit of a layer (or of the base) now
+  refreshes the unit line of each RGB channel bar; it kept the old unit until the blend set changed. The
+  slim channel bars (three or more layers) now keep that unit line: they dropped it with their titles.
+- **The region readout says what it measured.** `Box 1 · Hi-GAL Mosaic 160 um (base) · Σ 3.67e+08 MJy/sr
+  · μ 3527 MJy/sr`: the base layer (when the window holds more than one) and the unit. The Region
+  Analysis subtitle names the layer too. A cutout the backend cached under
+  `<label>_l000.219_b+00.219__<hash>.fits` reads as its label, "Hi-GAL Mosaic 160 um". In a narrow
+  window or panel the name gives way before the numbers do: a shorter name, then the name above
+  the numbers, then no name, so the values and their unit are never cut. In panels the box stands in the active panel's plot, clear of its axes, and Mean, Median, Std dev, RMS and σ(MAD) in its provenance carry
+  the unit as Sum and Peak already did. The "Statistics: a tab of the plots row" provenance line, which
+  described the interface and not the measurement, is gone.
+- **A point on an overview has a value.** The live readout of a Point read "no valid pixels" when the point
+  fell between sampled pixels of a decimated image; it now reads the displayed pixel nearest to it
+  (marked `≈`). The live sum and mean moved to a widget-free helper with unit tests.
+- **Result windows fit the row.** In the results row (and in a window popped out of it) the sections
+  stand side by side, a long section fills several columns, column by column, as many as the height asks
+  for, the spacing is tighter and the title line is left to the tab; a note or any sentence is a paragraph
+  under the grid, wrapped to the window's width, never cut. The sections are laid out as flat as the width
+  allows and the row opens tall enough for them (its height is measured, not estimated, up to 60 % of
+  the window), so a Box's statistics, peak and flux fit without a scroll bar.
+- **The row is "Results ▾", and numbers are tabs.** The row's menu is renamed. The noise estimate of the
+  image window and of the cube window (through a results row the cube window now has under its panes) and
+  a result reopened from Session Data open as tabs of the row, one per product: running the tool again
+  replaces its tab, Remove closes it, and closing the cube's noise tab clears its preview box.
+- **Pixel histogram with the clip on keeps both markers on the plot.** *Clip to 0.5-99.5 %* bins over the
+  robust range widened to take in the Low and High markers, so a colour-range end above the 99.5 % value is
+  no longer off the plot, cut off, and out of reach (image and cube slice histograms). A marker that sits at
+  the end of the data (the default colour range) does not widen the view, so ticking the clip visibly
+  clips; the marker is drawn at the edge of the plot with its real value in the label, and can be dragged.
 ### VR inset: WebP colour (#938)
 
 - **The ray-traced inset travels as a WebP where the browser decodes it.** The pose's

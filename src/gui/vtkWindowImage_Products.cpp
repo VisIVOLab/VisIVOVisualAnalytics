@@ -35,8 +35,10 @@
 #include "ProductRegistry.h"
 #include "ProductShownWatch.h"
 #include "ResultPlotRow.h"
+#include "ResultPlotRowModel.h"
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
+#include "ToolResultRecord.h"
 #include "WorkspaceChrome.h"
 
 #include <QAbstractItemModel>
@@ -174,8 +176,7 @@ std::optional<bool> vtkWindowImage::productShown(const AnalysisProduct &p) const
     if ((m_imageFit && m_imageFit->ownsProduct(id)) || p.resultView.isEmpty()
         || !p.params.value(u"Output path"_s).toString().isEmpty())
         return std::nullopt;
-    const auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id);
-    return recorded && recorded->isVisible();
+    return this->recordedResultTab(id) != nullptr;
 }
 
 void vtkWindowImage::setProductShown(const QString &productId, bool shown)
@@ -201,8 +202,7 @@ void vtkWindowImage::setProductShown(const QString &productId, bool shown)
             this->clearSkeletonOverlay();
         if (p.window)
             p.window->close();
-        if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + productId))
-            recorded->close();
+        this->closeRecordedResult(productId);
     }
     this->refreshProductChecks();
 }
@@ -230,11 +230,9 @@ void vtkWindowImage::applyProductChecks()
         return;
     const QPointer<vtkWindowImage> self(this);
     tree->syncProductChecks([this, self](const AnalysisProduct &p) {
-        // A window the user closes with its own X must clear the box too.
-        QWidget *window = p.window
-                ? p.window.data()
-                : this->findChild<ToolResultDialog *>(u"recorded-result:"_s + p.productId);
-        visivo::watchShown(window, [self]() {
+        // A window the user closes with its own X must clear the box too (a result is a tab of
+        // the row: the row says when one closes).
+        visivo::watchShown(p.window.data(), [self]() {
             if (self)
                 self->refreshProductChecks();
         });
@@ -269,25 +267,28 @@ int vtkWindowImage::productLayerRow(const QString &productId) const
 
 void vtkWindowImage::showRecordedResult(const QString &productId, const QVariantMap &record)
 {
-    // One window per product, found again by its slot name: removing the
-    // product closes it (vtkWindowImage_SessionRemoval.cpp).
-    const QString slot = u"recorded-result:"_s + productId;
-    if (auto *existing = this->findChild<ToolResultDialog *>(slot)) {
-        // Replace, don't raise. A second run of the same tool overwrites the
-        // registry entry under the same id, so the open window can be
-        // showing the previous numbers - and applyRecord() APPENDS sections,
-        // so refreshing it in place would stack the two results instead.
-        existing->setObjectName(QString());
-        existing->close();
-        existing->deleteLater();
-    }
+    // One tab per product, found again by its key: removing the product closes it
+    // (vtkWindowImage_SessionRemoval.cpp). Replace, don't raise: a second run of the same tool
+    // overwrites the registry entry under the same id, so an open tab can be showing the
+    // previous numbers - and applyRecord() APPENDS sections, so refreshing it in place would
+    // stack the two results instead. The row replaces the tab of the same key.
+    const QString label = ProductRegistry::instance().product(productId).label;
     auto *dlg = new ToolResultDialog(this);
-    dlg->setObjectName(slot);
     dlg->applyRecord(record);
-    dlg->show();
-    dlg->raise();
-    dlg->activateWindow();
+    this->addResultPlot(dlg, visivo::resultTabTitle(record, label),
+                        visivo::resultrow::resultKey(productId));
     this->refreshProductChecks();
+}
+
+QWidget *vtkWindowImage::recordedResultTab(const QString &productId) const
+{
+    return m_plotRow ? m_plotRow->plotForKey(visivo::resultrow::resultKey(productId)) : nullptr;
+}
+
+void vtkWindowImage::closeRecordedResult(const QString &productId)
+{
+    if (m_plotRow)
+        m_plotRow->closeKey(visivo::resultrow::resultKey(productId));
 }
 
 void vtkWindowImage::openProduct(const QString &productId)

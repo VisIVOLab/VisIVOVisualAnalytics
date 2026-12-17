@@ -69,6 +69,11 @@ public:
     // vtkWindowCube queries this inside updateBackendDerivedActionsAvailability().
     bool isBusy() const;
 
+    /// Where a finished estimate's result window goes. The cube window puts it as a tab of its
+    /// results row (#948); with no host it is shown as a window of its own. The host takes
+    /// ownership: closing the tab deletes the dialog, which clears the preview overlay.
+    void setResultHost(std::function<void(QWidget *)> host) { m_resultHost = std::move(host); }
+
 signals:
     /// A completed estimate, ready to be recorded as a product.
     ///
@@ -126,6 +131,7 @@ private:
     const int m_depth;
     QWidget *m_parentWindow;
     std::function<void()> m_onRunFinished;
+    std::function<void(QWidget *)> m_resultHost;
 
     bool m_busy{ false };
     /// Bumped by every estimate; whoever wants to clear the overlay must still

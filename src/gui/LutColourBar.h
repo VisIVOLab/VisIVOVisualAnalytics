@@ -63,6 +63,8 @@ public:
     void setTitle(const QString &title);
     /// Under the title (the bar's note line).
     void setNote(const QString &note);
+    /// The bar keeps its note when it goes slim (the unit line of a Blend channel, #948).
+    void setSlimNote(bool on);
     /// Shown or not; a hidden bar takes no room in its column.
     void setShown(bool shown);
     bool isShown() const { return m_shown; }
@@ -94,6 +96,7 @@ private:
     LutScale::Mode m_keptMode{ LutScale::Mode::Linear };
     QString m_title;
     QString m_note;
+    bool m_slimNote{ false };
     bool m_shown{ true };
     bool m_pending{ false };
     unsigned long m_seenMTime{ 0 };

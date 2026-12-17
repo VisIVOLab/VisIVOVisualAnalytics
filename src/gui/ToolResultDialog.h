@@ -3,11 +3,14 @@
 #include <QDialog>
 #include <QList>
 #include <QPair>
+#include <QSize>
 #include <QString>
+#include <QVector>
 
 class QEvent;
 class QKeyEvent;
 class QLabel;
+class QScrollArea;
 class QVBoxLayout;
 
 /// Generic result-display dialog for analytical tools.
@@ -38,6 +41,9 @@ public:
 
     /// Set an optional subtitle / context line shown below the title.
     /// Pass an empty string to hide the subtitle area.
+    /// Hosted in the results row: tall enough for the whole of the results at the row's width,
+    /// so the row opens at a height that shows them without a scroll bar (up to its own cap).
+    QSize minimumSizeHint() const override;
     void setSubtitle(const QString &subtitle);
 
     /// Append a labeled section of key-value rows to the body.
@@ -83,12 +89,35 @@ protected:
     /// On first show, anchor the dialog to the right edge of the parent
     /// window so it reads as a side-sheet rather than a free-floating popup.
     void showEvent(QShowEvent *event) override;
+    /// A result hosted in the row lays its sections out in the room the window has: the scroll
+    /// area's viewport tells when that changes.
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    /// One section as given to addSection: the widgets are built from these, so a window that
+    /// changes size can lay the same rows out again.
+    struct SectionData
+    {
+        QString title;
+        QList<QPair<QString, QString>> rows;
+    };
+    /// Build the body for the room there is: stacked boxes in a side sheet; side by side, in
+    /// as many columns as the height asks for, with the notes as paragraphs under them in a
+    /// tab or window of the row (ResultGridPlan.h). Does nothing when what it would build is
+    /// what stands.
+    void rebuild();
+    bool hosted() const;
+
     QLabel      *m_titleLabel    { nullptr };
     QLabel      *m_subtitleLabel { nullptr };
     QLabel      *m_staleLabel    { nullptr };
+    QWidget     *m_header        { nullptr };
     QVBoxLayout *m_bodyLayout    { nullptr };
+    QWidget     *m_content       { nullptr };   ///< the sections and notes; rebuilt as a whole
     QWidget     *m_footer        { nullptr };
+    QScrollArea *m_scroll        { nullptr };
+    QList<SectionData> m_data;
+    int          m_neededHeight { 0 };          ///< hosted: the height the whole content needs
+    QString      m_builtKey;                    ///< what m_content was built for
     bool         m_anchored      { false };
 };

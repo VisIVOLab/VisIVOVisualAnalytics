@@ -116,6 +116,62 @@ inline Range draggedRange(Marker which, double x, Range now, double dataLo, doub
     return r;
 }
 
+/// The range the bins span. Unclipped: the whole data range. Clipped to the robust range
+/// (0.5-99.5 %): the robust range, widened to take in a marker the user placed beyond it. A
+/// marker the user set above the 99.5 % value (the High of a layer whose colour range reaches
+/// there) used to be off the plot with nothing to drag (#948); the view now holds it, and the
+/// far outliers stay out.
+///
+/// A marker that sits at the end of the data (within a thousandth of its range) is the
+/// default colour range, not a choice: it does not widen the view, or the clip would never
+/// clip. The plot draws it at the edge of the view instead (shownMarker). Never narrower than
+/// the robust range, never beyond the data.
+inline Range binningRange(bool clip, double robustLo, double robustHi, double dataLo, double dataHi,
+                          Range markers)
+{
+    if (!clip)
+        return { dataLo, dataHi };
+    Range r{ robustLo, robustHi };
+    const double tol = std::max((dataHi - dataLo) * 1e-3, 1e-300);
+    if (std::isfinite(markers.low) && markers.low > dataLo + tol)
+        r.low = std::min(r.low, markers.low);
+    if (std::isfinite(markers.high) && markers.high < dataHi - tol)
+        r.high = std::max(r.high, markers.high);
+    r.low = std::max(r.low, dataLo);
+    r.high = std::min(r.high, dataHi);
+    return r;
+}
+
+/// Where a marker is drawn on an axis that shows [axisLo, axisHi]: at its value, or at the
+/// edge when the clip leaves it outside (its label still says the real value).
+inline double shownMarker(double value, double axisLo, double axisHi)
+{
+    return std::clamp(value, axisLo, axisHi);
+}
+
+/// How far (px) the pointer must move after a press before a marker is taken along: a click
+/// with a little jitter changes nothing.
+inline constexpr int kDragStartPx = 4;
+
+/// Is marker `which` of `now` drawn at the edge because the view leaves its value out?
+inline bool markerOffView(Marker which, Range now, double axisLo, double axisHi)
+{
+    return (which == Marker::Low && now.low < axisLo) || (which == Marker::High && now.high > axisHi);
+}
+
+/// draggedRange for a plot that shows [axisLo, axisHi]. A marker the clip leaves out is drawn at
+/// the edge; it moves only when the pointer is brought strictly inside the view. At the edge, or
+/// beyond it, the dragged value would be no more than the clamp of where the marker is drawn
+/// (the end of the view), and committing it would change the colour range from the data's end to
+/// the clip's without the user asking (#948).
+inline Range draggedRangeInView(Marker which, double x, Range now, double dataLo, double dataHi,
+                                double minGap, double axisLo, double axisHi)
+{
+    if (markerOffView(which, now, axisLo, axisHi) && !(x > axisLo && x < axisHi))
+        return now;
+    return draggedRange(which, x, now, std::max(dataLo, axisLo), std::min(dataHi, axisHi), minGap);
+}
+
 /// The smallest gap two markers may be apart: a thousandth of the data range.
 inline double minMarkerGap(double dataLo, double dataHi)
 {

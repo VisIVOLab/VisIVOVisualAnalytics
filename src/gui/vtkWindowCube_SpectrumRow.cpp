@@ -146,7 +146,7 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
             }
             if (all.isEmpty())
                 menu->addAction(u"No spectra yet"_s)->setEnabled(false);
-            // The spectra this window can make, as the image window's Plots menu lists its own
+            // The spectra this window can make, as the image window's Results menu lists its own
             // (#883): the live ones that are not in the row, greyed with the reason when not
             // possible.
             const auto offers = visivo::resultrow::offersToList(this->spectrumOffers(), this->spectrumOfferKeys());

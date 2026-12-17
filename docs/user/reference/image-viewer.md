@@ -505,8 +505,16 @@ groups.
   region files.
 
 While you drag, a box in the bottom-left corner shows the running sum (Σ) and
-mean (μ); on regions over about 200 000 pixels these are sampled and marked
-`≈`. On release, the *Region Analysis* window gives count, minimum, maximum,
+mean (μ) in the unit of the image, for example `Box 1 · Σ 3.67e+08 MJy/sr · μ 3527
+MJy/sr`; on regions over about 200 000 pixels these are sampled and marked
+`≈`. The numbers are those of the base layer: with more than one layer (always in
+panels) the box names it, for example `Box 1 · Hi-GAL Mosaic 160 um (base) · Σ …`,
+because the other layers hold other values under the same region. A cutout from the
+archive is named by its label (`Hi-GAL Mosaic 160 um`), without the position and the hash its
+file name carries; in a narrow panel the name is shortened, then moved above the numbers,
+then left out, but the numbers and their unit always show. A point reads the
+displayed pixel nearest to it, also on an overview, where it falls between sampled
+pixels. On release, the *Region Analysis* window gives count, minimum, maximum,
 *Sum* (the plain sum of the pixel values, in the image's unit, for example
 Jy/beam; the flux is that sum divided by the beam area, see *Flux* below), mean, median, *Std dev*
 (about the mean), *RMS (√⟨x²⟩)* (about zero, what CASA `imstat` calls rms; the
@@ -516,7 +524,7 @@ deviation). A *Peak* section gives the maximum and its position: the pixel
 (0-based, as in the probe readout) and the sky position in the frame and format
 set in the WCS menu. For an unresolved source the peak in Jy/beam is its flux
 density. The window opens as a tab of the [result row](#result-plots) under the image,
-named *<region> stats*: one tab per region (measuring the region again replaces its tab,
+named *<region> stats* (the sections stand side by side and long ones fill several columns, so a region's numbers fit the row without scrolling (the row opens tall enough for them, up to 60 % of the window); notes are paragraphs under them, and a popped-out tab reflows to the width of its window): one tab per region (measuring the region again replaces its tab,
 measuring another adds one, so regions can be compared), and deleting the region closes
 its tab. The tab takes the region's new name when it is renamed, and says so when the
 region was moved or resized after the measurement. The same figures are in the product's
@@ -525,7 +533,9 @@ its Σ / μ line. A double-click on that row brings the
 tab back.
 When the view is reduced, or the region reaches beyond the loaded
 part of the image, these are computed on the full-resolution file, and the
-subtitle says what they were computed on. Quote these figures, not the live
+subtitle says what they were computed on, and which layer (the base) when the window
+holds several. Mean, median, *Std dev*, RMS and σ_MAD carry the unit like the sum and the
+peak, in the window and in the product's parameters. Quote these figures, not the live
 readout. *Flux* gives the beam size and area Ω = π·BMAJ·BMIN/(4 ln 2) in
 pixels when there is a beam, the region's flux with its error in the unit the
 image allows, and the peak SNR in σ_MAD: Jy (or Jy km/s on a moment-0 map) for
@@ -580,7 +590,9 @@ about the median, iterating, in blocks (memory stays bounded on a 10⁴ × 10⁴
 image; a sample of at most 4 million pixels fixes the window, and every pixel
 is then measured inside it). For a Jy/beam image the window also gives the beam
 area in pixels and the same noise per pixel, in Jy/pixel (Jy/beam divided by
-the beam area): for an image in another unit the conversion is not shown.
+the beam area): for an image in another unit the conversion is not shown. The numbers
+open as an *Image Noise* tab of the [result row](#result-plots); estimating again
+replaces that tab.
 
 The regions are also listed in *Session Data*, under a *Regions* node, where
 each can be selected, hidden, renamed, deleted or exported
@@ -819,8 +831,11 @@ cut there.
   stay inside the plot whatever the range. The histogram follows the layer
   the colour bar is on (select another layer and it counts that layer's pixels in
   its unit), the markers follow the colour-map editor, and changing the display
-  unit counts the pixels again. A marker stays inside the plotted range
-  (untick *Clip* to reach the full one). On a logarithmic stretch the low end of
+  unit counts the pixels again. A marker stays inside the plotted range;
+  with *Clip* on, the view widens to keep a colour-range end you set beyond the 99.5 % value on
+  the plot, so it can be dragged, and the far outliers stay out. An end still at the data's
+  minimum or maximum (the default) does not widen it: it is drawn at the edge of the plot with
+  its value in the label. On a logarithmic stretch the low end of
   the colour map cannot be zero or negative: the marker keeps the value you gave
   it, and a dotted line with *colour map from …* in its label shows where the map
   really starts. `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log
@@ -833,8 +848,9 @@ cut there.
 
 ### Result plots
 
-Every plot a tool of the image window draws opens as a tab in one row under the
-image, the row the cube window uses for its spectra: the row / column profile of
+Every plot a tool of the image window draws, and the numbers of its tools (region
+statistics, the noise estimate, a result reopened from Session Data), opens as a tab in one row
+under the image (the cube window has the same row for the numbers of its tools): the row / column profile of
 the pixel probe, the profile along a path, the pixel histogram, an extracted
 spectrum, the angular power spectrum and a pulse profile. The row stays hidden
 until the first plot, takes about a quarter of the window and keeps the height
@@ -850,7 +866,7 @@ the pointer) and move it.
   title menu, puts it back as a tab. Closing the window closes the plot.
 - One plot per subject: asking again for the histogram, or for the profile of
   the same path, replaces the tab. Two different paths give two tabs.
-- The row's title menu (*Plots ▾*) lists the open plots, then the plots this window can
+- The row's title menu (*Results ▾*) lists the open plots and numbers, then the plots this window can
   open but has not: *Pixel histogram*, *Row / column profile*, *Profile along a path*,
   *Angular power spectrum* and, for a dynamic spectrum, *Extracted spectrum* and *Pulse
   profile*. Choosing one runs what the Tools menu entry of that plot does (for the

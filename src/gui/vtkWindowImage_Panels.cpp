@@ -755,6 +755,9 @@ void vtkWindowImage::layoutPanels()
     if (maximised >= 0)
         for (auto &ren : this->m_panelRenderers)
             ren->SetDraw(false);
+    // The region readout stands in the active panel's plot: it follows the panels' new places.
+    if (m_regionReadout && m_regionReadout->isVisible())
+        this->updateRegionReadout();
 }
 
 int vtkWindowImage::panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx)

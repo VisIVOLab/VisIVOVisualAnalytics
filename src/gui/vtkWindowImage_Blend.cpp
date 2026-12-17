@@ -600,6 +600,7 @@ void vtkWindowImage::syncRgbBars()
         // crowd the picture out (#883). The layer list has the whole name.
         bar->setTitle(titleFm.elidedText(p.name, Qt::ElideMiddle, visivo::colourbar::kTextWrapPx));
         bar->setNote(this->layerValueUnit(row));
+        bar->setSlimNote(true);   // the unit stays on the bar when many layers make it slim (#948)
         bar->setShown(true);
     }
     // The bars stand side by side by themselves while the channels have their own.
