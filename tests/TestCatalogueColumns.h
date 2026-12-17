@@ -33,5 +33,6 @@ private slots:
     void carryRulesKeepWhatWasHiddenWhenTheSameFileIsReadAgain();
     void layersRowSaysHowManySourcesAreShown();
     void aHiddenSourceHasNoRing();
+    void cmdClickPicksSeveralOnlyWithoutAToolArmed();
     void tableFollowsShowOnlyAndShowAll();
 };

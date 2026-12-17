@@ -668,8 +668,18 @@ Linux and Windows, or Shift-click) and right-click for *Show only selected (N)*,
 source is not drawn, labelled, hovered or picked, on the slice or on a moment map. It stays in
 the table, in grey italics with "(hidden)" after its name, so it can be brought back, and the
 *Catalogue sources* box under Layers reads *(12 of 788 shown)*. Reading the same file again
-keeps the same sources hidden; *Clear Catalogue Overlay* forgets them. The cube's catalogue
-overlay is not sent to the headset: there the catalogue is chosen in the VR view itself.
+keeps the same sources hidden; *Clear Catalogue Overlay* forgets them.
+
+Cmd-click (Ctrl on Linux and Windows) a source on the slice or a moment map to add it to the
+picked sources: its row joins the table's selection and every picked source gets the selection
+ring, so a few sources can be chosen on the image and then kept with *Show only selected*. A
+plain click goes back to one source. With a pointer tool armed (region, spectrum, PV path,
+lasso) the click belongs to the tool.
+
+The headset follows what is hidden. While a headset shows this cube, the hidden sources are
+sent to it and dropped from the catalogue layer it loaded itself (it matches them by name and
+position), and *Show all sources* or a new choice reaches it at once. A catalogue the headset
+did not load from the same file is left as it is.
 
 ### Export
 

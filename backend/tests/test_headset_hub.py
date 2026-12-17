@@ -15,6 +15,7 @@ from astropy.io import fits
 from httpx import AsyncClient
 
 from app import headset_hub as H
+from app.routers import headset as R
 from app import vr_bridge as B
 from tests.conftest import _TEST_TOKEN
 
@@ -169,6 +170,31 @@ async def test_commands_delivery_replacement_and_ack(client, auth_headers):
     r3 = (await _show(client, h, client="page-1")).json()
     stale = await _poll(client, h, "page-1", after=H._last_seq + 1000)
     assert [c["seq"] for c in stale["commands"]] == [r3["seq"]]
+
+
+async def test_catalogue_filter_command_is_queued_and_replaced(client, auth_headers):
+    """The desktop's hidden catalogue sources reach the page (issue #974); a newer set replaces the older."""
+    h = await _session(client, auth_headers)
+    await _hello(client, h, "page-1")
+
+    async def send(sources, **extra):
+        return await client.post("/v1/vr/headset/command", headers=h, json={
+            "client": "page-1", "type": "catalogue_filter", "dataset_id": "ds-1", "path": "/data/a.fits",
+            "sources": sources, **extra})
+
+    r1 = await send({"mode": "hide", "entries": [["G1", 10.5, -0.25], ["G2", 11.0, 0.5]]})
+    assert r1.status_code == 200, r1.text
+    r2 = await send({"mode": "only", "entries": [["G2", 11.0, 0.5]]})
+    got = await _poll(client, h, "page-1")
+    assert got["commands"] == [{"seq": r2.json()["seq"], "type": "catalogue_filter", "dataset_id": "ds-1",
+                                "path": "/data/a.fits",
+                                "sources": {"mode": "only", "entries": [["G2", 11.0, 0.5]]}}]
+    # Show all is an empty hide; a wrong mode, a malformed entry or too many sources are 422.
+    assert (await send({"mode": "hide", "entries": []})).status_code == 200
+    assert (await send({"mode": "keep", "entries": []})).status_code == 422
+    assert (await send({"mode": "hide", "entries": [["G1", 1.0]]})).status_code == 422
+    too_many = [["s", 1.0, 2.0]] * (R.MAX_FILTER_SOURCES + 1)
+    assert (await send({"mode": "hide", "entries": too_many})).status_code == 422
 
 
 async def test_commands_are_bounded_per_page():

@@ -32,6 +32,7 @@
 #include "vtkLegendScaleActorWCS.h"
 #include "wcs.h"
 
+#include <QGuiApplication>
 #include <QVTKInteractor.h>
 #include <vtkActor.h>
 #include <vtkAxisActor2D.h>
@@ -223,7 +224,12 @@ void vtkWindowCube::toggleProbeFreeze()
         return;
     }
 
-    if (this->catalogueOverlayLoaded && !this->pvModeActive && this->regionMode == RegionMode::None) {
+    // Cmd-click picks several sources (#974) only with no pointer tool armed: with one armed the
+    // modified click is the tool's, as the plain one is.
+    const bool cmdWithTool = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)
+            && this->m_pointerGroup && this->m_pointerGroup->checkedAction();
+    if (this->catalogueOverlayLoaded && !this->pvModeActive && this->regionMode == RegionMode::None
+        && !cmdWithTool) {
         this->refreshCatalogueOverlayInteraction(position[0], position[1], true);
         if (this->selectedCatalogueSourceIndex >= 0) {
             this->sliceWin->Render();

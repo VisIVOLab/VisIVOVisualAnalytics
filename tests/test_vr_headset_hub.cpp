@@ -484,6 +484,70 @@ void TestVrHeadsetHub::aClassificationBecomesTableEntries()
     QCOMPARE(value(entries.at(2), u"vr_flag"_s), u"doubtful"_s);
 }
 
+void TestVrHeadsetHub::hiddenCatalogueSourcesGoByNameAndPosition()
+{
+    // The headset loads its own catalogue: the hidden sources go by name and position (#974).
+    const auto entry = [](const QString &label, double lon, double lat) {
+        CatalogueOverlayEntry e;
+        e.label = label;
+        e.raDeg = lon;
+        e.decDeg = lat;
+        return e;
+    };
+    std::vector<CatalogueOverlayEntry> entries{ entry(u"A"_s, 10.5, -0.25), entry(u"B"_s, 11.0, 0.5),
+                                                entry(u"C"_s, 12.0, 1.0), entry(u"D"_s, 13.0, 2.0) };
+    VrLink::Inputs in;
+    in.datasetId = u"ds-cube"_s;
+    in.path = u"/data/cube.fits"_s;
+    in.token = u"secret-token"_s;
+
+    // Show all: an empty hide, so the page brings every source back.
+    VrHub::CatalogueFilter all = VrHub::catalogueFilter(in, entries, {}, u"q3"_s);
+    QCOMPARE(all.body.value(u"type"_s).toString(), u"catalogue_filter"_s);
+    QCOMPARE(all.body.value(u"client"_s).toString(), u"q3"_s);
+    QCOMPARE(all.body.value(u"dataset_id"_s).toString(), u"ds-cube"_s);
+    QCOMPARE(all.body.value(u"sources"_s).toObject().value(u"mode"_s).toString(), u"hide"_s);
+    QCOMPARE(all.named, 0);
+    QVERIFY(all.complete);
+
+    // One of four hidden: the short list is the hidden one.
+    VrHub::CatalogueFilter one = VrHub::catalogueFilter(in, entries, { 1 });
+    QJsonObject src = one.body.value(u"sources"_s).toObject();
+    QCOMPARE(src.value(u"mode"_s).toString(), u"hide"_s);
+    QCOMPARE(src.value(u"entries"_s).toArray(), (QJsonArray{ QJsonArray{ u"B"_s, 11.0, 0.5 } }));
+    QVERIFY(!one.body.contains(u"client"_s));
+
+    // Three of four hidden (Show only selected on C): the shorter list is the kept one.
+    VrHub::CatalogueFilter only = VrHub::catalogueFilter(in, entries, { 0, 1, 3 });
+    src = only.body.value(u"sources"_s).toObject();
+    QCOMPARE(src.value(u"mode"_s).toString(), u"only"_s);
+    QCOMPARE(src.value(u"entries"_s).toArray(), (QJsonArray{ QJsonArray{ u"C"_s, 12.0, 1.0 } }));
+
+    // A shown source with no position cannot be named: "hide", and the hidden ones go.
+    entries[2].frame = CatalogueOverlayEntry::Frame::Image;
+    entries[2].hasSkyPosition = false;
+    VrHub::CatalogueFilter noPos = VrHub::catalogueFilter(in, entries, { 0, 1, 3 });
+    QCOMPARE(noPos.body.value(u"sources"_s).toObject().value(u"mode"_s).toString(), u"hide"_s);
+    QCOMPARE(noPos.named, 3);
+    QVERIFY(noPos.complete);
+    // A hidden source with no position cannot be told to the page.
+    VrHub::CatalogueFilter hiddenNoPos = VrHub::catalogueFilter(in, entries, { 2 });
+    QVERIFY(!hiddenNoPos.complete);
+
+    // Too many for one command: the list is cut, and it says so.
+    std::vector<CatalogueOverlayEntry> many;
+    for (int i = 0; i < 3000; ++i)
+        many.push_back(entry(QStringLiteral("S%1").arg(i), i * 0.001, 0.0));
+    QSet<int> hiddenMany;
+    for (int i = 0; i < 1300; ++i)
+        hiddenMany.insert(i);
+    const VrHub::CatalogueFilter cut = VrHub::catalogueFilter(in, many, hiddenMany);
+    QCOMPARE(cut.body.value(u"sources"_s).toObject().value(u"mode"_s).toString(), u"hide"_s);
+    QCOMPARE(cut.named, VrHub::kMaxFilterSources);
+    QVERIFY(!cut.complete);
+    QVERIFY(!QJsonDocument(cut.body).toJson().contains("secret-token"));
+}
+
 void TestVrHeadsetHub::aLabelMaskGoesAsAMaskLayer()
 {
     // The Workspace's collision numbers too: a second save is x_vr_mask_1.fits.

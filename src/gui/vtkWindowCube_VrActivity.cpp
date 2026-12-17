@@ -170,6 +170,8 @@ void vtkWindowCube::refreshHeadsetPresence()
                             u"VR Headset…"_s);
     }
     this->refreshHeadsetActivityEnabled();
+    // A headset that began showing this cube is told what is hidden here (#974).
+    this->syncCatalogueFilterToHeadset(false);
     if (this->m_headsetWatch) {
         const bool connected = !headsets.isEmpty() && (!this->m_headsetHub || this->m_headsetHub->supported());
         this->m_headsetWatch->setEnabled(connected);
@@ -275,6 +277,74 @@ void vtkWindowCube::showCubeOnHeadset()
         BackendClient client(in.baseUrl, in.token);
         client.setSessionId(in.sessionId);
         return client.sendVrHeadsetCommand(body);
+    }));
+}
+
+void vtkWindowCube::syncCatalogueFilterToHeadset(bool force)
+{
+    if (!this->m_headsetHub)
+        return;
+    const QList<VrHub::Headset> headsets = this->m_headsetHub->headsets();
+    QSet<QString> showing;
+    const VrLink::Inputs in = this->vrHeadsetInputs();
+    QList<VrHub::Headset> mine;
+    for (const VrHub::Headset &h : headsets) {
+        const bool shows = VrHub::showsCube(h, in.datasetId, in.path)
+                || (!this->m_headsetShownPath.isEmpty() && VrHub::showsCube(h, {}, this->m_headsetShownPath));
+        if (!shows)
+            continue;
+        showing.insert(h.client);
+        const bool told = this->m_catalogueFilterTold.contains(h.client);
+        // Not changed, not told before, nothing hidden: nothing to say.
+        if (force ? (this->catalogueOverlayHidden.isEmpty() && !told) : (this->catalogueOverlayHidden.isEmpty() || told))
+            continue;
+        mine.append(h);
+    }
+    // A headset that left, or shows another cube, is told again when it comes back.
+    this->m_catalogueFilterTold.intersect(showing);
+    if (mine.isEmpty())
+        return;
+    if (this->m_catalogueFilterInFlight) {
+        this->m_catalogueFilterPending = true;
+        return;
+    }
+    const bool nonEmpty = !this->catalogueOverlayHidden.isEmpty();
+    QList<VrHub::CatalogueFilter> filters;
+    bool complete = true;
+    for (const VrHub::Headset &h : mine) {
+        // The cube the headset shows (a variable of the run has a path of its own).
+        VrLink::Inputs target = in;
+        target.datasetId = h.cube.datasetId;
+        target.path = h.cube.path;
+        const VrHub::CatalogueFilter f = VrHub::catalogueFilter(target, this->catalogueOverlayEntries,
+                                                                this->catalogueOverlayHidden, h.client);
+        complete = complete && f.complete;
+        filters.append(f);
+        if (nonEmpty)
+            this->m_catalogueFilterTold.insert(h.client);
+        else
+            this->m_catalogueFilterTold.remove(h.client);
+    }
+    if (!complete && force)
+        this->statusBar()->showMessage(
+                u"Too many hidden sources to send them all: the headset may show more than this window."_s, 8000);
+    this->m_catalogueFilterInFlight = true;
+    auto *watcher = new QFutureWatcher<int>(this);
+    QObject::connect(watcher, &QFutureWatcher<int>::finished, this, [this, watcher]() {
+        watcher->deleteLater();
+        this->m_catalogueFilterInFlight = false;
+        if (this->m_catalogueFilterPending) {
+            this->m_catalogueFilterPending = false;
+            this->syncCatalogueFilterToHeadset(true);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([in, filters]() {
+        BackendClient client(in.baseUrl, in.token);
+        client.setSessionId(in.sessionId);
+        // A headset that is gone answers 404: the next presence poll drops it.
+        for (const VrHub::CatalogueFilter &f : filters)
+            client.sendVrHeadsetCommand(f.body);
+        return 0;
     }));
 }
 

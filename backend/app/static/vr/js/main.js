@@ -4032,7 +4032,8 @@ const hub = HUB.createHub({
   transport: HUB.transportOf(window.location, isPaired()),
   label: HUB.headsetLabel(navigator.userAgent),
   auth: hubAuth,
-  onCommand: (cmd) => (cmd.type === 'mask' ? maskFromDesktop(cmd) : showFromDesktop(cmd)),
+  onCommand: (cmd) => (cmd.type === 'mask' ? maskFromDesktop(cmd)
+    : cmd.type === 'catalogue_filter' ? filterFromDesktop(cmd) : showFromDesktop(cmd)),
   onWatch: (cmd) => spectator.command(cmd),
   launch: () => appLaunch.id,
   log: (level, event, message) => shell.log(level, event, message),
@@ -4154,6 +4155,11 @@ function maskFromDesktop(cmd) {
     return;
   }
   loadMaskCommand(cmd);
+}
+/** The sources the desktop hid in its catalogue overlay (#974): dropped from the catalogue layer, live. */
+function filterFromDesktop(cmd) {
+  const n = layers ? layers.setSourceFilter(cmd.sources) : 0;
+  shell.log('info', 'hub-catalogue-filter', `${cmd.sources && cmd.sources.mode}: ${(cmd.sources && cmd.sources.entries || []).length} named, ${n} hidden here, command ${cmd.seq}`);
 }
 function loadMaskCommand(cmd) {
   const name = HUB.fileName(cmd.path) || cmd.dataset_id;

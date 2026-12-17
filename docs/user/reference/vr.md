@@ -390,6 +390,10 @@ opens the source list: sort, visit (*◂ Prev*, *Next ▸*), classify with flags
 and notes, add sources found by eye (*+ Found*), and *Send* a VOTable with a
 `vr_flag` column to the desktop.
 
+Sources hidden in the cube window's Catalogue table (*Hide selected*, *Show only
+selected*) are hidden here too while the headset shows that cube, and *Show all
+sources* on the desktop brings them back.
+
 ### Full detail in the centre of the view
 
 Hold your head still for about half a second and the centre of the view

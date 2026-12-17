@@ -201,6 +201,14 @@ inline bool canHighlight(int index, std::size_t sourceCount, const QSet<int> &hi
             && !hiddenEntries.contains(index);
 }
 
+/// Whether a click on a source adds it to the picked set (Cmd-click on macOS, Ctrl elsewhere) in
+/// the cube window (#974): a modifier on the plain source pick, never a tool of its own. With a
+/// pointer tool armed the click belongs to the tool, as it does without the modifier.
+inline bool picksSeveralSources(bool controlHeld, bool pointerToolArmed)
+{
+    return controlHeld && !pointerToolArmed;
+}
+
 /// How many sources are hidden by the user alone (the cube window has no bands to switch
 /// off): the bands of one VLKB source are one source, hidden when all its entries are.
 inline int hiddenSourceCount(const std::vector<CatalogueOverlayEntry> &entries,

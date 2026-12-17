@@ -26,6 +26,7 @@ private slots:
     void aClassificationOpensInTheCatalogueTable();
     void aClassificationBecomesTableEntries();
     void aLabelMaskGoesAsAMaskLayer();
+    void hiddenCatalogueSourcesGoByNameAndPosition();
     void productRecipeBecomesProvenance();
     void productIdIsStableAcrossOpens();
     void aMomentOfASelectionNamesItsMask();

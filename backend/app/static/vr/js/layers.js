@@ -904,6 +904,16 @@ export function createLayers(ctx) {
     }
   }
 
+  /** The overlay's sources the desktop hid (#974), computed once per overlay and filter. */
+  let hiddenCache = { overlay: null, filter: null, hidden: null };
+  function hiddenOverlaySources() {
+    if (!L.overlay || !L.sourceFilter) return null;
+    if (hiddenCache.overlay !== L.overlay || hiddenCache.filter !== L.sourceFilter) {
+      hiddenCache = { overlay: L.overlay, filter: L.sourceFilter, hidden: CT.hiddenSources(L.overlay, L.sourceFilter) };
+    }
+    return hiddenCache.hidden;
+  }
+
   /** The overlay in the cube's current box (clipping box, depth): its lines
    *  uploaded; its labels go with the cube's (main.js rebuildDecorations). */
   function placeOverlay() {
@@ -911,9 +921,11 @@ export function createLayers(ctx) {
     // labels nearest the current source, the current source's bracket and
     // the sources found by eye.
     const deco = ctx.sourceDecor && state.info ? ctx.sourceDecor() : null;
+    // The sources the desktop hid (#974): out of the layer, with the source list's own thinning.
+    const drawn = CT.drawnExcept(hiddenOverlaySources(), deco ? deco.opts.drawn : null);
     L.overlaySegs = L.overlay && state.info
       ? CT.overlaySegments(L.overlay, state.info.full_shape, state.extent, state.clip,
-        { labels: L.s.catLabels, pins: L.s.catPins, ...(deco ? deco.opts : {}) })
+        { labels: L.s.catLabels, pins: L.s.catPins, ...(deco ? deco.opts : {}), ...(drawn ? { drawn } : {}) })
       : null;
     L.listSegs = deco ? deco.segs : [];
     R.setLines([...(L.overlaySegs ? L.overlaySegs.segs : []), ...L.listSegs], catLines);
@@ -1308,6 +1320,18 @@ export function createLayers(ctx) {
         await openComponents(b, set, pairing.path, load);
       }
       return true;
+    },
+    /**
+     * The sources the desktop hid in its catalogue overlay (#974): a hub
+     * `catalogue_filter` command's `sources`. Kept across overlay loads (the
+     * page may load its catalogue after the desktop sent it); an empty hide
+     * is Show all. Returns how many of the page's sources it hides now.
+     */
+    setSourceFilter(sources) {
+      L.sourceFilter = CT.parseSourceFilter(sources);
+      rebuildOverlay();
+      const hidden = hiddenOverlaySources();
+      return hidden ? hidden.size : 0;
     },
     /** A cube was installed: back to the cube mode, its overlay forgotten. */
     onCube() {

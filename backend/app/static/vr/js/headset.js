@@ -295,10 +295,11 @@ export function commandsQuery(client, after, wait = POLL_WAIT_S) {
   return new URLSearchParams({ client, after: String(Math.max(0, Math.floor(after) || 0)), wait: String(wait) });
 }
 
-/** A command the page can act on: a `show` (a cube) or a `mask` (a label
- *  mask over the cube on show, #282) with a dataset id and a path. */
+/** A command the page can act on: a `show` (a cube), a `mask` (a label
+ *  mask over the cube on show, #282) or a `catalogue_filter` (the sources the
+ *  desktop hid, #974) with a dataset id and a path. */
 export function commandUsable(cmd) {
-  return !!cmd && Number.isInteger(cmd.seq) && cmd.seq > 0 && (cmd.type === 'show' || cmd.type === 'mask')
+  return !!cmd && Number.isInteger(cmd.seq) && cmd.seq > 0 && (cmd.type === 'show' || cmd.type === 'mask' || cmd.type === 'catalogue_filter')
     && typeof cmd.dataset_id === 'string' && !!cmd.dataset_id && typeof cmd.path === 'string' && !!cmd.path;
 }
 

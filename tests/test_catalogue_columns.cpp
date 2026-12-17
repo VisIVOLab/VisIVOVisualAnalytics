@@ -346,6 +346,14 @@ void TestCatalogueColumns::aHiddenSourceHasNoRing()
     QVERIFY(vo::canHighlight(2, 4, {}));        // shown again
 }
 
+void TestCatalogueColumns::cmdClickPicksSeveralOnlyWithoutAToolArmed()
+{
+    QVERIFY(vo::picksSeveralSources(true, false));    // Cmd-click, no tool: adds to the picked set
+    QVERIFY(!vo::picksSeveralSources(false, false));  // a plain click selects one source
+    QVERIFY(!vo::picksSeveralSources(true, true));    // a tool is armed: the click is the tool's
+    QVERIFY(!vo::picksSeveralSources(false, true));
+}
+
 void TestCatalogueColumns::tableFollowsShowOnlyAndShowAll()
 {
     // The table fed the way the cube window feeds it: its own hidden set, changed by Show only

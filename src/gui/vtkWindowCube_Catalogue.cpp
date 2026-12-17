@@ -126,6 +126,7 @@
 #include <QList>
 #include <QMetaObject>
 #include <QMenu>
+#include <QGuiApplication>
 #include <QScopedValueRollback>
 #include <QMessageBox>
 #include <QJsonDocument>
@@ -285,6 +286,7 @@ bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &p
     this->catalogueOverlayLabelIndices.clear();
     this->hoveredCatalogueSourceIndex = -1;
     this->selectedCatalogueSourceIndex = -1;
+    this->m_cataloguePicked.clear();
     int skippedProjection = 0;
     for (const CatalogueOverlayEntry &entry : parsed.entries) {
         CatalogueOverlayEntry storedEntry = entry;
@@ -367,6 +369,7 @@ bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &p
         this->actionClearCatalogueOverlay->setEnabled(true);
     }
     this->setCatalogueOverlayVisible(true);
+    this->syncCatalogueFilterToHeadset(true);   // what is hidden in this overlay, for the headset (#974)
     // One message, and it carries the caveat: a separate warning shown before
     // this line was simply overwritten by it.
     const QString loaded =
@@ -441,6 +444,7 @@ void vtkWindowCube::clearCatalogueOverlay()
     this->catalogueOverlaySourceKey.clear();
     this->hoveredCatalogueSourceIndex = -1;
     this->selectedCatalogueSourceIndex = -1;
+    this->m_cataloguePicked.clear();
     this->catalogueOverlayPoints->Reset();
     this->catalogueOverlayCells->Reset();
     this->catalogueOverlayData->Modified();
@@ -489,6 +493,7 @@ void vtkWindowCube::clearCatalogueOverlay()
     this->updateCatalogueInfoPanel();
     this->sliceWin->Render();
     this->momentWin->Render();
+    this->syncCatalogueFilterToHeadset(true);   // nothing hidden any more (#974)
 }
 
 void vtkWindowCube::setCatalogueOverlayVisible(bool visible)
@@ -580,11 +585,13 @@ void vtkWindowCube::rebuildCatalogueOverlay()
     this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
                                            this->catalogueSelectionOverlayCells,
                                            this->catalogueSelectionOverlayData,
-                                           this->selectedCatalogueSourceIndex);
+                                           this->selectedCatalogueSourceIndex, this->m_cataloguePicked);
     this->sliceCatalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
     this->momentCatalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
-    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+    this->sliceCatalogueSelectionOverlayActor->SetVisibility(
+            (this->catalogueSelectionDrawn() || !this->m_cataloguePicked.isEmpty()) ? 1 : 0);
+    this->momentCatalogueSelectionOverlayActor->SetVisibility(
+            (this->catalogueSelectionDrawn() || !this->m_cataloguePicked.isEmpty()) ? 1 : 0);
     this->updateCatalogueOverlayLabels();
 }
 
@@ -677,8 +684,10 @@ void vtkWindowCube::updateCatalogueOverlayLabels()
             && this->hoveredCatalogueSourceIndex != this->selectedCatalogueSourceIndex;
     this->sliceCatalogueHoverOverlayActor->SetVisibility(showHover ? 1 : 0);
     this->momentCatalogueHoverOverlayActor->SetVisibility(showHover ? 1 : 0);
-    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
-    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+    this->sliceCatalogueSelectionOverlayActor->SetVisibility(
+            (this->catalogueSelectionDrawn() || !this->m_cataloguePicked.isEmpty()) ? 1 : 0);
+    this->momentCatalogueSelectionOverlayActor->SetVisibility(
+            (this->catalogueSelectionDrawn() || !this->m_cataloguePicked.isEmpty()) ? 1 : 0);
 }
 
 void vtkWindowCube::refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick)
@@ -714,7 +723,17 @@ void vtkWindowCube::refreshCatalogueOverlayInteraction(int displayX, int display
 
     if (fromClick) {
         qDebug().noquote() << QStringLiteral("[catalogue:cube] select index=%1").arg(hoveredIndex);
-        this->setSelectedCatalogueSourceIndex(hoveredIndex);
+        // Cmd-click (Ctrl elsewhere) adds the source to the ones picked together (#974), as in the
+        // image window; with a pointer tool armed the click is the tool's. One that misses every
+        // source leaves the picked set as it is.
+        const bool toolArmed = this->m_pointerGroup && this->m_pointerGroup->checkedAction();
+        if (visivo::overlays::picksSeveralSources(
+                    QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier), toolArmed)) {
+            if (hoveredIndex >= 0)
+                this->toggleCataloguePicked(hoveredIndex);
+        } else {
+            this->setSelectedCatalogueSourceIndex(hoveredIndex);
+        }
     }
 
     this->updateCatalogueOverlayLabels();
@@ -764,7 +783,7 @@ int vtkWindowCube::catalogueSourceIndexNearDisplayPosition(int displayX, int dis
 }
 
 void vtkWindowCube::rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellArray *cells, vtkPolyData *data,
-                                                     int sourceIndex)
+                                                     int sourceIndex, const QSet<int> &also)
 {
     if (!points || !cells || !data) {
         return;
@@ -772,13 +791,19 @@ void vtkWindowCube::rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellA
     points->Reset();
     cells->Reset();
 
-    // A hidden source has no ring either (#967).
-    if (visivo::overlays::canHighlight(sourceIndex, this->catalogueOverlayEntries.size(),
-                                       this->catalogueOverlayHidden)
-        && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourceFirstPolyline.size()
-        && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourcePolylineCount.size()) {
-        const int first = this->catalogueOverlaySourceFirstPolyline[sourceIndex];
-        const int count = this->catalogueOverlaySourcePolylineCount[sourceIndex];
+    QList<int> rings{ sourceIndex };
+    for (const int i : also)
+        if (i != sourceIndex)
+            rings.append(i);
+    for (const int ring : rings) {
+        // A hidden source has no ring either (#967).
+        if (!visivo::overlays::canHighlight(ring, this->catalogueOverlayEntries.size(),
+                                            this->catalogueOverlayHidden)
+            || static_cast<std::size_t>(ring) >= this->catalogueOverlaySourceFirstPolyline.size()
+            || static_cast<std::size_t>(ring) >= this->catalogueOverlaySourcePolylineCount.size())
+            continue;
+        const int first = this->catalogueOverlaySourceFirstPolyline[ring];
+        const int count = this->catalogueOverlaySourcePolylineCount[ring];
         for (int polylineIndex = first; polylineIndex < first + count; ++polylineIndex) {
             if (polylineIndex < 0
                 || static_cast<std::size_t>(polylineIndex) >= this->catalogueOverlayPolylines.size()) {
@@ -904,7 +929,25 @@ void vtkWindowCube::ensureCatalogueDock()
     // A Cmd-click that takes the current row out of the selection leaves no source selected.
     QObject::connect(this->catalogueTableView->selectionModel(), &QItemSelectionModel::selectionChanged,
                      this, [this]() {
-        if (this->syncingCatalogueSelection || this->selectedCatalogueSourceIndex < 0)
+        if (this->syncingCatalogueSelection)
+            return;
+        // Several rows (Cmd/Shift-click here, Cmd-click on the slice) are ringed on the slice (#974).
+        const QSet<int> rows = this->tableSelectedCatalogueEntries();
+        const QSet<int> picked = rows.size() > 1 ? rows : QSet<int>{};
+        if (picked != this->m_cataloguePicked) {
+            this->m_cataloguePicked = picked;
+            this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
+                                                   this->catalogueSelectionOverlayCells,
+                                                   this->catalogueSelectionOverlayData,
+                                                   this->selectedCatalogueSourceIndex, picked);
+            this->sliceCatalogueSelectionOverlayActor->SetVisibility(
+                    (this->catalogueSelectionDrawn() || !picked.isEmpty()) ? 1 : 0);
+            this->momentCatalogueSelectionOverlayActor->SetVisibility(
+                    (this->catalogueSelectionDrawn() || !picked.isEmpty()) ? 1 : 0);
+            this->sliceWin->Render();
+            this->momentWin->Render();
+        }
+        if (this->selectedCatalogueSourceIndex < 0)
             return;
         if (!this->tableSelectedCatalogueEntries().contains(this->selectedCatalogueSourceIndex)) {
             const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
@@ -1035,6 +1078,7 @@ void vtkWindowCube::catalogueHiddenSourcesChanged()
     this->refreshCatalogueLayerLabel();
     this->sliceWin->Render();
     this->momentWin->Render();
+    this->syncCatalogueFilterToHeadset(true);   // the headset drops the same sources (#974)
 }
 
 void vtkWindowCube::refreshCatalogueLayerLabel()
@@ -1088,15 +1132,47 @@ void vtkWindowCube::setSelectedCatalogueSourceIndex(int index)
     }
 
     this->selectedCatalogueSourceIndex = index;
+    // A plain selection is one source: the ones picked together are let go (#974).
+    if (!this->m_catalogueSelectionFromTable && !this->m_catalogueCmdPick)
+        this->m_cataloguePicked.clear();
     this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
                                            this->catalogueSelectionOverlayCells,
                                            this->catalogueSelectionOverlayData,
-                                           this->selectedCatalogueSourceIndex);
+                                           this->selectedCatalogueSourceIndex, this->m_cataloguePicked);
     this->updateCatalogueInfoPanel();
     this->updateCatalogueOverlayLabels();
     this->sliceWin->Render();
     this->momentWin->Render();
     emit this->catalogueSourceSelectionChanged(index);
+}
+
+void vtkWindowCube::toggleCataloguePicked(int index)
+{
+    if (!this->catalogueTableView || !this->catalogueTableModel || !this->catalogueTableView->selectionModel()
+        || this->catalogueOverlayHidden.contains(index))
+        return;
+    const QModelIndex row = this->catalogueTableModel->indexForEntry(index);
+    if (!row.isValid())
+        return;
+    if (row.parent().isValid())
+        this->catalogueTableView->expand(row.parent());
+    // The table's selection is what Show only / Hide selected act on: the click toggles the
+    // source's row in it, the rest of the set stays.
+    const QScopedValueRollback<bool> cmd(this->m_catalogueCmdPick, true);
+    auto *model = this->catalogueTableView->selectionModel();
+    const bool added = !model->isRowSelected(row.row(), row.parent());
+    model->select(row, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
+    if (added) {
+        const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
+        this->setSelectedCatalogueSourceIndex(index);
+    }
+    const int n = this->tableSelectedCatalogueEntries().size();
+    this->statusBar()->showMessage(
+            n > 1 ? u"%1 sources picked: right-click in the Catalogue table to keep or hide them."_s.arg(n)
+                  : u"Cmd-click another source to pick several."_s,
+            4000);
+    this->sliceWin->Render();
+    this->momentWin->Render();
 }
 
 bool vtkWindowCube::catalogueSelectionDrawn() const
