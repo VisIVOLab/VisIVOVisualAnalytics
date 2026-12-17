@@ -556,6 +556,14 @@ Rules that decide availability:
   Region* a region, *Analyse Region* and *Delete Region*
   a selected region (*Region Properties…* is the right-click menu of a region and its
   double-click, not a tool), *Overlay Slice on an Open Image* an open image viewer.
+- A tool that runs once (*Compute Moment*, *Estimate Noise*, *Channel Maps*, the line-width
+  map, baseline subtraction, stacking, *Isosurface Levels*, *Angular Power Spectrum*, *Skeleton /
+  Voids*, *Gaussian Components*, *CO Isotopologues (LTE)*) is lit only while its settings are
+  open in *Inspector ▸ Parameters*: once it has produced its result its button goes off and its
+  settings close, and *Estimate Noise* leaves its region outlined while the result window is
+  open. A run that fails, a baseline that carries a warning, and the tools whose settings hold
+  the result (*Spectral Line Fit*) keep the settings open. *Show Contours* goes off when its
+  last contour set is deleted, or its map removed.
 - Tools that need a spectral third axis (line-width map, baseline subtraction,
   stacking, polarimetry, source finding, kinematic model) are hidden when
   `CTYPE3` is spatial, as in a VBT volume. Catalogue tools are hidden without a

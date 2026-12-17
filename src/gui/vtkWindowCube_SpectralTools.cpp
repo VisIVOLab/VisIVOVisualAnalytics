@@ -197,6 +197,9 @@ void vtkWindowCube::runLinewidth()
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
+                // It has run: its button is lit only while its block is open, and the block
+                // has nothing left to ask (the result is a product; a failure stays in it).
+                ToolRowText::releasePanelTool(self->ui->actionLinewidthMap);
             });
 }
 
@@ -378,6 +381,9 @@ void vtkWindowCube::runBaseline()
                 if (block)
                     block->setStatus(shortMsg);
                 self->statusBar()->showMessage(shortMsg, 12000);
+                // A caveat is read in the block, so a run that has one keeps it open.
+                if (result.warning.isEmpty())
+                    ToolRowText::releasePanelTool(self->ui->actionBaselineSubtract);
             });
 }
 
@@ -525,5 +531,6 @@ void vtkWindowCube::runStack()
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
+                ToolRowText::releasePanelTool(self->ui->actionStackCubes);   // it has run (#969)
             });
 }

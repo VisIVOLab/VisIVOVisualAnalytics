@@ -245,7 +245,33 @@ void vtkWindowCube::dropProductContourSet(int index)
     if (onSlice && this->sliceWin)
         this->sliceWin->Render();
     if (slot >= 0 && m_paneViews[slot])
-        m_paneViews[slot]->render();
+        m_paneViews[slot]->render();    this->releaseContoursToolIfIdle();
+}
+
+bool vtkWindowCube::anyContourSetShown() const
+{
+    if (m_sliceContoursStarted && m_contourLayer && m_contourLayer->visible())
+        return true;
+    for (const ProductContourSet &set : m_productContours)
+        if (set.layer && set.layer->visible())
+            return true;
+    for (auto it = m_externalMaps.cbegin(); it != m_externalMaps.cend(); ++it)
+        if (it->layer && it->contoursOn)
+            return true;
+    return this->pvDiagramWidget && this->pvDiagramWidget->contoursVisible();
+}
+
+void vtkWindowCube::releaseContoursToolIfIdle()
+{
+    // Queued: this is reached from loops over the sets, and turning the tool off walks them.
+    QTimer::singleShot(0, this, [this]() {
+        if (!m_actContours || !m_actContours->isChecked() || this->anyContourSetShown())
+            return;
+        // An off, not a press: with no set shown on the source in use, a press would start
+        // that source's contours instead (onContoursActionToggled).
+        const QScopedValueRollback<bool> off(m_contoursGateUnarm, true);
+        m_actContours->setChecked(false);
+    });
 }
 
 // ── The "Contours of" box ────────────────────────────────────────────────────
@@ -477,6 +503,7 @@ void vtkWindowCube::dropPvContourSet()
     // off the plot, replots it and frees the engine.
     if (this->pvDiagramWidget && this->pvDiagramWidget->hasContours())
         this->pvDiagramWidget->deleteContours();
+    this->releaseContoursToolIfIdle();
 }
 
 void vtkWindowCube::setEditedContoursShown(bool on)
@@ -545,6 +572,7 @@ void vtkWindowCube::deleteEditedContourSet()
     this->showEditedContourSet();
     this->statusBar()->showMessage(u"Deleted the contours of %1."_s.arg(t.name), 4000);
     this->renderContourViews(t.id);
+    this->releaseContoursToolIfIdle();   // the last set is gone: so is the lit button (#969)
 }
 
 vtkWindowCube::ContourSource vtkWindowCube::activeContourSource() const

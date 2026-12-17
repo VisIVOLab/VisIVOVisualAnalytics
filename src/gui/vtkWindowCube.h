@@ -4241,6 +4241,12 @@ protected:
     bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
     bool m_contoursOnBeforeGate{ false };  ///< the view gate switched the tool off while it was on
     bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
+    /// Some contour set (the slice's, a map's, an added map's or the PV diagram's) is drawn.
+    bool anyContourSetShown() const;
+    /// After a set was deleted or its map removed: when none is drawn any more, the tool goes
+    /// off with its block (queued, the caller may be walking the sets). The image window does
+    /// the same (releaseContourToolIfIdle).
+    void releaseContoursToolIfIdle();
     /// The source Show Contours works on: the map of the active pane (or the PV
     /// diagram), else the slice when it is on screen, else the first map a pane shows.
     struct ContourSource

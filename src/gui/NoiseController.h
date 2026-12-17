@@ -99,6 +99,11 @@ signals:
     /// The block is gone (closeSettings()): the window releases its slot.
     void settingsClosed();
 
+    /// An estimate has landed and its result window is up. The tool has nothing left to ask:
+    /// the window releases its button, and the block closes WITHOUT clearing the region
+    /// overlay, which the result window now owns.
+    void estimateShown();
+
     /// The recipe of the result window just shown, so the product can put the
     /// same window back on screen later (ToolResultDialog::makeRecord). Emitted
     /// immediately before noiseProvenanceReady's product is registered.
@@ -137,6 +142,7 @@ private:
     /// Bumped by every estimate; whoever wants to clear the overlay must still
     /// hold the current value.
     quint64 m_previewGeneration{ 0 };
+    bool m_keepPreviewOnClose{ false };   ///< set while estimateShown() is being handled
     /// The region block, alive while the tool is on in Tools, and the progress sheet.
     QPointer<NoiseRegionBlock> m_regionBlock;
     QPointer<QProgressDialog> m_progressSheet;

@@ -176,8 +176,10 @@ void NoiseController::closeSettings()
         block->deleteLater();
     m_regionBlock.clear();
     // Only if nothing newer owns the overlay: the user can run an estimate, switch
-    // the tool off, and still have a result window showing the region it sampled.
-    this->clearPreviewIfCurrent(m_previewGeneration);
+    // the tool off, and still have a result window showing the region it sampled. A block
+    // closed because its estimate landed leaves the overlay to that window (#969).
+    if (!m_keepPreviewOnClose)
+        this->clearPreviewIfCurrent(m_previewGeneration);
 }
 
 void NoiseController::runEstimate(NoiseRegionBlock *block)
@@ -444,6 +446,10 @@ void NoiseController::showResult(const CubeNoiseEstimateResult &result)
     if (auto *win = qobject_cast<QMainWindow *>(m_parentWindow)) {
         win->statusBar()->showMessage(u"Noise estimation completed."_s, 3000);
     }
+    // Last, so nothing the result opened can re-light the button (#969).
+    m_keepPreviewOnClose = true;
+    emit this->estimateShown();
+    m_keepPreviewOnClose = false;
 }
 
 void NoiseController::clearPreviewIfCurrent(quint64 generation)

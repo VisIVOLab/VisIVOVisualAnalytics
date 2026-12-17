@@ -5,6 +5,7 @@
 #include "ImageFitController.h"
 #include "FieldSelection.h"
 #include "WindowCloseShortcut.h"
+#include "ToolRowText.h"
 #include "MovieExporter.h"
 
 #include "FilterFitsDialog.h"
@@ -2212,6 +2213,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                                                 result.wcsWarningMessage);
                     this->statusBar()->showMessage(warnText, 8000);
                 }
+                // It has run: the button is lit only while its block is open, and the block
+                // has nothing left to ask. A failed run never gets here and keeps it (#969).
+                ToolRowText::releasePanelTool(ui->actionComputeMoment);
             },
             this);
     // Moments and PV are computed on the axis the window shows (issue #496).

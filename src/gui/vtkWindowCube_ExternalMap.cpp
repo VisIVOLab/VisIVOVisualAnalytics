@@ -401,6 +401,7 @@ void vtkWindowCube::dropAddedMapContourSet(const QString &productId)
         if (paneHadCopy[std::size_t(i)] && m_paneViews[i] && m_slots[i].frame
             && m_slots[i].frame->isVisible())
             m_paneViews[i]->render();
+    this->releaseContoursToolIfIdle();
 }
 
 void vtkWindowCube::refreshExternalContours(bool renderNow)
