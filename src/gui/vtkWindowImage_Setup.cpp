@@ -463,7 +463,6 @@ void vtkWindowImage::setupRenderer()
     this->regionAnnulusFillActor->GetProperty()->SetRepresentationToSurface();
     this->regionAnnulusFillActor->VisibilityOff();
     ren->AddActor(this->regionAnnulusFillActor);
-    this->regionPolygonTriangulator->SetInputData(this->regionPolygonFillData);
     vtkNew<vtkPolyDataMapper> regionPolygonMapper;
     regionPolygonMapper->SetInputData(this->regionPolygonData);
     this->regionPolygonActor->SetMapper(regionPolygonMapper);
@@ -472,7 +471,7 @@ void vtkWindowImage::setupRenderer()
     this->regionPolygonActor->VisibilityOff();
     ren->AddActor(this->regionPolygonActor);
     vtkNew<vtkPolyDataMapper> regionPolygonFillMapper;
-    regionPolygonFillMapper->SetInputConnection(this->regionPolygonTriangulator->GetOutputPort());
+    regionPolygonFillMapper->SetInputData(this->regionPolygonFillData);
     this->regionPolygonFillActor->SetMapper(regionPolygonFillMapper);
     this->regionPolygonFillActor->GetProperty()->SetColor(0.2, 0.9, 1.0);
     this->regionPolygonFillActor->GetProperty()->SetOpacity(0.18);
@@ -731,7 +730,7 @@ void vtkWindowImage::setupModeStrip()
     m_regionShapeStrip->addItem(u"Annulus"_s, u"Annular region: inner and outer radius."_s);
     m_regionShapeStrip->addItem(u"Point"_s, u"Point region: click a pixel for its value and position."_s);
     m_regionShapeStrip->addItem(u"Line"_s, u"Line region: drag for the profile along it."_s);
-    m_regionShapeStrip->addItem(u"Path"_s, u"Polyline region: click each vertex, double-click to finish; "
+    m_regionShapeStrip->addItem(u"Path"_s, u"Path region: click points, double-click to finish; "
                                            u"the profile along it is in Tools."_s);
     m_regionShapeStrip->setCurrentIndex(0);
     // Only meaningful while Region is armed — a shape picker for a mode you are
@@ -862,7 +861,8 @@ bool vtkWindowImage::armedPointerTool(visivo::PointerTool *tool) const
             return report(PointerTool::VlkbPick);
     if (m_actPathProfile && m_actPathProfile->isChecked()
         && (this->regionMode == RegionMode::Line || this->regionMode == RegionMode::Polyline))
-        return report(PointerTool::Profile);
+        return report(this->regionMode == RegionMode::Polyline ? PointerTool::ProfilePath
+                                                               : PointerTool::ProfileLine);
     switch (this->regionMode) {
     case RegionMode::Box:      return report(PointerTool::Box);
     case RegionMode::Circle:   return report(PointerTool::Circle);

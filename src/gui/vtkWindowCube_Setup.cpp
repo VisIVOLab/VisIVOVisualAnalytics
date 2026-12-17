@@ -1588,7 +1588,6 @@ void vtkWindowCube::setupSliceRenderer()
     this->sliceRegionAnnulusFillActor->GetProperty()->SetRepresentationToSurface();
     this->sliceRegionAnnulusFillActor->VisibilityOff();
     ren->AddActor(this->sliceRegionAnnulusFillActor);
-    this->sliceRegionPolygonTriangulator->SetInputData(this->sliceRegionPolygonFillData);
     vtkNew<vtkPolyDataMapper> sliceRegionPolygonMapper;
     sliceRegionPolygonMapper->SetInputData(this->sliceRegionPolygonData);
     this->sliceRegionPolygonActor->SetMapper(sliceRegionPolygonMapper);
@@ -1597,7 +1596,7 @@ void vtkWindowCube::setupSliceRenderer()
     this->sliceRegionPolygonActor->VisibilityOff();
     ren->AddActor(this->sliceRegionPolygonActor);
     vtkNew<vtkPolyDataMapper> sliceRegionPolygonFillMapper;
-    sliceRegionPolygonFillMapper->SetInputConnection(this->sliceRegionPolygonTriangulator->GetOutputPort());
+    sliceRegionPolygonFillMapper->SetInputData(this->sliceRegionPolygonFillData);
     this->sliceRegionPolygonFillActor->SetMapper(sliceRegionPolygonFillMapper);
     this->sliceRegionPolygonFillActor->GetProperty()->SetColor(0.2, 0.9, 1.0);
     this->sliceRegionPolygonFillActor->GetProperty()->SetOpacity(0.18);
@@ -1838,7 +1837,6 @@ void vtkWindowCube::setupMomentRenderer()
     this->momentRegionAnnulusFillActor->GetProperty()->SetRepresentationToSurface();
     this->momentRegionAnnulusFillActor->VisibilityOff();
     ren->AddActor(this->momentRegionAnnulusFillActor);
-    this->momentRegionPolygonTriangulator->SetInputData(this->momentRegionPolygonFillData);
     vtkNew<vtkPolyDataMapper> momentRegionPolygonMapper;
     momentRegionPolygonMapper->SetInputData(this->momentRegionPolygonData);
     this->momentRegionPolygonActor->SetMapper(momentRegionPolygonMapper);
@@ -1847,7 +1845,7 @@ void vtkWindowCube::setupMomentRenderer()
     this->momentRegionPolygonActor->VisibilityOff();
     ren->AddActor(this->momentRegionPolygonActor);
     vtkNew<vtkPolyDataMapper> momentRegionPolygonFillMapper;
-    momentRegionPolygonFillMapper->SetInputConnection(this->momentRegionPolygonTriangulator->GetOutputPort());
+    momentRegionPolygonFillMapper->SetInputData(this->momentRegionPolygonFillData);
     this->momentRegionPolygonFillActor->SetMapper(momentRegionPolygonFillMapper);
     this->momentRegionPolygonFillActor->GetProperty()->SetColor(0.2, 0.9, 1.0);
     this->momentRegionPolygonFillActor->GetProperty()->SetOpacity(0.18);
