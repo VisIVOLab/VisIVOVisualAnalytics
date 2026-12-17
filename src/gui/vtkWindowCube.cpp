@@ -12812,8 +12812,8 @@ void vtkWindowCube::updateLiveSpectrumHeader()
             ? u"\U0001F7E2 Live - hover the slice to track, click a pixel to hold its spectrum"_s
             : m_lastProbeSpectrumPinned
             ? u"\U0001F4BE Saved as \u201C%1\u201D in Session Data  ·  click the slice "
-              u"to move the probe"_s.arg(m_lastProbeSpectrumProduct)
-            : u"\U0001F512 Held at this pixel - click the slice to move it  ·  "
+              u"to resume tracking"_s.arg(m_lastProbeSpectrumProduct)
+            : u"\U0001F512 Held at this pixel - click the slice to resume tracking  ·  "
               u"+ (or Tools ▸ Spectral ▸ Pin Spectrum) keeps it in Session Data  ·  "
               u"ending the tool (Extract Spectrum / Esc) keeps it too"_s;
     const QString meta = parts.join(u"  \u00B7  "_s);

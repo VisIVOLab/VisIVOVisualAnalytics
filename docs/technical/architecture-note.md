@@ -1400,10 +1400,25 @@ pane under the 1 / 2 / 4 grid:
   removed in `removeProduct`) empties and deletes the plots it no longer needs
   and drops the curve from `m_rowSpectra`; the product's own data is released by
   the existing removal path.
-- **Inspector.** `updateSpectrumInspectorControls()` targets the row's focused
-  plot when the row is selected, else the active pane's spectrum, else the plot
-  that draws a running tool's live spectrum; `spectrumProductOf()` maps a
-  `ProfileWidget` back to its product for the line fit.
+- **Plot controls and target (#982).** Each plot is a `ProfileWidget` with its
+  own header (smoothing, fit and range, lines, compare), stats line and save
+  footer, as in the image window; there is no SPECTRUM block in Inspector ▸
+  Analysis. `updateSpectrumTarget()` sets `m_spectrumTarget`, the plot the line
+  fit and the LTE fit act on: the row's focused plot when the row is selected,
+  else the active pane's spectrum, else the plot that draws a running tool's
+  live spectrum. `spectrumProductOf()` maps a `ProfileWidget` back to its
+  product.
+- **Row header.** Keep (+) acts on the live curve the row shows
+  (`SpectrumRowModel.h::keepChoice()`): Pin Spectrum for the probe's, Analyse
+  Region for the region's, off when the row holds only kept curves. `Region ▾`
+  reuses the Tools ▸ Regions actions, `Fit Lines…` mirrors `m_actLineFit`. The
+  hint (`keepHint()`) shows while the row holds one live curve.
+- **Remove.** A right-click on a curve (`ProfileWidget::curveMenuRequested`,
+  curves named by `setPrimaryTag` / `OverlayCurve::tag`) offers *Close*
+  (`removeSpectrumFromRow`) and, for a kept spectrum, *Remove from Session*
+  (`SessionDataTree::appendRemoveAction`). Delete or Backspace with focus in the
+  row does the same for the selected plot's main curve
+  (`deleteRowSelection()`).
 
 ### The result-plot row of the image window (#862)
 

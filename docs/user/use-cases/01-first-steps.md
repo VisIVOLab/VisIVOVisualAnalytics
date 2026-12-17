@@ -80,7 +80,7 @@ read the spectrum of any pixel.
    ```
 
 9. Click a pixel to hold its spectrum. The header then reads *held at pixel
-   (x, y)*. Click the slice again to move it.
+   (x, y)*. Click the slice again to resume tracking.
 
 10. Keep the spectrum. Press *Keep (+)* in the row header (the same as *Tools ▸
     Spectral ▸ Pin Spectrum*), or switch

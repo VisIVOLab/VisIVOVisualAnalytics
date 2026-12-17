@@ -848,21 +848,26 @@ whatever the layout.
   row header fits that plot's main curve (the live spectrum when the plot has
   one, else the first added), and *File ▸ Export Selected View* saves its CSV.
   To fit or smooth one spectrum of several, split them or put it in a pane.
-- *Keep (+)* in the row header runs *Tools ▸ Spectral ▸ Pin Spectrum*: the
-  probed spectrum becomes a product, stays in the row, and the next click on
-  the slice adds a new live curve beside it. While the row holds one live curve
-  a line above the plots says so. While the probe is held by a click, the
-  header reads *held at pixel (x, y) · click the slice to move it*. Spectra of
-  regions are added to the row too.
+- *Keep (+)* in the row header keeps the live curve the row shows. For the
+  probe's spectrum it runs *Tools ▸ Spectral ▸ Pin Spectrum*: the spectrum
+  becomes a product, stays in the row, and the next click on the slice adds a
+  new live curve beside it. For the selected region's live spectrum it does what
+  *Analyse Region* does. It is off while the row holds only spectra you already
+  kept. While the row holds one live curve a line above the plots says how to
+  get a second one. While the probe is held by a click, the header reads *held at
+  pixel (x, y) · click the slice to resume tracking*. Spectra of regions are
+  added to the row too.
 - With the selected region's live spectrum in the row, *Region ▾* in the header
   offers *Keep as product* (the same as *Analyse Region*), *Keep Spectra of All
   Regions* and *Overlay All Region Spectra*, the same actions as *Tools ▸
   Regions*.
-- Right-click a curve (or the plot) for *Remove*, which takes the spectrum out of
+- Right-click a curve (or the plot) for *Close*, which takes the spectrum out of
   the row and leaves it in Session Data, and *Remove from Session*, which also
-  frees its arrays and what the backend holds for it. A live spectrum has only
-  *Remove*: it goes with its tool, and *Spectra ▾ ▸ Open a spectrum* brings it
-  back.
+  frees its arrays and what the backend holds for it. *Delete* (or *Backspace*)
+  with the row selected does the same for the selected plot's main curve: a kept
+  spectrum is removed from the session (after the usual question), a live one
+  closes. A live spectrum has only *Close*: it goes with its tool, and
+  *Spectra ▾ ▸ Open a spectrum* brings it back.
 - A spectrum can still be put in an ordinary pane on purpose from the pane's ▾
   menu or *Show in ▸ Pane N*.
 

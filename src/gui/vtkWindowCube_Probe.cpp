@@ -307,7 +307,7 @@ void vtkWindowCube::toggleProbeFreeze()
     this->updateLiveSpectrumHeader();
     if (this->probeFrozen) {
         this->statusBar()->showMessage(
-                u"Spectrum held at pixel (%1, %2) - click the slice to move it. Ending the "
+                u"Spectrum held at pixel (%1, %2) - click the slice to resume tracking. Ending the "
                 u"tool keeps this spectrum in Session Data; Keep (+) in the Spectra row "
                 u"(Tools \u25B8 Spectral \u25B8 Pin Spectrum) keeps it now."_s
                         .arg(this->probeVoxel[0])

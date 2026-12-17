@@ -20,12 +20,14 @@ through a default mask, and every tool takes its parameters in the Inspector.
   SPECTRUM block at the top of Inspector ▸ Analysis is gone: Analysis lists tools only.
   *Fit Lines…* and the live region spectrum's Keep, Keep all regions and Overlay all regions
   moved to the row header.
-- **Adding a second spectrum is visible.** *Keep (+)* in the row header runs Pin Spectrum, a
-  line says "Keep this spectrum (+), then click another pixel to compare. Region spectra are
-  added too." while the row holds one live curve, and a held probe reads "held at pixel (x, y)
-  · click the slice to move it" instead of "pinned, click again to resume".
-- **A spectrum leaves the row by right-click.** Remove takes it out of the row; Remove from
-  Session also frees its arrays and the backend's copy.
+- **Adding a second spectrum is visible.** *Keep (+)* in the row header keeps the live curve
+  the row shows (Pin Spectrum for the probe's, Analyse Region for the region's; off when the row
+  holds only kept curves), a line says "Keep this spectrum (+), then click another pixel to
+  compare. Region spectra are added too." while the row holds one live curve, and a held probe
+  reads "held at pixel (x, y) · click the slice to resume tracking" instead of "pinned, click
+  again to resume".
+- **A spectrum leaves the row by right-click or Delete.** Close takes it out of the row; Remove
+  from Session also frees its arrays and the backend's copy.
 - **The stats line carries the unit.** Min/Max/Mean/RMS/Median/σ/∫ are written in the unit of
   the value axis, which follows Show as, in the cube and in the image window's extracted
   spectra.

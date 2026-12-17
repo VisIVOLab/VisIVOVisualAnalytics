@@ -376,7 +376,7 @@ void TestSpectrumRow::probeText_liveHeldAndKept()
     QCOMPARE(sr::probeStateText(sr::ProbeState::Kept, 102, 47, u"Spectrum 3"_s),
              u"pixel (102, 47)  \u00B7  \U0001F4BE saved as Spectrum 3"_s);
     QCOMPARE(sr::probeStateText(sr::ProbeState::Held, 102, 47),
-             u"\U0001F512 held at pixel (102, 47)  \u00B7  click the slice to move it"_s);
+             u"\U0001F512 held at pixel (102, 47)  \u00B7  click the slice to resume tracking"_s);
 }
 
 void TestSpectrumRow::probeText_heldNeverSaysPinned()
@@ -389,12 +389,53 @@ void TestSpectrumRow::probeText_heldNeverSaysPinned()
 
 void TestSpectrumRow::keepHint_onlyForOneLiveCurve()
 {
-    const QString hint = sr::keepHint(1, true);
-    QCOMPARE(hint, u"Keep this spectrum (+), then click another pixel to compare. "
-                   u"Region spectra are added too."_s);
-    QVERIFY(sr::keepHint(1, false).isEmpty());   // a kept spectrum alone: nothing to explain
-    QVERIFY(sr::keepHint(2, true).isEmpty());    // already comparing
-    QVERIFY(sr::keepHint(0, true).isEmpty());
+    QCOMPARE(sr::keepHint(1, sr::LiveKind::Probe),
+             u"Keep this spectrum (+), then click another pixel to compare. "
+             u"Region spectra are added too."_s);
+    // The region case says what to do for a region, not for a pixel.
+    const QString region = sr::keepHint(1, sr::LiveKind::Region);
+    QVERIFY(region.contains(u"region"_s));
+    QVERIFY(!region.contains(u"click another pixel"_s));
+    QVERIFY(sr::keepHint(1, sr::LiveKind::None).isEmpty());   // a kept spectrum alone
+    QVERIFY(sr::keepHint(2, sr::LiveKind::Probe).isEmpty());  // already comparing
+    QVERIFY(sr::keepHint(0, sr::LiveKind::Probe).isEmpty());
+}
+
+void TestSpectrumRow::keepChoice_probeOnly()
+{
+    using K = sr::LiveKind;
+    QCOMPARE(sr::keepChoice(K::Probe, true, true, false, false).kind, K::Probe);
+    // A probe in the row with nothing probed to save: off (Pin Spectrum is off too).
+    QVERIFY(!sr::keepChoice(K::Probe, true, false, false, false).enabled());
+}
+
+void TestSpectrumRow::keepChoice_regionOnlyKeepsTheRegionNotAnOldProbe()
+{
+    using K = sr::LiveKind;
+    // An old probe curve exists (probeHasCurve) but the row holds only the region's live one.
+    const sr::KeepChoice c = sr::keepChoice(K::Region, false, true, true, true);
+    QCOMPARE(c.kind, K::Region);
+    // …and with the region not analysable yet, nothing is offered rather than the old probe.
+    QVERIFY(!sr::keepChoice(K::Region, false, true, true, false).enabled());
+}
+
+void TestSpectrumRow::keepChoice_keptOnlyOffersNothing()
+{
+    using K = sr::LiveKind;
+    // Only kept curves in the row: keeping again would copy one, so Keep is off even though a
+    // probed curve is still in memory.
+    QVERIFY(!sr::keepChoice(K::None, false, true, false, true).enabled());
+}
+
+void TestSpectrumRow::keepChoice_bothFollowTheSelectedPlot()
+{
+    using K = sr::LiveKind;
+    QCOMPARE(sr::keepChoice(K::Region, true, true, true, true).kind, K::Region);
+    QCOMPARE(sr::keepChoice(K::Probe, true, true, true, true).kind, K::Probe);
+    // A kept plot selected: the probe is the default.
+    QCOMPARE(sr::keepChoice(K::None, true, true, true, true).kind, K::Probe);
+    // The selected plot's kind is not available: the other one is.
+    QCOMPARE(sr::keepChoice(K::Probe, true, false, true, true).kind, K::Region);
 }
 
 void TestSpectrumRow::saveWording_aSpectrumIsSavedAsASpectrum()

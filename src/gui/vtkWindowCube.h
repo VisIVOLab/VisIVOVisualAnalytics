@@ -928,6 +928,12 @@ private:
     QPointer<class QToolButton> m_rowFitLinesBtn;
     QPointer<class QLabel> m_rowHint;
     void showRowCurveMenu(int plot, const QPoint &globalPos, const QString &productId);
+    /// What Keep (+) keeps now (SpectrumRowModel.h keepChoice): the live probe or region curve
+    /// the row shows, none when it holds only kept ones.
+    visivo::spectrumrow::KeepChoice rowKeepChoice() const;
+    /// Delete / Backspace on the selected plot of the row: a kept spectrum leaves the session
+    /// (the question and the freeing are Session Data's), a live one closes in the row.
+    void deleteRowSelection();
     /// The other regions' live spectra laid over the selected region's (Tools ▸ Regions ▸
     /// Overlay All Region Spectra), as curves: for a pane (applyLiveRegionOverlay) and for the
     /// row. False when that setting is off or no region is selected.

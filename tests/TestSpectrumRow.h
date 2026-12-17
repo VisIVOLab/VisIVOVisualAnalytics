@@ -54,6 +54,10 @@ private slots:
     void probeText_liveHeldAndKept();
     void probeText_heldNeverSaysPinned();
     void keepHint_onlyForOneLiveCurve();
+    void keepChoice_probeOnly();
+    void keepChoice_regionOnlyKeepsTheRegionNotAnOldProbe();
+    void keepChoice_keptOnlyOffersNothing();
+    void keepChoice_bothFollowTheSelectedPlot();
     void saveWording_aSpectrumIsSavedAsASpectrum();
     void stats_carryTheUnitOfTheValueAxis();
     void stats_noUnitWhenTheAxisNamesNone();

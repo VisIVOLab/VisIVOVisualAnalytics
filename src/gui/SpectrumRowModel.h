@@ -358,17 +358,61 @@ inline QString probeStateText(ProbeState state, int px, int py, const QString &k
     case ProbeState::Held:
         break;
     }
-    return QStringLiteral("\U0001F512 held at %1  \u00B7  click the slice to move it").arg(pixel);
+    return QStringLiteral("\U0001F512 held at %1  \u00B7  click the slice to resume tracking").arg(pixel);
+}
+
+/// Which live curve a row holds or acts on: the probe's spectrum of a pixel, or the selected
+/// region's.
+enum class LiveKind { None, Probe, Region };
+
+/// What Keep (+) in the row header keeps right now.
+struct KeepChoice
+{
+    LiveKind kind{ LiveKind::None };   ///< None: the button is off
+    bool enabled() const { return kind != LiveKind::None; }
+};
+
+/// The curve Keep (+) acts on. It keeps a LIVE curve that the row shows, never a spectrum that
+/// is already kept (that would copy it) and never an old probe whose curve is not on screen.
+///  - @p selectedLive: the live kind the selected plot draws as its main curve, None for a kept one.
+///  - @p probeInRow / @p probeHasCurve: the live probe spectrum is in the row, and there is a
+///    probed curve for Pin Spectrum to save.
+///  - @p regionInRow / @p regionKeepable: the live region spectrum is in the row, and its region
+///    can be analysed now.
+/// The selected plot's own live curve wins; otherwise the probe, then the region.
+inline KeepChoice keepChoice(LiveKind selectedLive, bool probeInRow, bool probeHasCurve,
+                             bool regionInRow, bool regionKeepable)
+{
+    const bool probe = probeInRow && probeHasCurve;
+    const bool region = regionInRow && regionKeepable;
+    if (selectedLive == LiveKind::Region && region)
+        return { LiveKind::Region };
+    if (selectedLive == LiveKind::Probe && probe)
+        return { LiveKind::Probe };
+    if (probe)
+        return { LiveKind::Probe };
+    if (region)
+        return { LiveKind::Region };
+    return {};
 }
 
 /// The one line shown while the row holds a single live curve: how to get a second one. Empty
 /// when the row has more than one curve or the one it has is a kept product.
-inline QString keepHint(int curveCount, bool onlyCurveIsLive)
+inline QString keepHint(int curveCount, LiveKind onlyCurve)
 {
-    if (curveCount != 1 || !onlyCurveIsLive)
+    if (curveCount != 1)
         return {};
-    return QStringLiteral("Keep this spectrum (+), then click another pixel to compare. "
-                          "Region spectra are added too.");
+    switch (onlyCurve) {
+    case LiveKind::Probe:
+        return QStringLiteral("Keep this spectrum (+), then click another pixel to compare. "
+                              "Region spectra are added too.");
+    case LiveKind::Region:
+        return QStringLiteral("Keep this region's spectrum (+), then select another region to compare. "
+                              "Pixel spectra are added too.");
+    case LiveKind::None:
+        break;
+    }
+    return {};
 }
 
 // ── Saved layout ──────────────────────────────────────────────────────────────

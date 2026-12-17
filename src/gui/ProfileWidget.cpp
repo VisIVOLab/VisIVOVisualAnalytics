@@ -630,7 +630,7 @@ void ProfileWidget::refreshSpectrumHeader()
     if (!m_wcsLabel.isEmpty()) parts << m_wcsLabel;
     QString text = parts.join(u"  ·  "_s);
     if (m_frozen) {
-        text += u"\nHeld at this pixel. Click the slice to move it."_s;
+        text += u"\nHeld at this pixel. Click the slice to resume tracking."_s;
     } else {
         text += u"\nHover the slice for a live preview; click a pixel to hold its spectrum."_s;
     }
@@ -795,7 +795,9 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
     ui->plot1->replot();
     // Show as changed the unit: the stats line, written in the old one, is written again.
     namespace sr = visivo::spectrumrow;
-    if (sr::writtenUnitOfAxisTitle(prevY) != sr::writtenUnitOfAxisTitle(m_yLabelText)
+    // (the integral is in value x spectral unit, so a change of the spectral axis counts too)
+    if ((sr::writtenUnitOfAxisTitle(prevY) != sr::writtenUnitOfAxisTitle(m_yLabelText)
+         || sr::writtenUnitOfAxisTitle(prevX) != sr::writtenUnitOfAxisTitle(m_xLabelText))
         && !m_lastSpectrumKey.isEmpty() && !m_lastSpectrumValues.isEmpty())
         this->refreshSpectrumStats(m_lastSpectrumKey, this->displayedSpectrumValues());
 }

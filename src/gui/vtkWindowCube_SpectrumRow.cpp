@@ -26,10 +26,13 @@
 
 #include "ProfileWidget.h"
 #include "ResultPlotRow.h"
+#include "SessionDataTree.h"
+#include "WorkspaceChrome.h"
 #include "ResultPlotRowModel.h"
 #include "theme/VisivoTheme.h"
 
 #include <QComboBox>
+#include <QDockWidget>
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QMenu>
@@ -189,7 +192,18 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     if (row.controls)
         row.controls->addWidget(m_rowKeepBtn);
     QObject::connect(m_rowKeepBtn, &QToolButton::clicked, this, [this]() {
-        this->pinCurrentSpectrum();
+        // The live curve the row shows: the probe's goes through Pin Spectrum, the region's
+        // through the same path as Analyse Region.
+        switch (this->rowKeepChoice().kind) {
+        case sr::LiveKind::Probe:
+            this->pinCurrentSpectrum();
+            break;
+        case sr::LiveKind::Region:
+            this->keepLiveRegionSpectrum();
+            break;
+        case sr::LiveKind::None:
+            break;
+        }
     });
 
     // The selected region's live spectrum: the same actions as Tools ▸ Regions.
@@ -248,6 +262,15 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
         if (i >= 0)
             this->setSpectrumRowMode(static_cast<sr::Mode>(m_rowModeCombo->itemData(i).toInt()));
     });
+
+    // Delete on the selected plot. The key acts while focus is in the row (a click on a plot
+    // gives it to the row's frame), so it never takes the key from a text field elsewhere or from
+    // Delete Region on the 2-D views.
+    row.frame->setFocusPolicy(Qt::ClickFocus);
+    for (const QKeySequence &key : { QKeySequence(QKeySequence::Delete), QKeySequence(Qt::Key_Backspace) }) {
+        auto *del = new QShortcut(key, row.frame, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+        QObject::connect(del, &QShortcut::activated, this, [this]() { this->deleteRowSelection(); });
+    }
 
     QObject::connect(m_paneGrid, &PaneGrid::rowPressed, this, [this]() { this->selectSpectrumRow(); });
     QObject::connect(m_paneGrid, &PaneGrid::rowMaximiseToggled, this,
@@ -516,7 +539,7 @@ void vtkWindowCube::rebuildSpectrumRow()
                          [this]() { this->requestRowAlignment(); });
         QObject::connect(v, &ProfileWidget::channelPicked, this,
                          [this](double value) { this->onRowChannelPicked(value); });
-        // Right-click on a curve: Remove / Delete, as on the 2-D row's tabs.
+        // Right-click on a curve: Close / Remove from Session, as on the 2-D row's tabs.
         QObject::connect(v, &ProfileWidget::curveMenuRequested, this,
                          [this, view = QPointer<ProfileWidget>(v)](const QPoint &global, const QString &id) {
                              for (int i = 0; i < m_rowPlots.size(); ++i)
@@ -742,6 +765,22 @@ void vtkWindowCube::setSpectrumRowMode(sr::Mode mode)
     this->saveLayoutSettings();
 }
 
+sr::KeepChoice vtkWindowCube::rowKeepChoice() const
+{
+    // Which live curve the selected plot draws as its main one (a kept one is None).
+    sr::LiveKind selected = sr::LiveKind::None;
+    if (m_rowSelected && !m_rowPlots.isEmpty()) {
+        const QString &primary = m_rowPlots[std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1)].primary;
+        selected = !m_spectrumLiveId.isEmpty() && primary == m_spectrumLiveId ? sr::LiveKind::Probe
+                : !m_regionLiveId.isEmpty() && primary == m_regionLiveId ? sr::LiveKind::Region
+                                                                         : sr::LiveKind::None;
+    }
+    const bool probeInRow = !m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId);
+    const bool regionInRow = !m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId);
+    return sr::keepChoice(selected, probeInRow, m_actPinSpectrum && m_actPinSpectrum->isEnabled(),
+                          regionInRow, m_regionLiveRegionId >= 0 && m_regions.find(m_regionLiveRegionId));
+}
+
 void vtkWindowCube::syncRowChrome()
 {
     if (!m_rowBuilt)
@@ -750,14 +789,21 @@ void vtkWindowCube::syncRowChrome()
         const QSignalBlocker block(m_rowModeCombo);
         m_rowModeCombo->setCurrentIndex(m_rowModeCombo->findData(int(m_rowMode)));
     }
-    // Keep (+) is the Pin Spectrum tool: on when it is (a probed curve to keep).
+    // Keep (+) keeps the live curve the row shows: Pin Spectrum for the probe's, Analyse Region
+    // for the region's. Off when the row holds only kept curves.
     if (m_rowKeepBtn) {
-        const bool can = m_actPinSpectrum && m_actPinSpectrum->isEnabled();
-        m_rowKeepBtn->setEnabled(can);
-        if (!can)
-            m_rowKeepBtn->setToolTip(
-                    u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ Pin "
-                    u"Spectrum). Probe a pixel on the slice first (Extract Spectrum)."_s);
+        const sr::KeepChoice keep = this->rowKeepChoice();
+        m_rowKeepBtn->setEnabled(keep.enabled());
+        m_rowKeepBtn->setToolTip(
+                keep.kind == sr::LiveKind::Region
+                        ? u"Keep this region's spectrum as a product in Session Data, with its "
+                          u"statistics (the same as Analyse Region). It stays in the row."_s
+                : keep.kind == sr::LiveKind::Probe
+                        ? u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ "
+                          u"Pin Spectrum). It stays in the row, and the next click on the slice "
+                          u"adds another curve beside it."_s
+                        : u"Keep a live spectrum as a product in Session Data. Probe a pixel "
+                          u"(Extract Spectrum) or select a region first."_s);
     }
     if (m_rowRegionsBtn)
         m_rowRegionsBtn->setVisible(!m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId));
@@ -766,9 +812,12 @@ void vtkWindowCube::syncRowChrome()
         m_rowFitLinesBtn->setChecked(m_actLineFit->isChecked());
     }
     if (m_rowHint) {
-        const bool onlyLive = m_rowSpectra.size() == 1
-                && (m_rowSpectra.first() == m_spectrumLiveId || m_rowSpectra.first() == m_regionLiveId);
-        const QString hint = sr::keepHint(int(m_rowSpectra.size()), onlyLive);
+        sr::LiveKind only = sr::LiveKind::None;
+        if (m_rowSpectra.size() == 1)
+            only = m_rowSpectra.first() == m_spectrumLiveId ? sr::LiveKind::Probe
+                    : m_rowSpectra.first() == m_regionLiveId ? sr::LiveKind::Region
+                                                             : sr::LiveKind::None;
+        const QString hint = sr::keepHint(int(m_rowSpectra.size()), only);
         m_rowHint->setText(hint);
         m_rowHint->setVisible(!hint.isEmpty());
     }
@@ -788,6 +837,20 @@ void vtkWindowCube::syncRowChrome()
     row.qualifier->setText(bits.join(u"  ·  "_s));
 }
 
+void vtkWindowCube::deleteRowSelection()
+{
+    QString pid;
+    if (!spectrumRowOpen() || !m_rowSelected || !this->rowInspectorTarget(&pid, /*selected=*/true)
+        || pid.isEmpty() || !m_products1d.contains(pid))
+        return;
+    if (pid == m_spectrumLiveId || pid == m_regionLiveId) {
+        this->removeSpectrumFromRow(pid);   // a live curve belongs to its tool: it only closes
+        return;
+    }
+    if (SessionDataTree *tree = m_workspaceChrome ? m_workspaceChrome->sessionTree() : nullptr)
+        tree->requestRemoval({ pid });
+}
+
 void vtkWindowCube::showRowCurveMenu(int plot, const QPoint &globalPos, const QString &productId)
 {
     // A right-click on a curve of the row. The curve is the one under the cursor (the plot's main
@@ -802,11 +865,12 @@ void vtkWindowCube::showRowCurveMenu(int plot, const QPoint &globalPos, const QS
     menu.addAction(label.isEmpty() ? productId : label)->setEnabled(false);
     // The row's own path, the same as unticking it in Spectra ▾: the plot lets go of the curve
     // and the row closes with its last one. A kept spectrum stays in Session Data.
-    QAction *remove = menu.addAction(u"Remove"_s);
-    remove->setToolTip(live ? u"Take the live spectrum out of the row; Spectra ▾ ▸ Open a spectrum "
-                              u"brings it back."_s
-                            : u"Take it out of the row. It stays in Session Data."_s);
-    QObject::connect(remove, &QAction::triggered, this,
+    // "Close" as on the 2-D results row's tabs.
+    QAction *close = menu.addAction(u"Close"_s);
+    close->setToolTip(live ? u"Take the live spectrum out of the row; Spectra ▾ ▸ Open a spectrum "
+                             u"brings it back."_s
+                           : u"Take it out of the row. It stays in Session Data."_s);
+    QObject::connect(close, &QAction::triggered, this,
                      [this, productId]() { this->removeSpectrumFromRow(productId); });
     // A kept spectrum can also go from the session, as from the Session Data row: its client
     // arrays and what the backend holds for it are released. A live one belongs to its tool.
@@ -824,6 +888,8 @@ void vtkWindowCube::selectSpectrumRow(int plot)
     if (plot >= 0 && plot < m_rowPlots.size())
         m_rowFocusPlot = plot;
     m_rowSelected = true;
+    if (const PaneGrid::Slot &row = m_paneGrid->row(); row.frame)
+        row.frame->setFocus(Qt::MouseFocusReason);   // so Delete acts on this plot
     refreshPaneActiveStyles();
     // The tree (and its Provenance) on the plot's spectrum.
     if (QString pid; this->rowInspectorTarget(&pid, /*selected=*/true) && !pid.isEmpty())
