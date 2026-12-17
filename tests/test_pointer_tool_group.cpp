@@ -16,6 +16,10 @@
 #include <QStringList>
 #include <QTest>
 
+#include <algorithm>
+#include <memory>
+#include <vector>
+
 using namespace Qt::StringLiterals;
 
 class TestPointerToolGroup : public QObject
@@ -60,6 +64,90 @@ private slots:
         ruler.trigger();   // the same button again turns the tool off
         QVERIFY(!ruler.isChecked());
         QVERIFY(!group->checkedAction());
+    }
+
+    void theCubeListHoldsEveryPointerTool()
+    {
+        // The window builds its group from visivo::kCubePointerTools, so this list is what the
+        // cube arms one at a time: the lasso and the 3-D pick must stay in it (#968).
+        using visivo::CubePointerTool;
+        const auto &tools = visivo::kCubePointerTools;
+        QCOMPARE(int(tools.size()), 9);
+        for (const CubePointerTool must : { CubePointerTool::KinematicLasso,
+                                            CubePointerTool::Pick3dSpectrum,
+                                            CubePointerTool::ExtractSpectrum,
+                                            CubePointerTool::PvPath,
+                                            CubePointerTool::PolylineRegion })
+            QVERIFY(std::find(tools.begin(), tools.end(), must) != tools.end());
+        for (std::size_t i = 0; i < tools.size(); ++i)
+            for (std::size_t j = i + 1; j < tools.size(); ++j)
+                QVERIFY(tools[i] != tools[j]);   // a tool twice would hide another's absence
+    }
+
+    void aGroupOverTheCubeListKeepsOneToolArmedWhateverTheOrder()
+    {
+        // Qt's group semantics over as many actions as the cube's list has: whichever is armed,
+        // arming any other leaves exactly that one on.
+        QObject owner;
+        std::vector<std::unique_ptr<QAction>> actions;
+        QActionGroup *group = visivo::makePointerGroup(&owner);
+        for (std::size_t i = 0; i < visivo::kCubePointerTools.size(); ++i) {
+            actions.push_back(std::make_unique<QAction>());
+            visivo::addToPointerGroup(group, actions.back().get());
+        }
+        for (auto &first : actions)
+            for (auto &second : actions) {
+                first->setChecked(true);
+                second->setChecked(true);
+                int on = 0;
+                for (const auto &a : actions)
+                    on += a->isChecked() ? 1 : 0;
+                QCOMPARE(on, 1);
+                QVERIFY(second->isChecked());
+                second->setChecked(false);
+                QVERIFY(!group->checkedAction());
+            }
+    }
+
+    void aToolArmingIsPrecededByTheChangedSignalOfItsButton()
+    {
+        // The refine mode of the lasso ends from the peers' changed(), which Qt emits before
+        // toggled(): so it runs before the arming tool's own handler and cannot overwrite what
+        // that sets (the PV's interactor style, the probe's cursor).
+        QObject owner;
+        QAction probe(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &probe });
+        Q_UNUSED(group);
+        QStringList order;
+        QObject::connect(&probe, &QAction::toggled, &owner,
+                         [&order](bool on) { if (on) order << u"tool armed"_s; });   // first
+        QObject::connect(&probe, &QAction::changed, &owner,
+                         [&order, &probe]() { if (probe.isChecked()) order << u"refine ends"_s; });
+        probe.setChecked(true);
+        QCOMPARE(order, (QStringList{ u"refine ends"_s, u"tool armed"_s }));
+    }
+
+    void aToolSwitchedOffByAnotherSeesItsSuccessor()
+    {
+        // The lasso suspends (keeps its selection) when a tool took the pointer, and closes
+        // when the user switched it off: it tells them apart from its own toggled(false).
+        QObject owner;
+        QAction lasso(&owner), probe(&owner), pick3d(&owner);
+        QActionGroup *group = visivo::makePointerGroup(&owner, { &lasso, &probe, &pick3d });
+        QList<bool> displaced;
+        QObject::connect(&lasso, &QAction::toggled, &owner, [&](bool on) {
+            if (!on)
+                displaced << visivo::pointerToolDisplacedBy(group, &lasso);
+        });
+
+        lasso.setChecked(true);
+        probe.setChecked(true);   // another tool arms: the lasso is displaced
+        lasso.setChecked(true);
+        lasso.setChecked(false);  // the user turns it off, nothing else is on
+        lasso.setChecked(true);
+        pick3d.setChecked(true);
+        QCOMPARE(displaced, (QList<bool>{ true, false, true }));
+        QVERIFY(!visivo::pointerToolDisplacedBy(nullptr, &lasso));
     }
 
     void aPanelToolIsReleasedOnceItHasRun()

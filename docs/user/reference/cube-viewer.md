@@ -546,12 +546,16 @@ Rules that decide availability:
   *Import Region (CRTF/DS9)…*) need the *2D Slice* or a map of the cube's sky
   plane on screen in some pane. 3-D tools (*Kinematic Lasso*, *Pick Spectrum
   on Plane Click*) need the *3D View* on screen.
-- The tools that take the pointer of a 2-D pane (the region shapes, *Extract Spectrum* and
-  *Extract PV Diagram…*) are one group: arming one turns off the one before, and clicking the
-  armed one turns it off.
+- The tools that take the pointer (the region shapes, *Extract Spectrum*, *Extract PV
+  Diagram…*, *Kinematic Lasso* and *Pick Spectrum on Plane Click*) are one group: arming one
+  turns off the one before, and clicking the armed one turns it off. A lasso selection survives
+  another tool being armed (the lasso only stops listening; click it again to resume, or press *Esc* with nothing armed to close it). The
+  lasso's *Refine on 2-D map…* is part of the group's rule too: it ends when another tool is
+  armed, and arming it turns off the slice tool that was on.
 - While a tool is armed, the pane it listens to has an amber border and keeps
-  taking clicks even if you select another pane. *Esc* disarms it (and, with
-  nothing armed, restores a maximised pane).
+  taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
+  armed tool); with nothing armed it closes a lasso that another tool paused (its selection
+  and controls), and then restores a maximised pane.
 - Some tools depend on state: *Pin Spectrum* needs a probed spectrum, *Export
   Region* a region, *Analyse Region* and *Delete Region*
   a selected region (*Region Properties…* is the right-click menu of a region and its
@@ -649,6 +653,15 @@ the same sky grid and on the 3-D cutting plane. See
 *Clear Catalogue Overlay*: sources from a CSV/TSV table drawn on the slice and
 on moment maps. Needs a celestial WCS. A `.reg` or `.crtf` file chosen here is
 read as regions. See [Catalogues and HiPS](catalogues-hips.md).
+
+To keep only some sources on the slice, pick rows of the Catalogue table (Cmd-click, Ctrl on
+Linux and Windows, or Shift-click) and right-click for *Show only selected (N)*, *Hide selected
+(N)* or *Show all sources*; with one row picked the menu also has *Zoom to this source*. A hidden
+source is not drawn, labelled, hovered or picked, on the slice or on a moment map. It stays in
+the table, in grey italics with "(hidden)" after its name, so it can be brought back, and the
+*Catalogue sources* box under Layers reads *(12 of 788 shown)*. Reading the same file again
+keeps the same sources hidden; *Clear Catalogue Overlay* forgets them. The cube's catalogue
+overlay is not sent to the headset: there the catalogue is chosen in the VR view itself.
 
 ### Export
 

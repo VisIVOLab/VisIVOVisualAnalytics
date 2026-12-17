@@ -136,11 +136,7 @@ void vtkWindowCube::onSharedSelectionReceived(const visivo::SharedSelectionInfo 
     this->m_lassoLevels = {};
     this->m_lassoHasSeed = false;
     this->m_lassoMaskHandEdited = false;
-    if (this->m_lassoEditActive) this->setLassoEditActive(false);
-    if (this->m_lassoEditToggle) {
-        QSignalBlocker b(this->m_lassoEditToggle);
-        this->m_lassoEditToggle->setChecked(false);
-    }
+    this->endLassoEdit();
 
     RemoteKinematicSelectResult r;
     r.valid = true;

@@ -13,7 +13,9 @@
 #include "DiagnosticsWindow.h"
 #include "theme/SegmentedToggle.h"
 #include "CatalogueOverlayUtils.h"
+#include "CatalogueOverlayPolicy.h"
 #include "CatalogueTableModel.h"
+#include "OverlayTreeRows.h"
 #include "LUTCustomizerDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
@@ -124,6 +126,7 @@
 #include <QList>
 #include <QMetaObject>
 #include <QMenu>
+#include <QScopedValueRollback>
 #include <QMessageBox>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -259,11 +262,19 @@ void vtkWindowCube::loadCatalogueOverlay()
         this->catalogueTableModel->setFrameLabel(QString());
     if (this->catalogueDock)
         this->catalogueDock->setWindowTitle(u"Catalogue"_s);
-    this->installCatalogueOverlay(parsed);
+    // The full path: two files of one name from different folders are not the same catalogue.
+    this->installCatalogueOverlay(parsed, QFileInfo(path).absoluteFilePath());
 }
 
-bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &parsed)
+bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &parsed,
+                                            const QString &sourceKey)
 {
+    // What the user hid in the overlay this replaces, kept to find the same sources again.
+    const std::vector<CatalogueOverlayEntry> previousEntries = this->catalogueOverlayEntries;
+    const QSet<int> previousHidden = this->catalogueOverlayHidden;
+    const bool sameCatalogue = !sourceKey.isEmpty() && sourceKey == this->catalogueOverlaySourceKey;
+    this->catalogueOverlayHidden.clear();
+    this->catalogueOverlaySourceKey = sourceKey;
     this->catalogueOverlayExtraFields = parsed.extraFields;
     this->catalogueOverlayEntries.clear();
     this->catalogueOverlayPixels.clear();
@@ -333,6 +344,10 @@ bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &p
         return false;
     }
 
+    // The sources hidden when this catalogue was read before stay hidden (#967).
+    if (sameCatalogue)
+        this->catalogueOverlayHidden = visivo::overlays::carryHiddenEntries(
+                previousEntries, previousHidden, this->catalogueOverlayEntries);
     this->catalogueOverlayLoaded = true;
     this->catalogueOverlaySummary =
             u"%1 sources from %2 (%3)"_s.arg(this->catalogueOverlayPixels.size())
@@ -422,6 +437,8 @@ void vtkWindowCube::clearCatalogueOverlay()
     this->catalogueOverlayLabels.clear();
     this->catalogueOverlayLabelIndices.clear();
     this->catalogueOverlaySummary.clear();
+    this->catalogueOverlayHidden.clear();
+    this->catalogueOverlaySourceKey.clear();
     this->hoveredCatalogueSourceIndex = -1;
     this->selectedCatalogueSourceIndex = -1;
     this->catalogueOverlayPoints->Reset();
@@ -502,8 +519,13 @@ void vtkWindowCube::rebuildCatalogueOverlay()
     this->catalogueOverlayPoints->Reset();
     this->catalogueOverlayCells->Reset();
     this->catalogueOverlayLabelIndices.clear();
-    for (const auto &polyline : this->catalogueOverlayPolylines) {
-        if (polyline.size() < 2) {
+    // The outlines of a source the user hid are left out (#967).
+    const std::vector<char> shown = visivo::overlays::shownPolylines(
+            this->catalogueOverlaySourceFirstPolyline, this->catalogueOverlaySourcePolylineCount, {},
+            {}, this->catalogueOverlayHidden, this->catalogueOverlayPolylines.size());
+    for (std::size_t p = 0; p < this->catalogueOverlayPolylines.size(); ++p) {
+        const auto &polyline = this->catalogueOverlayPolylines[p];
+        if (polyline.size() < 2 || !shown[p]) {
             continue;
         }
         this->catalogueOverlayCells->InsertNextCell(static_cast<vtkIdType>(polyline.size()));
@@ -512,12 +534,9 @@ void vtkWindowCube::rebuildCatalogueOverlay()
             this->catalogueOverlayCells->InsertCellPoint(id);
         }
     }
-    for (std::size_t i = 0; i < this->catalogueOverlayPixels.size(); ++i) {
-        if (!this->catalogueOverlayLabels.value(static_cast<qsizetype>(i)).trimmed().isEmpty()
-            && static_cast<int>(this->catalogueOverlayLabelIndices.size()) < maxCatalogueLabelCount) {
-            this->catalogueOverlayLabelIndices.push_back(static_cast<int>(i));
-        }
-    }
+    this->catalogueOverlayLabelIndices = visivo::overlays::labelledSources(
+            this->catalogueOverlayLabels, this->catalogueOverlayHidden,
+            this->catalogueOverlayPixels.size(), maxCatalogueLabelCount);
     this->catalogueOverlayData->SetPoints(this->catalogueOverlayPoints);
     this->catalogueOverlayData->SetLines(this->catalogueOverlayCells);
     this->catalogueOverlayData->Modified();
@@ -564,8 +583,8 @@ void vtkWindowCube::rebuildCatalogueOverlay()
                                            this->selectedCatalogueSourceIndex);
     this->sliceCatalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
     this->momentCatalogueHoverOverlayActor->SetVisibility(this->hoveredCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
+    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
     this->updateCatalogueOverlayLabels();
 }
 
@@ -605,8 +624,10 @@ void vtkWindowCube::updateCatalogueOverlayLabels()
                         ? static_cast<double>(size[1]) / (visible.ymax - visible.ymin)
                         : 0.0;
                 int visibleSources = 0;
-                for (const auto &point : this->catalogueOverlayPixels) {
-                    if (visivo::catalogue::sourcePlaced(point) && pointInVisibleBounds(point, visible)) {
+                for (std::size_t i = 0; i < this->catalogueOverlayPixels.size(); ++i) {
+                    const auto &point = this->catalogueOverlayPixels[i];
+                    if (!this->catalogueOverlayHidden.contains(static_cast<int>(i))
+                        && visivo::catalogue::sourcePlaced(point) && pointInVisibleBounds(point, visible)) {
                         ++visibleSources;
                     }
                 }
@@ -656,8 +677,8 @@ void vtkWindowCube::updateCatalogueOverlayLabels()
             && this->hoveredCatalogueSourceIndex != this->selectedCatalogueSourceIndex;
     this->sliceCatalogueHoverOverlayActor->SetVisibility(showHover ? 1 : 0);
     this->momentCatalogueHoverOverlayActor->SetVisibility(showHover ? 1 : 0);
-    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
-    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->selectedCatalogueSourceIndex >= 0 ? 1 : 0);
+    this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+    this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
 }
 
 void vtkWindowCube::refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick)
@@ -715,8 +736,9 @@ int vtkWindowCube::catalogueSourceIndexNearDisplayPosition(int displayX, int dis
     int nearestIndex = -1;
     double nearestDistance2 = std::numeric_limits<double>::max();
     for (std::size_t i = 0; i < this->catalogueOverlayPixels.size(); ++i) {
-        // Off the projection: nowhere to pick.
-        if (!visivo::catalogue::sourcePlaced(this->catalogueOverlayPixels[i]))
+        // Off the projection: nowhere to pick. A hidden source is not picked or hovered (#967).
+        if (!visivo::catalogue::sourcePlaced(this->catalogueOverlayPixels[i])
+            || this->catalogueOverlayHidden.contains(static_cast<int>(i)))
             continue;
         coordinate->SetValue(this->catalogueOverlayPixels[i][0], this->catalogueOverlayPixels[i][1], 0.0);
         int *display = coordinate->GetComputedDisplayValue(renderer);
@@ -750,7 +772,9 @@ void vtkWindowCube::rebuildCatalogueHighlightOverlay(vtkPoints *points, vtkCellA
     points->Reset();
     cells->Reset();
 
-    if (sourceIndex >= 0 && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlayEntries.size()
+    // A hidden source has no ring either (#967).
+    if (visivo::overlays::canHighlight(sourceIndex, this->catalogueOverlayEntries.size(),
+                                       this->catalogueOverlayHidden)
         && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourceFirstPolyline.size()
         && static_cast<std::size_t>(sourceIndex) < this->catalogueOverlaySourcePolylineCount.size()) {
         const int first = this->catalogueOverlaySourceFirstPolyline[sourceIndex];
@@ -837,7 +861,7 @@ void vtkWindowCube::ensureCatalogueDock()
     this->catalogueTableModel = new CatalogueTableModel(this->catalogueDock);
     this->catalogueTableView->setModel(this->catalogueTableModel);
     this->catalogueTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    this->catalogueTableView->setSelectionMode(QAbstractItemView::SingleSelection);
+    this->catalogueTableView->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Cmd/Shift-click picks several (#967)
     this->catalogueTableView->setEditTriggers(QAbstractItemView::NoEditTriggers);
     this->catalogueTableView->setSortingEnabled(false);
         this->catalogueTableView->header()->setStretchLastSection(true);
@@ -872,8 +896,20 @@ void vtkWindowCube::ensureCatalogueDock()
         if (this->syncingCatalogueSelection) {
             return;
         }
+        // The click came from the table: the sync below must not redo it as a single selection.
+        const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
         this->setSelectedCatalogueSourceIndex(
                 this->catalogueTableModel->entryIndexFor(current));
+    });
+    // A Cmd-click that takes the current row out of the selection leaves no source selected.
+    QObject::connect(this->catalogueTableView->selectionModel(), &QItemSelectionModel::selectionChanged,
+                     this, [this]() {
+        if (this->syncingCatalogueSelection || this->selectedCatalogueSourceIndex < 0)
+            return;
+        if (!this->tableSelectedCatalogueEntries().contains(this->selectedCatalogueSourceIndex)) {
+            const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
+            this->setSelectedCatalogueSourceIndex(-1);
+        }
     });
     QObject::connect(this->catalogueTableView, &QTreeView::doubleClicked, this,
                      [this](const QModelIndex &index) {
@@ -883,7 +919,134 @@ void vtkWindowCube::ensureCatalogueDock()
             this->centerViewOnCatalogueSource(entry);
         }
     });
+
+    // Right-click: keep, hide or bring back sources (#967), as in the image window.
+    this->catalogueTableView->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(this->catalogueTableView, &QWidget::customContextMenuRequested, this,
+                     [this](const QPoint &pos) {
+        if (!this->catalogueTableView || !this->catalogueTableModel)
+            return;
+        const QModelIndex index = this->catalogueTableView->indexAt(pos);
+        const int entry = this->catalogueTableModel->entryIndexFor(index);
+        if (entry < 0)
+            return;
+        // A right-click on a row outside the selection picks that row alone, as in any list.
+        QSet<int> chosen = this->tableSelectedCatalogueEntries();
+        if (!chosen.contains(entry)) {
+            this->catalogueTableView->selectionModel()->setCurrentIndex(
+                    index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            chosen = { entry };
+        }
+        // Counted in sources: the bands of a VLKB source are one. A source row of a grouped
+        // catalogue stands for its bands too.
+        const int picked = visivo::overlays::distinctSources(this->catalogueOverlayEntries, chosen);
+        chosen = this->catalogueTableModel->withChildren(chosen);
+        QMenu menu(this->catalogueTableView);
+        // Hide, do not delete: the sources stay in the table, greyed, and in the session.
+        QAction *only = menu.addAction(u"Show only selected (%1)"_s.arg(picked));
+        QAction *hide = menu.addAction(u"Hide selected (%1)"_s.arg(picked));
+        QAction *all = menu.addAction(u"Show all sources"_s);
+        all->setEnabled(!this->catalogueOverlayHidden.isEmpty());
+        QAction *zoom = nullptr;
+        if (picked == 1) {
+            menu.addSeparator();
+            zoom = menu.addAction(u"Zoom to this source"_s);
+            zoom->setEnabled(!this->catalogueOverlayHidden.contains(entry));
+        }
+        // What the menu acts on is kept as it was when it opened: a catalogue read again while
+        // it is open replaces the entries, and the indices are of the old ones.
+        const std::vector<CatalogueOverlayEntry> entriesAtOpen = this->catalogueOverlayEntries;
+        QAction *chosenAction = menu.exec(this->catalogueTableView->viewport()->mapToGlobal(pos));
+        if (!chosenAction)
+            return;
+        chosen = visivo::overlays::carryHiddenEntries(entriesAtOpen, chosen,
+                                                      this->catalogueOverlayEntries);
+        // None of them is in the replacement: showing only "nothing" would hide every source.
+        if (chosen.isEmpty() && (chosenAction == only || chosenAction == hide))
+            return;
+        const QSet<int> clicked = visivo::overlays::carryHiddenEntries(
+                entriesAtOpen, { entry }, this->catalogueOverlayEntries);
+        if (chosenAction == only) {
+            this->showOnlyCatalogueSources(chosen);
+        } else if (chosenAction == hide) {
+            this->hideCatalogueSources(chosen);
+        } else if (chosenAction == all) {
+            this->showAllCatalogueSources();
+        } else if (chosenAction == zoom && !clicked.isEmpty()) {
+            this->setSelectedCatalogueSourceIndex(*clicked.cbegin());
+            this->centerViewOnCatalogueSource(*clicked.cbegin());
+        }
+    });
     this->refreshCatalogueTable();
+}
+
+QSet<int> vtkWindowCube::tableSelectedCatalogueEntries() const
+{
+    QSet<int> entries;
+    if (!this->catalogueTableView || !this->catalogueTableView->selectionModel()
+        || !this->catalogueTableModel)
+        return entries;
+    for (const QModelIndex &row : this->catalogueTableView->selectionModel()->selectedRows()) {
+        const int entry = this->catalogueTableModel->entryIndexFor(row);
+        if (entry >= 0)
+            entries.insert(entry);
+    }
+    return entries;
+}
+
+void vtkWindowCube::showOnlyCatalogueSources(const QSet<int> &keep)
+{
+    this->catalogueOverlayHidden = visivo::overlays::hiddenExcept(
+            static_cast<int>(this->catalogueOverlayEntries.size()), keep);
+    this->catalogueHiddenSourcesChanged();
+}
+
+void vtkWindowCube::hideCatalogueSources(const QSet<int> &hide)
+{
+    for (const int i : hide)
+        if (i >= 0 && static_cast<std::size_t>(i) < this->catalogueOverlayEntries.size())
+            this->catalogueOverlayHidden.insert(i);
+    this->catalogueHiddenSourcesChanged();
+}
+
+void vtkWindowCube::showAllCatalogueSources()
+{
+    this->catalogueOverlayHidden.clear();
+    this->catalogueHiddenSourcesChanged();
+}
+
+void vtkWindowCube::catalogueHiddenSourcesChanged()
+{
+    // A hidden source is neither hovered nor the one the info panel describes.
+    if (this->hoveredCatalogueSourceIndex >= 0
+        && this->catalogueOverlayHidden.contains(this->hoveredCatalogueSourceIndex))
+        this->hoveredCatalogueSourceIndex = -1;
+    if (this->selectedCatalogueSourceIndex >= 0
+        && this->catalogueOverlayHidden.contains(this->selectedCatalogueSourceIndex))
+        this->setSelectedCatalogueSourceIndex(-1);
+    this->rebuildCatalogueOverlay();
+    this->updateCatalogueInfoPanel();
+    if (this->catalogueTableModel) {
+        this->catalogueTableModel->hiddenEntriesChanged();
+        // "(hidden)" widens the first column.
+        if (this->catalogueTableView)
+            this->catalogueTableView->resizeColumnToContents(0);
+    }
+    this->refreshCatalogueLayerLabel();
+    this->sliceWin->Render();
+    this->momentWin->Render();
+}
+
+void vtkWindowCube::refreshCatalogueLayerLabel()
+{
+    if (!this->m_catalogueLayerCheck)
+        return;
+    const int total = visivo::overlays::distinctSources(this->catalogueOverlayEntries);
+    const int hidden = visivo::overlays::hiddenSourceCount(this->catalogueOverlayEntries,
+                                                           this->catalogueOverlayHidden);
+    this->m_catalogueLayerCheck->setText(
+            hidden > 0 ? u"Catalogue sources (%1)"_s.arg(visivo::overlays::catalogueCountText(total, hidden))
+                       : u"Catalogue sources"_s);
 }
 
 void vtkWindowCube::refreshCatalogueTable()
@@ -891,8 +1054,15 @@ void vtkWindowCube::refreshCatalogueTable()
     if (!this->catalogueTableModel) {
         return;
     }
-    this->catalogueTableModel->setExtraFields(this->catalogueOverlayExtraFields);
-    this->catalogueTableModel->setEntries(&this->catalogueOverlayEntries);
+    {
+        // Resetting the model empties the view's current row, which is not the user
+        // choosing no source.
+        const QScopedValueRollback<bool> resetting(this->syncingCatalogueSelection, true);
+        this->catalogueTableModel->setExtraFields(this->catalogueOverlayExtraFields);
+        this->catalogueTableModel->setEntries(&this->catalogueOverlayEntries);
+        this->catalogueTableModel->setHiddenEntries(&this->catalogueOverlayHidden);
+    }
+    this->refreshCatalogueLayerLabel();
     if (this->catalogueDock) {
         this->catalogueDock->setVisible(!this->catalogueOverlayEntries.empty());
     }
@@ -929,8 +1099,20 @@ void vtkWindowCube::setSelectedCatalogueSourceIndex(int index)
     emit this->catalogueSourceSelectionChanged(index);
 }
 
+bool vtkWindowCube::catalogueSelectionDrawn() const
+{
+    return visivo::overlays::canHighlight(this->selectedCatalogueSourceIndex,
+                                          this->catalogueOverlayEntries.size(),
+                                          this->catalogueOverlayHidden);
+}
+
 void vtkWindowCube::centerViewOnCatalogueSource(int index, double zoomFactor)
 {
+    // A hidden source is not on the slice: there is nothing to centre on (#967).
+    if (this->catalogueOverlayHidden.contains(index)) {
+        this->statusBar()->showMessage(u"This source is hidden: show it first (Show all sources)."_s, 4000);
+        return;
+    }
     // A source the projection rejects has no place to centre on.
     const auto centre = visivo::catalogue::centreOf(this->catalogueOverlayPixels, index);
     if (!centre) {
@@ -972,6 +1154,10 @@ void vtkWindowCube::syncCatalogueTableSelection(int index)
         || !this->catalogueTableModel) {
         return;
     }
+    // A click in the table is already what the table shows: redoing it as a single selection
+    // would drop the rows picked together with Cmd or Shift.
+    if (this->m_catalogueSelectionFromTable)
+        return;
 
     this->syncingCatalogueSelection = true;
     const QModelIndex modelIndex =

@@ -27,4 +27,9 @@ private slots:
     void aPointOnFiniteDataIsNeverNoValidPixels();
     void aPointOnABlankPixelHasNoValue();
     void aBoxOnTheOverviewScalesTheSumByTheBlock();
+    void aCubeRegionNamesItsChannelAndSpectralValue();
+    void aCubeRegionNamesTheMomentMapItWasMeasuredOn();
+    void aCubeReadoutCarriesTheChannelAndTheUnit();
+    void theSurfaceIsOneChoiceForReadoutAndFlux();
+    void aReducedMapScalesTheSumAndTheCountsOnOneBasis();
 };

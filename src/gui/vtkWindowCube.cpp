@@ -3245,17 +3245,28 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
     this->actionAnnulusRegion->setCheckable(true);
-    // ONE group for every tool that takes the 2-D pointer (#947): the region shapes, Extract
-    // Spectrum (the probe) and the PV path. At most one is armed at a time, or none (clicking
-    // the armed one turns it off). The old setExclusive(false) let the user check Circle and
-    // Polygon together, which left the viewer in an undefined region mode. The 3-D tools (the
-    // lasso, the 3-D spectrum pick) act in another view and are not in it. Each action keeps
-    // its own toggled() handler, which tears its mode down.
-    this->m_pointerGroup = visivo::makePointerGroup(
-            this, { this->actionBoxRegion.data(), this->actionCircleRegion.data(),
-                    this->actionPolygonRegion.data(), this->actionAnnulusRegion.data(),
-                    this->actionPolylineRegion.data(), ui->actionExtractSpectrum,
-                    this->actionExtractPvDiagram.data() });
+    // ONE group for every tool that takes the pointer (#947, #968): the region shapes, Extract
+    // Spectrum (the probe), the PV path, the kinematic lasso and the 3-D spectrum pick. At most
+    // one is armed at a time, or none (clicking the armed one turns it off), so the lit button,
+    // the amber pane border and the tool that owns the pointer are always the same one. The old
+    // setExclusive(false) let the user check Circle and Polygon together, which left the viewer
+    // in an undefined region mode. Each action keeps its own toggled() handler, which tears its
+    // mode down; the per-pane gates (applyMomentToolGate) still say which can arm.
+    this->m_pointerGroup = visivo::makePointerGroup(this);
+    for (const visivo::CubePointerTool tool : visivo::kCubePointerTools)
+        visivo::addToPointerGroup(this->m_pointerGroup, this->pointerActionFor(tool));
+    // The lasso's "Refine on 2-D map" takes the slice pointer too, without being an action of
+    // the group: arming any other tool ends it (the lasso itself keeps it, it is its own mode).
+    // Connected to changed(), which Qt emits BEFORE toggled(): the refine gives the interactor
+    // style and the cursor back first, so the tool being armed finds them as it expects. On
+    // toggled() it would run after the probe's, the PV's and the pick's own handlers and
+    // overwrite what they just set (#968).
+    for (QAction *a : m_pointerGroup->actions())
+        if (a != this->m_actKinematicLasso.data())
+            QObject::connect(a, &QAction::changed, this, [this, a]() {
+                if (a->isChecked() && this->m_lassoEditActive)
+                    this->endLassoEdit();
+            });
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
     QObject::connect(this->actionCircleRegion, &QAction::toggled, this,
@@ -4863,24 +4874,7 @@ void vtkWindowCube::setPvModeActive(bool active)
     // No width prompt: the width is a control of the diagram itself, editable at
     // any time, and the last one used is kept.
     this->ensureSliceForTools();   // a moment pane becomes the slice to draw on
-    if (this->probeModeActive && ui->actionExtractSpectrum->isChecked()) {
-        ui->actionExtractSpectrum->setChecked(false);
-    }
-    if (this->actionBoxRegion && this->actionBoxRegion->isChecked()) {
-        this->actionBoxRegion->setChecked(false);
-    }
-    if (this->actionCircleRegion && this->actionCircleRegion->isChecked()) {
-        this->actionCircleRegion->setChecked(false);
-    }
-    if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
-        this->actionPolygonRegion->setChecked(false);
-    }
-    if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
-        this->actionPolylineRegion->setChecked(false);
-    }
-    if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
-        this->actionAnnulusRegion->setChecked(false);
-    }
+    // The tool that was armed before is off already: the pointer group turned it off first (#968).
     this->pvDragging = false;
     const bool pvComputing = this->pvController && this->pvController->isBusy();
     if ((this->pvDiagramWidget || pvComputing) && this->pvPolylineVertices.size() >= 2) {
@@ -9478,6 +9472,9 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         // Gone with the catalogue tools on a cube without sky coordinates
         // (applyMomentToolGate hides the action).
         QAction *act = actionShowCatalogueOverlay;
+        // The box's text says "N of M shown" once some sources are hidden (#967).
+        m_catalogueLayerCheck = catalogueRow->findChild<QCheckBox *>();
+        refreshCatalogueLayerLabel();
         catalogueRow->setVisible(act->isVisible());
         QObject::connect(act, &QAction::changed, catalogueRow, [catalogueRow, act]() {
             if (catalogueRow->isHidden() == act->isVisible())
@@ -11747,8 +11744,8 @@ void vtkWindowCube::refreshPaneActiveStyles()
     // shortcut is otherwise the maximized-pane restore, and stays disabled while
     // neither applies so an idle Esc never steals the key from a focused child.
     if (m_escRestoreShortcut)
-        m_escRestoreShortcut->setEnabled(armed2d || armed3d || m_maximizedPane >= 0
-                                         || m_paneGrid->rowMaximised());
+        m_escRestoreShortcut->setEnabled(armed2d || armed3d || lassoSuspended()
+                                         || m_maximizedPane >= 0 || m_paneGrid->rowMaximised());
     for (int i = 0; i < 4; ++i) {
         const bool active = (m_activePane == i) && !m_rowSelected;
         const bool armedHere = (armed3d && m_slots[i].view.kind == ViewId::View3D)
@@ -12497,7 +12494,13 @@ bool vtkWindowCube::anyTool2dArmed() const
     return armed(ui->actionExtractSpectrum) || armed(actionExtractPvDiagram.data())
             || armed(actionBoxRegion.data()) || armed(actionCircleRegion.data())
             || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data())
-            || armed(actionPolylineRegion.data());
+            || armed(actionPolylineRegion.data())
+            || m_lassoEditActive;   // the lasso's refine takes the slice pointer too (#968)
+}
+
+bool vtkWindowCube::lassoSuspended() const
+{
+    return !m_lassoActive && m_lassoHasSeed;
 }
 
 bool vtkWindowCube::anyTool3dArmed() const
@@ -12522,18 +12525,45 @@ bool vtkWindowCube::paneIsArmedTarget(int slot) const
     return false;
 }
 
+QAction *vtkWindowCube::pointerActionFor(visivo::CubePointerTool tool) const
+{
+    using visivo::CubePointerTool;
+    switch (tool) {
+    case CubePointerTool::BoxRegion:       return actionBoxRegion.data();
+    case CubePointerTool::CircleRegion:    return actionCircleRegion.data();
+    case CubePointerTool::PolygonRegion:   return actionPolygonRegion.data();
+    case CubePointerTool::AnnulusRegion:   return actionAnnulusRegion.data();
+    case CubePointerTool::PolylineRegion:  return actionPolylineRegion.data();
+    case CubePointerTool::ExtractSpectrum: return ui->actionExtractSpectrum;
+    case CubePointerTool::PvPath:          return actionExtractPvDiagram.data();
+    case CubePointerTool::KinematicLasso:  return m_actKinematicLasso.data();
+    case CubePointerTool::Pick3dSpectrum:  return actionPickSpectrum3d.data();
+    }
+    return nullptr;
+}
+
 bool vtkWindowCube::disarmArmedTools()
 {
+    // The lasso's refine is inside the lasso: Esc leaves it first, the next Esc the lasso.
+    if (m_lassoEditActive) {
+        this->endLassoEdit();
+        this->statusBar()->showMessage(u"Tool disarmed."_s, 2000);
+        return true;
+    }
     bool any = false;
-    for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
-                        actionBoxRegion.data(), actionCircleRegion.data(),
-                        actionPolygonRegion.data(), actionAnnulusRegion.data(),
-                        actionPolylineRegion.data(),
-                        m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
+    // The group holds every tool that takes the pointer (#968): one list, not a copy of it.
+    for (QAction *a : m_pointerGroup ? m_pointerGroup->actions() : QList<QAction *>()) {
         if (a && a->isChecked()) {
             a->setChecked(false);   // its own toggled() handler tears the tool down
             any = true;
         }
+    }
+    // A lasso that another tool displaced keeps its selection and its controls, and has no lit
+    // button to click off: with nothing armed, Esc closes it. After the armed tools, before
+    // the pane restore (#968).
+    if (!any && lassoSuspended()) {
+        this->clearKinematicLassoSelection();
+        any = true;
     }
     if (any)
         this->statusBar()->showMessage(u"Tool disarmed."_s, 2000);
@@ -14159,11 +14189,7 @@ void vtkWindowCube::setupInspector()
     // amber frame says which. Wired here, once, for all of them — by this point
     // every action exists — rather than in each toggle handler (three of which
     // have early-return branches that would silently skip it).
-    for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
-                        actionBoxRegion.data(), actionCircleRegion.data(),
-                        actionPolygonRegion.data(), actionAnnulusRegion.data(),
-                        actionPolylineRegion.data(),
-                        m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
+    for (QAction *a : m_pointerGroup ? m_pointerGroup->actions() : QList<QAction *>()) {
         if (a)
             QObject::connect(a, &QAction::toggled, this, [this]() {
                 this->refreshPaneActiveStyles();   // amber armed border + Esc availability
@@ -14662,7 +14688,7 @@ void vtkWindowCube::restorePaneMaximize()
     m_activePane = wasActive;
     m_rowSelected = false;
     if (m_escRestoreShortcut)
-        m_escRestoreShortcut->setEnabled(anyTool2dArmed() || anyTool3dArmed());
+        m_escRestoreShortcut->setEnabled(anyTool2dArmed() || anyTool3dArmed() || lassoSuspended());
     applyPaneLayout(m_preMaxPaneCount);     // re-applies frame/column visibility + fits
 }
 
@@ -16030,13 +16056,8 @@ void vtkWindowCube::changeImageRenderer()
 {
     // Leaving the channel-map view invalidates 2-D mask editing (the moment map maps
     // differently) → tear it down cleanly while the slice interactor is still current.
-    if (this->m_lassoEditActive && !ui->actionSlice->isChecked()) {
-        this->setLassoEditActive(false);
-        if (this->m_lassoEditToggle) {
-            QSignalBlocker blk(this->m_lassoEditToggle);
-            this->m_lassoEditToggle->setChecked(false);
-        }
-    }
+    if (this->m_lassoEditActive && !ui->actionSlice->isChecked())
+        this->endLassoEdit();
 
     double imgRange[2];
     vtkImageData *imgForStats = nullptr;

@@ -314,27 +314,8 @@ void vtkWindowCube::setRegionMode(RegionMode mode, bool active)
         return;
     }
 
-    if (this->probeModeActive && ui->actionExtractSpectrum->isChecked()) {
-        ui->actionExtractSpectrum->setChecked(false);
-    }
-    if (this->actionExtractPvDiagram && this->actionExtractPvDiagram->isChecked()) {
-        this->actionExtractPvDiagram->setChecked(false);
-    }
-    if (mode == RegionMode::Box && this->actionCircleRegion && this->actionCircleRegion->isChecked()) {
-        this->actionCircleRegion->setChecked(false);
-    }
-    if (mode == RegionMode::Circle && this->actionBoxRegion && this->actionBoxRegion->isChecked()) {
-        this->actionBoxRegion->setChecked(false);
-    }
-    if (mode != RegionMode::Polygon && this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
-        this->actionPolygonRegion->setChecked(false);
-    }
-    if (mode != RegionMode::Polyline && this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
-        this->actionPolylineRegion->setChecked(false);
-    }
-    if (mode != RegionMode::Annulus && this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
-        this->actionAnnulusRegion->setChecked(false);
-    }
+    // Whatever was armed before (another shape, the probe, the PV path) is off already: the
+    // pointer group turned it off first (#968).
     // Regions are drawn on the slice and on every sky map in a Product pane
     // (#355): only with neither on screen does a map pane become the slice.
     if (!this->slice2dVisible() && !this->anyRegionMapPaneVisible())

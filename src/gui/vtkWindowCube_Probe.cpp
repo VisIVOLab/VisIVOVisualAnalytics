@@ -769,24 +769,7 @@ void vtkWindowCube::setProbeModeActive(bool active)
                 this->setActivePane(i);
                 break;
             }
-        if (this->actionExtractPvDiagram && this->actionExtractPvDiagram->isChecked()) {
-            this->actionExtractPvDiagram->setChecked(false);
-        }
-        if (this->actionBoxRegion && this->actionBoxRegion->isChecked()) {
-            this->actionBoxRegion->setChecked(false);
-        }
-        if (this->actionCircleRegion && this->actionCircleRegion->isChecked()) {
-            this->actionCircleRegion->setChecked(false);
-        }
-        if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
-            this->actionPolygonRegion->setChecked(false);
-        }
-        if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
-            this->actionPolylineRegion->setChecked(false);
-        }
-        if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
-            this->actionAnnulusRegion->setChecked(false);
-        }
+        // The tool armed before is off already: the pointer group turned it off first (#968).
     }
     if (auto *w2d = this->active2dWidget()) w2d->setCursor(active ? Qt::CrossCursor : Qt::ArrowCursor);
     // NOT cleared before the teardown below: stopLiveSpectrum() reads probeFrozen

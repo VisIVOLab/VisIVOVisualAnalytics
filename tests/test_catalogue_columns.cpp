@@ -275,3 +275,96 @@ void TestCatalogueColumns::aSourceIsHiddenWhenAllItsBandsAre()
                                       true, vo::hiddenSourceCount(entries, hidden));
     QCOMPARE(row.text, u"1 of 3 shown · VLKB"_s);
 }
+
+void TestCatalogueColumns::outlineAndLabelRulesSkipHiddenSourcesAsTheCubeUsesThem()
+{
+    // The policy helpers the cube window's geometry is built from: the outline mask it shares
+    // with the image window, and the labels it places (#967). Four markers of two outlines each.
+    const std::vector<int> first{ 0, 2, 4, 6 };
+    const std::vector<int> count{ 2, 2, 2, 2 };
+    const QSet<int> hidden{ 1, 2 };
+    const auto shown = vo::shownPolylines(first, count, {}, {}, hidden, 8);
+    QCOMPARE(std::count(shown.begin(), shown.end(), char(1)), 4);
+    QVERIFY(shown[0] && shown[1] && shown[6] && shown[7]);
+    QVERIFY(!shown[2] && !shown[3] && !shown[4] && !shown[5]);
+
+    const QStringList labels{ u"A"_s, u"B"_s, u"  "_s, u"D"_s };
+    // The unlabelled source and the hidden ones get none.
+    QCOMPARE(vo::labelledSources(labels, hidden, 4, 200), std::vector<int>({ 0, 3 }));
+    // The cap counts the labels given, not the sources passed over.
+    QCOMPARE(vo::labelledSources(labels, { 0 }, 4, 1), std::vector<int>({ 1 }));
+    QCOMPARE(vo::labelledSources(labels, {}, 4, 200), std::vector<int>({ 0, 1, 3 }));
+}
+
+void TestCatalogueColumns::showOnlyHidesEverySourceButTheChosenOnes()
+{
+    QCOMPARE(vo::hiddenExcept(5, { 1, 3 }), QSet<int>({ 0, 2, 4 }));
+    QVERIFY(vo::hiddenExcept(3, { 0, 1, 2 }).isEmpty());
+    // A chosen index outside the catalogue keeps nothing: every source is hidden.
+    QCOMPARE(vo::hiddenExcept(2, { 9 }), QSet<int>({ 0, 1 }));
+
+    // Counted in sources: the two bands of one VLKB source are one.
+    std::vector<CatalogueOverlayEntry> entries{ marker(u"S"_s, 1, 2), marker(u"S"_s, 1, 2),
+                                                marker(u"T"_s, 3, 4) };
+    entries[0].groupKey = entries[1].groupKey = u"g1"_s;
+    QCOMPARE(vo::hiddenSourceCount(entries, QSet<int>{ 0 }), 0);   // one band is not the source
+    QCOMPARE(vo::hiddenSourceCount(entries, QSet<int>{ 0, 1 }), 1);
+    QCOMPARE(vo::hiddenSourceCount(entries, QSet<int>{ 0, 1, 2, 7 }), 2);
+}
+
+void TestCatalogueColumns::carryRulesKeepWhatWasHiddenWhenTheSameFileIsReadAgain()
+{
+    // The rule behind the cube window's round trip (the window itself is not under test):
+    // show only B and D, read the file again, and the
+    // same two are the ones shown, whatever order the file comes back in.
+    const std::vector<CatalogueOverlayEntry> first{ marker(u"A"_s, 1, 2), marker(u"B"_s, 3, 4),
+                                                    marker(u"C"_s, 5, 6), marker(u"D"_s, 7, 8) };
+    const QSet<int> hidden = vo::hiddenExcept(4, { 1, 3 });
+    const std::vector<CatalogueOverlayEntry> again{ marker(u"D"_s, 7, 8), marker(u"C"_s, 5, 6),
+                                                    marker(u"B"_s, 3, 4), marker(u"A"_s, 1, 2) };
+    const QSet<int> carried = vo::carryHiddenEntries(first, hidden, again);
+    QCOMPARE(carried, QSet<int>({ 1, 3 }));   // C and A
+    QCOMPARE(vo::hiddenSourceCount(again, carried), 2);
+    // Show all brings every source back.
+    QVERIFY(vo::hiddenExcept(4, { 0, 1, 2, 3 }).isEmpty());
+}
+
+void TestCatalogueColumns::layersRowSaysHowManySourcesAreShown()
+{
+    QCOMPARE(vo::catalogueCountText(788, 0), u"788 sources"_s);
+    QCOMPARE(vo::catalogueCountText(1, 0), u"1 source"_s);
+    QCOMPARE(vo::catalogueCountText(788, 776), u"12 of 788 shown"_s);
+}
+
+void TestCatalogueColumns::aHiddenSourceHasNoRing()
+{
+    const QSet<int> hidden{ 2 };
+    QVERIFY(vo::canHighlight(0, 4, hidden));
+    QVERIFY(!vo::canHighlight(2, 4, hidden));   // a hidden row selected in the table
+    QVERIFY(!vo::canHighlight(-1, 4, hidden));  // nothing selected
+    QVERIFY(!vo::canHighlight(4, 4, hidden));   // past the end
+    QVERIFY(vo::canHighlight(2, 4, {}));        // shown again
+}
+
+void TestCatalogueColumns::tableFollowsShowOnlyAndShowAll()
+{
+    // The table fed the way the cube window feeds it: its own hidden set, changed by Show only
+    // and Show all, then hiddenEntriesChanged().
+    const std::vector<CatalogueOverlayEntry> entries{ marker(u"A"_s, 1, 2), marker(u"B"_s, 3, 4),
+                                                      marker(u"C"_s, 5, 6) };
+    QSet<int> hidden;
+    CatalogueTableModel model;
+    model.setEntries(&entries);
+    model.setHiddenEntries(&hidden);
+    hidden = vo::hiddenExcept(3, { 1 });
+    model.hiddenEntriesChanged();
+    QCOMPARE(model.data(model.index(0, 0)).toString(), u"A  (hidden)"_s);
+    QCOMPARE(model.data(model.index(1, 0)).toString(), u"B"_s);
+    QCOMPARE(model.data(model.index(2, 0)).toString(), u"C  (hidden)"_s);
+    QVERIFY(model.data(model.index(0, 0), Qt::ForegroundRole).isValid());
+    QVERIFY(!model.data(model.index(1, 0), Qt::ForegroundRole).isValid());
+    hidden.clear();
+    model.hiddenEntriesChanged();
+    QCOMPARE(model.data(model.index(0, 0)).toString(), u"A"_s);
+    QVERIFY(!model.data(model.index(2, 0), Qt::ForegroundRole).isValid());
+}

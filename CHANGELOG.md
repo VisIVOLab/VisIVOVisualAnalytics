@@ -23,6 +23,50 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Saved pictures and movie frames carry the bars as before, with no blank band where the legend
   stands on screen.
 
+### Cube window: one pointer tool at a time, armed state visible (#968)
+
+- **Every tool that takes the pointer is one group.** The region shapes, Extract Spectrum, the PV
+  path, the Kinematic Lasso and Pick Spectrum on Plane Click: arming one turns off the one before,
+  so the lit button, the amber pane border and the tool that owns the pointer are always the same
+  one (the lasso and the 3-D pick used to stay on beside a slice tool). The per-pane availability
+  rules are unchanged.
+- **The lasso keeps its selection when another tool takes over.** Arming a slice tool only stops the
+  lasso from listening; its selection and its Inspector controls stay, and clicking *Kinematic Lasso*
+  again resumes. Turning the lasso off yourself closes it, and so does *Esc* with nothing armed.
+- **Refine on 2-D map is a tool too.** It ends when another tool is armed, arming it turns off the
+  slice tool that was on, the slice wears the armed border meanwhile, and *Esc* leaves the refine
+  before the lasso.
+
+### Cube window: region readout and stats name the data and the unit (#970)
+
+- **Analyse Region says what it measured.** The status line is the image window's readout text
+  (`visivo::regionReadoutText`): `Region 1 · channel 123 (1420.4 MHz) · Σ 12.5 Jy/beam · μ 0.25 Jy/beam
+  · median 0.2 Jy/beam · 50/60 px`. On a moment map it names the map (`Moment 0 (HI)`), on a slice
+  cut along another axis `slice 8 along x`. The channel's spectral value is the one the cube formats
+  elsewhere (velocity or frequency, in the frame shown). The *2D stats from* provenance line, the
+  spectrum plot's caption and the "no valid pixels" message use the same words in place of "current
+  2D slice" and "current moment map".
+- **Every statistic carries its unit.** *Min*, *Max*, *Mean*, *Median* and *Std dev* gain the unit of
+  the map measured (the cube's shown brightness unit on a channel, the moment's own unit on a map), as
+  Sum and Peak do in the image window. The *Std Dev* key is now *Std dev*, as in the image window.
+- **A slice wearing a moment map is that map for the flux too.** The readout, the statistics and the
+  flux now resolve the measured surface through one function (`regionSurfaceProductId`); the flux
+  used to treat such a slice as a channel (Jy with a per-channel beam note beside statistics in the
+  moment's unit). On a map shown below the cube's resolution the pixel counts are scaled by the
+  block with Σ, so both are on one basis.
+  Tests: `TestRegionReadout` (channel, moment and slice labels; the surface choice; the block scaling;
+  the readout text).
+
+### Cube window: keep only chosen catalogue sources (#967)
+
+- **Show only selected, Hide selected, Show all sources.** The cube window's Catalogue table takes
+  several rows (Cmd/Shift-click) and has the image window's right-click menu. A hidden source is
+  not drawn, labelled, hovered or picked on the slice and on a moment map; it stays in the table,
+  greyed with "(hidden)", and stays hidden when the same file is read again. A hidden row can still be selected for its info, but its ring is not drawn and it cannot be zoomed to (image window too). The Layers row reads
+  "Catalogue sources (12 of 788 shown)". The helpers (`hiddenExcept`, `labelledSources`,
+  `catalogueCountText`) sit with the image window's in `CatalogueOverlayPolicy.h` and
+  `OverlayTreeRows.h`, and the image window uses them too. Tests: `TestCatalogueColumns`.
+
 ### Ruler and Angle styles (#964)
 
 - **Rulers and angles have a style.** Colour, line width, line style (solid, dashed, dotted) and
