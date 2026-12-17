@@ -755,4 +755,36 @@ inline int rowsThatFit(int total, int room, int rowHeight)
         return total;
     return fit >= 1 ? fit - 1 : -1;
 }
+
+/// How much of a row the legend keeps when the strip is short of room: every column (value and
+/// opacity), the value alone, or no legend at all (the levels are in the Inspector).
+enum class Form { Full, Compact, Hidden };
+
+/// The strip (bars and legend together) takes at most this share of the pane's width, so a
+/// narrow pane keeps its picture.
+inline constexpr double kStripShare = 0.5;
+
+/// Where the legend stands in the colour-bar strip of a pane `paneW` wide: left of the bars,
+/// which reach `barsReach` from the strip's right edge (0 with none), kBarGap clear of them.
+struct Placement
+{
+    Form form = Form::Hidden;
+    int rightOffset = 0;   ///< from the strip's right edge to the legend's right edge
+    int width = 0;         ///< 0 when hidden
+};
+
+/// The legend's place and form: the fullest of `fullW` and `compactW` (its widths) whose strip,
+/// as ColourBarColumn::widthNeeded makes it (gap to the data, reach, margin), stays within
+/// kStripShare of the pane. Never over the bars: the offset starts past their reach.
+inline Placement place(int paneW, int barsReach, int fullW, int compactW)
+{
+    const int offset = barsReach > 0 ? barsReach + colourbar::kBarGap : 0;
+    const int allowed = static_cast<int>(paneW * kStripShare);
+    const auto stripFor = [offset](int w) { return colourbar::kDataGap + offset + w + colourbar::kColumnMargin; };
+    if (fullW > 0 && stripFor(fullW) <= allowed)
+        return { Form::Full, offset, fullW };
+    if (compactW > 0 && stripFor(compactW) <= allowed)
+        return { Form::Compact, offset, compactW };
+    return {};
+}
 } // namespace visivo::isolegend

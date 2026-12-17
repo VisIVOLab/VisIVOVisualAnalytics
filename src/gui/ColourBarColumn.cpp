@@ -81,8 +81,9 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
         // size it has a turn of the loop from now.
         QTimer::singleShot(0, this, [this]() { this->updateAside(); });
     }
-    // A strip held to a share of the host follows the host's width and height.
-    if (m_maxShare > 0.0 && obj == parentWidget() && event->type() == QEvent::Resize)
+    // A strip held to a share of the host follows the host's width and height; so does one that
+    // holds an item (the isosurface legend), whose form depends on the pane's width.
+    if ((m_maxShare > 0.0 || m_overlay) && obj == parentWidget() && event->type() == QEvent::Resize)
         QTimer::singleShot(0, this, [this]() { this->refit(); });
     switch (event->type()) {
     case QEvent::ShowToParent:   // delivered also while the column itself is hidden
@@ -109,19 +110,29 @@ void ColourBarColumn::childEvent(QChildEvent *event)
         QMetaObject::invokeMethod(this, &ColourBarColumn::refit, Qt::QueuedConnection);
 }
 
-int ColourBarColumn::stackReach(const QWidget *host)
+int ColourBarColumn::barsReach(const QWidget *host)
 {
-    // Each child stands its offset from the right edge, so the strip needs the
-    // furthest reach of any shown child, not the sum of their widths.
+    // Each bar stands its offset from the right edge, so the strip needs the furthest reach of
+    // any shown bar, not the sum of their widths.
     int reach = 0;
     for (QObject *child : host->children()) {
+        const auto *bar = qobject_cast<VolumeColorbar *>(child);
+        if (bar && !bar->isHidden() && bar->width() > 0)
+            reach = std::max(reach, bar->rightOffset() + bar->width());
+    }
+    return reach;
+}
+
+int ColourBarColumn::stackReach(const QWidget *host)
+{
+    // The bars, and what stands in the strip beside them (the isosurface legend); a 2-D view
+    // has other overlays on it.
+    int reach = barsReach(host);
+    for (QObject *child : host->children()) {
         auto *w = qobject_cast<QWidget *>(child);
-        // Only what stands in the strip: the bars, and what sets kColourBarItem
-        // (the isosurface legend); a 2-D view has other overlays on it.
-        const auto *bar = qobject_cast<VolumeColorbar *>(w);
-        if (!w || w->isHidden() || w->width() <= 0 || !(bar || w->property(kColourBarItem).toBool()))
-            continue;
-        reach = std::max(reach, (bar ? bar->rightOffset() : 0) + w->width());
+        const auto *item = dynamic_cast<ColourBarStripItem *>(w);
+        if (item && !w->isHidden() && w->width() > 0)
+            reach = std::max(reach, item->stripRightOffset() + w->width());
     }
     return reach;
 }
@@ -152,8 +163,8 @@ int ColourBarColumn::plotReach(const QWidget *host)
         if (const auto *bar = qobject_cast<const VolumeColorbar *>(w)) {
             if (bar->look().drawn())
                 reach = std::max(reach, bar->rightOffset() + VolumeColorbar::widthFor(fm, bar->look()));
-        } else if (w->property(kColourBarItem).toBool() && w->width() > 0) {
-            reach = std::max(reach, w->width());
+        } else if (const auto *item = dynamic_cast<const ColourBarStripItem *>(w); item && w->width() > 0) {
+            reach = std::max(reach, item->stripRightOffset() + w->width());
         }
     }
     return reach;
@@ -548,7 +559,12 @@ std::optional<QPair<int, int>> ColourBarColumn::spanOf(const QWidget *host)
 ColourBarColumn::Snapshot ColourBarColumn::snapshot() const
 {
     Snapshot s;
-    s.width = m_width;
+    // The legend stands on screen only: the saved strip is as wide as its bars need, with no
+    // blank band where the legend was.
+    const int reach = barsReach(this);
+    s.width = reach == 0 ? 0
+                         : (anySlimBar(this) ? visivo::colourbar::kSlimGap + reach + visivo::colourbar::kSlimMargin
+                                             : visivo::colourbar::kDataGap + reach + visivo::colourbar::kColumnMargin);
     s.background = m_background;
     s.span = spanOf(this);
     for (QObject *child : children()) {
@@ -646,6 +662,18 @@ void ColourBarColumn::stackWithinShare(const QList<VolumeColorbar *> &bars)
     }
 }
 
+void ColourBarColumn::placeItems()
+{
+    if (m_placingItems)
+        return;
+    m_placingItems = true;   // an item's own geometry change comes back here through the filter
+    for (QObject *child : children()) {
+        if (auto *item = dynamic_cast<ColourBarStripItem *>(child))
+            item->placeInStrip();
+    }
+    m_placingItems = false;
+}
+
 void ColourBarColumn::refit()
 {
     if (m_autoStack && !m_stacking) {
@@ -669,6 +697,7 @@ void ColourBarColumn::refit()
         }
         m_stacking = false;
     }
+    this->placeItems();   // left of the bars as they stand now
     int needed = widthNeeded(this);
     // A strip held to a share of the host has the width its plan took, not the widest it had.
     if (m_keepWidest && m_maxShare <= 0.0)
@@ -703,7 +732,7 @@ void ColourBarColumn::paintEvent(QPaintEvent *)
     for (const QObject *child : children()) {
         const auto *w = qobject_cast<const QWidget *>(child);
         if (!w || w->isHidden() || w->width() <= 0
-            || !(qobject_cast<const VolumeColorbar *>(w) || w->property(kColourBarItem).toBool()))
+            || !(qobject_cast<const VolumeColorbar *>(w) || dynamic_cast<const ColourBarStripItem *>(w)))
             continue;
         plate = plate.united(w->geometry());
     }
