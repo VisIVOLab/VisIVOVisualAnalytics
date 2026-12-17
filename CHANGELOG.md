@@ -23,6 +23,41 @@ through a default mask, and every tool takes its parameters in the Inspector.
   `catalogueCountText`) sit with the image window's in `CatalogueOverlayPolicy.h` and
   `OverlayTreeRows.h`, and the image window uses them too. Tests: `TestCatalogueColumns`.
 
+### Ruler and Angle styles (#964)
+
+- **Rulers and angles have a style.** Colour, line width, line style (solid, dashed, dotted) and
+  the size of the reading, with bold and halo, edited from *Properties…* (right-click on the
+  line or on its Session Data row), a double-click on the line or on the row, in a *Measurement
+  Properties* block of *Inspector ▸ Parameters* built on the region style editor. Changes show at
+  once in every panel; the last style set is the start of the next measurement. Measurements
+  from before, or with no style set, look as they did (orange line, yellow reading). A dashed or
+  dotted ruler or arrow keeps the same dash length on the screen at any zoom (the arrow's dashes
+  used to scale with the image). A double-click or right click that could hit a note, a ruler or
+  a region opens the nearest one, a note before a ruler before a region on a tie.
+
+### Profile hint follows the draw mode (#963)
+
+- With Profile armed, the prompt over the image and the Mode strip name the one gesture of the
+  chosen *Draw* mode: *Profile: drag a line on the image* for a line, *Profile: click points,
+  double-click to finish* for a path, each with *Esc cancels*. The Region strip's Path says the same,
+  and so does the line of text under *Draw* in Inspector ▸ Parameters. They change as soon as
+  *Draw* does.
+- A profile along a path saves with *Save profile as PNG…* and *Save profile as CSV…*; a spectrum
+  keeps *Save spectrum as…*.
+
+### Colour bars: slim bars keep their ticks and a short name (#959)
+
+- **A slim bar keeps every tick that fits.** With four layers in Blend the channel bars went slim and
+  kept three ticks even when tall; they now keep as many as fit their height (the rule full bars use),
+  and fall back to three only on a short bar.
+- **A slim bar names its layer.** Above the unit it writes the part of the name that differs, without the
+  prefix the column's bars share ("Hi-GAL Mosaic 160 um" reads "160 um"); the whole name is the tooltip.
+  The bar's width counts the name. It applies to every bar column: Blend channels, panels and the cube.
+  The Blend bars are titled by the layer's own name ("Hi-GAL Mosaic 250 um"), as the readout and the
+  figures write it, not by the cached file name, which is the second line of the tooltip.
+  A column with a single bar has no name (nothing to tell apart), and the tooltip shows in the side
+  column only, not in the overlay columns of the 3-D views.
+
 ### Regions: the light fill follows a concave polygon (#960)
 
 - **A notch is no longer filled.** The light fill of the selected polygon, and of the polygon being

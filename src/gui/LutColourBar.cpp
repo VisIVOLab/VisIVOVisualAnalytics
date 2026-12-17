@@ -111,6 +111,14 @@ void LutColourBar::setSlimNote(bool on)
         m_bar->setSlimNote(on);
 }
 
+void LutColourBar::setFullTitle(const QString &title, const QString &fileName)
+{
+    m_fullTitle = title;
+    m_fileName = fileName;
+    if (m_bar)
+        m_bar->setFullTitle(title, fileName);
+}
+
 void LutColourBar::setShown(bool shown)
 {
     m_shown = shown;
@@ -172,6 +180,7 @@ void LutColourBar::refresh()
                 visivo::blend::applyGain(rgb, gain);
             });
     m_bar->setTitle(m_title);
+    m_bar->setFullTitle(m_fullTitle, m_fileName);
     m_bar->setNote(m_note);
     m_bar->setSlimNote(m_slimNote);
     // The room for the labels: the widest of the whole range's, else the widest so far.

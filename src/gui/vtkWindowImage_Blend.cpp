@@ -597,9 +597,14 @@ void vtkWindowImage::syncRgbBars()
         });
         bar->setLookupTable(p.lut);
         bar->setChannelGain(p.gain);   // the colours the picture adds, not the raw table's
-        // A file name is one long word, which the bar would not break: its own width would
-        // crowd the picture out (#883). The layer list has the whole name.
-        bar->setTitle(titleFm.elidedText(p.name, Qt::ElideMiddle, visivo::colourbar::kTextWrapPx));
+        // The layer's own name, as the readout and the figure titles write it ("Hi-GAL Mosaic
+        // 250 um" for a cutout's cached file), the file name on a second line of the tooltip.
+        // A name with no spaces is one long word, which the bar would not break: its own width
+        // would crowd the picture out (#883), so it is shortened in the middle. The layer list
+        // has the whole name.
+        const QString layerName = visivo::readoutLayerName(p.name, 200);
+        bar->setTitle(titleFm.elidedText(layerName, Qt::ElideMiddle, visivo::colourbar::kTextWrapPx));
+        bar->setFullTitle(layerName, p.name);   // the slim bar's short name and tooltip (#959)
         bar->setNote(this->layerValueUnit(row));
         bar->setSlimNote(true);   // the unit stays on the bar when many layers make it slim (#948)
         bar->setShown(true);

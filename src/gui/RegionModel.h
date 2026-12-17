@@ -366,6 +366,14 @@ inline std::array<double, 2> dashLengths(LineStyle style, double widthPx)
     return { 0.0, 0.0 };
 }
 
+/// The same in image pixels when one screen pixel covers @p imagePxPerPixel of them: a dashed
+/// line is cut for the zoom, so it looks the same at any zoom, as in ds9 and CARTA.
+inline std::array<double, 2> scaledDashLengths(LineStyle style, double widthPx, double imagePxPerPixel)
+{
+    const auto d = dashLengths(style, widthPx);
+    return { d[0] * imagePxPerPixel, d[1] * imagePxPerPixel };
+}
+
 /// Cut a polyline into its dashes: pieces of length @p on separated by gaps of
 /// length @p off, the pattern running on across the vertices from the first
 /// one. @p closed also dashes the segment back to the start. Every piece is an
