@@ -794,7 +794,7 @@ void vtkWindowCube::onKinematicModelReady()
     rowParams.insert(u"Vertices"_s, QString::number(result.numVertices));
     this->registerAnalysisProduct(u"kinematics"_s, u"Kinematic model overlay"_s, rowParams,
                                   /*window=*/nullptr, this->m_kinematicProductId, QString(),
-                                  /*revealProvenance=*/false, {}, /*selectInSession=*/false);
+                                  {}, /*selectInSession=*/false);
     this->mountToolBlock(kKinematicOverlayTool, this->m_kinematicSettings);
     // Draw the 2-D channel-map contour for the current channel (default-on).
     this->updateKinematic2dContour();
