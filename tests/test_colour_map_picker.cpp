@@ -107,6 +107,37 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
+    void wheelAndStepKeysStopAtTheLastRealMap()
+    {
+        QComboBox c;
+        cm::fill(&c);
+        c.show();
+        cm::show(&c, u"Gray"_s);   // the last real map, More maps… is next
+        QSignalSpy activated(&c, &QComboBox::textActivated);
+
+        // Wheel down, Down, PageDown and End: nothing past Gray.
+        QWheelEvent down(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt::NoButton,
+                         Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&c, &down);
+        QCOMPARE(c.currentText(), u"Gray"_s);
+        for (const Qt::Key k : { Qt::Key_Down, Qt::Key_PageDown, Qt::Key_End }) {
+            QTest::keyClick(&c, k);
+            QCOMPARE(c.currentText(), u"Gray"_s);
+        }
+        QCOMPARE(activated.count(), 0);
+
+        // Up still steps, over the real maps, and says so as the combo does.
+        QTest::keyClick(&c, Qt::Key_Up);
+        QCOMPARE(c.currentText(), u"CoolWarm"_s);
+        QCOMPARE(activated.count(), 1);
+        QTest::keyClick(&c, Qt::Key_End);   // the end is the last real map, not More maps…
+        QCOMPARE(c.currentText(), u"Gray"_s);
+        QTest::keyClick(&c, Qt::Key_Home);
+        QCOMPARE(c.currentText(), u"Inferno"_s);
+        QTest::keyClick(&c, Qt::Key_Up);    // and the first is a stop too
+        QCOMPARE(c.currentText(), u"Inferno"_s);
+    }
+
     void moreMapsIsARequestNotAMap()
     {
         QVERIFY(cm::isMoreMaps(u"More maps…"_s));

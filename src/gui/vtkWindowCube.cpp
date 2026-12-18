@@ -9650,15 +9650,22 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         m_layerRowCuttingPlaneColourMap = row;
         QObject::connect(m_planeLutCombo, &QComboBox::currentTextChanged, this,
                          [this](const QString &name) {
-                             if (name == visivo::colourmap::moreMapsLabel()) {
-                                 const QString picked =
-                                         visivo::colourmap::pickFromRegistry(this, this->m_activeSliceLutName);
-                                 if (!picked.isEmpty())
-                                     this->setCuttingPlaneColorMap(picked);
-                                 this->syncCuttingPlaneLutPicker();   // back to what is active
+                             if (visivo::colourmap::isMoreMaps(name)) {
+                                 // A request, answered on activation: back to what is active.
+                                 this->syncCuttingPlaneLutPicker();
                                  return;
                              }
                              this->setCuttingPlaneColorMap(name);
+                         });
+        QObject::connect(m_planeLutCombo, &QComboBox::textActivated, this,
+                         [this](const QString &name) {
+                             if (!visivo::colourmap::isMoreMaps(name))
+                                 return;
+                             const QString picked = visivo::colourmap::pickFromRegistry(
+                                     this, this->m_activeSliceLutName);
+                             if (!picked.isEmpty())
+                                 this->setCuttingPlaneColorMap(picked);
+                             this->syncCuttingPlaneLutPicker();   // back to what is active
                          });
         QObject::connect(edit, &QToolButton::clicked, this, [this]() { this->showLUTCustomizer(); });
         this->syncCuttingPlaneLutPicker();
@@ -10730,14 +10737,20 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                          [this](const QString &name) {
                              if (m_applyingPaneDisplay)
                                  return;
-                             if (name == visivo::colourmap::moreMapsLabel()) {
-                                 // Not a real choice — open the full picker, then restore the
-                                 // combo to whatever is actually active (§5.4b).
-                                 showMoreColorMapsDialog();
+                             if (visivo::colourmap::isMoreMaps(name)) {
+                                 // Not a real choice: the combo goes back to what is
+                                 // active, and the picker opens on activation (§5.4b).
                                  updateDisplaySectionForActivePane();
                                  return;
                              }
                              setActiveDisplayColorMap(name);
+                         });
+        QObject::connect(m_paneLutCombo, &QComboBox::textActivated, this,
+                         [this](const QString &name) {
+                             if (m_applyingPaneDisplay || !visivo::colourmap::isMoreMaps(name))
+                                 return;
+                             showMoreColorMapsDialog();
+                             updateDisplaySectionForActivePane();
                          });
         QObject::connect(edit, &QToolButton::clicked, this,
                          [this]() { this->showActiveDisplayLUTEditor(); });
