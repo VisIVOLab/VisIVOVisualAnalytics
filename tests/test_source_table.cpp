@@ -89,17 +89,28 @@ void TestSourceTable::guessColumn_findsCommonNames()
     QCOMPARE(vk::guessColumn({ u"x"_s }, u"glat"_s), -1);
 }
 
-void TestSourceTable::pickSources_skipsBadCoordinatesAndNamesAnonymousRows()
+void TestSourceTable::pickSources_skipsInvalidIdsAndBadCoordinates()
 {
-    const vk::SourceTable t =
-            vk::parseSourceTable("id\tglon\tglat\n\t10\t1\nbad\tabc\t1\npole\t10\t95\nok\t-2\t0\n");
+    // The ID is sent to the archive as the source's name, so it must be
+    // present and use only letters, digits and + . _ -.
+    const vk::SourceTable t = vk::parseSourceTable(
+            "id\tglon\tglat\n\t10\t1\nbad\tabc\t1\npole\t10\t95\nok\t-2\t0\n"
+            "has space\t5\t0\na/b\t5\t0\nG30.1+0.2_x-1.5\t30.1\t0.2\n");
     QStringList problems;
     const QList<vk::UserSource> s = vk::pickSources(t, 0, 1, 2, &problems);
     QCOMPARE(s.size(), 2);
-    QCOMPARE(s[0].id, u"row 1"_s);
-    QCOMPARE(s[1].id, u"ok"_s);
-    QCOMPARE(s[1].row, 3);
-    QCOMPARE(problems.size(), 2);
+    QCOMPARE(s[0].id, u"ok"_s);
+    QCOMPARE(s[0].row, 3);
+    QCOMPARE(s[1].id, u"G30.1+0.2_x-1.5"_s);
+    QCOMPARE(s[1].row, 6);
+    // Empty ID, coordinates not numbers, latitude out of range, two bad IDs.
+    QCOMPARE(problems.size(), 5);
+    QVERIFY(problems[0].contains(u"row 1"_s));
+
+    // Without an ID column nothing is picked.
+    problems.clear();
+    QVERIFY(vk::pickSources(t, -1, 1, 2, &problems).isEmpty());
+    QCOMPARE(problems, (QStringList{ u"Choose the ID column."_s }));
 }
 
 void TestSourceTable::parseInventory_keepsCuttableDatasetsOnly()
