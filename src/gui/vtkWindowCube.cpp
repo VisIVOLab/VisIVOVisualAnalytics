@@ -3395,7 +3395,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         scrubberHost->installEventFilter(this->channelOverlay);
         // The colour-bar column over the same host never stands above the strip (#980).
         if (this->m_barColumn3d)
-            this->m_barColumn3d->keepStripOnTop(this->channelOverlay);
+            this->m_barColumn3d->keepStripOnTop(this->channelOverlay, ChannelOverlay::reservedHeight());
         // The ray-traced page draws its own frames from its own controls: the
         // channel slider is for the Local and Remote pages only.
         if (this->m_renderStack && scrubberHost == this->m_renderHost) {

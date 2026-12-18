@@ -89,8 +89,10 @@ public:
     static ColourBarColumn *wrapOverlay(QWidget *content);
     /// A control that stands over the bottom of the host, across the column's width too (the 3-D
     /// view's channel strip, #980): the column keeps it above itself whenever it moves or changes
-    /// mode, so the strip is never cut where the column begins.
-    void keepStripOnTop(QWidget *strip);
+    /// mode, so the strip is never cut where the column begins. With `reservePx` the bars also
+    /// stop that far above the host's bottom while the strip is shown, and run to the usual
+    /// margin when it is hidden (the ray-traced page has none): setBottomReserve follows it.
+    void keepStripOnTop(QWidget *strip, int reservePx = 0);
     bool isOverlay() const { return m_overlay; }
     /// An overlay whose bars stand beside the view for now (no room right of the box, or a page
     /// with no camera to read), not over it.
@@ -185,6 +187,8 @@ private:
     bool m_overlay{ false };
     QPointer<QWidget> m_topStrip;   ///< keepStripOnTop
     void raiseTopStrip();
+    int m_stripReserve{ 0 };   ///< keepStripOnTop: the floor the strip takes while shown
+    void followStripReserve();
     /// An overlay column that stands beside the view for now: for lack of room, or for want of a
     /// camera to read.
     bool m_beside{ false };

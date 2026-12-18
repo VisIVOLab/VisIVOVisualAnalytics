@@ -116,6 +116,7 @@ private slots:
     void aPaneWithNoRoomKeepsItsBarsBesideTheView();
     void aTracedOrBlindPageStandsBesideTheView();
     void everyPaneStandsItsBarsAtTheEdgeInTheSameBand();
+    void theBarsFloorFollowsTheChannelStrip();
 };
 
 void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
@@ -912,6 +913,37 @@ void TestColourBarLook::everyPaneStandsItsBarsAtTheEdgeInTheSameBand()
     QCOMPARE(c->geometry().top() + c->geometry().height(), band.first + band.second);
     // The columns' room is what the bars take at the edge: the image is centred in what is left.
     QCOMPARE(ColourBarColumn::roomIfFull(&narrow), ColourBarColumn::widthNeeded(&narrow));
+}
+
+void TestColourBarLook::theBarsFloorFollowsTheChannelStrip()
+{
+    namespace cb = visivo::colourbar;
+    // The 3-D view: an overlay column and the channel strip over the same host. The bars stop
+    // above the strip while it shows and run to the margin when it is hidden (the ray-traced
+    // page has none), not by a constant reserve.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    auto *strip = new QWidget(host);
+    strip->setGeometry(0, 0, 100, 28);
+    column->keepStripOnTop(strip, 48);
+    parent.resize(1100, 500);
+    parent.show();
+    QCoreApplication::processEvents();
+    QCOMPARE(ColourBarColumn::bottomReserveOf(column), 48);
+    QCOMPARE(bar->geometry().top() + bar->geometry().height(), host->height() - 48);
+    strip->hide();
+    QCOMPARE(ColourBarColumn::bottomReserveOf(column), 0);
+    QCOMPARE(bar->geometry().top() + bar->geometry().height(), host->height() - cb::kColumnMargin);
+    strip->show();
+    QCOMPARE(bar->geometry().top() + bar->geometry().height(), host->height() - 48);
 }
 
 QTEST_MAIN(TestColourBarLook)

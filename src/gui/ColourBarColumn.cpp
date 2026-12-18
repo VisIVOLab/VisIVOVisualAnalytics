@@ -82,6 +82,10 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
     // holds an item (the isosurface legend), whose form depends on the pane's width.
     if ((m_maxShare > 0.0 || m_overlay) && obj == parentWidget() && event->type() == QEvent::Resize)
         QTimer::singleShot(0, this, [this]() { this->refit(); });
+    // The strip along the bottom came or went: the bars stop above it, or run to the margin.
+    if (obj == m_topStrip && m_stripReserve > 0
+        && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        this->followStripReserve();
     switch (event->type()) {
     case QEvent::ShowToParent:   // delivered also while the column itself is hidden
     case QEvent::HideToParent:
@@ -336,10 +340,22 @@ ColourBarColumn *ColourBarColumn::wrapOverlay(QWidget *content)
     return column;
 }
 
-void ColourBarColumn::keepStripOnTop(QWidget *strip)
+void ColourBarColumn::keepStripOnTop(QWidget *strip, int reservePx)
 {
     m_topStrip = strip;
+    m_stripReserve = std::max(0, reservePx);
+    if (strip && m_stripReserve > 0) {
+        strip->installEventFilter(this);   // its Show / Hide move the bars' floor
+        this->followStripReserve();
+    }
     this->raiseTopStrip();
+}
+
+void ColourBarColumn::followStripReserve()
+{
+    QWidget *host = parentWidget();
+    const bool shown = m_topStrip && host && m_topStrip->isVisibleTo(host);
+    setBottomReserve(this, shown ? m_stripReserve : 0);
 }
 
 void ColourBarColumn::raiseTopStrip()

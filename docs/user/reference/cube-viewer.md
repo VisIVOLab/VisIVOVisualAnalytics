@@ -439,8 +439,8 @@ keeps the switch where it is, and a threshold or range you typed with it.
 ### The colour bar, everywhere
 
 Every viewer draws the same bar, with the same width, type, five labelled
-values and a title with the unit, in a column beside the data and never over
-it: the cube's 3-D view (local, remote and ray-traced), its 2-D slice and
+values and a title with the unit, in a column at the pane's right edge, clear of the
+picture in the 2-D views (the 3-D view's plate can run over the box, see below): the cube's 3-D view (local, remote and ray-traced), its 2-D slice and
 moment map, the panes, the image viewer, the particle and point viewers, the
 volume and velocity-field viewers and the map windows. Several bars stand side
 by side. The PV diagram and the channel maps keep theirs in a strip beside the
@@ -481,7 +481,9 @@ than tall there is no room right of the box, so there the bars stand beside the 
 instead, on every page; widening the pane brings the overlay back (the switch has a
 margin so a resize near the line does not flip it). A saved picture, the movie frames
 and Save View As still carry the strip beside the picture. The bars never cover the
-axes. The plate takes no clicks: a click, a drag or the wheel on it goes to the data under it.
+axes. In the overlay the bars can cover data: after a zoom, a pan or a rotation the box
+can run under the plate, which takes no clicks, so a click, a drag or the wheel on it goes
+to the data under it. Only the beside-the-view arrangement keeps the bars off the data.
 
 A bar keeps its width while the channels play: it reserves room for the widest
 label the whole cube can need, so only the numbers and the colours change, and the

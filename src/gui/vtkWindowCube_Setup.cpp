@@ -831,9 +831,8 @@ void vtkWindowCube::setupWorkspaceDocks()
     // the view.
     this->m_barColumn3d = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn3d->parentWidget();
-    // The channel slider spans the view and its strip (see channelOverlay): the
-    // bars stand clear of it.
-    ColourBarColumn::setBottomReserve(this->m_barColumn3d, ChannelOverlay::reservedHeight());
+    // The channel slider spans the view and its strip (see channelOverlay): the bars stand clear
+    // of it while it shows (ColourBarColumn::keepStripOnTop sets the reserve then).
     // The ray-traced picture has no camera to read, and a streamed page the backend gave none
     // for is as blind: the bars stand beside the view there, never over data they cannot see.
     this->m_barColumn3d->keepBesideOn(this->m_renderStack, [this](QWidget *page) {

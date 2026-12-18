@@ -659,8 +659,13 @@ void vtkWindowCatalogue3D::requestPaneCount(int panes)
     }
     if (live >= panes)
         this->setPaneCount(panes);
-    else if (this->m_paneToolbar && !this->m_paneToolbar->maximised())
-        this->m_paneToolbar->setLayoutState(this->m_paneCount, this->paneStacked());   // not changed
+    else if (this->m_paneToolbar) {
+        // Not changed: the toggle goes back to what is on screen, the maximised pane's 1 included.
+        if (this->m_paneToolbar->maximised())
+            this->m_paneToolbar->setMaximised(this->paneStacked());
+        else
+            this->m_paneToolbar->setLayoutState(this->m_paneCount, this->paneStacked());
+    }
 }
 
 void vtkWindowCatalogue3D::refreshPaneToolbar()
