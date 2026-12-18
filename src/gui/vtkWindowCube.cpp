@@ -5564,7 +5564,12 @@ void vtkWindowCube::exportSubCubeAsFits()
                                  return;
                              }
                              emit self->workspaceExportsChanged();
-                             self->holdBackendDataset(r.newDatasetId);   // freed with this window
+                             // A row of Session Data, which owns the dataset and opens the file.
+                             const QString rowId = self->recordResultCube(
+                                     u"subcube"_s, u"Sub-cube: %1"_s.arg(r.workspaceFilename),
+                                     r.outputPath, r.newDatasetId,
+                                     { { u"Shape"_s, u"%1 × %2 × %3 (W×H×D)"_s.arg(r.width)
+                                                             .arg(r.height).arg(r.depth) } });
                              const QString msg =
                                      u"Sub-cube saved to the Workspace Exports.\n\n"
                                      u"Filename: %1\n"
@@ -5577,9 +5582,10 @@ void vtkWindowCube::exportSubCubeAsFits()
                                      .arg(r.workspaceFilename, r.outputPath)
                                      .arg(r.width).arg(r.height).arg(r.depth)
                                      .arg(r.newDatasetId);
-                             QMessageBox::information(dlgPtr ? static_cast<QWidget *>(dlgPtr)
-                                                             : static_cast<QWidget *>(self),
-                                                      u"Export Sub-Cube"_s, msg);
+                             self->announceResultCube(
+                                     dlgPtr ? static_cast<QWidget *>(dlgPtr)
+                                            : static_cast<QWidget *>(self),
+                                     u"Export Sub-Cube"_s, msg, rowId);
                          });
         watcher->setFuture(QtConcurrent::run(
                 [url, token, sessionId, datasetId, b, basename, displayUnit]() {
@@ -5760,7 +5766,7 @@ void vtkWindowCube::maskCubeRegion3d()
 
         auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
         QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
-                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId]() mutable {
+                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId, mode]() mutable {
                              const auto r = watcher->result();
                              watcher->deleteLater();
                              visivo::closeToolProgressSheet(sheetPtr);
@@ -5787,16 +5793,23 @@ void vtkWindowCube::maskCubeRegion3d()
                                  return;
                              }
                              emit self->workspaceExportsChanged();
-                             self->holdBackendDataset(r.newDatasetId);   // freed with this window
-                             QMessageBox::information(owner, u"Mask 3-D Region"_s,
+                             const QString rowId = self->recordResultCube(
+                                     u"cubemask"_s, u"Masked cube: %1"_s.arg(r.workspaceFilename),
+                                     r.outputPath, r.newDatasetId,
+                                     { { u"Mode"_s, mode },
+                                       { u"Shape"_s, u"%1 × %2 × %3 (W×H×D)"_s.arg(r.width)
+                                                             .arg(r.height).arg(r.depth) } });
+                             self->announceResultCube(owner, u"Mask 3-D Region"_s,
                                  u"Masked cube saved to the Workspace Exports and registered "
-                                 u"in this session as '%1'.\n\n"
-                                 u"Filename: %2\n"
-                                 u"Shape: %3 × %4 × %5 (W × H × channels)\n\n"
-                                 u"Open it from the Workspace Exports panel in the Data Hub to "
-                                 u"volume-render, moment-map or profile just the selection."_s
-                                 .arg(r.newDatasetId, r.workspaceFilename)
-                                 .arg(r.width).arg(r.height).arg(r.depth));
+                                 u"in this session.\n\n"
+                                 u"Filename: %1\n"
+                                 u"Shape: %2 × %3 × %4 (W × H × channels)\n\n"
+                                 u"Open it to volume-render, moment-map or profile just the "
+                                 u"selection; it stays in Session Data and in the Workspace "
+                                 u"Exports panel of the Data Hub."_s
+                                 .arg(r.workspaceFilename)
+                                 .arg(r.width).arg(r.height).arg(r.depth),
+                                 rowId);
                          });
         watcher->setFuture(QtConcurrent::run(
                 [url, token, sessionId, datasetId, b, mode]() {
@@ -11652,6 +11665,7 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         target = PaneView{ ViewId::Product, productId };
 
     QMenu menu;
+    menu.setToolTipsVisible(true);
     if (target.isNone()) {
         // A product that has no pane renderer (baseline, noise, channel maps, …)
         // lives in its own window. Say so, and offer the one thing that applies,
@@ -11665,10 +11679,11 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         // (user report).
         const QString fitsPath = p.params.value(u"Output path"_s).toString();
         if (!fitsPath.isEmpty()) {
-            QObject::connect(menu.addAction(u"Open as a New Cube"_s), &QAction::triggered, this,
-                             [this, fitsPath, label = p.label]() {
-                                 emit this->openBackendFitsRequested(fitsPath, label);
-                             });
+            QAction *open = menu.addAction(u"Open"_s);
+            open->setToolTip(u"Open this cube in a new cube window (Enter on the row does "
+                             u"the same)."_s);
+            QObject::connect(open, &QAction::triggered, this,
+                             [this, productId]() { this->openResultCube(productId); });
             // Keeping it. The file is in the backend's TEMP directory, so the
             // honest answer to "how do I hold on to this?" used to be "run
             // Export Sub-Cube as FITS" — a crop dialog, to copy a whole cube
@@ -11717,7 +11732,10 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
             menu.addSeparator();
         }
         QAction *note = menu.addAction(
-                !fitsPath.isEmpty()  ? u"Stored on the backend"_s
+                !fitsPath.isEmpty()  ? (p.params.value(u"Storage"_s).toString().contains(
+                                                u"Workspace Exports"_s)
+                                                ? u"Saved in Workspace Exports"_s
+                                                : u"Stored on the backend"_s)
                 : isMeasurement      ? u"A measurement: its numbers are in Provenance"_s
                                      : u"Opens in its own window"_s);
         note->setEnabled(false);
@@ -15258,7 +15276,7 @@ void vtkWindowCube::reopenProductFromFile(const QString &productId)
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
     const QString fitsPath = p.params.value(u"Output path"_s).toString();
     if (!fitsPath.isEmpty()) {
-        emit this->openBackendFitsRequested(fitsPath, p.label);
+        this->openResultCube(productId);
         return;
     }
     // A MEASUREMENT has no file and no pane to mount: what it has is the numbers
@@ -15540,40 +15558,6 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     dlg->addSection(u"Recorded"_s, rows);
     this->addResultPlot(dlg, product.label.isEmpty() ? u"Result"_s : product.label, key);
     this->refreshProductChecks();
-}
-
-void vtkWindowCube::completeBaselineProduct(const QString &productId,
-                                            const QString &newDatasetId,
-                                            const QString &outputPath, const QString &summary)
-{
-    // Write down what the popup used to show once and then lose. "Output path"
-    // is the key one: it is what makes the row reopenable after the dialog is
-    // gone (see showSessionRowContextMenu), and it tells the user where the cube
-    // actually is — the backend's temp directory, which is why it was not in
-    // Workspace Exports (user report).
-    QVariantMap params;
-    // The baseline cube is a dataset of this session: it goes from the backend
-    // when this product is removed (#683).
-    this->holdProductDataset(productId, newDatasetId);
-    if (!newDatasetId.isEmpty())
-        params.insert(u"New dataset ID"_s, newDatasetId);
-    if (!outputPath.isEmpty()) {
-        params.insert(u"Output path"_s, outputPath);
-        params.insert(u"Storage"_s, u"temporary file on the backend, export to keep it"_s);
-    }
-    // The summary carries method / RMS before-after / fit channels; keep it as
-    // one Provenance row rather than re-parsing it into fields.
-    if (!summary.isEmpty())
-        params.insert(u"Summary"_s, summary);
-    ProductRegistry::instance().setParams(productId, params);
-    ProductRegistry::instance().setStatus(productId, u"ready"_s);
-    // Hand the row back its FILE. The product's window pointer is the Baseline
-    // dialog, and activation prefers a window over a path, so while that dialog
-    // was still open a double-click on the finished row raised the tool again
-    // instead of opening the cube it had just produced. The dialog is
-    // the tool, not the product; the cube is the product.
-    if (!outputPath.isEmpty())
-        ProductRegistry::instance().attachWindow(productId, nullptr);
 }
 
 void vtkWindowCube::saveProductCopyToWorkspace(const QString &backendDatasetId,

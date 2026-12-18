@@ -21,14 +21,17 @@
 #include "DiagnosticsManager.h"
 #include "LinewidthBlock.h"
 #include "NoiseController.h"
+#include "SpectralToolParams.h"
 #include "StackBlock.h"
 #include "ToolBackgroundRun.h"
 #include "ToolProgressSheet.h"
+#include "app/DatasetName.h"
 #include "app/DatasetRelease.h"
 #include "app/ProductRegistry.h"
 #include "ui_vtkWindowCube.h"
 
 #include <QAction>
+#include <QFileInfo>
 #include <QStatusBar>
 
 #include <vtkImageData.h>
@@ -195,12 +198,16 @@ void vtkWindowCube::runLinewidth()
                 const QString label = (wantFwhm ? u"FWHM"_s : u"EW"_s)
                         + (unit.isEmpty() ? QString() : u" ["_s + unit + u"]"_s);
                 self->addLinewidthProduct(frame.data, result.width, result.height, label, unit,
-                                          req.recipe);
+                                          req.recipe, result.notes);
+                // What the blank pixels are, one line per reason, under the done line.
+                const QString noteLines = result.notes.split(u" | "_s, Qt::SkipEmptyParts)
+                                                  .join(u'\n');
                 const QString done = u"Done, %1 map: %2 × %3 px"_s.arg(label).arg(result.width)
-                                             .arg(result.height);
+                                             .arg(result.height)
+                        + (noteLines.isEmpty() ? QString() : u"\n"_s + noteLines);
                 if (block)
                     block->setStatus(done);
-                self->statusBar()->showMessage(done, 8000);
+                self->statusBar()->showMessage(done.section(u'\n', 0, 0), 8000);
                 // It has run: its button is lit only while its block is open, and the block
                 // has nothing left to ask (the result is a product; a failure stays in it).
                 if (ToolRowText::runReleasesTool(
@@ -212,7 +219,7 @@ void vtkWindowCube::runLinewidth()
 
 void vtkWindowCube::addLinewidthProduct(const QByteArray &data, int w, int h,
                                         const QString &label, const QString &unit,
-                                        const QVariantMap &recipe)
+                                        const QVariantMap &recipe, const QString &notes)
 {
     if (w <= 0 || h <= 0
         || data.size() != static_cast<qsizetype>(w) * h * static_cast<qsizetype>(sizeof(float)))
@@ -229,6 +236,9 @@ void vtkWindowCube::addLinewidthProduct(const QByteArray &data, int w, int h,
     params.insert(u"Type"_s, label);
     if (!unit.isEmpty())
         params.insert(u"Unit"_s, unit);
+    // How many pixels have no width, and why: a blank pixel is a result, not a gap.
+    if (!notes.isEmpty())
+        params.insert(u"Blank pixels"_s, notes.split(u" | "_s, Qt::SkipEmptyParts).join(u'\n'));
     // A width is >= 0: sequential Viridis, like the second moment.
     this->addImageProduct(u"linewidth"_s, key, label, img, unit, params, u"Viridis"_s);
 }
@@ -260,6 +270,8 @@ void vtkWindowCube::setBaselineToolOn(bool on)
         block->hide();   // mounted below
         QObject::connect(block, &BaselineBlock::subtractRequested, this,
                          &vtkWindowCube::runBaseline);
+        QObject::connect(block, &BaselineBlock::openRequested, this,
+                         [this]() { this->openResultCube(m_baselineResultId); });
         m_baselineBlock = block;
     }
     ++m_baselineSession;
@@ -286,14 +298,36 @@ void vtkWindowCube::runBaseline()
     // The row is registered when the run STARTS, so it is visible while it runs,
     // and completed when the result lands: its new dataset id and output path are
     // what make the cube reachable after the tool is switched off (the cube is a
-    // temporary file in the backend's temp directory, listed in Session Data).
+    // file in Workspace Exports, listed in Session Data).
+    //
+    // The same fit on the same channels is the same row: its id comes from the
+    // parameters, so a repeated run updates it (and frees the cube it made before)
+    // instead of adding a twin. Another fit is another row, with the next number.
+    QStringList runParts{ req.method == u"median"_s ? u"median"_s
+                                                    : u"poly%1"_s.arg(req.polyOrder) };
+    for (const auto &range : req.lineFree)
+        runParts << u"%1-%2"_s.arg(range.first).arg(range.second);
+    const QString rowId = this->scopedProductId(
+            u"baseline-"_s + visivo::spectral::runKey(runParts));
+    const QString source = visivo::datasetDisplayName(this->filepath);
+    QString label = ProductRegistry::instance().product(rowId).label;
+    if (label.isEmpty()) {
+        QStringList taken;
+        for (const AnalysisProduct &ap : ProductRegistry::instance().all())
+            if (ap.kind == u"baseline"_s && ap.ownerId == this->m_windowScope)
+                taken << ap.label;
+        label = visivo::spectral::numberedProductLabel(u"Baseline-subtracted cube"_s, source,
+                                                       taken);
+    }
+    // A repeated run keeps what the row had (its file, its dataset) while it runs: if it
+    // fails, the cube of the run before is still the row's, and still opens.
+    QVariantMap runningParams = ProductRegistry::instance().product(rowId).params;
+    runningParams.insert(u"Status"_s, u"running…"_s);
     const QString baselineId = this->registerAnalysisProduct(
-            u"baseline"_s, u"Baseline-subtracted cube"_s, { { u"Status"_s, u"running…"_s } },
-            nullptr);
+            u"baseline"_s, label, runningParams, nullptr, rowId);
+    m_baselineResultId.clear();
+    block->setResultCube({});
 
-    // The tool session this run began in; 0 off, so a run ending after an off/on does not
-    // close the block the user opened since (#969).
-    const quint64 startedIn = ui->actionBaselineSubtract->isChecked() ? m_baselineSession : 0;
     m_baselineRunning = true;
     block->setBusy(true);
     block->setStatus(tr("Subtracting the baseline…"));
@@ -307,8 +341,8 @@ void vtkWindowCube::runBaseline()
                 return client.requestBaseline(datasetId, 0, 0,   // channel range unused
                                               req.polyOrder, req.method, req.lineFree);
             },
-            [self, block, sheet, baselineId, url, token, sessionId, datasetId,
-             startedIn](BackendBaselineResult result) mutable {
+            [self, block, sheet, baselineId, label, url, token, sessionId,
+             datasetId](BackendBaselineResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
                 if (block)
                     block->setBusy(false);
@@ -358,10 +392,9 @@ void vtkWindowCube::runBaseline()
                         u"RMS after:  %5\n"
                         u"Fit channels: %6\n"
                         u"Dimensions: %7 × %8 × %9 (W×H×D)\n\n"
-                        u"The cube is a TEMPORARY file in the backend's temp directory: it is "
-                        u"not a Workspace Export and the system may delete it. It is listed in "
-                        u"Session Data, where you can reopen it; use Export Sub-Cube as FITS to "
-                        u"keep a copy."_s
+                        u"The cube is saved in Workspace Exports (Data Hub) and listed in "
+                        u"Session Data, where Open, Enter or the right-click menu opens it in "
+                        u"a new cube window."_s
                                 .arg(result.method.isEmpty() ? u"n/a"_s : result.method)
                                 .arg(result.newDatasetId)
                                 .arg(result.outputPath.isEmpty() ? u"n/a"_s : result.outputPath)
@@ -375,15 +408,22 @@ void vtkWindowCube::runBaseline()
                         u"Baseline subtraction completed. New dataset: %1"_s.arg(
                                 result.newDatasetId),
                         datasetId, sessionId, u"baseline"_s);
-                self->completeBaselineProduct(baselineId, result.newDatasetId, result.outputPath,
-                                              summary);
+                // Method, RMS before/after and the fit channels ride as one Provenance row.
+                QVariantMap recipe;
+                if (!summary.isEmpty())
+                    recipe.insert(u"Summary"_s, summary);
+                self->m_baselineResultId = self->recordResultCube(
+                        u"baseline"_s, label, result.outputPath, result.newDatasetId, recipe,
+                        baselineId);
+                if (block && !result.outputPath.isEmpty())
+                    block->setResultCube(result.outputPath);
 
                 // The warning marker rides on the short form too: a caveat that only
                 // exists in a closed popup is a caveat nobody read.
                 const QString shortMsg =
-                        u"%1Done, new dataset: %2  (RMS %3 → %4)%5"_s
+                        u"%1Done, saved as %2 in Workspace Exports  (RMS %3 → %4)%5"_s
                                 .arg(result.warning.isEmpty() ? QString() : u"⚠ "_s)
-                                .arg(result.newDatasetId)
+                                .arg(QFileInfo(result.outputPath).fileName())
                                 .arg(result.rmsBefore, 0, 'g', 4)
                                 .arg(result.rmsAfter, 0, 'g', 4)
                                 .arg(result.warning.isEmpty()
@@ -392,12 +432,8 @@ void vtkWindowCube::runBaseline()
                 if (block)
                     block->setStatus(shortMsg);
                 self->statusBar()->showMessage(shortMsg, 12000);
-                // A caveat is read in the block, so a run that has one keeps it open.
-                if (result.warning.isEmpty()
-                    && ToolRowText::runReleasesTool(
-                            startedIn,
-                            self->ui->actionBaselineSubtract->isChecked() ? self->m_baselineSession : 0))
-                    ToolRowText::releasePanelTool(self->ui->actionBaselineSubtract);
+                // The block stays up after a run: a caveat is read in it, and the cube the run
+                // saved is opened from its Open button (the result is a file, not a pane).
             });
 }
 
@@ -458,14 +494,32 @@ void vtkWindowCube::refreshStackList()
                     block->setListError(listing.error);
                     return;
                 }
+                // A cube a tool made is named as its Session Data row is ("Baseline-subtracted
+                // cube 1 (WALLABY.fits)"), not by its file; the path is the tooltip.
+                QVector<visivo::spectral::DerivedCube> derived;
+                for (const AnalysisProduct &ap : ProductRegistry::instance().all()) {
+                    const QString path = ap.params.value(u"Output path"_s).toString();
+                    const QString id = ap.params.value(u"New dataset ID"_s).toString();
+                    if (!path.isEmpty() && !id.isEmpty())
+                        derived.append({ ap.label, id, path });
+                }
+                const auto canonical = [](const QString &p) {
+                    const QString c = QFileInfo(p).canonicalFilePath();
+                    return c.isEmpty() ? p : c;
+                };
                 QVector<visivo::spectral::StackEntry> entries;
                 entries.reserve(static_cast<qsizetype>(listing.datasets.size()));
                 for (const auto &d : listing.datasets) {
-                    // The file's name tells the cubes apart; the id when the backend
-                    // reported no path. The path travels too, so a file registered
-                    // twice is listed once.
+                    // The row's name for a derived cube, else the file's name; the id when
+                    // the backend reported no path. The path travels too, so a file
+                    // registered twice is listed once.
                     const QString fileName = QFileInfo(d.path).fileName();
-                    entries.append({ d.datasetId, d.kind, fileName.isEmpty() ? d.datasetId : fileName,
+                    const QString derivedName =
+                            visivo::spectral::derivedCubeName(derived, d.datasetId, d.path, canonical);
+                    entries.append({ d.datasetId, d.kind,
+                                     !derivedName.isEmpty() ? derivedName
+                                     : fileName.isEmpty()   ? d.datasetId
+                                                            : fileName,
                                      d.width, d.height, d.depth, d.path });
                 }
                 block->setDatasets(entries);

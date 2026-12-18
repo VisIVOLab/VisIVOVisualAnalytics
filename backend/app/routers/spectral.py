@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import verify_token
 from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
+                            make_numbered_workspace_path,
                             acquire_task_slot, task_slot_busy_error)
 from ..product_cache import PRODUCT_CACHE
 from ..sessions import Session, get_session
@@ -77,6 +78,9 @@ class LinewidthResponse(BaseModel):
     ew_range_max: float = 0.0
     fwhm_base64: str = ""
     ew_base64: str = ""
+    # What the map is and why pixels are blank (counts per reason, method caveats).
+    warnings: list[str] = []
+    blanked: dict[str, dict[str, int]] = {}
 
 
 class BaselineRequest(BaseModel):
@@ -170,6 +174,11 @@ def _linewidth_unit_headers(
     fwhm_u = _safe(str(result.get("fwhm_unit", "")))
     ew_u = _safe(str(result.get("ew_unit", "")))
     headers = {"X-Fwhm-Unit": fwhm_u, "X-Ew-Unit": ew_u}
+    # The blanking counts and caveats (issue #998), one line, so the client can put
+    # them in the product's provenance; the single-frame GET has none to give.
+    notes = " | ".join(str(w) for w in result.get("warnings") or [])
+    if notes:
+        headers["X-Linewidth-Notes"] = _safe(notes)
     # X-Map-Unit is a convenience for the SINGLE-frame variants only — the two-frame default body
     # carries both maps, so an aliased single unit there would be ambiguous.
     m = (method or "").lower()
@@ -178,10 +187,10 @@ def _linewidth_unit_headers(
     return headers
 
 
-# Default SNR cutoff for skipping background pixels. Tunable via env in case a
-# specific dataset needs a different threshold; 3σ is the standard radio-astro
-# noise-rejection level and matches the value used in similar VLKB tools.
-_LINEWIDTH_SNR_THRESHOLD = float(os.environ.get("VISIVO_LINEWIDTH_SNR", "3.0"))
+# S/N a pixel's 3-channel smoothed spectrum needs to get a width (issue #998):
+# measured to keep 0-1 noise pixels on a synthetic disc and 99-100 % of an S/N-5
+# disc. Tunable via env.
+_LINEWIDTH_SNR_THRESHOLD = float(os.environ.get("VISIVO_LINEWIDTH_SNR", "5.0"))
 
 # Number of row-chunks the linewidth job is split into.
 #
@@ -208,7 +217,8 @@ _LINEWIDTH_PARALLEL_CHUNKS = max(
 )
 
 
-def _combine_linewidth_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+def _combine_linewidth_chunks(chunks: list[dict[str, Any]], *, fast: bool = False,
+                              mask_enabled: bool = False) -> dict[str, Any]:
     """Merge per-row-chunk linewidth results into one full-image result.
 
     Each chunk returned a full-size (ny × nx) float32 map with NaN outside its
@@ -241,10 +251,19 @@ def _combine_linewidth_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
 
     body_f = np.ascontiguousarray(fwhm, dtype=np.float32).tobytes()
     body_e = np.ascontiguousarray(ew, dtype=np.float32).tobytes()
+    from ..compute.spectral import LINEWIDTH_REASONS, linewidth_notes  # noqa: PLC0415
+
+    blanked = {key: {r: sum(int(c.get("blanked", {}).get(key, {}).get(r, 0)) for c in chunks)
+                     for r in LINEWIDTH_REASONS} for key in ("fwhm", "ew")}
     return {
         "width": nx,
         "height": ny,
         "scalar_type": "float32",
+        "blanked": blanked,
+        "warnings": linewidth_notes(
+            blanked, fast=bool(fast), mask_enabled=bool(mask_enabled),
+            snr_cutoff=float(base.get("snr_threshold", _LINEWIDTH_SNR_THRESHOLD)),
+            axis_note=str(base.get("axis_note", ""))),
         "fwhm_unit": base.get("fwhm_unit", ""),
         "ew_unit": base.get("ew_unit", ""),
         "bunit": base.get("bunit", ""),
@@ -268,6 +287,8 @@ def _linewidth_cache_key(path: str, channel_start: int, channel_end: int,
         "mask_enabled": bool(mask_enabled),
         "threshold_value": float(threshold_value),
         "snr_threshold": _LINEWIDTH_SNR_THRESHOLD,
+        # The rule itself: unmasked noise, smoothed gate, bounded widths, km/s (#998).
+        "rule": "smoothed-gate-v2",
         # Part of the key: a different rest frequency yields km/s maps scaled
         # differently (or Hz when absent), so cached frames must not be shared.
         "rest_freq_hz": float(rest_freq_hz) if rest_freq_hz else None,
@@ -350,7 +371,7 @@ async def _compute_linewidth(
             len(tasks), cube_height, path,
         )
         chunks = await asyncio.gather(*tasks)
-        result = _combine_linewidth_chunks(chunks)
+        result = _combine_linewidth_chunks(chunks, fast=fast, mask_enabled=mask_enabled)
     finally:
         session.release_task_slot()
 
@@ -528,22 +549,31 @@ async def spectral_baseline(
         if entry["kind"] != "cube":
             raise HTTPException(422, "This endpoint requires a spectral cube dataset.")
 
-        tmp_dir = Path(tempfile.gettempdir()) / "visivo_baseline"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        output_path = str(tmp_dir / f"{uuid.uuid4().hex}_baseline.fits")
+        # A result of the cube, kept in Workspace Exports (not a temp folder) under a
+        # name that says what it is: WALLABY_baseline_poly1_1.fits. The name is
+        # claimed first, so two runs started together get two files.
+        source_stem = Path(entry["path"]).name.split(".")[0] or "cube"
+        fit = "median" if request.method == "median" else f"poly{int(request.poly_order)}"
+        output_file = make_numbered_workspace_path(source_stem, f"baseline_{fit}", reserve=True)
+        output_path = str(output_file)
 
         from ..compute import worker_baseline  # noqa: PLC0415
-        result = await _run_heavy_with_limit(
-            session,
-            worker_baseline,
-            entry["path"],
-            output_path,
-            request.channel_start,
-            request.channel_end,
-            request.poly_order,
-            request.line_free_channels or None,
-            request.method,
-        )
+        try:
+            result = await _run_heavy_with_limit(
+                session,
+                worker_baseline,
+                entry["path"],
+                output_path,
+                request.channel_start,
+                request.channel_end,
+                request.poly_order,
+                request.line_free_channels or None,
+                request.method,
+            )
+        except BaseException:
+            # The placeholder would otherwise list as an empty artefact.
+            output_file.unlink(missing_ok=True)
+            raise
     except HTTPException:
         raise
     except Exception as exc:

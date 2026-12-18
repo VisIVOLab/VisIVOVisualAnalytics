@@ -96,6 +96,7 @@ BackendLinewidthResult BackendClient::fetchLinewidthBinary(const QString &datase
     // response headers (X-Fwhm-Unit / X-Ew-Unit) so the FWHM/EW products can be labelled.
     result.fwhmUnit = headers.value(QByteArray(VisivoHeaders::FWHM_UNIT).toLower());
     result.ewUnit   = headers.value(QByteArray(VisivoHeaders::EW_UNIT).toLower());
+    result.notes    = headers.value(QByteArray(VisivoHeaders::LINEWIDTH_NOTES).toLower());
     // Parse the two concatenated binary frames (FWHM then EW).
     int offset = 0;
     BinaryArrayResult fwhm, ew;

@@ -19,6 +19,7 @@
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QSpinBox;
 
 class BaselineBlock : public ToolParamBlock
@@ -40,9 +41,14 @@ public:
     std::optional<Request> request();
     /// The button is greyed while a subtraction is in flight.
     void setBusy(bool busy);
+    /// The last run left a cube in Workspace Exports at @p path: show Open beside
+    /// Subtract Baseline. An empty path hides it again (a new run, or a failed one).
+    void setResultCube(const QString &path);
 
 signals:
     void subtractRequested();
+    /// Open the cube of the last run in a new cube window.
+    void openRequested();
 
 private:
     void updateOrderEnabled();
@@ -51,6 +57,7 @@ private:
     QPointer<QComboBox> m_method;
     QPointer<QSpinBox> m_order;
     QPointer<QLineEdit> m_lineFree;
+    QPointer<QPushButton> m_open;
 };
 
 #endif   // BaselineBlock_h

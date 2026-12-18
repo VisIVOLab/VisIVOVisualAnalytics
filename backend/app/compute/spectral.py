@@ -7,7 +7,7 @@ import re
 import os as _os  # noqa: F401
 import shutil  # noqa: F401
 import subprocess  # noqa: F401
-import warnings  # noqa: F401
+import warnings
 import zlib  # noqa: F401
 from pathlib import Path  # noqa: F401
 from typing import Any  # noqa: F401
@@ -72,13 +72,143 @@ def _gaussian(x: np.ndarray, amplitude: float, mean: float, sigma: float) -> np.
     return amplitude * np.exp(-0.5 * ((x - mean) / sigma) ** 2)
 
 
+# The gate and the bounds of the line-width map (issue #998). The rule was
+# measured on a synthetic disc of known width and on a real HI cube: a pixel is
+# kept when the peak of its 3-channel box-smoothed spectrum is at least 5 times the
+# MAD-sigma of that same smoothed spectrum. On the disc that keeps 0-1 noise pixels
+# and 99-100 % of a S/N-5 disc, with a median width within 0.3 % of the truth.
+LINEWIDTH_SNR_DEFAULT = 5.0
+LINEWIDTH_BOX_CHANNELS = 3
+
+#: Why a pixel has no width, in the order they are tried.
+LINEWIDTH_REASONS = ("below_snr", "fit_failed", "width_out_of_range")
+
+
+def _box_smooth_channels(a: np.ndarray, width: int = LINEWIDTH_BOX_CHANNELS) -> np.ndarray:
+    """Running mean of ``width`` channels along axis 0, ignoring NaN.
+
+    The edges average the channels they have. A pixel with no finite channel in
+    a window comes back NaN."""
+    valid = np.isfinite(a)
+    v = np.where(valid, a, 0.0)
+    n = a.shape[0]
+    half = max(0, width // 2)
+    num = np.zeros_like(v)
+    cnt = np.zeros(v.shape, dtype=np.float64)
+    for off in range(-half, half + 1):
+        lo, hi = max(0, -off), min(n, n - off)
+        if hi <= lo:
+            continue
+        num[lo:hi] += v[lo + off : hi + off]
+        cnt[lo:hi] += valid[lo + off : hi + off]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(cnt > 0, num / np.maximum(cnt, 1.0), np.nan)
+
+
+# Voxels of a row block the gate reads at once (float64: 8 bytes each).
+_GATE_BLOCK_VOXELS = 16_000_000
+
+
+def _linewidth_gate(data: np.ndarray, z0: int, z1: int, row_lo: int, row_hi: int,
+                    snr_cutoff: float) -> np.ndarray:
+    """True where a pixel's spectrum carries a line at ``snr_cutoff`` or more.
+
+    The noise is the MAD-sigma of the smoothed spectrum of the UNMASKED cube,
+    over ALL its channels, and the peak is taken inside ``[z0, z1]``. Taking the
+    noise after a threshold mask had clipped the spectrum made it far too small
+    for a bright source and rejected the galaxy itself (2.3 % of an S/N-25 disc
+    survived); taking it from a narrow range around the line makes the line
+    itself the "noise" and rejects it the other way. Read in row blocks, so a
+    deep cube is not held whole."""
+    nz, _, nx = data.shape
+    out = np.zeros((row_hi - row_lo, nx), dtype=bool)
+    step = max(1, _GATE_BLOCK_VOXELS // max(1, nz * nx))
+    for r0 in range(row_lo, row_hi, step):
+        r1 = min(row_hi, r0 + step)
+        block = np.asarray(data[:, r0:r1, :], dtype=np.float64)
+        if snr_cutoff <= 0.0:
+            out[r0 - row_lo : r1 - row_lo] = np.isfinite(block[z0 : z1 + 1]).any(axis=0)
+            continue
+        smooth = _box_smooth_channels(block)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            peak = np.nanmax(smooth[z0 : z1 + 1], axis=0)
+            med = np.nanmedian(smooth, axis=0)
+            sigma = 1.4826 * np.nanmedian(np.abs(smooth - med[None, :, :]), axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[r0 - row_lo : r1 - row_lo] = (np.isfinite(peak) & np.isfinite(sigma)
+                                              & (sigma > 0) & (peak / sigma >= snr_cutoff))
+    return out
+
+
+def _width_axis_kms(dataset, path: str, spectral: dict[str, Any], z0: int, z1: int,
+                    rest_freq_hz: float | None) -> tuple[np.ndarray, str, str]:
+    """The channel coordinates a width is measured in, their unit, and a note.
+
+    Widths are reported in km/s whenever the axis allows it. A velocity axis is
+    rescaled from its own unit (m/s on most HI cubes). A frequency axis with a
+    rest frequency takes the app's own velocity axis (optical convention, the
+    one the spectral axis shows), not c*dnu/nu0 (radio), which differs from it by
+    (1+z)^2. Without a rest frequency the axis stays in its unit and the note says
+    so, rather than a velocity being invented."""
+    from .hi import _velocity_unit_to_kms  # noqa: PLC0415 (hi imports this package)
+
+    values = np.asarray(spectral["coordinates"], dtype=np.float64)
+    unit = str(spectral["axis_unit"])
+    axis_type = str(spectral.get("axis_type", ""))
+    rf = rest_freq_hz if rest_freq_hz and rest_freq_hz > 0 else dataset._rest_freq_hz()
+    factor, kms_unit = frequency_width_to_kms(axis_type, unit, rf)
+    if factor != 1.0:
+        # A frequency axis with a rest frequency.
+        try:
+            from ..spectral_axis import spectral_axis  # noqa: PLC0415
+
+            axis = spectral_axis(path, "vopt", "native", rf)
+            return np.asarray(axis["values"][z0 : z1 + 1], dtype=np.float64), "km/s", ""
+        except Exception as exc:  # noqa: BLE001 - fall back to the radio width
+            logger.warning("[linewidth] optical velocity axis unavailable (%s); radio width", exc)
+            return values * factor, kms_unit, (
+                "widths use the radio velocity convention (the optical axis could not be built)")
+    to_kms = _velocity_unit_to_kms(unit)
+    at = axis_type.upper()
+    if to_kms is not None and (at.startswith(("VELO", "VRAD", "VOPT", "FELO", "ZOPT"))
+                               or unit.strip().lower() in ("m/s", "km/s")):
+        return values * to_kms, "km/s", ""
+    return values, unit, f"widths are in {unit or 'the axis unit'} (no rest frequency to make them km/s)"
+
+
+def linewidth_notes(blanked: dict[str, dict[str, int]], *, fast: bool, mask_enabled: bool,
+                    snr_cutoff: float, axis_note: str = "") -> list[str]:
+    """The sentences that say what the map is and why pixels have no width.
+
+    One line per map (FWHM, EW) with each reason counted separately, then the
+    caveats of the method. Plain ASCII: the line also travels in an HTTP header."""
+    out: list[str] = []
+    for key, name in (("fwhm", "FWHM"), ("ew", "EW")):
+        counts = blanked.get(key)
+        if not counts:
+            continue
+        n_total = sum(counts.get(r, 0) for r in LINEWIDTH_REASONS)
+        out.append(
+            f"{name}: {n_total} pixels blanked: {counts.get('below_snr', 0)} below S/N "
+            f"{snr_cutoff:g}; {counts.get('fit_failed', 0)}: fit failed; "
+            f"{counts.get('width_out_of_range', 0)}: width out of range (1 channel to the "
+            "selected range).")
+    if fast and not mask_enabled:
+        out.append("The fast (moment-2) width is biased without a threshold mask: noise outside "
+                   "the line inflates it. Use the Gaussian fit or enable the mask.")
+    if axis_note:
+        out.append(axis_note[0].upper() + axis_note[1:] + ".")
+    return out
+
+
 def worker_linewidth(
     path: str,
     channel_start: int,
     channel_end: int,
     mask_enabled: bool,
     threshold_value: float,
-    snr_threshold: float = 3.0,
+    snr_threshold: float = LINEWIDTH_SNR_DEFAULT,
     iy_start: int | None = None,
     iy_end: int | None = None,
     rest_freq_hz: float | None = None,
@@ -86,29 +216,31 @@ def worker_linewidth(
 ) -> dict[str, Any]:
     """Compute per-pixel FWHM (Gaussian fit) and equivalent-width maps.
 
-    FWHM  = 2.3548 × σ_gaussian  (spectral units)
-    EW    = M0 / peak_brightness  (spectral units)
+    FWHM  = 2.3548 x sigma_gaussian
+    EW    = M0 / peak_brightness
 
-    R-02: for a frequency axis, when a rest frequency is available (the
-    ``rest_freq_hz`` argument or the header RESTFRQ/RESTFREQ) the FWHM and EW
-    widths are converted from Hz to km/s (|Δv| = c·|Δν|/ν₀) and the returned
-    ``fwhm_unit``/``ew_unit`` become ``km/s``. Without a rest frequency the
-    widths stay in the native axis unit (e.g. Hz) and are labelled as such —
-    never silently reported as km/s.
+    Widths are in km/s (``fwhm_unit``/``ew_unit``): a velocity axis is rescaled
+    from its unit, a frequency axis with a rest frequency uses the app's optical
+    velocity axis. Without a rest frequency they stay in the axis unit and are
+    labelled as such, never silently called km/s.
+
+    A pixel has a width only when its spectrum holds a line (``snr_threshold``,
+    see ``_linewidth_gate``) and the width is between one channel and the selected
+    range; the other pixels are NaN, and ``blanked`` counts each reason apart.
+    The same rule applies to the fast path and to the equivalent width. The noise
+    of the gate always comes from the unmasked cube; the threshold mask only
+    decides which samples the fit and the sums see.
 
     Both maps are returned as float32 arrays encoded in base64.
 
-    Optimisations:
-    - ``snr_threshold``: pixels with peak/MAD-noise below this value are
-      skipped (no Gauss fit attempted). Default 3.0 — typical "noise pixel"
-      detection threshold in radio astronomy. Set to 0 to disable.
+    - ``snr_threshold``: set to 0 to disable the gate.
     - ``iy_start``/``iy_end``: process only rows in ``[iy_start, iy_end)``;
       used by the parallel orchestrator to spread work across the worker
       pool. When both are None the entire image is processed. The returned
-      maps are still full-image shaped (ny × nx) with NaN outside the chunk
+      maps are still full-image shaped (ny x nx) with NaN outside the chunk
       so chunks can be combined by simple nan-aware merge.
     """
-    from scipy.optimize import curve_fit  # noqa: PLC0415 (lazy – not in every worker)
+    from scipy.optimize import curve_fit  # noqa: PLC0415 (lazy - not in every worker)
 
     dataset = ScientificFitsDataset(path)
     hdul, raw = dataset.open_memmap()
@@ -128,83 +260,64 @@ def worker_linewidth(
         row_lo = 0 if iy_start is None else max(0, min(int(iy_start), ny))
         row_hi = ny if iy_end is None else max(row_lo, min(int(iy_end), ny))
         subset = np.asarray(data[z0 : z1 + 1, row_lo:row_hi, :], dtype=np.float64)
+        # Which pixels hold a line is decided on the unmasked, full-depth spectra.
+        snr_cutoff = max(0.0, float(snr_threshold))
+        gate = _linewidth_gate(data, z0, z1, row_lo, row_hi, snr_cutoff)
     finally:
         hdul.close()
 
-    spectral_values = np.asarray(spectral["coordinates"], dtype=np.float64)
+    spectral_values, width_unit, axis_note = _width_axis_kms(
+        dataset, path, spectral, z0, z1, rest_freq_hz)
     spectral_delta = _integrated_spacing(spectral_values)
     weights = spectral_delta[:, None, None]
+    # One channel and the whole selected range, in the width unit: the bounds of
+    # a width that means something.
+    channel_width = float(np.median(spectral_delta)) if spectral_delta.size else 0.0
+    range_width = float(spectral_delta.sum())
+
+    has_data = np.isfinite(subset).any(axis=0)
 
     valid_mask = np.isfinite(subset)
     if mask_enabled:
         valid_mask = valid_mask & (subset >= float(threshold_value))
     safe = np.where(valid_mask, subset, np.nan)
 
-    # Pre-compute M0 (integrated flux) and peak per pixel (vectorised)
-    m0_chunk = np.nansum(safe * weights, axis=0)
-    peak_chunk = np.nanmax(safe, axis=0)
-
-    # Per-pixel noise estimate via MAD across the spectral axis. Used to skip
-    # background pixels (no real line) before paying for a Gauss fit. Vectorised
-    # over the chunk so this is essentially free vs. the per-pixel fit cost.
-    med_chunk = np.nanmedian(safe, axis=0)
-    mad_chunk = 1.4826 * np.nanmedian(np.abs(safe - med_chunk[None, :, :]), axis=0)
-    # SNR=peak/noise. Where noise is 0 or non-finite, SNR is set to 0 → skipped.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        snr_chunk = np.where(np.isfinite(mad_chunk) & (mad_chunk > 0),
-                             peak_chunk / mad_chunk, 0.0)
-
-    # Allocate FULL-image arrays so chunks can be merged with simple combine.
-    fwhm_map = np.full((ny, nx), np.nan, dtype=np.float32)
-    ew_map = np.full((ny, nx), np.nan, dtype=np.float32)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        m0_chunk = np.nansum(safe * weights, axis=0)
+        peak_chunk = np.nanmax(safe, axis=0)
 
     cy = row_hi - row_lo                        # chunk height
-    snr_cutoff = max(0.0, float(snr_threshold))
+    fwhm_chunk = np.full((cy, nx), np.nan, dtype=np.float64)
+    fit_failed = np.zeros((cy, nx), dtype=bool)
 
     if fast:
-        # R-07: SKA-scale vectorised FWHM — the intensity-weighted velocity
-        # dispersion (moment 2), FWHM = 2.3548·σ, computed over the whole chunk
+        # R-07: SKA-scale vectorised FWHM - the intensity-weighted velocity
+        # dispersion (moment 2), FWHM = 2.3548*sigma, computed over the whole chunk
         # at once instead of one scipy curve_fit per pixel (O(cube) vs O(npix)
         # fits). Less exact than the Gaussian fit for a non-Gaussian profile, but
         # orders of magnitude faster on dense bright cubes.
         sv3 = spectral_values[:, None, None]
         with np.errstate(invalid="ignore", divide="ignore"):
-            nz_m0 = m0_chunk != 0.0
-            m1 = np.where(nz_m0, np.nansum(safe * weights * sv3, axis=0) / m0_chunk, np.nan)
+            positive = m0_chunk > 0.0   # M0 <= 0: the dispersion is undefined
+            m1 = np.where(positive, np.nansum(safe * weights * sv3, axis=0) / m0_chunk, np.nan)
             diff = sv3 - m1[None, :, :]
-            m2 = np.where(nz_m0,
+            m2 = np.where(positive,
                           np.nansum(safe * weights * diff * diff, axis=0) / m0_chunk, np.nan)
-            fwhm_full = (2.3548 * clamped_sqrt(m2)).astype(np.float32)
-            ew_full = np.where(np.isfinite(m0_chunk) & (peak_chunk > 0.0),
-                               m0_chunk / peak_chunk, np.nan).astype(np.float32)
-        # Blank FWHM below the SNR cutoff (the fit path skips those pixels), and
-        # where the weighted M0 ≤ 0 (absorption / mixed-sign noise) — there the
-        # dispersion is undefined and max(m2,0) would spuriously report FWHM=0.
-        # Keep EW everywhere (cheap, no fit) to match the per-pixel path.
-        fwhm_full[(snr_chunk < snr_cutoff) | ~(m0_chunk > 0.0)] = np.nan
-        fwhm_map[row_lo:row_hi, :] = fwhm_full
-        ew_map[row_lo:row_hi, :] = ew_full
-        cy = 0  # skip the per-pixel loop below
-
-    for iy_local in range(cy):
-        iy = row_lo + iy_local
-        for ix in range(nx):
-            if snr_chunk[iy_local, ix] < snr_cutoff:
-                # Still record EW (cheap, vectorised values) even when the
-                # Gauss fit is skipped: it does not require a fit.
-                pk = float(peak_chunk[iy_local, ix])
-                m0v = float(m0_chunk[iy_local, ix])
-                if np.isfinite(pk) and pk > 0.0 and np.isfinite(m0v):
-                    ew_map[iy, ix] = m0v / pk
-                continue
+            fwhm_chunk = 2.3548 * np.sqrt(np.where(m2 >= 0.0, m2, np.nan))
+        fit_failed = ~np.isfinite(fwhm_chunk)
+    else:
+        for iy_local, ix in zip(*np.nonzero(gate)):
             spectrum = safe[:, iy_local, ix]
             finite_mask = np.isfinite(spectrum)
             if finite_mask.sum() < 4:
+                fit_failed[iy_local, ix] = True
                 continue
             sv = spectral_values[finite_mask]
             sp = spectrum[finite_mask]
             amp0 = float(np.nanmax(sp))
             if amp0 <= 0.0:
+                fit_failed[iy_local, ix] = True
                 continue
             mean0 = float(np.average(sv, weights=np.abs(sp)))
             sigma0 = float(np.sqrt(np.average((sv - mean0) ** 2, weights=np.abs(sp))))
@@ -219,34 +332,34 @@ def worker_linewidth(
                     maxfev=1000,
                     bounds=([0, sv.min(), 0], [np.inf, sv.max(), np.inf]),
                 )
-                fwhm_map[iy, ix] = float(2.3548 * abs(popt[2]))
-            except Exception:
-                pass
-            pk = float(peak_chunk[iy_local, ix])
-            m0v = float(m0_chunk[iy_local, ix])
-            if np.isfinite(pk) and pk > 0.0 and np.isfinite(m0v):
-                ew_map[iy, ix] = m0v / pk
+                fwhm_chunk[iy_local, ix] = float(2.3548 * abs(popt[2]))
+            except Exception:  # noqa: BLE001 - a failed fit is a blanked pixel, counted
+                fit_failed[iy_local, ix] = True
 
-    # R-02: convert Hz widths to km/s when a rest frequency is known. The rest
-    # frequency comes from the caller (rest_freq_hz) or the FITS header.
-    hdr = dataset.header
-    rf = rest_freq_hz
-    if rf is None:
-        for key in ("RESTFRQ", "RESTFREQ"):
-            if key in hdr:
-                try:
-                    rf = float(hdr[key])
-                    break
-                except (TypeError, ValueError):
-                    pass
-    conv_factor, spectral_unit = frequency_width_to_kms(
-        str(spectral.get("axis_type", "")), str(spectral["axis_unit"]), rf
-    )
-    if conv_factor != 1.0:
-        np.multiply(fwhm_map, np.float32(conv_factor), out=fwhm_map,
-                    where=np.isfinite(fwhm_map))
-        np.multiply(ew_map, np.float32(conv_factor), out=ew_map,
-                    where=np.isfinite(ew_map))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ew_chunk = np.where(np.isfinite(m0_chunk) & (peak_chunk > 0.0),
+                            m0_chunk / peak_chunk, np.nan)
+    ew_failed = ~np.isfinite(ew_chunk)
+
+    blanked: dict[str, dict[str, int]] = {}
+    maps: dict[str, np.ndarray] = {}
+    for key, values, failed in (("fwhm", fwhm_chunk, fit_failed), ("ew", ew_chunk, ew_failed)):
+        failed = failed & gate
+        values = np.where(gate & ~failed, values, np.nan)
+        in_range = (values > channel_width) & (values <= range_width)
+        out_of_range = gate & ~failed & ~in_range
+        blanked[key] = {
+            "below_snr": int(np.count_nonzero(has_data & ~gate)),
+            "fit_failed": int(np.count_nonzero(failed)),
+            "width_out_of_range": int(np.count_nonzero(out_of_range)),
+        }
+        maps[key] = np.where(in_range, values, np.nan)
+
+    # Allocate FULL-image arrays so chunks can be merged with simple combine.
+    fwhm_map = np.full((ny, nx), np.nan, dtype=np.float32)
+    ew_map = np.full((ny, nx), np.nan, dtype=np.float32)
+    fwhm_map[row_lo:row_hi, :] = maps["fwhm"].astype(np.float32)
+    ew_map[row_lo:row_hi, :] = maps["ew"].astype(np.float32)
 
     fwhm_range = _finite_range(fwhm_map)
     ew_range = _finite_range(ew_map)
@@ -254,8 +367,8 @@ def worker_linewidth(
         "width": nx,
         "height": ny,
         "scalar_type": "float32",
-        "fwhm_unit": spectral_unit,
-        "ew_unit": spectral_unit,
+        "fwhm_unit": width_unit,
+        "ew_unit": width_unit,
         "bunit": bunit,
         "fwhm_range_min": fwhm_range[0],
         "fwhm_range_max": fwhm_range[1],
@@ -263,6 +376,11 @@ def worker_linewidth(
         "ew_range_max": ew_range[1],
         "fwhm_base64": _b64f32(fwhm_map),
         "ew_base64": _b64f32(ew_map),
+        "blanked": blanked,
+        "snr_threshold": snr_cutoff,
+        "axis_note": axis_note,
+        "warnings": linewidth_notes(blanked, fast=fast, mask_enabled=mask_enabled,
+                                    snr_cutoff=snr_cutoff, axis_note=axis_note),
     }
 
 

@@ -14,6 +14,7 @@
 namespace VisivoHeaders {
 inline constexpr const char *EW_UNIT = "X-Ew-Unit";
 inline constexpr const char *FWHM_UNIT = "X-Fwhm-Unit";
+inline constexpr const char *LINEWIDTH_NOTES = "X-Linewidth-Notes";
 inline constexpr const char *MAP_UNIT = "X-Map-Unit";
 inline constexpr const char *REQUEST_ID = "X-Request-ID";
 inline constexpr const char *SODA_APPLIED = "X-Soda-Applied";
@@ -126,9 +127,10 @@ inline constexpr const char *WARNINGS = "X-Visivo-Warnings";
 inline constexpr const char *WIDTH = "X-Visivo-Width";
 
 // Every declared header name, for the contract test to diff against the manifest.
-inline constexpr std::array<const char *, 112> kAll = {
+inline constexpr std::array<const char *, 113> kAll = {
     EW_UNIT,
     FWHM_UNIT,
+    LINEWIDTH_NOTES,
     MAP_UNIT,
     REQUEST_ID,
     SODA_APPLIED,

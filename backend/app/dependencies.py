@@ -534,6 +534,18 @@ def make_workspace_path(basename: str, reserve: bool = False) -> _Path:
     )
 
 
+def make_numbered_workspace_path(stem: str, tag: str, reserve: bool = False) -> _Path:
+    """``<stem>_<tag>_<n>.fits`` in the workspace, ``n`` the first number from 1
+    whose file does not exist yet: the name of a result derived from a cube
+    (``WALLABY_baseline_poly1_1.fits``). ``reserve`` as in make_workspace_path."""
+    safe_stem = _Path(stem or "cube").name.lstrip(".") or "cube"
+    for n in range(1, 10000):
+        name = f"{safe_stem}_{tag}_{n}.fits"
+        if not (_EXPORTS_DIR / name).exists():
+            return make_workspace_path(name, reserve=reserve)
+    raise RuntimeError(f"Too many '{tag}' results for '{safe_stem}' in {_EXPORTS_DIR}")
+
+
 def resolve_workspace_path(filename: str) -> _Path:
     """Resolve a workspace-relative filename to its absolute path,
     refusing any input that tries to escape ``_EXPORTS_DIR``.
