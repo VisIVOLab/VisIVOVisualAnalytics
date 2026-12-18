@@ -12,12 +12,11 @@
 #include <QString>
 #include <QWidget>
 
-class QResizeEvent;
-
 #include <functional>
 
 class QAction;
 class QHBoxLayout;
+class QResizeEvent;
 class QToolButton;
 class SegmentedToggle;
 
