@@ -721,6 +721,10 @@ void vtkWindowCube::releaseStatsOfRemovedRegions()
     for (const Region &r : this->m_regions.regions())
         now.insert(r.id);
     const QSet<int> before = std::exchange(m_regionIdsSeen, now);
+    // A spectrum still on its way for a deleted region has nobody to go to.
+    for (const int id : before)
+        if (!now.contains(id))
+            m_regionSpectrumGeneration.remove(id);
     // Undo brings the region back, not the measurement.
     bool dropped = false;
     for (const QString &productId :
@@ -1704,6 +1708,8 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         // and removed with the region (releaseStatsOfRemovedRegions).
         const QString pid = this->scopedProductId(u"regionspectrum%1"_s.arg(region.id));
         const bool replacing = this->m_products1d.contains(pid);
+        const quint64 generation = ++m_regionSpectrumSerial;
+        m_regionSpectrumGeneration.insert(region.id, generation);
         const QString productLabel = u"%1 spectrum"_s.arg(label);
         Spectrum1D sp;
         sp.key = spectral;
@@ -1775,7 +1781,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         if (!wholeCubeShown && !haveFullRes && !this->remoteDatasetId.isEmpty())
             this->requestFullResolutionRegionSpectrum(pid, region, plotTitle, label, params,
                                                       origin, stats.validCount,
-                                                      stats.totalCount, statsScope);
+                                                      stats.totalCount, statsScope, generation);
         this->statusBar()->showMessage(
                 !show ? u"%1 - spectrum kept in Session Data."_s.arg(statusHead)
                 : (pane >= 0 ? u"%1 - spectrum in the Spectra row, numbers in the Results row."_s
@@ -1985,8 +1991,10 @@ void vtkWindowCube::insertRegionFluxParams(QVariantMap &params, vtkImageData *im
 void vtkWindowCube::requestFullResolutionRegionSpectrum(
         const QString &productId, const visivo::regions::Region &region,
         const QString &plotTitle, const QString &regionLabel, QVariantMap params,
-        const QVariantMap &origin, int validCount, int totalCount, const QString &statsScope)
+        const QVariantMap &origin, int validCount, int totalCount, const QString &statsScope,
+        quint64 generation)
 {
+    const int regionId = region.id;
     const QJsonObject canonical = visivo::regions::toCanonical(region, 0.0);
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -1995,6 +2003,10 @@ void vtkWindowCube::requestFullResolutionRegionSpectrum(
         watcher->deleteLater();
         // The product may have been closed, or the cube's spectral axis changed.
         if (!this->m_products1d.contains(productId))
+            return;
+        // A later Analyse of this region, or its deletion, has made this answer stale.
+        if (!visivo::regions::spectrumAnswerIsCurrent(this->m_regionSpectrumGeneration, regionId,
+                                                      generation))
             return;
         const BackendSpectrumResult r = watcher->result();
         if (!r.valid || r.values.isEmpty()) {

@@ -1973,7 +1973,8 @@ protected:
                                              const QString &plotTitle,
                                              const QString &regionLabel, QVariantMap params,
                                              const QVariantMap &origin, int validCount,
-                                             int totalCount, const QString &statsScope);
+                                             int totalCount, const QString &statsScope,
+                                             quint64 generation);
     // Floating channel scrubber anchored at the bottom of the 3D viewport.
     // Created as a child of ui->vtkCube; positioned via an installed event
     // filter on resize. See ChannelOverlay.h.
@@ -5172,6 +5173,10 @@ protected:
     /// (releaseStatsOfRemovedRegions).
     QHash<QString, int> m_regionStatsProducts;
     QSet<int> m_regionIdsSeen;
+    /// The newest region-spectrum Analyse of each region: a full-resolution answer of an older
+    /// one, or of a deleted region, is dropped (visivo::regions::spectrumAnswerIsCurrent).
+    QHash<int, quint64> m_regionSpectrumGeneration;
+    quint64 m_regionSpectrumSerial{ 0 };
     void releaseStatsOfRemovedRegions();
 
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the
