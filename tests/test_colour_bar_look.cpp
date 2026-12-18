@@ -117,25 +117,28 @@ private slots:
     void aTracedOrBlindPageStandsBesideTheView();
     void everyPaneStandsItsBarsAtTheEdgeInTheSameBand();
     void theBarsFloorFollowsTheChannelStrip();
+    void barsOfEqualHostsAreIdenticalWhateverTheirLabelsAndCaption();
 };
 
 void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
 {
-    // Two channels of one cube write "-0.988" and "-1.23" ... "3.2": without a reserve the bar
+    // Two channels of one cube write "-0.988" and "-1.23" ... "3.2": without a reserve a slim bar
     // changes width (and the picture beside it changes scale, #841); with the reserve of the
-    // cube's whole range it is one width.
+    // cube's whole range it is one width. A full bar keeps the room of the worst-case label
+    // whatever its labels are (#993), so it is one width either way.
     const QFontMetrics fm(VolumeColorbar::barFont());
     const auto advance = [&fm](const QString &t) { return fm.horizontalAdvance(t); };
     VolumeColorbar::Look a = makeLook(u"K"_s, QString(), QString(), std::nullopt);
     VolumeColorbar::Look b = a;
     a.ticks = { qMakePair(0.0, u"-0.1"_s), qMakePair(1.0, u"0.5"_s) };
     b.ticks = { qMakePair(0.0, u"-0.988"_s), qMakePair(1.0, u"0.85"_s) };
+    QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
+    a.slim = b.slim = true;
     QVERIFY(VolumeColorbar::widthFor(fm, a) < VolumeColorbar::widthFor(fm, b));
     const QString reserve = visivo::colourbar::labelReserve(-1.5, 3.2, advance);
     a.labelReserve = b.labelReserve = reserve;
     QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
-    // The slim form keeps the same room.
-    a.slim = b.slim = true;
+    a.slim = b.slim = false;
     QCOMPARE(VolumeColorbar::widthFor(fm, a), VolumeColorbar::widthFor(fm, b));
 }
 
@@ -944,6 +947,47 @@ void TestColourBarLook::theBarsFloorFollowsTheChannelStrip()
     QCOMPARE(bar->geometry().top() + bar->geometry().height(), host->height() - cb::kColumnMargin);
     strip->show();
     QCOMPARE(bar->geometry().top() + bar->geometry().height(), host->height() - 48);
+}
+
+void TestColourBarLook::barsOfEqualHostsAreIdenticalWhateverTheirLabelsAndCaption()
+{
+    namespace cb = visivo::colourbar;
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    // A 3-D bar (long labels, a threshold with its caption) and a 2-D one (short labels, none).
+    VolumeColorbar::Look three = makeLook(u"rho"_s, u"g/cm3"_s, u"threshold 1.50e-03 < Min"_s, 0.3);
+    three.threshold = 0.3;
+    three.ticks.clear();
+    for (int i = 0; i <= 4; ++i)
+        three.ticks << qMakePair(i / 4.0, QString::number(-1.23456e10 * i, 'e', 2));
+    three.labelReserve = three.ticks.last().second;
+    VolumeColorbar::Look two = makeLook(u"Jy/beam"_s, u"g/cm3"_s, QString(), std::nullopt);
+    // The same host size: the same widget rect, so the same distance from the edge, top and height.
+    const QSize host(900, 700);
+    QCOMPARE(VolumeColorbar::widthFor(fm, three), VolumeColorbar::widthFor(fm, two));
+    const QRect a = VolumeColorbar::placement(host, fm, three);
+    const QRect b = VolumeColorbar::placement(host, fm, two);
+    QCOMPARE(a, b);
+    // And the same colour strip inside it: x from the pane's edge, top and bottom.
+    const auto strip = [&](VolumeColorbar::Look look) {
+        look.background = QColor(0, 0, 4);
+        QImage image(host, QImage::Format_ARGB32_Premultiplied);
+        image.fill(look.background);
+        QPainter painter(&image);
+        VolumeColorbar::paint(painter, VolumeColorbar::placement(host, fm, look), fm, look);
+        painter.end();
+        const int x = VolumeColorbar::placement(host, fm, look).left() + cb::kPad + cb::kSwatchWidth / 2;
+        return qMakePair(x, swatchRows(image, x));
+    };
+    // A plot's bar is snug: only as wide as its own text, as before.
+    VolumeColorbar::Look plot = two;
+    plot.snug = true;
+    QVERIFY(VolumeColorbar::widthFor(fm, plot) < VolumeColorbar::widthFor(fm, two));
+    const auto s3 = strip(three);
+    const auto s2 = strip(two);
+    QCOMPARE(s3.first, s2.first);
+    QVERIFY(s3.second.first >= 0);
+    QCOMPARE(s3.second.first, s2.second.first);
+    QCOMPARE(s3.second.second, s2.second.second);
 }
 
 QTEST_MAIN(TestColourBarLook)

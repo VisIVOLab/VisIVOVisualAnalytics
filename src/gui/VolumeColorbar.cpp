@@ -262,6 +262,10 @@ int VolumeColorbar::labelsWidth(const QFontMetrics &fm, const Look &look)
     // A slim bar keeps every tick that fits its height (#959), so its labels may be any of them.
     for (const auto &tick : look.ticks)
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
+    // A full bar keeps the room of the worst-case label whatever its own are, so every pane's
+    // bar has the same width and its strip the same distance from the edge (#993).
+    if (!look.slim && !look.snug)
+        labels = std::max(labels, fm.horizontalAdvance(visivo::colourbar::worstCaseTickLabel()));
     return labels;
 }
 
@@ -291,12 +295,15 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
             ? widestRow(fm, visivo::colourbar::wrapRows({ visivo::colourbar::widestThresholdCaption() },
                                                         visivo::colourbar::textLimitPx(labels), advance))
             : 0;
-    return visivo::colourbar::barWidth(
+    const int natural = visivo::colourbar::barWidth(
             labels, widestRow(fm, titleLines(fm, look)), widestRow(fm, noteLines(fm, look)),
             widestRow(fm, thresholdLines(fm, look)),
             // Room for any caption only where a threshold is marked, so that bar
             // keeps its width as the value moves; the others are as wide as their text.
             captionReserve);
+    // Never narrower than the widest row the text may wrap to, so the width does not depend on
+    // which text a bar has (a title, a note, a caption): every pane's bar is one width (#993).
+    return look.snug ? natural : std::max(natural, 2 * ::kPad + visivo::colourbar::textLimitPx(labels));
 }
 
 QStringList VolumeColorbar::captionLines(const QFontMetrics &fm, const Look &look)
@@ -330,6 +337,15 @@ QStringList VolumeColorbar::titleLines(const QFontMetrics &fm, const Look &look)
     return visivo::colourbar::wrapRows({ look.title },
                                        visivo::colourbar::textLimitPx(labelsWidth(fm, look)),
                                        [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+}
+
+int VolumeColorbar::reservedCaptionRows(const QFontMetrics &fm, const Look &look)
+{
+    // The rows the widest threshold caption takes at this bar's wrap width.
+    const auto advance = [&fm](const QString &text) { return fm.horizontalAdvance(text); };
+    return int(visivo::colourbar::wrapRows({ visivo::colourbar::widestThresholdCaption() },
+                                           visivo::colourbar::textLimitPx(labelsWidth(fm, look)), advance)
+                       .size());
 }
 
 QStringList VolumeColorbar::thresholdLines(const QFontMetrics &fm, const Look &look)
@@ -549,14 +565,19 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     const QStringList captionRows = slim ? QStringList() : thresholdLines(fm, look);
     bool titleRow = slim ? !titleRows.isEmpty() : (!titleRows.isEmpty() || look.reserveTitle);
     bool noteRow = (!slim && (!noteRows.isEmpty() || look.reserveNote)) || (slim && !noteRows.isEmpty());
-    bool captionRow = !slim && (!captionRows.isEmpty() || look.reserveCaption);
+    // The caption band stands under every full bar, empty or not, so that the colour strips of
+    // all the panes end at the same place (#993).
+    bool captionRow = !slim && (!look.snug || !captionRows.isEmpty() || look.reserveCaption);
     // A bar in a short host (a small pane, three fields) sheds its rows rather than
     // shrink the colours to a dash and print its labels over each other. Rows are
     // shared by every bar of a strip, so they all shed the same ones and stay level.
     const int lineHeight = fm.height() + 2;
     const int fullTitleCount = titleRow ? std::max<int>({ 1, int(titleRows.size()), look.reserveTitleRows }) : 0;
     const int fullNoteCount = noteRow ? std::max<int>({ 1, int(noteRows.size()), look.reserveNoteRows }) : 0;
-    const int fullCaptionCount = captionRow ? std::max<int>({ 1, int(captionRows.size()), look.reserveCaptionRows }) : 0;
+    const int fullCaptionCount = captionRow
+            ? std::max<int>({ 1, int(captionRows.size()), look.reserveCaptionRows,
+                              look.snug ? 0 : reservedCaptionRows(fm, look) })
+            : 0;
     // A block of n rows is n - 1 line steps and the last row's own height.
     const auto blockPx = [&](int rows) { return rows > 0 ? (rows - 1) * lineHeight + fm.height() + 4 : 0; };
     const auto kept = visivo::colourbar::rowsThatKeepSwatch(

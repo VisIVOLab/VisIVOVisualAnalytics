@@ -22,7 +22,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   band, a fixed top margin down to just above the channel bar (the 3-D bar follows
   that bar's visibility; it runs to the bottom margin on the ray-traced page) or the
   bottom margin when none is shown. Two panes side by side have bars with the same
-  top, bottom and height. The picture is centred in the room left of the bars. The
+  top, bottom and height: every full bar has the same width (room for the worst-case
+  tick label) and the same caption band under its strip, so the colour strips stand
+  the same distance from the edge and end at the same place. The picture is centred
+  in the room left of the bars. The
   slim and hidden forms of a narrow pane stay. In the 3-D view the bars are on a
   plate over the view, so after a zoom, pan or rotation the box can run under them;
   they stand beside the view only in a narrow pane, or on a page with no camera.

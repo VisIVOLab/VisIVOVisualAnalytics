@@ -76,6 +76,7 @@ void PlotColourBar::refresh()
                    : range.lower + (range.upper - range.lower) * u;
     });
     look.title = m_title;
+    look.snug = true;   // beside a plot: no more room than its own text needs
     m_bar->setLook(look);
     m_bar->show();
 }

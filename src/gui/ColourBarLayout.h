@@ -49,6 +49,15 @@ inline QString widestThresholdCaption()
     return QStringLiteral("threshold -8.88e-88 < Min");
 }
 
+/// The tick label every full bar keeps room for, whatever its own labels are, so that the bars
+/// of all the panes have the same width and their colour strips stand the same distance from
+/// the pane's edge (#993). The widest form the labels take: a signed mantissa with three
+/// decimals and a two-digit exponent (labelReserve may ask for more, for a range that needs it).
+inline QString worstCaseTickLabel()
+{
+    return QStringLiteral("-0.000e+00");
+}
+
 /// The widest a text row of a bar may be before it wraps (#846): the strip and its tick labels
 /// are the bar's own width, text longer than that goes to the next row, down to kTextWrapPx.
 inline int textLimitPx(int labelsPx)

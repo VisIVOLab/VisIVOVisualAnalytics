@@ -52,6 +52,11 @@ public:
         /// that fit its height (three on a short bar), a short name and, with slimNote, the
         /// unit, tighter padding (ColourBarLayout.h).
         bool slim = false;
+        /// A plot's bar (PV diagram, channel maps): only as wide as its own text needs, with no
+        /// caption band, because the space beside a plot is scarce and the bar is levelled with
+        /// the plot. A pane's bar is not snug: every pane gives its bar the same width and the
+        /// same caption band, so the strips stand alike (#993).
+        bool snug = false;
         /// A slim bar keeps its note (the unit of a Blend channel, whose title is dropped with
         /// the rest): without it, many layers leave bars that say nothing of what they show (#948).
         bool slimNote = false;
@@ -160,6 +165,9 @@ public:
     static QString slimNameRow(const QFontMetrics &fm, const Look &look);
     /// The rows of the title, wrapped like the note.
     static QStringList titleLines(const QFontMetrics &fm, const Look &look);
+    /// The rows the widest threshold caption takes at this bar's width: the band every full bar
+    /// keeps under its strip, empty or not (#993).
+    static int reservedCaptionRows(const QFontMetrics &fm, const Look &look);
     /// The rows of the threshold caption, wrapped like the note.
     static QStringList thresholdLines(const QFontMetrics &fm, const Look &look);
     /// The width in pixels the tick labels of `look` need (its reserve included).
