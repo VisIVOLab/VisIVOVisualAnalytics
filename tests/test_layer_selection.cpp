@@ -210,6 +210,21 @@ void TestLayerSelection::saved_visibilityFollowsTheLayersNotTheRows()
              (QList<bool>{ true, true, false, true }));
 }
 
+void TestLayerSelection::saved_keepingOnlyOneLayerOnGivesThatLayerBack()
+{
+    // The panels end with the maximised panel's layer (row 2) as the one on screen, whatever
+    // the user had ticked before they started.
+    const QList<int> layers{ 7, 8, 9 };
+    const QHash<int, bool> saved = savedKeepingOnly(layers, 2);
+    QCOMPARE(visibilityFromSaved(layers, saved), (QList<bool>{ false, false, true }));
+    // A layer that joined meanwhile counts as on, as for any saved visibility.
+    QCOMPARE(visibilityFromSaved(QList<int>{ 7, 8, 9, 10 }, saved),
+             (QList<bool>{ false, false, true, true }));
+    // No such row: nothing stays on (the caller then keeps what the user had).
+    QCOMPARE(visibilityFromSaved(layers, savedKeepingOnly(layers, -1)),
+             (QList<bool>{ false, false, false }));
+}
+
 void TestLayerSelection::saved_theBoxesShowTheUsersChoiceUnderTheComposite()
 {
     // Actors are all off under the composite; the boxes show what the user had.

@@ -25,6 +25,18 @@ constexpr int normalisedCount(int panes)
     return (panes == 1 || panes == 2 || panes == 4) ? panes : 1;
 }
 
+/// The count the 1 / 2 / 4 toggle reads: while a pane fills the grid (maximised) it is the one
+/// pane on screen, whatever layout it will go back to (#993).
+constexpr int shownCount(int panes, bool maximised)
+{
+    return maximised ? 1 : normalisedCount(panes);
+}
+
+/// Whether a click on segment @p index (0: "1", 1: "2", 2: "4") of the toggle asks for a layout
+/// although the toggle already shows it: the "1" of a maximised pane makes that pane the
+/// window's single pane. Any other click on the segment shown does nothing new.
+constexpr bool clickLeavesMaximise(bool maximised, int index) { return maximised && index == 0; }
+
 /// The slots a layout shows. Two panes sit side by side in slots {0, 1}, or one
 /// above the other in {0, 2} when the grid is narrow (@p stacked).
 constexpr std::array<bool, kSlots> visibleSlots(int panes, bool stacked)

@@ -3395,7 +3395,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         scrubberHost->installEventFilter(this->channelOverlay);
         // The colour-bar column over the same host never stands above the strip (#980).
         if (this->m_barColumn3d)
-            this->m_barColumn3d->keepStripOnTop(this->channelOverlay);
+            this->m_barColumn3d->keepStripOnTop(this->channelOverlay, ChannelOverlay::reservedHeight());
         // The ray-traced page draws its own frames from its own controls: the
         // channel slider is for the Local and Remote pages only.
         if (this->m_renderStack && scrubberHost == this->m_renderHost) {
@@ -14652,6 +14652,9 @@ void vtkWindowCube::maximizePane(int slot)
     m_rowSelected = false;   // a pane filling the workspace is the one in focus
 
     m_paneGrid->showOnly(slot);   // pure visibility toggle: no view is parked or re-rendered
+    // One pane is on screen: the toggle reads 1 until the layout is restored or chosen (#993).
+    if (m_paneToolbar)
+        m_paneToolbar->setMaximised(paneStacked());
     if (m_escRestoreShortcut)
         m_escRestoreShortcut->setEnabled(true);
     refreshPaneChrome();

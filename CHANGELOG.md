@@ -13,6 +13,28 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Colour bars at the pane's edge in one band; the toggle reads 1 while a pane is maximised (#993)
+
+- **Bars at the right edge, same band everywhere.** The bars of the 2-D slice, the
+  product maps and the image window's panels no longer stand a fixed gap from the
+  picture and as tall as it: like the 3-D bar, which now stands at the edge in every
+  pane shape, they stand at the pane's right edge. Every pane gives them the same
+  band, a fixed top margin down to just above the channel bar (the 3-D bar follows
+  that bar's visibility; it runs to the bottom margin on the ray-traced page) or the
+  bottom margin when none is shown. Two panes side by side have bars with the same
+  top, bottom and height: every full bar has the same width (room for the worst-case
+  tick label) and the same caption band under its strip, so the colour strips stand
+  the same distance from the edge and end at the same place. The picture is centred
+  in the room left of the bars. The
+  slim and hidden forms of a narrow pane stay. In the 3-D view the bars are on a
+  plate over the view, so after a zoom, pan or rotation the box can run under them;
+  they stand beside the view only in a narrow pane, or on a page with no camera.
+- **Maximise and the 1 / 2 / 4 toggle.** While a pane is maximised the toggle
+  reads 1; clicking 1 keeps that pane as the single pane, 2 or 4 restore that
+  layout, and restoring shows the layout it came from. In the cube, 3-D
+  catalogue and image windows; in the image window the 1 keeps the maximised
+  panel's layer as the one on screen.
+
 ### Two-pane button shows the split a click will open (#991)
 
 - The "2" button of the pane toolbar showed "two rows" in a window that was

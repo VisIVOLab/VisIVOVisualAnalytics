@@ -24,6 +24,7 @@ private slots:
     void step_aCurrentOutsideTheListStartsAtAnEnd();
     void step_onlyTheShownLayerIsOn();
     void saved_visibilityFollowsTheLayersNotTheRows();
+    void saved_keepingOnlyOneLayerOnGivesThatLayerBack();
     void saved_theBlendSetSurvivesHidingTheLayers();
     void saved_theBoxesShowTheUsersChoiceUnderTheComposite();
     void compare_theSegmentFollowsTheSwitchThatIsOn();
