@@ -2487,6 +2487,17 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                      });
                     QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::newPathRequested,
                                      this, &vtkWindowCube::startNewPvPath);
+                    // Edit path re-arms the tool on the finished path (it goes off again when
+                    // the button is released, or another pointer tool takes the pointer).
+                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::editPathToggled,
+                                     this, [this](bool editing) {
+                                         if (this->actionExtractPvDiagram
+                                             && this->actionExtractPvDiagram->isChecked() != editing)
+                                             this->actionExtractPvDiagram->setChecked(editing);
+                                     });
+                    this->pvDiagramWidget->setPathEditing(
+                            this->actionExtractPvDiagram
+                            && this->actionExtractPvDiagram->isChecked());
                     QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::saveFitsRequested,
                                      this, &vtkWindowCube::exportPvAsFits);
                     // A refused log stretch says so and puts the DISPLAY control
@@ -2518,9 +2529,25 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                             });
                 }
 
-                // PV mode stays ON: the finished path remains editable and the
-                // diagram follows it. Turning PV mode off keeps the path visible
-                // (pvDiagramWidget is non-null now) but frozen; on again resumes.
+                // The path is finished and its diagram is up: the tool goes off, as every tool
+                // does after its result. The path stays on the image (pvDiagramWidget is
+                // non-null now) and its diagram follows it; Edit path in the diagram, or
+                // Extract PV Diagram again, resumes editing it, and then stays on until it is
+                // switched off. A path the user is changing or replacing while this one was
+                // computed (a drag, or a queued edit) keeps the tool on; once that edit has
+                // returned and nothing is in progress, it goes off too (the first diagram may
+                // have been overtaken by a drag, or may have failed).
+                // (A queued live edit makes the controller busy: the user is already editing.)
+                const bool idle = this->pvValid && !this->pvDragging
+                        && this->m_pvEdit == PvEdit::None
+                        && !(this->pvController && this->pvController->isBusy());
+                const bool pathFinished = idle && (!result.interactive || !m_pvResumedEditing);
+                if (pathFinished && ToolRowText::releasePanelTool(this->actionExtractPvDiagram)) {
+                    this->statusBar()->showMessage(
+                            u"PV diagram ready. Edit path (in the diagram, or Tools ▸ Extract "
+                            u"PV Diagram) changes the path; New path starts over."_s,
+                            8000);
+                }
                 this->refreshPvOverlay();
                 if (this->active2dWin())
                     this->active2dWin()->Render();
@@ -2963,17 +2990,6 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionExtractPvDiagram->setCheckable(true);
     QObject::connect(this->actionExtractPvDiagram, &QAction::toggled, this,
                      &vtkWindowCube::setPvModeActive);
-
-    // #5: Pin Spectrum — promote the current probe spectrum to a first-class product (SPEC)
-    // that lives in Session Data + any pane's dropdown, not just inside the probe plot.
-    {
-        QAction *pinSpectrum = ui->menuTools->addAction(u"Pin Spectrum"_s);
-        this->m_actPinSpectrum = pinSpectrum;   // listed in cubeTools()
-        pinSpectrum->setToolTip(
-                u"Promote the current probe spectrum to a product in Session Data"_s);
-        QObject::connect(pinSpectrum, &QAction::triggered, this,
-                         &vtkWindowCube::pinCurrentSpectrum);
-    }
 
     // ANALYSIS: angular power spectrum and skeleton of the moment map (#29).
     this->setupMomentMapTextureTools();
@@ -4871,12 +4887,10 @@ void vtkWindowCube::finalizePvInteraction()
             u"Path ready. Drag a vertex or the path (Shift: rotate), double-click it to add a "
             u"vertex, right-click a vertex to remove it — the diagram follows."_s, 8000);
     this->active2dWin()->Render();
-    // DO NOT toggle off actionExtractPvDiagram here. It triggers
-    // setPvModeActive(false) → clearPv() (guarded by `if (!pvDiagramWidget)`
-    // which is still null until the async backend response arrives), wiping
-    // the polyline before the plot window can take over the overlay's
-    // lifetime. The uncheck happens later, inside the pvWatcher 'finished'
-    // handler, right after pvDiagramWidget is created.
+    // DO NOT toggle off actionExtractPvDiagram here: the tool goes off when the diagram is up
+    // (the PvController result handler, via its Gesture role), so that a failed extraction
+    // leaves the path armed and editable, and the path is never dropped before the diagram
+    // can take over the overlay's lifetime.
 }
 
 
@@ -4886,6 +4900,10 @@ void vtkWindowCube::finalizePvInteraction()
 void vtkWindowCube::setPvModeActive(bool active)
 {
     this->pvModeActive = active;
+    if (!active)
+        this->m_pvResumedEditing = false;
+    if (this->pvDiagramWidget)
+        this->pvDiagramWidget->setPathEditing(active);   // the diagram's Edit path button follows
     if (!active) {
         this->pvDragging = false;
         this->m_pvEdit = PvEdit::None;
@@ -4928,10 +4946,12 @@ void vtkWindowCube::setPvModeActive(bool active)
         // A diagram is open (or its first result is on the way): PV mode resumes
         // EDITING its path instead of wiping it.
         this->pvValid = true;
+        this->m_pvResumedEditing = true;
         this->statusBar()->showMessage(
                 u"Editing the PV path: drag a vertex or the path (Shift: rotate). "
                 u"New path… in the diagram starts over."_s, 6000);
     } else {
+        this->m_pvResumedEditing = false;
         this->pvValid = false;
         this->clearPv();
         this->statusBar()->showMessage(pvpath::drawingHint(0));
@@ -4999,7 +5019,7 @@ void vtkWindowCube::setIntensityUnitSource(const QString &source)
 void vtkWindowCube::refreshProbeSpectrumUnit()
 {
     // The last probed curve and the live spectrum carry the unit the cube had when
-    // they were read; a unit typed since must reach them too, or "Pin Spectrum"
+    // they were read; a unit typed since must reach them too, or Keep (+)
     // without probing again saves a curve under the old unit. Spectra already
     // pinned are records and keep their label.
     const QString label = this->intensityAxisLabel();
@@ -8864,43 +8884,49 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     QVector<CubeTool> t;
     // No label: the QAction carries its own text, and every surface now reads it
     // from there. A second copy here would be one more thing to keep in step.
-    const auto add = [&t](const QString &g, QAction *a) {
-        if (a)
-            t.append({ g, a });
+    // Every tool says what it does with its switch once it has done its job (ToolRole): the one
+    // rule for "does it stay on after its result", so a new tool has to choose.
+    using ToolRole = ToolRowText::ToolRole;
+    const auto add = [&t](const QString &g, QAction *a, ToolRole role) {
+        if (!a)
+            return;
+        ToolRowText::setRole(a, role);
+        Q_ASSERT_X(role != ToolRole::Compute || a->property(ToolRowText::kPanelToolProperty).toBool(),
+                   "cubeTools", "a Compute tool is a panel tool (ToolRowText::markPanelTool)");
+        t.append({ g, a });
     };
 
-    add(u"Spectral"_s, ui->actionExtractSpectrum);
+    add(u"Spectral"_s, ui->actionExtractSpectrum, ToolRole::Pointer);
     // The 3-D counterpart of Extract Spectrum: click the cutting plane in the
     // 3-D view instead of a pixel on the slice. The gate already knew about it
     // (view3dTools) but it was listed nowhere a user browses tools — only in
     // the View menu and (until #684) the INTERACTION dock.
-    add(u"Spectral"_s, self->actionPickSpectrum3d);
-    add(u"Spectral"_s, self->m_actPinSpectrum);
-    add(u"Spectral"_s, self->actionExtractPvDiagram);
-    add(u"Spectral"_s, ui->actionLinewidthMap);
-    add(u"Spectral"_s, ui->actionBaselineSubtract);
-    add(u"Spectral"_s, ui->actionStackCubes);
-    add(u"Spectral"_s, self->m_actLteCo);
+    add(u"Spectral"_s, self->actionPickSpectrum3d, ToolRole::Pointer);
+    add(u"Spectral"_s, self->actionExtractPvDiagram, ToolRole::Gesture);
+    add(u"Spectral"_s, ui->actionLinewidthMap, ToolRole::Compute);
+    add(u"Spectral"_s, ui->actionBaselineSubtract, ToolRole::Compute);
+    add(u"Spectral"_s, ui->actionStackCubes, ToolRole::Compute);
+    add(u"Spectral"_s, self->m_actLteCo, ToolRole::Compute);
     // Several Gaussian or Lorentzian lines on the spectrum in the active pane
     // (issue #492): switched on here, set up in Inspector > Parameters.
-    add(u"Spectral"_s, self->m_actLineFit);
+    add(u"Spectral"_s, self->m_actLineFit, ToolRole::Mode);
 
-    add(u"Maps"_s, ui->actionComputeMoment);
-    add(u"Maps"_s, self->m_actChannelMaps);
+    add(u"Maps"_s, ui->actionComputeMoment, ToolRole::Compute);
+    add(u"Maps"_s, self->m_actChannelMaps, ToolRole::Compute);
     // Issue #29: texture of the moment map on screen. Gated on a moment
     // existing (applyMomentToolGate), settings in Inspector > Parameters.
-    add(u"Maps"_s, self->m_actMomentPower);
-    add(u"Maps"_s, self->m_actMomentSkeleton);
+    add(u"Maps"_s, self->m_actMomentPower, ToolRole::Compute);
+    add(u"Maps"_s, self->m_actMomentSkeleton, ToolRole::Compute);
 
-    add(u"Statistics"_s, self->actionEstimateNoise);
-    add(u"Statistics"_s, self->m_actSliceHistogram);
+    add(u"Statistics"_s, self->actionEstimateNoise, ToolRole::Compute);
+    add(u"Statistics"_s, self->m_actSliceHistogram, ToolRole::Command);
     // Issue #493: Gaussian components of a region of the slice or moment map.
-    add(u"Statistics"_s, self->m_actImageFit);
+    add(u"Statistics"_s, self->m_actImageFit, ToolRole::Compute);
 
     // Contours of the 2-D slice and of the maps in the panes: switched on here,
     // set up in Inspector > Parameters (vtkWindowCube_Contours.cpp).
-    add(u"Contours"_s, self->m_actContours);
-    add(u"Contours"_s, self->m_actExportContours);
+    add(u"Contours"_s, self->m_actContours, ToolRole::Mode);
+    add(u"Contours"_s, self->m_actExportContours, ToolRole::Command);
 
     // Polarimetry (vtkWindowCube_Polarisation.cpp). This table is the ONLY way
     // into the Tools menu: regroupToolsMenu() rebuilds the menu from it and
@@ -8908,40 +8934,40 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     // menuTools is created, wired, and then silently removed before the user
     // ever sees it. The Inspector's Analysis tab is built from the same table,
     // so listing here is also what puts them in the sidebar.
-    add(u"Polarimetry"_s, self->m_actLoadStokesCompanions);
-    add(u"Polarimetry"_s, self->m_actPolarisedIntensity);
-    add(u"Polarimetry"_s, self->m_actRmSynthesis);
+    add(u"Polarimetry"_s, self->m_actLoadStokesCompanions, ToolRole::Command);
+    add(u"Polarimetry"_s, self->m_actPolarisedIntensity, ToolRole::Command);
+    add(u"Polarimetry"_s, self->m_actRmSynthesis, ToolRole::Command);
 
-    add(u"Regions"_s, self->actionBoxRegion);
-    add(u"Regions"_s, self->actionCircleRegion);
-    add(u"Regions"_s, self->actionPolygonRegion);
-    add(u"Regions"_s, self->actionAnnulusRegion);
-    add(u"Regions"_s, self->actionPolylineRegion);
-    add(u"Regions"_s, self->m_actPathProfile);
-    add(u"Regions"_s, self->m_actMaskRegion);
+    add(u"Regions"_s, self->actionBoxRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionCircleRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionPolygonRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionAnnulusRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionPolylineRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->m_actPathProfile, ToolRole::Mode);
+    add(u"Regions"_s, self->m_actMaskRegion, ToolRole::Command);
     // The region list (issue #341): what acts on the selected region. Region Properties is not
     // here: it edits the region, so it is the right-click menu and double-click (#947).
-    add(u"Regions"_s, self->m_actAnalyseRegion);
-    add(u"Regions"_s, self->m_actDeleteRegion);
-    add(u"Regions"_s, self->m_actUndoRegion);
-    add(u"Regions"_s, self->m_actRedoRegion);
-    add(u"Regions"_s, self->m_actHiDistance);
-    add(u"Regions"_s, self->m_actLiveRegionSpectra);
-    add(u"Regions"_s, self->m_actOverlayRegionSpectra);
-    add(u"Regions"_s, self->m_actKeepAllRegionSpectra);
-    add(u"Regions"_s, self->m_actImportCubeRegion);
-    add(u"Regions"_s, self->m_actExportCubeRegion);
-    add(u"Regions"_s, self->m_actSendSelectedRegion);
-    add(u"Regions"_s, self->m_actSendAllRegions);
+    add(u"Regions"_s, self->m_actAnalyseRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actDeleteRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actUndoRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actRedoRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actHiDistance, ToolRole::Mode);
+    add(u"Regions"_s, self->m_actLiveRegionSpectra, ToolRole::Mode);
+    add(u"Regions"_s, self->m_actOverlayRegionSpectra, ToolRole::Mode);
+    add(u"Regions"_s, self->m_actKeepAllRegionSpectra, ToolRole::Command);
+    add(u"Regions"_s, self->m_actImportCubeRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actExportCubeRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actSendSelectedRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actSendAllRegions, ToolRole::Command);
 
-    add(u"Sources & Kinematics"_s, self->m_actSourceFind);
-    add(u"Sources & Kinematics"_s, self->m_actKinematicLasso);
-    add(u"Sources & Kinematics"_s, self->m_actKinematicModel);
+    add(u"Sources & Kinematics"_s, self->m_actSourceFind, ToolRole::Command);
+    add(u"Sources & Kinematics"_s, self->m_actKinematicLasso, ToolRole::Pointer);
+    add(u"Sources & Kinematics"_s, self->m_actKinematicModel, ToolRole::Compute);
 
-    add(u"Catalogue"_s, self->actionLoadCatalogueOverlay);
-    add(u"Catalogue"_s, self->actionShowCatalogueOverlay);
-    add(u"Catalogue"_s, self->actionShowCatalogueLabels);
-    add(u"Catalogue"_s, self->actionClearCatalogueOverlay);
+    add(u"Catalogue"_s, self->actionLoadCatalogueOverlay, ToolRole::Command);
+    add(u"Catalogue"_s, self->actionShowCatalogueOverlay, ToolRole::Mode);
+    add(u"Catalogue"_s, self->actionShowCatalogueLabels, ToolRole::Mode);
+    add(u"Catalogue"_s, self->actionClearCatalogueOverlay, ToolRole::Command);
 
     // ONE export of the data, which follows the focused pane and re-labels
     // itself. The four it replaced — sub-cube, current channel, displayed map,
@@ -8950,22 +8976,22 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     // between while looking at one pane. Smooth / Regrid writes a new cube
     // rather than exporting this one, and a movie is not the data, so those
     // two keep their own entries.
-    add(u"Export"_s, self->m_actExportSelected);
-    add(u"Export"_s, self->m_actFilterFits);
-    add(u"Export"_s, self->m_actExportMovie);
-    add(u"Export"_s, self->m_actSaveView);
+    add(u"Export"_s, self->m_actExportSelected, ToolRole::Command);
+    add(u"Export"_s, self->m_actFilterFits, ToolRole::Command);
+    add(u"Export"_s, self->m_actExportMovie, ToolRole::Command);
+    add(u"Export"_s, self->m_actSaveView, ToolRole::Command);
 
-    add(u"Views"_s, self->m_actSendSliceToImage);
-    add(u"Views"_s, self->m_actLinkViews);
-    add(u"Views"_s, self->m_actOpenInVR);
-    add(u"Views"_s, self->m_actOpenInVrHeadset);
-    add(u"Views"_s, self->m_actShowInHeadset);
-    add(u"Views"_s, self->m_actShowCubeOnHeadset);
-    add(u"Views"_s, self->m_actHeadsetActivity);
+    add(u"Views"_s, self->m_actSendSliceToImage, ToolRole::Command);
+    add(u"Views"_s, self->m_actLinkViews, ToolRole::Mode);
+    add(u"Views"_s, self->m_actOpenInVR, ToolRole::Mode);
+    add(u"Views"_s, self->m_actOpenInVrHeadset, ToolRole::Command);
+    add(u"Views"_s, self->m_actShowInHeadset, ToolRole::Command);
+    add(u"Views"_s, self->m_actShowCubeOnHeadset, ToolRole::Command);
+    add(u"Views"_s, self->m_actHeadsetActivity, ToolRole::Mode);
     // Issue #321: a box of the 3-D preview at a finer level of the cube.
-    add(u"Views"_s, self->m_actIsoLevels);
-    add(u"Views"_s, self->m_actRefineBox);
-    add(u"Views"_s, self->m_actClearRefinedBox);
+    add(u"Views"_s, self->m_actIsoLevels, ToolRole::Compute);
+    add(u"Views"_s, self->m_actRefineBox, ToolRole::Command);
+    add(u"Views"_s, self->m_actClearRefinedBox, ToolRole::Command);
     return t;
 }
 
@@ -12613,21 +12639,47 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
     return productId;
 }
 
+QString vtkWindowCube::keptProbeSpectrum() const
+{
+    if (m_lastProbeValues.isEmpty())
+        return {};
+    for (auto it = m_products1d.cbegin(); it != m_products1d.cend(); ++it) {
+        if (it.key() == m_spectrumLiveId)
+            continue;   // the live preview is the curve itself, not a kept copy
+        const Spectrum1D &s = it.value();
+        if (visivo::spectrumrow::isKeptCopy(m_lastProbeVoxel[0], m_lastProbeVoxel[1],
+                                            m_lastProbeValues, s.pixelX, s.pixelY, s.values))
+            return it.key();
+    }
+    return {};
+}
+
+QString vtkWindowCube::keptProbeSpectrumLabel() const
+{
+    const QString id = this->keptProbeSpectrum();
+    return id.isEmpty() ? QString() : m_products1d.value(id).label;
+}
+
 void vtkWindowCube::pinCurrentSpectrum()
 {
     // #5: promote the current probe spectrum to a first-class 1-D product — it appears in the
     // Session tree (SPEC), is offered in every pane dropdown, is duplicable, and joins the
-    // spectrum row.
+    // spectrum row. Keep (+) is the one way in, and no path may keep the same curve twice.
     if (m_lastProbeValues.isEmpty()) {
         this->statusBar()->showMessage(
-                u"Pin Spectrum: probe a pixel in the 2D view first."_s, 3000);
+                u"Keep: probe a pixel in the 2D view first."_s, 3000);
+        return;
+    }
+    if (this->probeCurveKept()) {
+        this->statusBar()->showMessage(
+                u"This spectrum is already kept as %1. Click another pixel to keep a different one."_s
+                        .arg(this->keptProbeSpectrumLabel()),
+                4000);
         return;
     }
     const int n = ++m_pinnedSpectrumCount;
     const QString productId = this->scopedProductId(QStringLiteral("spectrum%1").arg(n));
     const QString label = QStringLiteral("Spectrum %1").arg(n);
-    m_lastProbeSpectrumPinned = true;   // this curve is a product now; do not promote it twice
-    m_lastProbeSpectrumProduct = label;   // …and the pane says so, by name
     Spectrum1D s;
     s.key = m_lastProbeKey;
     s.values = m_lastProbeValues;
@@ -12651,16 +12703,17 @@ void vtkWindowCube::pinCurrentSpectrum()
     this->registerAnalysisProduct(u"spectrum"_s, label, params, this, productId,
                                   u"spectrum1d"_s, origin);
 
-    // A pin is PERMANENT: it joins the spectrum row (#843), beside the live spectrum if that
+    // A kept spectrum is PERMANENT: it joins the spectrum row (#843), beside the live spectrum if that
     // is still there, and never takes or adds a pane.
     const bool inRow = this->addSpectrumToRow(productId);
     if (inRow)
         this->selectSpectrumInRow(productId);   // its fit / export controls are one click away
     refreshPaneChrome();
+    this->syncRowChrome();   // Keep (+) is off for this curve now
     // Where it went, always.
     this->statusBar()->showMessage(
-            inRow ? QStringLiteral("Pinned %1 into the spectrum row.").arg(label)
-                  : QStringLiteral("Pinned %1 - pick it from a pane's \u25BE menu or from "
+            inRow ? QStringLiteral("Kept %1 in the spectrum row.").arg(label)
+                  : QStringLiteral("Kept %1 - pick it from a pane's \u25BE menu or from "
                                    "Session Data.").arg(label),
             6000);
 }
@@ -12976,7 +13029,7 @@ void vtkWindowCube::stopLiveSpectrum()
     // the cursor is a preview and goes with the tool — otherwise every arm/disarm
     // would leave a row nobody asked for.
     const bool promote = this->probeFrozen && !m_lastProbeValues.isEmpty()
-            && !m_lastProbeSpectrumPinned;
+            && !this->probeCurveKept();
     // Out of the row first, but a row about to take the pinned spectrum in its place stays open at
     // its height instead of closing and opening again.
     this->removeSpectrumFromRow(id, /*closeIfEmpty=*/!promote);
@@ -13038,9 +13091,9 @@ QString vtkWindowCube::liveSpectrumQualifier() const
     // qualifier and the spectrum row's. Three states, each with its own next step.
     namespace sr = visivo::spectrumrow;
     const sr::ProbeState state = !this->probeFrozen ? sr::ProbeState::Live
-            : m_lastProbeSpectrumPinned ? sr::ProbeState::Kept : sr::ProbeState::Held;
+            : this->probeCurveKept() ? sr::ProbeState::Kept : sr::ProbeState::Held;
     return sr::probeStateText(state, this->probeVoxel[0], this->probeVoxel[1],
-                              m_lastProbeSpectrumProduct);
+                              this->keptProbeSpectrumLabel());
 }
 
 void vtkWindowCube::updateLiveSpectrumHeader()
@@ -13060,11 +13113,11 @@ void vtkWindowCube::updateLiveSpectrumHeader()
     // saved" is the one that stops ending the tool from reading as losing the spectrum.
     const QString hint = !this->probeFrozen
             ? u"\U0001F7E2 Live - hover the slice to track, click a pixel to hold its spectrum"_s
-            : m_lastProbeSpectrumPinned
+            : this->probeCurveKept()
             ? u"\U0001F4BE Saved as \u201C%1\u201D in Session Data  ·  click the slice "
-              u"to resume tracking"_s.arg(m_lastProbeSpectrumProduct)
+              u"to resume tracking"_s.arg(this->keptProbeSpectrumLabel())
             : u"\U0001F512 Held at this pixel - click the slice to resume tracking  ·  "
-              u"+ (or Tools ▸ Spectral ▸ Pin Spectrum) keeps it in Session Data  ·  "
+              u"Keep (+) keeps it in Session Data  ·  "
               u"ending the tool (Extract Spectrum / Esc) keeps it too"_s;
     const QString meta = parts.join(u"  \u00B7  "_s);
     for (int i = 0; i < 4; ++i)
@@ -15689,8 +15742,6 @@ void vtkWindowCube::applyMomentToolGate()
     static const QString reasonNo3d = CubeToolGate::Reason::no3d();
     static const QString reasonSliceAcrossXY =
             u"reads the cube's x and y pixels: set the slice along Z (Inspector, Slice)"_s;
-    static const QString reasonNoProbe =
-            u"probe a pixel first (Extract Spectrum, or Pick Spectrum on the 3D plane)"_s;
     static const QString reasonNoRegion =
             u"draw or import a region first (Box / Circle / Polygon / Annulus)"_s;
     static const QString reasonNoImageView =
@@ -15714,7 +15765,7 @@ void vtkWindowCube::applyMomentToolGate()
     // for the tool's own sentence and cached over it.
     static const QSet<QString> ourReasons{ reasonNoSlice,      reasonNo3d, reasonSliceAcrossXY,
                                            reasonNoSliceForRegions,
-                                           reasonNoProbe,      reasonNoRegion,
+                                           reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
                                            reasonNoMoment,     reasonNoSelectedRegion,
                                            reasonNoContourView, reasonNoContoursToExport,
@@ -15913,9 +15964,6 @@ void vtkWindowCube::applyMomentToolGate()
     // clearRegion(), whose own gate call this pass suppresses. Deciding from an
     // earlier snapshot left Export Region enabled with no region behind it.
     CubeToolGate::Inputs stateIn = in;
-    // Pin Spectrum promotes the LAST probed spectrum, which the 2-D probe and the
-    // 3-D plane pick both feed (updateProbePlot is the single writer).
-    stateIn.haveProbeSpectrum = !m_lastProbeValues.isEmpty();
     // The region list (issue #341): export writes it, the edit actions act on
     // its selected region, and undo/redo walk its history.
     stateIn.haveRegion = !this->m_regions.isEmpty();
@@ -15940,8 +15988,7 @@ void vtkWindowCube::applyMomentToolGate()
             (m_paneCount > 1 || s_registry.size() > 1 || vtkWindowImage::openCount() > 0);
     const CubeToolGate::Decision sd = CubeToolGate::evaluate(stateIn);
 
-    applyGate(m_actPinSpectrum.data(), m_cubeActionsEnabled && sd.pinSpectrum, reasonNoProbe);
-    this->syncRowChrome();   // the row's Keep (+) is this tool
+    this->syncRowChrome();   // the row's Keep (+) follows the probed curve and the region
     applyGate(m_actExportCubeRegion.data(), m_cubeActionsEnabled && sd.exportRegion,
               reasonNoRegion);
     // One "select a region first" under the group's first entry is enough: the

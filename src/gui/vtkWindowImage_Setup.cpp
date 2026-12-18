@@ -2,6 +2,7 @@
 #include "CubeWcsUtil.h"
 #include "CommandGate.h"
 #include "LteInputGate.h"
+#include "ToolRowText.h"
 #include "ColourBarColumn.h"
 #include "ContourSettingsPanel.h"
 #include "LutColourBar.h"
@@ -1574,92 +1575,99 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     // the other. No labels here — each QAction carries its own text.
     const auto *self = this;
     QVector<ImageTool> t;
-    const auto add = [&t](const QString &g, QAction *a) {
-        if (a)
-            t.append({ g, a });
+    // Every tool says what it does with its switch once it has done its job (ToolRole): the one
+    // rule for "does it stay on after its result", shared with the cube window.
+    using ToolRole = ToolRowText::ToolRole;
+    const auto add = [&t](const QString &g, QAction *a, ToolRole role) {
+        if (!a)
+            return;
+        ToolRowText::setRole(a, role);
+        Q_ASSERT_X(role != ToolRole::Compute || a->property(ToolRowText::kPanelToolProperty).toBool(),
+                   "imageTools", "a Compute tool is a panel tool (ToolRowText::markPanelTool)");
+        t.append({ g, a });
     };
 
-    add(u"Spectral"_s, self->actionExtractSpectrum);
-    add(u"Spectral"_s, self->m_actLteCo);
+    add(u"Spectral"_s, self->actionExtractSpectrum, ToolRole::Command);
+    add(u"Spectral"_s, self->m_actLteCo, ToolRole::Compute);
 
-    add(u"Regions"_s, self->actionBoxRegion);
-    add(u"Regions"_s, self->actionCircleRegion);
-    add(u"Regions"_s, self->actionPolygonRegion);
-    add(u"Regions"_s, self->actionAnnulusRegion);
-    add(u"Regions"_s, self->actionPointRegion);
+    add(u"Regions"_s, self->actionBoxRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionCircleRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionPolygonRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionAnnulusRegion, ToolRole::Pointer);
+    add(u"Regions"_s, self->actionPointRegion, ToolRole::Pointer);
     // Line, polyline and the path profile are ONE tool, Profile, under Measure (#860).
-    add(u"Regions"_s, self->m_actEstimateNoise);
+    add(u"Regions"_s, self->m_actEstimateNoise, ToolRole::Command);
     // Undo, Redo, Delete and Region Properties are in the Edit menu; Analyse is the region's
     // right-click menu (#860, #947): they edit the regions, they are not analysis tools.
-    add(u"Regions"_s, self->m_actHiDistance);
-    add(u"Regions"_s, self->m_actImportRegions);
-    add(u"Regions"_s, self->m_actExportRegions);
+    add(u"Regions"_s, self->m_actHiDistance, ToolRole::Mode);
+    add(u"Regions"_s, self->m_actImportRegions, ToolRole::Command);
+    add(u"Regions"_s, self->m_actExportRegions, ToolRole::Command);
 
     // Issue #522: the regions and the PV path of this image go to the linked cube.
-    add(u"Regions"_s, self->m_actSendSelectedRegion);
-    add(u"Regions"_s, self->m_actSendAllRegions);
-    add(u"Regions"_s, self->m_actExtractPvInCube);
+    add(u"Regions"_s, self->m_actSendSelectedRegion, ToolRole::Command);
+    add(u"Regions"_s, self->m_actSendAllRegions, ToolRole::Command);
+    add(u"Regions"_s, self->m_actExtractPvInCube, ToolRole::Command);
 
     // Link Views is the Linked button of the image toolbar, as in the cube window (#860).
 
-    add(u"Catalogue"_s, self->actionLoadCatalogueOverlay);
-    add(u"Catalogue"_s, self->actionCrossmatch);
-    add(u"Catalogue"_s, self->actionShowCatalogueOverlay);
-    add(u"Catalogue"_s, self->actionShowCatalogueLabels);
-    add(u"Catalogue"_s, self->actionClearCatalogueOverlay);
-    add(u"Catalogue"_s, self->actionClearAllCatalogueOverlays);
-    add(u"Catalogue"_s, self->m_actVlkbSources);
-    add(u"Catalogue"_s, self->m_actVlkbFilaments);
-    add(u"Catalogue"_s, self->m_actVlkbBubbles);
-    add(u"Catalogue"_s, self->m_actVlkbQuery);
-    add(u"Catalogue"_s, self->m_actExportCatalogue);
+    add(u"Catalogue"_s, self->actionLoadCatalogueOverlay, ToolRole::Command);
+    add(u"Catalogue"_s, self->actionCrossmatch, ToolRole::Command);
+    add(u"Catalogue"_s, self->actionShowCatalogueOverlay, ToolRole::Mode);
+    add(u"Catalogue"_s, self->actionShowCatalogueLabels, ToolRole::Mode);
+    add(u"Catalogue"_s, self->actionClearCatalogueOverlay, ToolRole::Command);
+    add(u"Catalogue"_s, self->actionClearAllCatalogueOverlays, ToolRole::Command);
+    add(u"Catalogue"_s, self->m_actVlkbSources, ToolRole::Gesture);
+    add(u"Catalogue"_s, self->m_actVlkbFilaments, ToolRole::Gesture);
+    add(u"Catalogue"_s, self->m_actVlkbBubbles, ToolRole::Gesture);
+    add(u"Catalogue"_s, self->m_actVlkbQuery, ToolRole::Command);
+    add(u"Catalogue"_s, self->m_actExportCatalogue, ToolRole::Command);
 
-    add(u"Contours"_s, self->m_actToggleContours);
-    add(u"Contours"_s, self->m_actLoadExternalContour);
-    add(u"Contours"_s, self->m_actClearAllContours);
-    add(u"Contours"_s, self->m_actExportContours);
+    add(u"Contours"_s, self->m_actToggleContours, ToolRole::Mode);
+    add(u"Contours"_s, self->m_actLoadExternalContour, ToolRole::Command);
+    add(u"Contours"_s, self->m_actClearAllContours, ToolRole::Command);
+    add(u"Contours"_s, self->m_actExportContours, ToolRole::Command);
 
     // The pixel probe / profile crosshair. It was on neither surface after the
     // regroup - only on the Tools page the Analysis tab superseded, which is
     // never shown - so the tool existed with no way to reach it.
-    add(u"Measure"_s, self->ui->actionProfile);
-    add(u"Measure"_s, self->m_actPathProfile);
-    add(u"Measure"_s, self->m_actRuler);
-    add(u"Measure"_s, self->m_actAngle);
-    add(u"Measure"_s, self->m_actClearAllMeas);
+    add(u"Measure"_s, self->ui->actionProfile, ToolRole::Pointer);
+    add(u"Measure"_s, self->m_actPathProfile, ToolRole::Mode);
+    add(u"Measure"_s, self->m_actRuler, ToolRole::Pointer);
+    add(u"Measure"_s, self->m_actAngle, ToolRole::Pointer);
+    add(u"Measure"_s, self->m_actClearAllMeas, ToolRole::Command);
 
-    add(u"Statistics"_s, self->m_actHistogram);
+    add(u"Statistics"_s, self->m_actHistogram, ToolRole::Command);
     // Issue #493: Gaussian components fitted to a region (position, size, flux).
-    add(u"Statistics"_s, self->m_actImageFit);
+    add(u"Statistics"_s, self->m_actImageFit, ToolRole::Compute);
 
     // Issue #29: the two map-texture tools, which were reachable only through
     // the Copilot. Settings in Inspector > Parameters, results as products.
-    add(u"Structure"_s, self->m_actAngularPower);
-    add(u"Structure"_s, self->m_actSkeleton);
+    add(u"Structure"_s, self->m_actAngularPower, ToolRole::Compute);
+    add(u"Structure"_s, self->m_actSkeleton, ToolRole::Compute);
 
-    add(u"Annotations"_s, self->m_actAddText);
-    add(u"Annotations"_s, self->m_actAddArrow);
-    add(u"Annotations"_s, self->m_actClearAnnot);
-    add(u"Annotations"_s, self->m_actSaveAnnot);
-    add(u"Annotations"_s, self->m_actLoadAnnot);
+    add(u"Annotations"_s, self->m_actAddText, ToolRole::Command);
+    add(u"Annotations"_s, self->m_actAddArrow, ToolRole::Command);
+    add(u"Annotations"_s, self->m_actClearAnnot, ToolRole::Command);
+    add(u"Annotations"_s, self->m_actSaveAnnot, ToolRole::Command);
+    add(u"Annotations"_s, self->m_actLoadAnnot, ToolRole::Command);
 
-    add(u"Polarisation"_s, self->m_actLoadStokesCompanions);
-    add(u"Polarisation"_s, self->m_actComputeStokesP);
-    add(u"Polarisation"_s, self->m_actComputeStokesPA);
-    add(u"Polarisation"_s, self->m_actComputeStokesFrac);
-    add(u"Polarisation"_s, self->m_actComputeStokesPdebiased);
-    add(u"Polarisation"_s, self->m_actComputeSpectralIndex);
-    add(u"Polarisation"_s, self->m_actComputeFaradayRM);
-    add(u"Polarisation"_s, self->m_actTogglePolVecs);
+    add(u"Polarisation"_s, self->m_actLoadStokesCompanions, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actComputeStokesP, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actComputeStokesPA, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actComputeStokesFrac, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actComputeStokesPdebiased, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actComputeSpectralIndex, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actComputeFaradayRM, ToolRole::Command);
+    add(u"Polarisation"_s, self->m_actTogglePolVecs, ToolRole::Mode);
 
     // No Layers group (#860): Step, Swipe and Compare in Panels are in the left dock and the
     // View menu (display, not analysis); Colour by wavelength and Save blend as PNG are the
     // Blend block under the Compare control (and Save is in File > Export).
 
-    add(u"Products"_s, self->m_actPublicationFigure);
-    add(u"Products"_s, self->m_actImageQuality);
+    add(u"Products"_s, self->m_actPublicationFigure, ToolRole::Command);
+    add(u"Products"_s, self->m_actImageQuality, ToolRole::Command);
 
-    add(u"Export"_s, self->m_actFilterFits);
+    add(u"Export"_s, self->m_actFilterFits, ToolRole::Command);
     return t;
 }
 

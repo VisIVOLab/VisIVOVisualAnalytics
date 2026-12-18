@@ -82,8 +82,8 @@ read the spectrum of any pixel.
 9. Click a pixel to hold its spectrum. The header then reads *held at pixel
    (x, y)*. Click the slice again to resume tracking.
 
-10. Keep the spectrum. Press *Keep (+)* in the row header (the same as *Tools ▸
-    Spectral ▸ Pin Spectrum*), or switch
+10. Keep the spectrum. Press *Keep (+)* in the row header (the one way to keep a
+    spectrum; it is off for a curve that is already kept), or switch
     *Extract Spectrum* off (or press Esc) while a spectrum is held. It is
     saved as a spectrum product in *Session Data*, with its pixel recorded in
     the Inspector's *Parameters* tab. It stays in the row, so the next spectrum

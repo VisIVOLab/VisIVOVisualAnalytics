@@ -199,3 +199,29 @@ void TestLiveRegionSpectra::aKeptSpectrumIsNotKeptTwice()
     ledger.record(2, k, u"gone"_s);
     QVERIFY(ledger.find(2, k, exists).isEmpty());
 }
+
+void TestLiveRegionSpectra::editingARegionAndKeepingAgainMakesASecondProduct()
+{
+    // Keep, edit the region, keep again: two products, and each shape stays blocked.
+    KeptLedger ledger;
+    const auto exists = [](const QString &) { return true; };
+    const QString shape1 = KeptLedger::key(u"box-a"_s, u"cube"_s);
+    const QString shape2 = KeptLedger::key(u"box-b"_s, u"cube"_s);
+    ledger.record(1, shape1, u"regionspectrum1"_s);
+    QVERIFY(ledger.find(1, shape2, exists).isEmpty());   // after the edit Keep (+) is on again
+    ledger.record(1, shape2, u"regionspectrum1k2"_s);
+    QCOMPARE(ledger.find(1, shape1, exists), u"regionspectrum1"_s);       // the first is still there
+    QCOMPARE(ledger.find(1, shape2, exists), u"regionspectrum1k2"_s);
+    // The same shape again is not a third product.
+    QCOMPARE(ledger.find(1, shape1, exists), u"regionspectrum1"_s);
+
+    // The id of the next kept copy: the region's own product first, then the first free number.
+    QStringList made;
+    const auto idOf = [](int n) { return n <= 1 ? u"rs1"_s : u"rs1k%1"_s.arg(n); };
+    const auto taken = [&made](const QString &id) { return made.contains(id); };
+    for (int i = 0; i < 3; ++i)
+        made << idOf(visivo::liveregion::keptCopyNumber(idOf, taken));
+    QCOMPARE(made, (QStringList{ u"rs1"_s, u"rs1k2"_s, u"rs1k3"_s }));
+    made.removeAll(u"rs1k2"_s);   // a copy removed from Session Data: its number is free again
+    QCOMPARE(visivo::liveregion::keptCopyNumber(idOf, taken), 2);
+}

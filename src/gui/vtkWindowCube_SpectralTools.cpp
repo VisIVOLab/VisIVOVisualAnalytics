@@ -203,10 +203,9 @@ void vtkWindowCube::runLinewidth()
                 self->statusBar()->showMessage(done, 8000);
                 // It has run: its button is lit only while its block is open, and the block
                 // has nothing left to ask (the result is a product; a failure stays in it).
-                if (ToolRowText::runReleasesTool(
-                            startedIn,
-                            self->ui->actionLinewidthMap->isChecked() ? self->m_linewidthSession : 0))
-                    ToolRowText::releasePanelTool(self->ui->actionLinewidthMap);
+                ToolRowText::finishRun(
+                        self->ui->actionLinewidthMap, /*succeeded=*/true, startedIn,
+                        self->ui->actionLinewidthMap->isChecked() ? self->m_linewidthSession : 0);
             });
 }
 
@@ -392,12 +391,11 @@ void vtkWindowCube::runBaseline()
                 if (block)
                     block->setStatus(shortMsg);
                 self->statusBar()->showMessage(shortMsg, 12000);
-                // A caveat is read in the block, so a run that has one keeps it open.
-                if (result.warning.isEmpty()
-                    && ToolRowText::runReleasesTool(
-                            startedIn,
-                            self->ui->actionBaselineSubtract->isChecked() ? self->m_baselineSession : 0))
-                    ToolRowText::releasePanelTool(self->ui->actionBaselineSubtract);
+                // The result is in; a caveat is in the status line and the product's Provenance,
+                // so a run that has one closes the block like any other.
+                ToolRowText::finishRun(
+                        self->ui->actionBaselineSubtract, /*succeeded=*/true, startedIn,
+                        self->ui->actionBaselineSubtract->isChecked() ? self->m_baselineSession : 0);
             });
 }
 
@@ -549,9 +547,9 @@ void vtkWindowCube::runStack()
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
-                if (ToolRowText::runReleasesTool(
-                            startedIn,
-                            self->ui->actionStackCubes->isChecked() ? self->m_stackSession : 0))
-                    ToolRowText::releasePanelTool(self->ui->actionStackCubes);   // it has run (#969)
+                ToolRowText::finishRun(self->ui->actionStackCubes, /*succeeded=*/true, startedIn,
+                                       self->ui->actionStackCubes->isChecked()
+                                               ? self->m_stackSession
+                                               : 0);   // it has run (#969)
             });
 }

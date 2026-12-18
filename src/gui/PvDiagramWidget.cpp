@@ -326,6 +326,11 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     makeGroup(footerFlow, { widthLabel, m_widthSpin });
     footerFlow->addWidget(m_widthArcsecSpin);
     footerFlow->addWidget(m_smoothCheck);
+    // The tool that drew the path goes off when the path is finished; this edits it again.
+    m_editPathBtn = new QPushButton(u"Edit path"_s, footer);
+    m_editPathBtn->setCheckable(true);
+    m_editPathBtn->setToolTip(u"Drag a vertex or the path on the image (Shift: rotate) and the "
+                              u"diagram follows. Switch off to leave the path as it is"_s);
     footerFlow->addWidget(btnNew);
     // Shown only where the pane has no room for the second strip.
     m_moreToggle = new QToolButton(footer);
@@ -340,6 +345,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
                         u"in the Workspace Exports"_s);
     auto *btnSave = new QPushButton(u"Save as PNG\u2026"_s);
     btnSave->setToolTip(u"Save the PV diagram as a PNG image"_s);
+    m_footerMoreFlow->addWidget(m_editPathBtn);   // with the other path controls, not on the main strip
     m_footerMoreFlow->addWidget(btnFits);
     m_footerMoreFlow->addWidget(btnSave);
 
@@ -398,6 +404,8 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     QObject::connect(btnSave, &QPushButton::clicked, this, &PvDiagramWidget::savePng);
     QObject::connect(btnFits, &QPushButton::clicked, this, &PvDiagramWidget::saveFitsRequested);
     QObject::connect(btnNew, &QPushButton::clicked, this, &PvDiagramWidget::newPathRequested);
+    QObject::connect(m_editPathBtn, &QPushButton::toggled, this,
+                     &PvDiagramWidget::editPathToggled);
     QObject::connect(m_widthSpin, &QSpinBox::valueChanged, this, &PvDiagramWidget::widthChanged);
     QObject::connect(m_smoothCheck, &QCheckBox::toggled, this, &PvDiagramWidget::smoothChanged);
     updateChrome();   // the first fit, at the size the window starts with
@@ -1056,6 +1064,14 @@ void PvDiagramWidget::setPathControls(int widthPixels, bool smooth)
         m_widthArcsecSpin->setValue(pvpath::widthArcsec(widthPixels, m_stepArcsec));
     }
     m_smoothCheck->setChecked(smooth);
+}
+
+void PvDiagramWidget::setPathEditing(bool editing)
+{
+    if (!m_editPathBtn)
+        return;
+    const QSignalBlocker block(m_editPathBtn);
+    m_editPathBtn->setChecked(editing);
 }
 
 void PvDiagramWidget::setRangeControls(const SpectralRangeInput &range, const QString &valueUnit)

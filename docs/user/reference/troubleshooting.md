@@ -167,7 +167,7 @@ copy has a celestial WCS.
 Hover it: the tooltip gives the reason, in the Tools menu and in
 *Inspector ▸ Analysis*. Typical reasons: the view the tool acts on is in no
 pane (pick it from a pane's ▾ menu), or the tool needs something first (a
-probed pixel for *Pin Spectrum*, a region for *Export Region (CRTF/DS9)…*). See
+region for *Export Region (CRTF/DS9)…*, a selected region for *Analyse Region*). See
 [Cube viewer](cube-viewer.md).
 
 ### I armed a tool and cannot switch it off
@@ -188,7 +188,7 @@ Plane*).
 
 Only the live curve, the one following the cursor, goes with the tool. A
 clicked pixel (*held*) is kept as a spectrum product in Session Data. Use
-*Keep (+)* in the Spectra row header (*Tools ▸ Spectral ▸ Pin Spectrum*) to keep a curve. *Compare* on the plot only
+*Keep (+)* in the Spectra row header to keep a curve (it is off for a curve that is already kept). *Compare* on the plot only
 overlays a curve on the plot and saves nothing.
 
 ### "Load Lines…" drew nothing

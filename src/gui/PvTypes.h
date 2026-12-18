@@ -26,6 +26,9 @@ struct RemotePvFetchResult
     /// Stopped here (a newer path replaced it, or the window went away), not
     /// failed: nothing to report.
     bool cancelled{ false };
+    /// A live edit of a path whose diagram is already open (a drag, the width, the range), not
+    /// a path just finished: the tool stays as it is for the first, and goes off for the second.
+    bool interactive{ false };
     QVector<double> positions;        // pixel-distance offset along path
     QVector<double> positionsArcsec;  // angular offset in arcseconds (empty if unavailable)
     QVector<double> values;           // flattened [numSamples × depth] intensity grid

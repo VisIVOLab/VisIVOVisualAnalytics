@@ -217,6 +217,7 @@ void PvController::startExtraction(const std::vector<std::array<double, 2>> &ver
     QObject::connect(watcher, &QFutureWatcher<RemotePvFetchResult>::finished,
                      watcher, [self, watcher, datasetId, sessionId, interactive, control]() {
         auto result = watcher->result();
+        result.interactive = interactive;
         // Superseded after the worker finished but before this ran: the
         // result is out of date even though it came back whole.
         if (control->aborted()) {
