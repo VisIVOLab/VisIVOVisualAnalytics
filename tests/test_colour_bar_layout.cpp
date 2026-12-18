@@ -919,31 +919,63 @@ void TestColourBarLayout::aPaneNotMuchWiderThanTallHasNoRoomToMoveAside()
         QCOMPARE(framed, cb::bar3dEdgeX(pane.first, colW));
         QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, true), framed);
     }
-    // A wide pane has room: the aside position is right of the framed one.
-    QVERIFY(cb::bar3dColumnX(1600, 650, colW, true) > cb::bar3dColumnX(1600, 650, colW, false));
+    // A pane with a little room: the aside position is right of the framed one.
+    QVERIFY(cb::bar3dColumnX(880, 650, colW, true) > cb::bar3dColumnX(880, 650, colW, false));
 }
 
-void TestColourBarLayout::the3dBarsStandBesideTheFramedBoxInAWidePane()
+void TestColourBarLayout::the3dBarsStandBesideTheFramedBoxInAPaneThatIsNotMuchWider()
 {
     const int colW = 110, h = 700;
-    // A wide pane: the plate begins a gap right of centre + half the height, not at the edge.
-    const int x = cb::bar3dFramedX(2000, h, colW);
-    QCOMPARE(x + cb::kDataGap, 2000 / 2 + h / 2 + cb::kBoxGap);
-    QVERIFY(x < cb::bar3dEdgeX(2000, colW));
-    // The same distance from the centre for any wide pane: the box is centred, the bar follows.
-    QCOMPARE(cb::bar3dFramedX(1600, h, colW) - 1600 / 2, x - 2000 / 2);
+    // A pane a little wider than tall: the plate begins a gap right of centre + half the height,
+    // a few pixels short of the edge, not at it.
+    const int w = 1000;
+    const int x = cb::bar3dFramedX(w, h, colW);
+    QCOMPARE(x + cb::kDataGap, w / 2 + h / 2 + cb::kBoxGap);
+    QVERIFY(x < cb::bar3dEdgeX(w, colW));
+    QVERIFY(cb::bar3dEdgeX(w, colW) - x <= cb::kFramedMaxRoom);
     // A pane about as wide as tall: the framed spot would lie past the edge, so it is the edge.
     QCOMPARE(cb::bar3dFramedX(800, h, colW), cb::bar3dEdgeX(800, colW));
     QCOMPARE(cb::bar3dFramedX(300, h, colW), cb::bar3dEdgeX(300, colW));
     // Never left of the pane's start, and never outside it.
     QVERIFY(cb::bar3dFramedX(120, h, colW) >= 0);
-    QVERIFY(cb::bar3dFramedX(2000, h, colW) + colW <= 2000);
+    QVERIFY(cb::bar3dFramedX(w, h, colW) + colW <= w);
+}
+
+// #980: a maximised pane (about 2270 px wide) had its bar at 70 % of the width, with a wide empty
+// band on its right. In a pane much wider than tall the bar stands at the edge, as beside the
+// 2-D picture; the framed spot is kept only where it is close to the edge anyway.
+void TestColourBarLayout::the3dBarStandsAtTheEdgeOfAPaneMuchWiderThanTall()
+{
+    for (const int colW : { 70, 110 }) {
+        for (const auto &pane : { std::pair{ 2270, 1000 }, std::pair{ 2000, 700 }, std::pair{ 1600, 650 },
+                                  std::pair{ 1500, 400 } }) {
+            const int edge = cb::bar3dEdgeX(pane.first, colW);
+            QCOMPARE(cb::bar3dFramedX(pane.first, pane.second, colW), edge);
+            QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, false), edge);
+            QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, true), edge);
+            // Standing at the edge, the column is still clear of the box's framed area.
+            QVERIFY(pane.first / 2 + pane.second / 2 + cb::kBoxGap <= edge);
+        }
+    }
+    // The bar's x never jumps by more than the room allowed to the framed spot, so a resize across
+    // the line moves it a little, once, and it never moves back for a wider pane.
+    const int colW = 90, h = 600;
+    int last = cb::bar3dColumnX(600, h, colW, false);
+    for (int w = 601; w <= 2400; ++w) {
+        const int x = cb::bar3dColumnX(w, h, colW, false);
+        QVERIFY2(x - last >= 0 && x - last <= 1 + cb::kFramedMaxRoom + 2, qPrintable(u"w=%1"_s.arg(w)));
+        last = x;
+        QVERIFY(x + colW <= w);
+    }
+    QCOMPARE(last, cb::bar3dEdgeX(2400, colW));
 }
 
 void TestColourBarLayout::the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort()
 {
     QCOMPARE(cb::bar3dColumnX(2000, 700, 110, true), cb::bar3dEdgeX(2000, 110));
-    QCOMPARE(cb::bar3dColumnX(2000, 700, 110, false), cb::bar3dFramedX(2000, 700, 110));
+    // A pane a little wider than tall keeps the framed spot until the bars move aside.
+    QCOMPARE(cb::bar3dColumnX(1000, 700, 110, false), cb::bar3dFramedX(1000, 700, 110));
+    QVERIFY(cb::bar3dColumnX(1000, 700, 110, true) > cb::bar3dColumnX(1000, 700, 110, false));
     // A host still being laid out (under 16 px tall) is not placed against its height.
     QCOMPARE(cb::bar3dColumnX(2000, cb::kMinPlacementPx - 1, 110, false), cb::bar3dEdgeX(2000, 110));
 }

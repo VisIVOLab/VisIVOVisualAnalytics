@@ -203,6 +203,7 @@ class vtkAxisActor2D;
 class vtkActor;
 class vtkCubeAxesActor;
 class vtkGPUVolumeRayCastMapper;
+class vtkVolumeProperty;
 class vtkColorTransferFunction;
 class vtkCoordinate;
 class vtkFlyingEdges2D;
@@ -1231,6 +1232,16 @@ private:
     bool m_show3dRendering{ true };
     QPointer<QWidget> m_layerRowCuttingPlane;
     QPointer<QWidget> m_layerRowCuttingPlaneOpacity;   ///< indented, follows the checkbox
+    QPointer<QWidget> m_layerRowCuttingPlaneColourMap;   ///< the slice's table, as the 2-D Display has it
+    QPointer<QComboBox> m_planeLutCombo;
+    bool m_planeRenderPending{ false };   ///< one 3-D repaint for the table changes of one turn
+    /// The cutting plane wears the 2-D slice's table (lutSlice): this picker and the 2-D
+    /// Display's change that one table.
+    void setCuttingPlaneColorMap(const QString &name);
+    void syncCuttingPlaneLutPicker();
+    /// Any change of lutSlice (map, Edit, scale, clip, range, from either side): the
+    /// picker shows it, and the 3-D view repaints the plane at once.
+    void onSliceLutChanged();
     QPointer<QWidget> m_layerRow3dWcsAxes;
     QPointer<QStackedWidget> m_displayStack;
     QPointer<QLabel> m_displayNoControls;   ///< page 2: a view with no colour map of its own here
@@ -1562,6 +1573,7 @@ private:
     void refreshPaneLutStrip(int slot);         ///< update the strip swatch + visibility
     void showPaneLutStripPopover(int slot);     ///< the colormap popover for a pane
     void showMoreColorMapsDialog();             ///< §5.4b full-registry picker (minus MinMax)
+    QString pickColorMapFromRegistry(const QString &current);   ///< the dialog alone; empty if cancelled
     void flashPaneLutStrip(int slot);           ///< §5.5: ~400ms confirmation flash on a receiver
     bool m_sliceInvert{ false };                ///< slice LUT inverted (Pane2DView tracks its own)
     void propagatePaneLutWithinWindow(int srcSlot);   ///< §5.5 Linked·LUT: same-product panes (full)
@@ -2059,6 +2071,7 @@ protected:
     /// Full user-interaction path: update state, apply pipeline, Render.
     void applyColorMapByName(const QString &name);
     void applyVolumeBlendMode(int idx);  // 0=Composite, 1=MIP, 2=MinIP
+    static void setVolumeInterpolation(vtkVolumeProperty *property, int blendMode);
     /// Cinematic lighting of the 3-D volume (issue #101): shading from the
     /// data's gradients and screen-space ambient occlusion. A look for figures
     /// and talks; colours, threshold and colour bar keep their meaning.
@@ -3741,10 +3754,20 @@ protected:
     void install3dPickObserver();
     void remove3dPickObserver();
     void handle3dPickEvent(const std::array<int, 2> &pos);
-    bool remoteIsosurfaceReady{ false };
     /// The isosurface is what the 3-D view draws (setCubeRenderModeLocally):
     /// Isosurface can be checked while the volume stays up, waiting for a mesh.
     bool m_isosurfaceDrawn{ false };
+    /// The surface on screen belongs to the data before a swap (full resolution, a new
+    /// unit): hidden, not replaced by the volume, until the new one arrives.
+    bool m_isoStale{ false };
+    bool m_isoHeld{ false };           ///< a surface made from this cube is in the scene
+    bool isosurfaceMeshHeld() const;   ///< a surface (maybe stale) is there to draw
+    void cancelIsosurfaceCompute();    ///< what is in flight is stale, and not a duplicate of the next
+    void discardIsosurface();          ///< no surface to wait for: out of the scene, volume stands in
+    /// THE place that makes the scene follow the mode: in Isosurface mode the volume and
+    /// its bar never show once there is a surface, whichever path just touched the
+    /// colours, the unit, the threshold or the data. Cheap when nothing has to change.
+    void applyCube3dMode();
     void applyCubeOpenResult(const CubeOpenStageResult &result);
     void applyIsosurfaceResult(const AsyncIsosurfaceResult &result);
     void startAsyncIsosurface(double isoValue);
@@ -3797,6 +3820,15 @@ protected:
     SpectralAxisDescriptor spectralAxisDescriptor() const;
     double spectralAxisValue(double datasetVoxelIndex, bool *ok = nullptr) const;
     QString formatSpectralAxisValue(double datasetVoxelIndex, int precision = 12) const;
+    /// The value as the channel strips show it (visivo::spectral::stripValueText): the digits the
+    /// channel's width needs, the same text for the 2-D and the 3-D strip (#980).
+    QString formatSpectralStripValue(double datasetVoxelIndex) const;
+    /// The text the channel strips read (the hidden lineSpectral): the strip value of a channel,
+    /// with its full-precision value kept for the tooltip; or any other text (a simulation's
+    /// coordinate). pushSpectralReadout hands it to a strip.
+    void setSpectralReadout(double datasetVoxelIndex);
+    void setSpectralReadoutText(const QString &text);
+    void pushSpectralReadout(ChannelOverlay *strip) const;
     QString spectralAxisTitle() const;
     /// Give @p plot the spectral-axis context the line overlay needs (CTYPE,
     /// unit, rest frequency).

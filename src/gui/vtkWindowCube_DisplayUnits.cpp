@@ -146,6 +146,7 @@ void vtkWindowCube::rescaleVolumeColourState(double factor)
                 static_cast<float>(ui->lineThreshold->text().toDouble() * factor)));
     }
     this->refreshVolumeColorbar();
+    this->applyCube3dMode();
 }
 
 void vtkWindowCube::reloadForBrightnessUnit(double factor)
@@ -202,6 +203,8 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     // The live region spectrum is not a record: drawn again in the new unit.
     if (!m_regionLiveId.isEmpty())
         this->runLiveRegionSpectrum(/*allowFullRes=*/true, /*force=*/true);
+    // The reload above swaps the data in later; until then the mode stays as it is.
+    this->applyCube3dMode();
 }
 
 void vtkWindowCube::convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit)

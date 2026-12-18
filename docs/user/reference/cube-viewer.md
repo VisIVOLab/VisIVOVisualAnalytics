@@ -21,6 +21,9 @@ for regions, [Regions](../use-cases/04-regions.md).
   a camera you turned or zoomed keeps its orientation and relative zoom; the
   particle window does the same. The box is framed in the part of the pane
   that is not under the channel slider, in the local and in the remote 3-D view.
+  The channel slider runs the whole width of the 3-D pane, as it does on the 2-D slice, and
+  the colour bars stay above it; its spectral value ("120.38 km/s LSRK") is written with the
+  digits a channel needs, the same text in both panes, so it is not cut.
   A window opens with one pane, the 3-D view. When you open the same file
   again it comes back with the panes you left it with; another file starts
   with the one pane again (the widths of the docks are kept for every file).
@@ -213,7 +216,10 @@ not on the sky names its linear axes instead.
   (a region's flux notes it as approximate).
 - *Cutting plane*: the current channel drawn in the 3-D view. *View ▸ Cutting
   Plane Opacity*, or *Opacity* under *Cutting plane* in *LAYERS*, sets how much
-  of the volume shows through.
+  of the volume shows through. Its *Color map* (and *Edit*) under *Cutting plane*
+  is the 2-D slice's own table: the plane and the slice change together, from
+  either side, and the plane repaints at once for the map, the scale, the clip
+  and the range.
 - Regions are drawn on the cutting plane in their colours (the selected one
   thicker) and follow every edit made on the slice. They hide with the plane.
   With *Remote* rendering the backend draws them in its frames; a list of
@@ -255,7 +261,10 @@ prints its one spectral value once.
 - *Volume*: semi-transparent rendering of the cube. *Blend* (or *View ▸
   Volume Rendering*): *Composite* (default), *MIP* (brightest sample along each
   line of sight, good for finding emission), *MinIP* (faintest sample, for
-  absorption).
+  absorption). Hover a button for what it shows. MinIP reads each voxel as it
+  is (no blending between neighbours), so the edge of a blank area or of the
+  default mask shows no bright rim; Composite and MIP blend as before. The price
+  is that MinIP looks blockier than the others when you zoom in close.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.
@@ -461,10 +470,12 @@ none.)
 
 In the 3-D view of the cube and of the particle window the view keeps the whole
 pane and the mouse works everywhere on it. The bars stand on a plate in the colour
-of the view's background, over the view, a moderate distance right of the box's
-framed area: in a wide pane they are near the box, not against the pane's edge. When
-a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
-and come back once the box has moved clear. On the local page the client reads its own
+of the view's background, over the view. In a pane much wider than tall (a maximised
+pane, say) they stand against the pane's right edge, as beside the 2-D picture, with no
+empty band right of them; in a pane only a little wider than tall they stand a short
+distance right of the box's framed area. From there, when a zoom or a pan brings the box
+up to the bars they slide to the pane's right edge, and come back once the box has moved
+clear. On the local page the client reads its own
 camera; on a streamed (Remote) page it asks the backend for the camera the picture is
 drawn with after you let go of a turn, a zoom or a pan, and after a resize, so the bars
 slide a moment after the gesture, not during a drag. A ray-traced page has no camera to
@@ -482,7 +493,8 @@ it has shown for its variable and scale.)
 
 ### Colour maps
 
-- *Color map* in *DISPLAY*: Inferno, Viridis, Magma, Plasma, Cividis and
+- *Color map* in *DISPLAY* (Volume mode; in Isosurface mode the surface is one colour,
+  *Surface color*, and the cutting plane's map is under *LAYERS*): Inferno, Viridis, Magma, Plasma, Cividis and
   others, among them the white-to-hue maps *Purples*, *Blues*, *Greens*, *Reds*,
   *Greys* and *Oranges* (each also reversed, `_r`).
 - *Edit* (3-D view active): the 3-D LUT editor, with the cube's histogram,
@@ -552,7 +564,8 @@ Rules that decide availability:
   another tool being armed (the lasso only stops listening; click it again to resume, or press *Esc* with nothing armed to close it). The
   lasso's *Refine on 2-D map…* is part of the group's rule too: it ends when another tool is
   armed, and arming it turns off the slice tool that was on.
-- While a tool is armed, the pane it listens to has an amber border and a short
+- While a tool is armed, the pane it listens to has an amber border (drawn within the pane's
+  frame: the picture does not move or shrink when you arm or disarm) and a short
   prompt at its top saying what to do (for example "drag a line on the image" or "click
   points, double-click to finish", then "Esc cancels"; the same wording as the 2-D window),
   and keeps taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the

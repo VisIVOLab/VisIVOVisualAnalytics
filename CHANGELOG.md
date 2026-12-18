@@ -27,6 +27,35 @@ through a default mask, and every tool takes its parameters in the Inspector.
   the *Remove overlay* button is gone. Removing it frees the 3-D surface, the model cube and
   the 2-D contour.
 
+### Cube 3-D view: MinIP rim, cutting-plane colours, Isosurface colour controls and mode (#981)
+
+- **MinIP draws no bright rim along the edge of blank areas, of the default mask or of the cut.**
+  A linear sample between a voxel and a blank or excluded neighbour is a value that exists nowhere
+  in the data; under the minimum projection it climbed through the top of the opacity ramp and was
+  drawn opaque in the top colour. MinIP now reads each voxel as it is (locally and on the
+  backend's renderer); Composite and MIP are unchanged. The Blend buttons say what each mode shows.
+- **The cutting plane's colour map is under 3-D Layers ▸ Cutting plane**, with Edit, bound to the
+  2-D slice's own table: the plane and the slice change together. Any change of that table (map,
+  Edit, Linear/Log/Sqrt, clip, range) repaints the plane in the 3-D view at once, without a click.
+  On a Remote view the slice's map is sent to the backend's plane too, from either picker.
+- **Isosurface mode shows Surface color only**: the volume's Color map and Edit are hidden there.
+- **In Isosurface mode the volume and its bar no longer show for a moment** after a colour-map
+  change, Edit, a unit switch, a threshold change, a full-resolution swap or a Local/Remote
+  switch: one step (`applyCube3dMode`) keeps the surface held until the next one arrives.
+
+### Cube panes: colour bar at the edge, channel value not cut, armed border without a shift (#980)
+
+- **The 3-D colour bar stands at the right edge of a wide pane.** In a pane much wider than tall
+  (a maximised one) it no longer stands at about 70 % of the width with an empty band on its
+  right; the isosurface legend stays left of it.
+- **The channel strip's value is whole.** The strip's spectral value is written to a hundredth of the
+  channel width ("120.38 km/s LSRK") by one formatter for the 3-D and the 2-D strip, and the
+  colour-bar column is kept below the strip in every mode, so the strip is not cut where the column
+  begins.
+- **Arming a tool no longer shifts the pictures.** A pane's border and padding take 2 px in every
+  state, so the amber armed border does not shrink the picture inside it (the same frame is used by
+  the image window).
+
 ### Isosurface legend clear of the colour bar (#976)
 
 - **The 3-D view's isosurface legend no longer sits over the colour bar.** It stands in the

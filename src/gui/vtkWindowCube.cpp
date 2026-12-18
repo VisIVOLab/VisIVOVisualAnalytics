@@ -1421,18 +1421,17 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->m_actionComposite = this->m_menuVolumeRendering->addAction(u"Composite"_s);
     this->m_actionComposite->setCheckable(true);
     this->m_actionComposite->setChecked(true);
-    this->m_actionComposite->setToolTip(
-            u"Full ray-casting with opacity transfer function."_s);
+    this->m_actionComposite->setToolTip(CubeUiAssembler::blendTooltip(0));
     blendGroup->addAction(this->m_actionComposite);
 
     this->m_actionMIP = this->m_menuVolumeRendering->addAction(u"MIP (Max Intensity)"_s);
     this->m_actionMIP->setCheckable(true);
-    this->m_actionMIP->setToolTip(u"Maximum intensity projection along each ray."_s);
+    this->m_actionMIP->setToolTip(CubeUiAssembler::blendTooltip(1));
     blendGroup->addAction(this->m_actionMIP);
 
     this->m_actionMinIP = this->m_menuVolumeRendering->addAction(u"MinIP (Min Intensity)"_s);
     this->m_actionMinIP->setCheckable(true);
-    this->m_actionMinIP->setToolTip(u"Minimum intensity projection along each ray."_s);
+    this->m_actionMinIP->setToolTip(CubeUiAssembler::blendTooltip(2));
     blendGroup->addAction(this->m_actionMinIP);
 
     QObject::connect(blendGroup, &QActionGroup::triggered, this, [this](QAction *action) {
@@ -1860,7 +1859,13 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         qDebug().noquote()
                 << QStringLiteral("[remote-iso] debounce fired checked=%1")
                            .arg(ui->actionIsosurface->isChecked());
-        if (this->cubeOpenWatcher.isRunning() || !ui->actionIsosurface->isChecked()) {
+        if (!ui->actionIsosurface->isChecked()) {
+            return;
+        }
+        // A swap of the data is still being applied: try again, so the surface hidden
+        // until then is always replaced.
+        if (this->cubeOpenWatcher.isRunning()) {
+            this->isosurfaceDebounceTimer.start(150);
             return;
         }
 
@@ -2656,7 +2661,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                  this->statusMessageClearTimer.stop();
                                  this->statusBar()->showMessage(result.errorMessage);
                              }
-                             this->remoteIsosurfaceReady = false;
+                             this->discardIsosurface();
                              this->setCubeRenderModeLocally(false);
                              ui->actionVolume->setChecked(true);
                              ui->vtkCube->renderWindow()->Render();
@@ -3360,7 +3365,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     // Setup Slice UI
     this->refreshSpectralAxisUi();
-    ui->lineSpectral->setText(this->formatSpectralAxisValue(0.0));
+    this->setSpectralReadout(0.0);
     QObject::connect(ui->sliderSlice, &QSlider::actionTriggered, this,
                      &vtkWindowCube::sliceSliderChanged);
     QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this,
@@ -3385,6 +3390,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         QWidget *scrubberHost = this->m_renderHost ? this->m_renderHost : ui->vtkCube;
         this->channelOverlay = new ChannelOverlay(scrubberHost);
         scrubberHost->installEventFilter(this->channelOverlay);
+        // The colour-bar column over the same host never stands above the strip (#980).
+        if (this->m_barColumn3d)
+            this->m_barColumn3d->keepStripOnTop(this->channelOverlay);
         // The ray-traced page draws its own frames from its own controls: the
         // channel slider is for the Local and Remote pages only.
         if (this->m_renderStack && scrubberHost == this->m_renderHost) {
@@ -3407,7 +3415,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         for (ChannelOverlay *co : this->channelOverlays()) {
             co->setRange(ui->spinSlice->minimum(), ui->spinSlice->maximum());
             co->setChannel(ui->spinSlice->value());
-            co->setSpectralLabel(ui->lineSpectral->text());
+            this->pushSpectralReadout(co);
             co->show();
             // Overlay → sidebar spin: drives the existing slice-fetch pipeline.
             QObject::connect(co, &ChannelOverlay::channelChanged, this, [this](int v) {
@@ -3421,7 +3429,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         QObject::connect(ui->spinSlice, &QSpinBox::valueChanged, this, [this](int v) {
             for (ChannelOverlay *co : this->channelOverlays()) {
                 co->setChannel(v);
-                co->setSpectralLabel(ui->lineSpectral->text());
+                this->pushSpectralReadout(co);
             }
             // The spectrum plots' channel marker follows the slice: updateChannelCursors().
             this->updateChannelCursors(v - 1);
@@ -3452,6 +3460,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->setCubeOpenActionsEnabled(false);
     ui->actionIsosurface->setChecked(false);
     ui->actionVolume->setChecked(true);
+    this->discardIsosurface();   // a surface of the cube it replaces
     this->setCubeRenderModeLocally(false);
     this->setRemoteCubeDisplayState(RemoteCubeDisplayState::Preview);
     this->startRemotePreviewLoad();
@@ -3718,6 +3727,7 @@ void vtkWindowCube::applyVolumeLutToPipeline(const QString &name)
     ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
     this->volumeColorTransferFunction->SetObjectName(stdName);
     this->refreshVolumeColorbar();
+    this->applyCube3dMode();
     // NOTE: does NOT call Render() — caller decides when to render.
 }
 
@@ -3782,6 +3792,16 @@ void vtkWindowCube::applyColorMapByName(const QString &name)
         this->broadcastLinkedColour();
 }
 
+void vtkWindowCube::setVolumeInterpolation(vtkVolumeProperty *property, int blendMode)
+{
+    if (!property)
+        return;
+    if (visivo::defmask::interpolationFor(blendMode) == visivo::defmask::Interpolation::Nearest)
+        property->SetInterpolationTypeToNearest();
+    else
+        property->SetInterpolationTypeToLinear();
+}
+
 void vtkWindowCube::applyVolumeBlendMode(int idx)
 {
     // Tracked for linked-views sync, and recorded even before the volume
@@ -3801,6 +3821,10 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
         this->volumeMapper->SetBlendModeToComposite();
         break;
     }
+    // MinIP reads the voxels as they are, so a sample between a voxel and a
+    // blank or excluded neighbour is not a value of its own (no bright rim along
+    // the footprint edge). The refined blocks share this property.
+    this->setVolumeInterpolation(this->volume->GetProperty(), idx);
     // The masked copy's excluded voxels depend on the blend mode (#755).
     this->refreshMaskedVolume();
     // And the threshold is the mask's start in every blend mode.
@@ -3937,6 +3961,15 @@ void vtkWindowCube::applySliceLutByName(const QString &name)
             this->lutSlice->SetTableValue(i, tmp[n - 1 - i].data());
     }
     this->lutSlice->Modified();
+
+    // A streamed view colours its cutting plane on the backend: it takes the name too
+    // (from the 2-D Display's picker, the plane's, and the editor).
+    if (this->m_effectiveRenderMode == RenderMode::Remote) {
+        QVariantMap cmd;
+        cmd[u"type"_s] = u"set_slice_lut"_s;
+        cmd[u"name"_s] = name;
+        this->sendRemoteRenderStateCommand(cmd);
+    }
 
     if (this->active2dWin() && this->viewingSlice()) {
         this->active2dWin()->Render();
@@ -6998,6 +7031,7 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
     }
     this->updateThresholdShare(threshold);
     this->refreshVolumeColorbar();
+    this->applyCube3dMode();
     // NOTE: does NOT call Render() — caller decides when to render.
 }
 
@@ -7760,8 +7794,21 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // …and so was a clip box followed from the headset (issue #238).
     if (this->m_headsetCropping)
         this->applyHeadsetClip();
-    this->remoteIsosurfaceReady = false;
-    this->setCubeRenderModeLocally(false);
+    // The surface on screen was made from the data this swap replaces (another sampling,
+    // or the same cube in another unit): out of sight until the new one arrives, but the
+    // mode is not undone, and the volume does not stand in for it (applyCube3dMode, below).
+    // A swap made in Volume mode leaves nothing to wait for: the surface is dropped, so a
+    // later switch to Isosurface shows the volume until the new surface is made.
+    // A compute started on the data before the swap must not be drawn when it ends, nor
+    // stand in the way of the one after it (the duplicate check skips an equal request).
+    this->cancelIsosurfaceCompute();
+    if (ui->actionIsosurface->isChecked() && this->isosurfaceMeshHeld()) {
+        this->m_isoStale = true;
+        for (vtkActor *surface : this->isoSurfaceActors())
+            surface->SetVisibility(0);
+    } else {
+        this->discardIsosurface();
+    }
     // Fields added to the box (issue #525) are read again on the grid now drawn.
     this->fieldsFollowMainCube();
     if (result.momentImageData) {
@@ -7817,7 +7864,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         this->m_cubeGridStats = grid;
     }
     this->refreshCubeStatRows();
-    ui->lineSpectral->setText(this->formatSpectralAxisValue(clampedSlice));
+    this->setSpectralReadout(clampedSlice);
     this->refreshSpectralAxisUi();
     this->updateChannelCursors(clampedSlice);   // the spin box above was written under a blocker
     qDebug().noquote()
@@ -7897,6 +7944,8 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
             << QStringLiteral("[perf][cube] apply image UI fields: %1 ms").arg(
                        imgFieldsTimer.elapsed());
 
+    // The mode itself (not applyCube3dMode, which leaves Volume mode alone): the volume is
+    // added here the first time, and in Isosurface mode the surface held stays in its place.
     this->setCubeRenderModeLocally(ui->actionIsosurface->isChecked());
     {
         // NOTE: do NOT call updateRemoteCuttingPlane() here — it triggers a
@@ -7931,6 +7980,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
                     ui->actionIsosurface->setChecked(false);
                     ui->actionVolume->setChecked(true);
                 }
+                this->discardIsosurface();
                 this->setCubeRenderModeLocally(false);
             } else {
                 // Push the isosurface recompute well after the GPU has settled
@@ -8555,6 +8605,7 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->volumeColorTransferFunction->SetObjectName(name);
     this->m_activeColorMapName = QString::fromStdString(name);
     this->refreshVolumeColorbar();
+    this->applyCube3dMode();
     // A remote view draws with the editor's Min/Max too
     // (a scale change pushes them from updateCube).
     if (!scaleChanged)
@@ -9058,6 +9109,53 @@ void vtkWindowCube::regroupViewMenu()
     // at the end, which is where a per-dataset entry belongs.
 }
 
+// §5.4b: the six curated 2-D colormaps offered directly in the LUT strip popover and the
+// dock's Color-map combo (registry casing). Everything else — the volume-rendering transfer
+// functions and single-colour ramps — lives behind "More maps…". MinMax is NOT a colormap
+// (it's a range mode) and is excluded from every colormap list.
+static const QStringList &curatedColorMaps()
+{
+    static const QStringList k{ u"Inferno"_s,  u"Magma"_s,    u"Plasma"_s,
+                               u"Viridis"_s, u"CoolWarm"_s, u"Gray"_s };
+    return k;
+}
+
+// The Color map row of the 2-D Display page and of the cutting plane under the 3-D
+// Layers: the curated maps, "More maps…" last, and Edit. One builder so the two
+// pickers are the same widget (the plane is coloured by the slice's table).
+static QWidget *colourMapPickerRow(QWidget *parent, QPointer<QComboBox> &combo, QToolButton *&edit)
+{
+    combo = new QComboBox(parent);
+    // §5.4b: the six curated maps, then "More maps…" as the last entry (opens the full
+    // registry picker). NOT the whole VTK registry, and never MinMax (a range mode).
+    for (const QString &qn : curatedColorMaps())
+        combo->addItem(QIcon(CubeUiAssembler::buildLutPreview(qn, 48, 12)), qn);
+    combo->insertSeparator(combo->count());
+    combo->addItem(u"More maps…"_s);
+    visivo::dock::styleColourMapCombo(combo);
+    edit = new QToolButton(parent);
+    edit->setText(u"Edit"_s);
+    visivo::dock::styleLinkButton(edit);
+    return visivo::dock::makeKeyValueRow(
+            u"Color map"_s, visivo::dock::makeValueWithAction(combo, edit, parent), parent);
+}
+
+// Shows `current` in a picker built by colourMapPickerRow. A map that is not one of the
+// curated six (a pick from More maps…, or the Edit dialog's rename) is a real entry on
+// top, so it can be chosen again; a newer one replaces it (§5.4b). Never MinMax.
+static void showColourMapInPicker(QComboBox *combo, const QString &current, const QString &custom)
+{
+    if (!combo || current.isEmpty())
+        return;
+    // Drop any previously-inserted custom entry at index 0 (bounded to one).
+    if (combo->count() && combo->itemText(0) != u"More maps…"_s && !combo->itemText(0).isEmpty()
+        && !curatedColorMaps().contains(combo->itemText(0)))
+        combo->removeItem(0);
+    if (!custom.isEmpty() && custom != u"MinMax"_s && !curatedColorMaps().contains(custom))
+        combo->insertItem(0, QIcon(CubeUiAssembler::buildLutPreview(custom, 48, 12)), custom);
+    combo->setCurrentText(current);
+}
+
 QWidget *vtkWindowCube::buildFlatLeftDockControls()
 {
     const QLatin1StringView fgMuted(VisivoTheme::kOnSurfaceVariant());
@@ -9272,6 +9370,7 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // the colour map is the analysis rendering's only.
     disp3d->addWidget(m_rtCard);
     disp3d->addWidget(classicBottomBox);
+    QWidget *lutRow = nullptr;   // the volume's map: Volume mode only, a surface has one colour
     {   // Color map: LUT combo + "Edit" link (no full-width "Advanced…").
         QWidget *lutField = m_uiAssembler->lutCombo();
         QToolButton *edit = m_uiAssembler->lutEdit3dButton();
@@ -9284,8 +9383,9 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
             edit->setText(u"Edit"_s);
             visivo::dock::styleLinkButton(edit);
         }
-        classicBottom->addWidget(visivo::dock::makeKeyValueRow(
-                u"Color map"_s, visivo::dock::makeValueWithAction(lutField, edit, root), root));
+        lutRow = visivo::dock::makeKeyValueRow(
+                u"Color map"_s, visivo::dock::makeValueWithAction(lutField, edit, root), root);
+        classicBottom->addWidget(lutRow);
     }
     QWidget *surfRow = nullptr;
     if (ui->btnCubeColor) {
@@ -9312,8 +9412,11 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // segmented control's OWN signal — the render-mode combo updates actionVolume
     // under a QSignalBlocker, so actionVolume::toggled would miss these changes.
     if (modeCombo) {
-        auto applyVis = [this, volRow, surfRow](int idx) {
+        auto applyVis = [this, volRow, surfRow, lutRow](int idx) {
             if (volRow) volRow->setVisible(idx == 1);
+            // The surface is one colour (Surface color) and the cutting plane's map has its
+            // own picker under Layers: the volume's map does nothing in Isosurface mode.
+            if (lutRow) lutRow->setVisible(idx == 1);
             if (surfRow) surfRow->setVisible(idx == 0);
             // The lighting does different things in the two modes: say which one.
             if (this->m_cinematicCheck) {
@@ -9476,6 +9579,31 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
                              [this](bool) { updateCuttingPlaneOpacityRowVisibility(); });
         updateCuttingPlaneOpacityRowVisibility();
     }
+    {   // The plane's colour map: the SAME table as the 2-D slice's (lutSlice), so the two
+        // change together. Same picker and Edit as the 2-D Display page.
+        QToolButton *edit = nullptr;
+        QWidget *row = colourMapPickerRow(root, m_planeLutCombo, edit);
+        row->setToolTip(u"Same colours as the 2-D slice"_s);
+        m_planeLutCombo->setToolTip(u"Same colours as the 2-D slice"_s);
+        edit->setToolTip(u"Same colours as the 2-D slice: edits its colour table"_s);
+        lay->addWidget(row);
+        m_layerRowCuttingPlaneColourMap = row;
+        QObject::connect(m_planeLutCombo, &QComboBox::currentTextChanged, this,
+                         [this](const QString &name) {
+                             if (name == u"More maps…"_s) {
+                                 const QString picked =
+                                         this->pickColorMapFromRegistry(this->m_activeSliceLutName);
+                                 if (!picked.isEmpty())
+                                     this->setCuttingPlaneColorMap(picked);
+                                 this->syncCuttingPlaneLutPicker();   // back to what is active
+                                 return;
+                             }
+                             this->setCuttingPlaneColorMap(name);
+                         });
+        QObject::connect(edit, &QToolButton::clicked, this, [this]() { this->showLUTCustomizer(); });
+        this->syncCuttingPlaneLutPicker();
+        updateCuttingPlaneOpacityRowVisibility();
+    }
 
     if (QWidget *catalogueRow = layerCheck(
                 u"Catalogue sources"_s, actionShowCatalogueOverlay,
@@ -9588,17 +9716,6 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
 
 // Central-percentile clip range (CARTA-style): pct=99.9 keeps the central 99.9% of finite
 // values, i.e. clip at the (100-pct)/2 and 100-(100-pct)/2 percentiles. pct=100 → min/max.
-// §5.4b: the six curated 2-D colormaps offered directly in the LUT strip popover and the
-// dock's Color-map combo (registry casing). Everything else — the volume-rendering transfer
-// functions and single-colour ramps — lives behind "More maps…". MinMax is NOT a colormap
-// (it's a range mode) and is excluded from every colormap list.
-static const QStringList &curatedColorMaps()
-{
-    static const QStringList k{ u"Inferno"_s,  u"Magma"_s,    u"Plasma"_s,
-                               u"Viridis"_s, u"CoolWarm"_s, u"Gray"_s };
-    return k;
-}
-
 static bool percentileClipRange(vtkImageData *img, double pct, double &lo, double &hi)
 {
     vtkDataArray *sc = img ? img->GetPointData()->GetScalars() : nullptr;
@@ -10054,7 +10171,7 @@ bool vtkWindowCube::ensureSliceForTools()
         && this->channelOverlay2d) {
         QWidget *host = m_paneViews[sliceSlot]->widget();
         attachChannelBar2d(host);
-        this->channelOverlay2d->setSpectralLabel(ui->lineSpectral->text());
+        this->pushSpectralReadout(this->channelOverlay2d);
         this->channelOverlay2d->show();
         QResizeEvent ev(host->size(), host->size());
         QCoreApplication::sendEvent(host, &ev);   // place it at the host's bottom edge
@@ -10116,7 +10233,7 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
         this->setSliceRangeLocked(this->m_sliceRangeLockedBeforeBackdrop);
         if (this->channelOverlay)
             for (ChannelOverlay *co : this->channelOverlays())
-                co->setSpectralLabel(ui->lineSpectral->text());
+                this->pushSpectralReadout(co);
         if (this->channelOverlay2d) {
             this->channelOverlay2d->show();   // channels on the slice again
             QResizeEvent ev(ui->vtkImage->size(), ui->vtkImage->size());
@@ -10396,15 +10513,31 @@ void vtkWindowCube::showPaneLutStripPopover(int slot)
 
 void vtkWindowCube::showMoreColorMapsDialog()
 {
+    // Applies to the active display target (the pane the popover / combo was opened for).
+    // exec() spins a nested loop — async work could change the active pane. Re-assert the
+    // pane this picker was opened for before applying.
+    const int slot = m_activePane;
+    const QString picked = pickColorMapFromRegistry(activeDisplayColorMapName());
+    if (!picked.isEmpty()) {
+        if (slot >= 0 && slot < 4)
+            setActivePane(slot);
+        setActiveDisplayColorMap(picked);
+        updateDisplaySectionForActivePane();
+        if (m_activePane >= 0 && m_activePane < 4)
+            refreshPaneLutStrip(m_activePane);
+    }
+}
+
+QString vtkWindowCube::pickColorMapFromRegistry(const QString &current)
+{
     // §5.4b: the rare-case full picker — every registry colormap EXCEPT MinMax (a range
-    // mode, not a colormap). Scrollable, swatches, current pre-selected. Applies to the
-    // active display target (the pane the popover / combo was opened for).
+    // mode, not a colormap). Scrollable, swatches, current pre-selected. Returns the pick,
+    // or nothing when cancelled.
     QDialog dlg(this);
     dlg.setWindowTitle(u"Color Maps"_s);
     auto *lay = new QVBoxLayout(&dlg);
     auto *list = new QListWidget(&dlg);
     list->setIconSize(QSize(64, 12));
-    const QString current = activeDisplayColorMapName();
     for (const auto &nm : ColorMaps::GetColorMapNames()) {
         const QString qn = QString::fromStdString(nm);
         if (qn == u"MinMax"_s)
@@ -10422,17 +10555,9 @@ void vtkWindowCube::showMoreColorMapsDialog()
     QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg,
                      [&dlg](QListWidgetItem *) { dlg.accept(); });
     dlg.resize(280, 440);
-    // exec() spins a nested loop — async work could change the active pane. Re-assert the
-    // pane this picker was opened for before applying.
-    const int slot = m_activePane;
-    if (dlg.exec() == QDialog::Accepted && list->currentItem()) {
-        if (slot >= 0 && slot < 4)
-            setActivePane(slot);
-        setActiveDisplayColorMap(list->currentItem()->text());
-        updateDisplaySectionForActivePane();
-        if (m_activePane >= 0 && m_activePane < 4)
-            refreshPaneLutStrip(m_activePane);
-    }
+    if (dlg.exec() == QDialog::Accepted && list->currentItem())
+        return list->currentItem()->text();
+    return QString();
 }
 
 void vtkWindowCube::flashPaneLutStrip(int slot)
@@ -10509,19 +10634,8 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
 
     // Color map + Edit (Edit → the active pane's OWN lookup table, §5.2).
     {
-        m_paneLutCombo = new QComboBox(page);
-        // §5.4b: the six curated maps, then "More maps…" as the last entry (opens the full
-        // registry picker). NOT the whole VTK registry, and never MinMax (a range mode).
-        for (const QString &qn : curatedColorMaps())
-            m_paneLutCombo->addItem(QIcon(CubeUiAssembler::buildLutPreview(qn, 48, 12)), qn);
-        m_paneLutCombo->insertSeparator(m_paneLutCombo->count());
-        m_paneLutCombo->addItem(u"More maps…"_s);
-        visivo::dock::styleColourMapCombo(m_paneLutCombo);
-        auto *edit = new QToolButton(page);
-        edit->setText(u"Edit"_s);
-        visivo::dock::styleLinkButton(edit);
-        lay->addWidget(visivo::dock::makeKeyValueRow(
-                u"Color map"_s, visivo::dock::makeValueWithAction(m_paneLutCombo, edit, page), page));
+        QToolButton *edit = nullptr;
+        lay->addWidget(colourMapPickerRow(page, m_paneLutCombo, edit));
         QObject::connect(m_paneLutCombo, &QComboBox::currentTextChanged, this,
                          [this](const QString &name) {
                              if (m_applyingPaneDisplay)
@@ -10902,15 +11016,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
         const QString custom =
                 (m_activePane >= 0 && m_activePane < 4) ? m_paneCustomColorMap[m_activePane]
                                                         : QString();
-        // Drop any previously-inserted custom extra at index 0 (bounded to one).
-        if (m_paneLutCombo->count() && m_paneLutCombo->itemText(0) != u"More maps…"_s
-            && !m_paneLutCombo->itemText(0).isEmpty()
-            && !curatedColorMaps().contains(m_paneLutCombo->itemText(0)))
-            m_paneLutCombo->removeItem(0);
-        if (!custom.isEmpty() && !curatedColorMaps().contains(custom))
-            m_paneLutCombo->insertItem(
-                    0, QIcon(CubeUiAssembler::buildLutPreview(custom, 48, 12)), custom);
-        m_paneLutCombo->setCurrentText(cmap);
+        showColourMapInPicker(m_paneLutCombo, cmap, custom);
     }
     if (m_paneRangeMin)
         m_paneRangeMin->setValue(activeDisplayRangeLo());
@@ -16221,11 +16327,15 @@ void vtkWindowCube::changeCubeRender()
     // the master; suppressed when this switch is itself a linked-driven update).
     if (this->m_linkViews && !this->m_applyingLinkedUpdate)
         this->broadcastLinkedRenderMode();
+    // A surface left hidden by a swap is of the data before it: nothing to show or wait for.
+    if (this->m_isoStale)
+        this->discardIsosurface();
     if (ui->actionIsosurface->isChecked()) {
         this->scheduleIsosurfaceRecompute();
-        this->setCubeRenderModeLocally(false);
+        // The surface held stays (the volume only stands in where there is none yet).
+        this->setCubeRenderModeLocally(true);
         qDebug().noquote()
-                << QStringLiteral("[remote-iso] keeping volume visible while waiting for mesh");
+                << QStringLiteral("[remote-iso] waiting for mesh, volume shown only if no surface yet");
         ui->vtkCube->renderWindow()->Render();
         this->updateInfoStatsPage();
         return;
@@ -16564,7 +16674,6 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
     }
 
     const int requestId = ++this->currentIsosurfaceRequestId;
-    this->remoteIsosurfaceReady = false;
     qDebug().noquote()
             << QStringLiteral("[remote-iso] startAsyncIsosurface requestId=%1 threshold=%2")
                        .arg(requestId)
@@ -16586,6 +16695,7 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
             }
             auto *source = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
             if (!source) {
+                this->discardIsosurface();   // nothing to compute from: the volume stands in
                 return;
             }
 
@@ -16641,7 +16751,7 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
                                  this->statusBar()->showMessage(result.errorMessage.isEmpty()
                                                                         ? u"Remote isocontour is empty."_s
                                                                         : result.errorMessage);
-                                 this->remoteIsosurfaceReady = false;
+                                 this->discardIsosurface();
                                  this->setCubeRenderModeLocally(false);
                                  ui->actionVolume->setChecked(true);
                                  ui->vtkCube->renderWindow()->Render();
@@ -17380,13 +17490,60 @@ void vtkWindowCube::applySpectrumPick(const double world[3], bool planeHit, int 
 
 void vtkWindowCube::updateCuttingPlaneOpacityRowVisibility()
 {
-    if (!m_layerRowCuttingPlaneOpacity)
+    if (!m_layerRowCuttingPlaneOpacity && !m_layerRowCuttingPlaneColourMap)
         return;
     const ViewId kind =
             (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view.kind : ViewId::None;
-    m_layerRowCuttingPlaneOpacity->setVisible(kind == ViewId::View3D && !raytracedShown()
-                                              && actionShowCuttingPlane
-                                              && actionShowCuttingPlane->isChecked());
+    const bool planeOn = kind == ViewId::View3D && !raytracedShown() && actionShowCuttingPlane
+            && actionShowCuttingPlane->isChecked();
+    if (m_layerRowCuttingPlaneOpacity)
+        m_layerRowCuttingPlaneOpacity->setVisible(planeOn);
+    // Its colours follow the plane: nothing to pick while the plane is off.
+    if (m_layerRowCuttingPlaneColourMap)
+        m_layerRowCuttingPlaneColourMap->setVisible(planeOn);
+}
+
+void vtkWindowCube::setCuttingPlaneColorMap(const QString &name)
+{
+    if (name.isEmpty() || name == u"More maps…"_s)
+        return;
+    // The slice's own table, exactly as the 2-D Display sets it: the slice follows, and
+    // so do the strips of the panes that show it.
+    this->applySliceLutByName(name);
+    if (this->sliceWin)
+        this->sliceWin->Render();
+    for (int slot = 0; slot < 4; ++slot)
+        if (m_slots[slot].view.kind == ViewId::Slice2D)
+            this->refreshPaneLutStrip(slot);
+    this->updateDisplaySectionForActivePane();
+}
+
+void vtkWindowCube::syncCuttingPlaneLutPicker()
+{
+    if (!m_planeLutCombo)
+        return;
+    const QSignalBlocker block(m_planeLutCombo);
+    // A map outside the curated six is a real entry on top, as in the 2-D Display.
+    showColourMapInPicker(m_planeLutCombo, this->m_activeSliceLutName, this->m_activeSliceLutName);
+}
+
+void vtkWindowCube::onSliceLutChanged()
+{
+    this->syncCuttingPlaneLutPicker();
+    // The plane is textured by the slice's colours, which the 3-D view only picks up when
+    // it draws: without this it showed the old ones until a click on it. Once per turn: a
+    // change touches the table several times, and a channel step retunes its range.
+    if (m_planeRenderPending || !this->actionShowCuttingPlane
+        || !this->actionShowCuttingPlane->isChecked() || !ui->vtkCube)
+        return;
+    m_planeRenderPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_planeRenderPending = false;
+        if (this->remoteCuttingPlaneTexture)
+            this->remoteCuttingPlaneTexture->Modified();
+        if (ui->vtkCube && ui->vtkCube->isVisible() && ui->vtkCube->renderWindow())
+            ui->vtkCube->renderWindow()->Render();
+    });
 }
 
 void vtkWindowCube::apply3dRenderingVisibility()
@@ -17395,7 +17552,7 @@ void vtkWindowCube::apply3dRenderingVisibility()
     // the layer is off, and the newly mounted prop has to come up hidden too.
     this->setVolumeLayerVisible(m_show3dRendering);
     for (vtkActor *surface : this->isoSurfaceActors())
-        surface->SetVisibility(m_show3dRendering ? 1 : 0);
+        surface->SetVisibility(m_show3dRendering && !m_isoStale ? 1 : 0);
     this->refreshIsoLegend();
     this->refreshVolumeColorbar();
     if (ui->vtkCube && ui->vtkCube->renderWindow())
@@ -17417,7 +17574,10 @@ void vtkWindowCube::setCubeRenderModeLocally(bool isosurfaceMode)
         return;
     }
 
-    if (isosurfaceMode && !this->remoteIsosurfaceReady) {
+    // Isosurface with no surface yet (the first switch, the mesh still being made) keeps
+    // the volume up: an empty view reads as broken. Once there is a surface, even one
+    // waiting for its recompute, the volume does not come back (applyCube3dMode).
+    if (isosurfaceMode && !this->isosurfaceMeshHeld()) {
         isosurfaceMode = false;
     }
 
@@ -17429,6 +17589,7 @@ void vtkWindowCube::setCubeRenderModeLocally(bool isosurfaceMode)
         for (vtkActor *surface : this->isoSurfaceActors()) {
             if (!renderer->HasViewProp(surface))
                 renderer->AddActor(surface);
+            surface->SetVisibility(m_show3dRendering && !m_isoStale ? 1 : 0);
         }
         if (this->currentIsosurfaceActor && renderer->HasViewProp(this->volume)) {
             renderer->RemoveViewProp(this->volume);
@@ -17454,9 +17615,67 @@ void vtkWindowCube::setCubeRenderModeLocally(bool isosurfaceMode)
     this->updateRefineBoxAction();
 }
 
+bool vtkWindowCube::isosurfaceMeshHeld() const
+{
+    return this->m_isoHeld && this->currentIsosurfaceActor != nullptr;
+}
+
+void vtkWindowCube::cancelIsosurfaceCompute()
+{
+    // Its answer is stale (another id) and its slot is free: whoever asks next is not
+    // taken for a duplicate of it.
+    ++this->currentIsosurfaceRequestId;
+    this->remoteIsosurfaceRequestInFlight = false;
+    this->inFlightRemoteIsosurfaceThreshold = std::numeric_limits<double>::quiet_NaN();
+    this->m_isoInFlightLevels.clear();
+}
+
+void vtkWindowCube::discardIsosurface()
+{
+    // No surface to wait for (a failed or empty compute, a cube replaced, a swap made in
+    // Volume mode): the surface leaves the scene, so the volume stands in again instead of
+    // an empty view. The actor stays for its colour, which the next surface takes over.
+    this->cancelIsosurfaceCompute();
+    this->m_isoHeld = false;
+    this->m_isoStale = false;
+    this->m_isoDrawnValues.clear();
+    if (ui->vtkCube && ui->vtkCube->renderWindow()) {
+        if (auto *renderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()) {
+            if (this->currentIsosurfaceActor && renderer->HasViewProp(this->currentIsosurfaceActor))
+                renderer->RemoveActor(this->currentIsosurfaceActor);
+        }
+    }
+    this->removeIsoExtraActors();
+    this->refreshIsoLegend();
+    this->applyCube3dMode();
+}
+
+void vtkWindowCube::applyCube3dMode()
+{
+    // Called at the end of every path that touches the volume or its bar: a colour-map
+    // change, Edit, a unit switch, a threshold, a swap of the data, Local/Remote. In
+    // Isosurface mode none of them may show the volume (or the volume's bar) while a
+    // surface is there, even for the moment before the next one arrives.
+    if (!ui->actionIsosurface || !ui->vtkCube || !ui->vtkCube->renderWindow())
+        return;
+    auto *renderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer();
+    if (!renderer)
+        return;
+    // Volume mode, nothing of Isosurface on screen: nothing to hold (the volume is put
+    // up when the cube arrives).
+    if (!ui->actionIsosurface->isChecked() && !this->m_isosurfaceDrawn)
+        return;
+    const bool drawSurface = ui->actionIsosurface->isChecked() && this->isosurfaceMeshHeld();
+    // Already so: a threshold drag calls this at every step.
+    if (this->m_isosurfaceDrawn == drawSurface && renderer->HasViewProp(this->volume) == !drawSurface)
+        return;
+    this->setCubeRenderModeLocally(ui->actionIsosurface->isChecked());
+}
+
 void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
 {
     if (!result.mesh || result.mesh->GetNumberOfPoints() == 0 || result.mesh->GetNumberOfPolys() == 0) {
+        this->discardIsosurface();   // no surface to wait for: the volume stands in
         return;
     }
     // The isosurface fetch is async; if the representation was switched back to
@@ -17499,10 +17718,10 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
             || meshBounds[4] == meshBounds[5];
     if (degenerateBounds) {
         qDebug().noquote() << QStringLiteral("[remote-iso] degenerate mesh bounds");
-        this->remoteIsosurfaceReady = false;
         this->persistentStatusActive = false;
         this->statusMessageClearTimer.stop();
         this->statusBar()->showMessage(u"Remote isocontour mesh has invalid bounds."_s);
+        this->discardIsosurface();
         this->setCubeRenderModeLocally(false);
         ui->actionVolume->setChecked(true);
         ui->vtkCube->renderWindow()->Render();
@@ -17608,8 +17827,9 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
         this->m_isoDrawnValues.clear();
     }
     this->applyIsoLevelStyle();
+    this->m_isoStale = false;
+    this->m_isoHeld = true;
     apply3dRenderingVisibility();   // a fresh isosurface must honour the layer toggle
-    this->remoteIsosurfaceReady = true;
     qDebug().noquote()
             << QStringLiteral("[perf][isosurface] actor creation+swap: %1 ms")
                        .arg(actorTimer.elapsed());
