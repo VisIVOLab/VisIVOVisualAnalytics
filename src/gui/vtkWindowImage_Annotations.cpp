@@ -463,7 +463,7 @@ void vtkWindowImage::updateViewHint()
         m_viewHintActor->VisibilityOff();
     } else {
         m_viewHintActor->SetInput(
-                (escCancels ? hint + u"  \u00b7  Esc cancels"_s : hint).toStdString().c_str());
+                visivo::pointerToolPrompt(hint, escCancels).toStdString().c_str());
         m_viewHintActor->VisibilityOn();
     }
     if (ui->vtk && ui->vtk->renderWindow())

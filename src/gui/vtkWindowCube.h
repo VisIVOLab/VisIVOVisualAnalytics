@@ -164,6 +164,8 @@ class ContourSettingsPanel;
 class ContourToolBlock;
 class IsoLevelsPanel;
 class ChannelMapsSettings;
+class KinematicModelBlock;
+class ViewHintLabel;
 class LinewidthBlock;
 class BaselineBlock;
 class StackBlock;
@@ -1191,6 +1193,11 @@ private:
     bool disarmArmedTools();
     /// The action of a cube pointer tool (the list is visivo::kCubePointerTools).
     QAction *pointerActionFor(visivo::CubePointerTool tool) const;
+    /// The prompt over each pane that an armed tool listens to, from the one hint table
+    /// (visivo::cubePointerToolHint): what to do, and that Esc cancels. Follows the armed
+    /// state, so refreshPaneActiveStyles() calls it.
+    void refreshToolHints();
+    std::array<QPointer<ViewHintLabel>, 4> m_toolHints;
     // §3.2 B3: each pane that shows a Product gets its OWN display-only Pane2DView
     // (independent camera / LUT / colorbar / WCS overlay), reading the shared per-product
     // imageData from m_products2d — so Moment 0 ∥ Moment 1 (and the same product twice)
@@ -2495,12 +2502,8 @@ protected:
     void refreshLassoEditPreview();
     bool mapDisplayToFullVoxel(int dx, int dy, int &outX, int &outY) const;
     vtkSmartPointer<vtkActor> m_lassoSeedActor;   ///< marker at the clicked seed
-    vtkSmartPointer<vtkTextActor> m_lassoHintActor;  ///< in-viewport "click a source" prompt
-    void showLassoHint(bool on);                  ///< show/hide the call-to-action overlay
     /// SoFiA-2 source finding, requested from the host (which holds this
     /// window's backend context). Was reachable only from the Data Hub.
-    /// The tilted-ring settings window and its progress sheet, kept alive across
-    /// the build so the tool behaves like the rest.
     /// Held from the moment Overlay is pressed until the result has been
     /// HANDLED. QFutureWatcher::isRunning() goes false when the worker ends,
     /// which is earlier, and a click in between started a second run.
@@ -2521,7 +2524,6 @@ protected:
     QPointer<QDialog> m_maskRegionDialog;
     bool m_subCubeBusy{ false };
     bool m_maskRegionBusy{ false };
-    QPointer<QDialog> m_kinematicDialog;
     QPointer<QProgressDialog> m_kinematicSheet;
     // The moment FITS export under way, if any: its sheet is not modal, so the
     // export could otherwise be asked for again while it runs.
@@ -3366,10 +3368,8 @@ protected:
     std::array<double, 3> m_kinematicLaunchOrigin{ 0., 0., 0. };
     // Live overlay controls, created lazily and shown while an overlay exists;
     // its widgets mutate the actor/contour directly. They live in the
-    // Inspector's Parameters tab; m_kinematicPanel is the fallback dock used
-    // only when this window has no workspace chrome to host them.
+    // Inspector's Parameters tab (a tool window when there is no workspace chrome).
     QPointer<QWidget> m_kinematicSettings;
-    QPointer<QDockWidget> m_kinematicPanel;
     QPointer<QSlider> m_kinOpacitySlider;
     QPointer<QSlider> m_kinLevelSlider;
     QPointer<QComboBox> m_kinRepCombo;
@@ -3378,9 +3378,18 @@ protected:
     // Model contour drawn on the 2-D channel map (sliceWin) for the displayed
     // channel — the SlicerAstro / ³ᴰBarolo model-vs-data diagnostic.
     vtkSmartPointer<vtkActor> m_kinematic2dContourActor;
-    /// Prompt for tilted-ring parameters and launch the (async) model build +
-    /// contour off the GUI thread (see vtkWindowCube_Kinematic.cpp).
-    void showKinematicModelDialog();
+    /// The Kinematic Model tool on / off: its build parameters are a block of Inspector >
+    /// Parameters while it is on (see vtkWindowCube_Kinematic.cpp).
+    void setKinematicToolOn(bool on);
+    /// Overlay: launch the (async) model build + contour off the GUI thread.
+    void runKinematicOverlay();
+    /// Fit the parameters from the lasso selection.
+    void runKinematicFit();
+    QPointer<KinematicModelBlock> m_kinematicBuild;   ///< the build parameters, while the tool is on
+    /// The Session Data row of the built overlay (empty with none): removing it removes the overlay.
+    QString m_kinematicProductId;
+    /// What the build in flight is made of, for its row.
+    QVariantMap m_kinematicLaunchParams;
     /// The kinematic fit of the lasso selection as products: velocity field,
     /// model velocity fields, residuals, integrated spectrum and the source's
     /// measures (Session Data), each with how it was made. @p fitCall is the

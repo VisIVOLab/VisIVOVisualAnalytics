@@ -204,6 +204,8 @@ add_executable(VisIVOTests
     test_spectral_axis_infer.cpp
     TestKinematicLevelField.h
     test_kinematic_level_field.cpp
+    TestKinematicRings.h
+    test_kinematic_rings.cpp
     TestRayVoxelPick.h
     test_ray_voxel_pick.cpp
     TestSedBuilder.h
@@ -868,6 +870,7 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/ToolParamBlock.cpp
             ${VISIVO_ROOT}/src/gui/MomentToolBlock.cpp
             ${VISIVO_ROOT}/src/gui/IsoLevelsPanel.cpp
+            ${VISIVO_ROOT}/src/gui/KinematicModelBlock.cpp
             ${VISIVO_ROOT}/src/gui/LinewidthBlock.cpp
             ${VISIVO_ROOT}/src/gui/BaselineBlock.cpp
             ${VISIVO_ROOT}/src/gui/StackBlock.cpp

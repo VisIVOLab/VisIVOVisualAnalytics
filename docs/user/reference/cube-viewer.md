@@ -565,8 +565,10 @@ Rules that decide availability:
   lasso's *Refine on 2-D map…* is part of the group's rule too: it ends when another tool is
   armed, and arming it turns off the slice tool that was on.
 - While a tool is armed, the pane it listens to has an amber border (drawn within the pane's
-  frame: the picture does not move or shrink when you arm or disarm) and keeps
-  taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
+  frame: the picture does not move or shrink when you arm or disarm) and a short
+  prompt at its top saying what to do (for example "drag a line on the image" or "click
+  points, double-click to finish", then "Esc cancels"; the same wording as the 2-D window),
+  and keeps taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
   armed tool); with nothing armed it closes a lasso that another tool paused (its selection
   and controls), and then restores a maximised pane.
 - Some tools depend on state: *Pin Spectrum* needs a probed spectrum, *Export
@@ -664,9 +666,11 @@ the same sky grid and on the 3-D cutting plane. See
 - *Source Finding (SoFiA-2)…*: see [Source finding](source-finding.md).
 - *Kinematic Lasso (click to select)*: double-click an object in the 3-D view
   to select it. See [Kinematic Lasso](kinematic-lasso.md).
-- *Kinematic Model Overlay…*: draws a tilted-ring model from parameters you
-  give (it does not fit them); *Fit from the lasso selection* fills them from
-  a lasso selection. The position angle points to the receding half, from the
+- *Kinematic Model Overlay*: draws a tilted-ring model from parameters you
+  give (it does not fit them), set in *Inspector ▸ Parameters*; *Fit from the
+  lasso selection* fills them from a lasso selection. The tool switches itself
+  off once the model is built, and the overlay is then a row of *Session Data*:
+  right-click it ▸ *Remove* (or select it and press *Delete*) to take it away. The position angle points to the receding half, from the
   top of the image toward the left (north through east for a north-up cube);
   some catalogues quote the approaching side. See
   [Kinematic model](../../technical/design/kinematic-model.md).

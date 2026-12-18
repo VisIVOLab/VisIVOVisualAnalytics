@@ -181,7 +181,7 @@ could not be made are `null`. A cube larger than the voxel cap is refused (413);
 so is one whose spectral axis is not the last FITS axis (422).
 
 In the cube viewer, **Fit from the lasso selection** in the Kinematic Model
-dialog runs it on the selection on screen, with the session's noise estimate
+block runs it on the selection on screen, with the session's noise estimate
 (Tools ▸ Statistics ▸ Estimate Noise) as σ when there is one. It fills in the parameters and
 the ring table, which stay editable, and adds to Session Data the velocity field,
 the two model velocity fields, the two residual maps (signed, on a range
@@ -191,15 +191,17 @@ writes the ring table.
 
 ## Desktop overlay (cube viewer)
 
-In the 3-D cube viewer (`vtkWindowCube`): **Tools ▸ Kinematic Model Overlay…**.
+In the 3-D cube viewer (`vtkWindowCube`): **Tools ▸ Kinematic Model Overlay**.
 
-The workflow is split in two:
+The workflow is split in two. *Overlay* ends the tool (it is a panel tool: lit only while its block is
+open), so its block goes and the overlay's settings take the tab:
 
-- **The dialog collects only the *model* parameters** (centre, PA, inclination,
+- **The tool's block in Inspector ▸ Parameters (`KinematicModelBlock`, built on
+  `ToolParamBlock`) collects only the *model* parameters** (centre, PA, inclination,
   disk radius, Vsys, Vrot, σ). Changing any of these defines a different model,
   so *Overlay* triggers a backend fetch + contour (`vtkFlyingEdges3D`) and adds
   the surface to the cube renderer. These parameters are **remembered per
-  dataset** — re-opening the dialog for the same cube (this session or a later
+  dataset** — switching the tool on again for the same cube (this session or a later
   one) pre-fills your last values, so refining a disk model is iterative rather
   than starting from the geometric defaults each time.
   - Tick **Per-ring profile (warp / rotation curve)** to switch from a single
@@ -213,7 +215,11 @@ The workflow is split in two:
   FlyingEdges filter are kept client-side:
   - **Contour level (% peak)** — re-`SetValue` on the kept filter.
   - **Opacity**, **Colour** (colour picker), **Representation** (Wireframe /
-    Surface), **Show overlay** (visibility), **Remove overlay**.
+    Surface), **Show overlay** (visibility). There is no Remove button: the
+    built overlay is a row of Session Data (kind `kinematics`), and *Remove*
+    (right-click, or Delete) drops the 3-D surface, the model cube, the filter and
+    the 2-D contour (`dropSessionProduct` → `clearKinematicModelOverlay`). The model is
+    built client-side from the backend's reply, so nothing is held on the backend.
   - **Contour on 2D channel maps** (default on) — see below.
 
 ### 2-D channel-map contour (model-vs-data)

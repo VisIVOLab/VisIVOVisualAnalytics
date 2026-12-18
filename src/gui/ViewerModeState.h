@@ -203,6 +203,79 @@ inline constexpr std::array<CubePointerTool, 9> kCubePointerTools{
     CubePointerTool::Pick3dSpectrum,
 };
 
+/// The prompt over a view while a tool is armed: the hint and how to leave. One wording for
+/// the 2-D window and the cube.
+inline QString pointerToolPrompt(const QString &hint, bool escCancels = true)
+{
+    return escCancels && !hint.isEmpty() ? hint + QStringLiteral("  \u00b7  Esc cancels") : hint;
+}
+
+/// The 2-D table's tool that a cube pointer tool is, when the cube's tool is the same gesture
+/// (a region shape, the probe): its hint is then read from pointerToolHint(), not copied. False
+/// for the tools only the cube has.
+inline bool cubeToPointerTool(CubePointerTool tool, PointerTool *out)
+{
+    switch (tool) {
+    case CubePointerTool::BoxRegion:      *out = PointerTool::Box;      return true;
+    case CubePointerTool::CircleRegion:   *out = PointerTool::Circle;   return true;
+    case CubePointerTool::PolygonRegion:  *out = PointerTool::Polygon;  return true;
+    case CubePointerTool::AnnulusRegion:  *out = PointerTool::Annulus;  return true;
+    case CubePointerTool::PolylineRegion: *out = PointerTool::Polyline; return true;
+    case CubePointerTool::ExtractSpectrum: *out = PointerTool::Probe;   return true;
+    case CubePointerTool::PvPath:
+    case CubePointerTool::KinematicLasso:
+    case CubePointerTool::Pick3dSpectrum:
+        break;
+    }
+    return false;
+}
+
+/// What the armed cube tool wants the user to do, in one line (the prompt over its view). The
+/// gestures the 2-D window has come from its table; the PV path, the lasso and the 3-D pick
+/// are the cube's own. Empty for the probe (Extract Spectrum), as in the 2-D window: it takes
+/// no click, so it says nothing.
+inline QString cubePointerToolHint(CubePointerTool tool)
+{
+    PointerTool shared{};
+    if (cubeToPointerTool(tool, &shared))
+        return shared == PointerTool::Probe ? QString() : pointerToolHint(shared);
+    switch (tool) {
+    case CubePointerTool::PvPath:
+        return QStringLiteral("PV path: click points, double-click to finish");
+    case CubePointerTool::KinematicLasso:
+        return QStringLiteral("Drag to rotate \u00b7 double-click a source to select it "
+                              "\u00b7 Shift adds, Alt subtracts");
+    case CubePointerTool::Pick3dSpectrum:
+        return QStringLiteral("click the cutting plane for the spectrum at that voxel");
+    default:
+        break;
+    }
+    return {};
+}
+
+/// True when the prompt of a cube tool ends with "Esc cancels": the 2-D table's rule for the
+/// gestures it has, always for the cube's own tools.
+inline bool cubePointerToolCancelsOnEsc(CubePointerTool tool)
+{
+    PointerTool shared{};
+    return !cubeToPointerTool(tool, &shared) || pointerToolCancelsOnEsc(shared);
+}
+
+/// The lasso's "Refine on 2-D map" takes the slice pointer too, without being a tool of the
+/// group: what it wants on the slice.
+inline QString cubeLassoRefineHint()
+{
+    return QStringLiteral("Mask edit: click points on the channel map \u00b7 right-click to "
+                          "close the polygon");
+}
+
+/// True for the cube tools that act in the 3-D view; the others act on the 2-D slice (and, for
+/// the region shapes, on a map of the sky plane).
+inline bool cubePointerToolActsIn3d(CubePointerTool tool)
+{
+    return tool == CubePointerTool::KinematicLasso || tool == CubePointerTool::Pick3dSpectrum;
+}
+
 /// True when some action of the group other than `self` is checked. Asked from `self`'s
 /// toggled(false): the group unchecks the old tool only after the new one is already checked,
 /// so a tool that is switched off by arming another sees it here, and one the user switched off
