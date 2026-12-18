@@ -184,9 +184,9 @@ In the cube viewer the spectrum of the selected region is shown in the spectrum 
   spectrum; deleting the region moves the live spectrum to another region
   when some remain, and closes it with the last one.
 - Nothing is added to Session Data while you drag. *Keep as product* in the
-  Inspector (shown with the live spectrum) or *Analyse Region* turns the
+  row header's *Region ▾* menu (shown with the live spectrum) or *Analyse Region* turns the
   current region into a permanent SPEC product, as described below.
-- *Overlay all regions* (Inspector, or *Tools ▸ Regions ▸ Overlay All Region
+- *Overlay all regions* (*Region ▾* in the row header, or *Tools ▸ Regions ▸ Overlay All Region
   Spectra*) lays the spectra of the other visible regions over the live one,
   each in its region's colour and named in the legend; the live region's own
   curve takes its region's colour too. When regions share a colour (the
@@ -204,8 +204,8 @@ In the cube viewer the spectrum of the selected region is shown in the spectrum 
   asked for first (the status bar says so) and the export follows it. If that
   fails, nothing is exported. Exporting the same region again does not make a
   second product.
-- *Tools ▸ Regions ▸ Keep Spectra of All Regions* (also *Keep all regions* in
-  the Inspector, next to the live spectrum) makes one full-resolution SPEC
+- *Tools ▸ Regions ▸ Keep Spectra of All Regions* (also in *Region ▾* in the
+  row header, next to the live spectrum) makes one full-resolution SPEC
   product per region, hidden regions included, as a background batch with a
   progress dialog and a *Cancel* button (what was kept stays). After you
   import a ds9 or CRTF file with several regions the status bar points to it.

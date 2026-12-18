@@ -151,16 +151,34 @@ inline QString foldUnitCase(const QString &unit)
     return out;
 }
 
-/// The unit of a value axis title: what is in the last pair of parentheses ("Intensity
-/// (Jy/beam)" -> "jy/beam"), empty when the title names none ("Mean value"). Trimmed and folded
-/// by foldUnitCase, so "Jy/Beam" and "Jy/beam" are one unit but "MJy/sr" and "mJy/sr" are two.
-inline QString unitOfAxisTitle(const QString &title)
+/// What is in the last pair of parentheses of an axis title ("Intensity (Jy/beam)" ->
+/// "Jy/beam"), as written and trimmed: for showing. Empty when the title names none.
+inline QString writtenUnitOfAxisTitle(const QString &title)
 {
     const qsizetype close = title.lastIndexOf(QLatin1Char(')'));
     const qsizetype open = close > 0 ? title.lastIndexOf(QLatin1Char('('), close) : -1;
     if (open < 0 || close < open)
         return {};
-    return foldUnitCase(title.mid(open + 1, close - open - 1).trimmed());
+    return title.mid(open + 1, close - open - 1).trimmed();
+}
+
+/// The unit of a value axis title for comparing ("Intensity (Jy/beam)" -> "jy/beam"), empty
+/// when the title names none ("Mean value"). Folded by foldUnitCase, so "Jy/Beam" and
+/// "Jy/beam" are one unit but "MJy/sr" and "mJy/sr" are two.
+inline QString unitOfAxisTitle(const QString &title)
+{
+    return foldUnitCase(writtenUnitOfAxisTitle(title));
+}
+
+/// @p title with the unit in its last pair of parentheses replaced by @p newUnit ("Mean value
+/// (mK)" -> "Mean value (K)"); a title that names none is returned as it is.
+inline QString retitleUnit(const QString &title, const QString &newUnit)
+{
+    const qsizetype close = title.lastIndexOf(QLatin1Char(')'));
+    const qsizetype open = close > 0 ? title.lastIndexOf(QLatin1Char('('), close) : -1;
+    if (open < 0 || close < open)
+        return title;
+    return title.left(open + 1) + newUnit + title.mid(close);
 }
 
 /// The x key of a curve: the spectral axis its title names, or the cube's own when it names none.
@@ -177,6 +195,25 @@ inline QString curveY(const QString &recordedUnit, const QString &yTitle, const 
 {
     const QString unit = !recordedUnit.isEmpty() ? recordedUnit : unitOfAxisTitle(yTitle);
     return unit.isEmpty() ? cubeUnit : unit;
+}
+
+/// Show as changed the brightness unit by @p factor (new = old x factor), from @p fromUnit to
+/// @p toUnit as written ("mK", "K"). A spectrum recorded in the old unit (by its recorded unit, else
+/// its title, else the cube's own) is brought to the new one: values, value-axis title and recorded
+/// unit. One recorded in another unit is left alone. True when it was rescaled.
+inline bool rescaleRecorded(QVector<double> &values, QString &yTitle, QString &recordedUnit,
+                            double factor, const QString &fromUnit, const QString &toUnit)
+{
+    const QString from = foldUnitCase(fromUnit);
+    if (from.isEmpty() || !(factor > 0.0) || !std::isfinite(factor)
+        || curveY(recordedUnit, yTitle, from) != from)
+        return false;
+    for (double &v : values)
+        v *= factor;
+    yTitle = retitleUnit(yTitle, toUnit);
+    if (!recordedUnit.isEmpty())
+        recordedUnit = foldUnitCase(toUnit);
+    return true;
 }
 
 /// What a plot of the row is, for comparing the layout a set of curves would have with the one on
@@ -200,9 +237,59 @@ inline QList<bool> showXAxis(const QStringList &xKeys)
 }
 
 /// The least a stacked plot is tall (px): below it the row scrolls rather than squashing them.
-constexpr int kMinPlotHeight = 84;
+/// It leaves the curve of a plot that does not show the x axis about kMinCurveHeight.
+constexpr int kMinPlotHeight = 130;
+/// The least a lone plot is made to be tall when the user squeezes the row (px): it scrolls then.
+constexpr int kMinLonePlotHeight = 124;
 /// What the plot that shows the x axis needs on top of that, for the tick labels and the title.
 constexpr int kXAxisAllowance = 40;
+/// The curve (the plot area between the axes) a spectrum is given when the row opens (px).
+constexpr int kMinCurveHeight = 110;
+/// What a lone plot spends around its plot area: the title, the tick labels and the axis title.
+constexpr int kPlotFurniture = 100;
+/// What a stacked plot spends around its plot area (a one-line title; its x axis, when it
+/// shows one, is kXAxisAllowance on top).
+constexpr int kStackedFurniture = 20;
+
+/// The height (px) a lone plot is opened at, its own header and footer not counted.
+constexpr int kLonePlotHeight = kMinCurveHeight + kPlotFurniture;
+
+/// The plot area (px) left in a plot widget @p plotHeight tall.
+inline int curveHeightIn(int plotHeight, bool stacked, bool showsX)
+{
+    const int furniture = stacked ? kStackedFurniture + (showsX ? kXAxisAllowance : 0) : kPlotFurniture;
+    return std::max(0, plotHeight - furniture);
+}
+
+/// How many value ticks a plot area @p areaHeight tall can carry without the labels touching
+/// (one per ~30 px), never more than the @p base the plot has when it is roomy, never fewer
+/// than two.
+inline int yTickCountFor(int areaHeight, int base)
+{
+    return std::clamp(areaHeight / 30, 2, std::max(2, base));
+}
+
+/// Whether the value ticks are written short ("1.5e+05" rather than "150000") on a plot area
+/// @p areaHeight tall: the long form is a handful of characters wider and, on a short axis, is
+/// what makes neighbouring labels print over each other.
+inline bool shortTickLabels(int areaHeight) { return areaHeight < 200; }
+
+/// Whether the legend stands beside a plot @p plotHeight tall rather than inside it: inside, on
+/// a short plot, it covers the curves. Two thresholds so the room the legend takes cannot flip
+/// the answer back.
+inline bool legendBesidePlot(int plotHeight, bool wasBeside)
+{
+    constexpr int kEnterBelow = 300;
+    constexpr int kLeaveAbove = 340;
+    return wasBeside ? plotHeight < kLeaveAbove : plotHeight < kEnterBelow;
+}
+
+/// The row's own floor (px): what its bar, the hint line, the plot's header and the first plot
+/// (@p firstPlotHeight, its x axis counted) need, never less than the common floor.
+inline int rowFloorFor(int barHeight, int hintHeight, int chromeHeight, int firstPlotHeight)
+{
+    return std::max(kMinRowHeight, barHeight + hintHeight + chromeHeight + firstPlotHeight);
+}
 
 /// The value axis title of a stacked plot, as short as it can be: the unit in the last pair of
 /// parentheses ("Intensity (Jy/beam)" -> "Jy/beam", case kept), or the whole title when it has
@@ -328,6 +415,82 @@ inline QString curveColour(int index)
                                             "#C77DFF", "#9BC53D", "#F4D35E", "#EE6C93" };
     constexpr int n = int(sizeof(kColours) / sizeof(kColours[0]));
     return QString::fromLatin1(kColours[((index % n) + n) % n]);
+}
+
+// ── What the header says ──────────────────────────────────────────────────────
+
+/// The probe's live spectrum is following the mouse, held at its pixel by a click, or already
+/// kept as a product.
+enum class ProbeState { Live, Held, Kept };
+
+/// The header text of the live probe spectrum, the same for a pane's qualifier and the row's.
+/// "Held" is the frozen probe: the word "pinned" is left to Pin Spectrum, which keeps a curve.
+inline QString probeStateText(ProbeState state, int px, int py, const QString &keptAs = QString())
+{
+    const QString pixel = QStringLiteral("pixel (%1, %2)").arg(px).arg(py);
+    switch (state) {
+    case ProbeState::Live:
+        return pixel + QStringLiteral("  \u00B7  \U0001F7E2 live");
+    case ProbeState::Kept:
+        return pixel + QStringLiteral("  \u00B7  \U0001F4BE saved as %1").arg(keptAs);
+    case ProbeState::Held:
+        break;
+    }
+    return QStringLiteral("\U0001F512 held at %1  \u00B7  click the slice to resume tracking").arg(pixel);
+}
+
+/// Which live curve a row holds or acts on: the probe's spectrum of a pixel, or the selected
+/// region's.
+enum class LiveKind { None, Probe, Region };
+
+/// What Keep (+) in the row header keeps right now.
+struct KeepChoice
+{
+    LiveKind kind{ LiveKind::None };   ///< None: the button is off
+    bool enabled() const { return kind != LiveKind::None; }
+};
+
+/// The curve Keep (+) acts on. It keeps a LIVE curve that the row shows, never a spectrum that
+/// is already kept (that would copy it) and never an old probe whose curve is not on screen.
+///  - @p selectedLive: the live kind the selected plot draws as its main curve, None for a kept one.
+///  - @p probeInRow / @p probeHasCurve: the live probe spectrum is in the row, and there is a
+///    probed curve for Pin Spectrum to save.
+///  - @p regionInRow / @p regionKeepable: the live region spectrum is in the row, and its region
+///    can be analysed now.
+/// The selected plot's own live curve wins; otherwise the probe, then the region.
+inline KeepChoice keepChoice(LiveKind selectedLive, bool probeInRow, bool probeHasCurve,
+                             bool regionInRow, bool regionKeepable)
+{
+    const bool probe = probeInRow && probeHasCurve;
+    const bool region = regionInRow && regionKeepable;
+    if (selectedLive == LiveKind::Region && region)
+        return { LiveKind::Region };
+    if (selectedLive == LiveKind::Probe && probe)
+        return { LiveKind::Probe };
+    if (probe)
+        return { LiveKind::Probe };
+    if (region)
+        return { LiveKind::Region };
+    return {};
+}
+
+/// The one line shown while the row holds a single live curve: how to get a second one. Empty
+/// when the row has more than one curve or the one it has is a kept product.
+inline QString keepHint(int curveCount, LiveKind onlyCurve)
+{
+    if (curveCount != 1)
+        return {};
+    switch (onlyCurve) {
+    case LiveKind::Probe:
+        return QStringLiteral("Keep this spectrum (+), then click another pixel to compare. "
+                              "Region spectra are added too.");
+    case LiveKind::Region:
+        return QStringLiteral("Keep this region's spectrum (+), then select another region to compare. "
+                              "Pixel spectra are added too.");
+    case LiveKind::None:
+        break;
+    }
+    return {};
 }
 
 // ── Saved layout ──────────────────────────────────────────────────────────────

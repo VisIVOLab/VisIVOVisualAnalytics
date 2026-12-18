@@ -79,11 +79,12 @@ read the spectrum of any pixel.
    The spectrum follows the cursor over the slice.
    ```
 
-9. Click a pixel to freeze its spectrum. The header then reads *pinned*.
-   Click again to go back to following the cursor.
+9. Click a pixel to hold its spectrum. The header then reads *held at pixel
+   (x, y)*. Click the slice again to resume tracking.
 
-10. Keep the spectrum. Choose *Tools ▸ Spectral ▸ Pin Spectrum*, or switch
-    *Extract Spectrum* off (or press Esc) while a spectrum is frozen. It is
+10. Keep the spectrum. Press *Keep (+)* in the row header (the same as *Tools ▸
+    Spectral ▸ Pin Spectrum*), or switch
+    *Extract Spectrum* off (or press Esc) while a spectrum is held. It is
     saved as a spectrum product in *Session Data*, with its pixel recorded in
     the Inspector's *Parameters* tab. It stays in the row, so the next spectrum
     you keep is drawn beside it; *Split* in the row header gives each its own
@@ -101,9 +102,8 @@ double-horned profile; the velocity of each horn tells you how fast the two
 sides of the disc move towards or away from you. The stats bar under the plot
 gives the minimum, maximum, mean, RMS and integral of the curve.
 
-In the Inspector's spectrum panel, *Compare* keeps the current curve on the
-plot so the next one is drawn over it, and *Save CSV…* writes the numbers to
-a file.
+On the plot itself, *Compare* keeps the current curve so the next one is drawn
+over it, and *Save spectrum as CSV…* writes the numbers to a file.
 
 A pick in the 3-D view depends on the blend mode you look through: with
 *MIP* it takes the brightest voxel on the ray, with *Composite* the first

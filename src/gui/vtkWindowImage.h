@@ -1584,6 +1584,9 @@ protected:
     /// The curve behind each extracted-spectrum product, so reopening its row
     /// replots it instead of showing only the summary.
     QHash<QString, QPair<QVector<double>, QVector<double>>> m_extractedSpectra;
+    /// The value-axis title each was drawn with ("Mean value (Jy/beam)"): the unit shown when it
+    /// was extracted, which Show as may have changed since, and its stats line says so.
+    QHash<QString, QString> m_extractedSpectrumYLabels;
 
     // ── Map texture tools (issue #29): angular power spectrum, skeleton/voids ──
     // Both read this window's backend dataset, so they are what a cube's moment

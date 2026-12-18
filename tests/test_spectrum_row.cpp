@@ -3,7 +3,9 @@
 
 #include "TestSpectrumRow.h"
 
+#include "ProfileSaveWording.h"
 #include "SpectrumRowModel.h"
+#include "SpectrumStatsText.h"
 
 #include <QSet>
 #include <QTest>
@@ -320,8 +322,49 @@ void TestSpectrumRow::xAxis_aPlotOnAnotherAxisShowsItsOwn()
 
 void TestSpectrumRow::plotHeight_leavesRoomForTheAxisOfTheBottomPlot()
 {
-    QVERIFY(sr::kMinPlotHeight >= 70 && sr::kMinPlotHeight <= 90);
     QVERIFY(sr::kXAxisAllowance > 0);
+    // A stacked plot that does not show the axis keeps at least the readable curve.
+    QVERIFY(sr::curveHeightIn(sr::kMinPlotHeight, true, false) >= sr::kMinCurveHeight);
+    QVERIFY(sr::curveHeightIn(sr::kMinPlotHeight + sr::kXAxisAllowance, true, true) >= sr::kMinCurveHeight);
+}
+
+void TestSpectrumRow::plotHeight_aLonePlotKeepsItsCurve()
+{
+    QCOMPARE(sr::curveHeightIn(sr::kLonePlotHeight, false, true), sr::kMinCurveHeight);
+    QVERIFY(sr::kMinCurveHeight >= 110);
+    QCOMPARE(sr::curveHeightIn(10, false, true), 0);
+}
+
+void TestSpectrumRow::rowFloor_countsEverythingAroundTheFirstPlot()
+{
+    // bar 34, hint 16, header 38: a lone plot opens the row ~300 px tall.
+    const int f = sr::rowFloorFor(34, 16, 38, sr::kLonePlotHeight);
+    QCOMPARE(f, 34 + 16 + 38 + sr::kLonePlotHeight);
+    // The common floor still holds for nothing.
+    QCOMPARE(sr::rowFloorFor(34, 0, 0, 0), sr::kMinRowHeight);
+    // The ceiling still wins in a short window: the panes keep their share.
+    QCOMPARE(sr::rowHeightFor(400, sr::kDefaultFraction, f), 240);
+    // A grid tall enough opens at the floor itself.
+    QCOMPARE(sr::rowHeightFor(570, sr::kDefaultFraction, f), f);
+}
+
+void TestSpectrumRow::yTicks_followTheHeightOfTheAxis()
+{
+    QCOMPARE(sr::yTickCountFor(110, 5), 3);
+    QCOMPARE(sr::yTickCountFor(55, 5), 2);
+    QCOMPARE(sr::yTickCountFor(400, 5), 5);
+    QCOMPARE(sr::yTickCountFor(0, 5), 2);
+    QVERIFY(sr::shortTickLabels(110));
+    QVERIFY(!sr::shortTickLabels(260));
+}
+
+void TestSpectrumRow::legend_besideAShortPlotWithHysteresis()
+{
+    QVERIFY(sr::legendBesidePlot(210, false));
+    QVERIFY(!sr::legendBesidePlot(320, false));
+    // Once beside it stays so until the plot is clearly taller.
+    QVERIFY(sr::legendBesidePlot(320, true));
+    QVERIFY(!sr::legendBesidePlot(360, true));
 }
 
 void TestSpectrumRow::yTitle_stackedPlotsShowTheUnitOnly()
@@ -365,4 +408,223 @@ void TestSpectrumRow::pick_nothingToPickFrom()
 {
     QCOMPARE(sr::nearestIndex({}, 1.0), -1);
     QCOMPARE(sr::nearestIndex({ 1.0, 2.0 }, std::numeric_limits<double>::quiet_NaN()), -1);
+}
+
+void TestSpectrumRow::probeText_liveHeldAndKept()
+{
+    QCOMPARE(sr::probeStateText(sr::ProbeState::Live, 102, 47),
+             u"pixel (102, 47)  \u00B7  \U0001F7E2 live"_s);
+    QCOMPARE(sr::probeStateText(sr::ProbeState::Kept, 102, 47, u"Spectrum 3"_s),
+             u"pixel (102, 47)  \u00B7  \U0001F4BE saved as Spectrum 3"_s);
+    QCOMPARE(sr::probeStateText(sr::ProbeState::Held, 102, 47),
+             u"\U0001F512 held at pixel (102, 47)  \u00B7  click the slice to resume tracking"_s);
+}
+
+void TestSpectrumRow::probeText_heldNeverSaysPinned()
+{
+    // "Pin Spectrum" keeps a curve; a frozen probe is held. One word for each.
+    const QString held = sr::probeStateText(sr::ProbeState::Held, 1, 2);
+    QVERIFY(!held.contains(u"pinned"_s, Qt::CaseInsensitive));
+    QVERIFY(!held.contains(u"click again"_s, Qt::CaseInsensitive));
+}
+
+void TestSpectrumRow::keepHint_onlyForOneLiveCurve()
+{
+    QCOMPARE(sr::keepHint(1, sr::LiveKind::Probe),
+             u"Keep this spectrum (+), then click another pixel to compare. "
+             u"Region spectra are added too."_s);
+    // The region case says what to do for a region, not for a pixel.
+    const QString region = sr::keepHint(1, sr::LiveKind::Region);
+    QVERIFY(region.contains(u"region"_s));
+    QVERIFY(!region.contains(u"click another pixel"_s));
+    QVERIFY(sr::keepHint(1, sr::LiveKind::None).isEmpty());   // a kept spectrum alone
+    QVERIFY(sr::keepHint(2, sr::LiveKind::Probe).isEmpty());  // already comparing
+    QVERIFY(sr::keepHint(0, sr::LiveKind::Probe).isEmpty());
+}
+
+void TestSpectrumRow::keepChoice_probeOnly()
+{
+    using K = sr::LiveKind;
+    QCOMPARE(sr::keepChoice(K::Probe, true, true, false, false).kind, K::Probe);
+    // A probe in the row with nothing probed to save: off (Pin Spectrum is off too).
+    QVERIFY(!sr::keepChoice(K::Probe, true, false, false, false).enabled());
+}
+
+void TestSpectrumRow::keepChoice_regionOnlyKeepsTheRegionNotAnOldProbe()
+{
+    using K = sr::LiveKind;
+    // An old probe curve exists (probeHasCurve) but the row holds only the region's live one.
+    const sr::KeepChoice c = sr::keepChoice(K::Region, false, true, true, true);
+    QCOMPARE(c.kind, K::Region);
+    // …and with the region not analysable yet, nothing is offered rather than the old probe.
+    QVERIFY(!sr::keepChoice(K::Region, false, true, true, false).enabled());
+}
+
+void TestSpectrumRow::keepChoice_keptOnlyOffersNothing()
+{
+    using K = sr::LiveKind;
+    // Only kept curves in the row: keeping again would copy one, so Keep is off even though a
+    // probed curve is still in memory.
+    QVERIFY(!sr::keepChoice(K::None, false, true, false, true).enabled());
+}
+
+void TestSpectrumRow::keepChoice_bothFollowTheSelectedPlot()
+{
+    using K = sr::LiveKind;
+    QCOMPARE(sr::keepChoice(K::Region, true, true, true, true).kind, K::Region);
+    QCOMPARE(sr::keepChoice(K::Probe, true, true, true, true).kind, K::Probe);
+    // A kept plot selected: the probe is the default.
+    QCOMPARE(sr::keepChoice(K::None, true, true, true, true).kind, K::Probe);
+    // The selected plot's kind is not available: the other one is.
+    QCOMPARE(sr::keepChoice(K::Probe, true, false, true, true).kind, K::Region);
+}
+
+void TestSpectrumRow::saveWording_aSpectrumIsSavedAsASpectrum()
+{
+    // The cube's plots keep their save buttons (no more Save CSV / Save PNG in Analysis).
+    const visivo::ProfileSaveWording w = visivo::profileSaveWording(false, 5, 6);
+    QCOMPARE(w.csvButton, u"Save spectrum as CSV…"_s);
+    QCOMPARE(w.pngButton, u"Save spectrum as PNG…"_s);
+    QCOMPARE(w.csvName, u"spectrum_x5_y6.csv"_s);
+}
+
+namespace {
+namespace ss = visivo::spectrumstats;
+QVector<double> channels(int n)
+{
+    QVector<double> k;
+    for (int i = 0; i < n; ++i)
+        k << 10.0 + 2.0 * i;   // 2 km/s wide
+    return k;
+}
+}
+
+void TestSpectrumRow::stats_carryTheUnitOfTheValueAxis()
+{
+    const QVector<double> v{ 1.0, 2.0, 3.0, 4.0, 5.0 };
+    const QString t = ss::text(ss::compute(channels(5), v), u"Jy/beam"_s, u"km/s"_s);
+    QVERIFY(t.contains(u"Min=1 Jy/beam"_s));
+    QVERIFY(t.contains(u"Max=5 Jy/beam"_s));
+    QVERIFY(t.contains(u"Mean=3 Jy/beam"_s));
+    QVERIFY(t.contains(u"Median=3 Jy/beam"_s));
+    QVERIFY(t.contains(u"RMS=3.31662 Jy/beam"_s));
+    QVERIFY(t.contains(u"\u03c3(MAD)=1.4826 Jy/beam"_s));
+    QVERIFY(t.startsWith(u"N=5   "_s));
+}
+
+void TestSpectrumRow::stats_noUnitWhenTheAxisNamesNone()
+{
+    const QVector<double> v{ 1.0, 2.0, 3.0 };
+    const QString t = ss::text(ss::compute(channels(3), v), QString(), QString());
+    QVERIFY(t.contains(u"Min=1   "_s));
+    QVERIFY(t.contains(u"\u222b=12"_s));
+    QVERIFY(!t.contains(u"Jy"_s));
+}
+
+void TestSpectrumRow::stats_theIntegralIsInValueTimesAxisUnit()
+{
+    const QVector<double> v{ 1.0, 2.0, 3.0 };
+    // sum 6 x channel width 2
+    QCOMPARE(ss::compute(channels(3), v).integral, 12.0);
+    QCOMPARE(ss::integralUnit(u"Jy/beam"_s, u"km/s"_s), u"Jy/beam\u00B7km/s"_s);
+    QVERIFY(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, u"km/s"_s)
+                    .endsWith(u"\u222b=12 Jy/beam\u00B7km/s"_s));
+    // Half a unit is no unit: the integral stays bare when the spectral axis names none.
+    QVERIFY(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, QString()).endsWith(u"\u222b=12"_s));
+    QVERIFY(ss::integralUnit(QString(), u"km/s"_s).isEmpty());
+}
+
+void TestSpectrumRow::stats_followShowAs()
+{
+    // The unit is read from the value-axis title, which Show as rewrites.
+    const QVector<double> v{ 1.0, 3.0 };
+    const auto unitIn = [&](const QString &title) {
+        return ss::text(ss::compute(channels(2), v), sr::writtenUnitOfAxisTitle(title), u"km/s"_s);
+    };
+    QVERIFY(unitIn(u"Intensity (Jy/beam)"_s).contains(u"Max=3 Jy/beam"_s));
+    QVERIFY(unitIn(u"Intensity (K)"_s).contains(u"Max=3 K"_s));
+    QVERIFY(unitIn(u"Mean value (mJy/beam)"_s).contains(u"Max=3 mJy/beam"_s));
+    QVERIFY(!unitIn(u"Mean value"_s).contains(u"Jy"_s));
+}
+
+void TestSpectrumRow::stats_numbersOfAKnownSpectrum()
+{
+    // NaN and inf are skipped; the median of an even count is the mean of the middle two.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const QVector<double> v{ 1.0, nan, 2.0, 3.0, std::numeric_limits<double>::infinity(), 10.0 };
+    const ss::Stats s = ss::compute(channels(6), v);
+    QCOMPARE(s.n, 4);
+    QCOMPARE(s.min, 1.0);
+    QCOMPARE(s.max, 10.0);
+    QCOMPARE(s.mean, 4.0);
+    QCOMPARE(s.median, 2.5);
+    // |x - 2.5| = 1.5 0.5 0.5 7.5 -> median 1.0
+    QCOMPARE(s.sigmaMad, 1.4826);
+    // key spacing is 2 and the sum of the finite values 16
+    QCOMPARE(s.integral, 32.0);
+}
+
+void TestSpectrumRow::stats_allNaNIsSaidSo()
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(ss::text(ss::compute(channels(2), { nan, nan }), u"K"_s, u"km/s"_s),
+             u"N=0 (all NaN)"_s);
+}
+
+void TestSpectrumRow::retitle_replacesOnlyTheUnit()
+{
+    QCOMPARE(sr::retitleUnit(u"Mean value (mK)"_s, u"K"_s), u"Mean value (K)"_s);
+    QCOMPARE(sr::retitleUnit(u"Intensity (mJy/beam)"_s, u"Jy/beam"_s), u"Intensity (Jy/beam)"_s);
+    QCOMPARE(sr::retitleUnit(u"Mean value"_s, u"K"_s), u"Mean value"_s);   // names none
+}
+
+void TestSpectrumRow::rescale_aKeptCurveInTheOldUnitFollowsShowAs()
+{
+    // Show as mK -> K: values x 0.001, the title and the stats unit follow.
+    QVector<double> v{ 27624.2, 30000.0 };
+    QString title = u"Intensity (mK)"_s, unit;
+    QVERIFY(sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(title, u"Intensity (K)"_s);
+    QVERIFY(qAbs(v[0] - 27.6242) < 1e-9);
+    const auto stats = visivo::spectrumstats::compute({ 1.0, 2.0 }, v);
+    QVERIFY(visivo::spectrumstats::text(stats, sr::writtenUnitOfAxisTitle(title), u"km/s"_s)
+                    .contains(u"Min=27.6242 K"_s));
+}
+
+void TestSpectrumRow::rescale_aRegionCurveWithARecordedUnitFollows()
+{
+    // A region's "Mean value" names no unit: its recorded one decides, and is rewritten.
+    QVector<double> v{ 2000.0 };
+    QString title = u"Mean value (mK)"_s, unit = u"mk"_s;
+    QVERIFY(sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(title, u"Mean value (K)"_s);
+    QCOMPARE(unit, sr::foldUnitCase(u"K"_s));
+    QCOMPARE(v[0], 2.0);
+    // With no unit in the title and none recorded it is the cube's own: it follows too.
+    QVector<double> w{ 5.0 };
+    QString bare = u"Mean value"_s, none;
+    QVERIFY(sr::rescaleRecorded(w, bare, none, 1000.0, u"K"_s, u"mK"_s));
+    QCOMPARE(w[0], 5000.0);
+    QCOMPARE(bare, u"Mean value"_s);
+}
+
+void TestSpectrumRow::rescale_aCurveInAnotherUnitIsLeftAlone()
+{
+    QVector<double> v{ 4.0 };
+    QString title = u"Intensity (Jy/beam)"_s, unit;
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(v[0], 4.0);
+    QCOMPARE(title, u"Intensity (Jy/beam)"_s);
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, QString(), u"K"_s));   // cube names no unit
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.0, u"Jy/beam"_s, u"K"_s));  // not a factor
+}
+
+void TestSpectrumRow::rescale_theLiveProbeIsNotDoneTwice()
+{
+    // The probe's title is rewritten before the rescale runs: it now names the new unit, so it is
+    // not "recorded in the old one" and is not scaled again.
+    QVector<double> v{ 1.0 };
+    QString title = u"Intensity (K)"_s, unit;
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(v[0], 1.0);
 }

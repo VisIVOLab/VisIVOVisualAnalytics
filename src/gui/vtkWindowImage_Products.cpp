@@ -341,7 +341,8 @@ void vtkWindowImage::openProduct(const QString &productId)
         plot->setAttribute(Qt::WA_DeleteOnClose);
         plot->setWindowTitle(u"Extracted Spectrum"_s);
         plot->setUsageMode(ProfileWidget::UsageMode::RegionStatic, p.label);
-        plot->setupSpectrumPlot(this->remoteOverlayAxisTitle(1), u"Mean value"_s);
+        plot->setupSpectrumPlot(this->remoteOverlayAxisTitle(1),
+                                m_extractedSpectrumYLabels.value(productId, u"Mean value"_s));
         plot->updateSpectrumPlot(curve->first, curve->second, p.label, /*live=*/false);
         this->addResultPlot(plot, p.label.isEmpty() ? u"Extracted spectrum"_s : p.label,
                             u"spectrum:"_s + productId);

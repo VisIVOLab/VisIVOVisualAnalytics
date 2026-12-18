@@ -492,6 +492,11 @@ public:
     void refreshProbeSpectrumUnit();
     /// The last probed curve and the live spectrum follow a display-unit factor.
     void rescaleProbeSpectrum(double factor);
+    /// Every other spectrum recorded in the unit shown before (kept ones, the live region's) and
+    /// every cached full-resolution curve follow Show as, with their titles; the row and the panes
+    /// are drawn again.
+    void rescaleRecordedSpectra(double factor);
+    QString m_spectrumUnitFrom;   ///< the unit written in the value axis before the last change
 
     /// The cube's rest frequency in Hz (header RESTFRQ/RESTFREQ; 0 when absent),
     /// handed to every spectrum plot so a REST-frame line list can be placed on
@@ -922,6 +927,7 @@ private:
     QStringList m_rowSpectra;                 ///< product ids in the row, in the order added
     visivo::spectrumrow::Mode m_rowMode{ visivo::spectrumrow::Mode::Layered };
     double m_rowFraction{ visivo::spectrumrow::kDefaultFraction };   ///< its share of the grid's height
+    bool m_rowUserSized{ false };   ///< the user dragged the divider: the opening floor no longer applies
     bool m_rowSelected{ false };              ///< the row, not a pane, is the one controls act on
     int m_rowFocusPlot{ 0 };
     bool m_rowSyncingX{ false };              ///< echo guard of the linked x range
@@ -930,37 +936,30 @@ private:
     QPointer<class QScrollArea> m_rowScroll;  ///< scrolls the plots when they do not fit the row
     QPointer<QWidget> m_rowTracks;            ///< the plots, stacked (the scroll area's widget)
     QPointer<QComboBox> m_rowModeCombo;
+    /// The row header's own controls, for what the plots' chrome does not have: keeping a
+    /// spectrum (Pin Spectrum), the live region spectrum's keep / overlay actions, and the
+    /// many-line fit. The hint says how to get a second curve while there is one live one.
+    QPointer<class QToolButton> m_rowKeepBtn;
+    QPointer<class QToolButton> m_rowRegionsBtn;
+    QPointer<class QToolButton> m_rowFitLinesBtn;
+    QPointer<class QLabel> m_rowHint;
+    void showRowCurveMenu(int plot, const QPoint &globalPos, const QString &productId);
+    /// What Keep (+) keeps now (SpectrumRowModel.h keepChoice): the live probe or region curve
+    /// the row shows, none when it holds only kept ones.
+    visivo::spectrumrow::KeepChoice rowKeepChoice() const;
+    /// Delete / Backspace on the selected plot of the row: a kept spectrum leaves the session
+    /// (the question and the freeing are Session Data's), a live one closes in the row.
+    void deleteRowSelection();
     /// The other regions' live spectra laid over the selected region's (Tools ▸ Regions ▸
     /// Overlay All Region Spectra), as curves: for a pane (applyLiveRegionOverlay) and for the
     /// row. False when that setting is off or no region is selected.
     bool liveRegionOverlayCurves(QVector<ProfileWidget::OverlayCurve> *curves,
                                  QString *primaryName, QColor *primaryColour);
 
-    // Spectrum controls migrated to Inspector › Analysis (they used to clutter each spectrum
-    // pane). Built once, shown only while the ACTIVE pane is a spectrum product, and driven onto
-    // that pane's chrome-less ProfileWidget. See buildSpectrumInspectorControls() +
-    // updateSpectrumInspectorControls().
-    void buildSpectrumInspectorControls(class InspectorPanel *panel);
-    void updateSpectrumInspectorControls();   ///< retarget/refresh for the active pane
-    QWidget       *m_spectrumInspector { nullptr };   ///< the whole section (hidden when N/A)
-    QLabel        *m_specInspTitle     { nullptr };
-    QLabel        *m_specInspStats     { nullptr };
-    QComboBox     *m_specInspSmooth    { nullptr };
-    QComboBox     *m_specInspFitRange  { nullptr };
-    QPushButton   *m_specInspFit       { nullptr };
-    QPushButton   *m_specInspClearFit  { nullptr };   ///< remove the fitted-curve overlay
-    QPushButton   *m_specInspFitLines  { nullptr };   ///< switches Tools ▸ Spectral ▸ Spectral Line Fit on/off
-    QPushButton   *m_specInspLoadLines { nullptr };
-    QPushButton   *m_specInspClearLines{ nullptr };
-    QPushButton   *m_specInspPin       { nullptr };
-    QPushButton   *m_specInspClearPins { nullptr };
-    QPushButton   *m_specInspSaveCsv   { nullptr };
-    QPushButton   *m_specInspSavePng   { nullptr };
-    QPointer<class ProfileWidget> m_specInspTarget;   ///< the pane widget the controls drive
-    QWidget       *m_specInspLiveRegion{ nullptr };   ///< Keep / overlay row, for the live region spectrum only
-    QPushButton   *m_specInspKeep      { nullptr };
-    QPushButton   *m_specInspKeepAll   { nullptr };
-    QCheckBox     *m_specInspOverlayAll{ nullptr };
+    // The plot the window's spectrum tools act on (the line fit, the LTE fit): the selected
+    // spectrum, or the live one a running probe draws. The plots carry their own controls.
+    void updateSpectrumTarget();   ///< pick the target again, and refresh the row header
+    QPointer<class ProfileWidget> m_spectrumTarget;
 
     // Full-resolution 3-D cube statistics from the backend (the local block is only the decimated
     // preview). Fetched once per open; the Inspector "3D cube" rows are refreshed when it lands.

@@ -841,14 +841,19 @@ whatever the layout.
   panes their height back exactly as they were; the spectra stay in Session
   Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
   its last spectrum leaves it.
-- It opens at about a quarter of the grid's height. Drag the divider above it to
-  change that; the height is remembered with the layout of the file.
+- It opens tall enough for a readable curve (at least about 110 px between the
+  axes, so about 300 px with its header, one line of hint and the plot's own
+  title and axes), at most 60 % of the grid. Drag the divider above it to
+  change that: a height you set is kept, the plots scroll if it is short. The
+  height is remembered with the layout of the file.
+- On a short plot the value ticks are fewer and written short (1.5e+05), and
+  the legend stands beside the plot, never over the curves.
 - *Layered* (default) draws every spectrum in one plot, each in its own colour
   with a legend. *Split* draws one plot per spectrum, stacked, sharing the
   spectral axis (zoom or drag one and the others follow) and the channel cursor,
   each with its own value axis, so spectra of very different amplitude stay
   readable. Only the bottom plot shows the spectral-axis labels and title; the
-  plots above it are tight, and none is shorter than about 85 px. When the plots
+  plots above it are tight, and none is shorter than about 130 px. When the plots
   do not fit the row it scrolls: use the scroll bar, or hold *Shift* and turn
   the wheel over a plot (the wheel alone never scrolls the row: it zooms the plot, also over its margin or title). A zoom or drag is kept while the live curve of the same pixel is replaced; another pixel starts from the full range. The plot areas
   are lined up, so the shared axis and the cursor stay vertical. Spectra in another unit (one
@@ -864,33 +869,63 @@ whatever the layout.
   dragging) moves the slice to that channel. Both stay linked while the slice
   is in view.
 - Click the row or a plot to make it the selected pane: Session Data selects
-  that plot's spectrum (in *Split*, the one you clicked) and *Inspector ▸ Analysis ▸
-  SPECTRUM* then acts on that plot's main curve (the live spectrum when the
-  plot has one, else the first added), and *File ▸ Export Selected View* saves
-  its CSV. To fit or smooth one spectrum of several, split them or put it in a
-  pane.
+  that plot's spectrum (in *Split*, the one you clicked), *Fit Lines…* in the
+  row header fits that plot's main curve (the live spectrum when the plot has
+  one, else the first added), and *File ▸ Export Selected View* saves its CSV.
+  To fit or smooth one spectrum of several, split them or put it in a pane.
+- *Keep (+)* in the row header keeps the live curve the row shows. For the
+  probe's spectrum it runs *Tools ▸ Spectral ▸ Pin Spectrum*: the spectrum
+  becomes a product, stays in the row, and the next click on the slice adds a
+  new live curve beside it. For the selected region's live spectrum it does what
+  *Analyse Region* does. It is off while the row holds only spectra you already
+  kept. While the row holds one live curve a line above the plots says how to
+  get a second one. While the probe is held by a click, the header reads *held at
+  pixel (x, y) · click the slice to resume tracking*. Spectra of regions are
+  added to the row too.
+- With the selected region's live spectrum in the row, *Region ▾* in the header
+  offers *Keep as product* (the same as *Analyse Region*), *Keep Spectra of All
+  Regions* and *Overlay All Region Spectra*, the same actions as *Tools ▸
+  Regions*.
+- Right-click a curve (or the plot) for *Close*, which takes the spectrum out of
+  the row and leaves it in Session Data, and *Remove from Session*, which also
+  frees its arrays and what the backend holds for it. *Delete* (or *Backspace*)
+  with the row selected does the same for the selected plot's main curve: a kept
+  spectrum is removed from the session (after the usual question), a live one
+  closes. A live spectrum has only *Close*: it goes with its tool, and
+  *Spectra ▾ ▸ Open a spectrum* brings it back.
 - A spectrum can still be put in an ordinary pane on purpose from the pane's ▾
   menu or *Show in ▸ Pane N*.
 
 ## Spectrum controls
 
-The controls of a spectrum, in the row or in a pane, are in
-*Inspector ▸ Analysis ▸ SPECTRUM*.
+Every spectrum plot, in the row or in a pane, carries its own controls, as the
+image window's plots do. *Inspector ▸ Analysis* lists tools only.
 
+- A plot that is short (a spectrum in a small pane, the row at its usual height, every plot of a
+  *Split* row) shows a thin header: *Smooth*, *Fit Gaussian* and a *⋯* menu with the line list,
+  the fit range, *Clear Fit*, *Compare* / *Clear Overlays* and the two save commands. What the
+  spectrum is and its statistics are in the header's tooltip. A taller plot shows the full
+  header, the statistics line and the save buttons.
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and
   wheel zoom. A dashed vertical line marks the channel shown in the slice.
-- Stats bar: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`, `σ(MAD)` (1.4826 ×
-  median absolute deviation) and `∫` (integral over the visible spectrum).
+- Stats line under the plot: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`,
+  `σ(MAD)` (1.4826 × median absolute deviation) and `∫` (integral over the
+  spectrum). The figures carry the unit of the value axis, which follows
+  *Show as* (for example `Max=3.2 Jy/beam`), and `∫` carries it times the
+  spectral unit (`Jy/beam·km/s`). The image window's spectra write theirs the
+  same way.
 - *Smooth*: display-only kernel (*None*, *Hanning*, *Boxcar 3 / 5 / 7*,
-  *Gaussian σ=1 / σ=2*). *Save CSV…* writes the raw data.
-- *Fit Gaussian* / *Clear Fit*, *Fit Lines…*, *Load Lines…* / *Clear Lines*: see
-  [Spectral analysis tools](spectral-tools.md).
+  *Gaussian σ=1 / σ=2*). *Save spectrum as CSV…* writes the raw data.
+- *Fit Gaussian* / *Clear Fit* and the range menu beside them, *Load Lines…* /
+  *Clear Lines*: see [Spectral analysis tools](spectral-tools.md). *Fit Lines…*
+  (several lines, parameters in *Inspector ▸ Parameters*) is in the row header,
+  and switches *Tools ▸ Spectral ▸ Spectral Line Fit* on.
 - *Compare* / *Clear Overlays*: keeps the current curve on the plot as a
   coloured comparison curve with a legend, so spectra of several regions or
-  pixels overlay. Display only; use *Tools ▸ Spectral ▸ Pin Spectrum* to keep a
-  curve as a product.
-- *Save PNG…*, *Save CSV…*: the picture, or the data as two columns with `#`
-  lines giving the dataset, pixel and sky position.
+  pixels overlay. Display only; use *Keep (+)* in the row header (or *Tools ▸
+  Spectral ▸ Pin Spectrum*) to keep a curve as a product.
+- *Save spectrum as PNG…*, *Save spectrum as CSV…*: the picture, or the data as
+  two columns with `#` lines giving the dataset, pixel and sky position.
 
 ## View and WCS menus
 
@@ -950,7 +985,9 @@ only scale what is displayed; the file on disk is never changed.
   value when you switch. A mask threshold of a moment is typed in the unit
   shown. The control is absent when the unit is unknown: what a unit can be
   shown in is decided by the backend (astropy), and a unit it cannot read is
-  offered no conversion.
+  offered no conversion. A switch rescales every spectrum recorded in the old
+  unit at once, the kept ones and the live region spectrum included, with their
+  titles and statistics (a spectrum recorded in another unit is left as it is).
 
 *Export Sub-Cube as FITS…*, *Export Current Channel as 2-D FITS…*, the moment
 and PV exports are written in the unit shown, with the matching `BUNIT`

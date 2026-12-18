@@ -13,6 +13,34 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube Spectra row like the 2-D window's plots (#982)
+
+- **The row's plots keep their own controls.** Smooth, Fit Gaussian, range, Load/Clear Lines,
+  Compare, and Save spectrum as CSV…/PNG… sit on each plot, as in the image window, and the
+  SPECTRUM block at the top of Inspector ▸ Analysis is gone: Analysis lists tools only.
+  *Fit Lines…* and the live region spectrum's Keep, Keep all regions and Overlay all regions
+  moved to the row header.
+- **Adding a second spectrum is visible.** *Keep (+)* in the row header keeps the live curve
+  the row shows (Pin Spectrum for the probe's, Analyse Region for the region's; off when the row
+  holds only kept curves), a line says "Keep this spectrum (+), then click another pixel to
+  compare. Region spectra are added too." while the row holds one live curve, and a held probe
+  reads "held at pixel (x, y) · click the slice to resume tracking" instead of "pinned, click
+  again to resume".
+- **A spectrum leaves the row by right-click or Delete.** Close takes it out of the row; Remove
+  from Session also frees its arrays and the backend's copy.
+- **Short plots get a thin header.** A spectrum in a small pane, the row at its usual height and
+  every plot of a Split row show one line (Smooth, Fit Gaussian, a ⋯ menu with the rest and the
+  save commands; the statistics are in its tooltip), so the curve keeps its room. The row opens
+  tall enough for a curve at least about 110 px high (a height you dragged it to is kept), the
+  value ticks of a short plot are fewer and written short, and its legend stands beside the plot
+  instead of over the curves. Keep (+) stays on while the cube reloads after Show as.
+- **Show as rescales every spectrum.** The kept spectra, the live region spectrum and the cached
+  full-resolution curves follow a change of brightness unit with their titles and statistics, as
+  the live probe spectrum does.
+- **The stats line carries the unit.** Min/Max/Mean/RMS/Median/σ/∫ are written in the unit of
+  the value axis, which follows Show as, in the cube and in the image window's extracted
+  spectra.
+
 ### Cube results row and region results like the 2-D window (#983)
 
 - **A region analysed on the cube opens a "<region> stats" tab in the results row**, the compact grid
@@ -34,6 +62,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **A region tool stays armed after a region is drawn** (Esc or the tool's button puts it down),
   and Tools ▸ Contours gains Export Contour Lines…, greyed out with its reason while no
   contours are shown.
+
 ### Cube tools: prompt over the view, Kinematic Model in the Inspector (#984)
 
 - **An armed cube tool says what to do, over its view.** The region shapes, Extract Spectrum, the

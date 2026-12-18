@@ -1,5 +1,6 @@
 #include "ProfileWidget.h"
 #include "ProfileSaveWording.h"
+#include "SpectrumStatsText.h"
 #include "ui_ProfileWidget.h"
 
 #include "vtkInteractorStyleProfile.h"
@@ -42,6 +43,9 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QToolButton>
+#include <QToolTip>
+#include <QHelpEvent>
+#include <QMenu>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 #include <QFutureWatcher>
@@ -125,6 +129,7 @@ ProfileWidget::ProfileWidget(vtkInteractorStyleProfile *style, vtkImageData *dat
       interactor(style)
 {
     ui->setupUi(this);
+    ui->plot1->installEventFilter(this);   // a short plot restyles itself (applyShortPlotStyle)
     this->setAttribute(Qt::WA_DeleteOnClose);
     this->setWindowFlag(Qt::Window);
     this->setStyleSheet(u"ProfileWidget { background: %1; }"_s.arg(tBg()));
@@ -163,6 +168,7 @@ ProfileWidget::ProfileWidget(QWidget *parent)
       refLineY(nullptr)
 {
     ui->setupUi(this);
+    ui->plot1->installEventFilter(this);   // a short plot restyles itself (applyShortPlotStyle)
     this->setAttribute(Qt::WA_DeleteOnClose);
     this->setWindowFlag(Qt::Window);
     this->setStyleSheet(u"ProfileWidget { background: %1; }"_s.arg(tBg()));
@@ -341,7 +347,7 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     m_overlayGraphs.clear();
     refreshPinButtons();
     ui->plot1->addGraph();
-    ui->plot1->legend->setVisible(false);
+    this->setLegendShown(false);
     // Allow both axes to drag/zoom — astronomers regularly need to zoom
     // into a faint line tail without losing the rest of the spectrum.
     ui->plot1->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
@@ -375,8 +381,10 @@ void ProfileWidget::buildSpectrumHeader()
             u"}"_s.arg(tHeaderBg(), tBorder()));
 
     auto *col = new QVBoxLayout(m_specHeader);
+    m_specHeaderLayout = col;
     col->setContentsMargins(14, 10, 14, 10);
     col->setSpacing(4);
+    m_specHeader->installEventFilter(this);   // the tooltip of a compact header
 
     // Row 1: title + status badge (live / pinned). The Pin button is
     // intentionally GONE: the freeze toggle is owned by the click on the
@@ -400,6 +408,7 @@ void ProfileWidget::buildSpectrumHeader()
     m_specStatusLabel->setAlignment(Qt::AlignCenter);
     row1->addWidget(m_specStatusLabel);
     col->addLayout(row1);
+    m_compactHidden << m_specTitleLabel << m_specStatusLabel;
 
     // Row 2: meta info — filename, pixel coords, optional WCS, hint about
     // the click-to-pin interaction so users discover it without docs.
@@ -410,6 +419,7 @@ void ProfileWidget::buildSpectrumHeader()
     m_specMetaLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_specMetaLabel->setWordWrap(true);
     col->addWidget(m_specMetaLabel);
+    m_compactHidden << m_specMetaLabel;
 
     // The Pin button is no longer used — keep the pointer null so the
     // refresh helper skips it (cheaper than null-checking everywhere).
@@ -429,6 +439,7 @@ void ProfileWidget::buildSpectrumHeader()
             u"font-size: 11px; color: %1; background: transparent;"_s
                     .arg(tKey()));
     toolRow->addWidget(smoothLabel);
+    m_compactHidden << smoothLabel;
     m_smoothCombo = new QComboBox();
     m_smoothCombo->addItem(u"None"_s,        0);
     m_smoothCombo->addItem(u"Hanning"_s,     1);
@@ -499,22 +510,29 @@ void ProfileWidget::buildSpectrumHeader()
     populateFitRangeCombo(m_fitRangeCombo);
     toolRow->addWidget(m_fitRangeCombo);
     QObject::connect(m_fitRangeCombo, qOverload<int>(&QComboBox::activated), this,
-                     [this](int index) {
-                         const auto mode = static_cast<visivo::linefit::RangeMode>(
-                                 m_fitRangeCombo->itemData(index).toInt());
-                         if (mode == visivo::linefit::RangeMode::Typed && !editTypedFitRange()) {
-                             this->setFitRangeMode(m_fitRangeMode);
-                             return;
-                         }
-                         this->setFitRangeMode(mode);
-                     });
+                     [this](int index) { this->onFitRangePicked(index); });
     auto *clearFitBtn = new QPushButton(u"Clear Fit"_s);
+    m_btnClearFit = clearFitBtn;
     clearFitBtn->setStyleSheet(pillCss);
     clearFitBtn->setCursor(Qt::PointingHandCursor);
     clearFitBtn->setToolTip(u"Remove the fitted Gaussian overlay and its summary."_s);
     toolRow->addWidget(clearFitBtn);
     toolRow->addWidget(m_btnPin);
     toolRow->addWidget(m_btnClearPins);
+    // A compact header keeps Smooth and Fit Gaussian and moves the rest behind "⋯".
+    m_specMoreBtn = new QToolButton();
+    m_specMoreBtn->setText(QString(QChar(0x22EF)));
+    m_specMoreBtn->setPopupMode(QToolButton::InstantPopup);
+    m_specMoreBtn->setCursor(Qt::PointingHandCursor);
+    m_specMoreBtn->setStyleSheet(pillCss);
+    m_specMoreBtn->setToolTip(u"More controls (lines, fit range, comparison curves, save)"_s);
+    auto *moreMenu = new QMenu(m_specMoreBtn);
+    m_specMoreBtn->setMenu(moreMenu);
+    QObject::connect(moreMenu, &QMenu::aboutToShow, this, [this, moreMenu]() { this->fillMoreMenu(moreMenu); });
+    m_specMoreBtn->hide();
+    toolRow->addWidget(m_specMoreBtn);
+    m_compactHidden << loadLinesBtn << clearLinesBtn << m_fitRangeCombo << clearFitBtn << m_btnPin
+                    << m_btnClearPins;
     col->addLayout(toolRow);
 
     QObject::connect(m_smoothCombo, qOverload<int>(&QComboBox::currentIndexChanged),
@@ -536,6 +554,29 @@ void ProfileWidget::buildSpectrumHeader()
     // Insert the header at the very top of the widget's outer layout.
     auto *vLayout = qobject_cast<QVBoxLayout *>(this->layout());
     vLayout->insertWidget(0, m_specHeader);
+
+    // A right-click on the plot is the host's to answer (the cube's row removes a spectrum
+    // with it): this finds which curve is under the cursor.
+    ui->plot1->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(ui->plot1, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QString tag = m_primaryTag;
+        double best = 12.0;   // px: a click farther from every curve is on the plot, not a curve
+        const int graphs = ui->plot1->graphCount();
+        for (int i = 0; i < graphs; ++i) {
+            QCPGraph *g = ui->plot1->graph(i);
+            const double d = g->selectTest(pos, false);
+            if (d < 0.0 || d >= best)
+                continue;
+            best = d;
+            if (g == ui->plot1->graph(0))
+                tag = m_primaryTag;
+            else if (const qsizetype k = m_overlayGraphs.indexOf(g); k >= 0 && k < m_overlayTags.size())
+                tag = m_overlayTags[k];
+            else
+                tag.clear();   // a comparison overlay: no product behind it
+        }
+        emit curveMenuRequested(ui->plot1->mapToGlobal(pos), tag);
+    });
 
     // ── STATS BAR (below the plot, above the footer) ────────────────────────
     m_specStatsBar = new QFrame(this);
@@ -563,6 +604,211 @@ void ProfileWidget::buildSpectrumHeader()
     refreshSpectrumHeader();
 }
 
+void ProfileWidget::onFitRangePicked(int index)
+{
+    if (!m_fitRangeCombo)
+        return;
+    const auto mode = static_cast<visivo::linefit::RangeMode>(m_fitRangeCombo->itemData(index).toInt());
+    if (mode == visivo::linefit::RangeMode::Typed && !editTypedFitRange()) {
+        this->setFitRangeMode(m_fitRangeMode);
+        return;
+    }
+    this->setFitRangeMode(mode);
+}
+
+void ProfileWidget::setChromeMode(ChromeMode mode)
+{
+    m_chromeMode = mode;
+    if (!m_specHeader)
+        return;
+    if (mode == ChromeMode::Compact) {
+        this->applyChromeCompact(true);
+        return;
+    }
+    // Back to deciding by height: from where the plot stands, without the hysteresis.
+    this->applyChromeCompact(!hostedInRow() && this->height() < 340);
+}
+
+void ProfileWidget::updateChromeForHeight()
+{
+    if (!m_specHeader || m_chromeMode == ChromeMode::Compact || hostedInRow())
+        return;
+    // Two thresholds, so the change of height the switch itself brings cannot flip it back.
+    constexpr int kEnterBelow = 340;
+    constexpr int kLeaveAbove = 400;
+    const bool compact = m_chromeCompact ? this->height() < kLeaveAbove : this->height() < kEnterBelow;
+    if (compact != m_chromeCompact)
+        this->applyChromeCompact(compact);
+}
+
+void ProfileWidget::applyChromeCompact(bool compact)
+{
+    if (!m_specHeader || compact == m_chromeCompact)
+        return;
+    m_chromeCompact = compact;
+    for (QWidget *w : std::as_const(m_compactHidden))
+        if (w)
+            w->setVisible(!compact);
+    if (!compact) {
+        // The line-list buttons stay out of a spatial profile.
+        if (m_spatialProfile) {
+            if (m_btnLoadLines) m_btnLoadLines->hide();
+            if (m_btnClearLines) m_btnClearLines->hide();
+        }
+        this->refreshSpectrumHeader();   // the live badge shows in probe mode only
+    }
+    if (m_specMoreBtn)
+        m_specMoreBtn->setVisible(compact);
+    if (m_specStatsBar)
+        m_specStatsBar->setVisible(!compact);
+    if (m_specFooter)
+        m_specFooter->setVisible(!compact);
+    if (m_specHeaderLayout) {
+        m_specHeaderLayout->setContentsMargins(compact ? QMargins(8, 3, 8, 3) : QMargins(14, 10, 14, 10));
+        m_specHeaderLayout->setSpacing(compact ? 2 : 4);
+    }
+    if (this->layout())
+        this->layout()->invalidate();
+    this->updateGeometry();
+}
+
+void ProfileWidget::applyShortPlotStyle()
+{
+    if (!ui->plot1 || !m_specHeader)
+        return;
+    if (!m_baseStyleSaved)
+        this->setStackedStyle(m_stacked, m_stackShowsX);   // saves the look it starts from
+    namespace sr = visivo::spectrumrow;
+    const int plotH = ui->plot1->height();
+    const int area = sr::curveHeightIn(plotH, m_stacked, m_stackShowsX);
+    bool changed = false;
+    // Value ticks: as many as the axis can carry, written short on a short one.
+    if (QCPAxisTicker *t = ui->plot1->yAxis->ticker().data()) {
+        const int want = sr::yTickCountFor(area, m_baseTickCountY);
+        if (t->tickCount() != want) {
+            t->setTickCount(want);
+            changed = true;
+        }
+    }
+    const bool shortLabels = sr::shortTickLabels(area);
+    const QString format = shortLabels ? u"g"_s : m_baseNumberFormat;
+    const int precision = shortLabels ? 3 : m_baseNumberPrecision;
+    if (ui->plot1->yAxis->numberFormat() != format || ui->plot1->yAxis->numberPrecision() != precision) {
+        ui->plot1->yAxis->setNumberFormat(format);
+        ui->plot1->yAxis->setNumberPrecision(precision);
+        changed = true;
+    }
+    const bool beside = sr::legendBesidePlot(plotH, !m_legendSide.isNull());
+    if (ui->plot1->legend->visible() && beside != !m_legendSide.isNull()) {
+        this->placeLegend(beside);
+        changed = true;
+    }
+    if (changed)
+        ui->plot1->replot(QCustomPlot::rpQueuedReplot);
+}
+
+void ProfileWidget::setLegendShown(bool shown)
+{
+    ui->plot1->legend->setVisible(shown);
+    if (!shown) {
+        this->placeLegend(false);   // an empty legend beside the plot would still keep its room
+        return;
+    }
+    if (m_specHeader)
+        this->placeLegend(visivo::spectrumrow::legendBesidePlot(ui->plot1->height(), !m_legendSide.isNull()));
+}
+
+void ProfileWidget::placeLegend(bool beside)
+{
+    if (beside == !m_legendSide.isNull())
+        return;
+    QCPLegend *legend = ui->plot1->legend;
+    QCPLayoutGrid *grid = ui->plot1->plotLayout();
+    QCPAxisRect *rect = ui->plot1->axisRect();
+    if (beside) {
+        int row = -1, col = -1;
+        for (int r = 0; r < grid->rowCount() && row < 0; ++r)
+            for (int c = 0; c < grid->columnCount(); ++c)
+                if (grid->element(r, c) == rect) {
+                    row = r;
+                    col = c;
+                    break;
+                }
+        if (row < 0)
+            return;
+        // A cell of its own to the right of the axes, as wide as the legend needs and no wider,
+        // the legend at its top (the empty element below takes the rest of the height).
+        auto *side = new QCPLayoutGrid;
+        side->setMargins(QMargins(4, 0, 0, 0));
+        side->addElement(0, 0, legend);
+        side->addElement(1, 0, new QCPLayoutElement(ui->plot1));
+        side->setRowStretchFactor(1, 100);
+        grid->addElement(row, col + 1, side);
+        grid->setColumnStretchFactor(col + 1, 0.001);
+        m_legendSide = side;
+    } else {
+        rect->insetLayout()->addElement(legend, Qt::AlignTop | Qt::AlignRight);   // leaves the side cell
+        grid->remove(m_legendSide.data());
+        grid->simplify();
+        m_legendSide = nullptr;
+    }
+}
+
+void ProfileWidget::fillMoreMenu(QMenu *menu)
+{
+    menu->clear();
+    // The controls the compact header left out are the same buttons: each entry clicks its own.
+    const auto addButton = [&](QPushButton *b) {
+        if (!b)
+            return;
+        QAction *a = menu->addAction(b->text());
+        a->setEnabled(b->isEnabled());
+        a->setToolTip(b->toolTip());
+        QObject::connect(a, &QAction::triggered, b, [b]() { b->click(); });
+    };
+    if (!m_spatialProfile) {
+        addButton(m_btnLoadLines);
+        addButton(m_btnClearLines);
+        menu->addSeparator();
+    }
+    if (m_fitRangeCombo) {
+        QMenu *range = menu->addMenu(u"Fit range"_s);
+        for (int i = 0; i < m_fitRangeCombo->count(); ++i) {
+            QAction *a = range->addAction(m_fitRangeCombo->itemText(i));
+            a->setCheckable(true);
+            a->setChecked(i == m_fitRangeCombo->currentIndex());
+            QObject::connect(a, &QAction::triggered, this, [this, i]() { this->onFitRangePicked(i); });
+        }
+    }
+    addButton(m_btnClearFit);
+    menu->addSeparator();
+    addButton(m_btnPin);
+    addButton(m_btnClearPins);
+    menu->addSeparator();
+    addButton(m_btnSaveCsv);
+    addButton(m_btnSavePlot1);
+}
+
+bool ProfileWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == ui->plot1 && event->type() == QEvent::Resize && m_specHeader)
+        this->applyShortPlotStyle();
+    if (watched == m_specHeader && event->type() == QEvent::ToolTip && m_chromeCompact) {
+        // What a compact header leaves out: what the spectrum is, and its statistics.
+        QStringList lines;
+        if (m_specMetaLabel && !m_specMetaLabel->text().isEmpty() && m_specMetaLabel->text() != u"-"_s)
+            lines << m_specMetaLabel->text();
+        if (m_specStatsLabel && !m_specStatsLabel->text().isEmpty() && m_specStatsLabel->text() != u"-"_s)
+            lines << m_specStatsLabel->text();
+        if (!lines.isEmpty()) {
+            QToolTip::showText(static_cast<QHelpEvent *>(event)->globalPos(), lines.join(u"\n"_s),
+                               m_specHeader);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void ProfileWidget::refreshSpectrumHeader()
 {
     if (!m_specHeader) return;
@@ -581,11 +827,11 @@ void ProfileWidget::refreshSpectrumHeader()
     }
 
     // ── Probe-live (pixel) mode ────────────────────────────────────────────
-    if (m_specStatusLabel) m_specStatusLabel->show();
+    if (m_specStatusLabel) m_specStatusLabel->setVisible(!m_chromeCompact);
 
     // Status badge — coloured pill: 🟢 Live | 🔒 Pinned
     if (m_frozen) {
-        m_specStatusLabel->setText(u"\U0001F512 Pinned"_s);
+        m_specStatusLabel->setText(u"\U0001F512 Held"_s);
         m_specStatusLabel->setStyleSheet(
                 u"font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px;"
                 u"background: rgba(232,168,64,0.18); color: %1;"_s.arg(tWarn()));
@@ -606,9 +852,9 @@ void ProfileWidget::refreshSpectrumHeader()
     if (!m_wcsLabel.isEmpty()) parts << m_wcsLabel;
     QString text = parts.join(u"  ·  "_s);
     if (m_frozen) {
-        text += u"\nClick the slice again to unpin and resume live updates."_s;
+        text += u"\nHeld at this pixel. Click the slice to resume tracking."_s;
     } else {
-        text += u"\nHover the slice for a live preview; click a pixel to pin its spectrum."_s;
+        text += u"\nHover the slice for a live preview; click a pixel to hold its spectrum."_s;
     }
     m_specMetaLabel->setText(text);
 }
@@ -760,6 +1006,7 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
         m_axisUnit.clear();
         m_axisRestFreqHz = 0.0;
     }
+    const QString prevY = m_yLabelText;
     m_xLabelText = newX;
     m_yLabelText = yLabel.isEmpty() ? u"Intensity"_s : yLabel;
     this->applyAxisTitles();
@@ -768,6 +1015,13 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
     m_lastSpectrumYLabel = yLabel.isEmpty() ? u"intensity"_s     : yLabel;
     ui->plot1->replot();
+    // Show as changed the unit: the stats line, written in the old one, is written again.
+    namespace sr = visivo::spectrumrow;
+    // (the integral is in value x spectral unit, so a change of the spectral axis counts too)
+    if ((sr::writtenUnitOfAxisTitle(prevY) != sr::writtenUnitOfAxisTitle(m_yLabelText)
+         || sr::writtenUnitOfAxisTitle(prevX) != sr::writtenUnitOfAxisTitle(m_xLabelText))
+        && !m_lastSpectrumKey.isEmpty() && !m_lastSpectrumValues.isEmpty())
+        this->refreshSpectrumStats(m_lastSpectrumKey, this->displayedSpectrumValues());
 }
 
 void ProfileWidget::applyAxisTitles()
@@ -799,6 +1053,8 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
         }
         m_baseTickCountX = ui->plot1->xAxis->ticker()->tickCount();
         m_baseTickCountY = ui->plot1->yAxis->ticker()->tickCount();
+        m_baseNumberFormat = ui->plot1->yAxis->numberFormat();
+        m_baseNumberPrecision = ui->plot1->yAxis->numberPrecision();
         if (ui->plot2) {
             m_baseTickCountX2 = ui->plot2->xAxis->ticker()->tickCount();
             m_baseTickCountY2 = ui->plot2->yAxis->ticker()->tickCount();
@@ -847,7 +1103,7 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             axis->ticker()->setTickCount(stacked ? compact : base);
     };
     setTicks(ui->plot1->xAxis, m_baseTickCountX, 4);
-    setTicks(ui->plot1->yAxis, m_baseTickCountY, 3);
+    // (The value ticks of this plot follow its height: applyShortPlotStyle.)
     if (ui->plot2) {
         setTicks(ui->plot2->xAxis, m_baseTickCountX2, 4);
         setTicks(ui->plot2->yAxis, m_baseTickCountY2, 3);
@@ -874,6 +1130,7 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
         ui->plot2->replot();
     }
     this->applyAxisTitles();
+    this->applyShortPlotStyle();
     ui->plot1->replot();
     if (stacked && !m_wheelRouted) {
         // A wheel over the plot's title (outside its axis area) zooms it too.
@@ -885,29 +1142,23 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
     }
 }
 
-// ── Pane migration: hide inline chrome + public action wrappers ───────────────
+// ── Calls from the host window ───────────────────────────────────────────────
 
-void ProfileWidget::setPaneChromeHidden(bool hidden)
+int ProfileWidget::chromeHeight() const
 {
-    // Embedded pane products drive their controls from Inspector › Analysis, so hide the inline
-    // header toolbar, stats bar and save footer, leaving just the plot. Standalone windows keep
-    // them. Built lazily by setupSpectrumPlot() — guard each pointer.
-    if (m_specHeader)   m_specHeader->setVisible(!hidden);
-    if (m_specStatsBar) m_specStatsBar->setVisible(!hidden);
-    if (m_specFooter)   m_specFooter->setVisible(!hidden);
+    int h = 0;
+    for (const QWidget *w : { static_cast<const QWidget *>(m_specHeader),
+                              static_cast<const QWidget *>(m_specStatsBar),
+                              static_cast<const QWidget *>(m_specFooter) })
+        if (w && !w->isHidden())
+            h += w->sizeHint().height();
+    return h;
 }
 
-void ProfileWidget::applySmoothingCode(int code)
+int ProfileWidget::compactChromeHeight() const
 {
-    if (!m_smoothCombo) return;
-    const int idx = m_smoothCombo->findData(code);
-    if (idx >= 0)
-        m_smoothCombo->setCurrentIndex(idx);   // → currentIndexChanged → applySmoothAndReplot
-}
-
-int ProfileWidget::smoothingCode() const
-{
-    return m_smoothCombo ? m_smoothCombo->currentData().toInt() : 0;
+    // One line: the smoothing box (the tallest control) and the header's slim margins.
+    return (m_smoothCombo ? m_smoothCombo->sizeHint().height() : 24) + 8;
 }
 
 void ProfileWidget::fitGaussianNow()        { this->requestLineFit(); }
@@ -935,10 +1186,7 @@ void ProfileWidget::clearFitNow()
         ui->plot1->replot();
     emit spectrumChanged();   // the Inspector's Clear Fit greys itself out again
 }
-void ProfileWidget::loadLinesFromFile()     { this->loadLineIdFile(); }
-void ProfileWidget::clearLines()            { this->clearLineIdOverlay(); }
 void ProfileWidget::saveSpectrumCsvNow()    { this->saveSpectrumCsv(); }
-void ProfileWidget::saveSpectrumPngNow()    { this->savePlot1Png(); }
 
 QString ProfileWidget::spectrumXAxisLabel() const
 {
@@ -950,11 +1198,6 @@ QString ProfileWidget::statsText() const
     return m_specStatsLabel ? m_specStatsLabel->text() : QString();
 }
 
-QString ProfileWidget::statsToolTip() const
-{
-    return m_specStatsLabel ? m_specStatsLabel->toolTip() : QString();
-}
-
 void ProfileWidget::refreshSpectrumStats(const QVector<double> &spectralKey,
                                          const QVector<double> &values)
 {
@@ -963,83 +1206,11 @@ void ProfileWidget::refreshSpectrumStats(const QVector<double> &spectralKey,
         emit spectrumChanged();
         return;
     }
-
-    double mn = std::numeric_limits<double>::infinity();
-    double mx = -std::numeric_limits<double>::infinity();
-    double sum = 0.0;
-    double sumSq = 0.0;
-    int n = 0;
-    for (double v : values) {
-        if (std::isfinite(v)) {
-            mn = std::min(mn, v);
-            mx = std::max(mx, v);
-            sum += v;
-            sumSq += v * v;
-            ++n;
-        }
-    }
-    if (n == 0) {
-        m_specStatsLabel->setText(u"N=0 (all NaN)"_s);
-        emit spectrumChanged();
-        return;
-    }
-    const double mean = sum / n;
-    // Population RMS (root-mean-square of the values themselves — useful as
-    // a quick noise indicator on line-free spectra; for the "RMS of residuals
-    // around the mean" use sqrt(variance) instead).
-    const double rms = std::sqrt(sumSq / n);
-
-    // Integrated flux: rectangular sum f * dv, where dv comes from the median
-    // channel spacing on the X axis. This is a useful science readout
-    // (column density proxy, line flux) and matches what moment-0 would
-    // give over the same range.
-    double integral = std::numeric_limits<double>::quiet_NaN();
-    if (spectralKey.size() == values.size() && spectralKey.size() >= 2) {
-        QVector<double> deltas;
-        deltas.reserve(spectralKey.size() - 1);
-        for (int i = 1; i < spectralKey.size(); ++i) {
-            deltas.push_back(std::abs(spectralKey[i] - spectralKey[i - 1]));
-        }
-        std::sort(deltas.begin(), deltas.end());
-        const double dv = deltas[deltas.size() / 2];
-        double s = 0.0;
-        for (double v : values) {
-            if (std::isfinite(v)) s += v;
-        }
-        integral = s * dv;
-    }
-
-    auto fmt = [](double v) -> QString {
-        return QString::number(v, 'g', 6);
-    };
-
-    // Robust pair: the median, and σ = 1.4826·MAD — the noise of a line-free
-    // spectrum that one bright line barely moves (RMS includes the line).
-    QVector<double> finite;
-    finite.reserve(n);
-    for (double v : values)
-        if (std::isfinite(v))
-            finite.push_back(v);
-    const auto medianOf = [](QVector<double> &v) {
-        const auto mid = v.begin() + v.size() / 2;
-        std::nth_element(v.begin(), mid, v.end());
-        double m = *mid;
-        if (v.size() % 2 == 0)
-            m = 0.5 * (m + *std::max_element(v.begin(), mid));
-        return m;
-    };
-    const double median = medianOf(finite);
-    for (double &v : finite)
-        v = std::abs(v - median);
-    const double sigmaMad = 1.4826 * medianOf(finite);
-
-    QString text = u"N=%1   Min=%2   Max=%3   Mean=%4   RMS=%5   Median=%6   \u03c3(MAD)=%7"_s
-                           .arg(n).arg(fmt(mn)).arg(fmt(mx)).arg(fmt(mean)).arg(fmt(rms))
-                           .arg(fmt(median)).arg(fmt(sigmaMad));
-    if (std::isfinite(integral)) {
-        text += u"   ∫=%1"_s.arg(fmt(integral));
-    }
-    m_specStatsLabel->setText(text);
+    // The figures carry the unit the value axis names, which follows Show as.
+    const visivo::spectrumstats::Stats stats = visivo::spectrumstats::compute(spectralKey, values);
+    m_specStatsLabel->setText(visivo::spectrumstats::text(
+            stats, visivo::spectrumrow::writtenUnitOfAxisTitle(m_yLabelText),
+            visivo::spectrumrow::writtenUnitOfAxisTitle(m_xLabelText)));
     emit spectrumChanged();
 }
 
@@ -1838,7 +2009,7 @@ void ProfileWidget::plotSpectrum(double x, double y, bool live)
     ui->plot1->graph(0)->setData(key, values);   // graph(0) is always the live series
     if (!m_pinnedGraphs.isEmpty()) {
         ui->plot1->graph(0)->setName(u"Current"_s);
-        ui->plot1->legend->setVisible(true);
+        this->setLegendShown(true);
         applyPinnedLegendTheme();
     }
     ui->plot1->rescaleAxes();
@@ -1893,7 +2064,7 @@ void ProfileWidget::updateSpectrumPlot(const QVector<double> &key, const QVector
     live0->setData(key, values);
     live0->setName(haveOverlay ? m_overlayPrimaryName
                                : havePins ? u"Current"_s : QString());
-    ui->plot1->legend->setVisible(havePins || haveOverlay);
+    this->setLegendShown(havePins || haveOverlay);
     if (havePins || haveOverlay) applyPinnedLegendTheme();
     this->rescaleToData();
     if (auto *titleElement = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
@@ -1943,7 +2114,7 @@ void ProfileWidget::updateSpectrumPlotSeries(const QVector<double> &key,
     ui->plot1->graph(1)->setData(key, secondaryValues);
     ui->plot1->graph(1)->setName(secondaryLabel);
     ui->plot1->graph(1)->setPen(QPen(QColor(255, 170, 0), 2.0));
-    ui->plot1->legend->setVisible(true);
+    this->setLegendShown(true);
     if (m_darkTheme) {
         ui->plot1->legend->setBrush(QColor(tHeaderBg()));
         ui->plot1->legend->setBorderPen(QPen(QColor(tBorder())));
@@ -2014,7 +2185,7 @@ void ProfileWidget::pinCurrentSpectrum(const QString &label)
 
     // With at least one pin the legend becomes meaningful; label the live curve.
     if (ui->plot1->graphCount() > 0) ui->plot1->graph(0)->setName(u"Current"_s);
-    ui->plot1->legend->setVisible(true);
+    this->setLegendShown(true);
     applyPinnedLegendTheme();
     ui->plot1->replot();
     refreshPinButtons();
@@ -2027,9 +2198,11 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
     for (QCPGraph *g : m_overlayGraphs)
         ui->plot1->removeGraph(g);
     m_overlayGraphs.clear();
+    m_overlayTags.clear();
     m_overlayPrimaryName = primaryName;
     m_overlayPrimaryColour = primaryColour;
     for (const OverlayCurve &c : curves) {
+        m_overlayTags << c.tag;
         auto *g = ui->plot1->addGraph();
         g->setData(c.key, c.values);
         QPen pen(c.colour.isValid() ? c.colour : QColor(160, 160, 160));
@@ -2045,7 +2218,7 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
                        1.5));
     live0->setName(haveOverlay ? primaryName
                                : m_pinnedGraphs.isEmpty() ? QString() : u"Current"_s);
-    ui->plot1->legend->setVisible(haveOverlay || !m_pinnedGraphs.isEmpty());
+    this->setLegendShown(haveOverlay || !m_pinnedGraphs.isEmpty());
     if (ui->plot1->legend->visible()) applyPinnedLegendTheme();
     this->rescaleToData();
     ui->plot1->replot();
@@ -2060,7 +2233,7 @@ void ProfileWidget::clearPinnedSpectra()
     m_pinnedGraphs.clear();
     // The host's overlay curves are not pins: their legend stays.
     const bool haveOverlay = !m_overlayGraphs.isEmpty();
-    ui->plot1->legend->setVisible(haveOverlay);
+    this->setLegendShown(haveOverlay);
     if (ui->plot1->graphCount() > 0)
         ui->plot1->graph(0)->setName(haveOverlay ? m_overlayPrimaryName : QString());
     ui->plot1->replot();
@@ -2234,6 +2407,8 @@ void ProfileWidget::resizeEvent(QResizeEvent *e)
     QWidget::resizeEvent(e);
     if (hostedInRow())
         this->applyCompactForHeight();
+    else
+        this->updateChromeForHeight();
 }
 
 QSize ProfileWidget::minimumSizeHint() const

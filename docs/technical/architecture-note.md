@@ -1370,6 +1370,15 @@ pane under the 1 / 2 / 4 grid:
   `showXAxis()` says which plots keep the x tick labels and title (the bottom of
   a run on one axis); `ProfileWidget::setStackedStyle()` hides them on the
   others and tightens fonts and margins.
+- **Opening height.** `applyRowHeight()` floors the row at `rowFloorFor()`: its
+  bar, the hint line, the first plot's compact header and the plot itself
+  (`kLonePlotHeight` for a lone one, which leaves `kMinCurveHeight` between the
+  axes), capped at `kMaxFraction` of the grid. A divider drag sets
+  `m_rowUserSized` and the floor falls back to `kMinRowHeight` until the row is
+  closed. `ProfileWidget::applyShortPlotStyle()` (plot resize) sets the value
+  tick count from the plot-area height (`yTickCountFor()`), writes them short
+  below `shortTickLabels()`, and moves the legend into its own cell beside the
+  plot (`legendBesidePlot()`, `placeLegend()`) instead of the inset layout.
 - **Alignment.** `QCPMarginGroup` cannot span separate plots, so
   `alignRowPlots()` (debounced) reads each plot's natural left and right margin
   (`ProfileWidget::naturalPlotAreaMargins()`) and gives all of them the widest
@@ -1400,10 +1409,25 @@ pane under the 1 / 2 / 4 grid:
   removed in `removeProduct`) empties and deletes the plots it no longer needs
   and drops the curve from `m_rowSpectra`; the product's own data is released by
   the existing removal path.
-- **Inspector.** `updateSpectrumInspectorControls()` targets the row's focused
-  plot when the row is selected, else the active pane's spectrum, else the plot
-  that draws a running tool's live spectrum; `spectrumProductOf()` maps a
-  `ProfileWidget` back to its product for the line fit.
+- **Plot controls and target (#982).** Each plot is a `ProfileWidget` with its
+  own header (smoothing, fit and range, lines, compare), stats line and save
+  footer, as in the image window; there is no SPECTRUM block in Inspector ▸
+  Analysis. `updateSpectrumTarget()` sets `m_spectrumTarget`, the plot the line
+  fit and the LTE fit act on: the row's focused plot when the row is selected,
+  else the active pane's spectrum, else the plot that draws a running tool's
+  live spectrum. `spectrumProductOf()` maps a `ProfileWidget` back to its
+  product.
+- **Row header.** Keep (+) acts on the live curve the row shows
+  (`SpectrumRowModel.h::keepChoice()`): Pin Spectrum for the probe's, Analyse
+  Region for the region's, off when the row holds only kept curves. `Region ▾`
+  reuses the Tools ▸ Regions actions, `Fit Lines…` mirrors `m_actLineFit`. The
+  hint (`keepHint()`) shows while the row holds one live curve.
+- **Remove.** A right-click on a curve (`ProfileWidget::curveMenuRequested`,
+  curves named by `setPrimaryTag` / `OverlayCurve::tag`) offers *Close*
+  (`removeSpectrumFromRow`) and, for a kept spectrum, *Remove from Session*
+  (`SessionDataTree::appendRemoveAction`). Delete or Backspace with focus in the
+  row does the same for the selected plot's main curve
+  (`deleteRowSelection()`).
 
 ### The result-plot row of the image window (#862)
 

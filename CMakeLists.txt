@@ -449,6 +449,7 @@ set(PROJECT_SOURCES
         src/gui/CubeRenderHint.h
         src/gui/PaneLayoutModel.h
         src/gui/SpectrumRowModel.h
+        src/gui/SpectrumStatsText.h
         src/gui/ResultPlotRow.cpp
         src/gui/ResultPlotRow.h
         src/gui/ResultPlotRowModel.h

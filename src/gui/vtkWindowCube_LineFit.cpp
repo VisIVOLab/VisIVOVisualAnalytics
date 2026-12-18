@@ -57,9 +57,9 @@ void vtkWindowCube::setupLineFitTool()
     m_lineFitSettings->hide();
 
     QObject::connect(m_actLineFit, &QAction::toggled, this, [this](bool on) {
-        if (m_specInspFitLines) {
-            const QSignalBlocker blocker(m_specInspFitLines);
-            m_specInspFitLines->setChecked(on);
+        if (m_rowFitLinesBtn) {   // the row header's button mirrors the tool
+            const QSignalBlocker blocker(m_rowFitLinesBtn);
+            m_rowFitLinesBtn->setChecked(on);
         }
         if (on) {
             this->refreshLineFitTarget();
@@ -96,7 +96,7 @@ void vtkWindowCube::refreshLineFitTarget()
 {
     if (!m_lineFitSettings)
         return;
-    ProfileWidget *target = m_specInspTarget.data();
+    ProfileWidget *target = m_spectrumTarget.data();
     if (target != m_lineFitTarget.data()) {
         if (m_lineFitTarget)
             m_lineFitTarget->cancelRangePick();

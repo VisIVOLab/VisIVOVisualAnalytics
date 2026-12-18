@@ -102,6 +102,35 @@ void vtkWindowCube::rescaleProbeSpectrum(double factor)
     this->refreshSpectrumRowCurve(m_spectrumLiveId);
 }
 
+void vtkWindowCube::rescaleRecordedSpectra(double factor)
+{
+    // The live probe spectrum was done by rescaleProbeSpectrum (its title already carries the new
+    // unit, so it is not "recorded in the old one" here). The full-resolution curves the live
+    // region spectrum caches are in the unit they were asked in.
+    m_regionFullResCache.clear();
+    const QString toUnit = visivo::spectrumrow::writtenUnitOfAxisTitle(this->intensityAxisLabel());
+    QStringList changed;
+    for (auto it = m_products1d.begin(); it != m_products1d.end(); ++it) {
+        Spectrum1D &s = it.value();
+        if (visivo::spectrumrow::rescaleRecorded(s.values, s.yLabel, s.unit, factor,
+                                                 m_spectrumUnitFrom, toUnit))
+            changed << it.key();
+    }
+    if (changed.isEmpty())
+        return;
+    // A pane that shows one of them, and the row, are loaded again from the product: curve, axis
+    // titles and statistics in step.
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view.kind == ViewId::Product && changed.contains(m_slots[i].view.productId)
+            && m_paneSpectra[i])
+            this->loadSpectrumView(m_paneSpectra[i], m_slots[i].view.productId);
+    for (const QString &id : std::as_const(changed))
+        if (m_rowSpectra.contains(id)) {
+            this->rebuildSpectrumRow();   // the units now agree: curves may share a plot again
+            break;
+        }
+}
+
 void vtkWindowCube::rescaleVolumeColourState(double factor)
 {
     // Every number of the 3-D colour state is in the unit shown, whichever view
@@ -183,6 +212,7 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     // setIntensityUnit() has already relabelled them: they follow the factor, or
     // "Pin Spectrum" would save the old numbers under the new unit.
     this->rescaleProbeSpectrum(factor);
+    this->rescaleRecordedSpectra(factor);
 
     // Then the data again, in the new unit: the planes seen so far were read in
     // the old one, and so were the exact probe value, the cube's statistics and
@@ -200,9 +230,8 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     this->m_cubeStatsRequested = false;
     this->m_fullCubeStats = BackendCubeStatsResult{};
     this->fetchCubeStatsAsync();
-    // The live region spectrum is not a record: drawn again in the new unit.
-    if (!m_regionLiveId.isEmpty())
-        this->runLiveRegionSpectrum(/*allowFullRes=*/true, /*force=*/true);
+    // The live region spectrum was rescaled with the other spectra above: drawing it again here
+    // would read the 3-D preview, which is still in the old unit until the new one arrives.
     // The reload above swaps the data in later; until then the mode stays as it is.
     this->applyCube3dMode();
 }
