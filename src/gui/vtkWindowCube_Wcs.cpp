@@ -15,6 +15,7 @@
 #include "qcustomplot.h"
 #include "ColorMaps.h"
 #include "ChannelOverlay.h"
+#include "SpectralStripText.h"
 #include "CubeUiAssembler.h"
 #include "CubeVRController.h"
 #include "DiagnosticsWindow.h"
@@ -287,6 +288,45 @@ QString vtkWindowCube::formatSpectralAxisValue(double datasetVoxelIndex, int pre
         return QString::number(value, 'g', precision) + suffix;
     }
     return u"%1 %2"_s.arg(QString::number(value, 'g', precision), descriptor.unit) + suffix;
+}
+
+QString vtkWindowCube::formatSpectralStripValue(double datasetVoxelIndex) const
+{
+    const auto descriptor = this->spectralAxisDescriptor();
+    bool ok = false;
+    const double value = this->spectralAxisValue(datasetVoxelIndex, &ok);
+    if (descriptor.kind == SpectralAxisKind::Channel || !descriptor.physical || !ok)
+        return this->formatSpectralAxisValue(datasetVoxelIndex);
+    // The channel's width: to the next channel, or to the previous one at the end of the axis.
+    bool okNext = false;
+    double next = this->spectralAxisValue(datasetVoxelIndex + 1.0, &okNext);
+    if (!okNext || next == value)
+        next = this->spectralAxisValue(datasetVoxelIndex - 1.0, &okNext);
+    const double step = okNext ? next - value : 0.0;
+    const QString frame = this->m_spectralAxis.tableActive ? this->m_spectralAxis.frameName
+                                                           : this->m_spectralAxis.nativeFrame;
+    const QString text = visivo::spectral::stripValueText(value, step, descriptor.unit, frame);
+    return text.isEmpty() ? this->formatSpectralAxisValue(datasetVoxelIndex) : text;
+}
+
+void vtkWindowCube::setSpectralReadout(double datasetVoxelIndex)
+{
+    // The strips show the short text; the full-precision value is their tooltip.
+    ui->lineSpectral->setText(this->formatSpectralStripValue(datasetVoxelIndex));
+    ui->lineSpectral->setProperty("fullPrecision", this->formatSpectralAxisValue(datasetVoxelIndex));
+}
+
+void vtkWindowCube::setSpectralReadoutText(const QString &text)
+{
+    ui->lineSpectral->setText(text);
+    ui->lineSpectral->setProperty("fullPrecision", QVariant());
+}
+
+void vtkWindowCube::pushSpectralReadout(ChannelOverlay *strip) const
+{
+    if (strip)
+        strip->setSpectralLabel(ui->lineSpectral->text(),
+                                ui->lineSpectral->property("fullPrecision").toString());
 }
 
 QString vtkWindowCube::spectralAxisTitle() const
@@ -1660,11 +1700,10 @@ void vtkWindowCube::applySpectralAxisChange()
     // headers, every live plot. Spectra kept as products keep the axis they
     // were measured on (they are records); new ones take this one.
     // The channel on the slider (the displayed index may not be set yet).
-    ui->lineSpectral->setText(this->formatSpectralAxisValue(
-            this->clampRemoteSliceIndex(ui->spinSlice->value() - 1)));
+    this->setSpectralReadout(this->clampRemoteSliceIndex(ui->spinSlice->value() - 1));
     // The channel scrubber(s) at the bottom of the views name the channel by it too.
     for (ChannelOverlay *co : this->channelOverlays())
-        co->setSpectralLabel(ui->lineSpectral->text());
+        this->pushSpectralReadout(co);
     // The live probe spectrum first, so the plots that draw it (a pane, the spectrum row) are
     // laid out for the axis once, with its curve already on it.
     this->remapLiveProbeSpectrum();

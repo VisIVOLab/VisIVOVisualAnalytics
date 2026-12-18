@@ -185,10 +185,10 @@ void vtkWindowCube::syncSliceAxisUi()
     ui->labelSliceHdr->setToolTip(
             u"The slice is taken along %1: planes of constant %1, stepped with the slider or "
             u"at a typed coordinate (Inspector, Slice)."_s.arg(letter));
-    ui->lineSpectral->setText(this->sliceCoordinateText(shown));
+    this->setSpectralReadoutText(this->sliceCoordinateText(shown));
     for (ChannelOverlay *co : this->channelOverlays()) {
         co->setChannel(shown + 1);
-        co->setSpectralLabel(ui->lineSpectral->text());
+        this->pushSpectralReadout(co);
     }
     if (m_sliceAxisCombo) {
         const QSignalBlocker block(m_sliceAxisCombo);

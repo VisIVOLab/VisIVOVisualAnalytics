@@ -91,8 +91,8 @@ velocity.
 ### Measure it
 
 11. With the selection still on screen, choose *Tools ▸ Sources & Kinematics
-    ▸ Kinematic Model Overlay…*. In the *Tilted-Ring Kinematic Model* dialog,
-    press *Fit from the lasso selection*.
+    ▸ Kinematic Model Overlay*. In *Inspector ▸ Parameters*, press
+    *Fit from the lasso selection*.
 
 12. The fit adds rows to *Session Data*: the selection's velocity field, the
     model and residual maps, the integrated spectrum, and *Source properties*

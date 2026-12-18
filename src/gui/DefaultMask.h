@@ -263,6 +263,22 @@ inline Excluded excludedValue(int blendMode, double dataMax, double span, float 
     return e;
 }
 
+/// How the volume reads between voxels in a blend mode: nearest (the voxels as they
+/// are) or linear (blended between neighbours). MinIP reads nearest: it takes the smallest sample on the
+/// ray, and a linear sample between a real voxel and an excluded or blank one is
+/// a value that exists nowhere in the data. Between a voxel and the excluded value
+/// above the data it climbs through the opacity's plateau and is drawn opaque in
+/// the top colour, a bright rim along the edge of the footprint and of the cut;
+/// between a voxel and the blank value below it, it is the smallest sample on
+/// every ray that grazes the edge. Nearest has only the voxels' own values.
+/// Composite and MIP are not changed.
+enum class Interpolation { Linear, Nearest };
+
+inline Interpolation interpolationFor(int blendMode)
+{
+    return blendMode == kMinIntensityBlend ? Interpolation::Nearest : Interpolation::Linear;
+}
+
 /// The largest finite value of ``count`` voxels (nothing if none is finite).
 inline std::optional<double> finiteMax(const float *values, std::size_t count)
 {

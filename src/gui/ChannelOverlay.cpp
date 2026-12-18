@@ -149,10 +149,10 @@ void ChannelOverlay::setChannel(int channel)
     m_chValue->setText(QString::number(channel));
 }
 
-void ChannelOverlay::setSpectralLabel(const QString &textWithUnit)
+void ChannelOverlay::setSpectralLabel(const QString &textWithUnit, const QString &fullPrecision)
 {
     m_spectralFull = textWithUnit;
-    m_vValue->setToolTip(textWithUnit);
+    m_vValue->setToolTip(fullPrecision.isEmpty() ? textWithUnit : fullPrecision);
     refreshSpectralLabel();
 }
 

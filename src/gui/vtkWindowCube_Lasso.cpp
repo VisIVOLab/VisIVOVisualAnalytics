@@ -172,13 +172,11 @@ void vtkWindowCube::setKinematicLassoActive(bool active)
         // Keep the mouse/keyboard focus on the 3-D view so the very first click
         // selects instead of being spent re-focusing the widget.
         ui->vtkCube->setFocus(Qt::OtherFocusReason);
-        if (!this->m_lassoHasSeed) this->showLassoHint(true);
         this->statusBar()->showMessage(
                 u"Kinematic Lasso: drag to rotate, then double-click a source to select it."_s, 0);
     } else {
         if (this->m_lassoReleaseTag) { iren->RemoveObserver(this->m_lassoReleaseTag); this->m_lassoReleaseTag = 0; }
         ui->vtkCube->setCursor(Qt::ArrowCursor);
-        this->showLassoHint(false);
         // Un-checking the tool CLOSES it: the selection it drew goes with it, along
         // with any 2-D refinement, and the Parameters tab is handed back. Leaving
         // the green surface behind with no controls to Apply or Clear it is the
@@ -196,42 +194,6 @@ void vtkWindowCube::setKinematicLassoActive(bool active)
         }
         this->statusBar()->clearMessage();
     }
-}
-
-void vtkWindowCube::showLassoHint(bool on)
-{
-    auto *renderer = ui->vtkCube && ui->vtkCube->renderWindow()
-            ? ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer() : nullptr;
-    if (!on && !renderer) {
-        this->m_lassoHintActor = nullptr;   // renderer already gone (teardown) → just release
-        return;
-    }
-    if (!renderer) {
-        return;
-    }
-    if (on) {
-        if (!this->m_lassoHintActor) {
-            this->m_lassoHintActor = vtkSmartPointer<vtkTextActor>::New();
-            this->m_lassoHintActor->SetInput(
-                    "Drag to rotate.  Double-click a source to select it.   "
-                    "(Shift = add,  Alt = subtract)");
-            auto *tp = this->m_lassoHintActor->GetTextProperty();
-            tp->SetFontSize(13);
-            tp->SetJustificationToCentered();
-            tp->SetVerticalJustificationToTop();
-            tp->SetColor(0.62, 0.78, 0.68);      // muted green — informative, not shouting
-            tp->SetOpacity(0.75);
-            tp->SetShadow(0);
-            this->m_lassoHintActor->GetPositionCoordinate()
-                    ->SetCoordinateSystemToNormalizedViewport();
-            this->m_lassoHintActor->SetPosition(0.5, 0.985);
-            renderer->AddActor2D(this->m_lassoHintActor);
-        }
-    } else if (this->m_lassoHintActor) {
-        renderer->RemoveActor2D(this->m_lassoHintActor);
-        this->m_lassoHintActor = nullptr;
-    }
-    if (ui->vtkCube->renderWindow()) ui->vtkCube->renderWindow()->Render();
 }
 
 // Selection handler — bound to the LEFT DOUBLE-click (single drag rotates freely).
@@ -374,6 +336,7 @@ void vtkWindowCube::onLassoRelease()
         this->m_lassoAddSeeds.clear();
         this->m_lassoSubSeeds.clear();
         this->m_lassoHasSeed = true;
+        this->refreshToolHints();   // a source is picked: the prompt has done its job
     }
     this->requestLassoSelection();
 }
@@ -580,7 +543,6 @@ void vtkWindowCube::onLassoSelectReady()
         if (pending) this->requestLassoSelection();
         return;
     }
-    this->showLassoHint(false);   // a source is selected → the prompt has done its job
     this->presentLassoSelection(r);
     if (!(ui->vtkCube && ui->vtkCube->renderWindow()
           && ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer())) {
@@ -720,7 +682,6 @@ vtkWindowCube::LassoLevels vtkWindowCube::showLassoSelectionFromLevels(int reach
     r.noiseWhere = this->m_lassoLevelsNoiseWhere;
     r.trimBox = lv.trimBox;
 
-    this->showLassoHint(false);
     this->presentLassoSelection(r);
     if (this->m_lassoCountLabel) {
         this->m_lassoCountLabel->setText(u"%1 voxels selected"_s.arg(sel.count));
@@ -1719,8 +1680,6 @@ void vtkWindowCube::clearKinematicLassoSelection()
     }
     this->refreshLassoChannelProfile();
     if (this->m_lassoCountLabel) this->m_lassoCountLabel->setText(u"-"_s);
-    // Back to the start: re-arm the call-to-action so it's obvious a click is needed.
-    if (this->m_lassoActive) this->showLassoHint(true);
     this->refreshPaneActiveStyles();   // Esc has nothing left to close here
 }
 

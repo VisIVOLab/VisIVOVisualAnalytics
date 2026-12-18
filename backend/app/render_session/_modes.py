@@ -275,6 +275,14 @@ class ModesMixin:
             self._volume_mapper.SetBlendModeToMinimumIntensity()
         else:
             self._volume_mapper.SetBlendModeToComposite()
+        # MinIP reads the voxels as they are: a linear sample between a voxel and
+        # a blank or excluded neighbour is a value of its own, drawn as a bright
+        # rim along the footprint edge. MIP and Composite stay linear.
+        if self._volume_property is not None:
+            if blend_mode == 2:
+                self._volume_property.SetInterpolationTypeToNearest()
+            else:
+                self._volume_property.SetInterpolationTypeToLinear()
         # Through the mask the excluded voxels hold a different value in a
         # minimum-intensity projection than in the others.
         if getattr(self, "_line_mask_on", False):
