@@ -2531,13 +2531,16 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 // The path is finished and its diagram is up: the tool goes off, as every tool
                 // does after its result. The path stays on the image (pvDiagramWidget is
                 // non-null now) and its diagram follows it; Edit path in the diagram, or
-                // Extract PV Diagram again, resumes editing it. A live edit (interactive) is
-                // the tool already in use and stays on, and so does a path the user has begun
-                // to change or replace while this one was computed.
+                // Extract PV Diagram again, resumes editing it, and then stays on until it is
+                // switched off. A path the user is changing or replacing while this one was
+                // computed (a drag, or a queued edit) keeps the tool on; once that edit has
+                // returned and nothing is in progress, it goes off too (the first diagram may
+                // have been overtaken by a drag, or may have failed).
                 // (A queued live edit makes the controller busy: the user is already editing.)
-                const bool pathFinished = !result.interactive && this->pvValid
-                        && !this->pvDragging && this->m_pvEdit == PvEdit::None
+                const bool idle = this->pvValid && !this->pvDragging
+                        && this->m_pvEdit == PvEdit::None
                         && !(this->pvController && this->pvController->isBusy());
+                const bool pathFinished = idle && (!result.interactive || !m_pvResumedEditing);
                 if (pathFinished && ToolRowText::releasePanelTool(this->actionExtractPvDiagram)) {
                     this->statusBar()->showMessage(
                             u"PV diagram ready. Edit path (in the diagram, or Tools ▸ Extract "
@@ -4898,6 +4901,8 @@ void vtkWindowCube::finalizePvInteraction()
 void vtkWindowCube::setPvModeActive(bool active)
 {
     this->pvModeActive = active;
+    if (!active)
+        this->m_pvResumedEditing = false;
     if (this->pvDiagramWidget)
         this->pvDiagramWidget->setPathEditing(active);   // the diagram's Edit path button follows
     if (!active) {
@@ -4942,10 +4947,12 @@ void vtkWindowCube::setPvModeActive(bool active)
         // A diagram is open (or its first result is on the way): PV mode resumes
         // EDITING its path instead of wiping it.
         this->pvValid = true;
+        this->m_pvResumedEditing = true;
         this->statusBar()->showMessage(
                 u"Editing the PV path: drag a vertex or the path (Shift: rotate). "
                 u"New path… in the diagram starts over."_s, 6000);
     } else {
+        this->m_pvResumedEditing = false;
         this->pvValid = false;
         this->clearPv();
         this->statusBar()->showMessage(pvpath::drawingHint(0));
@@ -12610,6 +12617,27 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
     return productId;
 }
 
+QString vtkWindowCube::keptProbeSpectrum() const
+{
+    if (m_lastProbeValues.isEmpty())
+        return {};
+    for (auto it = m_products1d.cbegin(); it != m_products1d.cend(); ++it) {
+        if (it.key() == m_spectrumLiveId)
+            continue;   // the live preview is the curve itself, not a kept copy
+        const Spectrum1D &s = it.value();
+        if (visivo::spectrumrow::isKeptCopy(m_lastProbeVoxel[0], m_lastProbeVoxel[1],
+                                            m_lastProbeValues, s.pixelX, s.pixelY, s.values))
+            return it.key();
+    }
+    return {};
+}
+
+QString vtkWindowCube::keptProbeSpectrumLabel() const
+{
+    const QString id = this->keptProbeSpectrum();
+    return id.isEmpty() ? QString() : m_products1d.value(id).label;
+}
+
 void vtkWindowCube::pinCurrentSpectrum()
 {
     // #5: promote the current probe spectrum to a first-class 1-D product — it appears in the
@@ -12623,16 +12651,13 @@ void vtkWindowCube::pinCurrentSpectrum()
     if (this->probeCurveKept()) {
         this->statusBar()->showMessage(
                 u"This spectrum is already kept as %1. Click another pixel to keep a different one."_s
-                        .arg(m_lastProbeSpectrumProduct),
+                        .arg(this->keptProbeSpectrumLabel()),
                 4000);
         return;
     }
     const int n = ++m_pinnedSpectrumCount;
     const QString productId = this->scopedProductId(QStringLiteral("spectrum%1").arg(n));
     const QString label = QStringLiteral("Spectrum %1").arg(n);
-    m_lastProbeSpectrumPinned = true;   // this curve is a product now; do not promote it twice
-    m_lastProbeSpectrumProduct = label;   // …and the pane says so, by name
-    m_lastProbeSpectrumProductId = productId;
     Spectrum1D s;
     s.key = m_lastProbeKey;
     s.values = m_lastProbeValues;
@@ -13046,7 +13071,7 @@ QString vtkWindowCube::liveSpectrumQualifier() const
     const sr::ProbeState state = !this->probeFrozen ? sr::ProbeState::Live
             : this->probeCurveKept() ? sr::ProbeState::Kept : sr::ProbeState::Held;
     return sr::probeStateText(state, this->probeVoxel[0], this->probeVoxel[1],
-                              m_lastProbeSpectrumProduct);
+                              this->keptProbeSpectrumLabel());
 }
 
 void vtkWindowCube::updateLiveSpectrumHeader()
@@ -13068,7 +13093,7 @@ void vtkWindowCube::updateLiveSpectrumHeader()
             ? u"\U0001F7E2 Live - hover the slice to track, click a pixel to hold its spectrum"_s
             : this->probeCurveKept()
             ? u"\U0001F4BE Saved as \u201C%1\u201D in Session Data  ·  click the slice "
-              u"to resume tracking"_s.arg(m_lastProbeSpectrumProduct)
+              u"to resume tracking"_s.arg(this->keptProbeSpectrumLabel())
             : u"\U0001F512 Held at this pixel - click the slice to resume tracking  ·  "
               u"Keep (+) keeps it in Session Data  ·  "
               u"ending the tool (Extract Spectrum / Esc) keeps it too"_s;

@@ -474,10 +474,8 @@ inline KeepChoice keepChoice(LiveKind selectedLive, bool probeInRow, bool probeH
     return {};
 }
 
-/// Whether the probe's curve stays "kept" when a new reading is written. It does for the same
-/// pixel with the same numbers (the backend's reply for the frozen pixel, a repaint); a
-/// different pixel, or numbers rescaled by a unit switch, is a new curve that Keep (+) may keep
-/// again. Without this, a repeat reading re-armed Keep (+) and the same curve was kept twice.
+/// The same numbers: blank channels (NaN) match each other, and a rounding of the last digits
+/// does not make a different curve (a unit switch rescales the kept copy by a factor).
 inline bool sameCurve(const QVector<double> &a, const QVector<double> &b)
 {
     // Blank channels are NaN and NaN != NaN; a unit switch rescales the kept copy by a factor, so
@@ -494,9 +492,14 @@ inline bool sameCurve(const QVector<double> &a, const QVector<double> &b)
     return true;
 }
 
-inline bool keptCurveSurvives(bool wasKept, bool samePixel, bool sameValues)
+/// Whether a kept product (taken at @p keptPx, @p keptPy with @p keptValues) is the curve probed
+/// at @p px, @p py: the same pixel and the same numbers. Keep (+) is off for such a curve, however
+/// often and in whatever order pixels are probed (pixel A kept, B probed, A again: still kept),
+/// and a product that is removed stops counting.
+inline bool isKeptCopy(int px, int py, const QVector<double> &values, int keptPx, int keptPy,
+                       const QVector<double> &keptValues)
 {
-    return wasKept && samePixel && sameValues;
+    return px >= 0 && py >= 0 && px == keptPx && py == keptPy && sameCurve(values, keptValues);
 }
 
 /// The one line shown while the row holds a single live curve: how to get a second one. Empty

@@ -725,17 +725,10 @@ void vtkWindowCube::applyProbeSpectrum(const QVector<double> &spectral,
     }
 
     // Remember this spectrum so Keep (+) can promote it to a stable product.
-    // The same pixel with the same numbers is the curve already kept (a repeat reply for the
-    // frozen pixel); anything else is a NEW curve that whatever was saved before does not cover.
+    // Whether it is kept is read from the products (same pixel, same numbers), so a repeat reply
+    // for the frozen pixel and a return to a pixel kept earlier are both "kept".
     const bool hadProbeSpectrum = !this->m_lastProbeValues.isEmpty();
     const bool wasKept = this->probeCurveKept();
-    this->m_lastProbeSpectrumPinned = visivo::spectrumrow::keptCurveSurvives(
-            wasKept, this->m_lastProbeVoxel[0] == voxel[0] && this->m_lastProbeVoxel[1] == voxel[1],
-            visivo::spectrumrow::sameCurve(this->m_lastProbeValues, values));
-    if (!this->m_lastProbeSpectrumPinned) {
-        this->m_lastProbeSpectrumProduct.clear();
-        this->m_lastProbeSpectrumProductId.clear();
-    }
     this->m_lastProbeKey = spectral;
     this->m_lastProbeValues = values;
     this->m_lastProbeXLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s

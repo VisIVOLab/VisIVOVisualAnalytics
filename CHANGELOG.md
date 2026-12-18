@@ -17,11 +17,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 - **Pin Spectrum is gone from Tools ▸ Spectral and Analysis.** *Keep (+)* in the Spectra row
   keeps the probe's curve or the selected region's. It is off for a curve that is already kept
-  (the same pixel read again, or a region whose spectrum has its product), so the same spectrum
-  cannot be kept twice, whichever way it is asked for. A new pixel, or numbers rescaled by *Show
-  as*, is a new curve and Keep (+) is on again.
-- **A tool that has produced its result goes off and closes its settings**, in the cube and the
-  image window: Baseline Subtraction (also when it carries a warning, which stays in the status
+  (the same pixel read again or probed again later, or a region whose spectrum has its
+  product), so the same spectrum cannot be kept twice, whichever way it is asked for; removing
+  the kept spectrum turns Keep (+) on again. A new pixel is a new curve.
+- **A tool that has produced its result goes off and closes its settings**, in the cube, and in
+  the image window where the tool exists: Baseline Subtraction (also when it carries a warning, which stays in the status
   line and the product's Provenance), Line-width Map, Compute Moment, Estimate Noise, CO
   Isotopologues (LTE), Stack Cubes, Channel Maps, Kinematic Model, Gaussian Components, Angular
   Power Spectrum, Skeleton / Voids, Isosurface Levels. A failed or cancelled run leaves the tool

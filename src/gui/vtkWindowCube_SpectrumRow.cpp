@@ -843,6 +843,9 @@ void vtkWindowCube::syncRowChrome()
                 : keep.kind == sr::LiveKind::Probe
                         ? u"Keep this spectrum as a product in Session Data. It stays in the "
                           u"row, and the next click on the slice adds another curve beside it."_s
+                : (!this->keptProbeSpectrumLabel().isEmpty() && !m_spectrumLiveId.isEmpty()
+                   && m_rowSpectra.contains(m_spectrumLiveId))
+                        ? u"Already kept as %1."_s.arg(this->keptProbeSpectrumLabel())
                         : u"Keep a live spectrum as a product in Session Data. Probe a pixel "
                           u"(Extract Spectrum) or select a region first."_s);
     }

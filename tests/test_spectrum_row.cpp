@@ -470,38 +470,45 @@ void TestSpectrumRow::keepChoice_keptOnlyOffersNothing()
 
 void TestSpectrumRow::keepChoice_aKeptCurveIsNotOfferedTwice()
 {
-    // The model of the window: keeping adds one product and marks the probed curve as kept; the
-    // curve then survives a repeat reading of the same pixel, and not a different pixel or
-    // rescaled numbers.
+    // The model of the window: Keep (+) adds a product holding the probed pixel and curve, and a
+    // curve is kept while such a product exists, whichever pixels were probed in between.
     using K = sr::LiveKind;
-    int products = 0;
-    bool kept = false;
-    const auto keepClick = [&]() {
-        // The row's Keep (+): what the button does is gated by keepChoice (probe in the row, a
-        // probed curve that is not kept yet).
-        if (sr::keepChoice(K::Probe, true, /*probeHasCurve=*/!kept, false, false).kind == K::Probe) {
-            ++products;
-            kept = true;
-        }
+    struct Kept { int px, py; QVector<double> values; };
+    QList<Kept> products;
+    const QVector<double> a{ 1.0, 2.0, 3.0 }, b{ 4.0, 5.0, 6.0 };
+    const auto isKept = [&](int px, int py, const QVector<double> &v) {
+        for (const Kept &k : std::as_const(products))
+            if (sr::isKeptCopy(px, py, v, k.px, k.py, k.values))
+                return true;
+        return false;
     };
-    keepClick();
-    keepClick();   // the same curve again, by any path
-    QCOMPARE(products, 1);
-    QVERIFY(!sr::keepChoice(K::Probe, true, !kept, false, false).enabled());
+    const auto keepClick = [&](int px, int py, const QVector<double> &v) {
+        if (sr::keepChoice(K::Probe, true, /*probeHasCurve=*/!isKept(px, py, v), false, false).kind
+            == K::Probe)
+            products.append({ px, py, v });
+    };
+    keepClick(3, 4, a);
+    keepClick(3, 4, a);   // the same curve again, by any path
+    QCOMPARE(products.size(), 1);
+    QVERIFY(!sr::keepChoice(K::Probe, true, !isKept(3, 4, a), false, false).enabled());
 
-    // The same pixel read again with the same numbers: still the kept curve.
-    kept = sr::keptCurveSurvives(kept, /*samePixel=*/true, /*sameValues=*/true);
-    keepClick();
-    QCOMPARE(products, 1);
+    // Pixel B is a new curve: Keep (+) is on, and keeping it makes a second product.
+    QVERIFY(sr::keepChoice(K::Probe, true, !isKept(7, 8, b), false, false).enabled());
+    keepClick(7, 8, b);
+    QCOMPARE(products.size(), 2);
 
-    // A new pixel (or numbers rescaled by a unit switch) is a new curve: Keep (+) is on again.
-    kept = sr::keptCurveSurvives(kept, /*samePixel=*/false, true);
-    QVERIFY(!kept);
-    keepClick();
-    QCOMPARE(products, 2);
-    kept = sr::keptCurveSurvives(kept, true, /*sameValues=*/false);
-    QVERIFY(!kept);
-    QVERIFY(!sr::keptCurveSurvives(false, true, true));   // never kept: not kept
+    // Back to pixel A: still kept, so no third copy.
+    QVERIFY(!sr::keepChoice(K::Probe, true, !isKept(3, 4, a), false, false).enabled());
+    keepClick(3, 4, a);
+    QCOMPARE(products.size(), 2);
+
+    // The same numbers at another pixel, or other numbers at the same pixel, are not it.
+    QVERIFY(!isKept(5, 4, a));
+    QVERIFY(!isKept(3, 4, b));
+    // A product that was removed stops counting.
+    products.removeFirst();
+    QVERIFY(!isKept(3, 4, a));
+    QVERIFY(!sr::isKeptCopy(-1, -1, a, -1, -1, a));   // a region's spectrum has no pixel
 }
 
 void TestSpectrumRow::sameCurve_blanksAndRoundingStillMatch()

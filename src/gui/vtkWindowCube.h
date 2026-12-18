@@ -1009,21 +1009,16 @@ private:
     // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum at the probe (live)"
     // product), NOT a floating window. Started/stopped with the probe tool; updated on hover.
     QString m_spectrumLiveId;   ///< the transitory live product id (empty when the tool is off)
-    /// The current probed curve has already been promoted to a SPEC product by an
-    /// Keep (+), so ending the tool must not register it again and Keep (+) is off for it.
-    /// Cleared whenever updateProbePlot() writes a NEW curve.
-    bool m_lastProbeSpectrumPinned{ false };
-    /// Label of that product ("Spectrum 2"), so the pane can SAY the curve is
-    /// already saved. Without it, ending the tool on an already-saved curve
-    /// looked like the spectrum being thrown away.
-    QString m_lastProbeSpectrumProduct;
-    /// Id of that product. The curve counts as kept only while the product exists: removing it
-    /// from the row or Session Data makes Keep (+) available for the same curve again.
-    QString m_lastProbeSpectrumProductId;
-    bool probeCurveKept() const
-    {
-        return m_lastProbeSpectrumPinned && m_products1d.contains(m_lastProbeSpectrumProductId);
-    }
+    /// The product that already holds the probed curve (same pixel, same numbers), or empty.
+    /// A curve is kept exactly while such a product exists: ending the tool must not register
+    /// it again, Keep (+) is off for it (also when the pixel is probed again later), and
+    /// removing the product makes it available again. The live preview is not a kept product.
+    QString keptProbeSpectrum() const;
+    bool probeCurveKept() const { return !this->keptProbeSpectrum().isEmpty(); }
+    /// The label of that product ("Spectrum 2"), so the pane can SAY the curve is already
+    /// saved. Without it, ending the tool on an already-saved curve looked like the spectrum
+    /// being thrown away.
+    QString keptProbeSpectrumLabel() const;
     /// Write the live spectrum pane's state + the two ways out of the tool into
     /// its header (hover tracks / click pins / click again resumes).
     /// "pixel (x, y)  ·  live / saved as … / pinned": the state of the live spectrum, for a pane's
@@ -2802,6 +2797,10 @@ protected:
     /// once finished it joins m_regions and they are cleared.
     RegionMode regionMode{ RegionMode::None };
     bool pvModeActive{ false };
+    /// The tool was switched on over a finished path (Edit path in the diagram, or Extract PV
+    /// Diagram again) to edit it: it then stays on until it is switched off. Without it, the
+    /// tool goes off when a result arrives and the path is idle.
+    bool m_pvResumedEditing{ false };
 
     // ── SAMP actions (issue #130, vtkWindowCube_Samp.cpp) ────────────────────
     /// The SAMP menu (this cube, the clicked position) and the click watch on

@@ -875,7 +875,7 @@ whatever the layout.
   one, else the first added), and *File ▸ Export Selected View* saves its CSV.
   To fit or smooth one spectrum of several, split them or put it in a pane.
 - *Keep (+)* in the row header keeps the live curve the row shows. For the
-  probe's spectrum it runs *Tools ▸ Spectral ▸ Pin Spectrum*: the spectrum
+  probe's spectrum, the spectrum
   becomes a product, stays in the row, and the next click on the slice adds a
   new live curve beside it. For the selected region's live spectrum it does what
   *Analyse Region* does. It is off while the row holds only spectra you already
@@ -923,8 +923,7 @@ image window's plots do. *Inspector ▸ Analysis* lists tools only.
   and switches *Tools ▸ Spectral ▸ Spectral Line Fit* on.
 - *Compare* / *Clear Overlays*: keeps the current curve on the plot as a
   coloured comparison curve with a legend, so spectra of several regions or
-  pixels overlay. Display only; use *Keep (+)* in the row header (or *Tools ▸
-  Spectral ▸ Pin Spectrum*) to keep a curve as a product.
+  pixels overlay. Display only; use *Keep (+)* in the row header to keep a curve as a product.
 - *Save spectrum as PNG…*, *Save spectrum as CSV…*: the picture, or the data as
   two columns with `#` lines giving the dataset, pixel and sky position.
 
