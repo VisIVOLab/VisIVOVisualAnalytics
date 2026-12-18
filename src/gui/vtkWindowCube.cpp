@@ -13936,6 +13936,8 @@ void vtkWindowCube::setupPaneChrome()
     auto *toolbar = new PaneToolbar();
     m_paneToolbar = toolbar;
     m_paneCountToggle = toolbar->paneCountToggle();
+    // The "2" glyph follows the width rule while 1 or 4 panes are shown (#991).
+    toolbar->setStackedSource([this]() { return this->paneStacked(); });
     QObject::connect(toolbar, &PaneToolbar::paneCountRequested, this,
                      [this](int panes) { this->applyPaneLayout(panes); });
     // Second click on the "2" glyph flips the split direction (explicit override,

@@ -135,6 +135,8 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
     // chip. It is there from the start, on one pane; choosing 2 or 4 adds panes.
     auto *toolbar = new PaneToolbar(this->m_paneRoot);
     this->m_paneToolbar = toolbar;
+    // The "2" glyph follows the width rule while 1 or 4 panes are shown (#991).
+    toolbar->setStackedSource([this]() { return this->paneStacked(); });
     column->addWidget(toolbar);
     QObject::connect(toolbar, &PaneToolbar::paneCountRequested, this,
                      &vtkWindowCatalogue3D::requestPaneCount);

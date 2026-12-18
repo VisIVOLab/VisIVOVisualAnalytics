@@ -12,6 +12,8 @@
 #include <QString>
 #include <QWidget>
 
+class QResizeEvent;
+
 #include <functional>
 
 class QAction;
@@ -65,6 +67,11 @@ public:
     /// remembered split direction, also while one or four panes are shown. Does not
     /// emit paneCountRequested.
     void setLayoutState(int panes, bool stacked);
+    /// Where the remembered split direction comes from (the window's own rule: the user's
+    /// choice, else the width of the pane area). While one or four panes are shown, the
+    /// "2" glyph follows it when the strip changes width, so it always shows what a click
+    /// will open. At two panes the glyph shows the layout on screen and is left alone.
+    void setStackedSource(std::function<bool()> source);
     /// The Linked button and the chips need something to link to: with none they are
     /// disabled (they keep their checked state); the chips also need Linked on.
     void setLinkAvailable(bool hasTargets, bool linkedOn);
@@ -72,6 +79,9 @@ public:
     static void setChipChecked(QToolButton *chip, bool checked);
 
     int itemCount() const;
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
 
 signals:
     /// The user chose 1, 2 or 4 panes in the toggle.
@@ -85,6 +95,8 @@ private:
     QToolButton *m_linked{ nullptr };
     QAction *m_stackAction{ nullptr };
     bool m_stacked{ false };
+    std::function<bool()> m_stackedSource;
+    bool m_sourceQueued{ false };   ///< one re-read per burst of resizes
     QList<QToolButton *> m_chips;
     int m_panes{ 1 };
     int m_windowWidgets{ 0 };   ///< widgets added between the toggle and Linked

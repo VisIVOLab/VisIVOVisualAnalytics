@@ -8,7 +8,9 @@
 #include <QColor>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QResizeEvent>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QToolButton>
 
 namespace {
@@ -201,6 +203,29 @@ void PaneToolbar::setLayoutState(int panes, bool stacked)
         m_stackAction->setChecked(stacked);
         m_stackAction->setEnabled(m_panes == 2);
     }
+}
+
+void PaneToolbar::setStackedSource(std::function<bool()> source)
+{
+    m_stackedSource = std::move(source);
+}
+
+void PaneToolbar::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (!m_stackedSource || m_sourceQueued)
+        return;
+    // After the event loop turn: the pane area the window measures is laid out with the
+    // strip, and may not have its new width yet while this event is delivered.
+    m_sourceQueued = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_sourceQueued = false;
+        if (!m_stackedSource || m_panes == 2)
+            return;
+        const bool stacked = m_stackedSource();
+        if (stacked != m_stacked)
+            setLayoutState(m_panes, stacked);
+    });
 }
 
 void PaneToolbar::setLinkAvailable(bool hasTargets, bool linkedOn)
