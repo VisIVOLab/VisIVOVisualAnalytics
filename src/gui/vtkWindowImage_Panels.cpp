@@ -188,8 +188,13 @@ void vtkWindowImage::syncPanelToolbar()
     const int count = on ? visivo::panels::panelCount(this->m_panelLayout) : 1;
     // The direction on screen at two panels; the remembered one otherwise (a 2 x 2 grid
     // has none), so the "2" and the View-menu switch read the same at 1 or 4.
-    this->m_panelToolbar->setLayoutState(count, count == 2 ? visivo::panels::isStacked(this->m_panelLayout)
-                                                           : this->panelsStacked());
+    const bool stacked = count == 2 ? visivo::panels::isStacked(this->m_panelLayout)
+                                    : this->panelsStacked();
+    // A panel filling the view is the one panel on screen: the toggle reads 1 (#993).
+    if (on && this->m_panelMaximised >= 0)
+        this->m_panelToolbar->setMaximised(stacked);
+    else
+        this->m_panelToolbar->setLayoutState(count, stacked);
 }
 
 void vtkWindowImage::requestPanelCount(int panes)
@@ -200,7 +205,12 @@ void vtkWindowImage::requestPanelCount(int panes)
         if (this->panelsActive() && this->m_actPanels)
             this->m_actPanels->setChecked(false);
     } else {
-        this->setPanelLayout(visivo::panels::layoutFor(panes, this->panelsStacked()));
+        const Layout want = visivo::panels::layoutFor(panes, this->panelsStacked());
+        // The layout the maximised panel came from: the panels come back, the layout is the same.
+        if (this->m_panelMaximised >= 0 && want == this->m_panelLayout)
+            this->toggleMaximisedPanel(this->m_panelMaximised);
+        else
+            this->setPanelLayout(want);
     }
     // A refused layout (fewer than two layers) leaves the toolbar where it was.
     this->syncPanelToolbar();
@@ -676,36 +686,14 @@ void vtkWindowImage::layoutPanels()
         this->m_panelChrome->place(panel, pixels[at]);
         gutter = std::max(gutter, this->panelGutterPx(panel, pixels[at].w, pixels[at].h));
     }
-    // The block [axis labels + picture + bar] is centred in each frame: the plot moves right by
-    // half of what the gutter holds beyond this panel's own bars (its margin, or a wider
-    // neighbour's room), and the bar then stands a gap right of the picture (#846).
-    std::vector<int> shifts(static_cast<std::size_t>(count), 0);
-    const double scale = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
-    for (int panel = 0; panel < count; ++panel) {
-        QWidget *host = visivo::panels::panelShown(panel, maximised) && this->m_panelChrome
-                ? this->m_panelChrome->barHost(panel) : nullptr;
-        if (!host)
-            continue;
-        // The axes keep a gutter on the left that the labels as drawn may not fill: the block
-        // starts where the y title does (logical px), once the overlay has measured it.
-        const std::size_t at = static_cast<std::size_t>(panel);
-        const int viewport[2] = { std::max(1, static_cast<int>(std::lround((pixels[at].w - gutter) * scale))),
-                                  std::max(1, static_cast<int>(std::lround(pixels[at].h * scale))) };
-        const CubeGeom::ImageGutter room = this->wcsGutter(viewport);
-        const double axisRoom = room.left / scale;
-        const double drawn = m_wcsDrawn.bottom > 0.0 ? m_wcsDrawn.left / scale : axisRoom;
-        // Right of the picture there is the plot's own margin (room for the last x label) and
-        // then the gutter the bar stands in: the block ends at the bar.
-        shifts[at] = std::max(0, static_cast<int>(std::lround(visivo::colourbar::blockAlongShift(
-                                         { axisRoom, gutter + room.right / scale, 0.0, 0.0 },
-                                         ColourBarColumn::plotSideExtent(host), drawn))));
-    }
+    // Each panel's bar stands at its frame's right edge, in the band every pane shares (#993):
+    // the picture is centred in the room left of it.
     for (int panel = 0; panel < count; ++panel) {
         const std::size_t at = static_cast<std::size_t>(panel);
         if (!visivo::panels::panelShown(panel, maximised))
             continue;
         const visivo::panels::Rect plot = visivo::panels::plotRect(
-                frames[at], width, height, PaneGrid::kHeaderHeight, gutter, shifts[at]);
+                frames[at], width, height, PaneGrid::kHeaderHeight, gutter);
         if (vtkRenderer *ren = this->panelRenderer(panel)) {
             ren->SetViewport(plot.x0, plot.y0, plot.x1, plot.y1);
             ren->SetDraw(true);
@@ -720,39 +708,13 @@ void vtkWindowImage::layoutPanels()
             continue;
         const std::size_t at = static_cast<std::size_t>(panel);
         plots.push_back(visivo::panels::toPixels(
-                visivo::panels::plotRect(frames[at], width, height, PaneGrid::kHeaderHeight, gutter,
-                                         shifts[at]),
+                visivo::panels::plotRect(frames[at], width, height, PaneGrid::kHeaderHeight, gutter),
                 width, height));
     }
     double background[3] = { 0.21, 0.23, 0.25 };
     if (auto *first = this->panelRenderer(maximised >= 0 ? maximised : 0))
         first->GetBackground(background);
     this->m_panelChrome->setPlots(plots, QColor::fromRgbF(background[0], background[1], background[2]));
-    // Each panel's bar a gap right of its picture, as far as the camera fitted the whole picture
-    // into the plot (a zoom or a pan of the user's is not followed).
-    const double dpr = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
-    std::size_t plotAt = 0;
-    for (int panel = 0; panel < count; ++panel) {
-        if (!visivo::panels::panelShown(panel, maximised))
-            continue;
-        const std::size_t at = static_cast<std::size_t>(panel);
-        const visivo::panels::PxRect &plotPx = plots[plotAt++];
-        QWidget *host = this->m_panelChrome ? this->m_panelChrome->barHost(panel) : nullptr;
-        if (!host)
-            continue;
-        const int viewport[2] = { static_cast<int>(std::lround(plotPx.w * dpr)),
-                                  static_cast<int>(std::lround(plotPx.h * dpr)) };
-        const CubeGeom::ImageGutter room = this->wcsGutter(viewport);
-        const visivo::panels::PictureBox picture = visivo::panels::pictureBox(
-                this->m_panelKept, viewport[0], viewport[1], { room.left, room.right, room.bottom, room.top });
-        ColourBarColumn::standBesidePicture(host, pixels[at].w, (plotPx.x - pixels[at].x) + picture.right / dpr);
-        // As tall as the picture and level with it, so the bar never runs down past the x axis
-        // over its labels and title, whatever the panel's shape (#883). The host starts under
-        // the panel's header.
-        const double hostTop = pixels[at].y + std::min(PaneGrid::kHeaderHeight, pixels[at].h);
-        const auto [barTop, barHeight] = visivo::panels::pictureSpan(picture, plotPx.y - hostTop, dpr);
-        ColourBarColumn::setSpanOnAll(host, QPair<int, int>(barTop, barHeight));
-    }
     // The renderers of panels that are not on screen draw nothing.
     if (maximised >= 0)
         for (auto &ren : this->m_panelRenderers)
@@ -961,4 +923,5 @@ void vtkWindowImage::toggleMaximisedPanel(int panel)
     this->applyPanels();
     this->refitPanelCamera();
     this->selectPanel(panel);
+    this->syncPanelToolbar();   // the toggle reads 1 while a panel fills the view
 }

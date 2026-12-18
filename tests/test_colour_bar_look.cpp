@@ -116,7 +116,7 @@ private slots:
     void aPaneWithNoRoomKeepsItsBarsBesideTheView();
     void theBarsLookAtTheCameraOnATimerToo();
     void aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside();
-    void a2dPaneStandsItsBarsBesideThePicture();
+    void everyPaneStandsItsBarsAtTheEdgeInTheSameBand();
 };
 
 void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
@@ -969,33 +969,41 @@ void TestColourBarLook::aPaneWithNoRoomKeepsItsBarsBesideTheView()
     QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));
 }
 
-void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
+void TestColourBarLook::everyPaneStandsItsBarsAtTheEdgeInTheSameBand()
 {
-    QWidget host;
-    host.resize(900, 400);
-    auto *bar = new VolumeColorbar(&host);
-    bar->setLook(makeLook(u"K"_s, QString(), QString(), std::nullopt));
-    bar->attachTo(&host);   // follows its host's resizes
-    host.show();
-    bar->show();
-    const int reach = ColourBarColumn::stackReach(&host);
-    QVERIFY(reach > 0);
-    // Default: against the column margin at the host's right edge.
-    QCOMPARE(bar->geometry().right() + 1 + visivo::colourbar::kColumnMargin, host.width());
-    // The picture ends at x = 400: the bar's colour strip starts a gap right of it (the widget
-    // starts a padding earlier), whatever the host's width.
     namespace cb = visivo::colourbar;
-    ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
-    QCOMPARE(bar->geometry().left() + cb::kPad, 400 + cb::kDataGap);
-    host.resize(1000, 400);
-    QCOMPARE(bar->geometry().left() + cb::kPad, 400 + cb::kDataGap + 100);
-    // What the block counts is what is drawn: the gap, the strip and its labels, not the padding
-    // inside the widget at both ends.
-    QCOMPARE(ColourBarColumn::plotSideExtent(&host), cb::kDataGap + reach - 2 * cb::kPad);
-    // No bars shown: the default is back.
-    bar->hide();
-    ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
-    QVERIFY(!ColourBarColumn::rightInsetOf(&host).has_value());
+    // Two panes of one height and different widths, one with a channel strip below.
+    const auto make = [](QWidget &host, int w, int h) {
+        host.resize(w, h);
+        auto *bar = new VolumeColorbar(&host);
+        bar->setLook(makeLook(u"K"_s, QString(), QString(), std::nullopt));
+        bar->attachTo(&host);   // follows its host's resizes
+        host.show();
+        bar->show();
+        return bar;
+    };
+    QWidget narrow, wide, stripped;
+    VolumeColorbar *a = make(narrow, 500, 600);
+    VolumeColorbar *b = make(wide, 1400, 600);
+    VolumeColorbar *c = make(stripped, 900, 600);
+    // At the host's right edge, the column margin from it, whatever the width (#993).
+    QCOMPARE(a->geometry().right() + 1 + cb::kColumnMargin, narrow.width());
+    QCOMPARE(b->geometry().right() + 1 + cb::kColumnMargin, wide.width());
+    // The same top, bottom and height in both: the band depends on the height alone.
+    QCOMPARE(a->geometry().top(), b->geometry().top());
+    QCOMPARE(a->geometry().height(), b->geometry().height());
+    const QPair<int, int> band = cb::paneBarSpan(600);
+    QCOMPARE(a->geometry().top(), band.first);
+    QCOMPARE(a->geometry().top() + a->geometry().height(), band.first + band.second);
+    // A strip along the bottom: the bar stops just above it, the top stays; taking it away puts
+    // the bar back at once.
+    ColourBarColumn::setBottomReserve(&stripped, 48);
+    QCOMPARE(c->geometry().top(), band.first);
+    QCOMPARE(c->geometry().top() + c->geometry().height(), 600 - 48);
+    ColourBarColumn::setBottomReserve(&stripped, 0);
+    QCOMPARE(c->geometry().top() + c->geometry().height(), band.first + band.second);
+    // The columns' room is what the bars take at the edge: the image is centred in what is left.
+    QCOMPARE(ColourBarColumn::roomIfFull(&narrow), ColourBarColumn::widthNeeded(&narrow));
 }
 
 QTEST_MAIN(TestColourBarLook)

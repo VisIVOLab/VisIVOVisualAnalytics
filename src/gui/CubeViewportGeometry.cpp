@@ -263,16 +263,12 @@ ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter 
     return r;
 }
 
-ImageGutter centredOnBlock(ImageGutter g, double barsPart, double labelsLeft, double labelsBottom,
-                           double labelsTop, double bottomReserve)
+ImageGutter centredDown(ImageGutter g, double labelsBottom, double labelsTop, double bottomReserve)
 {
-    const visivo::colourbar::PlotGutter c = visivo::colourbar::centredPlotBlock(
-            { g.left, g.right, g.bottom, g.top }, barsPart,
-            { labelsLeft, labelsBottom, labelsTop }, bottomReserve);
-    g.left = c.left;
-    g.right = c.right;
-    g.bottom = c.bottom;
-    g.top = c.top;
+    const double down = visivo::colourbar::blockDownShift({ g.left, g.right, g.bottom, g.top },
+                                                          labelsBottom, labelsTop, bottomReserve);
+    g.bottom += down;
+    g.top -= down;
     return g;
 }
 
@@ -388,17 +384,6 @@ bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
         renderer->ResetCameraClippingRange();
     }
     return true;
-}
-
-std::optional<std::pair<int, int>> colourbarSpan(const int size[2], const ImageRect &dataArea,
-                                                 double dpr)
-{
-    if (!size || size[1] <= 0 || !dataArea.valid || dataArea.height <= 0. || !(dpr > 0.))
-        return std::nullopt;
-    // The renderer's y runs up from the bottom of the widget; the widget's runs down.
-    const double top = (static_cast<double>(size[1]) - dataArea.y - dataArea.height) / dpr;
-    return std::make_pair(static_cast<int>(std::lround(top)),
-                          std::max(1, static_cast<int>(std::lround(dataArea.height / dpr))));
 }
 
 bool readNormalizedCamera(vtkRenderer *renderer, const ImageRect &dataArea,

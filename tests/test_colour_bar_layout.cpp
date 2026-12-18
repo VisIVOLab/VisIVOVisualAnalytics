@@ -395,11 +395,29 @@ void TestColourBarLayout::everyBarOfAGutterSpansTheImage()
     // A negative height is none at all.
     const std::optional<QPair<int, int>> negative = QPair<int, int>(10, -5);
     QCOMPARE(cb::verticalExtent(500, negative).second, 0);
-    // Without a span: 10 % to 90 % of the host, clear of the header controls.
-    const auto plain = cb::verticalExtent(1000, std::nullopt);
-    QCOMPARE(plain.first, 100);
-    QCOMPARE(plain.first + plain.second, 900);
+    // Without a span: the band every pane shares (paneBarSpan).
+    QCOMPARE(cb::verticalExtent(1000, std::nullopt), cb::paneBarSpan(1000));
     QVERIFY(cb::verticalExtent(300, std::nullopt).first >= 44);
+}
+
+void TestColourBarLayout::everyPaneShareTheSameBarBand()
+{
+    // A fixed top margin down to the column margin with no strip below (#993).
+    const QPair<int, int> plain = cb::paneBarSpan(1000);
+    QCOMPARE(plain.first, cb::kPaneBarTop);
+    QCOMPARE(plain.first + plain.second, 1000 - cb::kColumnMargin);
+    // With the channel strip (48 px): down to just above it, the same top.
+    const QPair<int, int> strip = cb::paneBarSpan(1000, 48);
+    QCOMPARE(strip.first, cb::kPaneBarTop);
+    QCOMPARE(strip.first + strip.second, 1000 - 48);
+    // A reserve smaller than the margin changes nothing.
+    QCOMPARE(cb::paneBarSpan(1000, 4), plain);
+    // Two panes of one height have the same top, bottom and height, whatever their width or
+    // picture: the band is a function of the host's height and reserve alone.
+    QCOMPARE(cb::paneBarSpan(700, 48), cb::paneBarSpan(700, 48));
+    // A host too short for the margin leaves no negative height.
+    QCOMPARE(cb::paneBarSpan(30, 48).second, 0);
+    QCOMPARE(cb::paneBarSpan(0).second, 0);
 }
 
 void TestColourBarLayout::wideEnoughPaneKeepsTheFullBar()
@@ -439,14 +457,13 @@ void TestColourBarLayout::aBottomReserveKeepsTheBarClearOfTheSlider()
 {
     // The 3-D view's channel slider runs along the bottom of the view and its
     // strip (48 px with its margins): the bar, caption included, ends above it at
-    // every pane height, and a tall pane keeps its 10 %-90 % extent.
+    // every pane height.
     const int reserve = 48;
     for (const int host : { 240, 300, 380, 600, 1000 }) {
         const auto [top, height] = cb::verticalExtent(host, std::nullopt, 44, reserve);
         QVERIFY2(top + height <= host - reserve, qPrintable(QString::number(host)));
     }
-    QCOMPARE(cb::verticalExtent(1000, std::nullopt, 44, reserve),
-             cb::verticalExtent(1000, std::nullopt));
+    QCOMPARE(cb::verticalExtent(1000, std::nullopt, 44, reserve), cb::paneBarSpan(1000, reserve));
     // A span is the caller's: the reserve does not move it.
     const std::optional<QPair<int, int>> span = QPair<int, int>(50, 400);
     QCOMPARE(cb::verticalExtent(500, span, 44, reserve), (QPair<int, int>(50, 400)));
@@ -681,106 +698,39 @@ void TestColourBarLayout::aWordWiderThanTheLimitStaysWhole()
     QCOMPARE(rows.first(), word);   // the column grows to it rather than cutting it
 }
 
-namespace {
-/// The block of a 2-D pane the way the app lays it (CubeGeom::imageGutter, then centring).
-struct Block
+void TestColourBarLayout::theImageIsCentredDownWithEqualMargins()
 {
-    cb::PlotRect image;
-    double leftMargin = 0, rightMargin = 0, bottomMargin = 0, topMargin = 0;
-};
-
-Block blockOf(double paneW, double paneH, double imageW, double imageH, cb::PlotGutter g,
-              double barsPart)
-{
-    Block b;
-    b.image = cb::fitInGutter(paneW, paneH, cb::centredPlotBlock(g, barsPart), imageW, imageH);
-    // The block: the axis labels (the gutter's left and bottom, bottom incl. any reserve) +
-    // image + bars. The margins are what is left outside it.
-    b.leftMargin = b.image.x - g.left;
-    b.rightMargin = paneW - (b.image.x + b.image.width + barsPart);
-    b.bottomMargin = b.image.y - g.bottom;
-    b.topMargin = paneH - (b.image.y + b.image.height);
-    return b;
-}
-}   // namespace
-
-void TestColourBarLayout::plotBlockIsCentredWithEqualMargins()
-{
-    const cb::PlotGutter g{ 136, 116, 58, 28 };
-    const double barsPart = g.right - cb::kColumnMargin;
-    // Wide pane (the issue's stacked layout), tall pane, square pane; a square, a wide and a
-    // tall picture in each.
+    // Across, the image is centred in the room between the axis column and the bars by
+    // fitInGutter; down, [image + bottom labels] has equal margins above and below (#846), with
+    // a channel strip along the bottom left out.
     const double panes[][2] = { { 1888, 700 }, { 500, 900 }, { 800, 800 }, { 2300, 1000 } };
-    const double images[][2] = { { 700, 700 }, { 1000, 300 }, { 300, 1000 } };
-    for (const auto &pane : panes) {
-        for (const auto &image : images) {
-            const Block b = blockOf(pane[0], pane[1], image[0], image[1], g, barsPart);
-            QVERIFY2(b.image.valid, "the picture fits");
-            QVERIFY(std::abs(b.leftMargin - b.rightMargin) < 1.0);
-            QVERIFY(std::abs(b.bottomMargin - b.topMargin) < 1.0);
-            // The block lies within the pane.
-            QVERIFY(b.leftMargin >= 0.0 && b.bottomMargin >= 0.0);
+    for (const double reserve : { 0.0, 40.0 }) {
+        const cb::PlotGutter g{ 136, 116, 58 + reserve, 28 };
+        const visivo::AxisReach r = visivo::axisReach(true, 11, true, true, 1.0);
+        const double down = cb::blockDownShift(g, r.bottom, r.top, reserve);
+        cb::PlotGutter c = g;
+        c.bottom += down;
+        c.top -= down;
+        // The box keeps its size: the zoom area does not change.
+        QCOMPARE(c.bottom + c.top, g.bottom + g.top);
+        for (const auto &pane : panes) {
+            const cb::PlotRect image = cb::fitInGutter(pane[0], pane[1], c, 700, 700);
+            QVERIFY(image.valid);
+            const double bottom = image.y - r.bottom - reserve;
+            const double top = pane[1] - (image.y + image.height) - r.top;
+            QVERIFY2(std::abs(bottom - top) < 1.0, qPrintable(u"h=%1 bottom %2 top %3"_s.arg(pane[1]).arg(bottom).arg(top)));
+            QVERIFY(bottom >= 0.0);
+            // Across nothing moves: the gutter's own left and right bound the image.
+            QCOMPARE(c.left, g.left);
+            QCOMPARE(c.right, g.right);
         }
     }
-}
-
-void TestColourBarLayout::plotBlockKeepsEqualMarginsWithABottomReserve()
-{
-    // The channel bar covers the pane's bottom 40 px: the axis labels stand above it and the
-    // block is centred in what is left.
-    const double reserve = 40;
-    const cb::PlotGutter g{ 136, 116, 58 + reserve, 28 };
-    const double barsPart = g.right - cb::kColumnMargin;
-    const Block b = blockOf(1600, 800, 700, 700, g, barsPart);
-    QVERIFY(b.image.valid);
-    QVERIFY(std::abs(b.bottomMargin - b.topMargin) < 1.0);
-    QVERIFY(std::abs(b.leftMargin - b.rightMargin) < 1.0);
-    // The labels (58) sit between the image and the reserve.
-    QVERIFY(b.image.y - 58 - reserve >= 0.0);
-}
-
-void TestColourBarLayout::plotBlockKeepsTheZoomBoxItsSize()
-{
-    // Moving the box does not resize it: the zoom area and the picture's size are unchanged.
-    const cb::PlotGutter g{ 136, 116, 58, 28 };
-    const cb::PlotGutter c = cb::centredPlotBlock(g, g.right - cb::kColumnMargin);
-    QCOMPARE(c.left + c.right, g.left + g.right);
-    QCOMPARE(c.bottom + c.top, g.bottom + g.top);
-    const cb::PlotRect before = cb::fitInGutter(1888, 700, g, 700, 700);
-    const cb::PlotRect after = cb::fitInGutter(1888, 700, c, 700, 700);
-    QCOMPARE(after.width, before.width);
-    QCOMPARE(after.height, before.height);
-}
-
-void TestColourBarLayout::barsStandAFixedGapFromThePicture()
-{
-    const cb::PlotGutter g{ 136, 116, 58, 28 };
-    const double reach = 94;   // one bar
-    const double barsPart = cb::kDataGap + reach;
-    for (const double paneW : { 900.0, 1888.0, 2300.0 }) {
-        const cb::PlotRect image =
-                cb::fitInGutter(paneW, 700, cb::centredPlotBlock(g, barsPart), 700, 700);
-        const double inset = cb::barRightInset(paneW, image.x + image.width, cb::kDataGap, reach);
-        // The stack's left edge is a gap right of the picture, in a narrow pane as in a wide one.
-        const double barLeft = paneW - inset - reach;
-        QCOMPARE(barLeft - (image.x + image.width), double(cb::kDataGap));
-        QVERIFY(inset >= 0.0);
-    }
-    // A pane that cannot hold the stack keeps it inside: the inset does not go negative.
-    QCOMPARE(cb::barRightInset(100, 90, cb::kDataGap, 94), 0.0);
-}
-
-void TestColourBarLayout::aPaneTooNarrowForItsBarsIsNotShifted()
-{
-    // Bars given way (the gutter is only the margin): no negative shift that would push the
-    // picture into the axis labels.
-    const cb::PlotGutter g{ 100, 4, 58, 28 };
-    const cb::PlotGutter c = cb::centredPlotBlock(g, 90.0);
-    QCOMPARE(c.left, g.left);
-    QCOMPARE(c.right, g.right);
-    // No bars at all: the room kept for them is empty and the picture centres without it.
-    const cb::PlotGutter none = cb::centredPlotBlock({ 136, 96, 58, 28 }, 0.0);
-    QCOMPARE(none.left, 136.0 + 48.0);
+    // A pane that cannot hold the labels is not shifted.
+    QCOMPARE(cb::blockDownShift({ 100, 4, 20, 20 }, 80.0, 10.0, 0.0), 0.0);
+    // The panels' rule on the drawn extents.
+    const cb::PlotGutter g{ 136, 60, 58, 28 };
+    QCOMPARE(cb::blockDownShift(g, 58.0, 0.0, 0.0), 14.0);   // the old half-top rule
+    QCOMPARE(cb::blockDownShift(g, 47.0, 9.0, 0.0), 4.0);    // drawn: 47 below, 9 above
 }
 
 void TestColourBarLayout::theAxisReachFollowsTheLabelsAsDrawn()
@@ -811,56 +761,6 @@ void TestColourBarLayout::theAxisReachFollowsTheLabelsAsDrawn()
     QVERIFY(!visivo::axisReachMoved(kept, { 102, 46, 10 }));
     QVERIFY(visivo::axisReachMoved(kept, { 108, 47, 9 }));
     QVERIFY(visivo::axisReachMoved(kept, { 100, 47, 14 }));
-}
-
-void TestColourBarLayout::theBlockIsCentredOnWhatTheOverlayDraws()
-{
-    // The block's margins are measured to what is drawn: the y title (and labels) on the left,
-    // the x title under the picture, half a label above it, and the bars' strip and labels on
-    // the right, the strip a fixed gap from the picture. The cube window's stacked and side by
-    // side panes, as the real app lays them (logical px, dpr 1; the gutter as imageGutter gives it).
-    const double reach = 94;   // one bar's widget
-    const int pad = cb::kPad;
-    const double barsPart = cb::barsPartDrawn(cb::kDataGap, reach, pad);
-    QCOMPARE(barsPart, double(cb::kDataGap + reach - 2 * pad));
-    struct Pane
-    {
-        double w, h, reserve;
-        int labelChars;
-    };
-    const Pane panes[] = { { 1280, 600, 0, 11 },  { 1280, 600, 40, 11 }, { 640, 600, 0, 11 },
-                           { 640, 640, 40, 8 },   { 1000, 500, 0, 5 },   { 2400, 1000, 0, 11 } };
-    for (const Pane &pane : panes) {
-        const cb::PlotGutter g{ 136, 116, 58 + pane.reserve, 28 };
-        const visivo::AxisReach r = visivo::axisReach(true, pane.labelChars, true, true, 1.0);
-        const cb::PlotGutter c = cb::centredPlotBlock(g, barsPart, { r.left, r.bottom, r.top }, pane.reserve);
-        const cb::PlotRect image = cb::fitInGutter(pane.w, pane.h, c, 700, 700);
-        QVERIFY(image.valid);
-        const double right = image.x + image.width;
-        // The margins to what is drawn: the y title, the bars' labels, the x title (above the
-        // reserve), and the top label.
-        const double left = image.x - r.left;
-        const double rightMargin = pane.w - (right + barsPart);
-        const double bottom = image.y - r.bottom - pane.reserve;
-        const double top = pane.h - (image.y + image.height) - r.top;
-        QVERIFY2(std::abs(left - rightMargin) < 1.0, qPrintable(u"w=%1 left %2 right %3"_s.arg(pane.w).arg(left).arg(rightMargin)));
-        QVERIFY2(std::abs(bottom - top) < 1.0, qPrintable(u"h=%1 bottom %2 top %3"_s.arg(pane.h).arg(bottom).arg(top)));
-        QVERIFY(left >= 0.0 && bottom >= 0.0);
-        // The bars' colour strip is the gap from the picture, not the widget's edge.
-        const double inset = cb::barRightInset(pane.w, right, cb::kDataGap, reach, pad);
-        const double stripLeft = pane.w - inset - reach + pad;
-        QCOMPARE(stripLeft - right, double(cb::kDataGap));
-        // The box keeps its size: the zoom area does not change.
-        QCOMPARE(c.left + c.right, g.left + g.right);
-        QCOMPARE(c.bottom + c.top, g.bottom + g.top);
-    }
-    // The image window's panels take the two shifts on their own: across (the plot moves right
-    // by it) and down (the gutters move by it), on the drawn extents.
-    const cb::PlotGutter g{ 136, 60, 58, 28 };
-    QCOMPARE(cb::blockAlongShift(g, 50.0, 136.0), 5.0);               // labels fill the gutter
-    QCOMPARE(cb::blockAlongShift(g, 50.0, 100.0), 5.0 - 18.0);        // 36 px of it unused: left
-    QCOMPARE(cb::blockDownShift(g, 58.0, 0.0, 0.0), 14.0);            // the old half-top rule
-    QCOMPARE(cb::blockDownShift(g, 47.0, 9.0, 0.0), 4.0);             // drawn: 47 below, 9 above
 }
 
 // ---- #846: the 3-D view's bars over the view ------------------------------------------------

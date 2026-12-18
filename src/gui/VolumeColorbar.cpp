@@ -17,7 +17,6 @@ using visivo::colourbar::kPad;
 using visivo::colourbar::kSwatchWidth;
 using visivo::colourbar::kTickLength;
 constexpr int kMargin = visivo::colourbar::kColumnMargin;   // from the host's right edge
-constexpr int kTop = 44;        // clear of a view's header controls, when it floats
 constexpr int kMinSwatchLines = 4;   // the colour strip keeps this many text lines of height
 }
 
@@ -376,12 +375,12 @@ visivo::colourbar::StripForm VolumeColorbar::stripFormFor(const QFontMetrics &fm
 
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
                                 int rightOffset, std::optional<QPair<int, int>> span,
-                                int bottomReserve, std::optional<int> rightInset)
+                                int bottomReserve)
 {
     const int w = widthFor(fm, look);
-    const int margin = rightInset ? *rightInset
-                                  : (look.slim ? visivo::colourbar::kSlimMargin : kMargin);
-    const auto [top, height] = visivo::colourbar::verticalExtent(host.height(), span, kTop, bottomReserve);
+    const int margin = look.slim ? visivo::colourbar::kSlimMargin : kMargin;
+    const auto [top, height] = visivo::colourbar::verticalExtent(host.height(), span,
+                                                                 visivo::colourbar::kPaneBarTop, bottomReserve);
     return { host.width() - w - margin - rightOffset, top, w, height };
 }
 
@@ -469,7 +468,7 @@ void VolumeColorbar::reposition()
     if (!span)
         span = ColourBarColumn::spanOf(p);
     setGeometry(placement(p->size(), QFontMetrics(barFont()), m_look, m_rightOffset, span,
-                          ColourBarColumn::bottomReserveOf(p), ColourBarColumn::rightInsetOf(p)));
+                          ColourBarColumn::bottomReserveOf(p)));
     raise();   // above the render surface
     // In a column the strip is as wide as its bars.
     if (auto *column = qobject_cast<ColourBarColumn *>(p))

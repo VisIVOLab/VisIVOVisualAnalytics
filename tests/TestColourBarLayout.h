@@ -34,6 +34,7 @@ private slots:
     void ticksThinOutOnAShortBar();
     void aShortBarShedsRowsBeforeItsStrip();
     void everyBarOfAGutterSpansTheImage();
+    void everyPaneShareTheSameBarBand();
     void wideEnoughPaneKeepsTheFullBar();
     void narrowPaneKeepsAxisLabelsAndSlimsTheBar();
     void tooNarrowPaneHidesTheBar();
@@ -49,12 +50,7 @@ private slots:
     void widerLabelOnlyGrows();
     void longTextWrapsToTheBarsOwnWidth();
     void aWordWiderThanTheLimitStaysWhole();
-    void plotBlockIsCentredWithEqualMargins();
-    void plotBlockKeepsEqualMarginsWithABottomReserve();
-    void plotBlockKeepsTheZoomBoxItsSize();
-    void barsStandAFixedGapFromThePicture();
-    void aPaneTooNarrowForItsBarsIsNotShifted();
-    void theBlockIsCentredOnWhatTheOverlayDraws();
+    void theImageIsCentredDownWithEqualMargins();
     void theAxisReachFollowsTheLabelsAsDrawn();
     void the3dBarsStandBesideTheFramedBoxInAPaneThatIsNotMuchWider();
     void the3dBarStandsAtTheEdgeOfAPaneMuchWiderThanTall();

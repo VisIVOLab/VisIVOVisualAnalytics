@@ -88,16 +88,14 @@ ImageGutter fitGutterToViewport(ImageGutter g, const int size[2]);
 /// kept for the bar.
 ImageGutter fitGutterWithBottomReserve(ImageGutter g, const int size[2], double reserve);
 
-/// @p g moved so that the image it frames stands at the centre of the plot block: [axis labels +
-/// image + bars] across and [image + bottom labels] down, with equal margins on opposite sides
-/// (#846). @p barsPart is what the bars draw right of the image (the gap to their strip and
-/// their stack as drawn, device px; 0 for none). The block's edges are what is DRAWN beyond the
-/// image: @p labelsLeft, @p labelsBottom and @p labelsTop (device px, from visivo::axisReach), not
-/// the room the gutter reserves for them; @p bottomReserve is a control along the pane's bottom,
-/// counted in g.bottom and left out of the centring. Same size of box, moved: the zoom area does
-/// not change.
-ImageGutter centredOnBlock(ImageGutter g, double barsPart, double labelsLeft, double labelsBottom,
-                           double labelsTop, double bottomReserve);
+/// @p g moved down so that the image it frames stands at the middle of [image + bottom labels]
+/// with equal margins above and below (#846). The block's edges are what is DRAWN beyond the
+/// image (@p labelsBottom, @p labelsTop: device px, from visivo::axisReach), not the room the
+/// gutter reserves for them; @p bottomReserve is a control along the pane's bottom, counted in
+/// g.bottom and left out of the centring. Across, the image stays centred in the room between
+/// the axis column and the colour bars (the bars stand at the pane's edge, #993). Same size of
+/// box, moved: the zoom area does not change.
+ImageGutter centredDown(ImageGutter g, double labelsBottom, double labelsTop, double bottomReserve);
 
 /// Where an aspect-preserved image lands inside the gutter, for a GIVEN viewport
 /// size. Pure — no renderer state, no caching. Both the camera fit and the WCS
@@ -142,13 +140,6 @@ bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGut
 bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
                                  const ImageGutter &g, const ImageGutter &previous,
                                  ImageRect *dataArea = nullptr);
-
-/// Where the colour bars standing in the right gutter sit vertically so that
-/// they are level with the data area (not the letterbox bands): (top, height) in
-/// the render widget's logical pixels, top-down, as VolumeColorbar::setVerticalSpan
-/// takes them. None until there is a fitted data area.
-std::optional<std::pair<int, int>> colourbarSpan(const int size[2], const ImageRect &dataArea,
-                                                 double dpr);
 
 /// STEP6-P3: gutter-INDEPENDENT 2-D parallel camera, so a pan/zoom copied between panes with
 /// different gutters (different colorbar widths) frames the SAME feature at the SAME zoom.

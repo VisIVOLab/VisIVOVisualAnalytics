@@ -14652,6 +14652,9 @@ void vtkWindowCube::maximizePane(int slot)
     m_rowSelected = false;   // a pane filling the workspace is the one in focus
 
     m_paneGrid->showOnly(slot);   // pure visibility toggle: no view is parked or re-rendered
+    // One pane is on screen: the toggle reads 1 until the layout is restored or chosen (#993).
+    if (m_paneToolbar)
+        m_paneToolbar->setMaximised(paneStacked());
     if (m_escRestoreShortcut)
         m_escRestoreShortcut->setEnabled(true);
     refreshPaneChrome();

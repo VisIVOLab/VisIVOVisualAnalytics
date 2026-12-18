@@ -181,19 +181,17 @@ public:
     /// picture. Set outright (not the widget's font(), which the application style
     /// sheet overrides), so a bar looks the same wherever it is drawn (#682).
     static QFont barFont();
-    /// Where a bar showing `look` sits in a view of `host` size. `rightInset` is the distance of
-    /// the stack's right edge from the host's (none: the column margin), which a 2-D pane sets
-    /// so that its bars stand next to the picture instead of at the pane's edge (#846).
+    /// Where a bar showing `look` sits in a view of `host` size: at the host's right edge, in the
+    /// band every pane shares (visivo::colourbar::paneBarSpan) unless `span` says otherwise.
     static QRect placement(const QSize &host, const QFontMetrics &fm, const Look &look,
                            int rightOffset = 0,
                            std::optional<QPair<int, int>> span = std::nullopt,
-                           int bottomReserve = 0, std::optional<int> rightInset = std::nullopt);
+                           int bottomReserve = 0);
     /// Draws `look` into `rect` (as placed by placement).
     static void paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
                       const Look &look);
 
-    /// Puts the bar where its host's span, bottom reserve and right inset say (the host changed
-    /// one of them, ColourBarColumn::setRightInset).
+    /// Puts the bar where its host's span and bottom reserve say (the host changed one of them).
     void reposition();
 
 protected:

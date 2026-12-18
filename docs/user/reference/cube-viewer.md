@@ -16,7 +16,11 @@ for regions, [Regions](../use-cases/04-regions.md).
   spectrum, a moment map or another product. With two panes the "2" shows the
   split: two columns when they are side by side, two rows when stacked. Click it
   again, or tick *View ▸ Stack Two Panes*, to switch; the choice is kept with the
-  layout. When a pane changes shape (the split switched, the window or a dock
+  layout. While a pane is maximised (*⤢*) the toggle reads "1", the one pane on
+  screen; clicking "1" keeps that pane as the window's single pane, "2" or "4"
+  bring the panes back in that layout, and *⤡* or *Esc* restore the layout it
+  was maximised from. The 3-D catalogue window and the image window's panels
+  do the same. When a pane changes shape (the split switched, the window or a dock
   resized) the 3-D view keeps the whole box in view with the framing it had, and
   a camera you turned or zoomed keeps its orientation and relative zoom; the
   particle window does the same. The box is framed in the part of the pane
@@ -454,24 +458,23 @@ threshold caption (for instance "visual smoothing (Gaussian, uniform width)" und
 "LogMass") breaks into short rows at that width instead of widening the column, so
 the data beside it keeps the room. Only a single word wider than that widens the bar.
 
-The bars stand next to what they belong to, not at the pane's edge, in every pane
-width. In the 2-D Slice, the moment map, the Product panes and the image viewer's
-panels the block made of the axis labels, the image, a fixed gap and the bars is
-centred in the pane, and the image with its bottom axis labels is centred
-vertically, so the margins on opposite sides are equal and the bar is always the
-same distance from the image: ten points from the image to the colour strip. The
-margins are measured to what is drawn: the left one to the y-axis title (it moves
-left for long coordinate labels), the bottom one to the x-axis title, the top one to
-the half-height of the top label, and the right one to the end of the bar's labels.
-With the channel bar shown, the block is centred in the pane above it. (The image
-viewer's single view and the map windows
-keep their strip beside the view: their axes run along the whole view, or they have
-none.)
+The bars stand at the pane's right edge in every pane, the same distance from it
+(the 3-D view has one exception, described below), and in the same vertical band: a fixed margin from the top down to just above the
+channel bar (or to the bottom margin when none is shown). Two panes side by side
+therefore have bars with the same top, bottom and height, whatever their pictures.
+In the 2-D Slice, the moment map, the Product panes and the image viewer's panels
+the image is centred in the room left of the bars, never under them, and with its
+bottom axis labels it is centred vertically, so the margins above and below are
+equal; they are measured to what is drawn (the x-axis title below, the half-height
+of the top label above). With the channel bar shown, the image is centred in the pane
+above it. A pane too narrow for its bars gets slim ones, then none. (The image
+viewer's single view and the map windows keep their strip beside the view: their axes
+run along the whole view, or they have none.)
 
 In the 3-D view of the cube and of the particle window the view keeps the whole
 pane and the mouse works everywhere on it. The bars stand on a plate in the colour
 of the view's background, over the view. In a pane much wider than tall (a maximised
-pane, say) they stand against the pane's right edge, as beside the 2-D picture, with no
+pane, say) they stand against the pane's right edge, as in the 2-D panes, with no
 empty band right of them; in a pane only a little wider than tall they stand a short
 distance right of the box's framed area. From there, when a zoom or a pan brings the box
 up to the bars they slide to the pane's right edge, and come back once the box has moved

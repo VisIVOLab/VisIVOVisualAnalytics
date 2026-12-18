@@ -81,24 +81,6 @@ public:
     /// The furthest reach of the bars shown on `host` from the stack's right edge (their widths
     /// and gaps); 0 with none.
     static int stackReach(const QWidget *host);
-    /// The same reach from what the bars' looks take (VolumeColorbar::widthFor), the figure the
-    /// 2-D gutter is made of, not from their geometry, which lags a bar not placed yet.
-    static int plotReach(const QWidget *host);
-    /// What the bars draw right of the picture in a 2-D pane: the gap to the colour strip and the
-    /// stack up to where its labels end (the padding inside the first and the last widget is not
-    /// drawn), the pane's right margin not counted; 0 with none. The figure the plot block's
-    /// margins are made of.
-    static int plotSideExtent(const QWidget *host);
-    /// Where the stack's right edge stands in a 2-D `host`, as its distance from the host's right
-    /// edge (logical pixels); none puts it back at the column margin. The pane sets it so the
-    /// bars stand a fixed gap from the picture, the plot block being centred (#846).
-    static void setRightInset(QWidget *host, std::optional<int> pixels);
-    static std::optional<int> rightInsetOf(const QWidget *host);
-    /// Stands the bars of a 2-D `host` `paneWidth` wide (logical pixels) the gap right of its
-    /// picture, which ends at `imageRight`, measured to the colour strip as drawn (the widget
-    /// starts a padding earlier): sets the right inset (none for no bars).
-    static void standBesidePicture(QWidget *host, double paneWidth, double imageRight);
-
     /// Like wrap(), but the column is an overlay on `content`, which keeps the host's whole
     /// width and the mouse (#846): the column lets every mouse event through and paints an
     /// opaque plate, in its background colour, only under its bars. It stands right of the box's
@@ -171,8 +153,9 @@ public:
     /// The span set by setSpanOnAll on `host`, none if it has none.
     static std::optional<QPair<int, int>> spanOf(const QWidget *host);
     /// Keeps the bars of `host` (with no span) `pixels` clear of its bottom edge:
-    /// a control laid along the bottom of the view and its strip (the 3-D view's
-    /// channel slider) never covers a bar or its caption.
+    /// a control laid along the bottom of the view and its strip (the channel slider
+    /// of the 3-D view and of the 2-D panes) never covers a bar or its caption. The
+    /// bars already placed move when it changes.
     static void setBottomReserve(QWidget *host, int pixels);
     static int bottomReserveOf(const QWidget *host);
 

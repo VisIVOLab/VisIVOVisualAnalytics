@@ -156,38 +156,6 @@ bool ColourBarColumn::anySlim(const QWidget *host)
     return anySlimBar(host);
 }
 
-int ColourBarColumn::plotReach(const QWidget *host)
-{
-    // From what each bar's look takes (widthFor, the figure the gutter's room is made of) and
-    // where fitToPane stood it, not from its geometry: a bar not placed yet, or one whose title
-    // or note changed since, still has the width the gutter counts on (#846).
-    const QFontMetrics fm(VolumeColorbar::barFont());
-    int reach = 0;
-    for (QObject *child : host->children()) {
-        const auto *w = qobject_cast<QWidget *>(child);
-        if (!w || w->isHidden())
-            continue;
-        if (const auto *bar = qobject_cast<const VolumeColorbar *>(w)) {
-            if (bar->look().drawn())
-                reach = std::max(reach, bar->rightOffset() + VolumeColorbar::widthFor(fm, bar->look()));
-        } else if (const auto *item = dynamic_cast<const ColourBarStripItem *>(w); item && w->width() > 0) {
-            reach = std::max(reach, item->stripRightOffset() + w->width());
-        }
-    }
-    return reach;
-}
-
-int ColourBarColumn::plotSideExtent(const QWidget *host)
-{
-    const int reach = plotReach(host);
-    if (reach == 0)
-        return 0;
-    const bool slim = anySlimBar(host);
-    return static_cast<int>(std::lround(visivo::colourbar::barsPartDrawn(
-            slim ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap, reach,
-            visivo::colourbar::barPad(slim))));
-}
-
 int ColourBarColumn::widthNeeded(const QWidget *host)
 {
     const int reach = stackReach(host);
@@ -201,7 +169,6 @@ namespace {
 
 constexpr const char *kSpanProperty = "colourBarSpan";
 constexpr const char *kBottomReserveProperty = "colourBarBottomReserve";
-constexpr const char *kRightInsetProperty = "colourBarRightInset";
 constexpr const char *kHintName = "colourBarHint";
 /// How far the plate under the 3-D bars reaches past them, on every side (px).
 constexpr int kPlatePad = 4;
@@ -339,20 +306,12 @@ void ColourBarColumn::setBottomReserve(QWidget *host, int pixels)
 {
     if (!host)
         return;
-    // Read by each bar when it is placed (every resize of the host places them).
-    host->setProperty(kBottomReserveProperty, std::max(0, pixels));
-}
-
-int ColourBarColumn::bottomReserveOf(const QWidget *host)
-{
-    return host ? host->property(kBottomReserveProperty).toInt() : 0;
-}
-
-void ColourBarColumn::setRightInset(QWidget *host, std::optional<int> pixels)
-{
-    if (!host || pixels == rightInsetOf(host))
+    pixels = std::max(0, pixels);
+    if (pixels == bottomReserveOf(host))
         return;
-    host->setProperty(kRightInsetProperty, pixels ? QVariant(*pixels) : QVariant());
+    // Read by each bar when it is placed (every resize of the host places them); the bars
+    // standing now are placed again, so a strip that appears or goes moves them at once.
+    host->setProperty(kBottomReserveProperty, pixels);
     // A copy of the list: placing a bar raises it (see setSpanOnAll).
     const QObjectList bars = host->children();
     for (QObject *child : bars)
@@ -360,25 +319,9 @@ void ColourBarColumn::setRightInset(QWidget *host, std::optional<int> pixels)
             bar->reposition();
 }
 
-std::optional<int> ColourBarColumn::rightInsetOf(const QWidget *host)
+int ColourBarColumn::bottomReserveOf(const QWidget *host)
 {
-    const QVariant v = host ? host->property(kRightInsetProperty) : QVariant();
-    if (!v.isValid())
-        return std::nullopt;
-    return v.toInt();
-}
-
-void ColourBarColumn::standBesidePicture(QWidget *host, double paneWidth, double imageRight)
-{
-    const int reach = host ? plotReach(host) : 0;
-    if (!host || reach == 0) {
-        setRightInset(host, std::nullopt);
-        return;
-    }
-    const bool slim = anySlimBar(host);
-    const double gap = slim ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap;
-    setRightInset(host, static_cast<int>(std::lround(visivo::colourbar::barRightInset(
-                                paneWidth, imageRight, gap, reach, visivo::colourbar::barPad(slim)))));
+    return host ? host->property(kBottomReserveProperty).toInt() : 0;
 }
 
 ColourBarColumn *ColourBarColumn::wrapOverlay(QWidget *content)
