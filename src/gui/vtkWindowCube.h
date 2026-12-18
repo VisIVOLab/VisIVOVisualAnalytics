@@ -817,7 +817,7 @@ private:
     };
     QHash<QString, Product2D> m_products2d;
 
-    // #5: a 1-D spectrum product (Pin Spectrum, region spectrum). Like Product2D but the
+    // #5: a 1-D spectrum product (Keep (+), region spectrum). Like Product2D but the
     // renderable payload is two parallel vectors rendered by a per-slot ProfileWidget — the
     // FIRST product kind that is NOT a 2-D image, so ViewId::Product now dispatches on the
     // product's renderer ("spectrum1d" → ProfileWidget, else "image2d"/"moment2d" → Pane2DView).
@@ -937,7 +937,7 @@ private:
     QPointer<QWidget> m_rowTracks;            ///< the plots, stacked (the scroll area's widget)
     QPointer<QComboBox> m_rowModeCombo;
     /// The row header's own controls, for what the plots' chrome does not have: keeping a
-    /// spectrum (Pin Spectrum), the live region spectrum's keep / overlay actions, and the
+    /// spectrum (Keep (+)), the live region spectrum's keep / overlay actions, and the
     /// many-line fit. The hint says how to get a second curve while there is one live one.
     QPointer<class QToolButton> m_rowKeepBtn;
     QPointer<class QToolButton> m_rowRegionsBtn;
@@ -987,7 +987,8 @@ private:
     /// (m_products2d), a spectrum (m_products1d), or the PV diagram. Centralises the predicate
     /// used by activateSessionView / showProductInPane / the Show-in menu.
     bool isPaneRenderableProduct(const QString &productId) const;
-    /// #5: capture the current probe spectrum as a pinned 1-D product (Pin Spectrum).
+    /// #5: keep the current probe spectrum as a 1-D product (the Spectra row's Keep (+)). A
+    /// curve that is already kept is not kept again.
     void pinCurrentSpectrum();
     /// #5: promote a 2-D generator result (Line-width, …) to a first-class IMAGE product —
     /// cache it in m_products2d, register it (renderer "image2d"), and mount it in a free pane
@@ -1008,14 +1009,16 @@ private:
     // #5b: the live Extract-Spectrum preview renders in a PANE (transitory "Spectrum at the probe (live)"
     // product), NOT a floating window. Started/stopped with the probe tool; updated on hover.
     QString m_spectrumLiveId;   ///< the transitory live product id (empty when the tool is off)
-    /// The current probed curve has already been promoted to a SPEC product by an
-    /// explicit "Pin Spectrum", so ending the tool must not register it again.
-    /// Cleared whenever updateProbePlot() writes a NEW curve.
-    bool m_lastProbeSpectrumPinned{ false };
-    /// Label of that product ("Spectrum 2"), so the pane can SAY the curve is
-    /// already saved. Without it, ending the tool on an already-saved curve
-    /// looked like the spectrum being thrown away.
-    QString m_lastProbeSpectrumProduct;
+    /// The product that already holds the probed curve (same pixel, same numbers), or empty.
+    /// A curve is kept exactly while such a product exists: ending the tool must not register
+    /// it again, Keep (+) is off for it (also when the pixel is probed again later), and
+    /// removing the product makes it available again. The live preview is not a kept product.
+    QString keptProbeSpectrum() const;
+    bool probeCurveKept() const { return !this->keptProbeSpectrum().isEmpty(); }
+    /// The label of that product ("Spectrum 2"), so the pane can SAY the curve is already
+    /// saved. Without it, ending the tool on an already-saved curve looked like the spectrum
+    /// being thrown away.
+    QString keptProbeSpectrumLabel() const;
     /// Write the live spectrum pane's state + the two ways out of the tool into
     /// its header (hover tracks / click pins / click again resumes).
     /// "pixel (x, y)  ·  live / saved as … / pinned": the state of the live spectrum, for a pane's
@@ -1041,7 +1044,7 @@ private:
     /// The voxel the cached probe spectrum was taken at — probeVoxel itself keeps
     /// following the cursor after the probe stops, so a later pin must not read it.
     std::array<int, 3> m_lastProbeVoxel{ -1, -1, -1 };
-    int m_pinnedSpectrumCount{ 0 };   ///< suffix for the next Pin Spectrum product id/label
+    int m_pinnedSpectrumCount{ 0 };   ///< suffix for the next kept probe spectrum id/label
     int m_stackCount{ 0 };            ///< suffix for the next Stack SPEC product (each is distinct)
 
     void ensureMomentStats(Product2D &p);          ///< compute + cache the product's whole-map stats
@@ -1303,12 +1306,11 @@ private:
     // Two Tools entries were created as locals; kept so cubeTools() can list
     // them alongside the rest.
     /// Tooltips of every gated tool as first seen, so the pane gate can put them
-    /// back instead of clearing them (the 3-D-only tools, Pin Spectrum, Export
+    /// back instead of clearing them (the 3-D-only tools, Export
     /// Region, Send Slice to Image Viewer, Link Views — each carries an
     /// explanatory sentence the gate temporarily replaces with its reason).
     QHash<QAction *, QString> m_toolBaseTooltips;
 
-    QPointer<QAction> m_actPinSpectrum;
     QPointer<QAction> m_actOpenInVR;
     /// Tools ▸ Views ▸ Open in VR Headset…: the backend's WebXR page on a Quest
     /// through adb, in this window's backend session (issue #172). Not the
@@ -1950,7 +1952,14 @@ protected:
     void applyLiveRegionOverlay(class ProfileWidget *plot);
     void pushLiveRegionOverlay();   ///< ...on every pane showing the live spectrum
     QString liveRegionCubeKey() const;
+    /// Keep (+) on the region's live spectrum. A spectrum that is already kept is not kept
+    /// again (liveRegionSpectrumKept()).
     void keepLiveRegionSpectrum();
+    /// True when the live region spectrum, as it is now (same geometry, same cube), already
+    /// has its product: Keep (+) is off for it.
+    bool liveRegionSpectrumKept() const;
+    /// The label of the product that holds it ("Box 1 spectrum (2)"), empty when not kept.
+    QString keptRegionSpectrumLabel() const;
     /// Makes a SPEC product of region @p id from its FULL-resolution spectrum:
     /// the live cache's, or one asked of the backend first (never the 3-D
     /// preview's samples, unless the cube has no backend to ask). A product
@@ -1968,6 +1977,10 @@ protected:
     struct KeepAllState;
     void keepAllStep(std::shared_ptr<KeepAllState> st);
     visivo::liveregion::KeptLedger m_keptSpectra;
+    /// The same for a spectrum kept while the 3-D view held only a preview: that product is
+    /// replaced by the full-resolution one later, so it is not in m_keptSpectra (an export would
+    /// take it for the full one), but Keep (+) must not make a second copy of it.
+    visivo::liveregion::KeptLedger m_keptPreviewSpectra;
     bool m_liveExportBusy{ false };
     bool m_keepAllRunning{ false };
     QPointer<QAction> m_actKeepAllRegionSpectra;
@@ -2007,7 +2020,7 @@ protected:
                                              const QString &regionLabel, QVariantMap params,
                                              const QVariantMap &origin, int validCount,
                                              int totalCount, const QString &statsScope,
-                                             quint64 generation);
+                                             quint64 generation, int generationKey);
     // Floating channel scrubber anchored at the bottom of the 3D viewport.
     // Created as a child of ui->vtkCube; positioned via an installed event
     // filter on resize. See ChannelOverlay.h.
@@ -2801,6 +2814,10 @@ protected:
     /// once finished it joins m_regions and they are cleared.
     RegionMode regionMode{ RegionMode::None };
     bool pvModeActive{ false };
+    /// The tool was switched on over a finished path (Edit path in the diagram, or Extract PV
+    /// Diagram again) to edit it: it then stays on until it is switched off. Without it, the
+    /// tool goes off when a result arrives and the path is idle.
+    bool m_pvResumedEditing{ false };
 
     // ── SAMP actions (issue #130, vtkWindowCube_Samp.cpp) ────────────────────
     /// The SAMP menu (this cube, the clicked position) and the click watch on
@@ -3181,9 +3198,12 @@ protected:
     /// @p show false makes the product without opening a pane for it (nor a statistics tab).
     /// @p statsOnly measures the region again for its statistics tab and nothing else: the
     /// channel on screen changed, the spectrum is the same.
+    /// @p asKeptCopy: Keep (+). The region's spectrum product is normally one per region, replaced
+    /// by the next Analyse; when it already exists a kept copy is a product of its own ("<name>
+    /// spectrum (2)"), so keeping an edited region does not take the earlier one away.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
                           const QVector<double> *fullResSpectrum = nullptr, bool show = true,
-                          bool statsOnly = false);
+                          bool statsOnly = false, bool asKeptCopy = false);
     /// The statistics product of region @p id (one per region, as in the image window): its
     /// numbers are the "<region> stats" tab of the Results row, and it goes with the region.
     QString regionStatsProductId(int id) const;
@@ -3327,7 +3347,7 @@ protected:
     void requestProbeSpectrumFromBackend();
     void startProbeSpectrumFetch(const visivo::ProbeFetchGate::Start &start);
     /// Show @p values (along @p spectral) as the probe's spectrum at @p voxel:
-    /// the live pane, and what Pin Spectrum keeps.
+    /// the live pane, and what Keep (+) keeps.
     /// @p fetched: a backend reply, which may land after the probe was frozen
     /// on its pixel; it is shown all the same (it is that pixel's curve).
     void applyProbeSpectrum(const QVector<double> &spectral, const QVector<double> &values,

@@ -6,8 +6,7 @@
 // Which of the thirty-odd cube tools may act right now is not a property of the
 // tool but of what is ON SCREEN: the seven slice tools draw on the 2-D slice
 // view, the lasso and the 3-D picker listen to the 3-D view's interactor, and a
-// handful more need a piece of state to exist first (a probed spectrum to pin, a
-// drawn region to export, an image viewer to send contours to, a second view to
+// handful more need a piece of state to exist first (a drawn region to export, an image viewer to send contours to, a second view to
 // link against). That reasoning used to live inline in vtkWindowCube where it
 // could only be checked by opening the app and looking; it is a table, so it is
 // written as one here — no Qt widgets, no VTK, unit-tested in
@@ -90,9 +89,6 @@ struct Inputs
     /// The PV diagram is in a visible pane: it is a source of contours (#681),
     /// though no region tool draws on it.
     bool pvPaneVisible{ false };
-    /// A spectrum has been probed (2-D click) or picked (3-D plane click), so
-    /// Pin Spectrum has something to promote.
-    bool haveProbeSpectrum{ false };
     /// The window's region list holds at least one region (issue #341).
     bool haveRegion{ false };
     /// One of them is selected.
@@ -131,7 +127,6 @@ struct Decision
     bool regionTools{ false };
     /// Kinematic Lasso / Pick Spectrum on Plane Click.
     bool view3dTools{ false };
-    bool pinSpectrum{ false };
     bool exportRegion{ false };
     /// Region Properties and Delete Region: the selected region, wherever it
     /// was drawn; they need no view on screen, but the region must be shown
@@ -167,11 +162,10 @@ inline Decision evaluate(const Inputs &in)
     d.slice2dTools = in.sliceAlongZ && (in.slice2dVisible || in.slicePaneAvailable);
     d.regionTools = d.slice2dTools || in.regionMapVisible;
     d.view3dTools = in.view3dVisible;
-    // These four gate on state, not on the layout: a spectrum can be probed on
-    // the slice or picked on the 3-D cutting plane and stays pinnable from
-    // either; region geometry outlives the pane it was drawn in; contours go to
-    // another window entirely; linking is about how many views exist.
-    d.pinSpectrum = in.haveProbeSpectrum;
+    // These gate on state, not on the layout: region geometry outlives the pane it
+    // was drawn in; contours go to another window entirely; linking is about how many
+    // views exist. (Keeping a spectrum is the Spectra row's Keep (+), which follows the
+    // probed curve itself, not a tool of this table.)
     d.exportRegion = in.haveRegion;
     d.editSelectedRegion = in.haveSelectedRegion && !in.selectedRegionHidden;
     // The statistics are taken on the slice or on a sky map in a pane, so

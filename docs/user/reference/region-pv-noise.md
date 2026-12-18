@@ -426,9 +426,12 @@ let go, so the plot always shows the path on the image.
 1. *Tools ▸ Spectral ▸ Extract PV Diagram…*.
 2. Click on the 2-D slice (or a moment map) to place the vertices.
 3. Double-click or right-click to finish. The diagram is computed on the
-   backend at full resolution and opens in a pane.
+   backend at full resolution and opens in a pane, and the tool goes off: the
+   path stays on the image, without the click hint.
 
-While the tool is on, the path can be edited and the diagram follows:
+To change the path, press *Edit path* in the diagram (or switch *Extract PV
+Diagram…* on again). While it is on, the path can be edited and the diagram
+follows:
 
 | Gesture | Effect |
 |---|---|
@@ -438,8 +441,8 @@ While the tool is on, the path can be edited and the diagram follows:
 | Double-click on the path | adds a vertex |
 | Right-click a vertex | removes it (at least two remain) |
 
-The wheel zooms and the middle button pans. Turning the tool off freezes the
-path; turning it on again resumes editing.
+The wheel zooms and the middle button pans. Turning *Edit path* off freezes the
+path; *New path* in the diagram starts over.
 
 Each vertex of the path carries its number on the image, counted from 1, so a
 bent path can be followed against the diagram: the same numbers are marked on

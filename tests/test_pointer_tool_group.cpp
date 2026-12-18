@@ -12,7 +12,10 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QFile>
 #include <QImage>
+#include <QMap>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QTest>
 
@@ -221,6 +224,198 @@ private slots:
         QVERIFY(!ToolRowText::runReleasesTool(0, 0));
     }
 
+    void theRoleDecidesWhatClosesOnSuccess()
+    {
+        using R = ToolRowText::ToolRole;
+        QVERIFY(ToolRowText::closesOnSuccess(R::Compute));
+        QVERIFY(ToolRowText::closesOnSuccess(R::Gesture));
+        QVERIFY(!ToolRowText::closesOnSuccess(R::Pointer));
+        QVERIFY(!ToolRowText::closesOnSuccess(R::Mode));
+        QVERIFY(!ToolRowText::closesOnSuccess(R::Command));
+
+        // An action that declares nothing never closes by itself.
+        QAction plain(u"Plain"_s);
+        QCOMPARE(ToolRowText::roleOf(&plain), R::Command);
+
+        // A panel tool is a Compute tool unless its table says otherwise (HI Mass is a setting).
+        QAction hi(u"HI Mass"_s), noise(u"Estimate Noise"_s);
+        for (QAction *a : { &hi, &noise }) {
+            a->setCheckable(true);
+            ToolRowText::markPanelTool(a);
+            a->setChecked(true);
+        }
+        QCOMPARE(ToolRowText::roleOf(&noise), R::Compute);
+        ToolRowText::setRole(&hi, R::Mode);
+        QVERIFY(!ToolRowText::releasePanelTool(&hi));
+        QVERIFY(hi.isChecked());
+        QVERIFY(ToolRowText::releasePanelTool(&noise));
+
+        // The path tool is not a panel tool, and still goes off when its gesture is done.
+        QAction pv(u"Extract PV Diagram"_s);
+        pv.setCheckable(true);
+        ToolRowText::setRole(&pv, R::Gesture);
+        pv.setChecked(true);
+        QVERIFY(ToolRowText::releasePanelTool(&pv));
+        QVERIFY(!pv.isChecked());
+
+        // A region shape stays armed: nothing releases it.
+        QAction box(u"Box Region"_s);
+        box.setCheckable(true);
+        ToolRowText::setRole(&box, R::Pointer);
+        box.setChecked(true);
+        QVERIFY(!ToolRowText::releasePanelTool(&box));
+        QVERIFY(box.isChecked());
+    }
+
+    void aFinishedRunClosesItsToolOnlyWhenItSucceeded()
+    {
+        QAction baseline(u"Baseline Subtraction"_s);
+        baseline.setCheckable(true);
+        ToolRowText::markPanelTool(&baseline);
+        baseline.setChecked(true);
+        // Failed or cancelled: the block stays, with its parameters.
+        QVERIFY(!ToolRowText::finishRun(&baseline, /*succeeded=*/false, 2, 2));
+        QVERIFY(baseline.isChecked());
+        // A headless run, or one from a block that is gone: the block on screen is not touched.
+        QVERIFY(!ToolRowText::finishRun(&baseline, true, 0, 2));
+        QVERIFY(!ToolRowText::finishRun(&baseline, true, 1, 2));
+        QVERIFY(baseline.isChecked());
+        QVERIFY(ToolRowText::finishRun(&baseline, true, 2, 2));
+        QVERIFY(!baseline.isChecked());
+    }
+
+    // The tool tables: every tool of the Tools menu and the Analysis list declares what it does
+    // once it has done its job. The compiler makes the role a required argument of add(); this
+    // lists the choice, so a new tool is a visible decision here too (and a tool that closes by
+    // itself is listed apart from the ones that stay armed).
+    void everyToolOfTheCubeTableDeclaresItsRole()
+    {
+        checkTable(u"src/gui/vtkWindowCube.cpp"_s,
+                   u"QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const"_s,
+                   u"void vtkWindowCube::regroupToolsMenu()"_s,
+                   { { u"ui->actionExtractSpectrum"_s, u"Pointer"_s },
+                     { u"self->actionPickSpectrum3d"_s, u"Pointer"_s },
+                     { u"self->actionExtractPvDiagram"_s, u"Gesture"_s },
+                     { u"ui->actionLinewidthMap"_s, u"Compute"_s },
+                     { u"ui->actionBaselineSubtract"_s, u"Compute"_s },
+                     { u"ui->actionStackCubes"_s, u"Compute"_s },
+                     { u"self->m_actLteCo"_s, u"Compute"_s },
+                     { u"self->m_actLineFit"_s, u"Mode"_s },
+                     { u"ui->actionComputeMoment"_s, u"Compute"_s },
+                     { u"self->m_actChannelMaps"_s, u"Compute"_s },
+                     { u"self->m_actMomentPower"_s, u"Compute"_s },
+                     { u"self->m_actMomentSkeleton"_s, u"Compute"_s },
+                     { u"self->actionEstimateNoise"_s, u"Compute"_s },
+                     { u"self->m_actSliceHistogram"_s, u"Command"_s },
+                     { u"self->m_actImageFit"_s, u"Compute"_s },
+                     { u"self->m_actContours"_s, u"Mode"_s },
+                     { u"self->m_actExportContours"_s, u"Command"_s },
+                     { u"self->m_actLoadStokesCompanions"_s, u"Command"_s },
+                     { u"self->m_actPolarisedIntensity"_s, u"Command"_s },
+                     { u"self->m_actRmSynthesis"_s, u"Command"_s },
+                     { u"self->actionBoxRegion"_s, u"Pointer"_s },
+                     { u"self->actionCircleRegion"_s, u"Pointer"_s },
+                     { u"self->actionPolygonRegion"_s, u"Pointer"_s },
+                     { u"self->actionAnnulusRegion"_s, u"Pointer"_s },
+                     { u"self->actionPolylineRegion"_s, u"Pointer"_s },
+                     { u"self->m_actPathProfile"_s, u"Mode"_s },
+                     { u"self->m_actMaskRegion"_s, u"Command"_s },
+                     { u"self->m_actAnalyseRegion"_s, u"Command"_s },
+                     { u"self->m_actDeleteRegion"_s, u"Command"_s },
+                     { u"self->m_actUndoRegion"_s, u"Command"_s },
+                     { u"self->m_actRedoRegion"_s, u"Command"_s },
+                     { u"self->m_actHiDistance"_s, u"Mode"_s },
+                     { u"self->m_actLiveRegionSpectra"_s, u"Mode"_s },
+                     { u"self->m_actOverlayRegionSpectra"_s, u"Mode"_s },
+                     { u"self->m_actKeepAllRegionSpectra"_s, u"Command"_s },
+                     { u"self->m_actImportCubeRegion"_s, u"Command"_s },
+                     { u"self->m_actExportCubeRegion"_s, u"Command"_s },
+                     { u"self->m_actSendSelectedRegion"_s, u"Command"_s },
+                     { u"self->m_actSendAllRegions"_s, u"Command"_s },
+                     { u"self->m_actSourceFind"_s, u"Command"_s },
+                     { u"self->m_actKinematicLasso"_s, u"Pointer"_s },
+                     { u"self->m_actKinematicModel"_s, u"Compute"_s },
+                     { u"self->actionLoadCatalogueOverlay"_s, u"Command"_s },
+                     { u"self->actionShowCatalogueOverlay"_s, u"Mode"_s },
+                     { u"self->actionShowCatalogueLabels"_s, u"Mode"_s },
+                     { u"self->actionClearCatalogueOverlay"_s, u"Command"_s },
+                     { u"self->m_actExportSelected"_s, u"Command"_s },
+                     { u"self->m_actFilterFits"_s, u"Command"_s },
+                     { u"self->m_actExportMovie"_s, u"Command"_s },
+                     { u"self->m_actSaveView"_s, u"Command"_s },
+                     { u"self->m_actSendSliceToImage"_s, u"Command"_s },
+                     { u"self->m_actLinkViews"_s, u"Mode"_s },
+                     { u"self->m_actOpenInVR"_s, u"Mode"_s },
+                     { u"self->m_actOpenInVrHeadset"_s, u"Command"_s },
+                     { u"self->m_actShowInHeadset"_s, u"Command"_s },
+                     { u"self->m_actShowCubeOnHeadset"_s, u"Command"_s },
+                     { u"self->m_actHeadsetActivity"_s, u"Mode"_s },
+                     { u"self->m_actIsoLevels"_s, u"Compute"_s },
+                     { u"self->m_actRefineBox"_s, u"Command"_s },
+                     { u"self->m_actClearRefinedBox"_s, u"Command"_s } });
+    }
+
+    void everyToolOfTheImageTableDeclaresItsRole()
+    {
+        checkTable(u"src/gui/vtkWindowImage_Setup.cpp"_s,
+                   u"QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const"_s,
+                   u"void vtkWindowImage::makeVlkbPickAction"_s,
+                   { { u"self->actionExtractSpectrum"_s, u"Command"_s },
+                     { u"self->m_actLteCo"_s, u"Compute"_s },
+                     { u"self->actionBoxRegion"_s, u"Pointer"_s },
+                     { u"self->actionCircleRegion"_s, u"Pointer"_s },
+                     { u"self->actionPolygonRegion"_s, u"Pointer"_s },
+                     { u"self->actionAnnulusRegion"_s, u"Pointer"_s },
+                     { u"self->actionPointRegion"_s, u"Pointer"_s },
+                     { u"self->m_actEstimateNoise"_s, u"Command"_s },
+                     { u"self->m_actHiDistance"_s, u"Mode"_s },
+                     { u"self->m_actImportRegions"_s, u"Command"_s },
+                     { u"self->m_actExportRegions"_s, u"Command"_s },
+                     { u"self->m_actSendSelectedRegion"_s, u"Command"_s },
+                     { u"self->m_actSendAllRegions"_s, u"Command"_s },
+                     { u"self->m_actExtractPvInCube"_s, u"Command"_s },
+                     { u"self->actionLoadCatalogueOverlay"_s, u"Command"_s },
+                     { u"self->actionCrossmatch"_s, u"Command"_s },
+                     { u"self->actionShowCatalogueOverlay"_s, u"Mode"_s },
+                     { u"self->actionShowCatalogueLabels"_s, u"Mode"_s },
+                     { u"self->actionClearCatalogueOverlay"_s, u"Command"_s },
+                     { u"self->actionClearAllCatalogueOverlays"_s, u"Command"_s },
+                     { u"self->m_actVlkbSources"_s, u"Gesture"_s },
+                     { u"self->m_actVlkbFilaments"_s, u"Gesture"_s },
+                     { u"self->m_actVlkbBubbles"_s, u"Gesture"_s },
+                     { u"self->m_actVlkbQuery"_s, u"Command"_s },
+                     { u"self->m_actExportCatalogue"_s, u"Command"_s },
+                     { u"self->m_actToggleContours"_s, u"Mode"_s },
+                     { u"self->m_actLoadExternalContour"_s, u"Command"_s },
+                     { u"self->m_actClearAllContours"_s, u"Command"_s },
+                     { u"self->m_actExportContours"_s, u"Command"_s },
+                     { u"self->ui->actionProfile"_s, u"Pointer"_s },
+                     { u"self->m_actPathProfile"_s, u"Mode"_s },
+                     { u"self->m_actRuler"_s, u"Pointer"_s },
+                     { u"self->m_actAngle"_s, u"Pointer"_s },
+                     { u"self->m_actClearAllMeas"_s, u"Command"_s },
+                     { u"self->m_actHistogram"_s, u"Command"_s },
+                     { u"self->m_actImageFit"_s, u"Compute"_s },
+                     { u"self->m_actAngularPower"_s, u"Compute"_s },
+                     { u"self->m_actSkeleton"_s, u"Compute"_s },
+                     { u"self->m_actAddText"_s, u"Command"_s },
+                     { u"self->m_actAddArrow"_s, u"Command"_s },
+                     { u"self->m_actClearAnnot"_s, u"Command"_s },
+                     { u"self->m_actSaveAnnot"_s, u"Command"_s },
+                     { u"self->m_actLoadAnnot"_s, u"Command"_s },
+                     { u"self->m_actLoadStokesCompanions"_s, u"Command"_s },
+                     { u"self->m_actComputeStokesP"_s, u"Command"_s },
+                     { u"self->m_actComputeStokesPA"_s, u"Command"_s },
+                     { u"self->m_actComputeStokesFrac"_s, u"Command"_s },
+                     { u"self->m_actComputeStokesPdebiased"_s, u"Command"_s },
+                     { u"self->m_actComputeSpectralIndex"_s, u"Command"_s },
+                     { u"self->m_actComputeFaradayRM"_s, u"Command"_s },
+                     { u"self->m_actTogglePolVecs"_s, u"Mode"_s },
+                     { u"self->m_actPublicationFigure"_s, u"Command"_s },
+                     { u"self->m_actImageQuality"_s, u"Command"_s },
+                     { u"self->m_actFilterFits"_s, u"Command"_s } });
+    }
+
     void aHintThatDoesNotFitIsNotPaintedAtAll()
     {
         // The mode strip drops its hint whole rather than cut to "c…" (#947).
@@ -240,6 +435,45 @@ private slots:
         };
         QCOMPARE(paintedPixels(15), 0);
         QVERIFY(paintedPixels(400) > 0);
+    }
+
+private:
+    // Parse the add(<group>, <action>, ToolRole::<role>) lines of a window's tool table and compare
+    // them with the expected classification: same tools, same roles, and no add() without a role.
+    static void checkTable(const QString &file, const QString &from, const QString &to,
+                           const QMap<QString, QString> &expected)
+    {
+        QFile f(QStringLiteral(VISIVO_REPO_ROOT "/") + file);
+        if (!f.open(QIODevice::ReadOnly))
+            QSKIP("sources not available");
+        const QString text = QString::fromUtf8(f.readAll());
+        const qsizetype a = text.indexOf(from);
+        const qsizetype b = text.indexOf(to, a);
+        QVERIFY2(a >= 0 && b > a, "table not found");
+        const QString body = text.mid(a, b - a);
+
+        // Every add( ... ); of the table, whatever its layout.
+        static const QRegularExpression call(QStringLiteral("\\n\\s+add\\(([^;]*?)\\);"));
+        static const QRegularExpression withRole(
+                QStringLiteral("^u\"[^\"]+\"_s,\\s*([^,]+?),\\s*ToolRole::(\\w+)$"));
+        QMap<QString, QString> found;
+        auto it = call.globalMatch(body);
+        while (it.hasNext()) {
+            const QString args = it.next().captured(1).simplified();
+            const auto m = withRole.match(args);
+            QVERIFY2(m.hasMatch(), qPrintable(u"add() without a ToolRole: "_s + args));
+            found.insert(m.captured(1).trimmed(), m.captured(2));
+        }
+        QVERIFY(!found.isEmpty());
+        for (auto e = found.cbegin(); e != found.cend(); ++e)
+            QVERIFY2(expected.contains(e.key()),
+                     qPrintable(u"a tool of the table is not classified here: "_s + e.key()));
+        for (auto e = expected.cbegin(); e != expected.cend(); ++e)
+            QVERIFY2(found.contains(e.key()),
+                     qPrintable(u"a classified tool is not in the table: "_s + e.key()));
+        // The role of each, which is what decides whether the tool closes by itself.
+        for (auto e = found.cbegin(); e != found.cend(); ++e)
+            QCOMPARE(e.value(), expected.value(e.key()));
     }
 };
 

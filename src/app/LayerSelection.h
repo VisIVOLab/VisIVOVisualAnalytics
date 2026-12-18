@@ -167,6 +167,18 @@ inline QList<bool> visibilityFromSaved(const QList<Key> &layers, const QHash<Key
     return visible;
 }
 
+/// What a mode that ends should give back so that only layer @p keep (a row) stays on: the saved
+/// visibility of every layer in @p layers (row order), off for all but that one. The panels'
+/// "1" while a panel is maximised ends them this way, so the plain view shows the panel's layer.
+template<class Key>
+inline QHash<Key, bool> savedKeepingOnly(const QList<Key> &layers, int keep)
+{
+    QHash<Key, bool> saved;
+    for (int row = 0; row < layers.size(); ++row)
+        saved.insert(layers.at(row), row == keep);
+    return saved;
+}
+
 /// What a layer's visibility box shows while a mode has hidden the layer
 /// actors: what the user had on (@p saved), else, for a layer that joined after
 /// the save, what it is now (@p actual).

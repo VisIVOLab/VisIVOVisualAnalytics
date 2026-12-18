@@ -102,55 +102,19 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
 
     // The strip beside whichever view shows holds the colour bar, as in the cube
     // viewer: the bar is never over the data (#682).
-    // The view keeps the whole pane; the bars stand on an opaque plate over it, right of the
-    // box's framed area, and slide to the pane's edge when a zoom or a pan brings the data up
-    // to them (#846). The local page's camera is read from the client's renderer, the streamed
-    // page's from the backend (RemotePointView::cameraRead); a ray-traced page, or a streamed
-    // one the backend gave no camera for, keeps the bars beside the view.
+    // The view keeps the whole pane; the bars stand on an opaque plate over it, at the pane's
+    // right edge (#846, #993). A ray-traced page, or a streamed one the backend gave no camera
+    // for (RemotePointView::cameraRead), keeps the bars beside the view.
     this->m_barColumn = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn->parentWidget();
-    {
-        auto cache = std::make_shared<CubeGeom::DataRightCache>();
-        this->m_barColumn->followCamera(
-                this->m_renderStack, ui->vtk, ui->vtk,
-                [this, cache](int width, int height) -> std::optional<double> {
-                    // The particles' own box next to the props': the splat and glyph mappers
-                    // can report no bounds while the small helper props do, and the data would
-                    // then look as if it stopped near the middle of the view.
-                    std::optional<CubeGeom::Bounds6> own;
-                    if (this->sourcePoints && this->sourcePoints->GetNumberOfPoints() > 0) {
-                        CubeGeom::Bounds6 b{};
-                        this->sourcePoints->GetBounds(b.data());
-                        own = b;
-                    }
-                    return cache->get(this->renderer.Get(), width, height, own);
-                });
-        this->m_barColumn->followCamera(
-                this->m_renderStack, this->m_remoteWidget, this->m_remoteWidget,
-                [this](int, int) -> std::optional<double> {
-                    if (!this->m_streamCamera || !this->m_remoteWidget || !this->sourcePoints
-                        || this->sourcePoints->GetNumberOfPoints() <= 0)
-                        return std::nullopt;
-                    std::array<double, 6> box{};
-                    this->sourcePoints->GetBounds(box.data());
-                    const QRect frame = this->m_remoteWidget->frameRect();
-                    return visivo::colourbar::streamedDataRightPx(*this->m_streamCamera, box, frame.x(),
-                                                                  frame.width(), frame.height());
-                });
-        this->m_barColumn->keepBesideOn(this->m_renderStack, [this](QWidget *page) {
-            if (this->m_rtView && page == this->m_rtView.data())
-                return true;
-            if (this->m_layersView && page == this->m_layersView.data())
-                return true;
-            return this->m_remoteWidget && page == this->m_remoteWidget.data()
-                    && this->m_streamHealth.blind();
-        });
-    }
-    QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this,
-                     [column = QPointer<ColourBarColumn>(this->m_barColumn)]() {
-                         if (column)
-                             column->updateAside();
-                     });
+    this->m_barColumn->keepBesideOn(this->m_renderStack, [this](QWidget *page) {
+        if (this->m_rtView && page == this->m_rtView.data())
+            return true;
+        if (this->m_layersView && page == this->m_layersView.data())
+            return true;
+        return this->m_remoteWidget && page == this->m_remoteWidget.data()
+                && this->m_streamHealth.blind();
+    });
     // The plate is the ground of the page on screen: the local renderer's, the streamed
     // session's (the backend's default, as the client sends none) or the ray-traced black.
     this->m_barColumn->followPageBackground(this->m_renderStack, [this](QWidget *page) {

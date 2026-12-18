@@ -11,6 +11,7 @@ class TestPaneLayout : public QObject
 
 private slots:
     void normalisedCount_acceptsOnlyOneTwoFour();
+    void aMaximisedPaneReadsAsOne();
     void visibleSlots_perLayout();
     void visibleSlots_twoPanesStackedUseTheLeftColumn();
     void columns_leftHoldsSlotsZeroAndTwo();

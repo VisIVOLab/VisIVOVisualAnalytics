@@ -58,6 +58,9 @@ PaneToolbar::PaneToolbar(QWidget *parent)
     connect(m_countToggle, &SegmentedToggle::segmentClicked, this, [this](int idx) {
         if (idx == 1 && m_panes == 2)
             emit splitFlipRequested();
+        // The "1" of a maximised pane is already the segment shown: no index change reports it.
+        else if (visivo::panes::clickLeavesMaximise(m_maximised, idx))
+            emit paneCountRequested(1);
     });
     m_layout->addWidget(m_countToggle);
 
@@ -184,6 +187,18 @@ void PaneToolbar::setReadoutWidget(QWidget *w)
 
 void PaneToolbar::setLayoutState(int panes, bool stacked)
 {
+    m_maximised = false;
+    showLayout(panes, stacked);
+}
+
+void PaneToolbar::setMaximised(bool stacked)
+{
+    m_maximised = true;
+    showLayout(visivo::panes::shownCount(m_panes, true), stacked);
+}
+
+void PaneToolbar::showLayout(int panes, bool stacked)
+{
     m_panes = visivo::panes::normalisedCount(panes);
     m_stacked = stacked;
     const QSignalBlocker block(m_countToggle);
@@ -224,7 +239,7 @@ void PaneToolbar::resizeEvent(QResizeEvent *event)
             return;
         const bool stacked = m_stackedSource();
         if (stacked != m_stacked)
-            setLayoutState(m_panes, stacked);
+            showLayout(m_panes, stacked);   // keeps a maximised pane's "1"
     });
 }
 

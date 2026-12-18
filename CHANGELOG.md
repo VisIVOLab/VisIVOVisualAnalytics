@@ -13,6 +13,49 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Keep (+) is the only way to keep a spectrum; tools go off after their result (#994)
+
+- **Pin Spectrum is gone from Tools ▸ Spectral and Analysis.** *Keep (+)* in the Spectra row
+  keeps the probe's curve or the selected region's. It is off for a curve that is already kept
+  (the same pixel read again or probed again later, or a region whose spectrum has its
+  product), so the same spectrum cannot be kept twice, whichever way it is asked for; removing
+  the kept spectrum turns Keep (+) on again. A new pixel is a new curve.
+  Keeping a region again after editing it adds a second product ("Box 1 spectrum (2)") and the
+  earlier one stays; the same shape is never kept twice.
+- **A tool that has produced its result goes off and closes its settings**, in the cube, and in
+  the image window where the tool exists: Baseline Subtraction (also when it carries a warning, which stays in the status
+  line and the product's Provenance), Line-width Map, Compute Moment, Estimate Noise, CO
+  Isotopologues (LTE), Stack Cubes, Channel Maps, Kinematic Model, Gaussian Components, Angular
+  Power Spectrum, Skeleton / Voids, Isosurface Levels. A failed or cancelled run leaves the tool
+  on with its parameters. Region shapes, the pixel probe, Pick Spectrum on Plane Click and the
+  Kinematic Lasso stay armed.
+- **Extract PV Diagram goes off when the path is finished** and its diagram is up: no amber
+  frame or click hint on the map, the path stays on the image. *Edit path* in the diagram (or
+  Tools ▸ Extract PV Diagram again) edits it; *New path* starts over, as before.
+- Each tool declares in the shared tool table what it does after its result (compute, gesture,
+  pointer, mode, command), and a test lists them, so a new tool has to choose.
+### Colour bars at the pane's edge in one band; the toggle reads 1 while a pane is maximised (#993)
+
+- **Bars at the right edge, same band everywhere.** The bars of the 2-D slice, the
+  product maps and the image window's panels no longer stand a fixed gap from the
+  picture and as tall as it: like the 3-D bar, which now stands at the edge in every
+  pane shape, they stand at the pane's right edge. Every pane gives them the same
+  band, a fixed top margin down to just above the channel bar (the 3-D bar follows
+  that bar's visibility; it runs to the bottom margin on the ray-traced page) or the
+  bottom margin when none is shown. Two panes side by side have bars with the same
+  top, bottom and height: every full bar has the same width (room for the worst-case
+  tick label) and the same caption band under its strip, so the colour strips stand
+  the same distance from the edge and end at the same place. The picture is centred
+  in the room left of the bars. The
+  slim and hidden forms of a narrow pane stay. In the 3-D view the bars are on a
+  plate over the view, so after a zoom, pan or rotation the box can run under them;
+  they stand beside the view only in a narrow pane, or on a page with no camera.
+- **Maximise and the 1 / 2 / 4 toggle.** While a pane is maximised the toggle
+  reads 1; clicking 1 keeps that pane as the single pane, 2 or 4 restore that
+  layout, and restoring shows the layout it came from. In the cube, 3-D
+  catalogue and image windows; in the image window the 1 keeps the maximised
+  panel's layer as the one on screen.
+
 ### Two-pane button shows the split a click will open (#991)
 
 - The "2" button of the pane toolbar showed "two rows" in a window that was
@@ -28,7 +71,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
   *Fit Lines…* and the live region spectrum's Keep, Keep all regions and Overlay all regions
   moved to the row header.
 - **Adding a second spectrum is visible.** *Keep (+)* in the row header keeps the live curve
-  the row shows (Pin Spectrum for the probe's, Analyse Region for the region's; off when the row
+  the row shows (the probe's curve, Analyse Region for the region's; off when the row
   holds only kept curves), a line says "Keep this spectrum (+), then click another pixel to
   compare. Region spectra are added too." while the row holds one live curve, and a held probe
   reads "held at pixel (x, y) · click the slice to resume tracking" instead of "pinned, click

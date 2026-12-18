@@ -24,6 +24,48 @@ inline QString checkMark(bool on)
     return on ? QStringLiteral(u"☑") : QStringLiteral(u"☐");
 }
 
+/// What a tool does with its switch when it has done its job: the ONE rule for "does it stay
+/// on after its result". It is declared once per tool, in the window's tool table
+/// (cubeTools(), imageTools()), where a new tool has to choose it.
+enum class ToolRole {
+    /// Runs from the settings block in the Inspector and leaves a product: off after a
+    /// SUCCESSFUL result (a failed or cancelled run keeps its block, with the parameters).
+    Compute,
+    /// One drawn gesture whose result is kept and edited elsewhere (Extract PV Diagram): off
+    /// when the gesture is finished and its result is up.
+    Gesture,
+    /// A pointer tool that repeats (a region shape, the pixel probe, Pick Spectrum, the
+    /// Kinematic Lasso, a ruler): armed until the user switches it off or arms another.
+    Pointer,
+    /// A setting or mode with a state of its own (Live Region Spectrum, an overlay, Link Views,
+    /// HI Mass, Spectral Line Fit): stays as set.
+    Mode,
+    /// Runs and leaves nothing on: a menu command, an export, a dialog.
+    Command,
+};
+
+/// True for the roles whose switch goes off by itself once the job is done.
+inline constexpr bool closesOnSuccess(ToolRole role)
+{
+    return role == ToolRole::Compute || role == ToolRole::Gesture;
+}
+
+/// Property carrying an action's ToolRole (an int); unset until its table declares it.
+inline constexpr char kRoleProperty[] = "visivoToolRole";
+
+inline void setRole(QObject *action, ToolRole role)
+{
+    if (action)
+        action->setProperty(kRoleProperty, int(role));
+}
+
+/// The declared role, Command (nothing closes) for an action that declares none.
+inline ToolRole roleOf(const QObject *action)
+{
+    const QVariant v = action ? action->property(kRoleProperty) : QVariant();
+    return v.isValid() ? ToolRole(v.toInt()) : ToolRole::Command;
+}
+
 /// Property on an action whose checked state only means "its settings panel is
 /// open in the Inspector": Compute Moment, Channel Maps, Estimate Noise and the
 /// other tools that are run from a button in their panel and leave a product. A
@@ -34,17 +76,21 @@ inline constexpr char kPanelToolProperty[] = "visivoPanelTool";
 /// Mark an action as a panel tool: no check mark in the Analysis list.
 inline void markPanelTool(QObject *action)
 {
-    if (action)
-        action->setProperty(kPanelToolProperty, true);
+    if (!action)
+        return;
+    action->setProperty(kPanelToolProperty, true);
+    // A panel tool is a Compute tool unless its table says otherwise (HI Mass is a setting).
+    if (!action->property(kRoleProperty).isValid())
+        setRole(action, ToolRole::Compute);
 }
 
 /// A tool that runs once and leaves a product is on only while its block is open in the
 /// Inspector. Once it has run, its button goes off, or it would read as a mode still armed
 /// (and stay lit after its product is removed). False, and nothing touched, for an action
-/// that is a real setting or mode.
+/// whose role keeps it on (a setting, a mode, a pointer tool that repeats).
 inline bool releasePanelTool(QAction *action)
 {
-    if (!action || !action->isChecked() || !action->property(kPanelToolProperty).toBool())
+    if (!action || !action->isChecked() || !closesOnSuccess(roleOf(action)))
         return false;
     action->setChecked(false);   // its toggled(false) hands the settings block back
     return true;
@@ -58,6 +104,14 @@ inline bool releasePanelTool(QAction *action)
 inline bool runReleasesTool(quint64 startedIn, quint64 liveNow)
 {
     return startedIn != 0 && startedIn == liveNow;
+}
+
+/// The end of a run, for every tool: the tool's switch goes off when the run SUCCEEDED and was
+/// started from the block that is on screen now. A failed or cancelled run leaves the tool on
+/// with its parameters, so it can be corrected and run again.
+inline bool finishRun(QAction *action, bool succeeded, quint64 startedIn, quint64 liveNow)
+{
+    return succeeded && runReleasesTool(startedIn, liveNow) && releasePanelTool(action);
 }
 
 /// True when a row shows an on/off mark: a checkable action that is a real

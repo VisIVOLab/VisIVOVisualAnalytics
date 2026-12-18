@@ -66,6 +66,12 @@ public:
     /// remembered split direction, also while one or four panes are shown. Does not
     /// emit paneCountRequested.
     void setLayoutState(int panes, bool stacked);
+    /// A pane fills the grid: the toggle reads 1 (the pane on screen) with the remembered split
+    /// direction, and a click on that "1" asks for a single pane (paneCountRequested(1)), which
+    /// keeps the maximised pane; 2 or 4 ask for that layout as usual. Any later
+    /// setLayoutState() is the window leaving maximise (#993).
+    void setMaximised(bool stacked);
+    bool maximised() const { return m_maximised; }
     /// Where the remembered split direction comes from (the window's own rule: the user's
     /// choice, else the width of the pane area). While one or four panes are shown, the
     /// "2" glyph follows it when the strip changes width, so it always shows what a click
@@ -89,11 +95,14 @@ signals:
     void splitFlipRequested();
 
 private:
+    void showLayout(int panes, bool stacked);   ///< setLayoutState without touching maximised
+
     QHBoxLayout *m_layout{ nullptr };
     SegmentedToggle *m_countToggle{ nullptr };
     QToolButton *m_linked{ nullptr };
     QAction *m_stackAction{ nullptr };
     bool m_stacked{ false };
+    bool m_maximised{ false };   ///< a pane fills the grid: the toggle reads 1
     std::function<bool()> m_stackedSource;
     bool m_sourceQueued{ false };   ///< one re-read per burst of resizes
     QList<QToolButton *> m_chips;

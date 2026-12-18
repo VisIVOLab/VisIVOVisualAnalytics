@@ -266,6 +266,18 @@ inline std::vector<int> keepAllTargets(const std::vector<regions::Region> &list)
     return out;
 }
 
+/// The number of the next kept copy of a region's spectrum: 1 while its own product does not exist
+/// (@p idOf(1) is that product), then the first free of 2, 3, … Keep (+) uses it so that keeping
+/// an edited region adds a product and never replaces the earlier one.
+template <class IdOf, class Exists>
+int keptCopyNumber(IdOf idOf, Exists exists)
+{
+    int n = 1;
+    while (exists(idOf(n)))
+        ++n;
+    return n;
+}
+
 /// Which region spectra were turned into products already, so that exporting
 /// twice from the live pane, or Keep all after it, does not make a second
 /// product of the same spectrum. One is a region's geometry on one cube.
@@ -276,9 +288,17 @@ public:
     {
         return signature + QLatin1Char('|') + cubeKey;
     }
+    /// One product per geometry and cube of a region: keeping an edited region adds an entry, and
+    /// the earlier shape stays blocked too.
     void record(int regionId, const QString &key, const QString &productId)
     {
-        m_kept[regionId] = { key, productId };
+        auto &entries = m_kept[regionId];
+        for (auto &e : entries)
+            if (e.first == key) {
+                e.second = productId;
+                return;
+            }
+        entries.emplace_back(key, productId);
     }
     /// The product of @p regionId made for @p key that still exists (@p exists
     /// says which products do); empty when there is none.
@@ -286,13 +306,16 @@ public:
     QString find(int regionId, const QString &key, Exists exists) const
     {
         const auto it = m_kept.find(regionId);
-        if (it == m_kept.end() || it->second.first != key || !exists(it->second.second))
+        if (it == m_kept.end())
             return QString();
-        return it->second.second;
+        for (const auto &e : it->second)
+            if (e.first == key && exists(e.second))
+                return e.second;
+        return QString();
     }
 
 private:
-    std::unordered_map<int, std::pair<QString, QString>> m_kept;
+    std::unordered_map<int, std::vector<std::pair<QString, QString>>> m_kept;
 };
 
 }   // namespace visivo::liveregion

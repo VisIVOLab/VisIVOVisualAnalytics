@@ -189,6 +189,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     this->removeSpectrumFromRow(id);
     m_products2d.remove(id);
     m_products1d.remove(id);
+    this->syncRowChrome();   // Keep (+) is on again for a curve whose product this was
     // Its contours go with it (and the "Contours of" box forgets it).
     this->refreshContourTargets();
     // The generation counter is NOT reset: a moment computed again under this id
