@@ -36,9 +36,7 @@ private slots:
     void toPixels_sharedEdgesShareAPixel();
     void chrome_headerBodyAndPlotAreNested();
     void chrome_gutterNeverTakesMoreThanTheBody();
-    void chrome_theBlockIsCentredInTheFrame();
-    void chrome_theBarIsLevelWithThePictureNotThePanel();
-    void chrome_aVeryWideLevelBarKeepsAReadableLength();
+    void chrome_theBarRoomIsAtTheFramesRightEdge();
     void frameOf_maximisedFillsTheWindow();
     void panelShown_onlyTheMaximisedOne();
     void zoomOut_keepsWhatTheSingleViewShowedWhole();

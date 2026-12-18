@@ -263,16 +263,12 @@ ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter 
     return r;
 }
 
-ImageGutter centredOnBlock(ImageGutter g, double barsPart, double labelsLeft, double labelsBottom,
-                           double labelsTop, double bottomReserve)
+ImageGutter centredDown(ImageGutter g, double labelsBottom, double labelsTop, double bottomReserve)
 {
-    const visivo::colourbar::PlotGutter c = visivo::colourbar::centredPlotBlock(
-            { g.left, g.right, g.bottom, g.top }, barsPart,
-            { labelsLeft, labelsBottom, labelsTop }, bottomReserve);
-    g.left = c.left;
-    g.right = c.right;
-    g.bottom = c.bottom;
-    g.top = c.top;
+    const double down = visivo::colourbar::blockDownShift({ g.left, g.right, g.bottom, g.top },
+                                                          labelsBottom, labelsTop, bottomReserve);
+    g.bottom += down;
+    g.top -= down;
     return g;
 }
 
@@ -390,17 +386,6 @@ bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
     return true;
 }
 
-std::optional<std::pair<int, int>> colourbarSpan(const int size[2], const ImageRect &dataArea,
-                                                 double dpr)
-{
-    if (!size || size[1] <= 0 || !dataArea.valid || dataArea.height <= 0. || !(dpr > 0.))
-        return std::nullopt;
-    // The renderer's y runs up from the bottom of the widget; the widget's runs down.
-    const double top = (static_cast<double>(size[1]) - dataArea.y - dataArea.height) / dpr;
-    return std::make_pair(static_cast<int>(std::lround(top)),
-                          std::max(1, static_cast<int>(std::lround(dataArea.height / dpr))));
-}
-
 bool readNormalizedCamera(vtkRenderer *renderer, const ImageRect &dataArea,
                           double dataCenterXY[2], double &worldHeight)
 {
@@ -507,69 +492,6 @@ bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx,
     if (renderer && widthPx >= 16 && heightPx >= 16)
         lastAspect = framed.aspect;
     return moved;
-}
-
-std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx,
-                                           const std::optional<Bounds6> &dataBounds)
-{
-    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
-    if (!camera)
-        return std::nullopt;
-    double b[6];
-    renderer->ComputeVisiblePropBounds(b);
-    const bool propsValid = validBounds(b);
-    if (dataBounds && validBounds(dataBounds->data())) {
-        for (int axis = 0; axis < 3; ++axis) {
-            b[2 * axis] = propsValid ? std::min(b[2 * axis], (*dataBounds)[2 * axis]) : (*dataBounds)[2 * axis];
-            b[2 * axis + 1] = propsValid ? std::max(b[2 * axis + 1], (*dataBounds)[2 * axis + 1])
-                                         : (*dataBounds)[2 * axis + 1];
-        }
-    } else if (!propsValid) {
-        return std::nullopt;   // nothing visible yet (VTK's empty box is inverted)
-    }
-    visivo::framing::Camera pose;
-    camera->GetPosition(pose.position.data());
-    camera->GetFocalPoint(pose.focal.data());
-    camera->GetViewUp(pose.viewUp.data());
-    pose.viewAngle = camera->GetViewAngle();
-    pose.parallel = camera->GetParallelProjection() != 0;
-    pose.parallelScale = camera->GetParallelScale();
-    return visivo::colourbar::projectedRightPx(pose, { b[0], b[1], b[2], b[3], b[4], b[5] }, widthPx,
-                                               heightPx);
-}
-
-std::optional<double> DataRightCache::get(vtkRenderer *renderer, double widthPx, double heightPx,
-                                          const std::optional<Bounds6> &dataBounds)
-{
-    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
-    if (!camera)
-        return std::nullopt;
-    // What can change the answer without a new frame being asked for: the props and their marks.
-    unsigned long long stamp = 0;
-    vtkPropCollection *props = renderer->GetViewProps();
-    props->InitTraversal();
-    while (vtkProp *prop = props->GetNextProp())
-        stamp = stamp * 31u + prop->GetMTime() + (prop->GetVisibility() ? 1u : 0u);
-    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now().time_since_epoch())
-                                    .count();
-    const bool same = renderer == m_renderer && camera->GetMTime() == m_cameraMTime
-            && renderer->GetMTime() == m_rendererMTime && stamp == m_propsStamp
-            && widthPx == m_width && heightPx == m_height && dataBounds == m_dataBounds
-            && m_madeAtMs >= 0
-            && nowMs - m_madeAtMs < 1000;
-    if (same)
-        return m_result;
-    m_renderer = renderer;
-    m_cameraMTime = camera->GetMTime();
-    m_rendererMTime = renderer->GetMTime();
-    m_propsStamp = stamp;
-    m_width = widthPx;
-    m_height = heightPx;
-    m_madeAtMs = nowMs;
-    m_dataBounds = dataBounds;
-    m_result = projectedDataRightPx(renderer, widthPx, heightPx, dataBounds);
-    return m_result;
 }
 
 }  // namespace CubeGeom

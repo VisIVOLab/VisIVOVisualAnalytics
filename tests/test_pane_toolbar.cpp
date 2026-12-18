@@ -311,6 +311,57 @@ private slots:
         QVERIFY(act->isChecked() && act->isEnabled());
     }
 
+    void aMaximisedPane_readsOneAndTheOneClickKeepsIt()
+    {
+        PaneToolbar bar;
+        QSignalSpy count(&bar, &PaneToolbar::paneCountRequested);
+        QSignalSpy flip(&bar, &PaneToolbar::splitFlipRequested);
+        bar.setLayoutState(2, true);
+        bar.setMaximised(true);
+        // One pane is on screen: the toggle reads 1, the remembered direction is kept, and the
+        // View-menu switch has nothing to flip (#993).
+        QVERIFY(bar.maximised());
+        QCOMPARE(bar.paneCountToggle()->currentIndex(), 0);
+        QVERIFY(bar.stacked());
+        QVERIFY(!bar.stackPanesAction()->isEnabled());
+        QVERIFY(count.isEmpty());
+        // Clicking the "1" shown asks for a single pane (the window keeps the maximised one).
+        segments(bar)[0]->click();
+        QCOMPARE(count.size(), 1);
+        QCOMPARE(count[0][0].toInt(), 1);
+        // 2 or 4 are layouts like any other.
+        segments(bar)[1]->click();
+        QCOMPARE(count.last()[0].toInt(), 2);
+        QVERIFY(flip.isEmpty());
+        // The window leaving maximise (it sets its layout) puts the count back.
+        bar.setLayoutState(2, true);
+        QVERIFY(!bar.maximised());
+        QCOMPARE(bar.paneCountToggle()->currentIndex(), 1);
+        // A "1" click with nothing maximised reports nothing new.
+        bar.setLayoutState(1, false);
+        const int before = count.size();
+        segments(bar)[0]->click();
+        QCOMPARE(count.size(), before);
+    }
+
+    void aMaximisedPaneKeepsItsOneWhenTheStripIsResized()
+    {
+        PaneToolbar bar;
+        bool stacked = true;
+        bar.setStackedSource([&stacked]() { return stacked; });
+        bar.show();
+        bar.setLayoutState(2, false);
+        bar.setMaximised(false);
+        stacked = false;
+        bar.resize(900, 30);
+        stacked = true;
+        bar.resize(700, 30);
+        // The width rule may move the remembered direction; the toggle still reads 1.
+        QTRY_VERIFY(bar.stacked());
+        QVERIFY(bar.maximised());
+        QCOMPARE(bar.paneCountToggle()->currentIndex(), 0);
+    }
+
     void secondClickOnTwo_flipsTheSplitOnlyAtTwoPanes()
     {
         PaneToolbar bar;

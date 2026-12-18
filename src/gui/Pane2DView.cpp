@@ -790,6 +790,8 @@ void Pane2DView::setBottomReserve(int logicalPx)
     if (m_bottomReserve == logicalPx)
         return;
     m_bottomReserve = logicalPx;
+    // The bars stop above the channel strip too (the band every pane shares, #993).
+    ColourBarColumn::setBottomReserve(m_widget, logicalPx);
     m_overlayViewportSize = { -1, -1 };
     this->fit(true);
 }
@@ -841,10 +843,10 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
 {
     const double d = dpr();
     const CubeGeom::ImageGutter g = this->rawGutter();
-    // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
-    // fixed gap from the image instead of at the pane's edge (#846). Its edges are what the
-    // overlay draws (visivo::axisReach, the numbers it places the labels and titles with), not the
-    // room the gutter keeps for them; the channel bar's strip is left out.
+    // The image stands in the room left of the bars, which stay at the pane's right edge (#993);
+    // down the pane, [image + bottom labels] has equal margins above and below (#846). Its edges
+    // are what the overlay draws (visivo::axisReach, the numbers it places the labels and titles
+    // with), not the room the gutter keeps for them; the channel bar's strip is left out.
     const bool yTitle = !this->yTitleHidden(g);
     const bool xTitle = !(m_bottomReserve > 0 && g.bottom - m_bottomReserve * d < 46. * d);
     // Measured on the overlay's actors once they have drawn; the estimate stands until then.
@@ -854,8 +856,7 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
     const double sliderTop = m_bottomReserve > 0
             ? std::max(0, m_bottomReserve - (ChannelOverlay::reservedHeight() - ChannelOverlay::sliderTopHeight()))
             : 0;
-    return CubeGeom::centredOnBlock(g, ColourBarColumn::plotSideExtent(m_widget) * d, reach.left,
-                                    reach.bottom, reach.top, sliderTop * d);
+    return CubeGeom::centredDown(g, reach.bottom, reach.top, sliderTop * d);
 }
 
 bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const
@@ -886,7 +887,6 @@ void Pane2DView::fit(bool force)
 
     // The gutter (hence the data-area size) depends on the LUT range via the measured
     // colorbar column, so a range change must re-fit even at the same viewport (§3.0b).
-    const double d = dpr();
     const auto gutter = this->gutter();
     const std::array<int, 2> viewport = { size[0], size[1] };
     if (!force && viewport == m_fitSize && gutter.right == m_fitRight
@@ -907,8 +907,6 @@ void Pane2DView::fit(bool force)
             ? CubeGeom::fitImageInGutterKeepingView(m_renderer, image, gutter, before, &dataArea)
             : CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
     if (didFit) {
-        ColourBarColumn::setSpanOnAll(m_widget, CubeGeom::colourbarSpan(size, dataArea, d));
-        ColourBarColumn::standBesidePicture(m_widget, size[0] / d, (dataArea.x + dataArea.width) / d);
         m_fitSize = viewport;
         m_fitRight = gutter.right;
         m_fitBottom = gutter.bottom;

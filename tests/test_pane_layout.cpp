@@ -20,6 +20,21 @@ using namespace visivo::panes;
 using namespace visivo::particlepanes;
 using Slots = std::array<bool, kSlots>;
 
+void TestPaneLayout::aMaximisedPaneReadsAsOne()
+{
+    // The toggle shows the pane on screen while one fills the grid (#993), the layout otherwise.
+    for (const int panes : { 1, 2, 4 }) {
+        QCOMPARE(shownCount(panes, true), 1);
+        QCOMPARE(shownCount(panes, false), panes);
+    }
+    QCOMPARE(shownCount(3, false), 1);
+    // Only the "1" of a maximised pane asks for something the toggle already shows.
+    QVERIFY(clickLeavesMaximise(true, 0));
+    QVERIFY(!clickLeavesMaximise(true, 1));
+    QVERIFY(!clickLeavesMaximise(true, 2));
+    QVERIFY(!clickLeavesMaximise(false, 0));
+}
+
 void TestPaneLayout::normalisedCount_acceptsOnlyOneTwoFour()
 {
     QCOMPARE(normalisedCount(1), 1);
