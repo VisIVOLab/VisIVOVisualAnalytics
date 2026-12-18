@@ -61,6 +61,9 @@ private slots:
     void keepChoice_probeOnly();
     void keepChoice_regionOnlyKeepsTheRegionNotAnOldProbe();
     void keepChoice_keptOnlyOffersNothing();
+    void keepChoice_aKeptCurveIsNotOfferedTwice();
+    void sameCurve_blanksAndRoundingStillMatch();
+    void keepChoice_aKeptRegionSpectrumIsNotOfferedTwice();
     void keepChoice_bothFollowTheSelectedPlot();
     void saveWording_aSpectrumIsSavedAsASpectrum();
     void stats_carryTheUnitOfTheValueAxis();

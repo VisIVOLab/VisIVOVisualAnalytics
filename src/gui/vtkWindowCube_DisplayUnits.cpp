@@ -210,7 +210,7 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
 
     // The last probed curve and the live spectrum hold values in the old unit while
     // setIntensityUnit() has already relabelled them: they follow the factor, or
-    // "Pin Spectrum" would save the old numbers under the new unit.
+    // Keep (+) would save the old numbers under the new unit.
     this->rescaleProbeSpectrum(factor);
     this->rescaleRecordedSpectra(factor);
 

@@ -666,8 +666,10 @@ void vtkWindowCube::keepRegionSpectrumFull(int id, bool show,
             return;
         }
         const QString pid = this->analyzeRegion(id, win, haveFull ? &full : nullptr, show);
-        if (!pid.isEmpty())
+        if (!pid.isEmpty()) {
             m_keptSpectra.record(id, ledgerKey, pid);
+            this->syncRowChrome();   // Keep (+) is off for this spectrum now
+        }
         done(pid, !pid.isEmpty());
     };
     // The 3-D view already holds the whole cube, or there is no backend to
@@ -835,6 +837,26 @@ void vtkWindowCube::keepAllStep(std::shared_ptr<KeepAllState> st)
     });
 }
 
+bool vtkWindowCube::liveRegionSpectrumKept() const
+{
+    return !this->keptRegionSpectrumLabel().isEmpty();
+}
+
+QString vtkWindowCube::keptRegionSpectrumLabel() const
+{
+    const visivo::regions::Region *region =
+            m_regionLiveRegionId >= 0 ? this->m_regions.find(m_regionLiveRegionId) : nullptr;
+    if (!region)
+        return {};
+    const QString key = visivo::liveregion::KeptLedger::key(
+            visivo::liveregion::geometrySignature(*region), this->liveRegionCubeKey());
+    const auto exists = [this](const QString &p) { return m_products1d.contains(p); };
+    QString pid = m_keptSpectra.find(m_regionLiveRegionId, key, exists);
+    if (pid.isEmpty())
+        pid = m_keptPreviewSpectra.find(m_regionLiveRegionId, key, exists);
+    return pid.isEmpty() ? QString() : m_products1d.value(pid).label;
+}
+
 void vtkWindowCube::keepLiveRegionSpectrum()
 {
     // The same as Analyse Region: the statistics, the region in the product's
@@ -843,6 +865,12 @@ void vtkWindowCube::keepLiveRegionSpectrum()
     // it is read with.
     if (m_regionLiveRegionId < 0 || !this->m_regions.find(m_regionLiveRegionId))
         return;
+    if (this->liveRegionSpectrumKept()) {
+        this->statusBar()->showMessage(
+                u"This region's spectrum is already kept. Move or edit the region to keep another."_s,
+                4000);
+        return;
+    }
     vtkRenderWindow *win = this->regionAnalysisWin();
     if (!win) {
         this->statusBar()->showMessage(
@@ -851,15 +879,20 @@ void vtkWindowCube::keepLiveRegionSpectrum()
                 5000);
         return;
     }
-    const QString pid = this->analyzeRegion(m_regionLiveRegionId, win);
+    const QString pid = this->analyzeRegion(m_regionLiveRegionId, win, nullptr, /*show=*/true,
+                                            /*statsOnly=*/false, /*asKeptCopy=*/true);
     // Recorded only when the product holds the full spectrum now: with a
     // preview it is replaced later (or not, if the backend fails), and an
     // export must not take it for the full-resolution one.
-    if (!pid.isEmpty() && (this->previewIsFullResolution() || this->remoteDatasetId.isEmpty()))
-        m_keptSpectra.record(m_regionLiveRegionId,
-                             visivo::liveregion::KeptLedger::key(
-                                     visivo::liveregion::geometrySignature(
-                                             *this->m_regions.find(m_regionLiveRegionId)),
-                                     this->liveRegionCubeKey()),
-                             pid);
+    if (!pid.isEmpty()) {
+        const QString key = visivo::liveregion::KeptLedger::key(
+                visivo::liveregion::geometrySignature(
+                        *this->m_regions.find(m_regionLiveRegionId)),
+                this->liveRegionCubeKey());
+        if (this->previewIsFullResolution() || this->remoteDatasetId.isEmpty())
+            m_keptSpectra.record(m_regionLiveRegionId, key, pid);
+        else
+            m_keptPreviewSpectra.record(m_regionLiveRegionId, key, pid);
+    }
+    this->syncRowChrome();   // Keep (+) is off for a spectrum that is kept now
 }

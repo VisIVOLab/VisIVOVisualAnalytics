@@ -1490,7 +1490,7 @@ std::optional<std::array<int, 4>> vtkWindowCube::selectedRegionPixelBox() const
 
 QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                                     const QVector<double> *fullResSpectrum, bool show,
-                                    bool statsOnly)
+                                    bool statsOnly, bool asKeptCopy)
 {
     if (id < 0)
         id = this->m_regions.selectedId();
@@ -1706,11 +1706,25 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         // Data, openable in any pane); the 2-D statistics are in its Provenance.
         // One spectrum per region, replaced by the next measurement as its statistics tab is,
         // and removed with the region (releaseStatsOfRemovedRegions).
-        const QString pid = this->scopedProductId(u"regionspectrum%1"_s.arg(region.id));
+        // Keep means keep: a kept copy of a region that has its spectrum already is a product of
+        // its own and the earlier one stays; Analyse replaces the region's one.
+        const auto idOf = [this, &region](int n) {
+            return this->scopedProductId(n <= 1 ? u"regionspectrum%1"_s.arg(region.id)
+                                                : u"regionspectrum%1k%2"_s.arg(region.id).arg(n));
+        };
+        const int copyNumber = asKeptCopy
+                ? visivo::liveregion::keptCopyNumber(
+                          idOf, [this](const QString &p) { return m_products1d.contains(p); })
+                : 1;
+        const QString pid = idOf(copyNumber);
+        const QString productLabel = copyNumber > 1 ? u"%1 spectrum (%2)"_s.arg(label).arg(copyNumber)
+                                                    : u"%1 spectrum"_s.arg(label);
         const bool replacing = this->m_products1d.contains(pid);
         const quint64 generation = ++m_regionSpectrumSerial;
-        m_regionSpectrumGeneration.insert(region.id, generation);
-        const QString productLabel = u"%1 spectrum"_s.arg(label);
+        // A copy answers to its own generation, so a later one does not make an earlier copy's
+        // full-resolution answer stale (a synthetic key no region has).
+        const int generationKey = copyNumber > 1 ? -int(generation) : region.id;
+        m_regionSpectrumGeneration.insert(generationKey, generation);
         Spectrum1D sp;
         sp.key = spectral;
         sp.values = meanValues;
@@ -1781,7 +1795,8 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         if (!wholeCubeShown && !haveFullRes && !this->remoteDatasetId.isEmpty())
             this->requestFullResolutionRegionSpectrum(pid, region, plotTitle, label, params,
                                                       origin, stats.validCount,
-                                                      stats.totalCount, statsScope, generation);
+                                                      stats.totalCount, statsScope, generation,
+                                                      generationKey);
         this->statusBar()->showMessage(
                 !show ? u"%1 - spectrum kept in Session Data."_s.arg(statusHead)
                 : (pane >= 0 ? u"%1 - spectrum in the Spectra row, numbers in the Results row."_s
@@ -1992,9 +2007,8 @@ void vtkWindowCube::requestFullResolutionRegionSpectrum(
         const QString &productId, const visivo::regions::Region &region,
         const QString &plotTitle, const QString &regionLabel, QVariantMap params,
         const QVariantMap &origin, int validCount, int totalCount, const QString &statsScope,
-        quint64 generation)
+        quint64 generation, int generationKey)
 {
-    const int regionId = region.id;
     const QJsonObject canonical = visivo::regions::toCanonical(region, 0.0);
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -2005,7 +2019,7 @@ void vtkWindowCube::requestFullResolutionRegionSpectrum(
         if (!this->m_products1d.contains(productId))
             return;
         // A later Analyse of this region, or its deletion, has made this answer stale.
-        if (!visivo::regions::spectrumAnswerIsCurrent(this->m_regionSpectrumGeneration, regionId,
+        if (!visivo::regions::spectrumAnswerIsCurrent(this->m_regionSpectrumGeneration, generationKey,
                                                       generation))
             return;
         const BackendSpectrumResult r = watcher->result();

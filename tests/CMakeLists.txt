@@ -579,6 +579,9 @@ if (TARGET Qt6::Widgets)
     )
     set_target_properties(VisIVOPointerToolGroupTest PROPERTIES AUTOMOC ON)
     target_include_directories(VisIVOPointerToolGroupTest PRIVATE ${VISIVO_ROOT}/src/gui)
+    # The tool tables are read as text (every tool must declare its role).
+    target_compile_definitions(VisIVOPointerToolGroupTest PRIVATE
+        VISIVO_REPO_ROOT="${VISIVO_ROOT}")
     target_link_libraries(VisIVOPointerToolGroupTest PRIVATE Qt::Widgets Qt::Test)
     add_test(NAME VisIVOPointerToolGroup COMMAND VisIVOPointerToolGroupTest)
     set_tests_properties(VisIVOPointerToolGroup PROPERTIES
