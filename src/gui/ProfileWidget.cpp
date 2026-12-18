@@ -129,6 +129,7 @@ ProfileWidget::ProfileWidget(vtkInteractorStyleProfile *style, vtkImageData *dat
       interactor(style)
 {
     ui->setupUi(this);
+    ui->plot1->installEventFilter(this);   // a short plot restyles itself (applyShortPlotStyle)
     this->setAttribute(Qt::WA_DeleteOnClose);
     this->setWindowFlag(Qt::Window);
     this->setStyleSheet(u"ProfileWidget { background: %1; }"_s.arg(tBg()));
@@ -167,6 +168,7 @@ ProfileWidget::ProfileWidget(QWidget *parent)
       refLineY(nullptr)
 {
     ui->setupUi(this);
+    ui->plot1->installEventFilter(this);   // a short plot restyles itself (applyShortPlotStyle)
     this->setAttribute(Qt::WA_DeleteOnClose);
     this->setWindowFlag(Qt::Window);
     this->setStyleSheet(u"ProfileWidget { background: %1; }"_s.arg(tBg()));
@@ -345,7 +347,7 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     m_overlayGraphs.clear();
     refreshPinButtons();
     ui->plot1->addGraph();
-    ui->plot1->legend->setVisible(false);
+    this->setLegendShown(false);
     // Allow both axes to drag/zoom — astronomers regularly need to zoom
     // into a faint line tail without losing the rest of the spectrum.
     ui->plot1->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
@@ -670,6 +672,88 @@ void ProfileWidget::applyChromeCompact(bool compact)
     this->updateGeometry();
 }
 
+void ProfileWidget::applyShortPlotStyle()
+{
+    if (!ui->plot1 || !m_specHeader)
+        return;
+    if (!m_baseStyleSaved)
+        this->setStackedStyle(m_stacked, m_stackShowsX);   // saves the look it starts from
+    namespace sr = visivo::spectrumrow;
+    const int plotH = ui->plot1->height();
+    const int area = sr::curveHeightIn(plotH, m_stacked, m_stackShowsX);
+    bool changed = false;
+    // Value ticks: as many as the axis can carry, written short on a short one.
+    if (QCPAxisTicker *t = ui->plot1->yAxis->ticker().data()) {
+        const int want = sr::yTickCountFor(area, m_baseTickCountY);
+        if (t->tickCount() != want) {
+            t->setTickCount(want);
+            changed = true;
+        }
+    }
+    const bool shortLabels = sr::shortTickLabels(area);
+    const QString format = shortLabels ? u"g"_s : m_baseNumberFormat;
+    const int precision = shortLabels ? 3 : m_baseNumberPrecision;
+    if (ui->plot1->yAxis->numberFormat() != format || ui->plot1->yAxis->numberPrecision() != precision) {
+        ui->plot1->yAxis->setNumberFormat(format);
+        ui->plot1->yAxis->setNumberPrecision(precision);
+        changed = true;
+    }
+    const bool beside = sr::legendBesidePlot(plotH, !m_legendSide.isNull());
+    if (ui->plot1->legend->visible() && beside != !m_legendSide.isNull()) {
+        this->placeLegend(beside);
+        changed = true;
+    }
+    if (changed)
+        ui->plot1->replot(QCustomPlot::rpQueuedReplot);
+}
+
+void ProfileWidget::setLegendShown(bool shown)
+{
+    ui->plot1->legend->setVisible(shown);
+    if (!shown) {
+        this->placeLegend(false);   // an empty legend beside the plot would still keep its room
+        return;
+    }
+    if (m_specHeader)
+        this->placeLegend(visivo::spectrumrow::legendBesidePlot(ui->plot1->height(), !m_legendSide.isNull()));
+}
+
+void ProfileWidget::placeLegend(bool beside)
+{
+    if (beside == !m_legendSide.isNull())
+        return;
+    QCPLegend *legend = ui->plot1->legend;
+    QCPLayoutGrid *grid = ui->plot1->plotLayout();
+    QCPAxisRect *rect = ui->plot1->axisRect();
+    if (beside) {
+        int row = -1, col = -1;
+        for (int r = 0; r < grid->rowCount() && row < 0; ++r)
+            for (int c = 0; c < grid->columnCount(); ++c)
+                if (grid->element(r, c) == rect) {
+                    row = r;
+                    col = c;
+                    break;
+                }
+        if (row < 0)
+            return;
+        // A cell of its own to the right of the axes, as wide as the legend needs and no wider,
+        // the legend at its top (the empty element below takes the rest of the height).
+        auto *side = new QCPLayoutGrid;
+        side->setMargins(QMargins(4, 0, 0, 0));
+        side->addElement(0, 0, legend);
+        side->addElement(1, 0, new QCPLayoutElement(ui->plot1));
+        side->setRowStretchFactor(1, 100);
+        grid->addElement(row, col + 1, side);
+        grid->setColumnStretchFactor(col + 1, 0.001);
+        m_legendSide = side;
+    } else {
+        rect->insetLayout()->addElement(legend, Qt::AlignTop | Qt::AlignRight);   // leaves the side cell
+        grid->remove(m_legendSide.data());
+        grid->simplify();
+        m_legendSide = nullptr;
+    }
+}
+
 void ProfileWidget::fillMoreMenu(QMenu *menu)
 {
     menu->clear();
@@ -707,6 +791,8 @@ void ProfileWidget::fillMoreMenu(QMenu *menu)
 
 bool ProfileWidget::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == ui->plot1 && event->type() == QEvent::Resize && m_specHeader)
+        this->applyShortPlotStyle();
     if (watched == m_specHeader && event->type() == QEvent::ToolTip && m_chromeCompact) {
         // What a compact header leaves out: what the spectrum is, and its statistics.
         QStringList lines;
@@ -967,6 +1053,8 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
         }
         m_baseTickCountX = ui->plot1->xAxis->ticker()->tickCount();
         m_baseTickCountY = ui->plot1->yAxis->ticker()->tickCount();
+        m_baseNumberFormat = ui->plot1->yAxis->numberFormat();
+        m_baseNumberPrecision = ui->plot1->yAxis->numberPrecision();
         if (ui->plot2) {
             m_baseTickCountX2 = ui->plot2->xAxis->ticker()->tickCount();
             m_baseTickCountY2 = ui->plot2->yAxis->ticker()->tickCount();
@@ -1015,7 +1103,7 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
             axis->ticker()->setTickCount(stacked ? compact : base);
     };
     setTicks(ui->plot1->xAxis, m_baseTickCountX, 4);
-    setTicks(ui->plot1->yAxis, m_baseTickCountY, 3);
+    // (The value ticks of this plot follow its height: applyShortPlotStyle.)
     if (ui->plot2) {
         setTicks(ui->plot2->xAxis, m_baseTickCountX2, 4);
         setTicks(ui->plot2->yAxis, m_baseTickCountY2, 3);
@@ -1042,6 +1130,7 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
         ui->plot2->replot();
     }
     this->applyAxisTitles();
+    this->applyShortPlotStyle();
     ui->plot1->replot();
     if (stacked && !m_wheelRouted) {
         // A wheel over the plot's title (outside its axis area) zooms it too.
@@ -1920,7 +2009,7 @@ void ProfileWidget::plotSpectrum(double x, double y, bool live)
     ui->plot1->graph(0)->setData(key, values);   // graph(0) is always the live series
     if (!m_pinnedGraphs.isEmpty()) {
         ui->plot1->graph(0)->setName(u"Current"_s);
-        ui->plot1->legend->setVisible(true);
+        this->setLegendShown(true);
         applyPinnedLegendTheme();
     }
     ui->plot1->rescaleAxes();
@@ -1975,7 +2064,7 @@ void ProfileWidget::updateSpectrumPlot(const QVector<double> &key, const QVector
     live0->setData(key, values);
     live0->setName(haveOverlay ? m_overlayPrimaryName
                                : havePins ? u"Current"_s : QString());
-    ui->plot1->legend->setVisible(havePins || haveOverlay);
+    this->setLegendShown(havePins || haveOverlay);
     if (havePins || haveOverlay) applyPinnedLegendTheme();
     this->rescaleToData();
     if (auto *titleElement = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
@@ -2025,7 +2114,7 @@ void ProfileWidget::updateSpectrumPlotSeries(const QVector<double> &key,
     ui->plot1->graph(1)->setData(key, secondaryValues);
     ui->plot1->graph(1)->setName(secondaryLabel);
     ui->plot1->graph(1)->setPen(QPen(QColor(255, 170, 0), 2.0));
-    ui->plot1->legend->setVisible(true);
+    this->setLegendShown(true);
     if (m_darkTheme) {
         ui->plot1->legend->setBrush(QColor(tHeaderBg()));
         ui->plot1->legend->setBorderPen(QPen(QColor(tBorder())));
@@ -2096,7 +2185,7 @@ void ProfileWidget::pinCurrentSpectrum(const QString &label)
 
     // With at least one pin the legend becomes meaningful; label the live curve.
     if (ui->plot1->graphCount() > 0) ui->plot1->graph(0)->setName(u"Current"_s);
-    ui->plot1->legend->setVisible(true);
+    this->setLegendShown(true);
     applyPinnedLegendTheme();
     ui->plot1->replot();
     refreshPinButtons();
@@ -2129,7 +2218,7 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
                        1.5));
     live0->setName(haveOverlay ? primaryName
                                : m_pinnedGraphs.isEmpty() ? QString() : u"Current"_s);
-    ui->plot1->legend->setVisible(haveOverlay || !m_pinnedGraphs.isEmpty());
+    this->setLegendShown(haveOverlay || !m_pinnedGraphs.isEmpty());
     if (ui->plot1->legend->visible()) applyPinnedLegendTheme();
     this->rescaleToData();
     ui->plot1->replot();
@@ -2144,7 +2233,7 @@ void ProfileWidget::clearPinnedSpectra()
     m_pinnedGraphs.clear();
     // The host's overlay curves are not pins: their legend stays.
     const bool haveOverlay = !m_overlayGraphs.isEmpty();
-    ui->plot1->legend->setVisible(haveOverlay);
+    this->setLegendShown(haveOverlay);
     if (ui->plot1->graphCount() > 0)
         ui->plot1->graph(0)->setName(haveOverlay ? m_overlayPrimaryName : QString());
     ui->plot1->replot();

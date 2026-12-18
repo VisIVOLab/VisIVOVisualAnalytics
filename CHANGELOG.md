@@ -31,7 +31,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Short plots get a thin header.** A spectrum in a small pane, the row at its usual height and
   every plot of a Split row show one line (Smooth, Fit Gaussian, a ⋯ menu with the rest and the
   save commands; the statistics are in its tooltip), so the curve keeps its room. The row opens
-  tall enough for one readable curve.
+  tall enough for a curve at least about 110 px high (a height you dragged it to is kept), the
+  value ticks of a short plot are fewer and written short, and its legend stands beside the plot
+  instead of over the curves. Keep (+) stays on while the cube reloads after Show as.
 - **Show as rescales every spectrum.** The kept spectra, the live region spectrum and the cached
   full-resolution curves follow a change of brightness unit with their titles and statistics, as
   the live probe spectrum does.

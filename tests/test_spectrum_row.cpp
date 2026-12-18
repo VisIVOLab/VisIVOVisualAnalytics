@@ -322,8 +322,49 @@ void TestSpectrumRow::xAxis_aPlotOnAnotherAxisShowsItsOwn()
 
 void TestSpectrumRow::plotHeight_leavesRoomForTheAxisOfTheBottomPlot()
 {
-    QVERIFY(sr::kMinPlotHeight >= 70 && sr::kMinPlotHeight <= 90);
     QVERIFY(sr::kXAxisAllowance > 0);
+    // A stacked plot that does not show the axis keeps at least the readable curve.
+    QVERIFY(sr::curveHeightIn(sr::kMinPlotHeight, true, false) >= sr::kMinCurveHeight);
+    QVERIFY(sr::curveHeightIn(sr::kMinPlotHeight + sr::kXAxisAllowance, true, true) >= sr::kMinCurveHeight);
+}
+
+void TestSpectrumRow::plotHeight_aLonePlotKeepsItsCurve()
+{
+    QCOMPARE(sr::curveHeightIn(sr::kLonePlotHeight, false, true), sr::kMinCurveHeight);
+    QVERIFY(sr::kMinCurveHeight >= 110);
+    QCOMPARE(sr::curveHeightIn(10, false, true), 0);
+}
+
+void TestSpectrumRow::rowFloor_countsEverythingAroundTheFirstPlot()
+{
+    // bar 34, hint 16, header 38: a lone plot opens the row ~300 px tall.
+    const int f = sr::rowFloorFor(34, 16, 38, sr::kLonePlotHeight);
+    QCOMPARE(f, 34 + 16 + 38 + sr::kLonePlotHeight);
+    // The common floor still holds for nothing.
+    QCOMPARE(sr::rowFloorFor(34, 0, 0, 0), sr::kMinRowHeight);
+    // The ceiling still wins in a short window: the panes keep their share.
+    QCOMPARE(sr::rowHeightFor(400, sr::kDefaultFraction, f), 240);
+    // A grid tall enough opens at the floor itself.
+    QCOMPARE(sr::rowHeightFor(570, sr::kDefaultFraction, f), f);
+}
+
+void TestSpectrumRow::yTicks_followTheHeightOfTheAxis()
+{
+    QCOMPARE(sr::yTickCountFor(110, 5), 3);
+    QCOMPARE(sr::yTickCountFor(55, 5), 2);
+    QCOMPARE(sr::yTickCountFor(400, 5), 5);
+    QCOMPARE(sr::yTickCountFor(0, 5), 2);
+    QVERIFY(sr::shortTickLabels(110));
+    QVERIFY(!sr::shortTickLabels(260));
+}
+
+void TestSpectrumRow::legend_besideAShortPlotWithHysteresis()
+{
+    QVERIFY(sr::legendBesidePlot(210, false));
+    QVERIFY(!sr::legendBesidePlot(320, false));
+    // Once beside it stays so until the plot is clearly taller.
+    QVERIFY(sr::legendBesidePlot(320, true));
+    QVERIFY(!sr::legendBesidePlot(360, true));
 }
 
 void TestSpectrumRow::yTitle_stackedPlotsShowTheUnitOnly()

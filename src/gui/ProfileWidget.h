@@ -11,6 +11,7 @@
 #include <QColor>
 #include <QList>
 #include <QPoint>
+#include <QPointer>
 #include <QStringList>
 #include <QWidget>
 #include <QVector>
@@ -25,6 +26,7 @@ class QCPItemLine;
 class QCPItemRect;
 class QCPMarginGroup;
 class QCPItemText;
+class QCPLayoutGrid;
 class QComboBox;
 class QFrame;
 class QMenu;
@@ -366,6 +368,14 @@ private:
     int m_baseTickCountX{ 5 }, m_baseTickCountY{ 5 }, m_baseTickCountX2{ 5 }, m_baseTickCountY2{ 5 };
     QFont m_basePlot2Tick, m_basePlot2Label, m_basePlot2Title;   ///< the second plot of an image profile
     QMargins m_baseLayoutMargins, m_baseTitleMargins, m_baseContentsMargins;
+    // A short spectrum plot: fewer and shorter value ticks, the legend beside the plot rather than
+    // over the curves (applyShortPlotStyle), decided by the plot's own height.
+    QString m_baseNumberFormat;
+    int     m_baseNumberPrecision{ 6 };
+    QPointer<QCPLayoutGrid> m_legendSide;   ///< the layout that holds the legend beside the plot
+    void applyShortPlotStyle();
+    void setLegendShown(bool shown);        ///< show/hide the legend, where it belongs
+    void placeLegend(bool beside);
     void applyAxisTitles();
     void rescaleToData();   ///< rescaleAxes() of the spectrum, keeping the user's zoom when asked to
     bool m_keepZoom{ false };

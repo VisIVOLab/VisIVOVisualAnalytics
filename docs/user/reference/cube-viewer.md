@@ -821,14 +821,19 @@ whatever the layout.
   panes their height back exactly as they were; the spectra stay in Session
   Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
   its last spectrum leaves it.
-- It opens at about a quarter of the grid's height. Drag the divider above it to
-  change that; the height is remembered with the layout of the file.
+- It opens tall enough for a readable curve (at least about 110 px between the
+  axes, so about 300 px with its header, one line of hint and the plot's own
+  title and axes), at most 60 % of the grid. Drag the divider above it to
+  change that: a height you set is kept, the plots scroll if it is short. The
+  height is remembered with the layout of the file.
+- On a short plot the value ticks are fewer and written short (1.5e+05), and
+  the legend stands beside the plot, never over the curves.
 - *Layered* (default) draws every spectrum in one plot, each in its own colour
   with a legend. *Split* draws one plot per spectrum, stacked, sharing the
   spectral axis (zoom or drag one and the others follow) and the channel cursor,
   each with its own value axis, so spectra of very different amplitude stay
   readable. Only the bottom plot shows the spectral-axis labels and title; the
-  plots above it are tight, and none is shorter than about 85 px. When the plots
+  plots above it are tight, and none is shorter than about 130 px. When the plots
   do not fit the row it scrolls: use the scroll bar, or hold *Shift* and turn
   the wheel over a plot (the wheel alone never scrolls the row: it zooms the plot, also over its margin or title). A zoom or drag is kept while the live curve of the same pixel is replaced; another pixel starts from the full range. The plot areas
   are lined up, so the shared axis and the cursor stay vertical. Spectra in another unit (one

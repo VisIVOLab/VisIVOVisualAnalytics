@@ -917,6 +917,7 @@ private:
     QStringList m_rowSpectra;                 ///< product ids in the row, in the order added
     visivo::spectrumrow::Mode m_rowMode{ visivo::spectrumrow::Mode::Layered };
     double m_rowFraction{ visivo::spectrumrow::kDefaultFraction };   ///< its share of the grid's height
+    bool m_rowUserSized{ false };   ///< the user dragged the divider: the opening floor no longer applies
     bool m_rowSelected{ false };              ///< the row, not a pane, is the one controls act on
     int m_rowFocusPlot{ 0 };
     bool m_rowSyncingX{ false };              ///< echo guard of the linked x range

@@ -45,6 +45,10 @@ private slots:
     void xAxis_onlyTheBottomOfARunShowsIt();
     void xAxis_aPlotOnAnotherAxisShowsItsOwn();
     void plotHeight_leavesRoomForTheAxisOfTheBottomPlot();
+    void plotHeight_aLonePlotKeepsItsCurve();
+    void rowFloor_countsEverythingAroundTheFirstPlot();
+    void yTicks_followTheHeightOfTheAxis();
+    void legend_besideAShortPlotWithHysteresis();
     void yTitle_stackedPlotsShowTheUnitOnly();
     void channels_aCutStartsAtItsOriginAndStepsBySpacing();
     void channels_theWholeCubeIsTheIndex();

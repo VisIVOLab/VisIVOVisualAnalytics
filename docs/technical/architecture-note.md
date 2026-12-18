@@ -1370,6 +1370,15 @@ pane under the 1 / 2 / 4 grid:
   `showXAxis()` says which plots keep the x tick labels and title (the bottom of
   a run on one axis); `ProfileWidget::setStackedStyle()` hides them on the
   others and tightens fonts and margins.
+- **Opening height.** `applyRowHeight()` floors the row at `rowFloorFor()`: its
+  bar, the hint line, the first plot's compact header and the plot itself
+  (`kLonePlotHeight` for a lone one, which leaves `kMinCurveHeight` between the
+  axes), capped at `kMaxFraction` of the grid. A divider drag sets
+  `m_rowUserSized` and the floor falls back to `kMinRowHeight` until the row is
+  closed. `ProfileWidget::applyShortPlotStyle()` (plot resize) sets the value
+  tick count from the plot-area height (`yTickCountFor()`), writes them short
+  below `shortTickLabels()`, and moves the legend into its own cell beside the
+  plot (`legendBesidePlot()`, `placeLegend()`) instead of the inset layout.
 - **Alignment.** `QCPMarginGroup` cannot span separate plots, so
   `alignRowPlots()` (debounced) reads each plot's natural left and right margin
   (`ProfileWidget::naturalPlotAreaMargins()`) and gives all of them the widest

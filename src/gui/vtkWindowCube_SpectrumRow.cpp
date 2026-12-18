@@ -308,6 +308,7 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
         if (sz.size() != 2)
             return;
         m_rowFraction = sr::fractionAfterDrag(sz[1], sz[0] + sz[1], m_rowFraction);
+        m_rowUserSized = true;   // the row keeps this height: the opening floor no longer applies
         // The ceiling holds during the drag, not only on the next resize: a row pulled past it
         // is brought back at once. (setSizes does not emit splitterMoved.)
         const int most = sr::rowHeightFor(sz[0] + sz[1], sr::kMaxFraction);
@@ -430,6 +431,7 @@ void vtkWindowCube::closeSpectrumRow()
     }
     this->setSpectrumRowMaximised(false);   // a maximised row gives the grid back, and Esc its state
     m_paneGrid->setRowVisible(false);
+    m_rowUserSized = false;   // it opens at its own height again
     const bool wasSelected = m_rowSelected;
     m_rowSelected = false;
     m_rowFocusPlot = 0;
@@ -469,14 +471,26 @@ void vtkWindowCube::applyRowHeight(int gridHeight)
         return;
     const int total = (gridHeight >= 0 ? gridHeight : m_gridSplitter->height())
             - m_gridSplitter->handleWidth();
-    // One plot with its own header, stats line and save buttons needs more than the common
-    // floor to leave the curve readable; several plots scroll instead.
+    // The row opens tall enough for the first plot to show a readable curve: its own header, the
+    // hint line, and the plot with the title and axes around its curve. A row the user dragged
+    // keeps the height they gave it (down to the common floor); the plots scroll then.
     int floor = sr::kMinRowHeight;
-    if (m_rowPlots.size() == 1 && m_rowPlots[0].view) {
+    if (!m_rowUserSized && !m_rowPlots.isEmpty() && m_rowPlots[0].view) {
         const int hint = m_rowHint && !m_rowHint->isHidden() ? m_rowHint->sizeHint().height() : 0;
-        floor = std::max(floor, PaneGrid::kHeaderHeight + hint
-                                        + m_rowPlots[0].view->compactChromeHeight()
-                                        + sr::kReadablePlotHeight);
+        // A lone plot; or the first two of a stack (each with its own thin header), the rest
+        // scrolls. The ceiling (kMaxFraction) still wins in a short window.
+        const int chrome = m_rowPlots[0].view->compactChromeHeight();
+        int plots = sr::kLonePlotHeight;
+        if (m_rowPlots.size() > 1) {
+            plots = 0;
+            const int shown = std::min<int>(2, int(m_rowPlots.size()));
+            for (int i = 0; i < shown; ++i) {
+                const bool showsX = i + 1 == m_rowPlots.size() || m_rowPlots[i].xKey != m_rowPlots[i + 1].xKey;
+                plots += chrome + sr::kMinPlotHeight + (showsX ? sr::kXAxisAllowance : 0);
+            }
+            plots -= chrome;   // (the first one's header is counted as the row's chrome below)
+        }
+        floor = sr::rowFloorFor(PaneGrid::kHeaderHeight, hint, chrome, plots);
     }
     const int h = sr::rowHeightFor(total, m_rowFraction, floor);
     if (h <= 0)
@@ -656,8 +670,9 @@ void vtkWindowCube::applyRowPlotStyles()
         // one-line header; a lone plot does while it is short (its own rule), which it is at this
         // least height, so that is the one counted.
         v->setChromeMode(stacked ? ProfileWidget::ChromeMode::Compact : ProfileWidget::ChromeMode::Auto);
-        v->setMinimumHeight(v->compactChromeHeight() + sr::kMinPlotHeight
-                            + (showX[i] ? sr::kXAxisAllowance : 0));
+        v->setMinimumHeight(v->compactChromeHeight()
+                            + (stacked ? sr::kMinPlotHeight + (showX[i] ? sr::kXAxisAllowance : 0)
+                                       : sr::kMinLonePlotHeight));
     }
     this->requestRowAlignment();
 }
@@ -798,7 +813,9 @@ sr::KeepChoice vtkWindowCube::rowKeepChoice() const
     }
     const bool probeInRow = !m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId);
     const bool regionInRow = !m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId);
-    return sr::keepChoice(selected, probeInRow, m_actPinSpectrum && m_actPinSpectrum->isEnabled(),
+    // The probe's curve is in memory: Pin Spectrum's menu entry is off while the cube reloads
+    // after a unit switch, but the curve (already rescaled) can be kept at once.
+    return sr::keepChoice(selected, probeInRow, !m_lastProbeValues.isEmpty(),
                           regionInRow, m_regionLiveRegionId >= 0 && m_regions.find(m_regionLiveRegionId));
 }
 
