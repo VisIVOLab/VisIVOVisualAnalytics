@@ -463,10 +463,14 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     this->m_displayedSliceIndex = result.index;
     this->updateChannelCursors(result.index);   // the spectra's cursor: the channel on screen
     this->refreshPathProfile();   // Profile Along Path says which channel it would read
+    // The numbers that are of the channel on screen (a region's statistics, the pixel histogram)
+    // are read again once the scrubbing rests.
+    this->scheduleChannelResults();
     this->m_sliceErrorOnStatusBar = false;   // a slice arrived; the error is stale now
-    ui->lineSpectral->setText(this->m_simulationVolume
-                                      ? this->sliceCoordinateText(result.index)
-                                      : this->formatSpectralAxisValue(result.index));
+    if (this->m_simulationVolume)
+        this->setSpectralReadoutText(this->sliceCoordinateText(result.index));
+    else
+        this->setSpectralReadout(result.index);
     // The floating channel scrubber is normally driven by spinSlice::valueChanged,
     // which we just blocked — update it explicitly so it tracks every displayed
     // slice (cached / fetched / linked).
@@ -475,7 +479,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
             if (this->m_simulationVolume)
                 co->setSimulationAxis(visivo::simvol::axisLetter(this->m_sliceAxis));
             co->setChannel(result.index + 1);
-            co->setSpectralLabel(ui->lineSpectral->text());
+            this->pushSpectralReadout(co);
         }
     }
 
@@ -600,9 +604,10 @@ void vtkWindowCube::updateRemoteSliceDragFeedback(int sliceIndex)
 {
     const int clampedSlice = this->clampRemoteSliceIndex(sliceIndex);
     this->currentRequestedRemoteSliceIndex = clampedSlice;
-    ui->lineSpectral->setText(this->m_simulationVolume
-                                      ? this->sliceCoordinateText(clampedSlice)
-                                      : this->formatSpectralAxisValue(clampedSlice));
+    if (this->m_simulationVolume)
+        this->setSpectralReadoutText(this->sliceCoordinateText(clampedSlice));
+    else
+        this->setSpectralReadout(clampedSlice);
     this->updateRemoteCuttingPlane(clampedSlice);
     this->updateChannelCursors(clampedSlice);   // the slider is under the finger: follow it
     ui->vtkCube->renderWindow()->Render();

@@ -12,6 +12,7 @@ class TestRegionModel : public QObject
 
 private slots:
     void derivedRowsGoWithTheirRegion();
+    void aLateSpectrumAnswerOfAnOlderAnalyseIsDropped();
     void containsFollowsTheBackendRules();
     void aBoxFromCornersHoldsTheSamePixelsAsBefore();
     void displayedBoundsAreTheVoxelsInside();

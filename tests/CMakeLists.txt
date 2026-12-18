@@ -146,6 +146,8 @@ add_executable(VisIVOTests
     test_brightness_unit_prefs.cpp
     TestSpectralUnitConvert.h
     test_spectral_unit_convert.cpp
+    TestSpectralStripText.h
+    test_spectral_strip_text.cpp
     TestCubeRegionGeom.h
     test_cube_region_geom.cpp
     TestCatalogueCsv.h
@@ -202,6 +204,8 @@ add_executable(VisIVOTests
     test_spectral_axis_infer.cpp
     TestKinematicLevelField.h
     test_kinematic_level_field.cpp
+    TestKinematicRings.h
+    test_kinematic_rings.cpp
     TestRayVoxelPick.h
     test_ray_voxel_pick.cpp
     TestSedBuilder.h
@@ -790,6 +794,27 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOImagePanelChrome PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # What a pane's chrome never moves (issue #980): the armed border around a pane and the 3-D
+        # colour-bar column against the channel strip and the pane's edge.
+        add_executable(VisIVOPaneFrameGeometryTest
+            test_pane_frame_geometry.cpp
+            ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+            ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOPaneFrameGeometryTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOPaneFrameGeometryTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOPaneFrameGeometryTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOPaneFrameGeometry COMMAND VisIVOPaneFrameGeometryTest)
+        set_tests_properties(VisIVOPaneFrameGeometry PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # The row of result plots under the image of an image window (issue #862): tabs,
         # pop-out and dock, and the plot freed when its tab closes. PaneGrid supplies the chrome.
         add_executable(VisIVOResultPlotRowTest
@@ -845,6 +870,7 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/ToolParamBlock.cpp
             ${VISIVO_ROOT}/src/gui/MomentToolBlock.cpp
             ${VISIVO_ROOT}/src/gui/IsoLevelsPanel.cpp
+            ${VISIVO_ROOT}/src/gui/KinematicModelBlock.cpp
             ${VISIVO_ROOT}/src/gui/LinewidthBlock.cpp
             ${VISIVO_ROOT}/src/gui/BaselineBlock.cpp
             ${VISIVO_ROOT}/src/gui/StackBlock.cpp
@@ -1222,6 +1248,33 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
         MODULES VTK::RenderingOpenGL2 VTK::InteractionWidgets VTK::RenderingAnnotation)
     add_test(NAME VisIVOColourBarLook COMMAND VisIVOColourBarLookTest)
     set_tests_properties(VisIVOColourBarLook PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# ── The pixel histogram's sample (issue #983) ────────────────────────────────
+# The one sampling the image and the cube windows give the histogram widget. A process of
+# its own: it needs the widget (QtWidgets, QCustomPlot) and the VTK image class.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
+    AND TARGET VTK::CommonDataModel)
+    add_executable(VisIVOPixelHistogramSampleTest
+        test_pixel_histogram_sample.cpp
+        ${VISIVO_ROOT}/src/gui/PixelHistogramWidget.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOPixelHistogramSampleTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOPixelHistogramSampleTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/qcustomplot
+    )
+    target_link_libraries(VisIVOPixelHistogramSampleTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel)
+    add_test(NAME VisIVOPixelHistogramSample COMMAND VisIVOPixelHistogramSampleTest)
+    set_tests_properties(VisIVOPixelHistogramSample PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 

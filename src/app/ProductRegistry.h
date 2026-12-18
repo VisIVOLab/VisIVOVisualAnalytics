@@ -126,6 +126,12 @@ public:
     /// learns the recipe / output location when the result lands.
     void setParams(const QString &productId, const QVariantMap &params);
 
+    /// A measurement measured again (a region's statistics on the next channel): its numbers,
+    /// where it was measured and its result window change in one step, with one update, and
+    /// nothing else of the row is touched.
+    void setMeasurement(const QString &productId, const QVariantMap &params,
+                        const QVariantMap &origin, const QVariantMap &record);
+
     /// Name the products @p productId was made from (emits productUpdated).
     void setDependsOn(const QString &productId, const QStringList &sources);
 

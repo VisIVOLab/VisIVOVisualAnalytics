@@ -314,7 +314,7 @@ void vtkWindowCube::recordLineFit(ProfileWidget *target)
             u"linefit"_s, u"Line fit: %1 component(s), %2"_s.arg(r.components.size())
                                   .arg(source.label.isEmpty() ? u"spectrum"_s : source.label),
             params, /*window=*/nullptr, id, /*renderer=*/QString(),
-            /*revealProvenance=*/false, source.origin, /*selectInSession=*/false, replay,
+            source.origin, /*selectInSession=*/false, replay,
             source.caveat);
     this->statusBar()->showMessage(
             u"Line fit: %1 component(s), chi2/dof %2; the table is in Inspector ▸ Parameters, "

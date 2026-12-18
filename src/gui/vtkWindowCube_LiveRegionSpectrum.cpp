@@ -372,8 +372,7 @@ void vtkWindowCube::ensureLiveRegionProduct(bool reshow)
     m_products1d.insert(m_regionLiveId, s);
     // No Provenance reveal: nothing was asked for, and the row is transitory.
     this->registerAnalysisProduct(u"spectrum"_s, s.label, QVariantMap{}, this, m_regionLiveId,
-                                  u"spectrum1d"_s, /*revealProvenance=*/false,
-                                  QVariantMap{}, /*selectInSession=*/false);
+                                  u"spectrum1d"_s, QVariantMap{}, /*selectInSession=*/false);
     ProductRegistry::instance().setStatus(m_regionLiveId, u"live"_s);   // italic/muted in the tree
     // The pane the region is being edited in must not be the one lent out.
     this->keepSourcePaneActive();

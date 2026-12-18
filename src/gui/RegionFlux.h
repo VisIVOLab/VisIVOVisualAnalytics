@@ -370,6 +370,18 @@ inline QString fluxCaveat(const FluxUnit &unit, bool haveBeam)
     return parts.join(QStringLiteral("; "));
 }
 
+/// The median of @p v (reordered, not sorted): the mean of the two middle values for an even
+/// count. @p v must not be empty.
+inline double medianInPlace(std::vector<double> &v)
+{
+    const std::size_t mid = v.size() / 2;
+    std::nth_element(v.begin(), v.begin() + long(mid), v.end());
+    double m = v[mid];
+    if (v.size() % 2 == 0)
+        m = 0.5 * (m + *std::max_element(v.begin(), v.begin() + long(mid)));
+    return m;
+}
+
 /// σ from the median absolute deviation (1.4826 × MAD) of the finite values;
 /// NaN when there are none. Robust to the sources of a map, as a noise
 /// estimate of a whole moment-0 map must be. @p values is reordered.
@@ -380,19 +392,10 @@ inline double madSigma(std::vector<double> &values)
                  values.end());
     if (values.empty())
         return std::numeric_limits<double>::quiet_NaN();
-    const auto median = [](std::vector<double> &v) {
-        const std::size_t mid = v.size() / 2;
-        std::nth_element(v.begin(), v.begin() + long(mid), v.end());
-        double m = v[mid];
-        if (v.size() % 2 == 0) {
-            m = 0.5 * (m + *std::max_element(v.begin(), v.begin() + long(mid)));
-        }
-        return m;
-    };
-    const double med = median(values);
+    const double med = medianInPlace(values);
     for (double &v : values)
         v = std::abs(v - med);
-    return 1.4826 * median(values);
+    return 1.4826 * medianInPlace(values);
 }
 
 /// The background region for @p target: among the background regions with

@@ -104,6 +104,15 @@ void vtkWindowCube::setupContourTool()
             u"the colours and the rest are in Inspector ▸ Parameters. Turning it off hides "
             u"them."_s);
 
+    // The same entry the image window's Tools menu has (the block's Export button runs it too).
+    m_actExportContours = ui->menuTools->addAction(u"Export Contour Lines…"_s);
+    m_actExportContours->setToolTip(
+            u"Write the contour lines drawn on the slice or on a map (not the image itself) as a "
+            u"ds9 region file (a polygon per line, with its colour and width) or as a table of "
+            u"vertices, in the sky frame of the window or in pixels."_s);
+    QObject::connect(m_actExportContours, &QAction::triggered, this,
+                     &vtkWindowCube::exportContours);
+
     m_contourBlock = new ContourToolBlock(
             u"Write the contour lines of the source picked (not the image itself) as a ds9 "
             u"region file (a polygon per line, with its colour and width) or as a table of "
@@ -415,6 +424,15 @@ void vtkWindowCube::showEditedContourSet()
     }
     m_contourBlock->setShown(t ? t->visible : false);
     m_contourBlock->setDeletable(t && t->hasSet);
+    this->applyMomentToolGate();   // Export Contour Lines… follows what is drawn
+}
+
+bool vtkWindowCube::contoursToExport()
+{
+    if (!m_actContours || !m_actContours->isChecked())
+        return false;
+    const ContourLayer *layer = editedContourLayer();
+    return layer && layer->hasInput() && layer->visible();
 }
 
 // ── Starting, showing, deleting ──────────────────────────────────────────────
@@ -732,6 +750,7 @@ void vtkWindowCube::setContoursToolOn(bool on)
     this->renderContourViews();
     for (const ProductContourSet &set : std::as_const(m_productContours))
         this->renderContourViews(set.productId);
+    this->applyMomentToolGate();   // Export Contour Lines… needs the tool on
 }
 
 // ── The sets on the panes ────────────────────────────────────────────────────

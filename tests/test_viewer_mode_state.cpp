@@ -94,6 +94,45 @@ void TestViewerModeState::everyPointerToolHasAHintAndProfileNamesOneGesture()
     QVERIFY(visivo::pointerToolCancelsOnEsc(PointerTool::VlkbPick));
 }
 
+void TestViewerModeState::everyCubePointerToolHasAPromptFromTheSameTable()
+{
+    using visivo::CubePointerTool;
+    // The cube's tools are the ones its pointer group arms: none is left without a prompt (#984).
+    // The probe (Extract Spectrum) takes no click and says nothing, as in the 2-D window; every
+    // other tool has a hint.
+    for (const CubePointerTool tool : visivo::kCubePointerTools) {
+        if (tool == CubePointerTool::ExtractSpectrum)
+            QVERIFY(visivo::cubePointerToolHint(tool).isEmpty());
+        else
+            QVERIFY2(!visivo::cubePointerToolHint(tool).isEmpty(), "a cube tool without a hint");
+    }
+    // "Esc cancels" follows the 2-D rule for the shared gestures, and is always there for the rest.
+    QVERIFY(!visivo::cubePointerToolCancelsOnEsc(CubePointerTool::ExtractSpectrum));
+    for (const CubePointerTool tool : visivo::kCubePointerTools)
+        if (tool != CubePointerTool::ExtractSpectrum)
+            QVERIFY(visivo::cubePointerToolCancelsOnEsc(tool));
+    // The gestures the 2-D window has are read from ITS table, not worded again.
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::BoxRegion),
+             visivo::pointerToolHint(PointerTool::Box));
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::PolygonRegion),
+             visivo::pointerToolHint(PointerTool::Polygon));
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::PolylineRegion),
+             visivo::pointerToolHint(PointerTool::Polyline));
+    // The cube's own tools name their gesture.
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::PvPath).contains(u"double-click"_s));
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso).contains(u"double-click"_s));
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso).contains(u"rotate"_s));
+    QVERIFY(visivo::cubePointerToolHint(CubePointerTool::Pick3dSpectrum).contains(u"plane"_s));
+    // The lasso and the 3-D pick act in the 3-D view, the rest on the slice.
+    for (const CubePointerTool tool : visivo::kCubePointerTools)
+        QCOMPARE(visivo::cubePointerToolActsIn3d(tool),
+                 tool == CubePointerTool::KinematicLasso || tool == CubePointerTool::Pick3dSpectrum);
+    // One wording for how to leave, in both windows.
+    QCOMPARE(visivo::pointerToolPrompt(u"drag"_s), u"drag  \u00b7  Esc cancels"_s);
+    QCOMPARE(visivo::pointerToolPrompt(u"drag"_s, /*escCancels=*/false), u"drag"_s);
+    QVERIFY(visivo::pointerToolPrompt({}).isEmpty());
+}
+
 void TestViewerModeState::aProfileSavesAsAProfileAndASpectrumAsASpectrum()
 {
     // The widget's Save buttons, dialogs and file names come from this one table (#963); a

@@ -688,6 +688,10 @@ set(PROJECT_SOURCES
         src/gui/ProfileWidget.cpp
         src/gui/ProfileWidget.h
         src/gui/ChannelMapsSettings.cpp
+        src/gui/ViewHintLabel.cpp
+        src/gui/ViewHintLabel.h
+        src/gui/KinematicModelBlock.cpp
+        src/gui/KinematicModelBlock.h
         src/gui/ChannelMapsSettings.h
         src/gui/ChannelMapsWindow.cpp
         src/gui/ChannelMapsWindow.h

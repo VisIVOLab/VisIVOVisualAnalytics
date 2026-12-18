@@ -172,6 +172,30 @@ private slots:
         clearRegistry();
     }
 
+    void registeringAnIdAgainReplacesTheRow()
+    {
+        // A tool that rebuilds its product (the kinematic overlay) registers the same stable
+        // id: one row, updated, never a second one (#984).
+        build();
+        addProduct(u"kin"_s, false);
+        AnalysisProduct p = ProductRegistry::instance().product(u"kin"_s);
+        p.label = u"rebuilt"_s;
+        p.params.insert(u"Model"_s, u"second"_s);
+        ProductRegistry::instance().registerProduct(p);
+        int rows = 0;
+        for (const AnalysisProduct &q : ProductRegistry::instance().all())
+            rows += q.productId == u"kin"_s ? 1 : 0;
+        QCOMPARE(rows, 1);
+        QCOMPARE(ProductRegistry::instance().product(u"kin"_s).label, u"rebuilt"_s);
+        // Its params can also be amended in place (the residual line arrives after the build).
+        QVariantMap params = ProductRegistry::instance().product(u"kin"_s).params;
+        params.insert(u"Residual"_s, u"median 3"_s);
+        ProductRegistry::instance().setParams(u"kin"_s, params);
+        QCOMPARE(ProductRegistry::instance().product(u"kin"_s).params.value(u"Model"_s).toString(),
+                 u"second"_s);
+        QVERIFY(ProductRegistry::instance().product(u"kin"_s).params.contains(u"Residual"_s));
+    }
+
     void deleteKey_removesTheSelectedProductsInTreeOrder()
     {
         build();

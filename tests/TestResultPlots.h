@@ -79,4 +79,7 @@ private slots:
     void resultKey_isPerProduct();
     void resultKey_replacementFindsTheSameKeyOnly();
     void resultTabTitle_isTheToolsTitle();
+    void cubeOffers_listHistogramAndRegionStatistics();
+    void staleRegionNote_saysWhatToDo();
+    void staleChannelNote_namesBothChannelsAndWhatHappens();
 };

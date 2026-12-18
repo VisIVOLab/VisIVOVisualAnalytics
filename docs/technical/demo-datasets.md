@@ -145,7 +145,7 @@ viewer).
 |---|---|---|
 | Slice / volume | scrub the channel slider | disk emission sweeps velocity |
 | Spectral profiler | Tools ▸ Extract Spectrum on a disk pixel | a Gaussian line |
-| **Kinematic Model Overlay** | Tools ▸ Kinematic Model Overlay… → **x0=32, y0=32, PA=30, incl=60, Vsys=0, Vrot=150, rmax=26, σ=18** | the model shell/contour matches the data disk (params chosen to line up) |
+| **Kinematic Model Overlay** | Tools ▸ Kinematic Model Overlay → (Inspector ▸ Parameters) **x0=32, y0=32, PA=30, incl=60, Vsys=0, Vrot=150, rmax=26, σ=18** | the model shell/contour matches the data disk (params chosen to line up) |
 | 2-D channel contours | keep the live panel's *Contour on 2D channel maps* on; scrub channels | model contour tracks the rotating disk on the slice |
 | Export Movie | Tools ▸ Export Movie… → Channel scan | MP4 (or PNG sequence) of the channel sweep |
 | Link Views | open the cube twice; Tools ▸ Views ▸ Link Views on both | camera / channel / colour sync |

@@ -135,6 +135,7 @@ void vtkWindowCube::onSharedSelectionReceived(const visivo::SharedSelectionInfo 
     // headset's from this window's last seed. A double-click starts a new one.
     this->m_lassoLevels = {};
     this->m_lassoHasSeed = false;
+    this->refreshToolHints();   // no seed of this window's: an armed lasso asks for its click again
     this->m_lassoMaskHandEdited = false;
     this->endLassoEdit();
 

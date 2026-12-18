@@ -164,6 +164,8 @@ class ContourSettingsPanel;
 class ContourToolBlock;
 class IsoLevelsPanel;
 class ChannelMapsSettings;
+class KinematicModelBlock;
+class ViewHintLabel;
 class LinewidthBlock;
 class BaselineBlock;
 class StackBlock;
@@ -185,8 +187,13 @@ class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
+namespace visivo::measure {
+template <class Window>
+QString worldLabelAt(const Window &w, double x, double y);
+}
 class ToolResultDialog;
 class ResultPlotRow;
+class PixelHistogramWidget;
 namespace visivo::resultrow {
 struct PlotOffer;
 }
@@ -201,6 +208,7 @@ class vtkAxisActor2D;
 class vtkActor;
 class vtkCubeAxesActor;
 class vtkGPUVolumeRayCastMapper;
+class vtkVolumeProperty;
 class vtkColorTransferFunction;
 class vtkCoordinate;
 class vtkFlyingEdges2D;
@@ -423,6 +431,8 @@ struct RemoteKinematicSelectResult
 class vtkWindowCube : public QMainWindow
 {
     Q_OBJECT
+    template <class Window>
+    friend QString visivo::measure::worldLabelAt(const Window &w, double x, double y);
 
 public:
     // A dataset must always be opened via the backend (datasetId is required).
@@ -1189,6 +1199,11 @@ private:
     bool disarmArmedTools();
     /// The action of a cube pointer tool (the list is visivo::kCubePointerTools).
     QAction *pointerActionFor(visivo::CubePointerTool tool) const;
+    /// The prompt over each pane that an armed tool listens to, from the one hint table
+    /// (visivo::cubePointerToolHint): what to do, and that Esc cancels. Follows the armed
+    /// state, so refreshPaneActiveStyles() calls it.
+    void refreshToolHints();
+    std::array<QPointer<ViewHintLabel>, 4> m_toolHints;
     // §3.2 B3: each pane that shows a Product gets its OWN display-only Pane2DView
     // (independent camera / LUT / colorbar / WCS overlay), reading the shared per-product
     // imageData from m_products2d — so Moment 0 ∥ Moment 1 (and the same product twice)
@@ -1223,6 +1238,16 @@ private:
     bool m_show3dRendering{ true };
     QPointer<QWidget> m_layerRowCuttingPlane;
     QPointer<QWidget> m_layerRowCuttingPlaneOpacity;   ///< indented, follows the checkbox
+    QPointer<QWidget> m_layerRowCuttingPlaneColourMap;   ///< the slice's table, as the 2-D Display has it
+    QPointer<QComboBox> m_planeLutCombo;
+    bool m_planeRenderPending{ false };   ///< one 3-D repaint for the table changes of one turn
+    /// The cutting plane wears the 2-D slice's table (lutSlice): this picker and the 2-D
+    /// Display's change that one table.
+    void setCuttingPlaneColorMap(const QString &name);
+    void syncCuttingPlaneLutPicker();
+    /// Any change of lutSlice (map, Edit, scale, clip, range, from either side): the
+    /// picker shows it, and the 3-D view repaints the plane at once.
+    void onSliceLutChanged();
     QPointer<QWidget> m_layerRow3dWcsAxes;
     QPointer<QStackedWidget> m_displayStack;
     QPointer<QLabel> m_displayNoControls;   ///< page 2: a view with no colour map of its own here
@@ -1544,6 +1569,9 @@ private:
     void setActiveDisplayColorMap(const QString &name);
     void setActiveDisplayScale(LutScale::Mode mode);
     void setActiveDisplayRange(double lo, double hi);
+    /// The 2-D slice's colour range as the user chose it (Clip fields, a percentile, the
+    /// histogram's markers): locks it for the next channel and shows it in the fields at once.
+    void applySliceDisplayRange(double lo, double hi);
     bool activeDisplayInvert() const;
     void setActiveDisplayInvert(bool on);
     void resetActiveDisplayLut();               ///< §5.4 popover Reset → default LUT by kind
@@ -1554,6 +1582,7 @@ private:
     void refreshPaneLutStrip(int slot);         ///< update the strip swatch + visibility
     void showPaneLutStripPopover(int slot);     ///< the colormap popover for a pane
     void showMoreColorMapsDialog();             ///< §5.4b full-registry picker (minus MinMax)
+    QString pickColorMapFromRegistry(const QString &current);   ///< the dialog alone; empty if cancelled
     void flashPaneLutStrip(int slot);           ///< §5.5: ~400ms confirmation flash on a receiver
     bool m_sliceInvert{ false };                ///< slice LUT inverted (Pane2DView tracks its own)
     void propagatePaneLutWithinWindow(int srcSlot);   ///< §5.5 Linked·LUT: same-product panes (full)
@@ -1962,7 +1991,8 @@ protected:
                                              const QString &plotTitle,
                                              const QString &regionLabel, QVariantMap params,
                                              const QVariantMap &origin, int validCount,
-                                             int totalCount, const QString &statsScope);
+                                             int totalCount, const QString &statsScope,
+                                             quint64 generation);
     // Floating channel scrubber anchored at the bottom of the 3D viewport.
     // Created as a child of ui->vtkCube; positioned via an installed event
     // filter on resize. See ChannelOverlay.h.
@@ -2051,6 +2081,7 @@ protected:
     /// Full user-interaction path: update state, apply pipeline, Render.
     void applyColorMapByName(const QString &name);
     void applyVolumeBlendMode(int idx);  // 0=Composite, 1=MIP, 2=MinIP
+    static void setVolumeInterpolation(vtkVolumeProperty *property, int blendMode);
     /// Cinematic lighting of the 3-D volume (issue #101): shading from the
     /// data's gradients and screen-space ambient occlusion. A look for figures
     /// and talks; colours, threshold and colour bar keep their meaning.
@@ -2481,12 +2512,8 @@ protected:
     void refreshLassoEditPreview();
     bool mapDisplayToFullVoxel(int dx, int dy, int &outX, int &outY) const;
     vtkSmartPointer<vtkActor> m_lassoSeedActor;   ///< marker at the clicked seed
-    vtkSmartPointer<vtkTextActor> m_lassoHintActor;  ///< in-viewport "click a source" prompt
-    void showLassoHint(bool on);                  ///< show/hide the call-to-action overlay
     /// SoFiA-2 source finding, requested from the host (which holds this
     /// window's backend context). Was reachable only from the Data Hub.
-    /// The tilted-ring settings window and its progress sheet, kept alive across
-    /// the build so the tool behaves like the rest.
     /// Held from the moment Overlay is pressed until the result has been
     /// HANDLED. QFutureWatcher::isRunning() goes false when the worker ends,
     /// which is earlier, and a click in between started a second run.
@@ -2507,7 +2534,6 @@ protected:
     QPointer<QDialog> m_maskRegionDialog;
     bool m_subCubeBusy{ false };
     bool m_maskRegionBusy{ false };
-    QPointer<QDialog> m_kinematicDialog;
     QPointer<QProgressDialog> m_kinematicSheet;
     // The moment FITS export under way, if any: its sheet is not modal, so the
     // export could otherwise be asked for again while it runs.
@@ -3137,9 +3163,42 @@ protected:
     /// default). Returns the id of the spectrum product made (empty: none).
     /// @p fullResSpectrum, when given, is the region's mean spectrum at full
     /// resolution and is used as it is, instead of the 3-D view's samples;
-    /// @p show false makes the product without opening a pane for it.
+    /// @p show false makes the product without opening a pane for it (nor a statistics tab).
+    /// @p statsOnly measures the region again for its statistics tab and nothing else: the
+    /// channel on screen changed, the spectrum is the same.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
-                          const QVector<double> *fullResSpectrum = nullptr, bool show = true);
+                          const QVector<double> *fullResSpectrum = nullptr, bool show = true,
+                          bool statsOnly = false);
+    /// The statistics product of region @p id (one per region, as in the image window): its
+    /// numbers are the "<region> stats" tab of the Results row, and it goes with the region.
+    QString regionStatsProductId(int id) const;
+    bool regionHasStatistics(int id) const;
+    /// Right-click ▸ Clear Statistics: forget the numbers, keep the region.
+    void clearRegionStatistics(int id);
+    /// The tabs of the regions' statistics follow the shape on screen (title, stale mark), and
+    /// the ones measured on a channel are measured again when the channel on screen changes.
+    void refreshRegionStatsTabs();
+    /// The channel on screen changed (or, with @p onlyTab, that tab came on show): the region
+    /// tabs measured on a channel are measured again when shown, marked when they wait or when
+    /// their surface is gone. See ResultPlotRowModel.h (staleChannelNote).
+    void refreshChannelRegionStats(const QWidget *onlyTab = nullptr);
+    /// Whether the slice shows the channel itself now (no map under it, on screen, drawn); else
+    /// @p why says in a few words what is in the way.
+    bool channelSurfaceAvailable(QString *why = nullptr) const;
+    QHash<QString, QString> m_regionStatsChannelNote;   ///< by stats product: the stale-channel note
+    bool m_refreshingChannelStats{ false };
+    bool m_histogramResamplePending{ false };   ///< a channel arrived while a marker was dragged
+    /// What follows a channel arriving on the slice, once the scrubbing pauses: the region
+    /// statistics tabs and the pixel histogram.
+    void scheduleChannelResults();
+    QPointer<class QTimer> m_channelResultsTimer;
+    /// The plots the Results menu offers beside the open ones (pixel histogram, region
+    /// statistics), asked each time the menu opens.
+    QList<visivo::resultrow::PlotOffer> resultOffers();
+    /// The pixel histogram follows the slice on screen: its sample is read again when
+    /// @p resample, its markers follow the colour range otherwise.
+    void syncSliceHistogram(bool resample);
+    void fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers);
     /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
     /// and the unit its numbers are in; the readout and the statistics both say them (#970).
     struct RegionSurface
@@ -3194,11 +3253,10 @@ protected:
     /// / Faraday-RM workflows in the image viewer. Async via
     /// /v1/cube/save_channel_2d.
     void exportCurrentChannelAs2dFits();
-    /// Tools → "Pixel Histogram…". Opens a floating QCustomPlot window with
-    /// a 256-bin histogram of the **current 2-D slice** pixel values. Two
-    /// draggable cursors (red = low, green = high) live-clip the slice LUT
-    /// range. Re-opening on a different channel rebuilds against the new
-    /// slice data — useful for identifying multi-plane RM products (peak
+    /// Tools → "Pixel Histogram", and the Results menu: the histogram of the **current 2-D
+    /// slice** as a tab of the Results row (the image window's PixelHistogramWidget). Its two
+    /// markers are the slice's colour range and clip it while they are dragged; it is read
+    /// again when the channel changes — useful for identifying multi-plane RM products (peak
     /// pol intensity vs RM vs frac pol) at a glance.
     void showSliceHistogramPanel();
     /// Tools → "Export Moment Map as FITS…". Re-runs the moment with the
@@ -3352,10 +3410,8 @@ protected:
     std::array<double, 3> m_kinematicLaunchOrigin{ 0., 0., 0. };
     // Live overlay controls, created lazily and shown while an overlay exists;
     // its widgets mutate the actor/contour directly. They live in the
-    // Inspector's Parameters tab; m_kinematicPanel is the fallback dock used
-    // only when this window has no workspace chrome to host them.
+    // Inspector's Parameters tab (a tool window when there is no workspace chrome).
     QPointer<QWidget> m_kinematicSettings;
-    QPointer<QDockWidget> m_kinematicPanel;
     QPointer<QSlider> m_kinOpacitySlider;
     QPointer<QSlider> m_kinLevelSlider;
     QPointer<QComboBox> m_kinRepCombo;
@@ -3364,9 +3420,18 @@ protected:
     // Model contour drawn on the 2-D channel map (sliceWin) for the displayed
     // channel — the SlicerAstro / ³ᴰBarolo model-vs-data diagnostic.
     vtkSmartPointer<vtkActor> m_kinematic2dContourActor;
-    /// Prompt for tilted-ring parameters and launch the (async) model build +
-    /// contour off the GUI thread (see vtkWindowCube_Kinematic.cpp).
-    void showKinematicModelDialog();
+    /// The Kinematic Model tool on / off: its build parameters are a block of Inspector >
+    /// Parameters while it is on (see vtkWindowCube_Kinematic.cpp).
+    void setKinematicToolOn(bool on);
+    /// Overlay: launch the (async) model build + contour off the GUI thread.
+    void runKinematicOverlay();
+    /// Fit the parameters from the lasso selection.
+    void runKinematicFit();
+    QPointer<KinematicModelBlock> m_kinematicBuild;   ///< the build parameters, while the tool is on
+    /// The Session Data row of the built overlay (empty with none): removing it removes the overlay.
+    QString m_kinematicProductId;
+    /// What the build in flight is made of, for its row.
+    QVariantMap m_kinematicLaunchParams;
     /// The kinematic fit of the lasso selection as products: velocity field,
     /// model velocity fields, residuals, integrated spectrum and the source's
     /// measures (Session Data), each with how it was made. @p fitCall is the
@@ -3731,10 +3796,20 @@ protected:
     void install3dPickObserver();
     void remove3dPickObserver();
     void handle3dPickEvent(const std::array<int, 2> &pos);
-    bool remoteIsosurfaceReady{ false };
     /// The isosurface is what the 3-D view draws (setCubeRenderModeLocally):
     /// Isosurface can be checked while the volume stays up, waiting for a mesh.
     bool m_isosurfaceDrawn{ false };
+    /// The surface on screen belongs to the data before a swap (full resolution, a new
+    /// unit): hidden, not replaced by the volume, until the new one arrives.
+    bool m_isoStale{ false };
+    bool m_isoHeld{ false };           ///< a surface made from this cube is in the scene
+    bool isosurfaceMeshHeld() const;   ///< a surface (maybe stale) is there to draw
+    void cancelIsosurfaceCompute();    ///< what is in flight is stale, and not a duplicate of the next
+    void discardIsosurface();          ///< no surface to wait for: out of the scene, volume stands in
+    /// THE place that makes the scene follow the mode: in Isosurface mode the volume and
+    /// its bar never show once there is a surface, whichever path just touched the
+    /// colours, the unit, the threshold or the data. Cheap when nothing has to change.
+    void applyCube3dMode();
     void applyCubeOpenResult(const CubeOpenStageResult &result);
     void applyIsosurfaceResult(const AsyncIsosurfaceResult &result);
     void startAsyncIsosurface(double isoValue);
@@ -3787,6 +3862,15 @@ protected:
     SpectralAxisDescriptor spectralAxisDescriptor() const;
     double spectralAxisValue(double datasetVoxelIndex, bool *ok = nullptr) const;
     QString formatSpectralAxisValue(double datasetVoxelIndex, int precision = 12) const;
+    /// The value as the channel strips show it (visivo::spectral::stripValueText): the digits the
+    /// channel's width needs, the same text for the 2-D and the 3-D strip (#980).
+    QString formatSpectralStripValue(double datasetVoxelIndex) const;
+    /// The text the channel strips read (the hidden lineSpectral): the strip value of a channel,
+    /// with its full-precision value kept for the tooltip; or any other text (a simulation's
+    /// coordinate). pushSpectralReadout hands it to a strip.
+    void setSpectralReadout(double datasetVoxelIndex);
+    void setSpectralReadoutText(const QString &text);
+    void pushSpectralReadout(ChannelOverlay *strip) const;
     QString spectralAxisTitle() const;
     /// Give @p plot the spectral-axis context the line overlay needs (CTYPE,
     /// unit, rest frequency).
@@ -3852,6 +3936,8 @@ protected:
     int remoteNativeCelestialFrame() const;
     visivo::SkyFrame remoteNativeSkyFrame() const;
     bool remoteHasCelestialAxes() const;
+    /// The sky position of file pixel (x, y), as the probe readout writes it (empty: none).
+    QString worldLabelAtPixel(double x, double y) const;
     /// True, after saying so, when the file is in FK4-NO-E: its sky is never
     /// converted, so a catalogue cannot be placed on it (issue #575).
     bool catalogueBlockedByFrame(const QString &title);
@@ -3893,8 +3979,8 @@ protected:
     void updateMomentProvenancePanel();
     void updateSanityPanel();
 
-    // Histogram window (singleton, lives until the user closes it)
-    QPointer<QWidget> m_histogramWindow;
+    // The pixel histogram, a tab of the Results row (one at a time; the row deletes it)
+    QPointer<PixelHistogramWidget> m_histogramWindow;
 
     // Colour-scale stretch (Linear/Log/Sqrt/Square/Power) tracked per display so
     // it survives reopening the LUT dialog and colormap swaps.
@@ -4273,6 +4359,7 @@ protected:
     std::unique_ptr<ContourLayer> m_contourLayer;
     bool m_sliceContoursStarted{ false };
     QPointer<QAction> m_actContours;
+    QPointer<QAction> m_actExportContours;   ///< Tools ▸ Export Contour Lines…
     QPointer<ContourToolBlock> m_contourBlock;
     QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
     /// The set of one 2-D map: drawn on the pane that shows it and, when the map
@@ -4303,6 +4390,9 @@ protected:
     /// How many contour sets exist (the slice's, the maps', the added maps', the PV
     /// diagram's), drawn or hidden.
     int contourSetCount() const;
+    /// Whether Export Contour Lines… has lines to write: the tool is on and the set in the
+    /// "Contours of" box is drawn.
+    bool contoursToExport();
     /// After a set was deleted or its map removed: when no set is left and the box is not on
     /// another source being set up, the tool goes off with its block (queued, the caller may be
     /// walking the sets; ContourSets.h has the rule). The image window does the same
@@ -5088,15 +5178,10 @@ protected:
     /// @p stableId is non-empty it is used as the product id, so re-computing an
     /// in-place product (e.g. the moment map) updates its row instead of adding
     /// a duplicate. Returns the assigned product id.
-    /// @p revealProvenance auto-switches the Inspector to Provenance (the default:
-    /// a finished result's parameters are what the user wants next). Pass false
-    /// for a transient product created BY arming a tool — the user is working in
-    /// the Analysis tab and must not be thrown out of it.
     QString registerAnalysisProduct(const QString &kind, const QString &label,
                                     const QVariantMap &params, QWidget *window,
                                     const QString &stableId = QString(),
                                     const QString &renderer = QString(),
-                                    bool revealProvenance = true,
                                     const QVariantMap &origin = {},
                                     bool selectInSession = true,
                                     const QList<ReplayStep> &replay = {},
@@ -5128,6 +5213,10 @@ protected:
     /// (releaseStatsOfRemovedRegions).
     QHash<QString, int> m_regionStatsProducts;
     QSet<int> m_regionIdsSeen;
+    /// The newest region-spectrum Analyse of each region: a full-resolution answer of an older
+    /// one, or of a deleted region, is dropped (visivo::regions::spectrumAnswerIsCurrent).
+    QHash<int, quint64> m_regionSpectrumGeneration;
+    quint64 m_regionSpectrumSerial{ 0 };
     void releaseStatsOfRemovedRegions();
 
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the

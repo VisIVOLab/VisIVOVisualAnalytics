@@ -1245,6 +1245,15 @@ inline QStringList rowsOfRemovedRegions(const QHash<QString, int> &rowRegion,
     return rows;
 }
 
+/// Whether an answer tagged \a tagged (the generation of the Analyse that asked) is still the
+/// one wanted for its region: \a latest holds the newest generation per region id and loses the
+/// entry when the region is deleted. A later Analyse, or a deleted region, makes it stale.
+inline bool spectrumAnswerIsCurrent(const QHash<int, quint64> &latest, int regionId, quint64 tagged)
+{
+    const auto it = latest.constFind(regionId);
+    return it != latest.cend() && it.value() == tagged;
+}
+
 /// The regions of one window, the selected one, and an undo stack. Every
 /// change pushes the state before it; a drag is one change however many mouse
 /// moves it takes (beginGesture / endGesture).

@@ -1,6 +1,6 @@
 // Kinematic-model overlay (F2) — partial class of vtkWindowCube.
 //
-// Prompts for a compact tilted-ring parameter set, asks the backend to build a
+// Takes a compact tilted-ring parameter set, asks the backend to build a
 // model PPV cube of a regularly rotating disk on the data cube's own grid
 // (POST /v1/cube/kinematic_model_bin), then contours that model and overlays it
 // on the cube renderer. Gas in the data that the model does not cover, or
@@ -8,13 +8,14 @@
 // meant to reveal (SlicerAstro / van der Hulst).
 //
 // Two-part UX:
-//   * The modal dialog collects only the *model* parameters (geometry +
-//     kinematics) — changing those requires a re-fetch.
-//   * Once an overlay exists, a live "Kinematic Model" dock panel restyles it
-//     (contour level, colour, opacity, wireframe/surface, visibility, remove)
-//     with NO re-fetch: the model cube + its FlyingEdges filter are kept
-//     client-side, so the level is just a SetValue and the rest are property
-//     mutations.
+//   * Tools ▸ Kinematic Model Overlay puts a block with the *model* parameters
+//     (geometry + kinematics) in Inspector ▸ Parameters — changing those
+//     requires a re-fetch. The block ends with the tool, once a model is built.
+//   * Once an overlay exists, it is a row of Session Data (right-click ▸ Remove,
+//     or Delete, frees it) and a live settings block restyles it (contour level,
+//     colour, opacity, wireframe/surface, visibility) with NO re-fetch: the
+//     model cube + its FlyingEdges filter are kept client-side, so the level is
+//     just a SetValue and the rest are property mutations.
 //
 // Threading: the network fetch, the float→vtkImageData copy and the initial
 // FlyingEdges contour all run on a QtConcurrent worker that captures only plain
@@ -24,11 +25,14 @@
 #include "vtkWindowCube.h"
 #include "FileSheet.h"
 
+#include "KinematicModelBlock.h"
+#include "ToolRowText.h"
 #include "ToolProgressSheet.h"
 #include "theme/ToolDialogStyle.h"
 #include "ui_vtkWindowCube.h"
 
 #include "AnalysisParamStore.h"
+#include "app/ProductRegistry.h"
 #include "app/BackendClient.h"
 
 #include <vtkActor.h>
@@ -122,22 +126,11 @@ QByteArray fitResidualPlane(const QByteArray &data, const QByteArray &model)
                                                            : std::numeric_limits<float>::quiet_NaN();
     return out;
 }
+// The captions of the Parameters tab: the build block's, and the built overlay's.
+const QString kKinematicTool = u"Kinematic Model"_s;
+const QString kKinematicOverlayTool = u"Kinematic Model overlay"_s;
 constexpr double kInitialFraction = 0.5;   // initial contour level (× model peak)
 constexpr double kInitialOpacity = 0.8;
-
-QDoubleSpinBox *makeSpin(double lo, double hi, double val, int decimals,
-                         double step, const QString &suffix = QString())
-{
-    auto *s = new QDoubleSpinBox();
-    s->setRange(lo, hi);
-    s->setDecimals(decimals);
-    s->setSingleStep(step);
-    s->setValue(val);
-    if (!suffix.isEmpty())
-        s->setSuffix(suffix);
-    s->setMinimumWidth(140);
-    return s;
-}
 
 // Worker (runs on a QtConcurrent thread): fetch the model and build the overlay
 // actor entirely off the GUI thread. Captures only plain copies. `nx/ny/nz` are
@@ -248,382 +241,169 @@ void vtkWindowCube::clearKinematicModelOverlay()
     this->m_kinematicModelPeak = 0.0;
     // Drop the 2-D channel-map contour too (image now null → removed).
     this->updateKinematic2dContour();
-    this->releaseToolSettings(u"Kinematic Model"_s);
-    this->refreshToolSettingsPanel(/*reveal=*/false);
-    if (this->m_kinematicPanel)
-        this->m_kinematicPanel->hide();
+    this->unmountToolBlock(kKinematicOverlayTool, this->m_kinematicSettings);
 }
 
-void vtkWindowCube::showKinematicModelDialog()
+void vtkWindowCube::setKinematicToolOn(bool on)
 {
+    if (!on) {
+        // The tool ends (cancelled, or after a build): the block leaves the Inspector and is
+        // dropped; the next switch-on starts from the parameters last used on this cube.
+        if (QPointer<KinematicModelBlock> block = m_kinematicBuild) {
+            this->unmountToolBlock(kKinematicTool, block);
+            block->deleteLater();
+        }
+        m_kinematicBuild.clear();
+        m_kinFitBtn.clear();
+        m_kinFitInfo.clear();
+        return;
+    }
     const int nx = this->remoteDatasetWidth;
     const int ny = this->remoteDatasetHeight;
     const int nz = this->remoteDatasetDepth;
     if (nx <= 0 || ny <= 0 || nz <= 0) {
-        QMessageBox::warning(this, u"Kinematic Model"_s,
-                             u"Cube geometry is not available yet."_s);
+        this->statusBar()->showMessage(u"Kinematic Model: the cube geometry is not available yet."_s,
+                                       5000);
+        if (m_actKinematicModel)
+            m_actKinematicModel->setChecked(false);   // runs this again, for "off"
         return;
     }
-    if (this->m_kinematicWatcher.isRunning()) {
-        this->statusBar()->showMessage(u"A kinematic model is already being built…"_s, 4000);
-        return;
+    if (!m_kinematicBuild) {
+        auto *block = new KinematicModelBlock(nx, ny, this->filepath, this);
+        block->hide();   // mounted below
+        // Pre-fill from the parameters last used for THIS dataset (if any) so the user does
+        // not re-enter the disk geometry every session.
+        block->restore(AnalysisParamStore().load(this->filepath, u"kinematic"_s));
+        block->setBusy(this->m_kinematicBusy);
+        QObject::connect(block, &KinematicModelBlock::overlayRequested, this,
+                         &vtkWindowCube::runKinematicOverlay);
+        QObject::connect(block, &KinematicModelBlock::fitRequested, this,
+                         &vtkWindowCube::runKinematicFit);
+        m_kinematicBuild = block;
+        m_kinFitBtn = block->fitButton();
+        m_kinFitInfo = block->fitInfo();
     }
-    // The settings window stays open across the build, carries its own progress
-    // sheet and is ready for the next set of rings — like every other tool.
-    if (m_kinematicDialog) {
-        this->refreshKinematicFitAvailability();
-        m_kinematicDialog->show();
-        m_kinematicDialog->raise();
-        m_kinematicDialog->activateWindow();
-        return;
-    }
-    auto *dlgPtr = new QDialog(this);
-    m_kinematicDialog = dlgPtr;
-    dlgPtr->setAttribute(Qt::WA_DeleteOnClose);
-    QDialog &dlg = *dlgPtr;
-    dlg.setWindowTitle(u"Tilted-Ring Kinematic Model"_s);
-    // The parameters scroll; the buttons stay at the bottom. With a fit's summary
-    // and seven rings the form is taller than a laptop screen, and a dialog the
-    // screen clamps draws its rows on top of each other.
-    auto *outer = new QVBoxLayout(&dlg);
-    auto *scroll = new QScrollArea(&dlg);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto *formHost = new QWidget(scroll);
-    auto *form = new QFormLayout(formHost);
-    scroll->setWidget(formHost);
-    outer->addWidget(scroll, 1);
-
-    auto *intro = new QLabel(
-            u"Build a regularly-rotating-disk model on the cube. Velocity fields "
-            u"(Vsys / Vrot / σ) are in the cube's spectral unit, km/s once the "
-            u"axis converts. Appearance (level, colour, opacity, wireframe) is "
-            u"tuned live afterwards in the Kinematic Model panel."_s);
-    intro->setWordWrap(true);
-    form->addRow(intro);
-
-    // The parameters can be FITTED from the lasso selection instead of typed: the
-    // selection is measured on the raw cube (moment maps, flux, widths), its
-    // geometry read from moment 0, and a flat and a per-ring disc fitted to its
-    // velocity field (POST /v1/cube/kinematic_fit_bin).
-    auto *fitBtn = new QPushButton(u"Fit from the lasso selection"_s, &dlg);
-    auto *fitInfo = new QLabel(&dlg);
-    fitInfo->setWordWrap(true);
-    fitInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    fitInfo->setStyleSheet(ToolDialogStyle::helperCss());
-    this->m_kinFitBtn = fitBtn;
-    this->m_kinFitInfo = fitInfo;
     this->refreshKinematicFitAvailability();
-    form->addRow(fitBtn);
-    form->addRow(fitInfo);
+    this->mountToolBlock(kKinematicTool, m_kinematicBuild);
+}
 
-    auto *spinX0   = makeSpin(0.0, nx, nx / 2.0, 1, 1.0, u" px"_s);
-    auto *spinY0   = makeSpin(0.0, ny, ny / 2.0, 1, 1.0, u" px"_s);
-    auto *spinPa   = makeSpin(0.0, 360.0, 0.0, 1, 1.0, u" °"_s);
-    auto *spinIncl = makeSpin(0.0, 90.0, 45.0, 1, 1.0, u" °"_s);
-    auto *spinRmax = makeSpin(1.0, std::max(nx, ny), std::min(nx, ny) / 4.0, 1, 1.0, u" px"_s);
-    auto *spinVsys = makeSpin(-1.0e12, 1.0e12, 0.0, 3, 1.0);
-    auto *spinVrot = makeSpin(-1.0e9, 1.0e9, 100.0, 3, 1.0);
-    auto *spinSig  = makeSpin(1.0e-3, 1.0e9, 10.0, 3, 1.0);
-
-    form->addRow(u"Centre X (x0)"_s, spinX0);
-    form->addRow(u"Centre Y (y0)"_s, spinY0);
-    form->addRow(u"Position angle (PA)"_s, spinPa);
-    form->addRow(u"Inclination"_s, spinIncl);
-    form->addRow(u"Disk radius (rmax)"_s, spinRmax);
-    form->addRow(u"Systemic velocity (Vsys)"_s, spinVsys);
-    form->addRow(u"Rotation velocity (Vrot)"_s, spinVrot);
-    form->addRow(u"Velocity dispersion (σ)"_s, spinSig);
-
-    // Pre-fill from the parameters last used for THIS dataset (if any) so the
-    // user doesn't re-enter the disk geometry every session. setValue clamps to
-    // each spin's range automatically.
-    {
-        const QVariantMap saved = AnalysisParamStore().load(this->filepath, u"kinematic"_s);
-        if (!saved.isEmpty()) {
-            if (saved.contains(u"x0"_s))    spinX0->setValue(saved.value(u"x0"_s).toDouble());
-            if (saved.contains(u"y0"_s))    spinY0->setValue(saved.value(u"y0"_s).toDouble());
-            if (saved.contains(u"pa"_s))    spinPa->setValue(saved.value(u"pa"_s).toDouble());
-            if (saved.contains(u"incl"_s))  spinIncl->setValue(saved.value(u"incl"_s).toDouble());
-            if (saved.contains(u"rmax"_s))  spinRmax->setValue(saved.value(u"rmax"_s).toDouble());
-            if (saved.contains(u"vsys"_s))  spinVsys->setValue(saved.value(u"vsys"_s).toDouble());
-            if (saved.contains(u"vrot"_s))  spinVrot->setValue(saved.value(u"vrot"_s).toDouble());
-            if (saved.contains(u"sigma"_s)) spinSig->setValue(saved.value(u"sigma"_s).toDouble());
-            auto *restoredHint = new QLabel(
-                    u"↺ Restored from your last session for this cube."_s);
-            restoredHint->setStyleSheet(u"color: palette(mid); font-style: italic;"_s);
-            form->addRow(restoredHint);
-        }
-    }
-
-    // ── Per-ring (warp / rotation curve) profile ──────────────────────────────
-    // When enabled, PA / inclination / Vrot vary with radius (the 3DBarolo /
-    // TiRiFiC picture) via the ring table below; the scalar PA/Incl/Vrot/rmax
-    // above are then ignored (x0/y0/Vsys/σ stay shared).
-    auto *perRingCheck = new QCheckBox(u"Per-ring profile (warp / rotation curve)"_s);
-    form->addRow(perRingCheck);
-
-    auto *ringTable = new QTableWidget(0, 4, &dlg);
-    ringTable->setHorizontalHeaderLabels({ u"Radius (px)"_s, u"PA (°)"_s, u"Incl (°)"_s, u"Vrot"_s });
-    ringTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    ringTable->verticalHeader()->setVisible(false);
-    ringTable->setMinimumHeight(140);
-    ringTable->setVisible(false);
-    form->addRow(ringTable);
-
-    auto *ringButtonsW = new QWidget(&dlg);
-    auto *ringButtons = new QHBoxLayout(ringButtonsW);
-    ringButtons->setContentsMargins(0, 0, 0, 0);
-    auto *addRingBtn = new QPushButton(u"Add ring"_s, ringButtonsW);
-    auto *removeRingBtn = new QPushButton(u"Remove selected"_s, ringButtonsW);
-    ringButtons->addWidget(addRingBtn);
-    ringButtons->addWidget(removeRingBtn);
-    ringButtons->addStretch(1);
-    ringButtonsW->setVisible(false);
-    form->addRow(ringButtonsW);
-
-    const auto addRingRow = [ringTable](double r, double pa, double incl, double vrot) {
-        const int row = ringTable->rowCount();
-        ringTable->insertRow(row);
-        const double vals[4] = { r, pa, incl, vrot };
-        for (int c = 0; c < 4; ++c) {
-            ringTable->setItem(row, c, new QTableWidgetItem(QString::number(vals[c], 'g', 6)));
-        }
-    };
-    QObject::connect(perRingCheck, &QCheckBox::toggled, &dlg,
-                     [=](bool on) {
-        ringTable->setVisible(on);
-        ringButtonsW->setVisible(on);
-        spinPa->setEnabled(!on);
-        spinIncl->setEnabled(!on);
-        spinVrot->setEnabled(!on);
-        spinRmax->setEnabled(!on);
-        // Seed two rings from the scalar values on first enable (inner half-Vrot,
-        // outer full-Vrot at rmax) so the user has a sensible starting curve.
-        if (on && ringTable->rowCount() == 0) {
-            const double rmax = spinRmax->value();
-            addRingRow(std::max(1.0, rmax / 3.0), spinPa->value(), spinIncl->value(),
-                       spinVrot->value() * 0.5);
-            addRingRow(rmax, spinPa->value(), spinIncl->value(), spinVrot->value());
-        }
+void vtkWindowCube::runKinematicFit()
+{
+    using visivo::kinematic::Ring;
+    QPointer<KinematicModelBlock> block = m_kinematicBuild;
+    if (!block || this->m_lassoMaskBytes.isEmpty() || this->m_kinFitRunning)
+        return;
+    this->m_kinFitRunning = true;
+    block->fitButton()->setEnabled(false);
+    // The request's own selection, and its description, for the result.
+    const QByteArray mask = this->m_lassoMaskBytes;
+    const std::array<int, 3> o = { this->m_lassoMaskOrigin[0], this->m_lassoMaskOrigin[1],
+                                   this->m_lassoMaskOrigin[2] };
+    const std::array<int, 3> d = { this->m_lassoMaskDims[0], this->m_lassoMaskDims[1],
+                                   this->m_lassoMaskDims[2] };
+    const QString selection = u"Kinematic Lasso, %1 voxels"_s.arg(
+            this->m_lassoCountLabel ? this->m_lassoCountLabel->text().section(u' ', 0, 0)
+                                    : u"?"_s);
+    const double sigma = this->noiseSigmaInFileUnits();
+    const int minRingPix = 150;
+    // The call for the replay record of the fit's products: the mask is the
+    // body, with the ROI its own grow answers (LassoReplay), so the record
+    // carries the fit's parameters only.
+    const ReplayStep fitCall = visivo::lassoFitStep(sigma, minRingPix);
+    QPointer<QProgressDialog> sheet =
+            visivo::showToolProgressSheet(this, u"Fitting the selection"_s);
+    auto *watcher = new QFutureWatcher<BackendKinematicFitResult>(block);
+    // Switching the tool off mid-fit deletes the watcher with the block, and its result is
+    // never handled: the request is over either way.
+    this->m_kinFitRequest = watcher;
+    QObject::connect(watcher, &QObject::destroyed, this, [this, watcher, sheet]() {
+        if (sheet)
+            sheet->close();   // the tool was switched off mid-fit: the sheet has no result to wait for
+        if (this->m_kinFitRequest != watcher)
+            return;   // an older request, long handled
+        this->m_kinFitRequest = nullptr;
+        this->m_kinFitRunning = false;
+        this->refreshKinematicFitAvailability();
     });
-    QObject::connect(addRingBtn, &QPushButton::clicked, &dlg, [=]() {
-        // New ring at a radius strictly beyond the current outermost (ring radii
-        // must be distinct — the backend rejects duplicates).
-        double maxR = 0.0;
-        for (int row = 0; row < ringTable->rowCount(); ++row) {
-            if (auto *it = ringTable->item(row, 0)) {
-                maxR = std::max(maxR, it->text().toDouble());
-            }
-        }
-        const double step = std::max(1.0, spinRmax->value() * 0.25);
-        const double newR = ringTable->rowCount() == 0 ? spinRmax->value() : maxR + step;
-        addRingRow(newR, spinPa->value(), spinIncl->value(), spinVrot->value());
-    });
-    QObject::connect(removeRingBtn, &QPushButton::clicked, &dlg, [ringTable]() {
-        const int row = ringTable->currentRow() >= 0 ? ringTable->currentRow()
-                                                      : ringTable->rowCount() - 1;
-        if (row >= 0) ringTable->removeRow(row);
-    });
-
-    // The ring table, validated: the same rules for Overlay and for the export, so
-    // neither turns a mistyped cell into a zero.
-    const auto readRings = [ringTable](QString *error) {
-        QVector<std::array<double, 4>> out;
-        for (int row = 0; row < ringTable->rowCount(); ++row) {
-            double vals[4];
-            for (int c = 0; c < 4; ++c) {
-                auto *it = ringTable->item(row, c);
-                bool ok = false;
-                vals[c] = it ? it->text().trimmed().toDouble(&ok) : 0.0;
-                if (!ok || !std::isfinite(vals[c])) {
-                    *error = u"Ring %1 has a non-numeric value, fix the table or disable "
-                             u"per-ring mode."_s.arg(row + 1);
-                    return QVector<std::array<double, 4>>();
-                }
-            }
-            if (vals[0] <= 0.0) {
-                *error = u"Ring %1: radius must be > 0."_s.arg(row + 1);
-                return QVector<std::array<double, 4>>();
-            }
-            if (vals[2] < 0.0 || vals[2] > 90.0) {
-                *error = u"Ring %1: inclination must be between 0 and 90°."_s.arg(row + 1);
-                return QVector<std::array<double, 4>>();
-            }
-            out.append({ vals[0], vals[1], vals[2], vals[3] });
-        }
-        QVector<double> radii;
-        for (const auto &ring : out)
-            radii.append(ring[0]);
-        std::sort(radii.begin(), radii.end());
-        if (std::adjacent_find(radii.begin(), radii.end()) != radii.end()) {
-            *error = u"Ring radii must be distinct."_s;
-            return QVector<std::array<double, 4>>();
-        }
-        return out;
-    };
-
-    // The rings as JSON: what a fit found (or was edited into) travels with the
-    // rest of the analysis instead of being retyped.
-    auto *saveRingsBtn = new QPushButton(u"Save rings as JSON…"_s, ringButtonsW);
-    ringButtons->addWidget(saveRingsBtn);
-    QObject::connect(saveRingsBtn, &QPushButton::clicked, &dlg, [=]() {
-        QString error;
-        const auto rings = readRings(&error);
-        if (!error.isEmpty() || rings.isEmpty()) {
-            QMessageBox::warning(dlgPtr, u"Kinematic Model"_s,
-                                 error.isEmpty() ? u"The ring table is empty."_s : error);
-            return;
-        }
-        QJsonArray arr;
-        for (const auto &ring : rings)
-            arr.append(QJsonObject{ { u"r_pix"_s, ring[0] }, { u"pa_deg"_s, ring[1] },
-                                    { u"incl_deg"_s, ring[2] }, { u"vrot"_s, ring[3] } });
-        const QJsonObject doc{
-                { u"dataset"_s, this->filepath },
-                { u"x0"_s, spinX0->value() }, { u"y0"_s, spinY0->value() },
-                { u"vsys"_s, spinVsys->value() }, { u"sigma"_s, spinSig->value() },
-                { u"velocity_unit"_s, u"km/s"_s }, { u"rings"_s, arr } };
-        QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-        const QString path = visivo::runFileSheet(dlgPtr, visivo::FileSheetKind::SaveFile,
-                u"Save rings as JSON"_s,
-                QDir(dir).filePath(QFileInfo(this->filepath).completeBaseName() + u"_rings.json"_s),
-                u"JSON (*.json)"_s);
-        if (path.isEmpty())
-            return;
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)
-            || f.write(QJsonDocument(doc).toJson(QJsonDocument::Indented)) < 0)
-            QMessageBox::warning(dlgPtr, u"Kinematic Model"_s,
-                                 u"Could not write %1:\n%2"_s.arg(path, f.errorString()));
-    });
-
-    QObject::connect(fitBtn, &QPushButton::clicked, &dlg, [=]() {
-        if (this->m_lassoMaskBytes.isEmpty() || this->m_kinFitRunning)
-            return;
-        this->m_kinFitRunning = true;
-        fitBtn->setEnabled(false);
-        // The request's own selection, and its description, for the result.
-        const QByteArray mask = this->m_lassoMaskBytes;
-        const std::array<int, 3> o = { this->m_lassoMaskOrigin[0], this->m_lassoMaskOrigin[1],
-                                       this->m_lassoMaskOrigin[2] };
-        const std::array<int, 3> d = { this->m_lassoMaskDims[0], this->m_lassoMaskDims[1],
-                                       this->m_lassoMaskDims[2] };
-        const QString selection = u"Kinematic Lasso, %1 voxels"_s.arg(
-                this->m_lassoCountLabel ? this->m_lassoCountLabel->text().section(u' ', 0, 0)
-                                        : u"?"_s);
-        const double sigma = this->noiseSigmaInFileUnits();
-        const int minRingPix = 150;
-        // The call for the replay record of the fit's products: the mask is the
-        // body, with the ROI its own grow answers (LassoReplay), so the record
-        // carries the fit's parameters only.
-        const ReplayStep fitCall = visivo::lassoFitStep(sigma, minRingPix);
-        QPointer<QProgressDialog> sheet =
-                visivo::showToolProgressSheet(dlgPtr, u"Fitting the selection"_s);
-        auto *watcher = new QFutureWatcher<BackendKinematicFitResult>(dlgPtr);
-        // Closing the dialog mid-fit deletes the watcher with it, and its result
-        // is never handled: the request is over either way.
-        this->m_kinFitRequest = watcher;
-        QObject::connect(watcher, &QObject::destroyed, this, [this, watcher]() {
-            if (this->m_kinFitRequest != watcher)
-                return;   // an older request, long handled
+    QObject::connect(watcher, &QFutureWatcher<BackendKinematicFitResult>::finished, block,
+                     [=]() {
+        const BackendKinematicFitResult r = watcher->result();
+        watcher->deleteLater();
+        if (sheet)
+            sheet->close();
+        if (this->m_kinFitRequest == watcher)
             this->m_kinFitRequest = nullptr;
-            this->m_kinFitRunning = false;
-            this->refreshKinematicFitAvailability();
-        });
-        QObject::connect(watcher, &QFutureWatcher<BackendKinematicFitResult>::finished, dlgPtr,
-                         [=]() {
-            const BackendKinematicFitResult r = watcher->result();
-            watcher->deleteLater();
-            if (sheet)
-                sheet->close();
-            if (this->m_kinFitRequest == watcher)
-                this->m_kinFitRequest = nullptr;
-            this->m_kinFitRunning = false;
-            this->refreshKinematicFitAvailability();
-            // The selection moved on while this fit ran: its numbers describe a
-            // selection no longer on screen, so they are not published as this one's.
-            if (this->m_lassoMaskBytes != mask
-                || this->m_lassoMaskOrigin[0] != o[0] || this->m_lassoMaskOrigin[1] != o[1]
-                || this->m_lassoMaskOrigin[2] != o[2] || this->m_lassoMaskDims[0] != d[0]
-                || this->m_lassoMaskDims[1] != d[1] || this->m_lassoMaskDims[2] != d[2]) {
-                QMessageBox::information(dlgPtr, u"Kinematic Model"_s,
-                        u"The selection changed while it was being fitted. Fit it again."_s);
-                return;
-            }
-            if (!r.valid) {
-                QMessageBox::warning(dlgPtr, u"Kinematic Model"_s,
-                                     u"The fit failed:\n\n%1"_s.arg(r.error));
-                return;
-            }
-            spinX0->setValue(r.x0);
-            spinY0->setValue(r.y0);
-            spinPa->setValue(r.pa);
-            spinIncl->setValue(r.incl);
-            spinRmax->setValue(r.rmax);
-            spinVsys->setValue(r.vsys);
-            spinVrot->setValue(r.vrot);
-            spinSig->setValue(r.lineSigma);
-            ringTable->setRowCount(0);
-            for (const BackendKinematicRing &ring : r.rings)
-                addRingRow(ring.r, ring.pa, ring.incl, ring.vrot);
-            // The warped model is the fit's when it has rings enough to vary.
-            perRingCheck->setChecked(r.rings.size() >= 3);
-            fitInfo->setText(describeKinematicFit(r));
-            fitInfo->setProperty("fitShown", true);
-            this->publishKinematicFit(r, selection, fitCall);
-        });
-        const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
-        const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
-        watcher->setFuture(QtConcurrent::run([=]() {
-            BackendClient c(url, token);
-            c.setSessionId(session);
-            return c.kinematicFit(dataset, mask, o[0], o[1], o[2], d[0], d[1], d[2], sigma,
-                                  minRingPix);
-        }));
+        this->m_kinFitRunning = false;
+        this->refreshKinematicFitAvailability();
+        // The selection moved on while this fit ran: its numbers describe a
+        // selection no longer on screen, so they are not published as this one's.
+        if (this->m_lassoMaskBytes != mask
+            || this->m_lassoMaskOrigin[0] != o[0] || this->m_lassoMaskOrigin[1] != o[1]
+            || this->m_lassoMaskOrigin[2] != o[2] || this->m_lassoMaskDims[0] != d[0]
+            || this->m_lassoMaskDims[1] != d[1] || this->m_lassoMaskDims[2] != d[2]) {
+            QMessageBox::information(this, u"Kinematic Model"_s,
+                    u"The selection changed while it was being fitted. Fit it again."_s);
+            return;
+        }
+        if (!r.valid) {
+            QMessageBox::warning(this, u"Kinematic Model"_s,
+                                 u"The fit failed:\n\n%1"_s.arg(r.error));
+            return;
+        }
+        KinematicModelBlock::Model fit;
+        fit.x0 = r.x0;
+        fit.y0 = r.y0;
+        fit.pa = r.pa;
+        fit.incl = r.incl;
+        fit.rmax = r.rmax;
+        fit.vsys = r.vsys;
+        fit.vrot = r.vrot;
+        fit.sigma = r.lineSigma;
+        for (const BackendKinematicRing &ring : r.rings)
+            fit.rings.append(Ring{ ring.r, ring.pa, ring.incl, ring.vrot });
+        block->setModel(fit);
+        block->setFitSummary(describeKinematicFit(r));
+        this->publishKinematicFit(r, selection, fitCall);
     });
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
+    watcher->setFuture(QtConcurrent::run([=]() {
+        BackendClient c(url, token);
+        c.setSessionId(session);
+        return c.kinematicFit(dataset, mask, o[0], o[1], o[2], d[0], d[1], d[2], sigma,
+                              minRingPix);
+    }));
+}
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Close, &dlg);
-    buttons->button(QDialogButtonBox::Ok)->setText(u"Overlay"_s);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::close);
-    outer->addWidget(buttons);
-
-    QObject::connect(buttons, &QDialogButtonBox::accepted, this,
-                     [this, dlgPtr, nx, ny, nz, perRingCheck, readRings, spinX0, spinY0,
-                      spinPa, spinIncl, spinRmax, spinVsys, spinVrot, spinSig, fitInfo]() {
+void vtkWindowCube::runKinematicOverlay()
+{
+    QPointer<KinematicModelBlock> block = m_kinematicBuild;
     // isRunning() is false as soon as the WORKER ends, while `finished` is still
     // queued for the GUI thread. A second click in that window replaced the
     // member watcher's future and overwrote m_kinematicSheet, so the first
     // sheet stayed on screen forever and its result was dropped
     // (reproduced in a Qt harness). The flag is held until the result has been
     // HANDLED, not until the worker stops.
-    if (this->m_kinematicBusy)
+    if (!block || this->m_kinematicBusy)
         return;
-    this->m_kinematicBusy = true;
-
-    // Build the per-ring profile from the table (empty → scalar model). Validate
-    // each cell so a stray non-numeric entry doesn't silently become 0.
-    QVector<std::array<double, 4>> rings;
-    if (perRingCheck->isChecked()) {
-        QString error;
-        rings = readRings(&error);
-        if (error.isEmpty() && rings.isEmpty())
-            error = u"Per-ring profile is enabled but the ring table is empty. Add at least "
-                    u"one ring, or disable per-ring mode."_s;
-        if (!error.isEmpty()) {
-            QMessageBox::warning(dlgPtr, u"Kinematic Model"_s, error);
-            this->m_kinematicBusy = false;
-            return;
-        }
+    // The model as typed, the per-ring table validated so a mistyped cell is not a zero.
+    KinematicModelBlock::Model m;
+    QString problem;
+    if (!block->model(&m, &problem)) {
+        block->setStatus(problem, /*error=*/true);
+        return;
     }
+    block->setStatus({});
+    block->setOverlaySummary({});   // the residual of the model before this one
+    this->refreshKinematicFitAvailability();
+    this->m_kinematicBusy = true;
+    block->setBusy(true);
+    const int nx = this->remoteDatasetWidth, ny = this->remoteDatasetHeight,
+              nz = this->remoteDatasetDepth;
+    const QVector<std::array<double, 4>> rings = m.rings;
 
-    // Remember these parameters for this dataset so the dialog re-opens pre-filled.
-    AnalysisParamStore().save(this->filepath, u"kinematic"_s, {
-            { u"x0"_s, spinX0->value() },   { u"y0"_s, spinY0->value() },
-            { u"pa"_s, spinPa->value() },   { u"incl"_s, spinIncl->value() },
-            { u"rmax"_s, spinRmax->value() }, { u"vsys"_s, spinVsys->value() },
-            { u"vrot"_s, spinVrot->value() }, { u"sigma"_s, spinSig->value() } });
+    // Remember these parameters for this dataset so the tool re-opens pre-filled.
+    AnalysisParamStore().save(this->filepath, u"kinematic"_s, block->savedParameters());
 
     // Snapshot the live display geometry (preview / full-res / ROI) so the
     // worker can register the full-grid model onto what's on screen.
@@ -642,14 +422,24 @@ void vtkWindowCube::showKinematicModelDialog()
         this->m_actKinematicModel->setEnabled(false);
     this->statusBar()->showMessage(u"Building tilted-ring kinematic model…"_s);
     this->m_kinematicSheet = visivo::showToolProgressSheet(
-            dlgPtr, u"Building the tilted-ring model"_s);
+            this, u"Building the tilted-ring model"_s);
+    // The model as the product row and the comparator say it.
+    const QString modelText = rings.isEmpty()
+            ? u"flat disc: centre (%1, %2), PA %3°, i %4°, V_rot %5, r_max %6, V_sys %7"_s
+                      .arg(m.x0, 0, 'f', 1).arg(m.y0, 0, 'f', 1).arg(m.pa, 0, 'f', 1)
+                      .arg(m.incl, 0, 'f', 1).arg(m.vrot, 0, 'f', 1).arg(m.rmax, 0, 'f', 1)
+                      .arg(m.vsys, 0, 'f', 1)
+            : u"%1 rings, centre (%2, %3), V_sys %4"_s.arg(rings.size())
+                      .arg(m.x0, 0, 'f', 1).arg(m.y0, 0, 'f', 1).arg(m.vsys, 0, 'f', 1);
+    this->m_kinematicLaunchParams = { { u"Model"_s, modelText } };
+    // The fit the parameters came from, kept with the row since the block goes with the tool.
+    if (!block->fitSummary().isEmpty())
+        this->m_kinematicLaunchParams.insert(u"Fit"_s, block->fitSummary());
     this->m_kinematicWatcher.setFuture(QtConcurrent::run(
             &fetchKinematicModelWorker, this->remoteBackendUrl, this->remoteBackendToken,
             this->remoteSessionId, this->remoteDatasetId, nx, ny, nz,
             this->m_displaySampling.scale, this->m_displaySampling.offset,
-            spinX0->value(), spinY0->value(), spinPa->value(), spinIncl->value(),
-            spinVsys->value(), spinVrot->value(), spinRmax->value(), spinSig->value(),
-            rings));
+            m.x0, m.y0, m.pa, m.incl, m.vsys, m.vrot, m.rmax, m.sigma, rings));
 
     // With a selection on screen, the comparator also says what THIS model —
     // fitted or edited — leaves behind: its residual against the selection's
@@ -657,102 +447,92 @@ void vtkWindowCube::showKinematicModelDialog()
     const quint64 generation = ++this->m_kinOverlayGeneration;
     this->m_kinBuildGeneration = generation;
     this->m_kinPendingResidual = nullptr;   // an older Overlay's residual is moot now
-    if (!this->m_lassoMaskBytes.isEmpty()) {
-        const QByteArray mask = this->m_lassoMaskBytes;
-        const std::array<int, 3> o = { this->m_lassoMaskOrigin[0], this->m_lassoMaskOrigin[1],
-                                       this->m_lassoMaskOrigin[2] };
-        const std::array<int, 3> d = { this->m_lassoMaskDims[0], this->m_lassoMaskDims[1],
-                                       this->m_lassoMaskDims[2] };
-        const QString selection = u"Kinematic Lasso, %1 voxels"_s.arg(
-                this->m_lassoCountLabel ? this->m_lassoCountLabel->text().section(u' ', 0, 0)
-                                        : u"?"_s);
-        const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
-        const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
-        const double x0 = spinX0->value(), y0 = spinY0->value(), vsys = spinVsys->value();
-        const double lineSigma = spinSig->value(), pa = spinPa->value(), incl = spinIncl->value();
-        const double vrot = spinVrot->value(), rmax = spinRmax->value();
-        const double sigma = this->noiseSigmaInFileUnits();
-        QVariantMap params;
-        params.insert(u"Selection"_s, selection);
-        params.insert(u"Model"_s, rings.isEmpty()
-                ? u"flat disc: centre (%1, %2), PA %3°, i %4°, V_rot %5, r_max %6, V_sys %7"_s
-                          .arg(x0, 0, 'f', 1).arg(y0, 0, 'f', 1).arg(pa, 0, 'f', 1)
-                          .arg(incl, 0, 'f', 1).arg(vrot, 0, 'f', 1).arg(rmax, 0, 'f', 1)
-                          .arg(vsys, 0, 'f', 1)
-                : u"%1 rings, centre (%2, %3), V_sys %4"_s.arg(rings.size())
-                          .arg(x0, 0, 'f', 1).arg(y0, 0, 'f', 1).arg(vsys, 0, 'f', 1));
-        auto *rw = new QFutureWatcher<BackendKinematicResidualResult>(dlgPtr);
-        // The label may go with its dialog before a deferred publication runs.
-        QPointer<QLabel> infoLabel(fitInfo);
-        QObject::connect(rw, &QFutureWatcher<BackendKinematicResidualResult>::finished, dlgPtr,
-                         [this, rw, infoLabel, params, mask, o, d, generation]() mutable {
-            const BackendKinematicResidualResult r = rw->result();
-            rw->deleteLater();
-            // Only the latest Overlay's residual, and only for the selection still
-            // shown (the same mask at the same place).
-            const bool sameSelection = this->m_lassoMaskBytes == mask
-                    && this->m_lassoMaskOrigin[0] == o[0] && this->m_lassoMaskOrigin[1] == o[1]
-                    && this->m_lassoMaskOrigin[2] == o[2] && this->m_lassoMaskDims[0] == d[0]
-                    && this->m_lassoMaskDims[1] == d[1] && this->m_lassoMaskDims[2] == d[2];
-            if (!r.valid || generation != this->m_kinOverlayGeneration || !sameSelection)
+    if (this->m_lassoMaskBytes.isEmpty())
+        return;
+    const QByteArray mask = this->m_lassoMaskBytes;
+    const std::array<int, 3> o = { this->m_lassoMaskOrigin[0], this->m_lassoMaskOrigin[1],
+                                   this->m_lassoMaskOrigin[2] };
+    const std::array<int, 3> d = { this->m_lassoMaskDims[0], this->m_lassoMaskDims[1],
+                                   this->m_lassoMaskDims[2] };
+    const QString selection = u"Kinematic Lasso, %1 voxels"_s.arg(
+            this->m_lassoCountLabel ? this->m_lassoCountLabel->text().section(u' ', 0, 0)
+                                    : u"?"_s);
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
+    const double x0 = m.x0, y0 = m.y0, vsys = m.vsys, lineSigma = m.sigma, pa = m.pa,
+                 incl = m.incl, vrot = m.vrot, rmax = m.rmax;
+    const double sigma = this->noiseSigmaInFileUnits();
+    QVariantMap params;
+    params.insert(u"Selection"_s, selection);
+    params.insert(u"Model"_s, modelText);
+    // Owned by the window, not the block: the build usually ends the tool, and the residual
+    // is published after that. The summary line goes to the block's text if it is still up.
+    auto *rw = new QFutureWatcher<BackendKinematicResidualResult>(this);
+    QPointer<KinematicModelBlock> infoBlock(block);
+    QObject::connect(rw, &QFutureWatcher<BackendKinematicResidualResult>::finished, this,
+                     [this, rw, infoBlock, params, mask, o, d, generation]() mutable {
+        const BackendKinematicResidualResult r = rw->result();
+        rw->deleteLater();
+        // Only the latest Overlay's residual, and only for the selection still
+        // shown (the same mask at the same place).
+        const bool sameSelection = this->m_lassoMaskBytes == mask
+                && this->m_lassoMaskOrigin[0] == o[0] && this->m_lassoMaskOrigin[1] == o[1]
+                && this->m_lassoMaskOrigin[2] == o[2] && this->m_lassoMaskDims[0] == d[0]
+                && this->m_lassoMaskDims[1] == d[1] && this->m_lassoMaskDims[2] == d[2];
+        if (!r.valid || generation != this->m_kinOverlayGeneration || !sameSelection)
+            return;
+        // Publish once THIS Overlay's model is the one on screen: the build may
+        // still be running, or may fail and leave the previous overlay up.
+        auto publish = [this, r, infoBlock, params, mask, o, d, generation]() mutable {
+            // Deferred until the model is in place: still this Overlay, still
+            // this selection?
+            if (generation != this->m_kinOverlayGeneration || this->m_lassoMaskBytes != mask
+                || this->m_lassoMaskOrigin[0] != o[0] || this->m_lassoMaskOrigin[1] != o[1]
+                || this->m_lassoMaskOrigin[2] != o[2] || this->m_lassoMaskDims[0] != d[0]
+                || this->m_lassoMaskDims[1] != d[1] || this->m_lassoMaskDims[2] != d[2])
                 return;
-            // Publish once THIS Overlay's model is the one on screen: the build may
-            // still be running, or may fail and leave the previous overlay up.
-            auto publish = [this, r, infoLabel, params, mask, o, d, generation]() mutable {
-                // Deferred until the model is in place: still this Overlay, still
-                // this selection?
-                if (generation != this->m_kinOverlayGeneration || this->m_lassoMaskBytes != mask
-                    || this->m_lassoMaskOrigin[0] != o[0] || this->m_lassoMaskOrigin[1] != o[1]
-                    || this->m_lassoMaskOrigin[2] != o[2] || this->m_lassoMaskDims[0] != d[0]
-                    || this->m_lassoMaskDims[1] != d[1] || this->m_lassoMaskDims[2] != d[2])
-                    return;
-                const auto f = [](double v) {
-                    return std::isfinite(v) ? QString::number(v, 'f', 1) : u"-"_s;
-                };
-                const QString line = u"|v − v_model| median %1, p90 %2 km/s over %3 px"_s
-                                             .arg(f(r.residual.median), f(r.residual.p90))
-                                             .arg(r.residual.nPix);
-                params.insert(u"Noise σ"_s, u"%1 (%2)"_s.arg(r.sigma, 0, 'g', 4).arg(r.sigmaSource));
-                params.insert(u"Velocities"_s, u"km/s, %1"_s.arg(r.velocityConvention));
-                params.insert(u"Residual"_s, line);
-                if (auto img = fitPlaneImage(fitResidualPlane(r.velocityField, r.model), r.width,
-                                             r.height))
-                    this->addImageProduct(u"kinematics"_s, u"kinfit-resid-overlaid"_s,
-                                          u"Residual v − v_model (overlaid model)"_s, img, u"km/s"_s,
-                                          params, u"CoolWarm"_s, /*symmetricRange=*/true);
-                if (infoLabel) {
-                    QString text = infoLabel->text().section(u"\nOverlaid model: "_s, 0, 0);
-                    if (!infoLabel->property("fitShown").toBool())
-                        text.clear();
-                    infoLabel->setText((text.isEmpty() ? QString() : text + u"\n"_s)
-                                     + u"Overlaid model: "_s + line);
-                    infoLabel->setProperty("fitShown", true);
-                }
-                this->statusBar()->showMessage(u"Overlaid model: "_s + line, 8000);
+            const auto f = [](double v) {
+                return std::isfinite(v) ? QString::number(v, 'f', 1) : u"-"_s;
             };
-            if (this->m_kinInstalledGeneration == generation) {
-                publish();
-            } else {
-                this->m_kinPendingResidual = publish;
-                this->m_kinPendingResidualGeneration = generation;
+            const QString line = u"|v − v_model| median %1, p90 %2 km/s over %3 px"_s
+                                         .arg(f(r.residual.median), f(r.residual.p90))
+                                         .arg(r.residual.nPix);
+            params.insert(u"Noise σ"_s, u"%1 (%2)"_s.arg(r.sigma, 0, 'g', 4).arg(r.sigmaSource));
+            params.insert(u"Velocities"_s, u"km/s, %1"_s.arg(r.velocityConvention));
+            params.insert(u"Residual"_s, line);
+            if (auto img = fitPlaneImage(fitResidualPlane(r.velocityField, r.model), r.width,
+                                         r.height))
+                this->addImageProduct(u"kinematics"_s, u"kinfit-resid-overlaid"_s,
+                                      u"Residual v − v_model (overlaid model)"_s, img, u"km/s"_s,
+                                      params, u"CoolWarm"_s, /*symmetricRange=*/true);
+            // The line stays with what is kept of the tool: in its block while it is open, in the
+            // settings the next session starts from, and in the overlay's row.
+            if (infoBlock)
+                infoBlock->setOverlaySummary(line);
+            QVariantMap saved = AnalysisParamStore().load(this->filepath, u"kinematic"_s);
+            saved.insert(u"overlaySummary"_s, line);
+            AnalysisParamStore().save(this->filepath, u"kinematic"_s, saved);
+            if (!this->m_kinematicProductId.isEmpty()) {
+                QVariantMap rowParams =
+                        ProductRegistry::instance().product(this->m_kinematicProductId).params;
+                rowParams.insert(u"Residual"_s, line);
+                ProductRegistry::instance().setParams(this->m_kinematicProductId, rowParams);
             }
-        });
-        rw->setFuture(QtConcurrent::run([=]() {
-            BackendClient c(url, token);
-            c.setSessionId(session);
-            return c.kinematicResidual(dataset, mask, o[0], o[1], o[2], d[0], d[1], d[2], x0, y0,
-                                       vsys, lineSigma, pa, incl, vrot, rmax, rings, sigma);
-        }));
-    }
-    });   // ← Overlay handler
-
-    // Tall enough for the parameters and a few rings without scrolling, never
-    // taller than the screen it opens on.
-    const QRect avail = this->screen() ? this->screen()->availableGeometry() : QRect(0, 0, 1280, 800);
-    dlgPtr->resize(460, std::min(760, avail.height() - 80));
-    dlgPtr->show();
-    dlgPtr->raise();
-    dlgPtr->activateWindow();
+            this->statusBar()->showMessage(u"Overlaid model: "_s + line, 8000);
+        };
+        if (this->m_kinInstalledGeneration == generation) {
+            publish();
+        } else {
+            this->m_kinPendingResidual = publish;
+            this->m_kinPendingResidualGeneration = generation;
+        }
+    });
+    rw->setFuture(QtConcurrent::run([=]() {
+        BackendClient c(url, token);
+        c.setSessionId(session);
+        return c.kinematicResidual(dataset, mask, o[0], o[1], o[2], d[0], d[1], d[2], x0, y0,
+                                   vsys, lineSigma, pa, incl, vrot, rmax, rings, sigma);
+    }));
 }
 
 void vtkWindowCube::refreshKinematicFitAvailability()
@@ -898,8 +678,7 @@ void vtkWindowCube::publishKinematicFit(const BackendKinematicFitResult &r,
                                   u"Source properties: %1 %2"_s.arg(f(r.flux, 1),
                                           r.fluxIsJy ? u"Jy km/s"_s : u"(BUNIT km/s)"_s),
                                   props, /*window=*/nullptr, this->scopedProductId(u"kinfit-props"_s),
-                                  /*renderer=*/QString(), /*revealProvenance=*/false,
-                                  /*origin=*/{}, /*selectInSession=*/true,
+                                  /*renderer=*/QString(), /*origin=*/{}, /*selectInSession=*/true,
                                   /*replay=*/{ fitCall },
                                   /*replayCaveat=*/u"The fit ran on the lasso selection's mask, "
                                                    u"which this record describes but does not "
@@ -917,6 +696,8 @@ void vtkWindowCube::onKinematicModelReady()
         this->m_actKinematicModel->setEnabled(true);
 
     this->m_kinematicBusy = false;
+    if (this->m_kinematicBuild)
+        this->m_kinematicBuild->setBusy(false);
     visivo::closeToolProgressSheet(this->m_kinematicSheet);
     const RemoteKinematicModelResult result = this->m_kinematicWatcher.result();
     this->statusBar()->clearMessage();
@@ -1000,12 +781,21 @@ void vtkWindowCube::onKinematicModelReady()
         QSignalBlocker b(this->m_kinVisibleCheck);
         this->m_kinVisibleCheck->setChecked(true);
     }
-    if (this->m_kinematicSettings && this->lassoInspectorPanel())
-        this->claimToolSettings(u"Kinematic Model"_s, this->m_kinematicSettings);
-    else if (this->m_kinematicPanel) {
-        this->m_kinematicPanel->show();
-        this->m_kinematicPanel->raise();
-    }
+    // The build is done: the tool's block goes (the tool ran once, and is not a mode that
+    // stays armed), and the overlay's own settings take the Parameters tab.
+    ToolRowText::releasePanelTool(this->m_actKinematicModel);
+    // A row of Session Data stands for the overlay, so right-click ▸ Remove / Delete is how
+    // it goes (the same stable id on a rebuild updates the row instead of adding another).
+    this->m_kinematicProductId = this->scopedProductId(u"kinematic-model"_s);
+    QVariantMap rowParams = this->m_kinematicLaunchParams;
+    rowParams.insert(u"Spectral mode"_s, u"%1 [%2]"_s.arg(
+            result.spectralMode.isEmpty() ? u"?"_s : result.spectralMode,
+            result.spectralUnit.isEmpty() ? u"?"_s : result.spectralUnit));
+    rowParams.insert(u"Vertices"_s, QString::number(result.numVertices));
+    this->registerAnalysisProduct(u"kinematics"_s, u"Kinematic model overlay"_s, rowParams,
+                                  /*window=*/nullptr, this->m_kinematicProductId, QString(),
+                                  /*revealProvenance=*/false, {}, /*selectInSession=*/false);
+    this->mountToolBlock(kKinematicOverlayTool, this->m_kinematicSettings);
     // Draw the 2-D channel-map contour for the current channel (default-on).
     this->updateKinematic2dContour();
 
@@ -1195,23 +985,7 @@ void vtkWindowCube::ensureKinematicPanel()
         }
     });
 
-    // Remove.
-    auto *removeBtn = new QPushButton(u"Remove overlay"_s, body);
-    form->addRow(removeBtn);
-    QObject::connect(removeBtn, &QPushButton::clicked, this,
-                     [this]() { this->clearKinematicModelOverlay(); });
+    // No Remove button: the overlay is a row of Session Data (right-click ▸ Remove, or Delete).
 
     this->m_kinematicSettings = body;
-    if (!this->lassoInspectorPanel()) {
-        // No workspace chrome (a bare cube window): a dock of its own, so the
-        // overlay can still be restyled.
-        auto *dock = new QDockWidget(u"Kinematic Model"_s, this);
-        dock->setObjectName(u"kinematicModelDock"_s);
-        dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-        dock->setWidget(body);
-        this->addDockWidget(Qt::RightDockWidgetArea, dock);
-        if (ui->menuView)
-            ui->menuView->addAction(dock->toggleViewAction());
-        this->m_kinematicPanel = dock;
-    }
 }

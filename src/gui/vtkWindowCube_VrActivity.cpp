@@ -497,7 +497,7 @@ void vtkWindowCube::recordHeadsetProduct(const VrHub::Event &event, const VrHub:
     // The same id however often it is opened: one row in Provenance.
     this->registerAnalysisProduct(kind, product.label.isEmpty() ? kind : product.label, params,
                                   /*window=*/nullptr, VrHub::productId(event, product), renderer,
-                                  /*revealProvenance=*/false, product.origin,
+                                  product.origin,
                                   /*selectInSession=*/false, product.replay, product.caveat);
 }
 
@@ -729,7 +729,7 @@ void vtkWindowCube::openHeadsetSpectrum(const VrHub::Event &event, const VrHub::
         // With the requests that made it, under the same id (one row).
         if (!id.isEmpty())
             this->registerAnalysisProduct(u"spectrum"_s, label, params, this, id, u"spectrum1d"_s,
-                                          /*revealProvenance=*/false, product.origin,
+                                          product.origin,
                                           /*selectInSession=*/false, product.replay, product.caveat);
     };
     if (!product.values.isEmpty()) {

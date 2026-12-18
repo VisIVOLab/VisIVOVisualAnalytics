@@ -175,6 +175,7 @@ void vtkWindowCube::rescaleVolumeColourState(double factor)
                 static_cast<float>(ui->lineThreshold->text().toDouble() * factor)));
     }
     this->refreshVolumeColorbar();
+    this->applyCube3dMode();
 }
 
 void vtkWindowCube::reloadForBrightnessUnit(double factor)
@@ -231,6 +232,8 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     this->fetchCubeStatsAsync();
     // The live region spectrum was rescaled with the other spectra above: drawing it again here
     // would read the 3-D preview, which is still in the old unit until the new one arrives.
+    // The reload above swaps the data in later; until then the mode stays as it is.
+    this->applyCube3dMode();
 }
 
 void vtkWindowCube::convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit)

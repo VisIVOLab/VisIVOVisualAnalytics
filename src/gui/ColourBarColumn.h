@@ -105,6 +105,10 @@ public:
     /// framed area (visivo::colourbar::bar3dColumnX) and moves to the pane's edge when the data
     /// reaches it (setDataRightProvider). For the 3-D views.
     static ColourBarColumn *wrapOverlay(QWidget *content);
+    /// A control that stands over the bottom of the host, across the column's width too (the 3-D
+    /// view's channel strip, #980): the column keeps it above itself whenever it moves or changes
+    /// mode, so the strip is never cut where the column begins.
+    void keepStripOnTop(QWidget *strip);
     bool isOverlay() const { return m_overlay; }
     /// An overlay whose bars stand beside the view for now (no room to move aside, or a page with
     /// no camera to read), not over it.
@@ -211,6 +215,8 @@ private:
     double m_maxShare{ 0.0 };   ///< setMaxShare
     bool m_stacking{ false };
     bool m_overlay{ false };
+    QPointer<QWidget> m_topStrip;   ///< keepStripOnTop
+    void raiseTopStrip();
     bool m_aside{ false };
     /// An overlay column that stands beside the view for now: for lack of room, or for want of a
     /// camera to read.
