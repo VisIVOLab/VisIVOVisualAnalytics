@@ -187,8 +187,13 @@ class LUTCustomizerWidget;
 class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
+namespace visivo::measure {
+template <class Window>
+QString worldLabelAt(const Window &w, double x, double y);
+}
 class ToolResultDialog;
 class ResultPlotRow;
+class PixelHistogramWidget;
 namespace visivo::resultrow {
 struct PlotOffer;
 }
@@ -426,6 +431,8 @@ struct RemoteKinematicSelectResult
 class vtkWindowCube : public QMainWindow
 {
     Q_OBJECT
+    template <class Window>
+    friend QString visivo::measure::worldLabelAt(const Window &w, double x, double y);
 
 public:
     // A dataset must always be opened via the backend (datasetId is required).
@@ -1563,6 +1570,9 @@ private:
     void setActiveDisplayColorMap(const QString &name);
     void setActiveDisplayScale(LutScale::Mode mode);
     void setActiveDisplayRange(double lo, double hi);
+    /// The 2-D slice's colour range as the user chose it (Clip fields, a percentile, the
+    /// histogram's markers): locks it for the next channel and shows it in the fields at once.
+    void applySliceDisplayRange(double lo, double hi);
     bool activeDisplayInvert() const;
     void setActiveDisplayInvert(bool on);
     void resetActiveDisplayLut();               ///< §5.4 popover Reset → default LUT by kind
@@ -1982,7 +1992,8 @@ protected:
                                              const QString &plotTitle,
                                              const QString &regionLabel, QVariantMap params,
                                              const QVariantMap &origin, int validCount,
-                                             int totalCount, const QString &statsScope);
+                                             int totalCount, const QString &statsScope,
+                                             quint64 generation);
     // Floating channel scrubber anchored at the bottom of the 3D viewport.
     // Created as a child of ui->vtkCube; positioned via an installed event
     // filter on resize. See ChannelOverlay.h.
@@ -3153,9 +3164,42 @@ protected:
     /// default). Returns the id of the spectrum product made (empty: none).
     /// @p fullResSpectrum, when given, is the region's mean spectrum at full
     /// resolution and is used as it is, instead of the 3-D view's samples;
-    /// @p show false makes the product without opening a pane for it.
+    /// @p show false makes the product without opening a pane for it (nor a statistics tab).
+    /// @p statsOnly measures the region again for its statistics tab and nothing else: the
+    /// channel on screen changed, the spectrum is the same.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
-                          const QVector<double> *fullResSpectrum = nullptr, bool show = true);
+                          const QVector<double> *fullResSpectrum = nullptr, bool show = true,
+                          bool statsOnly = false);
+    /// The statistics product of region @p id (one per region, as in the image window): its
+    /// numbers are the "<region> stats" tab of the Results row, and it goes with the region.
+    QString regionStatsProductId(int id) const;
+    bool regionHasStatistics(int id) const;
+    /// Right-click ▸ Clear Statistics: forget the numbers, keep the region.
+    void clearRegionStatistics(int id);
+    /// The tabs of the regions' statistics follow the shape on screen (title, stale mark), and
+    /// the ones measured on a channel are measured again when the channel on screen changes.
+    void refreshRegionStatsTabs();
+    /// The channel on screen changed (or, with @p onlyTab, that tab came on show): the region
+    /// tabs measured on a channel are measured again when shown, marked when they wait or when
+    /// their surface is gone. See ResultPlotRowModel.h (staleChannelNote).
+    void refreshChannelRegionStats(const QWidget *onlyTab = nullptr);
+    /// Whether the slice shows the channel itself now (no map under it, on screen, drawn); else
+    /// @p why says in a few words what is in the way.
+    bool channelSurfaceAvailable(QString *why = nullptr) const;
+    QHash<QString, QString> m_regionStatsChannelNote;   ///< by stats product: the stale-channel note
+    bool m_refreshingChannelStats{ false };
+    bool m_histogramResamplePending{ false };   ///< a channel arrived while a marker was dragged
+    /// What follows a channel arriving on the slice, once the scrubbing pauses: the region
+    /// statistics tabs and the pixel histogram.
+    void scheduleChannelResults();
+    QPointer<class QTimer> m_channelResultsTimer;
+    /// The plots the Results menu offers beside the open ones (pixel histogram, region
+    /// statistics), asked each time the menu opens.
+    QList<visivo::resultrow::PlotOffer> resultOffers();
+    /// The pixel histogram follows the slice on screen: its sample is read again when
+    /// @p resample, its markers follow the colour range otherwise.
+    void syncSliceHistogram(bool resample);
+    void fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers);
     /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
     /// and the unit its numbers are in; the readout and the statistics both say them (#970).
     struct RegionSurface
@@ -3210,11 +3254,10 @@ protected:
     /// / Faraday-RM workflows in the image viewer. Async via
     /// /v1/cube/save_channel_2d.
     void exportCurrentChannelAs2dFits();
-    /// Tools → "Pixel Histogram…". Opens a floating QCustomPlot window with
-    /// a 256-bin histogram of the **current 2-D slice** pixel values. Two
-    /// draggable cursors (red = low, green = high) live-clip the slice LUT
-    /// range. Re-opening on a different channel rebuilds against the new
-    /// slice data — useful for identifying multi-plane RM products (peak
+    /// Tools → "Pixel Histogram", and the Results menu: the histogram of the **current 2-D
+    /// slice** as a tab of the Results row (the image window's PixelHistogramWidget). Its two
+    /// markers are the slice's colour range and clip it while they are dragged; it is read
+    /// again when the channel changes — useful for identifying multi-plane RM products (peak
     /// pol intensity vs RM vs frac pol) at a glance.
     void showSliceHistogramPanel();
     /// Tools → "Export Moment Map as FITS…". Re-runs the moment with the
@@ -3894,6 +3937,8 @@ protected:
     int remoteNativeCelestialFrame() const;
     visivo::SkyFrame remoteNativeSkyFrame() const;
     bool remoteHasCelestialAxes() const;
+    /// The sky position of file pixel (x, y), as the probe readout writes it (empty: none).
+    QString worldLabelAtPixel(double x, double y) const;
     /// True, after saying so, when the file is in FK4-NO-E: its sky is never
     /// converted, so a catalogue cannot be placed on it (issue #575).
     bool catalogueBlockedByFrame(const QString &title);
@@ -3935,8 +3980,8 @@ protected:
     void updateMomentProvenancePanel();
     void updateSanityPanel();
 
-    // Histogram window (singleton, lives until the user closes it)
-    QPointer<QWidget> m_histogramWindow;
+    // The pixel histogram, a tab of the Results row (one at a time; the row deletes it)
+    QPointer<PixelHistogramWidget> m_histogramWindow;
 
     // Colour-scale stretch (Linear/Log/Sqrt/Square/Power) tracked per display so
     // it survives reopening the LUT dialog and colormap swaps.
@@ -4315,6 +4360,7 @@ protected:
     std::unique_ptr<ContourLayer> m_contourLayer;
     bool m_sliceContoursStarted{ false };
     QPointer<QAction> m_actContours;
+    QPointer<QAction> m_actExportContours;   ///< Tools ▸ Export Contour Lines…
     QPointer<ContourToolBlock> m_contourBlock;
     QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
     /// The set of one 2-D map: drawn on the pane that shows it and, when the map
@@ -4345,6 +4391,9 @@ protected:
     /// How many contour sets exist (the slice's, the maps', the added maps', the PV
     /// diagram's), drawn or hidden.
     int contourSetCount() const;
+    /// Whether Export Contour Lines… has lines to write: the tool is on and the set in the
+    /// "Contours of" box is drawn.
+    bool contoursToExport();
     /// After a set was deleted or its map removed: when no set is left and the box is not on
     /// another source being set up, the tool goes off with its block (queued, the caller may be
     /// walking the sets; ContourSets.h has the rule). The image window does the same
@@ -5130,15 +5179,10 @@ protected:
     /// @p stableId is non-empty it is used as the product id, so re-computing an
     /// in-place product (e.g. the moment map) updates its row instead of adding
     /// a duplicate. Returns the assigned product id.
-    /// @p revealProvenance auto-switches the Inspector to Provenance (the default:
-    /// a finished result's parameters are what the user wants next). Pass false
-    /// for a transient product created BY arming a tool — the user is working in
-    /// the Analysis tab and must not be thrown out of it.
     QString registerAnalysisProduct(const QString &kind, const QString &label,
                                     const QVariantMap &params, QWidget *window,
                                     const QString &stableId = QString(),
                                     const QString &renderer = QString(),
-                                    bool revealProvenance = true,
                                     const QVariantMap &origin = {},
                                     bool selectInSession = true,
                                     const QList<ReplayStep> &replay = {},
@@ -5170,6 +5214,10 @@ protected:
     /// (releaseStatsOfRemovedRegions).
     QHash<QString, int> m_regionStatsProducts;
     QSet<int> m_regionIdsSeen;
+    /// The newest region-spectrum Analyse of each region: a full-resolution answer of an older
+    /// one, or of a deleted region, is dropped (visivo::regions::spectrumAnswerIsCurrent).
+    QHash<int, quint64> m_regionSpectrumGeneration;
+    quint64 m_regionSpectrumSerial{ 0 };
     void releaseStatsOfRemovedRegions();
 
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the

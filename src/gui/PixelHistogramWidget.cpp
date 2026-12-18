@@ -3,6 +3,8 @@
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
 
+#include <vtkImageData.h>
+
 #include <QCheckBox>
 #include <QFontMetricsF>
 #include <QHBoxLayout>
@@ -12,6 +14,9 @@
 #include <QTimer>
 #include <QSharedPointer>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 namespace hist = visivo::histogram;
@@ -370,4 +375,33 @@ void PixelHistogramWidget::emitRange(bool finished)
         return;
     m_lastEmitted = m_range;
     emit rangeEdited(m_range.low, m_range.high, finished);
+}
+
+std::vector<double> PixelHistogramWidget::sampleOf(vtkImageData *image, int *stride)
+{
+    std::vector<double> values;
+    if (stride)
+        *stride = 1;
+    if (!image)
+        return values;
+    int extent[6];
+    image->GetExtent(extent);
+    const int width = extent[1] - extent[0] + 1;
+    const int height = extent[3] - extent[2] + 1;
+    if (width <= 0 || height <= 0)
+        return values;
+    const qint64 pixels = static_cast<qint64>(width) * height;
+    const int step = std::max(1, static_cast<int>(std::sqrt(static_cast<double>(pixels) / 500000.0)));
+    if (stride)
+        *stride = step;
+    values.reserve(static_cast<std::size_t>(pixels / std::max(1, step * step)));
+    for (int y = extent[2]; y <= extent[3]; y += step) {
+        for (int x = extent[0]; x <= extent[1]; x += step) {
+            const double v = image->GetScalarComponentAsDouble(x, y, 0, 0);
+            if (std::isfinite(v))
+                values.push_back(v);
+        }
+    }
+    std::sort(values.begin(), values.end());
+    return values;
 }

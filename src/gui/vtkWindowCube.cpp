@@ -69,6 +69,7 @@
 #include "ToolProgressSheet.h"
 #include "ProductOrigin.h"
 #include "ToolResultDialog.h"
+#include "RegionMeasure.h"
 #include "ToolResultRecord.h"
 #include "ResultPlotRow.h"
 #include "ResultPlotRowModel.h"
@@ -2240,7 +2241,11 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         // Before the tab opens: opening refreshes the product boxes, which look here.
         if (!m_lastStatisticsProductId.isEmpty())
             m_recordedProducts.insert(m_lastStatisticsProductId);
-        this->addResultPlot(dlg, u"Noise Estimation"_s, key);
+        // The tool's own title from the record it was registered with, the name the tab has
+        // when the product's row reopens it (the image window's rule).
+        const AnalysisProduct product = ProductRegistry::instance().product(m_lastStatisticsProductId);
+        this->addResultPlot(dlg, visivo::resultTabTitle(product.resultView, u"Noise Estimation"_s),
+                            key);
     });
     // A run started from the block on screen has produced its map: the button is lit only
     // while the block is open, and it has nothing left to ask. A failed run, a headless one
@@ -2282,8 +2287,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                  u"noise"_s, label, params,
                                  /*window=*/nullptr,
                                  this->scopedProductId(stableKey),
-                                 /*renderer=*/QString(),
-                                 /*revealProvenance=*/false);
+                                 /*renderer=*/QString());
                      });
     // σ, measured once, is the currency of the tools that need a noise level:
     // the moment mask, the line-width mask and the Kinematic Lasso use it from
@@ -2593,8 +2597,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 this->adoptHeadsetPv(pvVerts, pvWidth, pvParams, pvReplay, pvCaveat);
                 this->registerAnalysisProduct(u"pv"_s, u"PV diagram"_s, pvParams,
                                               this->pvDiagramWidget, this->m_pvProductId,
-                                              u"pvdiagram"_s, /*revealProvenance=*/!refreshInPlace,
-                                              pvOrigin, /*selectInSession=*/!refreshInPlace,
+                                              u"pvdiagram"_s, pvOrigin, /*selectInSession=*/!refreshInPlace,
                                               pvReplay, pvCaveat);
                 // A first result goes where it can be SEEN, like a region spectrum: a
                 // free pane, else the layout grows (1→2→4); never borrowed. With every
@@ -3092,11 +3095,11 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // discovery, PI/PA and RM synthesis, all computed backend-side.
     this->setupPolarisationTools();
 
-    m_actSliceHistogram = ui->menuTools->addAction(u"Pixel Histogram (current slice)"_s);
+    m_actSliceHistogram = ui->menuTools->addAction(u"Pixel Histogram"_s);
     m_actSliceHistogram->setToolTip(
-            u"Open a floating histogram of the current 2-D slice with two "
-            u"draggable cursors (red = low, green = high) that live-clip the "
-            u"LUT range. Useful for identifying multi-plane products such as "
+            u"Open the histogram of the current 2-D slice as a tab of the Results row, with two "
+            u"draggable markers that are the colour range and clip it as they move. It follows "
+            u"the channel on screen. Useful for identifying multi-plane products such as "
             u"the planes of MFImage RM cubes."_s);
     QObject::connect(m_actSliceHistogram, &QAction::triggered,
                      this, &vtkWindowCube::showSliceHistogramPanel);
@@ -5895,15 +5898,30 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
 
 // ── Pixel histogram of the current 2-D slice ───────────────────────────────
 //
-// Floating window with a 256-bin QCustomPlot bar chart of the current slice
-// values; two draggable cursors (red = low, green = high) live-clip the slice
-// LUT range. Used to identify multi-plane products such as the planes of an
-// MFImage RM cube where each "channel" is a different derived map.
+// A tab of the Results row (the image window's PixelHistogramWidget): a bar chart of the slice
+// values with two markers, the slice's colour range, that clip it while they are dragged. Used to
+// identify multi-plane products such as the planes of an MFImage RM cube where each "channel" is
+// a different derived map. It is read again when the channel on screen changes.
+namespace {
+
+/// The line above the histogram: which slice, its range, how many pixels it counts.
+QString sliceHistogramInfo(int channel, int depth, double vmin, double vmax, std::size_t count,
+                           int sampledEvery)
+{
+    QString text = u"Slice %1 of %2  ·  range %3, %4  ·  %5 valid pixels"_s
+                           .arg(channel).arg(depth).arg(vmin, 0, 'g', 6).arg(vmax, 0, 'g', 6)
+                           .arg(count);
+    if (sampledEvery > 1)
+        text += u"  ·  sampled every %1 px"_s.arg(sampledEvery);
+    return text;
+}
+
+}   // namespace
+
 void vtkWindowCube::showSliceHistogramPanel()
 {
-    if (m_histogramWindow) {
-        m_histogramWindow->raise();
-        m_histogramWindow->activateWindow();
+    if (m_histogramWindow && m_resultRow && m_resultRow->contains(m_histogramWindow)) {
+        m_resultRow->raisePlot(m_histogramWindow);
         return;
     }
 
@@ -5911,94 +5929,130 @@ void vtkWindowCube::showSliceHistogramPanel()
             this->remoteSliceDisplaySource
                     ? this->remoteSliceDisplaySource->GetOutputDataObject(0) : nullptr);
     if (!imageData || imageData->GetNumberOfPoints() == 0) {
-        QMessageBox::information(this, u"Pixel Histogram"_s,
-                u"No 2-D slice data is available yet."_s);
+        this->statusBar()->showMessage(
+                u"Pixel Histogram: no 2-D slice data is available yet."_s, 5000);
         return;
     }
-
-    int extent[6];
-    imageData->GetExtent(extent);
-    const int width  = extent[1] - extent[0] + 1;
-    const int height = extent[3] - extent[2] + 1;
-    if (width <= 0 || height <= 0) return;
-
-    std::vector<double> values;
-    const qint64 pixels = static_cast<qint64>(width) * height;
-    const int stride = std::max(
-            1, static_cast<int>(std::sqrt(static_cast<double>(pixels) / 500000.0)));
-    values.reserve(static_cast<std::size_t>(pixels / std::max(1, stride * stride)));
-    for (int y = extent[2]; y <= extent[3]; y += stride) {
-        for (int x = extent[0]; x <= extent[1]; x += stride) {
-            const double v = imageData->GetScalarComponentAsDouble(x, y, 0, 0);
-            if (std::isfinite(v)) values.push_back(v);
-        }
-    }
+    int stride = 1;
+    std::vector<double> values = PixelHistogramWidget::sampleOf(imageData, &stride);
     if (values.empty()) {
-        QMessageBox::information(this, u"Pixel Histogram"_s,
-                u"This slice has no finite pixels."_s);
+        this->statusBar()->showMessage(u"Pixel Histogram: this slice has no finite pixels."_s, 5000);
         return;
     }
-
-    std::sort(values.begin(), values.end());
     const double vmin = values.front();
     const double vmax = values.back();
     if (vmax <= vmin) {
-        QMessageBox::information(this, u"Pixel Histogram"_s,
-                u"All pixels in this slice are the same value."_s);
+        this->statusBar()->showMessage(
+                u"Pixel Histogram: every pixel in this slice has the same value."_s, 5000);
         return;
     }
 
-    auto *win = new QWidget(nullptr, Qt::Window);
-    win->setAttribute(Qt::WA_DeleteOnClose);
-    win->setWindowTitle(QStringLiteral("Pixel Histogram, CH %1").arg(
-            ui->sliderSlice->value()));
-    win->resize(620, 380);
-    auto *layout = new QVBoxLayout(win);
-    layout->setContentsMargins(4, 4, 4, 4);
-
-    auto *info = new QLabel(QStringLiteral(
-            "Slice %1 of %2  ·  range %3, %4  ·  %5 valid pixels  ·  drag cursors to clip LUT")
-                    .arg(ui->sliderSlice->value())
-                    .arg(this->remoteDatasetDepth)
-                    .arg(vmin, 0, 'g', 6)
-                    .arg(vmax, 0, 'g', 6)
-                    .arg(values.size()), win);
-    if (this->m_sliceBackdropProductId.isEmpty() && this->m_displayedSliceGrid[2] > 1)
-        info->setText(info->text()
-                      + u"  ·  sampled every %1 px"_s.arg(this->m_displayedSliceGrid[2] * stride));
-    layout->addWidget(info);
-
-    // The same widget as the image window's (PixelHistogramWidget): bars, the two markers that
-    // are the colour range, dragged on the plot.
+    // The colour range as it is, or the data's when the slice has none yet.
     const double *lutRange = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
     const double clipLow = lutRange && lutRange[1] > lutRange[0] ? lutRange[0] : vmin;
     const double clipHigh = lutRange && lutRange[1] > lutRange[0] ? lutRange[1] : vmax;
+    const std::size_t count = values.size();
     auto *panel = new PixelHistogramWidget(std::move(values), this->brightnessDisplayUnit(),
-                                           clipLow, clipHigh, win);
-    layout->addWidget(panel, 1);
+                                           clipLow, clipHigh);
+    panel->setInfoText(sliceHistogramInfo(ui->sliderSlice->value(), this->remoteDatasetDepth,
+                                          vmin, vmax, count,
+                                          this->m_sliceBackdropProductId.isEmpty()
+                                                  ? std::max(1, this->m_displayedSliceGrid[2]) * stride
+                                                  : 1));
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(panel, &PixelHistogramWidget::rangeEdited, win,
+    QObject::connect(panel, &PixelHistogramWidget::rangeEdited, panel,
                      [self](double lo, double hi, bool finished) {
         if (!self || !self->lutSlice || !(hi > lo))
             return;
         LutScale::setRange(self->lutSlice, self->m_sliceScaleMode, lo, hi);
         self->lutSlice->Build();
+        // The map may floor a low end the markers hold (a logarithmic stretch): the dotted
+        // line says where it really starts.
+        if (self->m_histogramWindow) {
+            const double *now = self->lutSlice->GetTableRange();
+            self->m_histogramWindow->setApplied(now[0], now[1]);
+        }
         if (!finished) {
             if (self->sliceWin)
                 self->sliceWin->Render();
             return;
         }
-        self->setSliceRangeLocked(true);   // survives the next channel
-        // A range change can widen the colorbar labels → re-fit only if the gutter width
-        // actually changed (else the zoom is preserved).
-        self->layout2dPaneFor(/*slice=*/true, /*force=*/false);
-        // Always repaint the new LUT: layout2dPaneFor() early-returns (no render) when the
-        // gutter did not change.
-        if (self->sliceWin)
-            self->sliceWin->Render();
+        // Let go: the same as typing the range in the Clip fields (the fields show it at once,
+        // it survives the next channel).
+        self->applySliceDisplayRange(lo, hi);
+        // A channel that arrived while the marker was held is read now that it is let go.
+        if (self->m_histogramResamplePending) {
+            self->m_histogramResamplePending = false;
+            QTimer::singleShot(0, self, [self]() {
+                if (self)
+                    self->syncSliceHistogram(/*resample=*/true);
+            });
+        }
     });
-    m_histogramWindow = win;
-    win->show();
+    m_histogramWindow = panel;
+    panel->setApplied(clipLow, clipHigh);
+    this->addResultPlot(panel, u"Pixel histogram"_s, u"histogram"_s);
+}
+
+void vtkWindowCube::fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers)
+{
+    if (!panel)
+        return;
+    auto *imageData = vtkImageData::SafeDownCast(
+            this->remoteSliceDisplaySource
+                    ? this->remoteSliceDisplaySource->GetOutputDataObject(0) : nullptr);
+    int stride = 1;
+    std::vector<double> values = PixelHistogramWidget::sampleOf(imageData, &stride);
+    if (values.size() < 2 || !(values.back() > values.front())) {
+        // A constant or all-NaN slice has no histogram: the panel must not keep the previous
+        // channel's, whose markers would then edit this slice's range.
+        panel->setSample({}, this->brightnessDisplayUnit(), 0.0, 0.0);
+        panel->setInfoText(u"This slice has no histogram: no finite pixels, or all the same value."_s);
+        return;
+    }
+    const double *range = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
+    double low = keepMarkers ? panel->low() : values.front();
+    double high = keepMarkers ? panel->high() : values.back();
+    if (!keepMarkers && range && range[1] > range[0]) {
+        low = range[0];
+        high = range[1];
+    }
+    const double vmin = values.front(), vmax = values.back();
+    const std::size_t count = values.size();
+    panel->setSample(std::move(values), this->brightnessDisplayUnit(), low, high);
+    panel->setApplied(low, high);
+    panel->setInfoText(sliceHistogramInfo(
+            this->m_displayedSliceIndex >= 0 ? this->m_displayedSliceIndex + 1
+                                             : ui->sliderSlice->value(),
+            this->remoteDatasetDepth, vmin, vmax, count,
+            this->m_sliceBackdropProductId.isEmpty()
+                    ? std::max(1, this->m_displayedSliceGrid[2]) * stride : 1));
+}
+
+void vtkWindowCube::syncSliceHistogram(bool resample)
+{
+    if (!m_histogramWindow)
+        return;
+    if (resample) {
+        // Not under a marker the user is dragging: it would jump to the new channel's range.
+        if (m_histogramWindow->dragging()) {
+            m_histogramResamplePending = true;
+            return;
+        }
+        this->fillSliceHistogram(m_histogramWindow, /*keepMarkers=*/false);
+        return;
+    }
+    const double *range = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
+    if (!range || !(range[1] > range[0]))
+        return;
+    // A logarithmic stretch floors a low end at or below zero: the map then differs from the
+    // markers the user set, and the markers stay where they were put. Only a range changed
+    // elsewhere (the colour-map editor, the Clip fields) moves them.
+    const auto expected = LutScale::rangeFor(this->m_sliceScaleMode, m_histogramWindow->low(),
+                                             m_histogramWindow->high());
+    if (!LutScale::sameRange(range, expected))
+        m_histogramWindow->setMarkers(range[0], range[1]);
+    m_histogramWindow->setApplied(range[0], range[1]);
 }
 
 QString vtkWindowCube::displayedImageProductId() const
@@ -8578,6 +8632,7 @@ void vtkWindowCube::onSliceLutEdited(LUTCustomizerWidget *editor)
     }
     this->renderImage();
     updateDisplaySectionForActivePane();   // resync the DISPLAY combo
+    this->syncSliceHistogram(/*resample=*/false);   // the editor may have moved the range
 }
 
 void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
@@ -8740,7 +8795,6 @@ QString vtkWindowCube::scopedProductId(const QString &stem) const
 QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QString &label,
                                                const QVariantMap &params, QWidget *window,
                                                const QString &stableId, const QString &renderer,
-                                               bool revealProvenance,
                                                const QVariantMap &origin,
                                                bool selectInSession,
                                                const QList<ReplayStep> &replay,
@@ -8763,13 +8817,11 @@ QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QStrin
     p.replayCaveat = replayCaveat;
     const QString id = ProductRegistry::instance().registerProduct(std::move(p));
     if (this->m_workspaceChrome) {
-        // Select the new product first (so Provenance is populated), then auto-expand
-        // the Inspector onto Provenance (§4.1.4) — otherwise the tab reveals empty
-        // (§3.0b (c)). Also refresh the left rail's product count.
+        // Select the new product so Provenance is populated, and refresh the left rail's
+        // product count. The Inspector stays on the tab the user is working in, as in the image
+        // window: a result's numbers are in its Results tab, its provenance one click away.
         if (selectInSession)
             this->m_workspaceChrome->selectSessionProduct(id);
-        if (revealProvenance)
-            this->m_workspaceChrome->revealParametersTab();
         // Count only THIS window's products (the registry is session-wide; a sibling window on
         // the same dataset shares parentKey but has a different ownerId).
         const auto dsProducts =
@@ -8792,7 +8844,7 @@ void vtkWindowCube::recordSourceFindRun(const QString &label, const QVariantMap 
     // No window: the dialog is closed long before the row is reopened, and
     // what reopens is the mask cube named in the params.
     this->registerAnalysisProduct(u"sourcefind"_s, label, params, nullptr, QString(), QString(),
-                                  /*revealProvenance=*/true, {}, /*selectInSession=*/true, replay);
+                                  {}, /*selectInSession=*/true, replay);
 }
 
 QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
@@ -8841,6 +8893,7 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     // Contours of the 2-D slice and of the maps in the panes: switched on here,
     // set up in Inspector > Parameters (vtkWindowCube_Contours.cpp).
     add(u"Contours"_s, self->m_actContours);
+    add(u"Contours"_s, self->m_actExportContours);
 
     // Polarimetry (vtkWindowCube_Polarisation.cpp). This table is the ONLY way
     // into the Tools menu: regroupToolsMenu() rebuilds the menu from it and
@@ -9905,20 +9958,27 @@ void vtkWindowCube::setActiveDisplayRange(double lo, double hi)
         pv->setRange(lo, hi);   // emits rangeChanged → dock sync + Linked range propagate
         return;
     }
-    if (activePaneIsSlice() && this->lutSlice) {
-        if (!std::isfinite(lo) || !std::isfinite(hi) || hi <= lo)
-            return;
-        LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
-        this->lutSlice->Build();
-        this->setSliceRangeLocked(true);   // a chosen range must survive the next channel
-        this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
-        if (this->sliceWin)
-            this->sliceWin->Render();
-        // The clip fields must show the range now in force (Cube range, presets):
-        // stale values would be re-applied the next time a field loses focus.
-        if (!m_applyingPaneDisplay)
-            updateDisplaySectionForActivePane();
-    }
+    if (activePaneIsSlice() && this->lutSlice)
+        this->applySliceDisplayRange(lo, hi);
+}
+
+void vtkWindowCube::applySliceDisplayRange(double lo, double hi)
+{
+    if (!this->lutSlice || !std::isfinite(lo) || !std::isfinite(hi) || hi <= lo)
+        return;
+    LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
+    this->lutSlice->Build();
+    this->setSliceRangeLocked(true);   // a chosen range must survive the next channel
+    this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
+    if (this->sliceWin)
+        this->sliceWin->Render();
+    // The clip fields must show the range now in force (Cube range, presets):
+    // stale values would be re-applied the next time a field loses focus.
+    if (!m_applyingPaneDisplay)
+        updateDisplaySectionForActivePane();
+    // An open histogram's markers go where the range is, whoever chose it (a clip field, a
+    // percentile, the histogram's own drag, which finds them already there).
+    this->syncSliceHistogram(/*resample=*/false);
 }
 
 void vtkWindowCube::setSliceRangeLocked(bool locked)
@@ -11033,6 +11093,7 @@ void vtkWindowCube::syncSliceClipFields()
     // The Clip fields read the range in force. A plane that arrives sets it (the first one after
     // a restored layout replaces the placeholder range; a log stretch samples its floor from the
     // pixels; a channel changes it), and the fields must show it, not what they were filled with.
+    this->syncSliceHistogram(/*resample=*/false);   // an open histogram's markers follow too
     if (!m_paneRangeMin || !m_paneRangeMax || !this->activePaneIsSlice() || !this->lutSlice)
         return;
     // A field the user is typing in is left alone: a plane arriving (a Play frame) would replace
@@ -12499,7 +12560,7 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
             this->sliceWin->Render();
     }
     this->registerAnalysisProduct(kind, label, params, this, productId, u"image2d"_s,
-                                  /*revealProvenance=*/true, /*origin=*/{},
+                                  /*origin=*/{},
                                   /*selectInSession=*/true, replay);
 
     auto visible = [&](int i) { return m_slots[i].frame && m_slots[i].frame->isVisible(); };
@@ -12565,7 +12626,7 @@ void vtkWindowCube::pinCurrentSpectrum()
     const QVariantMap origin = visivo::encodeProbeOrigin(m_lastProbeVoxel);
     params.insert(u"Measured on"_s, visivo::describeOrigin(origin));
     this->registerAnalysisProduct(u"spectrum"_s, label, params, this, productId,
-                                  u"spectrum1d"_s, /*revealProvenance=*/true, origin);
+                                  u"spectrum1d"_s, origin);
 
     // A pin is PERMANENT: it joins the spectrum row (#843), beside the live spectrum if that
     // is still there, and never takes or adds a pane.
@@ -12870,7 +12931,7 @@ void vtkWindowCube::startLiveSpectrum()
     // in Inspector ▸ Analysis, and jumping the panel to an empty Provenance page
     // ("No recorded parameters") took the tool list out from under them.
     this->registerAnalysisProduct(u"spectrum"_s, s.label, QVariantMap{}, this, m_spectrumLiveId,
-                                  u"spectrum1d"_s, /*revealProvenance=*/false);
+                                  u"spectrum1d"_s);
     ProductRegistry::instance().setStatus(m_spectrumLiveId, u"live"_s);   // italic/muted in tree
 
     // The live preview opens in the spectrum row (#843): no pane is taken or added, so the slice
@@ -15664,7 +15725,14 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     // path, so the two cannot drift apart.
     if (!product.resultView.isEmpty()) {
         dlg->applyRecord(product.resultView);
-        this->addResultPlot(dlg, visivo::resultTabTitle(product.resultView, product.label), key);
+        // A region's statistics are named for the region ("Box 1 stats", the product's label),
+        // as the tab they were opened in; any other record, by its tool's title.
+        const bool regionStats = product.kind == u"region"_s
+                && visivo::measure::isRegionAnalysisRecord(product.resultView);
+        this->addResultPlot(dlg,
+                            regionStats ? product.label
+                                        : visivo::resultTabTitle(product.resultView, product.label),
+                            key);
         this->refreshProductChecks();
         return;
     }
@@ -15860,6 +15928,8 @@ void vtkWindowCube::applyMomentToolGate()
     static const QString reasonNoHiBeam = CommandGate::hiMass(true, QString(), true).reason;
     static const QString reasonNoContourView =
             u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's \u25be menu)"_s;
+    static const QString reasonNoContoursToExport =
+            u"nothing to export: turn Show Contours on, with the contours of a source drawn"_s;
     static const QString reasonIsoRemote =
             u"the server draws this 3D view with one surface: switch the 3D view to local "
             u"rendering for surfaces at several levels"_s;
@@ -15870,8 +15940,8 @@ void vtkWindowCube::applyMomentToolGate()
                                            reasonNoProbe,      reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
                                            reasonNoMoment,     reasonNoSelectedRegion,
-                                           reasonNoContourView, reasonIsoRemote,
-                                           reasonNoHiMap, reasonNoHiBeam };
+                                           reasonNoContourView, reasonNoContoursToExport,
+                                           reasonIsoRemote, reasonNoHiMap, reasonNoHiBeam };
 
     // enabled=false with a reason disables + explains; otherwise the action goes
     // back to its own baseline and its own tooltip.
@@ -16029,6 +16099,11 @@ void vtkWindowCube::applyMomentToolGate()
     m_momentToolGated = !d.slice2dTools;
     // Contours need the slice or a map on screen, whichever way the slice is cut.
     applyGate(m_actContours.data(), m_cubeActionsEnabled && d.contours, reasonNoContourView);
+    // Export writes the lines drawn: with Show Contours off, or the set in the box hidden, there
+    // are none, and the entry says so instead of opening a dialog for nothing.
+    const bool contourViewOk = m_cubeActionsEnabled && d.contours;
+    applyGate(m_actExportContours.data(), contourViewOk && this->contoursToExport(),
+              contourViewOk ? reasonNoContoursToExport : reasonNoContourView);
     // Surfaces at several levels need the 3-D view on screen and drawn locally. The
     // gate un-arms the tool when they go; the surfaces themselves stay drawn.
     applyGate(m_actIsoLevels.data(), m_cubeActionsEnabled && d.isoLevels,
@@ -17906,7 +17981,7 @@ QString vtkWindowCube::ensureFieldRow(const QString &name, const QString &path, 
             u"field"_s, u"Field: %1"_s.arg(name), params, nullptr, productId,
             // Showable in a pane (#798): double-click puts the variable in one, as any map.
             this->m_simulationVolume ? u"image2d"_s : QString(),
-            /*revealProvenance=*/false, {}, /*selectInSession=*/false);
+            {}, /*selectInSession=*/false);
     // Opened when the headset switches to this field (followHeadsetField).
     const QString id = registered.isEmpty() ? productId : registered;
     this->m_fieldProductIds.insert(path, id);

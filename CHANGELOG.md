@@ -13,6 +13,27 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Cube results row and region results like the 2-D window (#983)
+
+- **A region analysed on the cube opens a "<region> stats" tab in the results row**, the compact grid
+  of the image window's Region Analysis (Statistics with RMS and σ (MAD), Peak, Flux) for the
+  channel or map on screen, labelled as the readout is. One product per region: Analyse again
+  replaces it, a channel change measures it again, moving the region marks it as of the earlier
+  shape, deleting the region or right-click ▸ Clear Statistics removes it. Only the tab on show is
+  measured again on a channel change; the others name their channel and refresh when shown, and
+  a channel that cannot be measured (a map under the slice) is flagged, not left quietly. A tab
+  keeps its place among the tabs when it is refreshed. The spectrum stays in the Spectra row,
+  one per region too: Analyse again replaces it, deleting the region removes it. No result
+  switches the Inspector to Parameters any more, in any cube tool.
+- **The Results ▾ menu of the cube lists what it can open** (pixel histogram, region statistics),
+  greyed with the reason when it cannot. The pixel histogram is a tab of the row, not a window: its
+  markers follow the colour range at once, whoever changes it (Clip fields, percentile buttons,
+  colour-map editor, scale), a drag of a marker is the same as typing the range in the Clip fields,
+  it is read again on a channel change, and its errors go to the status bar.
+- **The noise tab takes its title from the tool's record**, as in the image window.
+- **A region tool stays armed after a region is drawn** (Esc or the tool's button puts it down),
+  and Tools ▸ Contours gains Export Contour Lines…, greyed out with its reason while no
+  contours are shown.
 ### Cube tools: prompt over the view, Kinematic Model in the Inspector (#984)
 
 - **An armed cube tool says what to do, over its view.** The region shapes, Extract Spectrum, the

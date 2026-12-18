@@ -72,6 +72,19 @@ void ProductRegistry::setResultView(const QString &productId, const QVariantMap 
     emit productUpdated(m_products[i]);
 }
 
+void ProductRegistry::setMeasurement(const QString &productId, const QVariantMap &params,
+                                     const QVariantMap &origin, const QVariantMap &record)
+{
+    const int i = indexOf(productId);
+    if (i < 0)
+        return;
+    m_products[i].params = params;
+    m_products[i].origin = origin;
+    m_products[i].resultView = record;
+    m_products[i].generation = ++m_generation;
+    emit productUpdated(m_products[i]);
+}
+
 void ProductRegistry::setDependsOn(const QString &productId, const QStringList &sources)
 {
     const int i = indexOf(productId);

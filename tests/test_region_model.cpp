@@ -1479,6 +1479,25 @@ void TestRegionModel::dashesCutAnOutlineIntoPieces()
     QVERIFY(dashLengths(LineStyle::Dotted, 2.0)[0] < dashLengths(LineStyle::Dashed, 2.0)[0]);
 }
 
+void TestRegionModel::aLateSpectrumAnswerOfAnOlderAnalyseIsDropped()
+{
+    QHash<int, quint64> latest;
+    // Never analysed (or the region was deleted): no answer is wanted.
+    QVERIFY(!spectrumAnswerIsCurrent(latest, 1, 1));
+    latest.insert(1, 1);
+    QVERIFY(spectrumAnswerIsCurrent(latest, 1, 1));
+    // A second Analyse of the same region: the first one's answer is stale, the second's is not.
+    latest.insert(1, 2);
+    QVERIFY(!spectrumAnswerIsCurrent(latest, 1, 1));
+    QVERIFY(spectrumAnswerIsCurrent(latest, 1, 2));
+    // Another region's generation does not count.
+    latest.insert(2, 3);
+    QVERIFY(!spectrumAnswerIsCurrent(latest, 2, 2));
+    // Deleted region.
+    latest.remove(1);
+    QVERIFY(!spectrumAnswerIsCurrent(latest, 1, 2));
+}
+
 void TestRegionModel::derivedRowsGoWithTheirRegion()
 {
     // Two stats rows and a path profile, on regions 1 and 2.

@@ -161,6 +161,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     QObject::connect(m_tabs, &QTabWidget::currentChanged, this, [this]() {
         this->syncArrangeButton();
         this->updateMinimumHeight();
+        emit this->currentPlotChanged(m_tabs->currentWidget());
     });
     QObject::connect(m_tabs, &QTabWidget::tabCloseRequested, this, [this](int i) {
         if (QWidget *plot = m_tabs->widget(i))
@@ -351,6 +352,11 @@ bool ResultPlotRow::isFloating(const QWidget *plot) const
     return e && e->window;
 }
 
+QWidget *ResultPlotRow::currentPlot() const
+{
+    return m_tabs ? m_tabs->currentWidget() : nullptr;
+}
+
 QWidget *ResultPlotRow::plotForKey(const QString &key) const
 {
     QStringList keys;   // one per entry; a plot already gone matches nothing
@@ -364,8 +370,13 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
 {
     if (!plot || !m_tabs)
         return;
-    if (QWidget *old = plotForKey(key); old && old != plot)
+    // A plot that replaces another of its subject takes its place among the tabs: a refresh
+    // must not send the tab to the end (the user may have moved it).
+    int slot = -1;
+    if (QWidget *old = plotForKey(key); old && old != plot) {
+        slot = m_tabs->indexOf(old);
         this->closePlot(old);
+    }
     if (const auto parked = m_parked.constFind(key); parked != m_parked.cend() && parked->plot != plot)
         this->dropParked(key);   // a new plot of the subject replaces the one put away
     if (contains(plot))
@@ -386,7 +397,8 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
         QTimer::singleShot(0, this, [this]() { this->purge(); });
     });
 
-    const int index = m_tabs->addTab(plot, e.title);
+    const int index = slot >= 0 ? m_tabs->insertTab(std::min(slot, m_tabs->count()), plot, e.title)
+                                : m_tabs->addTab(plot, e.title);
     m_tabs->setCurrentIndex(index);
     plot->installEventFilter(this);   // its minimum height can change (a layout request)
     plot->show();

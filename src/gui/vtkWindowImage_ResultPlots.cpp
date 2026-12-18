@@ -166,44 +166,11 @@ void vtkWindowImage::refreshRegionStatisticsTabs()
         const bool stale = !p.productId.isEmpty()
                 && visivo::regions::geometryChangedSince(*now, visivo::originListRegion(p.origin));
         if (auto *dialog = qobject_cast<ToolResultDialog *>(tab))
-            dialog->setStaleNote(stale ? u"The region was moved or resized after this measurement: "
-                                         u"these numbers are of the earlier shape. Analyse it again."_s
-                                       : QString());
+            dialog->setStaleNote(visivo::resultrow::staleRegionNote(stale));
     }
 }
 
 // ── Pixel histogram ──────────────────────────────────────────────────────────
-
-namespace {
-
-/// The finite values of the displayed image, sorted: every pixel up to about half a million,
-/// a regular sub-sample beyond.
-std::vector<double> sampleValues(vtkImageData *imageData)
-{
-    std::vector<double> values;
-    if (!imageData)
-        return values;
-    int extent[6];
-    imageData->GetExtent(extent);
-    const int width = extent[1] - extent[0] + 1;
-    const int height = extent[3] - extent[2] + 1;
-    if (width <= 0 || height <= 0)
-        return values;
-    const qint64 pixels = static_cast<qint64>(width) * height;
-    const int stride = std::max(1, static_cast<int>(std::sqrt(static_cast<double>(pixels) / 500000.0)));
-    values.reserve(static_cast<std::size_t>(pixels / std::max(1, stride * stride)));
-    for (int y = extent[2]; y <= extent[3]; y += stride) {
-        for (int x = extent[0]; x <= extent[1]; x += stride) {
-            const double v = imageData->GetScalarComponentAsDouble(x, y, 0, 0);
-            if (std::isfinite(v))
-                values.push_back(v);
-        }
-    }
-    std::sort(values.begin(), values.end());
-    return values;
-}
-
-}   // namespace
 
 int vtkWindowImage::histogramLayer() const
 {
@@ -223,7 +190,7 @@ void vtkWindowImage::showHistogramPanel()
     if (!this->layers)
         return;
     const int layer = this->histogramLayer();
-    std::vector<double> values = sampleValues(this->layers->getImageData(layer));
+    std::vector<double> values = PixelHistogramWidget::sampleOf(this->layers->getImageData(layer));
     if (values.empty()) {
         this->statusBar()->showMessage(u"Pixel Histogram: the image has no finite pixels."_s, 5000);
         return;
@@ -271,7 +238,7 @@ void vtkWindowImage::fillHistogram(PixelHistogramWidget *panel, bool keepMarkers
     if (!panel || !this->layers)
         return;
     const int layer = this->histogramLayer();
-    std::vector<double> values = sampleValues(this->layers->getImageData(layer));
+    std::vector<double> values = PixelHistogramWidget::sampleOf(this->layers->getImageData(layer));
     if (values.size() < 2 || !(values.back() > values.front())) {
         // A constant or all-NaN layer has no histogram: the panel must not keep the previous
         // layer's, whose markers would then edit this layer's range (#920).

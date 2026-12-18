@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "RegionMeasure.h"
 
 #include "ColourBarColumn.h"
 #include "LutColourBar.h"
@@ -683,6 +684,11 @@ visivo::skyproj::LinearPlane vtkWindowCube::remoteLinearSkyPlane() const
     return { { this->remoteDatasetCrval[0], this->remoteDatasetCrval[1] },
              { this->remoteDatasetCrpix[0], this->remoteDatasetCrpix[1] },
              { this->remoteDatasetCdelt[0], this->remoteDatasetCdelt[1] } };
+}
+
+QString vtkWindowCube::worldLabelAtPixel(double x, double y) const
+{
+    return visivo::measure::worldLabelAt(*this, x, y);
 }
 
 bool vtkWindowCube::remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const

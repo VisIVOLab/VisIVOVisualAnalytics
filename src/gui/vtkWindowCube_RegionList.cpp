@@ -19,6 +19,9 @@
 #include "CommandGate.h"
 #include "HiMassBlock.h"
 #include "ImageFitController.h"
+#include "ResultPlotRow.h"
+#include "ResultPlotRowModel.h"
+#include "ToolResultDialog.h"
 #include "ToolRowText.h"
 #include <QFutureWatcher>
 #include <QtConcurrent>
@@ -40,6 +43,7 @@
 #include "RegionMeasure.h"
 #include "RegionPropertiesBlock.h"
 #include "RegionStyleDefaults.h"
+#include "RegionTreeRows.h"
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
 
@@ -98,6 +102,10 @@ struct ListRegionStatistics
     double mean{ 0. };
     double median{ 0. };
     double stddev{ 0. };
+    double rmsUnweighted{ 0. };   ///< sqrt(<x^2>), as the image window's RMS row
+    double madSigma{ 0. };        ///< 1.4826 x MAD, the robust sigma
+    bool hasPeak{ false };
+    double peakX{ 0. }, peakY{ 0. };   ///< the brightest pixel, 0-based source pixels
     bool valid{ false };
 };
 
@@ -129,6 +137,11 @@ ListRegionStatistics statisticsOnImage(vtkImageData *image, const visivo::Displa
             ++stats.validCount;
             if (v == 0.0)
                 ++stats.zeroCount;
+            if (!stats.hasPeak || v > stats.maxValue) {
+                stats.hasPeak = true;
+                stats.peakX = grid.sourceX(x);
+                stats.peakY = grid.sourceY(y);
+            }
             stats.minValue = std::min(stats.minValue, v);
             stats.maxValue = std::max(stats.maxValue, v);
             sum += v;
@@ -141,9 +154,15 @@ ListRegionStatistics statisticsOnImage(vtkImageData *image, const visivo::Displa
     stats.sum = sum;
     stats.mean = sum / stats.validCount;
     stats.stddev = std::sqrt(std::max(0.0, sumSq / stats.validCount - stats.mean * stats.mean));
-    std::sort(values.begin(), values.end());
-    const int mid = stats.validCount / 2;
-    stats.median = (stats.validCount % 2 == 0) ? 0.5 * (values[mid - 1] + values[mid]) : values[mid];
+    stats.rmsUnweighted = visivo::measure::rmsFromSumSq(sumSq, stats.validCount);
+    // Selection, not a sort: the statistics are read again on the GUI thread whenever the
+    // channel changes, and only the middle of the values is needed.
+    stats.median = visivo::flux::medianInPlace(values);
+    // The robust sigma, as the image window computes it: a bright source skews the standard
+    // deviation, not the median absolute deviation.
+    for (double &v : values)
+        v = std::abs(v - stats.median);
+    stats.madSigma = 1.4826 * visivo::flux::medianInPlace(values);
     stats.valid = true;
     return stats;
 }
@@ -497,8 +516,8 @@ void vtkWindowCube::setupRegionListActions()
             u"Set the selected region by numbers: centre, sizes, angle or vertices, in image "
             u"pixels or a sky frame (double-clicking a region does the same)."_s);
     m_actAnalyseRegion = make(u"Analyse Region"_s,
-            u"Statistics of the selected region on the slice shown, and its mean spectrum "
-            u"over the cube."_s);
+            u"Statistics of the selected region on the slice shown (a tab of the Results row), "
+            u"and its mean spectrum over the cube (the Spectra row)."_s);
     m_actDeleteRegion = make(u"Delete Region"_s,
             u"Remove the selected region, or the PV path when no region is selected "
             u"(Delete or Backspace on the slice)."_s);
@@ -582,12 +601,130 @@ void vtkWindowCube::setupRegionListActions()
 
 // ── Drawing the list ─────────────────────────────────────────────────────────
 
+QString vtkWindowCube::regionStatsProductId(int id) const
+{
+    return this->scopedProductId(u"region-%1"_s.arg(id));
+}
+
+bool vtkWindowCube::regionHasStatistics(int id) const
+{
+    return !ProductRegistry::instance().product(this->regionStatsProductId(id)).productId.isEmpty();
+}
+
+void vtkWindowCube::clearRegionStatistics(int id)
+{
+    const QString productId = this->regionStatsProductId(id);
+    if (!this->regionHasStatistics(id))
+        return;
+    // The row, its tab and what the tab holds: the region stays.
+    this->removeSessionProducts({ productId });
+    this->statusBar()->showMessage(
+            u"Statistics cleared. The region stays; Analyse measures it again."_s, 5000);
+}
+
+void vtkWindowCube::refreshRegionStatsTabs()
+{
+    if (!m_resultRow)
+        return;
+    for (const Region &r : this->m_regions.regions()) {
+        const QString productId = this->regionStatsProductId(r.id);
+        QWidget *tab = this->recordedResultTab(productId);
+        if (!tab)
+            continue;
+        const AnalysisProduct p = ProductRegistry::instance().product(productId);
+        // A measurement of an earlier shape is marked, a renamed region retitles its tab; a
+        // measurement of an earlier channel says so when it is waiting for one.
+        m_resultRow->setPlotTitle(tab, u"%1 stats"_s.arg(r.name));
+        const bool stale = !p.productId.isEmpty()
+                && visivo::regions::geometryChangedSince(r, visivo::originListRegion(p.origin));
+        if (auto *dialog = qobject_cast<ToolResultDialog *>(tab))
+            dialog->setStaleNote(stale ? visivo::resultrow::staleRegionNote(true)
+                                       : m_regionStatsChannelNote.value(productId));
+    }
+}
+
+bool vtkWindowCube::channelSurfaceAvailable(QString *why) const
+{
+    const auto no = [why](const QString &reason) {
+        if (why)
+            *why = reason;
+        return false;
+    };
+    if (!m_sliceBackdropProductId.isEmpty())
+        return no(u"a map is shown under the slice"_s);
+    if (!this->slice2dVisible())
+        return no(u"the slice is not on screen"_s);
+    auto *image = vtkImageData::SafeDownCast(this->remoteSliceDisplaySource->GetOutputDataObject(0));
+    if (!image || image->GetNumberOfPoints() == 0)
+        return no(u"no slice is drawn yet"_s);
+    return true;
+}
+
+void vtkWindowCube::refreshChannelRegionStats(const QWidget *onlyTab)
+{
+    // The tabs open now whose numbers are of a channel: the slice may be on another one. Only
+    // the tab on show is measured again (the others are marked and refresh when they are
+    // shown); a surface that cannot be measured says so rather than keep old numbers quietly.
+    if (!m_resultRow || m_refreshingChannelStats || m_displayedSliceIndex < 0)
+        return;
+    struct Pending { int id; QString productId; bool shown; };
+    QList<Pending> work;
+    for (const Region &r : this->m_regions.regions()) {
+        if (!visivo::regions::hasArea(r.shape))
+            continue;
+        const QString productId = this->regionStatsProductId(r.id);
+        const AnalysisProduct p = ProductRegistry::instance().product(productId);
+        QWidget *tab = p.productId.isEmpty() ? nullptr : this->recordedResultTab(productId);
+        if (!tab || visivo::originSurface(p.origin) != QLatin1String("slice"))
+            continue;
+        if (onlyTab && tab != onlyTab)
+            continue;
+        work.append({ r.id, productId, m_resultRow->currentPlot() == tab || m_resultRow->isFloating(tab) });
+    }
+    QSet<QString> changed;
+    m_refreshingChannelStats = true;
+    for (const Pending &w : std::as_const(work)) {
+        const AnalysisProduct p = ProductRegistry::instance().product(w.productId);
+        const int measured = visivo::originChannel(p.origin) + 1;
+        const int now = m_displayedSliceIndex + 1;
+        if (measured == now) {
+            if (m_regionStatsChannelNote.remove(w.productId))
+                changed.insert(w.productId);
+            continue;
+        }
+        QString why;
+        QString note;
+        if (!this->channelSurfaceAvailable(&why)) {
+            note = visivo::resultrow::staleChannelNote(
+                    visivo::resultrow::ChannelStale::SurfaceUnavailable, measured, now, why);
+        } else if (!w.shown && !onlyTab) {
+            note = visivo::resultrow::staleChannelNote(
+                    visivo::resultrow::ChannelStale::RefreshesWhenShown, measured, now, {});
+        } else {
+            this->analyzeRegion(w.id, nullptr, nullptr, /*show=*/true, /*statsOnly=*/true);
+            changed.insert(w.productId);
+            continue;
+        }
+        if (m_regionStatsChannelNote.value(w.productId) != note) {
+            m_regionStatsChannelNote.insert(w.productId, note);
+            changed.insert(w.productId);
+        }
+    }
+    m_refreshingChannelStats = false;
+    if (!changed.isEmpty())
+        this->refreshRegionStatsTabs();
+}
+
 void vtkWindowCube::releaseStatsOfRemovedRegions()
 {
     QSet<int> now;
     for (const Region &r : this->m_regions.regions())
         now.insert(r.id);
     const QSet<int> before = std::exchange(m_regionIdsSeen, now);
+    // A spectrum still on its way for a deleted region has nobody to go to.
+    for (const int id : before)
+        if (!now.contains(id))
+            m_regionSpectrumGeneration.remove(id);
     // Undo brings the region back, not the measurement.
     bool dropped = false;
     for (const QString &productId :
@@ -610,6 +747,7 @@ void vtkWindowCube::releaseStatsOfRemovedRegions()
 void vtkWindowCube::onRegionListChanged()
 {
     this->releaseStatsOfRemovedRegions();
+    this->refreshRegionStatsTabs();
     // Shown before the change: the last region deleted still needs the 3-D
     // view drawn again, to take it off.
     const bool planeWasShown = this->m_planeRegionOverlay.visible();
@@ -985,6 +1123,12 @@ void vtkWindowCube::showRegionContextMenu(int id, const visivo::regions::Vec2 &a
     QAction *props = menu.addAction(u"Properties…"_s);
     QAction *analyse = menu.addAction(u"Analyse"_s);
     analyse->setEnabled(m_actAnalyseRegion && m_actAnalyseRegion->isEnabled());
+    QAction *clearStats = nullptr;
+    if (this->regionHasStatistics(id)) {
+        clearStats = menu.addAction(u"Clear Statistics"_s);
+        clearStats->setToolTip(u"Forget the numbers measured on this region. The region stays; "
+                               u"Analyse, or a double-click on its Session Data row, measures it again."_s);
+    }
     QAction *background = menu.addAction(u"Background Region"_s);
     background->setCheckable(true);
     background->setChecked(visivo::regions::isBackground(*r));
@@ -1020,6 +1164,8 @@ void vtkWindowCube::showRegionContextMenu(int id, const visivo::regions::Vec2 &a
             this->onRegionListChanged();
     } else if (chosen == props) {
         this->openRegionProperties(id);
+    } else if (clearStats && chosen == clearStats) {
+        this->clearRegionStatistics(id);
     } else if (chosen == analyse) {
         this->onRegionListChanged();
         // Through the action: its gate and its "show the slice first" step.
@@ -1139,7 +1285,7 @@ void vtkWindowCube::measurePathProfile(const Region &path)
         const QString id = this->registerAnalysisProduct(
                 u"region"_s, label, params, /*window=*/nullptr,
                 this->scopedProductId(u"pathprofile%1"_s.arg(n)), QString(),
-                /*revealProvenance=*/false, origin);
+                origin);
         // Goes with the path when it is deleted (releaseStatsOfRemovedRegions).
         m_regionStatsProducts.insert(id, pathId);
         return id;
@@ -1343,7 +1489,8 @@ std::optional<std::array<int, 4>> vtkWindowCube::selectedRegionPixelBox() const
 // ── Analysis ─────────────────────────────────────────────────────────────────
 
 QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
-                                    const QVector<double> *fullResSpectrum, bool show)
+                                    const QVector<double> *fullResSpectrum, bool show,
+                                    bool statsOnly)
 {
     if (id < 0)
         id = this->m_regions.selectedId();
@@ -1368,6 +1515,10 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         win = this->regionAnalysisWin();
     if (!win)
         win = this->active2dWin();
+    // A tab measured on a channel is measured again on the channel the slice shows, wherever
+    // the user is working now: its own surface, not the active pane's.
+    if (statsOnly)
+        win = this->sliceWin.GetPointer();
     vtkImageData *imageData = this->regionPaneImage(win);
     const visivo::DisplayGrid grid = this->regionDisplayGrid(win);
     const ListRegionStatistics stats = statisticsOnImage(imageData, grid, region);
@@ -1376,6 +1527,14 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     const int paneSlot = this->regionPaneSlot(win);
     const QString paneProduct = paneSlot >= 0 ? m_slots[paneSlot].view.productId : QString();
     const bool onChannels = !paneProduct.isEmpty() && paneProduct == channelMirrorId();
+    // A channel change re-measures only what is of the channel: a moment map in a pane, or a
+    // map under the slice, does not move with it.
+    if (statsOnly
+        && !visivo::regionSurfaceProductId(paneProduct, onChannels, this->viewingSlice(),
+                                           m_sliceBackdropProductId, m_momentPipelineProductId,
+                                           m_lastComputedMomentProductId)
+                    .isEmpty())
+        return QString();
     const RegionSurface surface = this->regionSurface(paneProduct, onChannels);
     // The map or channel the numbers are of, said where they are read (#970); a pane adds its
     // own name to it.
@@ -1416,7 +1575,8 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         meanValues = *fullResSpectrum;
         spectral = this->fullResolutionSpectralAxis(meanValues.size());
     }
-    const bool haveSpectrum = stats.valid
+    // (A statistics refresh leaves the spectrum alone: sampling the 3-D view is the costly part.)
+    const bool haveSpectrum = stats.valid && !statsOnly
             && (haveFullRes
                 || this->regionPreviewSpectrum(region, &spectral, &meanValues, &samples));
 
@@ -1440,7 +1600,69 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     }
     params.insert(u"Measured on"_s, visivo::describeOrigin(origin));
 
+    // On a reduced map a displayed pixel stands for a block of the file's: Σ and the counts
+    // are scaled on one basis, and marked as an estimate.
+    const visivo::RegionBlockScaled scaled = visivo::regionScaledByBlock(
+            stats.sum, stats.validCount, stats.totalCount, grid.spacingX, grid.spacingY,
+            grid.reduced());
+    // The numbers as the image window gives them: a "<region> stats" tab of the Results row,
+    // the compact grid of the same ToolResultDialog, one product per region replaced by the
+    // next measurement and removed with the region. The spectrum goes on to its own row.
+    // Statistics only for what is on screen: a batch (Keep all) opens no tab per region.
+    visivo::measure::Numbers statsNumbers;
+    statsNumbers.validCount = scaled.validCount;
+    statsNumbers.totalCount = scaled.totalCount;
+    statsNumbers.blankedCount = std::max<long long>(0, scaled.totalCount - scaled.validCount);
+    statsNumbers.minValue = stats.minValue;
+    statsNumbers.maxValue = stats.maxValue;
+    statsNumbers.sum = scaled.sum;
+    statsNumbers.mean = stats.mean;
+    statsNumbers.median = stats.median;
+    statsNumbers.stddev = stats.stddev;
+    statsNumbers.rmsUnweighted = stats.rmsUnweighted;
+    statsNumbers.madSigma = stats.madSigma;
+    statsNumbers.hasPeak = stats.hasPeak;
+    statsNumbers.peakX = stats.peakX;
+    statsNumbers.peakY = stats.peakY;
+    const QString peakWorld = stats.hasPeak ? this->worldLabelAtPixel(stats.peakX, stats.peakY)
+                                            : QString();
+    const auto publishStatsTab = [&](bool selectProduct) {
+        if (!show)
+            return;
+        const QString statsPid = this->regionStatsProductId(region.id);
+        const QVariantMap record = ToolResultDialog::makeRecord(
+                u"Region Analysis"_s, u"%1  ·  %2"_s.arg(label, statsScope),
+                visivo::measure::regionStatsSections(stats.valid, statsNumbers, surface.unit, params,
+                                                     grid.reduced(), peakWorld));
+        m_regionStatsChannelNote.remove(statsPid);   // measured on the channel on screen now
+        if (statsOnly && this->regionHasStatistics(region.id)) {
+            // The same row, its numbers and where they were taken replaced in one step: the
+            // rail, the selection and the boxes of the other rows have nothing to redo.
+            ProductRegistry::instance().setMeasurement(statsPid, params, origin, record);
+        } else {
+            this->registerAnalysisProduct(u"region"_s, u"%1 stats"_s.arg(label), params, nullptr,
+                                          statsPid, QString(), origin,
+                                          /*selectInSession=*/selectProduct);
+            ProductRegistry::instance().setResultView(statsPid, record);
+        }
+        m_recordedProducts.insert(statsPid);   // its row keeps a box once the tab is closed
+        m_regionStatsProducts.insert(statsPid, region.id);   // and leaves with the region
+        // A refresh of what is open leaves the tab the user is reading on top.
+        QWidget *reading = statsOnly && m_resultRow ? m_resultRow->currentPlot() : nullptr;
+        QWidget *replaced = m_resultRow
+                ? m_resultRow->plotForKey(visivo::resultrow::resultKey(statsPid)) : nullptr;
+        auto *dlg = new ToolResultDialog(this);
+        dlg->applyRecord(record);
+        this->addResultPlot(dlg, u"%1 stats"_s.arg(label), visivo::resultrow::resultKey(statsPid));
+        if (reading && reading != replaced)
+            m_resultRow->raisePlot(reading);
+        // A refresh of several tabs marks them once, at its end (refreshChannelRegionStats).
+        if (!statsOnly)
+            this->refreshRegionStatsTabs();
+    };
+
     if (!stats.valid) {
+        publishStatsTab(/*selectProduct=*/!statsOnly);
         this->statusBar()->showMessage(
                 u"%1: no valid pixels in the region on the %2 (all blanked / NaN, or outside "
                 u"the image)."_s.arg(label, statsScope),
@@ -1449,11 +1671,6 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     }
     // The readout's own text (shape, what it was measured on, Σ and μ with their unit), the
     // one the image window writes (#970); the median, the pixel count and the flux follow.
-    // On a reduced map a displayed pixel stands for a block of the file's: Σ and the counts
-    // are scaled on one basis, and marked as an estimate.
-    const visivo::RegionBlockScaled scaled = visivo::regionScaledByBlock(
-            stats.sum, stats.validCount, stats.totalCount, grid.spacingX, grid.spacingY,
-            grid.reduced());
     const QString readout = visivo::regionReadoutText(
             label, scaled.sum, stats.mean, scaled.validCount, scaled.estimate, surface.text,
             surface.unit);
@@ -1468,6 +1685,12 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                                        .arg(scaled.totalCount)
                                        .arg(fluxNote);
 
+    // The statistics tab first: the spectrum product registered after it is the one the
+    // Session Data row selects, and the tab stays as it was opened.
+    publishStatsTab(/*selectProduct=*/!haveSpectrum && !statsOnly);
+    if (statsOnly)
+        return QString();
+
     if (haveSpectrum) {
         const QString plotTitle = u"Mean per channel, %1"_s.arg(label);
         // The 3-D view's sampling, said where the numbers are read: a preview
@@ -1481,8 +1704,12 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                             : u"spectrum: full resolution (%1 pixels)"_s.arg(samples);
         // The region spectrum is a first-class 1-D product (SPEC in Session
         // Data, openable in any pane); the 2-D statistics are in its Provenance.
-        const int rn = ++this->m_pinnedSpectrumCount;
-        const QString pid = this->scopedProductId(QStringLiteral("spectrum%1").arg(rn));
+        // One spectrum per region, replaced by the next measurement as its statistics tab is,
+        // and removed with the region (releaseStatsOfRemovedRegions).
+        const QString pid = this->scopedProductId(u"regionspectrum%1"_s.arg(region.id));
+        const bool replacing = this->m_products1d.contains(pid);
+        const quint64 generation = ++m_regionSpectrumSerial;
+        m_regionSpectrumGeneration.insert(region.id, generation);
         const QString productLabel = u"%1 spectrum"_s.arg(label);
         Spectrum1D sp;
         sp.key = spectral;
@@ -1495,8 +1722,17 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         this->m_products1d.insert(pid, sp);
         params.insert(u"Spectrum from"_s, spectrumScope.mid(QStringLiteral("spectrum: ").size()));
         this->registerAnalysisProduct(u"spectrum"_s, productLabel, params, this, pid,
-                                      u"spectrum1d"_s, /*revealProvenance=*/show, origin,
+                                      u"spectrum1d"_s, origin,
                                       /*selectInSession=*/show);
+        m_regionStatsProducts.insert(pid, region.id);
+        if (replacing) {
+            // The row and a pane that show the earlier curve draw the new one.
+            this->refreshSpectrumRowCurve(pid);
+            for (int i = 0; i < 4; ++i)
+                if (m_slots[i].frame && m_slots[i].frame->isVisible()
+                    && m_slots[i].view == PaneView{ ViewId::Product, pid })
+                    this->mountView(i);
+        }
         // SHOW it, in the spectrum row (#843) next to the live region spectrum and the other
         // kept ones; no pane of the grid is added. A batch (Keep all) shows none: a plot per
         // region would take the row.
@@ -1545,21 +1781,25 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         if (!wholeCubeShown && !haveFullRes && !this->remoteDatasetId.isEmpty())
             this->requestFullResolutionRegionSpectrum(pid, region, plotTitle, label, params,
                                                       origin, stats.validCount,
-                                                      stats.totalCount, statsScope);
+                                                      stats.totalCount, statsScope, generation);
         this->statusBar()->showMessage(
                 !show ? u"%1 - spectrum kept in Session Data."_s.arg(statusHead)
-                : (pane >= 0 ? u"%1 - spectrum in pane %2, full stats in Inspector › Parameters."_s
+                : (pane >= 0 ? u"%1 - spectrum in the Spectra row, numbers in the Results row."_s
                                        .arg(statusHead)
-                                       .arg(pane + 1)
-                             : u"%1 - spectrum in its own window (no free pane), full stats in "
-                               u"Inspector › Parameters."_s.arg(statusHead)),
+                             : u"%1 - spectrum in its own window (no free pane), numbers in the "
+                               u"Results row."_s.arg(statusHead)),
                 6000);
         return pid;
     }
 
     // Valid statistics but no cube spectrum to hang them on (a region on a
-    // moment map outside the loaded block): a statistics product of its own,
-    // so the row can be reopened and the region put back.
+    // moment map outside the loaded block). The statistics product the tab made already
+    // reopens the row and puts the region back; a batch makes none, so it gets one here.
+    if (show) {
+        this->statusBar()->showMessage(
+                u"%1 (no cube spectrum; numbers in the Results row)."_s.arg(statusHead), 6000);
+        return QString();
+    }
     const int rn = ++this->m_regionStatsCount;
     const QString pid = this->scopedProductId(QStringLiteral("regionstats%1").arg(rn));
     params.insert(u"Status"_s, u"No cube spectrum for this region."_s);
@@ -1567,7 +1807,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     // the cube window instead of replaying the recorded numbers.
     this->registerAnalysisProduct(u"region"_s, u"%1 stats"_s.arg(label), params,
                                   /*window=*/nullptr, pid, QString(),
-                                  /*revealProvenance=*/true, origin);
+                                  origin);
     m_regionStatsProducts.insert(pid, region.id);
     this->statusBar()->showMessage(
             u"%1 (no cube spectrum; stats saved in Session Data)."_s.arg(statusHead), 6000);
@@ -1751,8 +1991,10 @@ void vtkWindowCube::insertRegionFluxParams(QVariantMap &params, vtkImageData *im
 void vtkWindowCube::requestFullResolutionRegionSpectrum(
         const QString &productId, const visivo::regions::Region &region,
         const QString &plotTitle, const QString &regionLabel, QVariantMap params,
-        const QVariantMap &origin, int validCount, int totalCount, const QString &statsScope)
+        const QVariantMap &origin, int validCount, int totalCount, const QString &statsScope,
+        quint64 generation)
 {
+    const int regionId = region.id;
     const QJsonObject canonical = visivo::regions::toCanonical(region, 0.0);
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -1761,6 +2003,10 @@ void vtkWindowCube::requestFullResolutionRegionSpectrum(
         watcher->deleteLater();
         // The product may have been closed, or the cube's spectral axis changed.
         if (!this->m_products1d.contains(productId))
+            return;
+        // A later Analyse of this region, or its deletion, has made this answer stale.
+        if (!visivo::regions::spectrumAnswerIsCurrent(this->m_regionSpectrumGeneration, regionId,
+                                                      generation))
             return;
         const BackendSpectrumResult r = watcher->result();
         if (!r.valid || r.values.isEmpty()) {
@@ -1780,7 +2026,7 @@ void vtkWindowCube::requestFullResolutionRegionSpectrum(
         const QString scope = u"full resolution, %1 pixels (from the file)"_s.arg(r.nPix);
         params.insert(u"Spectrum from"_s, scope);
         this->registerAnalysisProduct(u"spectrum"_s, sp.label, params, this, productId,
-                                      u"spectrum1d"_s, /*revealProvenance=*/false, origin);
+                                      u"spectrum1d"_s, origin);
         for (int i = 0; i < 4; ++i)
             if (m_slots[i].frame && m_slots[i].frame->isVisible()
                 && m_slots[i].view == PaneView{ ViewId::Product, productId })

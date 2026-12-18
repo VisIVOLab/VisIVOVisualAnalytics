@@ -51,6 +51,8 @@ public:
 
     /// The open plot of @p key, or null.
     QWidget *plotForKey(const QString &key) const;
+    /// The plot whose tab is selected, or null when none is docked.
+    QWidget *currentPlot() const;
     bool contains(const QWidget *plot) const;
     bool isFloating(const QWidget *plot) const;
     int count() const;
@@ -98,6 +100,9 @@ public:
 signals:
     /// The number of plots, docked or floating, changed.
     void countChanged(int count);
+    /// The tab on show changed (a null plot when none is docked): what a tab measures only
+    /// while it is read (the cube's region statistics) is measured now.
+    void currentPlotChanged(QWidget *plot);
 
 private:
     struct Entry

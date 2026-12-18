@@ -637,10 +637,13 @@ Rules that decide availability:
 - *Gaussian Components*: fits elliptical Gaussians to the selected region of
   the 2D slice or of a moment map; see [Gaussian components of a
   region](region-pv-noise.md#gaussian-components-of-a-region).
-- *Pixel Histogram (current slice)*: a 256-bin histogram of the displayed
-  channel. Drag the red (low) and green (high) cursors to set the slice's
-  colour range. Useful to tell apart the planes of a multi-plane product cube
-  (RM, angle, error, fraction).
+- *Pixel Histogram*: the histogram of the displayed channel, a *Pixel histogram* tab of the
+  results row under the panes (also in its *Results ▾* menu, with *Region statistics*), the
+  image viewer's own widget. Drag the low and high markers to set the slice's colour range
+  (letting go is the same as typing it in the Clip fields); the markers follow the range when
+  the Clip fields, a percentile button or the colour-map editor change it; the tab is read again when the channel changes, and says in the status bar when a slice has
+  no histogram. Useful to tell apart the planes of a multi-plane product cube (RM, angle,
+  error, fraction).
 
 ### Polarimetry
 
@@ -753,9 +756,9 @@ did not load from the same file is left as it is.
   colour, a colour map or a colour per level; the line width; dashed negative
   levels. They are the same as for the image viewer's contours and are described
   with them in [Image viewer](image-viewer.md).
-- *Export Contour Lines…* in that block saves the contours of the source picked as a
+- *Tools ▸ Contours ▸ Export Contour Lines…*, or the same button in that block, saves the contours of the source picked as a
   DS9 region file or a table of vertices, in the sky frame of the window or in
-  cube pixels. The PV diagram's contours have no sky: they are written in the
+  cube pixels. It is greyed out, with its reason, while no contours are shown. The PV diagram's contours have no sky: they are written in the
   diagram's own pixels (the offset axis along x, the rows along y).
 
 ### Views

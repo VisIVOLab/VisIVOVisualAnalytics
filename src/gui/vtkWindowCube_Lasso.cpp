@@ -1774,8 +1774,7 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
                                  u"lasso"_s, removed ? u"Lasso: removed cube"_s : u"Lasso: isolated cube"_s,
                                  p, /*window=*/nullptr,
                                  lassoProductId,
-                                 /*renderer=*/QString(), /*revealProvenance=*/true,
-                                 /*origin=*/{}, /*selectInSession=*/true,
+                                 /*renderer=*/QString(), /*origin=*/{}, /*selectInSession=*/true,
                                  // The grow regenerates the selection from the seed and
                                  // parameters (the slider's level field thresholded at
                                  // the reach is the same voxels, test_lasso_levels_

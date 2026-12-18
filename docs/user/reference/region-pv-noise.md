@@ -13,9 +13,10 @@ For walk-throughs, see [Regions](../use-cases/04-regions.md) and
 
 ### Drawing
 
-*Tools ▸ Regions*. One drawing tool is armed at a time; choose it again to
-disarm it. With a tool armed, a press on an existing region still selects it,
-and a press on empty image draws a new one.
+*Tools ▸ Regions*. One drawing tool is armed at a time; choose it again (or press
+*Esc*) to disarm it. With a tool armed, a press on an existing region still selects it,
+and a press on empty image draws a new one. A finished region does not put the tool
+down: the next drag draws another, as in the image viewer.
 
 - *Box Region Analysis*: drag between two opposite corners.
 - *Circle Region Analysis*: drag from the centre to the edge.
@@ -223,7 +224,21 @@ The spectrum works as for a probed pixel (stats bar, smoothing,
 *Compare*, *Load Lines…*, *Fit Gaussian*, CSV export; see
 [Cube viewer](cube-viewer.md)).
 
-The 2-D statistics are in the product's provenance (*Inspector ▸
+The numbers of the region on the channel or map shown open as a *Box 1 stats* tab of the
+results row under the panes, the same compact grid as the image viewer's *Region Analysis*:
+*Statistics* (with *RMS (√⟨x²⟩)* and *σ (MAD)*), *Peak* with its pixel and sky position, and the *Flux* (or
+*Σ T ΔΩ*) with its error. The subtitle names what they were measured on (*channel 123
+(1420.4 MHz)*, or the map). The tab is one per region: *Analyse* again replaces it; scrubbing
+to another channel measures the region again on that channel (only the tab on show; the
+others say which channel their numbers are of and refresh when you open them, and a tab whose
+channel cannot be measured, because a map is shown under the slice or the slice is off screen,
+says so instead of keeping old numbers quietly); moving or resizing the region
+marks the tab as of the earlier shape until you analyse it again. Closing the tab keeps the
+product in Session Data (double-click it to reopen); right-click the region ▸ *Clear
+Statistics*, or delete the region, to remove it. Nothing switches the Inspector to
+*Parameters*: the product's provenance is there when you select its row.
+
+The 2-D statistics are also in the product's provenance (*Inspector ▸
 Parameters*): *Valid pixels*, *Blanked / NaN*, *Min*, *Max*, *Mean*, *Median*
 and *Std dev* (about the mean), each with the unit of the map measured
 (the cube's brightness unit, e.g. *Jy/beam*, on a channel; the map's own unit, e.g.

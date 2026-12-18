@@ -1251,6 +1251,33 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 
+# ── The pixel histogram's sample (issue #983) ────────────────────────────────
+# The one sampling the image and the cube windows give the histogram widget. A process of
+# its own: it needs the widget (QtWidgets, QCustomPlot) and the VTK image class.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
+    AND TARGET VTK::CommonDataModel)
+    add_executable(VisIVOPixelHistogramSampleTest
+        test_pixel_histogram_sample.cpp
+        ${VISIVO_ROOT}/src/gui/PixelHistogramWidget.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOPixelHistogramSampleTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOPixelHistogramSampleTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/qcustomplot
+    )
+    target_link_libraries(VisIVOPixelHistogramSampleTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel)
+    add_test(NAME VisIVOPixelHistogramSample COMMAND VisIVOPixelHistogramSampleTest)
+    set_tests_properties(VisIVOPixelHistogramSample PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
 # ── PV diagram path panel (issue #693) ───────────────────────────────────────
 # The Start/End summaries of the path are whole at every width of the window or
 # pane: they wrap instead of being cut at the right. A process of its own: it

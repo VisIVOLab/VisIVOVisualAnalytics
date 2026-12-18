@@ -150,6 +150,85 @@ inline Rows peakRows(const Numbers &n, const QString &unit, const QString &world
     return rows;
 }
 
+/// The sky position of file pixel (@p x, @p y) as the probe readout writes it, in the frame and
+/// format the window has chosen; empty without celestial axes. For any window with those
+/// accessors (the image and the cube window), so the two say a position in the same words.
+template <class Window>
+QString worldLabelAt(const Window &w, double x, double y)
+{
+    if (!w.remoteHasCelestialAxes())
+        return {};
+    double nativeX = 0.0, nativeY = 0.0, frameX = 0.0, frameY = 0.0;
+    if (!w.remoteNativeSkyAt(x, y, nativeX, nativeY)
+        || !w.convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY))
+        return {};
+    return QStringLiteral("%1=%2  %3=%4").arg(w.selectedFrameAxisTitle(0),
+                                              w.formatRemoteOverlayCoordinate(0, frameX),
+                                              w.selectedFrameAxisTitle(1),
+                                              w.formatRemoteOverlayCoordinate(1, frameY));
+}
+
+/// The "Flux" section of a region measured on the cube, from the flux figures the cube already
+/// works out for the product's Parameters (insertRegionFluxParams): the same names the image
+/// window's Flux section uses, in its order, so the two tabs read alike. Empty when the
+/// measurement made none (a map with no flux, e.g. a peak map).
+inline Rows fluxRowsFromParams(const QVariantMap &params)
+{
+    // "Flux" alone is the refusal: why a map in this unit has no flux.
+    static const QList<QPair<QString, QString>> kKeys = {
+        { QStringLiteral("Beam area"), QStringLiteral("Beam area (pixels)") },
+        { QStringLiteral("Mean T"), QStringLiteral("Mean T") },
+        { QStringLiteral("Mean W"), QStringLiteral("Mean W") },
+        { QStringLiteral("Integrated flux"), QStringLiteral("Integrated flux") },
+        { QStringLiteral("Σ T ΔΩ"), QStringLiteral("Σ T ΔΩ") },
+        { QStringLiteral("Σ W ΔΩ"), QStringLiteral("Σ W ΔΩ") },
+        { QStringLiteral("Flux"), QStringLiteral("Integrated flux") },
+        { QStringLiteral("Flux error from"), QStringLiteral("Flux error from") },
+        { QStringLiteral("Flux note"), QStringLiteral("Flux note") },
+        { QStringLiteral("Flux warning"), QStringLiteral("Flux warning") },
+        { QStringLiteral("HI mass"), QStringLiteral("HI mass") },
+    };
+    Rows rows;
+    for (const auto &[key, shown] : kKeys)
+        if (params.contains(key))
+            rows.append({ shown, params.value(key).toString() });
+    return rows;
+}
+
+/// The sections of the "<region> stats" tab of a region measured on the cube: the rows the
+/// image window's Region Analysis window has (Statistics, Peak, Flux), so the two read alike.
+/// @p valid false (no valid pixel) gives the one-line answer the image window gives.
+/// @p peakWorld: the sky position of the peak pixel (worldLabelAt), or empty.
+/// @p reduced: the numbers are of a reduced map, Σ and the counts scaled to the file's pixels.
+inline QList<QPair<QString, Rows>> regionStatsSections(bool valid, const Numbers &n,
+                                                       const QString &unit,
+                                                       const QVariantMap &fluxParams, bool reduced,
+                                                       const QString &peakWorld = QString())
+{
+    QList<QPair<QString, Rows>> sections;
+    if (!valid) {
+        sections.append({ QStringLiteral("Statistics"),
+                          { { QStringLiteral("Result"),
+                              QStringLiteral("No valid pixels in the region on this map.") },
+                            { QStringLiteral("Note"),
+                              QStringLiteral("Blanked / NaN pixels are ignored.") } } });
+        return sections;
+    }
+    sections.append({ QStringLiteral("Statistics"), statisticsRows(n, unit) });
+    sections.append({ QStringLiteral("Peak"), peakRows(n, unit, peakWorld) });
+    const Rows flux = fluxRowsFromParams(fluxParams);
+    if (!flux.isEmpty())
+        sections.append({ QStringLiteral("Flux"), flux });
+    Rows notes;
+    if (reduced)
+        notes.append({ QStringLiteral("Note"),
+                       QStringLiteral("From the displayed pixels, not at full resolution: the sum and "
+                                      "the counts are scaled to the file's pixels (an estimate).") });
+    notes.append({ QString(), QStringLiteral("Computed on valid pixels only.") });
+    sections.append({ QStringLiteral("Note"), notes });
+    return sections;
+}
+
 /// The rows of a point region: the value at its pixel and where that is.
 inline Rows pointRows(double value, double pixelX, double pixelY, const QString &world,
                       const QString &unit, bool blank)

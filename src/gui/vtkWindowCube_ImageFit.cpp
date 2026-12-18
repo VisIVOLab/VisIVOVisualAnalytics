@@ -209,7 +209,7 @@ void vtkWindowCube::setupImageFit()
         if (!self)
             return;
         self->registerAnalysisProduct(u"imagefit"_s, label, params, nullptr, productId,
-                                      QString(), /*revealProvenance=*/true, {},
+                                      QString(), {},
                                       /*selectInSession=*/true, replay);
     };
     // The fit has run and everything it shows is up: the button goes off (#947).

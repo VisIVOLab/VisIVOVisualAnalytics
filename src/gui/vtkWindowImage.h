@@ -99,6 +99,10 @@ class BrightnessUnitControl;
 class QVBoxLayout;
 class DatasetBeamControl;
 class DatasetUnitControl;
+namespace visivo::measure {
+template <class Window>
+QString worldLabelAt(const Window &w, double x, double y);
+}
 class ToolResultDialog;
 class AnnotationPropertiesBlock;
 class MeasurementPropertiesBlock;
@@ -165,6 +169,8 @@ QT_END_NAMESPACE
 class vtkWindowImage : public QMainWindow
 {
     Q_OBJECT
+    template <class Window>
+    friend QString visivo::measure::worldLabelAt(const Window &w, double x, double y);
 
 public:
     /// Record what the host computed for THIS window, as products of this

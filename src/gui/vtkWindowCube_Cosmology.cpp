@@ -428,7 +428,7 @@ void vtkWindowCube::runMomentAngularPower()
                         u"powerspectrum"_s,
                         cosmo::powerSpectrumRunLabel(fit.valid, fit.slope, finishedAt,
                                                      momentLabel),
-                        params, nullptr, productId, QString(), true, {}, true, replay);
+                        params, nullptr, productId, QString(), {}, true, replay);
                 self->showMomentPowerSpectrum(productId);
                 ToolRowText::releasePanelTool(self->m_actMomentPower);   // it has run (#947)
             });
