@@ -2534,8 +2534,10 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 // Extract PV Diagram again, resumes editing it. A live edit (interactive) is
                 // the tool already in use and stays on, and so does a path the user has begun
                 // to change or replace while this one was computed.
+                // (A queued live edit makes the controller busy: the user is already editing.)
                 const bool pathFinished = !result.interactive && this->pvValid
-                        && !this->pvDragging && this->m_pvEdit == PvEdit::None;
+                        && !this->pvDragging && this->m_pvEdit == PvEdit::None
+                        && !(this->pvController && this->pvController->isBusy());
                 if (pathFinished && ToolRowText::releasePanelTool(this->actionExtractPvDiagram)) {
                     this->statusBar()->showMessage(
                             u"PV diagram ready. Edit path (in the diagram, or Tools ▸ Extract "
@@ -12618,7 +12620,7 @@ void vtkWindowCube::pinCurrentSpectrum()
                 u"Keep: probe a pixel in the 2D view first."_s, 3000);
         return;
     }
-    if (m_lastProbeSpectrumPinned) {
+    if (this->probeCurveKept()) {
         this->statusBar()->showMessage(
                 u"This spectrum is already kept as %1. Click another pixel to keep a different one."_s
                         .arg(m_lastProbeSpectrumProduct),
@@ -12630,6 +12632,7 @@ void vtkWindowCube::pinCurrentSpectrum()
     const QString label = QStringLiteral("Spectrum %1").arg(n);
     m_lastProbeSpectrumPinned = true;   // this curve is a product now; do not promote it twice
     m_lastProbeSpectrumProduct = label;   // …and the pane says so, by name
+    m_lastProbeSpectrumProductId = productId;
     Spectrum1D s;
     s.key = m_lastProbeKey;
     s.values = m_lastProbeValues;
@@ -12979,7 +12982,7 @@ void vtkWindowCube::stopLiveSpectrum()
     // the cursor is a preview and goes with the tool — otherwise every arm/disarm
     // would leave a row nobody asked for.
     const bool promote = this->probeFrozen && !m_lastProbeValues.isEmpty()
-            && !m_lastProbeSpectrumPinned;
+            && !this->probeCurveKept();
     // Out of the row first, but a row about to take the pinned spectrum in its place stays open at
     // its height instead of closing and opening again.
     this->removeSpectrumFromRow(id, /*closeIfEmpty=*/!promote);
@@ -13041,7 +13044,7 @@ QString vtkWindowCube::liveSpectrumQualifier() const
     // qualifier and the spectrum row's. Three states, each with its own next step.
     namespace sr = visivo::spectrumrow;
     const sr::ProbeState state = !this->probeFrozen ? sr::ProbeState::Live
-            : m_lastProbeSpectrumPinned ? sr::ProbeState::Kept : sr::ProbeState::Held;
+            : this->probeCurveKept() ? sr::ProbeState::Kept : sr::ProbeState::Held;
     return sr::probeStateText(state, this->probeVoxel[0], this->probeVoxel[1],
                               m_lastProbeSpectrumProduct);
 }
@@ -13063,7 +13066,7 @@ void vtkWindowCube::updateLiveSpectrumHeader()
     // saved" is the one that stops ending the tool from reading as losing the spectrum.
     const QString hint = !this->probeFrozen
             ? u"\U0001F7E2 Live - hover the slice to track, click a pixel to hold its spectrum"_s
-            : m_lastProbeSpectrumPinned
+            : this->probeCurveKept()
             ? u"\U0001F4BE Saved as \u201C%1\u201D in Session Data  ·  click the slice "
               u"to resume tracking"_s.arg(m_lastProbeSpectrumProduct)
             : u"\U0001F512 Held at this pixel - click the slice to resume tracking  ·  "

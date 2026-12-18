@@ -1017,6 +1017,13 @@ private:
     /// already saved. Without it, ending the tool on an already-saved curve
     /// looked like the spectrum being thrown away.
     QString m_lastProbeSpectrumProduct;
+    /// Id of that product. The curve counts as kept only while the product exists: removing it
+    /// from the row or Session Data makes Keep (+) available for the same curve again.
+    QString m_lastProbeSpectrumProductId;
+    bool probeCurveKept() const
+    {
+        return m_lastProbeSpectrumPinned && m_products1d.contains(m_lastProbeSpectrumProductId);
+    }
     /// Write the live spectrum pane's state + the two ways out of the tool into
     /// its header (hover tracks / click pins / click again resumes).
     /// "pixel (x, y)  ·  live / saved as … / pinned": the state of the live spectrum, for a pane's
@@ -1958,6 +1965,10 @@ protected:
     struct KeepAllState;
     void keepAllStep(std::shared_ptr<KeepAllState> st);
     visivo::liveregion::KeptLedger m_keptSpectra;
+    /// The same for a spectrum kept while the 3-D view held only a preview: that product is
+    /// replaced by the full-resolution one later, so it is not in m_keptSpectra (an export would
+    /// take it for the full one), but Keep (+) must not make a second copy of it.
+    visivo::liveregion::KeptLedger m_keptPreviewSpectra;
     bool m_liveExportBusy{ false };
     bool m_keepAllRunning{ false };
     QPointer<QAction> m_actKeepAllRegionSpectra;

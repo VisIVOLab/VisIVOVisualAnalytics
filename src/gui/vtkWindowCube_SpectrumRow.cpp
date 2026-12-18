@@ -819,7 +819,7 @@ sr::KeepChoice vtkWindowCube::rowKeepChoice() const
     // this very spectrum is there.
     const bool regionOpen = m_regionLiveRegionId >= 0 && m_regions.find(m_regionLiveRegionId);
     return sr::keepChoice(selected, probeInRow,
-                          !m_lastProbeValues.isEmpty() && !m_lastProbeSpectrumPinned, regionInRow,
+                          !m_lastProbeValues.isEmpty() && !this->probeCurveKept(), regionInRow,
                           regionOpen && !this->liveRegionSpectrumKept());
 }
 

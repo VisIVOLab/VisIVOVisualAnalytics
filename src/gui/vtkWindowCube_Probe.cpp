@@ -728,12 +728,14 @@ void vtkWindowCube::applyProbeSpectrum(const QVector<double> &spectral,
     // The same pixel with the same numbers is the curve already kept (a repeat reply for the
     // frozen pixel); anything else is a NEW curve that whatever was saved before does not cover.
     const bool hadProbeSpectrum = !this->m_lastProbeValues.isEmpty();
-    const bool wasKept = this->m_lastProbeSpectrumPinned;
+    const bool wasKept = this->probeCurveKept();
     this->m_lastProbeSpectrumPinned = visivo::spectrumrow::keptCurveSurvives(
             wasKept, this->m_lastProbeVoxel[0] == voxel[0] && this->m_lastProbeVoxel[1] == voxel[1],
-            this->m_lastProbeValues == values);
-    if (!this->m_lastProbeSpectrumPinned)
+            visivo::spectrumrow::sameCurve(this->m_lastProbeValues, values));
+    if (!this->m_lastProbeSpectrumPinned) {
         this->m_lastProbeSpectrumProduct.clear();
+        this->m_lastProbeSpectrumProductId.clear();
+    }
     this->m_lastProbeKey = spectral;
     this->m_lastProbeValues = values;
     this->m_lastProbeXLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s
@@ -744,7 +746,7 @@ void vtkWindowCube::applyProbeSpectrum(const QVector<double> &spectral,
 
     // Keep (+) follows the probed curve and whether it is kept; this runs on every probe update
     // (2-D moves and 3-D picks), so the row chrome is refreshed only when that changed.
-    if (wasKept != this->m_lastProbeSpectrumPinned || !hadProbeSpectrum)
+    if (wasKept != this->probeCurveKept() || !hadProbeSpectrum)
         this->syncRowChrome();
 
     const QString pixelLabel = u"px (%1, %2)"_s.arg(voxel[0]).arg(voxel[1]);

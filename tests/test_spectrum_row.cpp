@@ -504,6 +504,16 @@ void TestSpectrumRow::keepChoice_aKeptCurveIsNotOfferedTwice()
     QVERIFY(!sr::keptCurveSurvives(false, true, true));   // never kept: not kept
 }
 
+void TestSpectrumRow::sameCurve_blanksAndRoundingStillMatch()
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(sr::sameCurve({ 1.0, nan, 3.0 }, { 1.0, nan, 3.0 }));
+    QVERIFY(sr::sameCurve({ 1.0, 2.0 }, { 1.0 * (1 + 1e-12), 2.0 }));
+    QVERIFY(!sr::sameCurve({ 1.0, 2.0 }, { 1.0, 2.1 }));
+    QVERIFY(!sr::sameCurve({ 1.0, nan }, { 1.0, 2.0 }));
+    QVERIFY(!sr::sameCurve({ 1.0 }, { 1.0, 2.0 }));
+}
+
 void TestSpectrumRow::keepChoice_aKeptRegionSpectrumIsNotOfferedTwice()
 {
     using K = sr::LiveKind;

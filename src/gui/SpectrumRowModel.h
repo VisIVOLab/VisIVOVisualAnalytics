@@ -478,6 +478,22 @@ inline KeepChoice keepChoice(LiveKind selectedLive, bool probeInRow, bool probeH
 /// pixel with the same numbers (the backend's reply for the frozen pixel, a repaint); a
 /// different pixel, or numbers rescaled by a unit switch, is a new curve that Keep (+) may keep
 /// again. Without this, a repeat reading re-armed Keep (+) and the same curve was kept twice.
+inline bool sameCurve(const QVector<double> &a, const QVector<double> &b)
+{
+    // Blank channels are NaN and NaN != NaN; a unit switch rescales the kept copy by a factor, so
+    // a fresh reading is equal only to rounding.
+    if (a.size() != b.size())
+        return false;
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        const bool na = std::isnan(a[i]), nb = std::isnan(b[i]);
+        if (na != nb)
+            return false;
+        if (!na && std::abs(a[i] - b[i]) > 1e-6 * std::max(std::abs(a[i]), std::abs(b[i])))
+            return false;
+    }
+    return true;
+}
+
 inline bool keptCurveSurvives(bool wasKept, bool samePixel, bool sameValues)
 {
     return wasKept && samePixel && sameValues;
