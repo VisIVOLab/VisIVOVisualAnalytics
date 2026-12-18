@@ -31,6 +31,7 @@
 
 #include "qcustomplot.h"
 #include "ColorMaps.h"
+#include "ColourMapPicker.h"
 #include "ChannelOverlay.h"
 #include "AssistantPanel.h"
 #include "CopilotActionRouter.h"
@@ -3759,12 +3760,11 @@ void vtkWindowCube::setVolumeLut(const QString &name)
 
     // Update the combo without triggering the currentTextChanged signal (which
     // would call applyColorMapByName and render prematurely).
-    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr) {
-        const QSignalBlocker block(combo);
-        combo->setCurrentText(name);
-    }
+    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr)
+        visivo::colourmap::show(combo, name);   // no signal; a non-curated map on top
 
     this->applyVolumeLutToPipeline(name);
+    this->refresh3dPaneLutStrips();   // the header swatch(es) of the 3-D pane
     // NOTE: does NOT call Render() — caller is responsible for the next render.
 }
 
@@ -3779,14 +3779,13 @@ void vtkWindowCube::applyColorMapByName(const QString &name)
     // pick, a linked view, a step of a timeline): set without the signal that
     // would come back here.
     if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr) {
-        if (combo->currentText() != name) {
-            const QSignalBlocker block(combo);
-            combo->setCurrentText(name);
-        }
+        if (combo->currentText() != name)
+            visivo::colourmap::show(combo, name);
     }
 
     // Apply LUT to the VTK pipeline using the real data range.
     this->applyVolumeLutToPipeline(name);
+    this->refresh3dPaneLutStrips();   // the header swatch(es) of the 3-D pane
 
     // Re-render the 3D cube view.
     if (ui->vtkCube->renderWindow()) {
@@ -7113,8 +7112,10 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
 
 void vtkWindowCube::refreshVolumeColorbar()
 {
-    // The colour state of the volume changed: an open panel on it shows the new one.
+    // The colour state of the volume changed: an open panel on it shows the new one,
+    // and so does the 3-D pane's header swatch.
     this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+    this->refresh3dPaneLutStrips();
     this->updateVolumeBar();
 }
 
@@ -8669,6 +8670,11 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
     this->m_volumeLutUserRange = true;
+    {
+        const double *table = this->lutVolume->GetTableRange();
+        this->m_volumeTypedRange = LutScale::typedRange(
+                this->m_volumeScaleMode, this->m_volumeTypedRange, table[0], table[1]);
+    }
     this->m_volumeRangeIsDefault = false;
     this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
     if (scaleChanged)
@@ -8688,10 +8694,9 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     if (!scaleChanged)
         this->pushVolumeTransferFunctionsToRemote();
     // Keep the sidebar combo in sync (without re-triggering applyColorMapByName)
-    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr) {
-        const QSignalBlocker blocker(combo);
-        combo->setCurrentText(this->m_activeColorMapName);
-    }
+    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr)
+        visivo::colourmap::show(combo, this->m_activeColorMapName);
+    this->refresh3dPaneLutStrips();
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
     // Linked views: a volume stretch change is part of
@@ -9190,29 +9195,14 @@ void vtkWindowCube::regroupViewMenu()
     // at the end, which is where a per-dataset entry belongs.
 }
 
-// §5.4b: the six curated 2-D colormaps offered directly in the LUT strip popover and the
-// dock's Color-map combo (registry casing). Everything else — the volume-rendering transfer
-// functions and single-colour ramps — lives behind "More maps…". MinMax is NOT a colormap
-// (it's a range mode) and is excluded from every colormap list.
-static const QStringList &curatedColorMaps()
-{
-    static const QStringList k{ u"Inferno"_s,  u"Magma"_s,    u"Plasma"_s,
-                               u"Viridis"_s, u"CoolWarm"_s, u"Gray"_s };
-    return k;
-}
-
 // The Color map row of the 2-D Display page and of the cutting plane under the 3-D
 // Layers: the curated maps, "More maps…" last, and Edit. One builder so the two
 // pickers are the same widget (the plane is coloured by the slice's table).
 static QWidget *colourMapPickerRow(QWidget *parent, QPointer<QComboBox> &combo, QToolButton *&edit)
 {
     combo = new QComboBox(parent);
-    // §5.4b: the six curated maps, then "More maps…" as the last entry (opens the full
-    // registry picker). NOT the whole VTK registry, and never MinMax (a range mode).
-    for (const QString &qn : curatedColorMaps())
-        combo->addItem(QIcon(CubeUiAssembler::buildLutPreview(qn, 48, 12)), qn);
-    combo->insertSeparator(combo->count());
-    combo->addItem(u"More maps…"_s);
+    // The shared list (ColourMapPicker): the six curated maps, then "More maps…".
+    visivo::colourmap::fill(combo);
     visivo::dock::styleColourMapCombo(combo);
     edit = new QToolButton(parent);
     edit->setText(u"Edit"_s);
@@ -9221,20 +9211,24 @@ static QWidget *colourMapPickerRow(QWidget *parent, QPointer<QComboBox> &combo, 
             u"Color map"_s, visivo::dock::makeValueWithAction(combo, edit, parent), parent);
 }
 
-// Shows `current` in a picker built by colourMapPickerRow. A map that is not one of the
-// curated six (a pick from More maps…, or the Edit dialog's rename) is a real entry on
-// top, so it can be chosen again; a newer one replaces it (§5.4b). Never MinMax.
-static void showColourMapInPicker(QComboBox *combo, const QString &current, const QString &custom)
+// The Scale row: Linear / Log / Sqrt (LutScale has no Asinh; Sqrt is the DS9/CARTA stretch).
+// One builder for the 2-D Display page and Display > 3-D View, so the control is the same
+// widget wherever the stretch is set.
+static QWidget *scaleSegmentRow(QWidget *parent, QPointer<SegmentedToggle> &seg,
+                                QObject *receiver, std::function<void(LutScale::Mode)> pick)
 {
-    if (!combo || current.isEmpty())
-        return;
-    // Drop any previously-inserted custom entry at index 0 (bounded to one).
-    if (combo->count() && combo->itemText(0) != u"More maps…"_s && !combo->itemText(0).isEmpty()
-        && !curatedColorMaps().contains(combo->itemText(0)))
-        combo->removeItem(0);
-    if (!custom.isEmpty() && custom != u"MinMax"_s && !curatedColorMaps().contains(custom))
-        combo->insertItem(0, QIcon(CubeUiAssembler::buildLutPreview(custom, 48, 12)), custom);
-    combo->setCurrentText(current);
+    seg = new SegmentedToggle(parent);
+    seg->addItem(u"Linear"_s);
+    seg->addItem(u"Log"_s);
+    seg->addItem(u"Sqrt"_s);
+    seg->setMinimumWidth(0);
+    // segmentClicked, not currentIndexChanged: Square and Power (editor-only) show as
+    // Linear, and a click on that segment has to be able to leave them. `pick` is
+    // called for a click on the segment already shown too, so it ignores a stretch
+    // that is already in force.
+    QObject::connect(seg, &SegmentedToggle::segmentClicked, receiver,
+                     [pick](int i) { pick(visivo::scaleForSegment(i)); });
+    return visivo::dock::makeKeyValueRow(u"Scale"_s, seg, parent);
 }
 
 QWidget *vtkWindowCube::buildFlatLeftDockControls()
@@ -9467,6 +9461,15 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         lutRow = visivo::dock::makeKeyValueRow(
                 u"Color map"_s, visivo::dock::makeValueWithAction(lutField, edit, root), root);
         classicBottom->addWidget(lutRow);
+        // The volume's stretch under its map: the LUT editor's Scale, one click away
+        // (#997). Volume mode only, like the map.
+        m_volumeScaleRow = scaleSegmentRow(
+                root, m_volumeScaleSeg, this,
+                [this](LutScale::Mode mode) { this->setVolumeScale(mode); });
+        m_volumeScaleSeg->setToolTip(u"How the colours are spread over the volume's range. "
+                                     u"Also set in the colour-map editor."_s);
+        syncVolumeScaleRow();
+        classicBottom->addWidget(m_volumeScaleRow);
     }
     QWidget *surfRow = nullptr;
     if (ui->btnCubeColor) {
@@ -9494,7 +9497,9 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // under a QSignalBlocker, so actionVolume::toggled would miss these changes.
     if (modeCombo) {
         auto applyVis = [this, volRow, surfRow, lutRow](int idx) {
+            this->refresh3dPaneLutStrips();   // the header swatch follows the mode
             if (volRow) volRow->setVisible(idx == 1);
+            if (m_volumeScaleRow) m_volumeScaleRow->setVisible(idx == 1);
             // The surface is one colour (Surface color) and the cutting plane's map has its
             // own picker under Layers: the volume's map does nothing in Isosurface mode.
             if (lutRow) lutRow->setVisible(idx == 1);
@@ -9671,16 +9676,16 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         m_layerRowCuttingPlaneColourMap = row;
         QObject::connect(m_planeLutCombo, &QComboBox::currentTextChanged, this,
                          [this](const QString &name) {
-                             if (name == u"More maps…"_s) {
-                                 const QString picked =
-                                         this->pickColorMapFromRegistry(this->m_activeSliceLutName);
-                                 if (!picked.isEmpty())
-                                     this->setCuttingPlaneColorMap(picked);
-                                 this->syncCuttingPlaneLutPicker();   // back to what is active
-                                 return;
-                             }
-                             this->setCuttingPlaneColorMap(name);
+                             if (!visivo::colourmap::isMoreMaps(name))   // answered on activation
+                                 this->setCuttingPlaneColorMap(name);
                          });
+        visivo::colourmap::bindMoreMaps(m_planeLutCombo, this, [this]() {
+            const QString picked =
+                    visivo::colourmap::pickFromRegistry(this, this->m_activeSliceLutName);
+            if (!picked.isEmpty())
+                this->setCuttingPlaneColorMap(picked);
+            this->syncCuttingPlaneLutPicker();   // back to what is active
+        });
         QObject::connect(edit, &QToolButton::clicked, this, [this]() { this->showLUTCustomizer(); });
         this->syncCuttingPlaneLutPicker();
         updateCuttingPlaneOpacityRowVisibility();
@@ -9902,7 +9907,7 @@ void vtkWindowCube::setActiveDisplayColorMap(const QString &name)
     // popover + combo), replacing any prior one. Curated picks never clear it; MinMax is a
     // range mode, never a colormap, so it never becomes a custom entry.
     if (m_activePane >= 0 && m_activePane < 4 && !name.isEmpty() && name != u"MinMax"_s
-        && !curatedColorMaps().contains(name))
+        && !visivo::colourmap::curated().contains(name))
         m_paneCustomColorMap[m_activePane] = name;
     if (Pane2DView *pv = activePane2DView()) {
         pv->setColorMapName(name);   // emits lutChanged → strip refresh + Linked propagate
@@ -10482,10 +10487,24 @@ void vtkWindowCube::resetActiveDisplayLut()
     }
 }
 
+bool vtkWindowCube::volumeLutStripShown() const
+{
+    // The volume's map is a Volume-mode control, as the Display colour map is.
+    return ui && ui->actionVolume && ui->actionVolume->isChecked();
+}
+
+void vtkWindowCube::refresh3dPaneLutStrips()
+{
+    for (int slot = 0; slot < 4; ++slot)
+        if (m_slots[slot].view.kind == ViewId::View3D)
+            refreshPaneLutStrip(slot);
+}
+
 void vtkWindowCube::refreshPaneLutStrip(int slot)
 {
-    // §5.4: the header strip mirrors THIS pane's colormap. Visible only for a 2-D LUT pane
-    // (a Product with cached pixels, or the 2D Slice); hidden for 3D / Spectrum / None.
+    // §5.4: the header strip mirrors THIS pane's colormap. Visible for a 2-D LUT pane (a
+    // Product with cached pixels, or the 2D Slice) and for the 3-D view in Volume mode
+    // (#997); hidden for a surface, a Spectrum and None.
     if (slot < 0 || slot > 3 || !m_slots[slot].lutBtn)
         return;
     QToolButton *btn = m_slots[slot].lutBtn;
@@ -10495,7 +10514,11 @@ void vtkWindowCube::refreshPaneLutStrip(int slot)
         cmap = m_paneViews[slot]->colorMapName();   // image product only (a spectrum has no LUT)
     else if (v.kind == ViewId::Slice2D)
         cmap = m_activeSliceLutName;
-    const bool show = !cmap.isEmpty();
+    else if (v.kind == ViewId::View3D)
+        cmap = m_activeColorMapName;
+    const bool show = !cmap.isEmpty()
+            && visivo::paneLutStripShown(v.kind == ViewId::Slice2D, v.kind == ViewId::Product,
+                                         v.kind == ViewId::View3D, volumeLutStripShown());
     btn->setVisible(show);
     if (show)
         btn->setIcon(QIcon(CubeUiAssembler::buildLutPreview(cmap, 30, 9)));
@@ -10513,18 +10536,21 @@ void vtkWindowCube::showPaneLutStripPopover(int slot)
     const PaneView &v = m_slots[slot].view;
     const bool is2dLut = (v.kind == ViewId::Product && m_products2d.contains(v.productId))
             || v.kind == ViewId::Slice2D;   // spectrum products have no colormap popover (#5)
-    if (!is2dLut)
+    // The 3-D view's popover drives the volume's map (Volume mode only, #997).
+    const bool isVolumeLut = v.kind == ViewId::View3D && volumeLutStripShown();
+    if (!is2dLut && !isVolumeLut)
         return;
 
     auto *menu = new QMenu(m_slots[slot].lutBtn ? m_slots[slot].lutBtn.data() : nullptr);
     menu->setToolTipsVisible(true);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    const QString current = activeDisplayColorMapName();
+    const QString current = isVolumeLut ? m_activeColorMapName : activeDisplayColorMapName();
     // Sync the pane's custom entry to the current map right here — covers the same-active-pane
     // open where a non-curated current arrived via a path that didn't go through
     // setActiveDisplayColorMap (e.g. a legacy combo), so the current row is present + marked
     //. Never MinMax (a range mode).
-    if (!current.isEmpty() && current != u"MinMax"_s && !curatedColorMaps().contains(current))
+    if (!isVolumeLut && !current.isEmpty() && current != u"MinMax"_s
+        && !visivo::colourmap::curated().contains(current))
         m_paneCustomColorMap[slot] = current;
     const QLatin1StringView fg(VisivoTheme::kOnSurface());
     const QLatin1StringView fg2(VisivoTheme::kOnSurfaceVariant());
@@ -10561,10 +10587,14 @@ void vtkWindowCube::showPaneLutStripPopover(int slot)
         auto *wa = new QWidgetAction(menu);
         wa->setDefaultWidget(row);
         auto *filter = new RowClickFilter(menu);
-        filter->onClick = [this, slot, qn, menu]() {
+        filter->onClick = [this, slot, qn, menu, isVolumeLut]() {
             setActivePane(slot);
-            setActiveDisplayColorMap(qn);
-            updateDisplaySectionForActivePane();
+            if (isVolumeLut) {
+                applyColorMapByName(qn);   // the volume, its bar and the Display combo
+            } else {
+                setActiveDisplayColorMap(qn);
+                updateDisplaySectionForActivePane();
+            }
             refreshPaneLutStrip(slot);
             menu->close();
         };
@@ -10572,17 +10602,36 @@ void vtkWindowCube::showPaneLutStripPopover(int slot)
         menu->addAction(wa);
     };
     // A non-standard pick (from More maps…) persists as the 7th row at the TOP, above the six.
-    if (!m_paneCustomColorMap[slot].isEmpty()
-        && !curatedColorMaps().contains(m_paneCustomColorMap[slot]))
-        addMapRow(m_paneCustomColorMap[slot]);
-    for (const QString &qn : curatedColorMaps())
+    // The volume's own non-curated map is shown from the volume, not kept per pane.
+    const QString topMap = isVolumeLut ? current : m_paneCustomColorMap[slot];
+    if (visivo::colourmap::isListable(topMap) && !visivo::colourmap::curated().contains(topMap))
+        addMapRow(topMap);
+    for (const QString &qn : visivo::colourmap::curated())
         addMapRow(qn);
     menu->addSeparator();
-    QObject::connect(menu->addAction(u"More maps…"_s), &QAction::triggered, this,
-                     [this, slot]() { setActivePane(slot); showMoreColorMapsDialog(); });
+    QObject::connect(menu->addAction(visivo::colourmap::moreMapsLabel()), &QAction::triggered, this,
+                     [this, slot, isVolumeLut]() {
+                         setActivePane(slot);
+                         if (isVolumeLut)
+                             pickVolumeColorMap();
+                         else
+                             showMoreColorMapsDialog();
+                     });
     menu->addSeparator();
     QObject::connect(menu->addAction(u"Edit LUT…"_s), &QAction::triggered, this,
-                     [this, slot]() { setActivePane(slot); showActiveDisplayLUTEditor(); });
+                     [this, slot, isVolumeLut]() {
+                         setActivePane(slot);
+                         if (isVolumeLut)
+                             showLUTCustomizer3D();
+                         else
+                             showActiveDisplayLUTEditor();
+                     });
+    if (isVolumeLut) {
+        // The volume has no invert and no per-kind default: nothing more to offer.
+        QToolButton *volBtn = m_slots[slot].lutBtn;
+        menu->popup(volBtn ? volBtn->mapToGlobal(QPoint(0, volBtn->height())) : QCursor::pos());
+        return;
+    }
     QAction *inv = menu->addAction(u"Invert"_s);
     inv->setCheckable(true);
     inv->setChecked(activeDisplayInvert());
@@ -10605,7 +10654,7 @@ void vtkWindowCube::showMoreColorMapsDialog()
     // exec() spins a nested loop — async work could change the active pane. Re-assert the
     // pane this picker was opened for before applying.
     const int slot = m_activePane;
-    const QString picked = pickColorMapFromRegistry(activeDisplayColorMapName());
+    const QString picked = visivo::colourmap::pickFromRegistry(this, activeDisplayColorMapName());
     if (!picked.isEmpty()) {
         if (slot >= 0 && slot < 4)
             setActivePane(slot);
@@ -10616,36 +10665,15 @@ void vtkWindowCube::showMoreColorMapsDialog()
     }
 }
 
-QString vtkWindowCube::pickColorMapFromRegistry(const QString &current)
+void vtkWindowCube::pickVolumeColorMap()
 {
-    // §5.4b: the rare-case full picker — every registry colormap EXCEPT MinMax (a range
-    // mode, not a colormap). Scrollable, swatches, current pre-selected. Returns the pick,
-    // or nothing when cancelled.
-    QDialog dlg(this);
-    dlg.setWindowTitle(u"Color Maps"_s);
-    auto *lay = new QVBoxLayout(&dlg);
-    auto *list = new QListWidget(&dlg);
-    list->setIconSize(QSize(64, 12));
-    for (const auto &nm : ColorMaps::GetColorMapNames()) {
-        const QString qn = QString::fromStdString(nm);
-        if (qn == u"MinMax"_s)
-            continue;   // a range mode, never a colormap (§5.4b)
-        auto *it =
-                new QListWidgetItem(QIcon(CubeUiAssembler::buildLutPreview(qn, 64, 12)), qn, list);
-        if (qn == current)
-            list->setCurrentItem(it);
-    }
-    lay->addWidget(list, 1);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    lay->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg,
-                     [&dlg](QListWidgetItem *) { dlg.accept(); });
-    dlg.resize(280, 440);
-    if (dlg.exec() == QDialog::Accepted && list->currentItem())
-        return list->currentItem()->text();
-    return QString();
+    // exec() spins a nested loop: the combo is put back to the active map whatever came
+    // of it, so a cancelled "More maps…" does not stay on the combo.
+    const QString picked = visivo::colourmap::pickFromRegistry(this, m_activeColorMapName);
+    if (!picked.isEmpty())
+        applyColorMapByName(picked);
+    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr)
+        visivo::colourmap::show(combo, m_activeColorMapName);
 }
 
 void vtkWindowCube::flashPaneLutStrip(int slot)
@@ -10728,15 +10756,16 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                          [this](const QString &name) {
                              if (m_applyingPaneDisplay)
                                  return;
-                             if (name == u"More maps…"_s) {
-                                 // Not a real choice — open the full picker, then restore the
-                                 // combo to whatever is actually active (§5.4b).
-                                 showMoreColorMapsDialog();
-                                 updateDisplaySectionForActivePane();
-                                 return;
-                             }
-                             setActiveDisplayColorMap(name);
+                             // "More maps…" is answered on activation, below.
+                             if (!visivo::colourmap::isMoreMaps(name))
+                                 setActiveDisplayColorMap(name);
                          });
+        visivo::colourmap::bindMoreMaps(m_paneLutCombo, this, [this]() {
+            if (m_applyingPaneDisplay)
+                return;
+            showMoreColorMapsDialog();
+            updateDisplaySectionForActivePane();   // the combo back on the active map
+        });
         QObject::connect(edit, &QToolButton::clicked, this,
                          [this]() { this->showActiveDisplayLUTEditor(); });
     }
@@ -10745,12 +10774,11 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
     // decades and needs Log as much as the slice does). Each Product pane keeps
     // its own; the product remembers the last choice for its next mount.
     {
-        m_paneScaleSeg = new SegmentedToggle(page);
-        m_paneScaleSeg->addItem(u"Linear"_s);
-        m_paneScaleSeg->addItem(u"Log"_s);
-        m_paneScaleSeg->addItem(u"Sqrt"_s);   // LutScale has no Asinh; Sqrt is the DS9/CARTA stretch
-        m_paneScaleSeg->setMinimumWidth(0);
-        m_paneScaleRow = visivo::dock::makeKeyValueRow(u"Scale"_s, m_paneScaleSeg, page);
+        m_paneScaleRow = scaleSegmentRow(page, m_paneScaleSeg, this, [this](LutScale::Mode mode) {
+            if (m_applyingPaneDisplay || mode == activeDisplayScale())
+                return;
+            setActiveDisplayScale(mode);
+        });
         lay->addWidget(m_paneScaleRow);
     }
 
@@ -10785,12 +10813,6 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
             }
             setActiveDisplayRange(lo, hi);   // explicit range → locked
         });
-        QObject::connect(m_paneScaleSeg, &SegmentedToggle::currentIndexChanged, this,
-                         [this](int i) {
-                             if (m_applyingPaneDisplay)
-                                 return;
-                             setActiveDisplayScale(visivo::scaleForSegment(i));
-                         });
     }
 
     // Symmetric about 0 (Moment only) — default on for velocity (mom1).
@@ -11094,7 +11116,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
     // Keep the pane's persistent custom entry in sync with ANY non-curated current — whether
     // it arrived via More maps…, Edit LUT…, or a legacy combo — so the popover marks it and
     // the dock combo can show it. Never MinMax (a range mode, not a colormap) (§5.4b).
-    if (!cmap.isEmpty() && cmap != u"MinMax"_s && !curatedColorMaps().contains(cmap)
+    if (!cmap.isEmpty() && cmap != u"MinMax"_s && !visivo::colourmap::curated().contains(cmap)
         && m_activePane >= 0 && m_activePane < 4)
         m_paneCustomColorMap[m_activePane] = cmap;
     if (m_paneLutCombo && !cmap.isEmpty()) {
@@ -11104,7 +11126,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
         const QString custom =
                 (m_activePane >= 0 && m_activePane < 4) ? m_paneCustomColorMap[m_activePane]
                                                         : QString();
-        showColourMapInPicker(m_paneLutCombo, cmap, custom);
+        visivo::colourmap::show(m_paneLutCombo, cmap, custom);
     }
     if (m_paneRangeMin)
         m_paneRangeMin->setValue(activeDisplayRangeLo());
@@ -16517,10 +16539,8 @@ void vtkWindowCube::changeCubeColor()
             this->applyColorMapByName(palette);
             // Sync the sidebar combo so the two paths stay consistent.
             if (m_uiAssembler) {
-                if (auto *c = m_uiAssembler->lutCombo()) {
-                    const QSignalBlocker b(c);
-                    c->setCurrentText(palette);
-                }
+                if (auto *c = m_uiAssembler->lutCombo())
+                    visivo::colourmap::show(c, palette);
             }
         }
     }
@@ -17383,7 +17403,7 @@ void vtkWindowCube::updateCuttingPlaneOpacityRowVisibility()
 
 void vtkWindowCube::setCuttingPlaneColorMap(const QString &name)
 {
-    if (name.isEmpty() || name == u"More maps…"_s)
+    if (name.isEmpty() || name == visivo::colourmap::moreMapsLabel())
         return;
     // The slice's own table, exactly as the 2-D Display sets it: the slice follows, and
     // so do the strips of the panes that show it.
@@ -17402,7 +17422,7 @@ void vtkWindowCube::syncCuttingPlaneLutPicker()
         return;
     const QSignalBlocker block(m_planeLutCombo);
     // A map outside the curated six is a real entry on top, as in the 2-D Display.
-    showColourMapInPicker(m_planeLutCombo, this->m_activeSliceLutName, this->m_activeSliceLutName);
+    visivo::colourmap::show(m_planeLutCombo, this->m_activeSliceLutName, this->m_activeSliceLutName);
 }
 
 void vtkWindowCube::onSliceLutChanged()
@@ -17534,6 +17554,7 @@ void vtkWindowCube::applyCube3dMode()
     // change, Edit, a unit switch, a threshold, a swap of the data, Local/Remote. In
     // Isosurface mode none of them may show the volume (or the volume's bar) while a
     // surface is there, even for the moment before the next one arrives.
+    this->refresh3dPaneLutStrips();   // the 3-D swatch is a Volume-mode control
     if (!ui->actionIsosurface || !ui->vtkCube || !ui->vtkCube->renderWindow())
         return;
     auto *renderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer();
@@ -18040,8 +18061,49 @@ std::pair<float, float> vtkWindowCube::thresholdSpan() const
     return { std::min(this->lowerBound, static_cast<float>(range->first)), this->upperBound };
 }
 
+void vtkWindowCube::syncVolumeScaleRow()
+{
+    if (!m_volumeScaleSeg)
+        return;
+    const QSignalBlocker block(m_volumeScaleSeg);   // showing the state, not choosing it
+    m_volumeScaleSeg->setCurrentIndex(visivo::scaleSegment(this->m_volumeScaleMode));
+}
+
+void vtkWindowCube::setVolumeScale(LutScale::Mode mode)
+{
+    if (mode == this->m_volumeScaleMode || this->m_activeColorMapName.isEmpty()) {
+        this->syncVolumeScaleRow();
+        return;
+    }
+    this->m_volumeScaleMode = mode;
+    // A stretch the user chose: the masked-view default (Sqrt) does not replace it.
+    this->m_defaultScalePlain = false;
+    if (this->m_volumeLutUserRange && this->m_volumeTypedRange[1] > this->m_volumeTypedRange[0]) {
+        // A Min..Max typed in the editor stays: the same map and range, the new stretch,
+        // built as the editor builds it (applyVolumeLutToPipeline would take the data's).
+        // The typed values, not the table: a Log table has floored a Min <= 0.
+        const std::string name = this->m_activeColorMapName.toStdString();
+        LutScale::build(this->lutVolume, name, mode, this->m_volumeTypedRange[0],
+                        this->m_volumeTypedRange[1], this->m_volumeScaleGamma);
+        ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
+        this->volumeColorTransferFunction->SetObjectName(name);
+        this->refreshVolumeColorbar();   // the bar's ticks and an open LUT panel
+        this->onVolumeScaleChanged(/*rebuildColours=*/false);
+        // The editor, if open, shows the stretch chosen here (the false above leaves it).
+        if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+            this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
+    } else {
+        this->onVolumeScaleChanged();
+    }
+    if (ui->vtkCube->renderWindow())
+        ui->vtkCube->renderWindow()->Render();
+}
+
 void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
 {
+    // The Display page's Scale row shows the stretch whoever set it: the editor, a linked
+    // view, a series step, the automatic Log/Sqrt.
+    this->syncVolumeScaleRow();
     // Colours: the map rebuilt with the stretch (applyVolumeLutToPipeline reads
     // m_volumeScaleMode).
     if (rebuildColours && !this->m_activeColorMapName.isEmpty())
