@@ -6,7 +6,7 @@
 // On a cube above the full-resolution threshold the window shows a strided
 // preview, and the live spectrum used to be read out of it at the slice's
 // FULL-resolution pixel: outside the preview's (smaller) extent there was
-// nothing, so the pane stayed empty and Pin Spectrum stayed greyed, and in its
+// nothing, so the pane stayed empty and Keep (+) stayed off, and in its
 // lower-left corner the curve came from the wrong line of sight. One line of
 // sight is small, so it is asked of the backend instead (POST
 // /v1/spectral/probe), as the slice itself is.

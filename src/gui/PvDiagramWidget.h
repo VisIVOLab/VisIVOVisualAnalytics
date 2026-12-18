@@ -16,6 +16,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QSpinBox;
 class QFrame;
 class QScrollArea;
@@ -104,6 +105,10 @@ public:
     bool setColourMap(const QString &name);
     QString colourMap() const { return m_colourMap; }
 
+    /// Whether the path is being edited on the image (the Extract PV Diagram tool is armed on
+    /// it): shown on the Edit path button, without sending editPathToggled().
+    void setPathEditing(bool editing);
+
     /// The diagram's set of contours (issue #681): switched on, edited and
     /// exported from the cube's shared Contours tool (ContourToolBlock); this
     /// widget only holds the set and draws it on its axes (QCPCurve), from the
@@ -153,6 +158,8 @@ signals:
     void pathFromRegionRequested();
     void smoothChanged(bool smooth);
     void newPathRequested();
+    /// Edit path was switched on or off: the tool that edits the path on the image follows.
+    void editPathToggled(bool editing);
     void saveFitsRequested();
     /// Log was asked for, or held over a new cut, on a diagram with no positive
     /// value; the stretch is (or stays) linear.
@@ -235,6 +242,7 @@ private:
     double          m_stepArcsec { 0.0 };
     SpectralRangeInput m_lastRange;   ///< what the range controls last said
     QCheckBox      *m_smoothCheck{ nullptr };
+    QPushButton    *m_editPathBtn{ nullptr };
     QComboBox      *m_rangeMode  { nullptr };
     QLineEdit      *m_rangeFrom  { nullptr };
     QLineEdit      *m_rangeTo    { nullptr };

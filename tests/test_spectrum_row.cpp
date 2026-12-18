@@ -422,7 +422,7 @@ void TestSpectrumRow::probeText_liveHeldAndKept()
 
 void TestSpectrumRow::probeText_heldNeverSaysPinned()
 {
-    // "Pin Spectrum" keeps a curve; a frozen probe is held. One word for each.
+    // "Keep (+)" keeps a curve; a frozen probe is held. One word for each.
     const QString held = sr::probeStateText(sr::ProbeState::Held, 1, 2);
     QVERIFY(!held.contains(u"pinned"_s, Qt::CaseInsensitive));
     QVERIFY(!held.contains(u"click again"_s, Qt::CaseInsensitive));
@@ -446,7 +446,7 @@ void TestSpectrumRow::keepChoice_probeOnly()
 {
     using K = sr::LiveKind;
     QCOMPARE(sr::keepChoice(K::Probe, true, true, false, false).kind, K::Probe);
-    // A probe in the row with nothing probed to save: off (Pin Spectrum is off too).
+    // A probe in the row with nothing probed to save: off.
     QVERIFY(!sr::keepChoice(K::Probe, true, false, false, false).enabled());
 }
 
@@ -466,6 +466,50 @@ void TestSpectrumRow::keepChoice_keptOnlyOffersNothing()
     // Only kept curves in the row: keeping again would copy one, so Keep is off even though a
     // probed curve is still in memory.
     QVERIFY(!sr::keepChoice(K::None, false, true, false, true).enabled());
+}
+
+void TestSpectrumRow::keepChoice_aKeptCurveIsNotOfferedTwice()
+{
+    // The model of the window: keeping adds one product and marks the probed curve as kept; the
+    // curve then survives a repeat reading of the same pixel, and not a different pixel or
+    // rescaled numbers.
+    using K = sr::LiveKind;
+    int products = 0;
+    bool kept = false;
+    const auto keepClick = [&]() {
+        // The row's Keep (+): what the button does is gated by keepChoice (probe in the row, a
+        // probed curve that is not kept yet).
+        if (sr::keepChoice(K::Probe, true, /*probeHasCurve=*/!kept, false, false).kind == K::Probe) {
+            ++products;
+            kept = true;
+        }
+    };
+    keepClick();
+    keepClick();   // the same curve again, by any path
+    QCOMPARE(products, 1);
+    QVERIFY(!sr::keepChoice(K::Probe, true, !kept, false, false).enabled());
+
+    // The same pixel read again with the same numbers: still the kept curve.
+    kept = sr::keptCurveSurvives(kept, /*samePixel=*/true, /*sameValues=*/true);
+    keepClick();
+    QCOMPARE(products, 1);
+
+    // A new pixel (or numbers rescaled by a unit switch) is a new curve: Keep (+) is on again.
+    kept = sr::keptCurveSurvives(kept, /*samePixel=*/false, true);
+    QVERIFY(!kept);
+    keepClick();
+    QCOMPARE(products, 2);
+    kept = sr::keptCurveSurvives(kept, true, /*sameValues=*/false);
+    QVERIFY(!kept);
+    QVERIFY(!sr::keptCurveSurvives(false, true, true));   // never kept: not kept
+}
+
+void TestSpectrumRow::keepChoice_aKeptRegionSpectrumIsNotOfferedTwice()
+{
+    using K = sr::LiveKind;
+    // regionKeepable is false once the region's spectrum has its product.
+    QVERIFY(sr::keepChoice(K::Region, false, false, true, true).enabled());
+    QVERIFY(!sr::keepChoice(K::Region, false, false, true, false).enabled());
 }
 
 void TestSpectrumRow::keepChoice_bothFollowTheSelectedPlot()

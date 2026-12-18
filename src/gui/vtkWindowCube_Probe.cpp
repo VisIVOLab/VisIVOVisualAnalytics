@@ -308,8 +308,8 @@ void vtkWindowCube::toggleProbeFreeze()
     if (this->probeFrozen) {
         this->statusBar()->showMessage(
                 u"Spectrum held at pixel (%1, %2) - click the slice to resume tracking. Ending the "
-                u"tool keeps this spectrum in Session Data; Keep (+) in the Spectra row "
-                u"(Tools \u25B8 Spectral \u25B8 Pin Spectrum) keeps it now."_s
+                u"tool keeps this spectrum in Session Data; Keep (+) in the Spectra row keeps it "
+                u"now."_s
                         .arg(this->probeVoxel[0])
                         .arg(this->probeVoxel[1]),
                 10000);
@@ -637,7 +637,7 @@ void vtkWindowCube::requestProbeSpectrumFromBackend()
 {
     if (this->remoteDatasetId.isEmpty() || this->remoteBackendUrl.isEmpty())
         return;   // nothing to ask: the window's own cube is all there is
-    // The curve kept for Pin Spectrum (and for the promotion when the tool
+    // The curve kept by Keep (+) (and for the promotion when the tool
     // ends on a frozen probe) is another pixel's until the reply lands: it is
     // dropped, so neither can save pixel A's spectrum for a click on B.
     if (!this->m_lastProbeValues.isEmpty()
@@ -645,7 +645,7 @@ void vtkWindowCube::requestProbeSpectrumFromBackend()
             || this->m_lastProbeVoxel[1] != this->probeVoxel[1])) {
         this->m_lastProbeKey.clear();
         this->m_lastProbeValues.clear();
-        this->applyMomentToolGate();   // Pin Spectrum waits for the reply
+        this->syncRowChrome();   // Keep (+) waits for the reply
     }
     if (const auto start = this->m_probeFetch.request({ this->probeVoxel[0], this->probeVoxel[1] }))
         this->startProbeSpectrumFetch(*start);
@@ -724,23 +724,28 @@ void vtkWindowCube::applyProbeSpectrum(const QVector<double> &spectral,
                                          this->selectedFrameAxisTitle(1), axis1);
     }
 
-    // Remember this spectrum so "Pin Spectrum" can promote it to a stable product.
+    // Remember this spectrum so Keep (+) can promote it to a stable product.
+    // The same pixel with the same numbers is the curve already kept (a repeat reply for the
+    // frozen pixel); anything else is a NEW curve that whatever was saved before does not cover.
     const bool hadProbeSpectrum = !this->m_lastProbeValues.isEmpty();
+    const bool wasKept = this->m_lastProbeSpectrumPinned;
+    this->m_lastProbeSpectrumPinned = visivo::spectrumrow::keptCurveSurvives(
+            wasKept, this->m_lastProbeVoxel[0] == voxel[0] && this->m_lastProbeVoxel[1] == voxel[1],
+            this->m_lastProbeValues == values);
+    if (!this->m_lastProbeSpectrumPinned)
+        this->m_lastProbeSpectrumProduct.clear();
     this->m_lastProbeKey = spectral;
     this->m_lastProbeValues = values;
-    // A NEW curve: whatever was saved before does not cover this one.
-    this->m_lastProbeSpectrumPinned = false;
-    this->m_lastProbeSpectrumProduct.clear();
     this->m_lastProbeXLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s
                                                                   : this->spectralAxisTitle();
     this->m_lastProbeYLabel = this->intensityAxisLabel();
     this->m_lastProbeContext = wcsLabel;
     this->m_lastProbeVoxel = voxel;
 
-    // Pin Spectrum is gated on there BEING a probed spectrum; re-gate only when
-    // that flipped, since this runs on every probe update (2-D moves and 3-D picks).
-    if (hadProbeSpectrum != !this->m_lastProbeValues.isEmpty())
-        this->applyMomentToolGate();
+    // Keep (+) follows the probed curve and whether it is kept; this runs on every probe update
+    // (2-D moves and 3-D picks), so the row chrome is refreshed only when that changed.
+    if (wasKept != this->m_lastProbeSpectrumPinned || !hadProbeSpectrum)
+        this->syncRowChrome();
 
     const QString pixelLabel = u"px (%1, %2)"_s.arg(voxel[0]).arg(voxel[1]);
     this->updateLiveSpectrumPane(spectral, values, pixelLabel, /*evenIfFrozen=*/fetched);

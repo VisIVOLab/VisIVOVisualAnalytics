@@ -817,7 +817,7 @@ private:
     };
     QHash<QString, Product2D> m_products2d;
 
-    // #5: a 1-D spectrum product (Pin Spectrum, region spectrum). Like Product2D but the
+    // #5: a 1-D spectrum product (Keep (+), region spectrum). Like Product2D but the
     // renderable payload is two parallel vectors rendered by a per-slot ProfileWidget — the
     // FIRST product kind that is NOT a 2-D image, so ViewId::Product now dispatches on the
     // product's renderer ("spectrum1d" → ProfileWidget, else "image2d"/"moment2d" → Pane2DView).
@@ -937,7 +937,7 @@ private:
     QPointer<QWidget> m_rowTracks;            ///< the plots, stacked (the scroll area's widget)
     QPointer<QComboBox> m_rowModeCombo;
     /// The row header's own controls, for what the plots' chrome does not have: keeping a
-    /// spectrum (Pin Spectrum), the live region spectrum's keep / overlay actions, and the
+    /// spectrum (Keep (+)), the live region spectrum's keep / overlay actions, and the
     /// many-line fit. The hint says how to get a second curve while there is one live one.
     QPointer<class QToolButton> m_rowKeepBtn;
     QPointer<class QToolButton> m_rowRegionsBtn;
@@ -987,7 +987,8 @@ private:
     /// (m_products2d), a spectrum (m_products1d), or the PV diagram. Centralises the predicate
     /// used by activateSessionView / showProductInPane / the Show-in menu.
     bool isPaneRenderableProduct(const QString &productId) const;
-    /// #5: capture the current probe spectrum as a pinned 1-D product (Pin Spectrum).
+    /// #5: keep the current probe spectrum as a 1-D product (the Spectra row's Keep (+)). A
+    /// curve that is already kept is not kept again.
     void pinCurrentSpectrum();
     /// #5: promote a 2-D generator result (Line-width, …) to a first-class IMAGE product —
     /// cache it in m_products2d, register it (renderer "image2d"), and mount it in a free pane
@@ -1009,7 +1010,7 @@ private:
     // product), NOT a floating window. Started/stopped with the probe tool; updated on hover.
     QString m_spectrumLiveId;   ///< the transitory live product id (empty when the tool is off)
     /// The current probed curve has already been promoted to a SPEC product by an
-    /// explicit "Pin Spectrum", so ending the tool must not register it again.
+    /// Keep (+), so ending the tool must not register it again and Keep (+) is off for it.
     /// Cleared whenever updateProbePlot() writes a NEW curve.
     bool m_lastProbeSpectrumPinned{ false };
     /// Label of that product ("Spectrum 2"), so the pane can SAY the curve is
@@ -1041,7 +1042,7 @@ private:
     /// The voxel the cached probe spectrum was taken at — probeVoxel itself keeps
     /// following the cursor after the probe stops, so a later pin must not read it.
     std::array<int, 3> m_lastProbeVoxel{ -1, -1, -1 };
-    int m_pinnedSpectrumCount{ 0 };   ///< suffix for the next Pin Spectrum product id/label
+    int m_pinnedSpectrumCount{ 0 };   ///< suffix for the next kept probe spectrum id/label
     int m_stackCount{ 0 };            ///< suffix for the next Stack SPEC product (each is distinct)
 
     void ensureMomentStats(Product2D &p);          ///< compute + cache the product's whole-map stats
@@ -1303,12 +1304,11 @@ private:
     // Two Tools entries were created as locals; kept so cubeTools() can list
     // them alongside the rest.
     /// Tooltips of every gated tool as first seen, so the pane gate can put them
-    /// back instead of clearing them (the 3-D-only tools, Pin Spectrum, Export
+    /// back instead of clearing them (the 3-D-only tools, Export
     /// Region, Send Slice to Image Viewer, Link Views — each carries an
     /// explanatory sentence the gate temporarily replaces with its reason).
     QHash<QAction *, QString> m_toolBaseTooltips;
 
-    QPointer<QAction> m_actPinSpectrum;
     QPointer<QAction> m_actOpenInVR;
     /// Tools ▸ Views ▸ Open in VR Headset…: the backend's WebXR page on a Quest
     /// through adb, in this window's backend session (issue #172). Not the
@@ -1935,7 +1935,12 @@ protected:
     void applyLiveRegionOverlay(class ProfileWidget *plot);
     void pushLiveRegionOverlay();   ///< ...on every pane showing the live spectrum
     QString liveRegionCubeKey() const;
+    /// Keep (+) on the region's live spectrum. A spectrum that is already kept is not kept
+    /// again (liveRegionSpectrumKept()).
     void keepLiveRegionSpectrum();
+    /// True when the live region spectrum, as it is now (same geometry, same cube), already
+    /// has its product: Keep (+) is off for it.
+    bool liveRegionSpectrumKept() const;
     /// Makes a SPEC product of region @p id from its FULL-resolution spectrum:
     /// the live cache's, or one asked of the backend first (never the 3-D
     /// preview's samples, unless the cube has no backend to ask). A product
@@ -3312,7 +3317,7 @@ protected:
     void requestProbeSpectrumFromBackend();
     void startProbeSpectrumFetch(const visivo::ProbeFetchGate::Start &start);
     /// Show @p values (along @p spectral) as the probe's spectrum at @p voxel:
-    /// the live pane, and what Pin Spectrum keeps.
+    /// the live pane, and what Keep (+) keeps.
     /// @p fetched: a backend reply, which may land after the probe was frozen
     /// on its pixel; it is shown all the same (it is that pixel's curve).
     void applyProbeSpectrum(const QVector<double> &spectral, const QVector<double> &values,

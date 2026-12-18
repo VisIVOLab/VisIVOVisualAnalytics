@@ -424,7 +424,7 @@ inline QString curveColour(int index)
 enum class ProbeState { Live, Held, Kept };
 
 /// The header text of the live probe spectrum, the same for a pane's qualifier and the row's.
-/// "Held" is the frozen probe: the word "pinned" is left to Pin Spectrum, which keeps a curve.
+/// "Held" is the frozen probe: the word "pinned" is left to Keep (+), which keeps a curve.
 inline QString probeStateText(ProbeState state, int px, int py, const QString &keptAs = QString())
 {
     const QString pixel = QStringLiteral("pixel (%1, %2)").arg(px).arg(py);
@@ -454,9 +454,9 @@ struct KeepChoice
 /// is already kept (that would copy it) and never an old probe whose curve is not on screen.
 ///  - @p selectedLive: the live kind the selected plot draws as its main curve, None for a kept one.
 ///  - @p probeInRow / @p probeHasCurve: the live probe spectrum is in the row, and there is a
-///    probed curve for Pin Spectrum to save.
+///    probed curve that is not kept yet (a kept one is not offered again).
 ///  - @p regionInRow / @p regionKeepable: the live region spectrum is in the row, and its region
-///    can be analysed now.
+///    can be analysed now and its spectrum is not already kept.
 /// The selected plot's own live curve wins; otherwise the probe, then the region.
 inline KeepChoice keepChoice(LiveKind selectedLive, bool probeInRow, bool probeHasCurve,
                              bool regionInRow, bool regionKeepable)
@@ -472,6 +472,15 @@ inline KeepChoice keepChoice(LiveKind selectedLive, bool probeInRow, bool probeH
     if (region)
         return { LiveKind::Region };
     return {};
+}
+
+/// Whether the probe's curve stays "kept" when a new reading is written. It does for the same
+/// pixel with the same numbers (the backend's reply for the frozen pixel, a repaint); a
+/// different pixel, or numbers rescaled by a unit switch, is a new curve that Keep (+) may keep
+/// again. Without this, a repeat reading re-armed Keep (+) and the same curve was kept twice.
+inline bool keptCurveSurvives(bool wasKept, bool samePixel, bool sameValues)
+{
+    return wasKept && samePixel && sameValues;
 }
 
 /// The one line shown while the row holds a single live curve: how to get a second one. Empty

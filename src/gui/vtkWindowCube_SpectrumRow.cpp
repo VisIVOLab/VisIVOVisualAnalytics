@@ -194,18 +194,19 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
                                                  QString::fromLatin1(VisivoTheme::kPrimary()),
                                                  QString::fromLatin1(VisivoTheme::kOutline()),
                                                  QString::fromLatin1(VisivoTheme::kOutlineVariant()));
-    // Keep (+): the existing Pin Spectrum, so the curve stays and the next click adds another.
+    // Keep (+): the one way to keep a spectrum (probe or region); the curve stays in the row and
+    // the next click adds another. A curve already kept is not offered again.
     m_rowKeepBtn = new QToolButton();
     m_rowKeepBtn->setText(u"Keep (+)"_s);
     m_rowKeepBtn->setStyleSheet(headerButtonCss);
     m_rowKeepBtn->setCursor(Qt::PointingHandCursor);
     m_rowKeepBtn->setToolTip(
-            u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ Pin Spectrum). "
+            u"Keep this spectrum as a product in Session Data. "
             u"It stays in the row, and the next click on the slice adds another curve beside it."_s);
     if (row.controls)
         row.controls->addWidget(m_rowKeepBtn);
     QObject::connect(m_rowKeepBtn, &QToolButton::clicked, this, [this]() {
-        // The live curve the row shows: the probe's goes through Pin Spectrum, the region's
+        // The live curve the row shows: the probe's is kept as it is, the region's goes
         // through the same path as Analyse Region.
         switch (this->rowKeepChoice().kind) {
         case sr::LiveKind::Probe:
@@ -813,10 +814,13 @@ sr::KeepChoice vtkWindowCube::rowKeepChoice() const
     }
     const bool probeInRow = !m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId);
     const bool regionInRow = !m_regionLiveId.isEmpty() && m_rowSpectra.contains(m_regionLiveId);
-    // The probe's curve is in memory: Pin Spectrum's menu entry is off while the cube reloads
-    // after a unit switch, but the curve (already rescaled) can be kept at once.
-    return sr::keepChoice(selected, probeInRow, !m_lastProbeValues.isEmpty(),
-                          regionInRow, m_regionLiveRegionId >= 0 && m_regions.find(m_regionLiveRegionId));
+    // The probe's curve is in memory (already rescaled after a unit switch), so it can be kept
+    // at once, unless it is kept already. The region's is not offered again while a product of
+    // this very spectrum is there.
+    const bool regionOpen = m_regionLiveRegionId >= 0 && m_regions.find(m_regionLiveRegionId);
+    return sr::keepChoice(selected, probeInRow,
+                          !m_lastProbeValues.isEmpty() && !m_lastProbeSpectrumPinned, regionInRow,
+                          regionOpen && !this->liveRegionSpectrumKept());
 }
 
 void vtkWindowCube::syncRowChrome()
@@ -827,8 +831,8 @@ void vtkWindowCube::syncRowChrome()
         const QSignalBlocker block(m_rowModeCombo);
         m_rowModeCombo->setCurrentIndex(m_rowModeCombo->findData(int(m_rowMode)));
     }
-    // Keep (+) keeps the live curve the row shows: Pin Spectrum for the probe's, Analyse Region
-    // for the region's. Off when the row holds only kept curves.
+    // Keep (+) keeps the live curve the row shows: the probe's as a spectrum, the region's like
+    // Analyse Region. Off when the row holds only kept curves.
     if (m_rowKeepBtn) {
         const sr::KeepChoice keep = this->rowKeepChoice();
         m_rowKeepBtn->setEnabled(keep.enabled());
@@ -837,9 +841,8 @@ void vtkWindowCube::syncRowChrome()
                         ? u"Keep this region's spectrum as a product in Session Data, with its "
                           u"statistics (the same as Analyse Region). It stays in the row."_s
                 : keep.kind == sr::LiveKind::Probe
-                        ? u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ "
-                          u"Pin Spectrum). It stays in the row, and the next click on the slice "
-                          u"adds another curve beside it."_s
+                        ? u"Keep this spectrum as a product in Session Data. It stays in the "
+                          u"row, and the next click on the slice adds another curve beside it."_s
                         : u"Keep a live spectrum as a product in Session Data. Probe a pixel "
                           u"(Extract Spectrum) or select a region first."_s);
     }

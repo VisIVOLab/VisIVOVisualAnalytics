@@ -487,10 +487,9 @@ void ProfileWidget::buildSpectrumHeader()
             u"so zoom on the line first. Enabled once connected."_s);
     m_btnFit->setEnabled(!m_backendUrl.isEmpty());
     // Pin / Clear-pins: overlay several regions' spectra for comparison.
-    // "Compare", NOT "Pin Spectrum": the cube viewer's Tools list has a Pin
-    // Spectrum of its own that SAVES the curve as a product in Session Data.
-    // Two buttons with one label doing two different things had the user pin a
-    // spectrum expecting to find it in Session Data and get a coloured overlay.
+    // "Compare", NOT "Pin"/"Keep": the Spectra row's Keep (+) SAVES the curve as a product
+    // in Session Data. Two buttons with one label doing two different things had the user
+    // pin a spectrum expecting to find it in Session Data and get a coloured overlay.
     m_btnPin = new QPushButton(u"Compare"_s);
     m_btnPin->setStyleSheet(pillCss);
     m_btnPin->setCursor(Qt::PointingHandCursor);
@@ -498,7 +497,7 @@ void ProfileWidget::buildSpectrumHeader()
             u"Keep the current spectrum on the plot as a comparison curve. Draw another\n"
             u"region (or move the probe) and its spectrum overlays on top, so several\n"
             u"can be compared on the same axes. Each gets its own colour.\n\n"
-            u"Display only - this does NOT save a product. Use Tools ▸ Spectral ▸ Pin Spectrum for that."_s);
+            u"Display only - this does NOT save a product. Use Keep (+) in the Spectra row for that."_s);
     m_btnClearPins = new QPushButton(u"Clear Overlays"_s);
     m_btnClearPins->setStyleSheet(pillCss);
     m_btnClearPins->setCursor(Qt::PointingHandCursor);

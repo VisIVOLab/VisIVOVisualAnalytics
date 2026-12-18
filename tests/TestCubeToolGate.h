@@ -17,7 +17,6 @@ private slots:
     void regionTools_alsoOnAnySkyMap();
     void noViews_disablesBothFamilies();
 
-    void pinSpectrum_followsTheProbedSpectrumOnly();
     void exportRegion_followsRegionExistence();
     void regionList_selectionAndUndoGates();
     void sendSlice_followsAnOpenImageViewer();

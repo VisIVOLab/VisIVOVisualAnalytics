@@ -571,8 +571,8 @@ Rules that decide availability:
   and keeps taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
   armed tool); with nothing armed it closes a lasso that another tool paused (its selection
   and controls), and then restores a maximised pane.
-- Some tools depend on state: *Pin Spectrum* needs a probed spectrum, *Export
-  Region* a region, *Analyse Region* and *Delete Region*
+- Some tools depend on state: *Export
+  Region* needs a region, *Analyse Region* and *Delete Region*
   a selected region (*Region Properties…* is the right-click menu of a region and its
   double-click, not a tool), *Overlay Slice on an Open Image* an open image viewer.
 - A tool that runs once (*Compute Moment*, *Estimate Noise*, *Channel Maps*, the line-width
@@ -580,8 +580,11 @@ Rules that decide availability:
   Voids*, *Gaussian Components*, *CO Isotopologues (LTE)*) is lit only while its settings are
   open in *Inspector ▸ Parameters*: once it has produced its result its button goes off and its
   settings close, and *Estimate Noise* leaves its region outlined while the result window is
-  open. A run that fails, a baseline that carries a warning, and the tools whose settings hold
-  the result (*Spectral Line Fit*) keep the settings open. *Show Contours* goes off when its
+  open. A run that fails or is cancelled, and the tools whose settings hold the result
+  (*Spectral Line Fit*), keep the settings open. *Extract PV Diagram* goes off when the path is
+  finished and its diagram is up; the path stays on the image, and *Edit path* in the diagram
+  (or *Extract PV Diagram* again) edits it. Region shapes, the pixel probe and the Kinematic
+  Lasso stay armed until you switch them off. *Show Contours* goes off when its
   last contour set (shown or hidden) is deleted, or its map removed, unless the box is on
   another source you are setting up. Only a run started from the settings on screen closes
   them: a copilot or recipe run, or a run that ends after you closed and reopened the tool,
@@ -608,8 +611,6 @@ Rules that decide availability:
   In the *Remote* 3-D view only the cutting plane can be picked (the picture
   is the backend's, with no volume of its own to read): show the plane, click
   on it, and the spectrum is that of the voxel under the click, as in Local.
-- *Pin Spectrum*: saves the current probed spectrum as a product, in the
-  spectrum row beside the live one.
 - *Extract PV Diagram…*: position-velocity diagram along a path. See
   [Regions, PV diagrams, noise](region-pv-noise.md).
 - *Line-width Map*, *Baseline Subtraction*, *Stack Cubes to a Spectrum*,

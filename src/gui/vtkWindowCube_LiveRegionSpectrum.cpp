@@ -835,6 +835,19 @@ void vtkWindowCube::keepAllStep(std::shared_ptr<KeepAllState> st)
     });
 }
 
+bool vtkWindowCube::liveRegionSpectrumKept() const
+{
+    const visivo::regions::Region *region =
+            m_regionLiveRegionId >= 0 ? this->m_regions.find(m_regionLiveRegionId) : nullptr;
+    if (!region)
+        return false;
+    const QString key = visivo::liveregion::KeptLedger::key(
+            visivo::liveregion::geometrySignature(*region), this->liveRegionCubeKey());
+    return !m_keptSpectra.find(m_regionLiveRegionId, key, [this](const QString &p) {
+                return m_products1d.contains(p);
+            }).isEmpty();
+}
+
 void vtkWindowCube::keepLiveRegionSpectrum()
 {
     // The same as Analyse Region: the statistics, the region in the product's
@@ -843,6 +856,12 @@ void vtkWindowCube::keepLiveRegionSpectrum()
     // it is read with.
     if (m_regionLiveRegionId < 0 || !this->m_regions.find(m_regionLiveRegionId))
         return;
+    if (this->liveRegionSpectrumKept()) {
+        this->statusBar()->showMessage(
+                u"This region's spectrum is already kept. Move or edit the region to keep another."_s,
+                4000);
+        return;
+    }
     vtkRenderWindow *win = this->regionAnalysisWin();
     if (!win) {
         this->statusBar()->showMessage(
@@ -862,4 +881,5 @@ void vtkWindowCube::keepLiveRegionSpectrum()
                                              *this->m_regions.find(m_regionLiveRegionId)),
                                      this->liveRegionCubeKey()),
                              pid);
+    this->syncRowChrome();   // Keep (+) is off for a spectrum that is kept now
 }

@@ -1043,7 +1043,7 @@ legitimate:
 
 | `renderer` | Row means | Tools |
 |---|---|---|
-| `moment2d` / `image2d` / `spectrum1d` / `pvdiagram` | mountable in a pane | Moment, Line-Width, PV, Extract/Pin Spectrum, region spectra, Stack |
+| `moment2d` / `image2d` / `spectrum1d` / `pvdiagram` | mountable in a pane | Moment, Line-Width, PV, Extract Spectrum/Keep (+), region spectra, Stack |
 | *(empty)* | a **measurement**: the numbers live in Provenance, and the row re-opens them as a result window | Estimate Noise, region 2-D statistics |
 | *(empty, with `window`)* | its own window, raised on activation | Channel Maps |
 | *(empty, with an `Output path` param)* | a file, reopenable via the row menu | Baseline-subtracted cube |
@@ -1267,9 +1267,7 @@ Tools menu and Inspector ▸ Analysis are both built from:
   pane, the two 3-D tools need `View3D`. Gating on the *active* pane instead
   (the first implementation) forced the user to keep switching: select the
   spectrum pane to reach its controls and the slice tools greyed out.
-- **state gates** — Pin Spectrum needs a probed spectrum (`m_lastProbeValues`,
-  written by `updateProbePlot()`, which both the 2-D probe and the 3-D pick
-  feed), Export Region a region, Overlay Slice on an Open Image an open
+- **state gates** — Export Region needs a region, Overlay Slice on an Open Image an open
   `vtkWindowImage`, Link Views a link target (>1 pane or >1 cube window).
 - a disabled action always carries the **reason** as its tooltip/status tip, and
   `m_toolBaseTooltips` restores its own text when the gate lifts.
@@ -1418,8 +1416,10 @@ pane under the 1 / 2 / 4 grid:
   live spectrum. `spectrumProductOf()` maps a `ProfileWidget` back to its
   product.
 - **Row header.** Keep (+) acts on the live curve the row shows
-  (`SpectrumRowModel.h::keepChoice()`): Pin Spectrum for the probe's, Analyse
-  Region for the region's, off when the row holds only kept curves. `Region ▾`
+  (`SpectrumRowModel.h::keepChoice()`): the probe's curve (`m_lastProbeValues`,
+  written by `applyProbeSpectrum()`, which both the 2-D probe and the 3-D pick feed), Analyse
+  Region for the region's; off when the row holds only kept curves and for a curve already
+  kept (`keptCurveSurvives()`, `liveRegionSpectrumKept()`). There is no Pin Spectrum tool. `Region ▾`
   reuses the Tools ▸ Regions actions, `Fit Lines…` mirrors `m_actLineFit`. The
   hint (`keepHint()`) shows while the row holds one live curve.
 - **Remove.** A right-click on a curve (`ProfileWidget::curveMenuRequested`,

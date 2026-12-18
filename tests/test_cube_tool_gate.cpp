@@ -89,14 +89,6 @@ void TestCubeToolGate::noViews_disablesBothFamilies()
 }
 
 // ── State gates ──────────────────────────────────────────────────────────────
-void TestCubeToolGate::pinSpectrum_followsTheProbedSpectrumOnly()
-{
-    Inputs in = layout(true, true);
-    QVERIFY(!evaluate(in).pinSpectrum);
-    in.haveProbeSpectrum = true;
-    QVERIFY(evaluate(in).pinSpectrum);
-}
-
 void TestCubeToolGate::exportRegion_followsRegionExistence()
 {
     Inputs in = layout(true, false);
@@ -153,17 +145,14 @@ void TestCubeToolGate::linkViews_followsLinkTargets()
 
 void TestCubeToolGate::stateGates_ignoreTheLayout()
 {
-    // A probed spectrum stays pinnable, a region stays exportable and contours
-    // stay sendable whatever is on screen — including a layout with neither the
-    // slice nor the 3-D view in it (the region geometry, the probed curve and the
-    // other window all outlive the pane the tool was used in).
+    // A region stays exportable and contours stay sendable whatever is on screen,
+    // including a layout with neither the slice nor the 3-D view in it (the region
+    // geometry and the other window outlive the pane the tool was used in).
     Inputs in = layout(false, false);
-    in.haveProbeSpectrum = true;
     in.haveRegion = true;
     in.imageViewerOpen = true;
     in.haveLinkTargets = true;
     const Decision d = evaluate(in);
-    QVERIFY(d.pinSpectrum);
     QVERIFY(d.exportRegion);
     QVERIFY(d.sendSliceToImageViewer);
     QVERIFY(d.linkViews);
