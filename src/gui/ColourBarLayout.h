@@ -49,6 +49,15 @@ inline QString widestThresholdCaption()
     return QStringLiteral("threshold -8.88e-88 < Min");
 }
 
+/// The tick label every full bar keeps room for, whatever its own labels are, so that the bars
+/// of all the panes have the same width and their colour strips stand the same distance from
+/// the pane's edge (#993). The widest form the labels take: a signed mantissa with three
+/// decimals and a two-digit exponent (labelReserve may ask for more, for a range that needs it).
+inline QString worstCaseTickLabel()
+{
+    return QStringLiteral("-0.000e+00");
+}
+
 /// The widest a text row of a bar may be before it wraps (#846): the strip and its tick labels
 /// are the bar's own width, text longer than that goes to the next row, down to kTextWrapPx.
 inline int textLimitPx(int labelsPx)
@@ -298,22 +307,30 @@ inline BarRows rowsThatKeepSwatch(int heightPx, int fixedPx, int titlePx, int no
     return rows;
 }
 
-/// Where a bar sits vertically in a host `hostHeight` tall: the `span` (top,
-/// height) a 2-D view gives it so it is level with the image, exactly; else 10 %
-/// to 90 % of the host (the former VBT viewer's bar), clear of `minTop` (a
-/// floating view's header controls). Every bar of a gutter takes the same span,
-/// so the bars of several fields start and end together.
+/// The top margin of a pane's colour bars (px): clear of a view's header controls when it floats.
+inline constexpr int kPaneBarTop = 44;
+
+/// The band every pane's colour bars share, whatever the view (3-D, slice, product map, image
+/// panel): (top, height) in a host `hostHeight` tall. A fixed top margin, down to just above
+/// what lies along the bottom (`bottomReserve`: the channel strip, 0 for none), or to the
+/// column margin when nothing does. It depends on the host's height only, never on the picture,
+/// so two panes side by side have bars with the same top and the same bottom (#993).
+inline QPair<int, int> paneBarSpan(int hostHeight, int bottomReserve = 0, int top = kPaneBarTop)
+{
+    const int floor = hostHeight - std::max(kColumnMargin, bottomReserve);
+    return { top, std::max(0, floor - top) };
+}
+
+/// Where a bar sits vertically in a host `hostHeight` tall: the explicit `span` (top, height) a
+/// caller gives it (a plot beside which the bars are levelled), else the pane band
+/// (paneBarSpan), clear of `minTop`. Every bar of a gutter takes the same span, so the bars of
+/// several fields start and end together.
 inline QPair<int, int> verticalExtent(int hostHeight, std::optional<QPair<int, int>> span,
-                                      int minTop = 44, int bottomReserve = 0)
+                                      int minTop = kPaneBarTop, int bottomReserve = 0)
 {
     if (span)
         return { span->first, std::max(0, span->second) };
-    const int top = std::max(minTop, hostHeight / 10);
-    const int bottom = std::max(top + 120, hostHeight * 9 / 10);
-    // A control along the host's bottom edge (the 3-D view's channel slider spans
-    // the view and its strip) keeps the bar and its caption clear of it.
-    const int floor = hostHeight - std::max(kColumnMargin, bottomReserve);
-    return { top, std::max(0, std::min(bottom, floor) - top) };
+    return paneBarSpan(hostHeight, bottomReserve, minTop);
 }
 
 /// How a pane too narrow for its bars shares its width (logical pixels).
@@ -639,37 +656,15 @@ inline PlotRect fitInGutter(double paneW, double paneH, const PlotGutter &g, dou
     return r;
 }
 
-/// What is drawn beyond the picture's own edges, in the gutter's pixels: the axis column to the
-/// left (labels and rotated title, as far as they are drawn), the labels and title below, and
-/// half a label above (the top tick's text is centred on the picture's top edge). The gutter only
-/// RESERVES room for these; it is the drawn extent that the margins of the block are made of.
-struct BlockReach
-{
-    double left = 0.0;
-    double bottom = 0.0;
-    double top = 0.0;
-};
-
-/// The shift across (right is positive) that centres the block of a gutter whose labels reach
-/// less (or more) than it reserves. Used on its own by the image window's panels (they move the
-/// plot across by it and the gutter down by `blockDownShift`) and by `centredPlotBlock`.
-/// The block is [left reach + picture + bars] across and [picture + bottom reach] down, with
-/// `bottomReserve` (a control along the pane's bottom, counted in `g.bottom`) left out. The
-/// shift that equalises the margins does not depend on the picture's size:
-///   across  d = (left reach - g.left + g.right - barsPart) / 2
-///   down    d = (g.top - (g.bottom - reserve) + bottom reach - top reach) / 2
-/// and is held where the labels and bars still lie inside the pane; a pane that cannot hold
-/// them is not shifted.
-inline double blockAlongShift(const PlotGutter &g, double barsPart, double leftReach)
-{
-    const double bars = std::max(0.0, barsPart);
-    const double along = (leftReach - g.left + g.right - bars) / 2.0;
-    const double low = leftReach - g.left;   // the labels stay in the pane
-    const double high = g.right - bars;      // the bars too
-    return low <= high ? std::clamp(along, low, high) : 0.0;
-}
-
-/// The same for the vertical shift of the box (down is positive).
+/// The vertical shift of a gutter's box (down is positive) that centres the block
+/// [picture + bottom reach] with equal margins above and below, where the labels reach
+/// `bottomReach` below and `topReach` above the picture (the top tick's text is centred on the
+/// picture's top edge) while the gutter only RESERVES room for them; `bottomReserve` (a control
+/// along the pane's bottom, counted in `g.bottom`) is left out. The shift does not depend on the
+/// picture's size:
+///   d = (g.top - (g.bottom - reserve) + bottom reach - top reach) / 2
+/// and is held where the labels still lie inside the pane; a pane that cannot hold them is not
+/// shifted.
 inline double blockDownShift(const PlotGutter &g, double bottomReach, double topReach,
                              double bottomReserve)
 {
@@ -677,59 +672,6 @@ inline double blockDownShift(const PlotGutter &g, double bottomReach, double top
     const double low = bottomReach + bottomReserve - g.bottom;
     const double high = g.top - topReach;
     return low <= high ? std::clamp(down, low, high) : 0.0;
-}
-
-/// `g` moved so that the picture it frames stands at the centre of the plot block. `barsPart` is
-/// what the bars take right of the picture (the gap and their stack, not the column's right
-/// margin; 0 for none). The picture was centred between the axis column and the whole right
-/// strip, and the strip's margin and any room beyond the bars are empty: the box between the
-/// gutters keeps its size and moves by half of that, towards the bars, and by half of the top
-/// margin down, so the block [axis labels + picture + bars] and [picture + bottom labels] have
-/// equal margins on opposite sides. The room is not taken from the bars (a pane too narrow for
-/// them keeps its gutter). `reach` is what is drawn beyond the picture (BlockReach) and
-/// `bottomReserve` a control along the pane's bottom, counted in `g.bottom`, left out.
-inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart, const BlockReach &reach,
-                                   double bottomReserve = 0.0)
-{
-    PlotGutter c = g;
-    const double along = blockAlongShift(g, barsPart, reach.left);
-    c.left += along;
-    c.right -= along;
-    const double down = blockDownShift(g, reach.bottom, reach.top, bottomReserve);
-    c.bottom += down;
-    c.top -= down;
-    return c;
-}
-
-/// The gutter's own room taken as the labels' reach (what a pane without measured labels has).
-inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart)
-{
-    return centredPlotBlock(g, barsPart, { g.left, g.bottom, 0.0 });
-}
-
-/// The padding inside a bar's widget, left and right of what it draws: the colour strip starts
-/// `pad` in, and its labels end `pad` before the widget's edge.
-inline int barPad(bool slim)
-{
-    return slim ? kSlimPad : kPad;
-}
-
-/// What the bars take right of the picture, as drawn: the gap to the colour strip, then the
-/// stack's `reach` less the padding at both ends (the strip starts, and the labels end, inside
-/// the widget). The figure the block's margins are made of.
-inline double barsPartDrawn(double gap, double reach, int pad)
-{
-    return std::max(gap, gap + reach - 2.0 * pad);
-}
-
-/// How far from the pane's right edge the bars' right edge stands so that the stack `reach` wide
-/// (its furthest bar edge from its own right edge) begins `gap` right of the picture, which ends
-/// at `imageRight`. Never negative: the bars stay in the pane. The widget of a bar starts `pad`
-/// before its colour strip, so `gap` is taken from the strip: the stack stands `gap - pad` from
-/// the picture.
-inline double barRightInset(double paneW, double imageRight, double gap, double reach, int pad = 0)
-{
-    return std::max(0.0, paneW - (imageRight + std::max(0.0, gap - pad) + reach));
 }
 
 /// Whether the window's own bar (the master layer's) stands in the strip beside the image. It

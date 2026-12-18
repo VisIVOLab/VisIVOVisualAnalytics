@@ -971,14 +971,12 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
 {
     const double dpr = this->dprFor(slice);
     const CubeGeom::ImageGutter g = this->rawGutter2dFor(slice);
-    QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
-                             : static_cast<QWidget *>(this->m_vtkMoment);
-    // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
-    // fixed gap from the image instead of at the pane's edge (#846). Its edges are what the
-    // overlay draws (visivo::axisReach: the numbers it places the labels and titles with), not
-    // the room the gutter keeps for them; the channel bar's strip is left out. The slice view
-    // drops the y title in a squeezed axis column and the x title above a short pane; the moment
-    // view always draws both.
+    // The image stands in the room left of the bars, which stay at the pane's right edge (#993);
+    // down the pane, [image + bottom labels] has equal margins above and below (#846). Its edges
+    // are what the overlay draws (visivo::axisReach: the numbers it places the labels and titles
+    // with), not the room the gutter keeps for them; the channel bar's strip is left out. The
+    // slice view drops the y title in a squeezed axis column and the x title above a short pane;
+    // the moment view always draws both.
     // The margin to the channel slider is measured to its top edge, which stands a margin above
     // the reserved strip's bottom.
     const double reserve = slice && this->sliceChannelBarShown() ? ChannelOverlay::sliderTopHeight() * dpr : 0.;
@@ -991,8 +989,7 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
     const visivo::AxisReach &seen = slice ? m_slice2dReach : m_moment2dReach;
     const visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
             : seen.bottom > 0.0 ? seen : visivo::axisReach(true, 0, yTitle, xTitle, dpr);
-    return CubeGeom::centredOnBlock(g, barHost ? ColourBarColumn::plotSideExtent(barHost) * dpr : 0.,
-                                    reach.left, reach.bottom, reach.top, reserve);
+    return CubeGeom::centredDown(g, reach.bottom, reach.top, reserve);
 }
 
 void vtkWindowCube::noteAxesReach(bool slice, const visivo::AxisReach &measured)
@@ -1065,15 +1062,12 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     // the moment swatch start below the data top when switching views (§3.0c). The
     // next valid layout (resize / mode-switch) lays it against the real data area.
     if (fitted) {
-        // The bars stand level with the image (not the letterbox bands) (#682).
+        // The bars stand at the pane's right edge in the band every pane shares, down to just
+        // above the channel strip while it shows (#993).
         if (QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
                                      : static_cast<QWidget *>(this->m_vtkMoment))
-        {
-            const double dpr = this->dprFor(slice);
-            ColourBarColumn::setSpanOnAll(barHost, CubeGeom::colourbarSpan(size, dataArea, dpr));
-            ColourBarColumn::standBesidePicture(barHost, size[0] / dpr,
-                                                (dataArea.x + dataArea.width) / dpr);
-        }
+            ColourBarColumn::setBottomReserve(
+                    barHost, slice && this->sliceChannelBarShown() ? ChannelOverlay::reservedHeight() : 0);
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;
         lastBottom = gutter.bottom;

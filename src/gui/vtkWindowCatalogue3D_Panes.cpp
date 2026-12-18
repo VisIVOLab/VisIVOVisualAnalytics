@@ -243,6 +243,9 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
         } else {
             this->setActivePane(slot);
             this->m_paneGrid->showOnly(slot);
+            // One pane is on screen: the toggle reads 1 until the layout is restored or chosen.
+            if (this->m_paneToolbar)
+                this->m_paneToolbar->setMaximised(this->paneStacked());
         }
     });
     QObject::connect(this->m_paneGrid, &PaneGrid::paneDetached, this,
@@ -656,8 +659,13 @@ void vtkWindowCatalogue3D::requestPaneCount(int panes)
     }
     if (live >= panes)
         this->setPaneCount(panes);
-    else if (this->m_paneToolbar)
-        this->m_paneToolbar->setLayoutState(this->m_paneCount, this->paneStacked());   // not changed
+    else if (this->m_paneToolbar) {
+        // Not changed: the toggle goes back to what is on screen, the maximised pane's 1 included.
+        if (this->m_paneToolbar->maximised())
+            this->m_paneToolbar->setMaximised(this->paneStacked());
+        else
+            this->m_paneToolbar->setLayoutState(this->m_paneCount, this->paneStacked());
+    }
 }
 
 void vtkWindowCatalogue3D::refreshPaneToolbar()
