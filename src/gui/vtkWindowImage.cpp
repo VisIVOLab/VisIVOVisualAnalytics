@@ -3700,6 +3700,8 @@ void vtkWindowImage::onColorMapActivated(const QString &name)
         this->changeCurrentColorMap();
         return;
     }
+    if (visivo::colourmap::stepping(ui->comboLut))
+        return;   // a wheel turn or key passing over it, which the combo puts back
     // "More maps…" asks for the registry picker; the combo returns to the layer's own
     // map whatever the pick (changeCurrentColorMap applies the pick).
     const auto state = this->layerController->layerViewState(this->currentLayerIndex());

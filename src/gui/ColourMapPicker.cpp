@@ -4,8 +4,9 @@
 #include "ColormapIcon.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <functional>
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -27,10 +28,14 @@ QIcon swatch(const QString &name, int w, int h)
     return makeColormapIcon(name.toStdString(), w, h);
 }
 
-// A wheel turn or a step key on a closed combo must not land on "More maps…": that entry
-// is a request that opens a dialog, and passing over it by accident is not asking.
-// The step is done here instead of by the combo, over the real maps only, and clamps at
-// the first and the last of them. Like the combo's own, it signals activated.
+// A wheel turn or a step key on a closed combo must not open the dialog behind
+// "More maps…": passing over that entry by accident is not asking for it. Qt decides what
+// a key or a wheel does on this platform (a step, or opening the popup, or nothing), so
+// the event is delivered as usual and only its outcome is checked: if the combo has
+// stepped onto "More maps…" it goes back to where it was, and while the event is being
+// handled stepping() says so, which is what the activation of "More maps…" listens to.
+constexpr const char *kSteppingProperty = "visivoColourMapStepping";
+
 class StepGuard : public QObject
 {
 public:
@@ -39,62 +44,43 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched != m_combo)
+        if (watched != m_combo || m_stepping || !isStepEvent(event))
             return false;
-        int step = 0;   // +1 / -1 one map, +-2 the end of the list
-        if (event->type() == QEvent::Wheel) {
-            const int dy = static_cast<QWheelEvent *>(event)->angleDelta().y();
-            if (dy == 0)
-                return false;
-            step = dy > 0 ? -1 : 1;
-        } else if (event->type() == QEvent::KeyPress) {
-            switch (static_cast<QKeyEvent *>(event)->key()) {
-            case Qt::Key_Up:       step = -1; break;
-            case Qt::Key_Down:     step = 1; break;
-            case Qt::Key_PageUp:
-            case Qt::Key_Home:     step = -2; break;
-            case Qt::Key_PageDown:
-            case Qt::Key_End:      step = 2; break;
-            default:               return false;
-            }
-        } else {
-            return false;
+        const int before = m_combo->currentIndex();
+        m_stepping = true;
+        m_combo->setProperty(kSteppingProperty, true);
+        QApplication::sendEvent(m_combo, event);   // the combo's own handling, as usual
+        m_combo->setProperty(kSteppingProperty, false);
+        m_stepping = false;
+        if (isMoreMaps(m_combo->currentText())) {
+            const QSignalBlocker block(m_combo);
+            m_combo->setCurrentIndex(before);
         }
-        const int target = targetIndex(step);
-        if (target >= 0 && target != m_combo->currentIndex()) {
-            m_combo->setCurrentIndex(target);
-            emit m_combo->activated(target);
-            emit m_combo->textActivated(m_combo->itemText(target));
-        }
-        event->accept();
         return true;
     }
 
 private:
-    bool isMap(int i) const
+    static bool isStepEvent(const QEvent *event)
     {
-        const QString t = m_combo->itemText(i);
-        return !t.isEmpty() && !isMoreMaps(t);
-    }
-
-    int targetIndex(int step) const
-    {
-        const int n = m_combo->count();
-        const int cur = m_combo->currentIndex();
-        if (std::abs(step) == 2) {
-            const int dir = step > 0 ? -1 : 1;
-            for (int i = step > 0 ? n - 1 : 0; i >= 0 && i < n; i += dir)
-                if (isMap(i))
-                    return i;
-            return -1;
+        if (event->type() == QEvent::Wheel)
+            return true;
+        if (event->type() != QEvent::KeyPress)
+            return false;
+        switch (static_cast<const QKeyEvent *>(event)->key()) {
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
+        case Qt::Key_Home:
+        case Qt::Key_End:
+            return true;
+        default:
+            return false;
         }
-        for (int i = cur + step; i >= 0 && i < n; i += step)
-            if (isMap(i))
-                return i;
-        return -1;   // already on the first or last real map
     }
 
     QComboBox *m_combo;
+    bool m_stepping = false;
 };
 
 }   // namespace
@@ -130,6 +116,22 @@ bool inRegistry(const QString &name)
 }
 
 }   // namespace
+
+bool stepping(const QComboBox *combo)
+{
+    return combo && combo->property(kSteppingProperty).toBool();
+}
+
+void bindMoreMaps(QComboBox *combo, QObject *context, std::function<void()> open)
+{
+    // textActivated, not currentTextChanged: a pick in the popup selects the entry and then
+    // activates it, and only the activation says that it was chosen.
+    QObject::connect(combo, &QComboBox::textActivated, context,
+                     [combo, open = std::move(open)](const QString &text) {
+                         if (isMoreMaps(text) && !stepping(combo))
+                             open();
+                     });
+}
 
 void fill(QComboBox *combo)
 {

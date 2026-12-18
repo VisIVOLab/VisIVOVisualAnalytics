@@ -642,20 +642,14 @@ void vtkWindowCube::setupSidebar()
     // ── LUT combo → apply 3D volume color map ────────────────────────────────
     QObject::connect(m_uiAssembler->lutCombo(), &QComboBox::currentTextChanged,
                      this, [this](const QString &name) {
-        // "More maps…" is a request, not a map: the combo goes straight back to the
-        // active one, so nothing that reads its text ever sees it, and the picker opens
-        // on the activation below.
-        if (visivo::colourmap::isMoreMaps(name)) {
-            visivo::colourmap::show(m_uiAssembler->lutCombo(), this->m_activeColorMapName);
+        // "More maps…" is a request, not a map: pickVolumeColorMap answers it on the
+        // activation below and puts the combo back on the active map.
+        if (visivo::colourmap::isMoreMaps(name))
             return;
-        }
         this->applyColorMapByName(name);
     });
-    QObject::connect(m_uiAssembler->lutCombo(), &QComboBox::textActivated,
-                     this, [this](const QString &name) {
-        if (visivo::colourmap::isMoreMaps(name))
-            this->pickVolumeColorMap();
-    });
+    visivo::colourmap::bindMoreMaps(m_uiAssembler->lutCombo(), this,
+                                    [this]() { this->pickVolumeColorMap(); });
 
     // ── Bidirectional sync: 2D mode toggle ↔ actionSlice / actionMomentMap ───
     QObject::connect(m_uiAssembler->combo2dMode(), &SegmentedToggle::currentIndexChanged,

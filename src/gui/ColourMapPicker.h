@@ -9,8 +9,11 @@
 //
 // MinMax is a range mode, not a colour map: it is never listed.
 
+#include <QObject>
 #include <QString>
 #include <QStringList>
+
+#include <functional>
 
 class QComboBox;
 class QWidget;
@@ -29,7 +32,18 @@ bool isMoreMaps(const QString &text);
 /// True when `name` is a map a list may show: not empty, not MinMax.
 bool isListable(const QString &name);
 
-/// Fills an empty combo: the curated maps, a separator, "More maps…".
+/// True while the combo is handling a wheel turn or a step key and it has stepped, or may
+/// step, onto "More maps…". That is not a request for the picker, and the combo is put
+/// back where it was afterwards. Check it wherever "More maps…" is answered.
+bool stepping(const QComboBox *combo);
+
+/// Calls `open` when the user chooses "More maps…" (the activation, so not a step over
+/// it: see stepping()). `open` must put the combo back on the active map, whatever the
+/// pick, because "More maps…" is the combo's text when it is called.
+void bindMoreMaps(QComboBox *combo, QObject *context, std::function<void()> open);
+
+/// Fills an empty combo: the curated maps, a separator, "More maps…". Also guards it
+/// against a wheel turn or step key landing on "More maps…".
 void fill(QComboBox *combo);
 
 /// Shows `current` in a combo filled by fill(), without emitting a signal. A name that

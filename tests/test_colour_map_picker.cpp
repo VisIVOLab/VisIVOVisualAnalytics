@@ -5,15 +5,39 @@
 
 #include "ColourMapPicker.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
+#include <QProxyStyle>
 #include <QSignalSpy>
+#include <QWheelEvent>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
 namespace cm = visivo::colourmap;
 
 namespace {
+
+// A style that turns wheel scrolling on, as Linux and Windows have it.
+class WheelStyle : public QProxyStyle
+{
+public:
+    int styleHint(StyleHint hint, const QStyleOption *option = nullptr,
+                  const QWidget *widget = nullptr,
+                  QStyleHintReturn *returnData = nullptr) const override
+    {
+        if (hint == SH_ComboBox_AllowWheelScrolling)
+            return 1;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+};
+
+void sendWheel(QWidget *w, int dy)
+{
+    QWheelEvent ev(QPointF(5, 5), w->mapToGlobal(QPointF(5, 5)), QPoint(), QPoint(0, dy),
+                   Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(w, &ev);
+}
 
 QStringList texts(const QComboBox &c)
 {
@@ -107,35 +131,65 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
-    void wheelAndStepKeysStopAtTheLastRealMap()
+    void aWheelTurnStopsAtTheLastRealMap()
     {
         QComboBox c;
+        c.setStyle(new WheelStyle);   // the platform's own choice is off on macOS
         cm::fill(&c);
+        int asked = 0;
+        cm::bindMoreMaps(&c, &c, [&asked]() { ++asked; });
         c.show();
         cm::show(&c, u"Gray"_s);   // the last real map, More maps… is next
         QSignalSpy activated(&c, &QComboBox::textActivated);
 
-        // Wheel down, Down, PageDown and End: nothing past Gray.
-        QWheelEvent down(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt::NoButton,
-                         Qt::NoModifier, Qt::NoScrollPhase, false);
-        QApplication::sendEvent(&c, &down);
+        sendWheel(&c, -120);   // down: nothing past Gray, and the picker stays shut
         QCOMPARE(c.currentText(), u"Gray"_s);
+        QCOMPARE(asked, 0);
+        QVERIFY(!cm::stepping(&c));
+
+        sendWheel(&c, 120);    // up still steps, over the real maps
+        QCOMPARE(c.currentText(), u"CoolWarm"_s);
+        QCOMPARE(activated.last().at(0).toString(), u"CoolWarm"_s);   // as the combo does
+        sendWheel(&c, -120);
+        QCOMPARE(c.currentText(), u"Gray"_s);
+        QCOMPARE(asked, 0);
+    }
+
+    void stepKeysNeverOpenThePicker()
+    {
+        // What a key does on a closed combo is the platform's (a step, or the popup);
+        // either way it must not end on More maps… nor ask for the picker.
+        QComboBox c;
+        cm::fill(&c);
+        int asked = 0;
+        cm::bindMoreMaps(&c, &c, [&asked]() { ++asked; });
+        c.show();
+        cm::show(&c, u"Gray"_s);
         for (const Qt::Key k : { Qt::Key_Down, Qt::Key_PageDown, Qt::Key_End }) {
             QTest::keyClick(&c, k);
-            QCOMPARE(c.currentText(), u"Gray"_s);
+            c.hidePopup();
+            QVERIFY(!cm::isMoreMaps(c.currentText()));
+            QCOMPARE(asked, 0);
         }
-        QCOMPARE(activated.count(), 0);
+    }
 
-        // Up still steps, over the real maps, and says so as the combo does.
-        QTest::keyClick(&c, Qt::Key_Up);
-        QCOMPARE(c.currentText(), u"CoolWarm"_s);
-        QCOMPARE(activated.count(), 1);
-        QTest::keyClick(&c, Qt::Key_End);   // the end is the last real map, not More maps…
-        QCOMPARE(c.currentText(), u"Gray"_s);
-        QTest::keyClick(&c, Qt::Key_Home);
-        QCOMPARE(c.currentText(), u"Inferno"_s);
-        QTest::keyClick(&c, Qt::Key_Up);    // and the first is a stop too
-        QCOMPARE(c.currentText(), u"Inferno"_s);
+    void pickingMoreMapsInThePopupAsksForThePicker()
+    {
+        // The popup selects the entry and then activates it, and the picker must hear it
+        // although the combo's text has changed by then.
+        QComboBox c;
+        cm::fill(&c);
+        c.show();
+        cm::show(&c, u"Viridis"_s);
+        int asked = 0;
+        QString textWhenAsked;
+        cm::bindMoreMaps(&c, &c, [&]() { ++asked; textWhenAsked = c.currentText(); });
+        c.showPopup();
+        QTest::keyClick(c.view(), Qt::Key_End);
+        QTest::keyClick(c.view(), Qt::Key_Return);
+        QCOMPARE(asked, 1);
+        QVERIFY(cm::isMoreMaps(textWhenAsked));   // the opener puts the combo back itself
+        c.hidePopup();
     }
 
     void moreMapsIsARequestNotAMap()
