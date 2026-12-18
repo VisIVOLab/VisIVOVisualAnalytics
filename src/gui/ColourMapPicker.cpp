@@ -3,6 +3,8 @@
 #include "ColorMaps.h"
 #include "ColormapIcon.h"
 
+#include <algorithm>
+
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -45,6 +47,16 @@ bool isListable(const QString &name)
     return !name.isEmpty() && name != u"MinMax"_s;
 }
 
+namespace {
+
+bool inRegistry(const QString &name)
+{
+    const auto names = ColorMaps::GetColorMapNames();
+    return std::find(names.cbegin(), names.cend(), name.toStdString()) != names.cend();
+}
+
+}   // namespace
+
 void fill(QComboBox *combo)
 {
     if (!combo)
@@ -58,7 +70,9 @@ void fill(QComboBox *combo)
 
 void show(QComboBox *combo, const QString &current, const QString &custom)
 {
-    if (!combo || current.isEmpty())
+    // A name the list cannot hold (MinMax, or a map the registry does not know) leaves
+    // the combo as it is: showing nothing beats showing a wrong map.
+    if (!combo || !isListable(current) || !inRegistry(current))
         return;
     // Only the list changes here: the caller is showing a state, not choosing one.
     const QSignalBlocker block(combo);

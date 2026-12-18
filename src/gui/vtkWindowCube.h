@@ -4093,6 +4093,9 @@ protected:
     bool remoteDrawsOwnLut() const;
     /// Min..Max were typed in the LUT editor (reset by a new map or new data).
     bool m_volumeLutUserRange{ false };
+    /// The Min..Max behind m_volumeLutUserRange, as typed: a Log table floors a Min <= 0, so
+    /// the table cannot give it back when the stretch returns to Linear.
+    std::array<double, 2> m_volumeTypedRange{ 0.0, 0.0 };
     /// The scale a cube opens with, chosen once from its first known range:
     /// Log for values all positive over three decades or more (a simulation
     /// density, an emission measure), in 3-D and on the slice; Sqrt in 3-D for a

@@ -32,7 +32,8 @@ bool isListable(const QString &name);
 /// Fills an empty combo: the curated maps, a separator, "More maps…".
 void fill(QComboBox *combo);
 
-/// Shows `current` in a combo filled by fill(), without emitting a signal. A map
+/// Shows `current` in a combo filled by fill(), without emitting a signal. A name that
+/// cannot be listed (MinMax, or unknown to the registry) changes nothing. A map
 /// that is not one of the curated six (a pick from More maps…, an edited map's
 /// new name) is a real entry on top so it can be chosen again; a newer one
 /// replaces it. `custom` is a non-curated entry to keep on top while `current` is a

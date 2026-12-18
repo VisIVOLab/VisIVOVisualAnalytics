@@ -8650,6 +8650,11 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
     this->m_volumeLutUserRange = true;
+    {
+        const double *table = this->lutVolume->GetTableRange();
+        this->m_volumeTypedRange = LutScale::typedRange(
+                this->m_volumeScaleMode, this->m_volumeTypedRange, table[0], table[1]);
+    }
     this->m_volumeRangeIsDefault = false;
     this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
     if (scaleChanged)
@@ -9183,13 +9188,20 @@ static QWidget *colourMapPickerRow(QWidget *parent, QPointer<QComboBox> &combo, 
 // The Scale row: Linear / Log / Sqrt (LutScale has no Asinh; Sqrt is the DS9/CARTA stretch).
 // One builder for the 2-D Display page and Display > 3-D View, so the control is the same
 // widget wherever the stretch is set.
-static QWidget *scaleSegmentRow(QWidget *parent, QPointer<SegmentedToggle> &seg)
+static QWidget *scaleSegmentRow(QWidget *parent, QPointer<SegmentedToggle> &seg,
+                                QObject *receiver, std::function<void(LutScale::Mode)> pick)
 {
     seg = new SegmentedToggle(parent);
     seg->addItem(u"Linear"_s);
     seg->addItem(u"Log"_s);
     seg->addItem(u"Sqrt"_s);
     seg->setMinimumWidth(0);
+    // segmentClicked, not currentIndexChanged: Square and Power (editor-only) show as
+    // Linear, and a click on that segment has to be able to leave them. `pick` is
+    // called for a click on the segment already shown too, so it ignores a stretch
+    // that is already in force.
+    QObject::connect(seg, &SegmentedToggle::segmentClicked, receiver,
+                     [pick](int i) { pick(visivo::scaleForSegment(i)); });
     return visivo::dock::makeKeyValueRow(u"Scale"_s, seg, parent);
 }
 
@@ -9425,11 +9437,11 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         classicBottom->addWidget(lutRow);
         // The volume's stretch under its map: the LUT editor's Scale, one click away
         // (#997). Volume mode only, like the map.
-        m_volumeScaleRow = scaleSegmentRow(root, m_volumeScaleSeg);
+        m_volumeScaleRow = scaleSegmentRow(
+                root, m_volumeScaleSeg, this,
+                [this](LutScale::Mode mode) { this->setVolumeScale(mode); });
         m_volumeScaleSeg->setToolTip(u"How the colours are spread over the volume's range. "
                                      u"Also set in the colour-map editor."_s);
-        QObject::connect(m_volumeScaleSeg, &SegmentedToggle::currentIndexChanged, this,
-                         [this](int i) { this->setVolumeScale(visivo::scaleForSegment(i)); });
         syncVolumeScaleRow();
         classicBottom->addWidget(m_volumeScaleRow);
     }
@@ -10735,7 +10747,11 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
     // decades and needs Log as much as the slice does). Each Product pane keeps
     // its own; the product remembers the last choice for its next mount.
     {
-        m_paneScaleRow = scaleSegmentRow(page, m_paneScaleSeg);
+        m_paneScaleRow = scaleSegmentRow(page, m_paneScaleSeg, this, [this](LutScale::Mode mode) {
+            if (m_applyingPaneDisplay || mode == activeDisplayScale())
+                return;
+            setActiveDisplayScale(mode);
+        });
         lay->addWidget(m_paneScaleRow);
     }
 
@@ -10770,12 +10786,6 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
             }
             setActiveDisplayRange(lo, hi);   // explicit range → locked
         });
-        QObject::connect(m_paneScaleSeg, &SegmentedToggle::currentIndexChanged, this,
-                         [this](int i) {
-                             if (m_applyingPaneDisplay)
-                                 return;
-                             setActiveDisplayScale(visivo::scaleForSegment(i));
-                         });
     }
 
     // Symmetric about 0 (Moment only) — default on for velocity (mom1).
@@ -18017,12 +18027,13 @@ void vtkWindowCube::setVolumeScale(LutScale::Mode mode)
     this->m_volumeScaleMode = mode;
     // A stretch the user chose: the masked-view default (Sqrt) does not replace it.
     this->m_defaultScalePlain = false;
-    const double *table = this->lutVolume->GetTableRange();
-    if (this->m_volumeLutUserRange && table[1] > table[0]) {
+    if (this->m_volumeLutUserRange && this->m_volumeTypedRange[1] > this->m_volumeTypedRange[0]) {
         // A Min..Max typed in the editor stays: the same map and range, the new stretch,
         // built as the editor builds it (applyVolumeLutToPipeline would take the data's).
+        // The typed values, not the table: a Log table has floored a Min <= 0.
         const std::string name = this->m_activeColorMapName.toStdString();
-        LutScale::build(this->lutVolume, name, mode, table[0], table[1], this->m_volumeScaleGamma);
+        LutScale::build(this->lutVolume, name, mode, this->m_volumeTypedRange[0],
+                        this->m_volumeTypedRange[1], this->m_volumeScaleGamma);
         ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
         this->volumeColorTransferFunction->SetObjectName(name);
         this->refreshVolumeColorbar();   // the bar's ticks and an open LUT panel

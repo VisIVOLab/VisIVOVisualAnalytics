@@ -86,6 +86,17 @@ private slots:
         QVERIFY(!cm::isListable(QString()));
     }
 
+    void aNameTheListCannotHoldLeavesTheComboAlone()
+    {
+        QComboBox c;
+        cm::fill(&c);
+        cm::show(&c, u"Magma"_s);
+        cm::show(&c, u"MinMax"_s);
+        cm::show(&c, u"NoSuchMap"_s);
+        QCOMPARE(c.count(), 8);
+        QCOMPARE(c.currentText(), u"Magma"_s);
+    }
+
     void showingAMapEmitsNothing()
     {
         QComboBox c;

@@ -15,6 +15,7 @@ private slots:
     void segmentsRoundTrip();
     void editorOnlyStretchesShowAsLinear();
     void lutStripShownForMapPanes();
+    void typedRangeSurvivesALogFloor();
     void linearBarIsEven();
     void logBarIsLogSpaced();
     void logBarOnSignedDataStartsAtTheFloor();

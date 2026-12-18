@@ -3712,11 +3712,15 @@ void vtkWindowImage::onColorMapActivated(const QString &name)
 
 void vtkWindowImage::changeCurrentColorMap()
 {
+    this->applyColorMap(ui->comboLut->currentText());
+}
+
+void vtkWindowImage::applyColorMap(const QString &name)
+{
     qDebug().noquote() << QStringLiteral("[image] color map change index=%1 map=%2")
                                   .arg(this->currentLayerIndex())
-                                  .arg(ui->comboLut->currentText());
-    this->layerController->setCurrentColorMap(this->currentLayerIndex(),
-                                              ui->comboLut->currentText().toStdString());
+                                  .arg(name);
+    this->layerController->setCurrentColorMap(this->currentLayerIndex(), name.toStdString());
     this->markDisplayStateAdjusted("color map");
     this->vtkRender();
 }
@@ -3801,8 +3805,10 @@ void vtkWindowImage::applyCopilotActions(const QList<QJsonObject> &actions)
             for (const std::string &n : ColorMaps::GetColorMapNames()) {
                 const QString qn = QString::fromStdString(n);
                 if (qn.compare(want, Qt::CaseInsensitive) == 0) {
+                    // The name itself, not the combo's text: the combo shows only what it
+                    // lists (MinMax is not a colour map to pick from there).
                     visivo::colourmap::show(ui->comboLut, qn);
-                    this->changeCurrentColorMap();
+                    this->applyColorMap(qn);
                     break;
                 }
             }
