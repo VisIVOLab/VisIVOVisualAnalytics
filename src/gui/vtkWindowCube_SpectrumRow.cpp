@@ -846,6 +846,9 @@ void vtkWindowCube::syncRowChrome()
                 : (!this->keptProbeSpectrumLabel().isEmpty() && !m_spectrumLiveId.isEmpty()
                    && m_rowSpectra.contains(m_spectrumLiveId))
                         ? u"Already kept as %1."_s.arg(this->keptProbeSpectrumLabel())
+                : (!this->keptRegionSpectrumLabel().isEmpty() && !m_regionLiveId.isEmpty()
+                   && m_rowSpectra.contains(m_regionLiveId))
+                        ? u"Already kept as %1."_s.arg(this->keptRegionSpectrumLabel())
                         : u"Keep a live spectrum as a product in Session Data. Probe a pixel "
                           u"(Extract Spectrum) or select a region first."_s);
     }

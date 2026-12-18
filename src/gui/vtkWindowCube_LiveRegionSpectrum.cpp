@@ -839,15 +839,22 @@ void vtkWindowCube::keepAllStep(std::shared_ptr<KeepAllState> st)
 
 bool vtkWindowCube::liveRegionSpectrumKept() const
 {
+    return !this->keptRegionSpectrumLabel().isEmpty();
+}
+
+QString vtkWindowCube::keptRegionSpectrumLabel() const
+{
     const visivo::regions::Region *region =
             m_regionLiveRegionId >= 0 ? this->m_regions.find(m_regionLiveRegionId) : nullptr;
     if (!region)
-        return false;
+        return {};
     const QString key = visivo::liveregion::KeptLedger::key(
             visivo::liveregion::geometrySignature(*region), this->liveRegionCubeKey());
     const auto exists = [this](const QString &p) { return m_products1d.contains(p); };
-    return !m_keptSpectra.find(m_regionLiveRegionId, key, exists).isEmpty()
-            || !m_keptPreviewSpectra.find(m_regionLiveRegionId, key, exists).isEmpty();
+    QString pid = m_keptSpectra.find(m_regionLiveRegionId, key, exists);
+    if (pid.isEmpty())
+        pid = m_keptPreviewSpectra.find(m_regionLiveRegionId, key, exists);
+    return pid.isEmpty() ? QString() : m_products1d.value(pid).label;
 }
 
 void vtkWindowCube::keepLiveRegionSpectrum()

@@ -1943,6 +1943,8 @@ protected:
     /// True when the live region spectrum, as it is now (same geometry, same cube), already
     /// has its product: Keep (+) is off for it.
     bool liveRegionSpectrumKept() const;
+    /// The label of the product that holds it ("Box 1 spectrum (2)"), empty when not kept.
+    QString keptRegionSpectrumLabel() const;
     /// Makes a SPEC product of region @p id from its FULL-resolution spectrum:
     /// the live cache's, or one asked of the backend first (never the 3-D
     /// preview's samples, unless the cube has no backend to ask). A product
