@@ -43,6 +43,9 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QToolButton>
+#include <QToolTip>
+#include <QHelpEvent>
+#include <QMenu>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 #include <QFutureWatcher>
@@ -376,8 +379,10 @@ void ProfileWidget::buildSpectrumHeader()
             u"}"_s.arg(tHeaderBg(), tBorder()));
 
     auto *col = new QVBoxLayout(m_specHeader);
+    m_specHeaderLayout = col;
     col->setContentsMargins(14, 10, 14, 10);
     col->setSpacing(4);
+    m_specHeader->installEventFilter(this);   // the tooltip of a compact header
 
     // Row 1: title + status badge (live / pinned). The Pin button is
     // intentionally GONE: the freeze toggle is owned by the click on the
@@ -401,6 +406,7 @@ void ProfileWidget::buildSpectrumHeader()
     m_specStatusLabel->setAlignment(Qt::AlignCenter);
     row1->addWidget(m_specStatusLabel);
     col->addLayout(row1);
+    m_compactHidden << m_specTitleLabel << m_specStatusLabel;
 
     // Row 2: meta info — filename, pixel coords, optional WCS, hint about
     // the click-to-pin interaction so users discover it without docs.
@@ -411,6 +417,7 @@ void ProfileWidget::buildSpectrumHeader()
     m_specMetaLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_specMetaLabel->setWordWrap(true);
     col->addWidget(m_specMetaLabel);
+    m_compactHidden << m_specMetaLabel;
 
     // The Pin button is no longer used — keep the pointer null so the
     // refresh helper skips it (cheaper than null-checking everywhere).
@@ -430,6 +437,7 @@ void ProfileWidget::buildSpectrumHeader()
             u"font-size: 11px; color: %1; background: transparent;"_s
                     .arg(tKey()));
     toolRow->addWidget(smoothLabel);
+    m_compactHidden << smoothLabel;
     m_smoothCombo = new QComboBox();
     m_smoothCombo->addItem(u"None"_s,        0);
     m_smoothCombo->addItem(u"Hanning"_s,     1);
@@ -500,22 +508,29 @@ void ProfileWidget::buildSpectrumHeader()
     populateFitRangeCombo(m_fitRangeCombo);
     toolRow->addWidget(m_fitRangeCombo);
     QObject::connect(m_fitRangeCombo, qOverload<int>(&QComboBox::activated), this,
-                     [this](int index) {
-                         const auto mode = static_cast<visivo::linefit::RangeMode>(
-                                 m_fitRangeCombo->itemData(index).toInt());
-                         if (mode == visivo::linefit::RangeMode::Typed && !editTypedFitRange()) {
-                             this->setFitRangeMode(m_fitRangeMode);
-                             return;
-                         }
-                         this->setFitRangeMode(mode);
-                     });
+                     [this](int index) { this->onFitRangePicked(index); });
     auto *clearFitBtn = new QPushButton(u"Clear Fit"_s);
+    m_btnClearFit = clearFitBtn;
     clearFitBtn->setStyleSheet(pillCss);
     clearFitBtn->setCursor(Qt::PointingHandCursor);
     clearFitBtn->setToolTip(u"Remove the fitted Gaussian overlay and its summary."_s);
     toolRow->addWidget(clearFitBtn);
     toolRow->addWidget(m_btnPin);
     toolRow->addWidget(m_btnClearPins);
+    // A compact header keeps Smooth and Fit Gaussian and moves the rest behind "⋯".
+    m_specMoreBtn = new QToolButton();
+    m_specMoreBtn->setText(QString(QChar(0x22EF)));
+    m_specMoreBtn->setPopupMode(QToolButton::InstantPopup);
+    m_specMoreBtn->setCursor(Qt::PointingHandCursor);
+    m_specMoreBtn->setStyleSheet(pillCss);
+    m_specMoreBtn->setToolTip(u"More controls (lines, fit range, comparison curves, save)"_s);
+    auto *moreMenu = new QMenu(m_specMoreBtn);
+    m_specMoreBtn->setMenu(moreMenu);
+    QObject::connect(moreMenu, &QMenu::aboutToShow, this, [this, moreMenu]() { this->fillMoreMenu(moreMenu); });
+    m_specMoreBtn->hide();
+    toolRow->addWidget(m_specMoreBtn);
+    m_compactHidden << loadLinesBtn << clearLinesBtn << m_fitRangeCombo << clearFitBtn << m_btnPin
+                    << m_btnClearPins;
     col->addLayout(toolRow);
 
     QObject::connect(m_smoothCombo, qOverload<int>(&QComboBox::currentIndexChanged),
@@ -587,6 +602,127 @@ void ProfileWidget::buildSpectrumHeader()
     refreshSpectrumHeader();
 }
 
+void ProfileWidget::onFitRangePicked(int index)
+{
+    if (!m_fitRangeCombo)
+        return;
+    const auto mode = static_cast<visivo::linefit::RangeMode>(m_fitRangeCombo->itemData(index).toInt());
+    if (mode == visivo::linefit::RangeMode::Typed && !editTypedFitRange()) {
+        this->setFitRangeMode(m_fitRangeMode);
+        return;
+    }
+    this->setFitRangeMode(mode);
+}
+
+void ProfileWidget::setChromeMode(ChromeMode mode)
+{
+    m_chromeMode = mode;
+    if (!m_specHeader)
+        return;
+    if (mode == ChromeMode::Compact) {
+        this->applyChromeCompact(true);
+        return;
+    }
+    // Back to deciding by height: from where the plot stands, without the hysteresis.
+    this->applyChromeCompact(!hostedInRow() && this->height() < 340);
+}
+
+void ProfileWidget::updateChromeForHeight()
+{
+    if (!m_specHeader || m_chromeMode == ChromeMode::Compact || hostedInRow())
+        return;
+    // Two thresholds, so the change of height the switch itself brings cannot flip it back.
+    constexpr int kEnterBelow = 340;
+    constexpr int kLeaveAbove = 400;
+    const bool compact = m_chromeCompact ? this->height() < kLeaveAbove : this->height() < kEnterBelow;
+    if (compact != m_chromeCompact)
+        this->applyChromeCompact(compact);
+}
+
+void ProfileWidget::applyChromeCompact(bool compact)
+{
+    if (!m_specHeader || compact == m_chromeCompact)
+        return;
+    m_chromeCompact = compact;
+    for (QWidget *w : std::as_const(m_compactHidden))
+        if (w)
+            w->setVisible(!compact);
+    if (!compact) {
+        // The line-list buttons stay out of a spatial profile.
+        if (m_spatialProfile) {
+            if (m_btnLoadLines) m_btnLoadLines->hide();
+            if (m_btnClearLines) m_btnClearLines->hide();
+        }
+        this->refreshSpectrumHeader();   // the live badge shows in probe mode only
+    }
+    if (m_specMoreBtn)
+        m_specMoreBtn->setVisible(compact);
+    if (m_specStatsBar)
+        m_specStatsBar->setVisible(!compact);
+    if (m_specFooter)
+        m_specFooter->setVisible(!compact);
+    if (m_specHeaderLayout) {
+        m_specHeaderLayout->setContentsMargins(compact ? QMargins(8, 3, 8, 3) : QMargins(14, 10, 14, 10));
+        m_specHeaderLayout->setSpacing(compact ? 2 : 4);
+    }
+    if (this->layout())
+        this->layout()->invalidate();
+    this->updateGeometry();
+}
+
+void ProfileWidget::fillMoreMenu(QMenu *menu)
+{
+    menu->clear();
+    // The controls the compact header left out are the same buttons: each entry clicks its own.
+    const auto addButton = [&](QPushButton *b) {
+        if (!b)
+            return;
+        QAction *a = menu->addAction(b->text());
+        a->setEnabled(b->isEnabled());
+        a->setToolTip(b->toolTip());
+        QObject::connect(a, &QAction::triggered, b, [b]() { b->click(); });
+    };
+    if (!m_spatialProfile) {
+        addButton(m_btnLoadLines);
+        addButton(m_btnClearLines);
+        menu->addSeparator();
+    }
+    if (m_fitRangeCombo) {
+        QMenu *range = menu->addMenu(u"Fit range"_s);
+        for (int i = 0; i < m_fitRangeCombo->count(); ++i) {
+            QAction *a = range->addAction(m_fitRangeCombo->itemText(i));
+            a->setCheckable(true);
+            a->setChecked(i == m_fitRangeCombo->currentIndex());
+            QObject::connect(a, &QAction::triggered, this, [this, i]() { this->onFitRangePicked(i); });
+        }
+    }
+    addButton(m_btnClearFit);
+    menu->addSeparator();
+    addButton(m_btnPin);
+    addButton(m_btnClearPins);
+    menu->addSeparator();
+    addButton(m_btnSaveCsv);
+    addButton(m_btnSavePlot1);
+}
+
+bool ProfileWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_specHeader && event->type() == QEvent::ToolTip && m_chromeCompact) {
+        // What a compact header leaves out: what the spectrum is, and its statistics.
+        QStringList lines;
+        if (m_specMetaLabel && !m_specMetaLabel->text().isEmpty() && m_specMetaLabel->text() != u"-"_s)
+            lines << m_specMetaLabel->text();
+        if (m_specStatsLabel && !m_specStatsLabel->text().isEmpty() && m_specStatsLabel->text() != u"-"_s)
+            lines << m_specStatsLabel->text();
+        if (!lines.isEmpty()) {
+            QToolTip::showText(static_cast<QHelpEvent *>(event)->globalPos(), lines.join(u"\n"_s),
+                               m_specHeader);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void ProfileWidget::refreshSpectrumHeader()
 {
     if (!m_specHeader) return;
@@ -605,7 +741,7 @@ void ProfileWidget::refreshSpectrumHeader()
     }
 
     // ── Probe-live (pixel) mode ────────────────────────────────────────────
-    if (m_specStatusLabel) m_specStatusLabel->show();
+    if (m_specStatusLabel) m_specStatusLabel->setVisible(!m_chromeCompact);
 
     // Status badge — coloured pill: 🟢 Live | 🔒 Pinned
     if (m_frozen) {
@@ -928,6 +1064,12 @@ int ProfileWidget::chromeHeight() const
         if (w && !w->isHidden())
             h += w->sizeHint().height();
     return h;
+}
+
+int ProfileWidget::compactChromeHeight() const
+{
+    // One line: the smoothing box (the tallest control) and the header's slim margins.
+    return (m_smoothCombo ? m_smoothCombo->sizeHint().height() : 24) + 8;
 }
 
 void ProfileWidget::fitGaussianNow()        { this->requestLineFit(); }
@@ -2176,6 +2318,8 @@ void ProfileWidget::resizeEvent(QResizeEvent *e)
     QWidget::resizeEvent(e);
     if (hostedInRow())
         this->applyCompactForHeight();
+    else
+        this->updateChromeForHeight();
 }
 
 QSize ProfileWidget::minimumSizeHint() const

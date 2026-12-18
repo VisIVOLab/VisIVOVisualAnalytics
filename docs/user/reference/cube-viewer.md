@@ -876,6 +876,11 @@ whatever the layout.
 Every spectrum plot, in the row or in a pane, carries its own controls, as the
 image window's plots do. *Inspector ▸ Analysis* lists tools only.
 
+- A plot that is short (a spectrum in a small pane, the row at its usual height, every plot of a
+  *Split* row) shows a thin header: *Smooth*, *Fit Gaussian* and a *⋯* menu with the line list,
+  the fit range, *Clear Fit*, *Compare* / *Clear Overlays* and the two save commands. What the
+  spectrum is and its statistics are in the header's tooltip. A taller plot shows the full
+  header, the statistics line and the save buttons.
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and
   wheel zoom. A dashed vertical line marks the channel shown in the slice.
 - Stats line under the plot: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`,
@@ -955,7 +960,9 @@ only scale what is displayed; the file on disk is never changed.
   value when you switch. A mask threshold of a moment is typed in the unit
   shown. The control is absent when the unit is unknown: what a unit can be
   shown in is decided by the backend (astropy), and a unit it cannot read is
-  offered no conversion.
+  offered no conversion. A switch rescales every spectrum recorded in the old
+  unit at once, the kept ones and the live region spectrum included, with their
+  titles and statistics (a spectrum recorded in another unit is left as it is).
 
 *Export Sub-Cube as FITS…*, *Export Current Channel as 2-D FITS…*, the moment
 and PV exports are written in the unit shown, with the matching `BUNIT`

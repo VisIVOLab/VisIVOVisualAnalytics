@@ -180,11 +180,24 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     }
 
     // What the plots' own chrome (smoothing, fit, lines, compare, save) does not have, here in
-    // the header of the row: it acts on the row, not on one plot.
+    // the header of the row: it acts on the row, not on one plot. One look for the three, with a
+    // disabled state that reads as disabled (the application sheet gives a tool button its text
+    // colour in every state).
+    const QString headerButtonCss = u"QToolButton { background: transparent; color: %1; font-size: 11px;"
+                                    u" border: 1px solid %2; border-radius: 4px; padding: 2px 8px; }"
+                                    u"QToolButton:hover:enabled { background: %3; }"
+                                    u"QToolButton:checked { color: %4; border-color: %4; }"
+                                    u"QToolButton:disabled { color: %5; border-color: %6; }"_s
+                                            .arg(QString::fromLatin1(VisivoTheme::kOnSurface()),
+                                                 QString::fromLatin1(VisivoTheme::kOutline()),
+                                                 QString::fromLatin1(VisivoTheme::kSurfaceContainerHigh()),
+                                                 QString::fromLatin1(VisivoTheme::kPrimary()),
+                                                 QString::fromLatin1(VisivoTheme::kOutline()),
+                                                 QString::fromLatin1(VisivoTheme::kOutlineVariant()));
     // Keep (+): the existing Pin Spectrum, so the curve stays and the next click adds another.
     m_rowKeepBtn = new QToolButton();
     m_rowKeepBtn->setText(u"Keep (+)"_s);
-    m_rowKeepBtn->setAutoRaise(true);
+    m_rowKeepBtn->setStyleSheet(headerButtonCss);
     m_rowKeepBtn->setCursor(Qt::PointingHandCursor);
     m_rowKeepBtn->setToolTip(
             u"Keep this spectrum as a product in Session Data (Tools ▸ Spectral ▸ Pin Spectrum). "
@@ -209,7 +222,7 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     // The selected region's live spectrum: the same actions as Tools ▸ Regions.
     m_rowRegionsBtn = new QToolButton();
     m_rowRegionsBtn->setText(u"Region ▾"_s);
-    m_rowRegionsBtn->setAutoRaise(true);
+    m_rowRegionsBtn->setStyleSheet(headerButtonCss);
     m_rowRegionsBtn->setPopupMode(QToolButton::InstantPopup);
     m_rowRegionsBtn->setCursor(Qt::PointingHandCursor);
     m_rowRegionsBtn->setToolTip(u"Keep the region's spectrum, keep every region's, or lay the other "
@@ -236,7 +249,7 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     m_rowFitLinesBtn = new QToolButton();
     m_rowFitLinesBtn->setText(u"Fit Lines…"_s);
     m_rowFitLinesBtn->setCheckable(true);
-    m_rowFitLinesBtn->setAutoRaise(true);
+    m_rowFitLinesBtn->setStyleSheet(headerButtonCss);
     m_rowFitLinesBtn->setCursor(Qt::PointingHandCursor);
     m_rowFitLinesBtn->setToolTip(
             u"Fit 1 to 8 Gaussian or Lorentzian lines with a baseline to the selected spectrum "
@@ -461,7 +474,8 @@ void vtkWindowCube::applyRowHeight(int gridHeight)
     int floor = sr::kMinRowHeight;
     if (m_rowPlots.size() == 1 && m_rowPlots[0].view) {
         const int hint = m_rowHint && !m_rowHint->isHidden() ? m_rowHint->sizeHint().height() : 0;
-        floor = std::max(floor, PaneGrid::kHeaderHeight + hint + m_rowPlots[0].view->chromeHeight()
+        floor = std::max(floor, PaneGrid::kHeaderHeight + hint
+                                        + m_rowPlots[0].view->compactChromeHeight()
                                         + sr::kReadablePlotHeight);
     }
     const int h = sr::rowHeightFor(total, m_rowFraction, floor);
@@ -589,6 +603,9 @@ void vtkWindowCube::rebuildSpectrumRow()
     }
     this->applyRowPlotStyles();
     m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
+    // Loading a plot gives it its product's label as the meta line: the live ones say more.
+    this->updateLiveSpectrumHeader();
+    this->updateLiveRegionHeader();
     this->syncRowChrome();
     this->applyRowHeight();   // the floor depends on the plots (a lone plot with its chrome)
     this->updateChannelCursors();
@@ -635,8 +652,12 @@ void vtkWindowCube::applyRowPlotStyles()
         if (!v)
             continue;
         v->setStackedStyle(stacked, showX[i]);
-        // The plot's own header, stats line and save buttons come on top of the plot itself.
-        v->setMinimumHeight(v->chromeHeight() + sr::kMinPlotHeight + (showX[i] ? sr::kXAxisAllowance : 0));
+        // The plot's own header comes on top of the plot itself. Stacked plots always use the thin
+        // one-line header; a lone plot does while it is short (its own rule), which it is at this
+        // least height, so that is the one counted.
+        v->setChromeMode(stacked ? ProfileWidget::ChromeMode::Compact : ProfileWidget::ChromeMode::Auto);
+        v->setMinimumHeight(v->compactChromeHeight() + sr::kMinPlotHeight
+                            + (showX[i] ? sr::kXAxisAllowance : 0));
     }
     this->requestRowAlignment();
 }

@@ -28,6 +28,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
   again to resume".
 - **A spectrum leaves the row by right-click or Delete.** Close takes it out of the row; Remove
   from Session also frees its arrays and the backend's copy.
+- **Short plots get a thin header.** A spectrum in a small pane, the row at its usual height and
+  every plot of a Split row show one line (Smooth, Fit Gaussian, a ⋯ menu with the rest and the
+  save commands; the statistics are in its tooltip), so the curve keeps its room. The row opens
+  tall enough for one readable curve.
+- **Show as rescales every spectrum.** The kept spectra, the live region spectrum and the cached
+  full-resolution curves follow a change of brightness unit with their titles and statistics, as
+  the live probe spectrum does.
 - **The stats line carries the unit.** Min/Max/Mean/RMS/Median/σ/∫ are written in the unit of
   the value axis, which follows Show as, in the cube and in the image window's extracted
   spectra.

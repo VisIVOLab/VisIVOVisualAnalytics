@@ -4924,6 +4924,8 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     // A simulation volume in physical units shows the unit its factor is in
     // (issue #524); the header's own is kept for code units.
     const bool unitChanged = unit != m_codeBunit;
+    // The unit the spectra on screen are in, for the rescale that follows a Show as change.
+    m_spectrumUnitFrom = visivo::spectrumrow::writtenUnitOfAxisTitle(this->intensityAxisLabel());
     m_codeBunit = unit;
     m_brightnessUnit = visivo::units::columnUnitLabel(
             m_physicalUnits, visivo::units::valueColumn(), m_simulationVolume && m_showPhysical,

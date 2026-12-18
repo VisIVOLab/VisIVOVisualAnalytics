@@ -529,3 +529,61 @@ void TestSpectrumRow::stats_allNaNIsSaidSo()
     QCOMPARE(ss::text(ss::compute(channels(2), { nan, nan }), u"K"_s, u"km/s"_s),
              u"N=0 (all NaN)"_s);
 }
+
+void TestSpectrumRow::retitle_replacesOnlyTheUnit()
+{
+    QCOMPARE(sr::retitleUnit(u"Mean value (mK)"_s, u"K"_s), u"Mean value (K)"_s);
+    QCOMPARE(sr::retitleUnit(u"Intensity (mJy/beam)"_s, u"Jy/beam"_s), u"Intensity (Jy/beam)"_s);
+    QCOMPARE(sr::retitleUnit(u"Mean value"_s, u"K"_s), u"Mean value"_s);   // names none
+}
+
+void TestSpectrumRow::rescale_aKeptCurveInTheOldUnitFollowsShowAs()
+{
+    // Show as mK -> K: values x 0.001, the title and the stats unit follow.
+    QVector<double> v{ 27624.2, 30000.0 };
+    QString title = u"Intensity (mK)"_s, unit;
+    QVERIFY(sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(title, u"Intensity (K)"_s);
+    QVERIFY(qAbs(v[0] - 27.6242) < 1e-9);
+    const auto stats = visivo::spectrumstats::compute({ 1.0, 2.0 }, v);
+    QVERIFY(visivo::spectrumstats::text(stats, sr::writtenUnitOfAxisTitle(title), u"km/s"_s)
+                    .contains(u"Min=27.6242 K"_s));
+}
+
+void TestSpectrumRow::rescale_aRegionCurveWithARecordedUnitFollows()
+{
+    // A region's "Mean value" names no unit: its recorded one decides, and is rewritten.
+    QVector<double> v{ 2000.0 };
+    QString title = u"Mean value (mK)"_s, unit = u"mk"_s;
+    QVERIFY(sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(title, u"Mean value (K)"_s);
+    QCOMPARE(unit, sr::foldUnitCase(u"K"_s));
+    QCOMPARE(v[0], 2.0);
+    // With no unit in the title and none recorded it is the cube's own: it follows too.
+    QVector<double> w{ 5.0 };
+    QString bare = u"Mean value"_s, none;
+    QVERIFY(sr::rescaleRecorded(w, bare, none, 1000.0, u"K"_s, u"mK"_s));
+    QCOMPARE(w[0], 5000.0);
+    QCOMPARE(bare, u"Mean value"_s);
+}
+
+void TestSpectrumRow::rescale_aCurveInAnotherUnitIsLeftAlone()
+{
+    QVector<double> v{ 4.0 };
+    QString title = u"Intensity (Jy/beam)"_s, unit;
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(v[0], 4.0);
+    QCOMPARE(title, u"Intensity (Jy/beam)"_s);
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, QString(), u"K"_s));   // cube names no unit
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.0, u"Jy/beam"_s, u"K"_s));  // not a factor
+}
+
+void TestSpectrumRow::rescale_theLiveProbeIsNotDoneTwice()
+{
+    // The probe's title is rewritten before the rescale runs: it now names the new unit, so it is
+    // not "recorded in the old one" and is not scaled again.
+    QVector<double> v{ 1.0 };
+    QString title = u"Intensity (K)"_s, unit;
+    QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
+    QCOMPARE(v[0], 1.0);
+}

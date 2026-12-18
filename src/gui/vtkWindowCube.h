@@ -482,6 +482,11 @@ public:
     void refreshProbeSpectrumUnit();
     /// The last probed curve and the live spectrum follow a display-unit factor.
     void rescaleProbeSpectrum(double factor);
+    /// Every other spectrum recorded in the unit shown before (kept ones, the live region's) and
+    /// every cached full-resolution curve follow Show as, with their titles; the row and the panes
+    /// are drawn again.
+    void rescaleRecordedSpectra(double factor);
+    QString m_spectrumUnitFrom;   ///< the unit written in the value axis before the last change
 
     /// The cube's rest frequency in Hz (header RESTFRQ/RESTFREQ; 0 when absent),
     /// handed to every spectrum plot so a REST-frame line list can be placed on

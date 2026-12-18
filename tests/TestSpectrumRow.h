@@ -65,4 +65,9 @@ private slots:
     void stats_followShowAs();
     void stats_numbersOfAKnownSpectrum();
     void stats_allNaNIsSaidSo();
+    void retitle_replacesOnlyTheUnit();
+    void rescale_aKeptCurveInTheOldUnitFollowsShowAs();
+    void rescale_aRegionCurveWithARecordedUnitFollows();
+    void rescale_aCurveInAnotherUnitIsLeftAlone();
+    void rescale_theLiveProbeIsNotDoneTwice();
 };

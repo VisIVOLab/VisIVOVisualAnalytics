@@ -426,18 +426,22 @@ void vtkWindowCube::updateLiveRegionHeader()
     this->syncRowChrome();
     const Region *r = this->m_regions.find(m_regionLiveRegionId);
     const QString name = r ? r->name : u"Region"_s;
-    const QString hint = u"%1  ·  Analyse Region (or Keep in the Inspector) saves it in "
+    const QString hint = u"%1  ·  Keep (+) in the Spectra row, or Analyse Region, saves it in "
                          u"Session Data"_s.arg(m_regionLiveMeta);
+    const QString meta = u"%1 (live)  ·  %2"_s.arg(name, m_regionLiveMeta);
     for (int i = 0; i < 4; ++i)
         if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_regionLiveId
             && m_paneSpectra[i]) {
-            // The embedded pane hides the widget's own header: the pane's
-            // qualifier carries the state, the meta line the description.
-            m_paneSpectra[i]->setSpectrumMeta(u"%1 (live)  ·  %2"_s.arg(name, m_regionLiveMeta),
-                                              hint);
+            // The pane's qualifier carries the state, the plot's meta line the description.
+            m_paneSpectra[i]->setSpectrumMeta(meta, hint);
             if (m_slots[i].qualifier)
                 m_slots[i].qualifier->setText(this->liveRegionQualifier());
         }
+    // …and the plot of the spectrum row that draws it, so its sub-header names the region its
+    // title does.
+    for (const RowPlot &p : std::as_const(m_rowPlots))
+        if (p.view && p.primary == m_regionLiveId)
+            p.view->setSpectrumMeta(meta, hint);
 }
 
 void vtkWindowCube::stopLiveRegionSpectrum()

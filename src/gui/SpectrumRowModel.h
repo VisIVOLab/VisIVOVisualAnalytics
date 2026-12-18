@@ -170,6 +170,17 @@ inline QString unitOfAxisTitle(const QString &title)
     return foldUnitCase(writtenUnitOfAxisTitle(title));
 }
 
+/// @p title with the unit in its last pair of parentheses replaced by @p newUnit ("Mean value
+/// (mK)" -> "Mean value (K)"); a title that names none is returned as it is.
+inline QString retitleUnit(const QString &title, const QString &newUnit)
+{
+    const qsizetype close = title.lastIndexOf(QLatin1Char(')'));
+    const qsizetype open = close > 0 ? title.lastIndexOf(QLatin1Char('('), close) : -1;
+    if (open < 0 || close < open)
+        return title;
+    return title.left(open + 1) + newUnit + title.mid(close);
+}
+
 /// The x key of a curve: the spectral axis its title names, or the cube's own when it names none.
 /// Plots on one key share an x axis, and the channel cursor is drawn only on the key that is the
 /// cube's current one.
@@ -184,6 +195,25 @@ inline QString curveY(const QString &recordedUnit, const QString &yTitle, const 
 {
     const QString unit = !recordedUnit.isEmpty() ? recordedUnit : unitOfAxisTitle(yTitle);
     return unit.isEmpty() ? cubeUnit : unit;
+}
+
+/// Show as changed the brightness unit by @p factor (new = old x factor), from @p fromUnit to
+/// @p toUnit as written ("mK", "K"). A spectrum recorded in the old unit (by its recorded unit, else
+/// its title, else the cube's own) is brought to the new one: values, value-axis title and recorded
+/// unit. One recorded in another unit is left alone. True when it was rescaled.
+inline bool rescaleRecorded(QVector<double> &values, QString &yTitle, QString &recordedUnit,
+                            double factor, const QString &fromUnit, const QString &toUnit)
+{
+    const QString from = foldUnitCase(fromUnit);
+    if (from.isEmpty() || !(factor > 0.0) || !std::isfinite(factor)
+        || curveY(recordedUnit, yTitle, from) != from)
+        return false;
+    for (double &v : values)
+        v *= factor;
+    yTitle = retitleUnit(yTitle, toUnit);
+    if (!recordedUnit.isEmpty())
+        recordedUnit = foldUnitCase(toUnit);
+    return true;
 }
 
 /// What a plot of the row is, for comparing the layout a set of curves would have with the one on

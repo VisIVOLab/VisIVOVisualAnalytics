@@ -27,6 +27,8 @@ class QCPMarginGroup;
 class QCPItemText;
 class QComboBox;
 class QFrame;
+class QMenu;
+class QVBoxLayout;
 class QLabel;
 class QPushButton;
 class QToolButton;
@@ -268,6 +270,17 @@ public:
     /// The height of the header, stats line and save footer that come with a spectrum plot (the
     /// parts that are showing), for a host that gives the plot a least height of its own.
     int chromeHeight() const;
+    /// What chromeHeight() is once the chrome is compact.
+    int compactChromeHeight() const;
+
+    /// How much of its own controls a spectrum plot shows. Full: title, description, every
+    /// button, the stats line and the save buttons. Compact keeps one thin header line (smoothing,
+    /// Fit Gaussian and a "⋯" menu with the rest and the save commands); the description and the
+    /// statistics are in its tooltip. Auto switches by the plot's own height (a plot hosted in the
+    /// image window's result row never does: that row gives its plots the room they need).
+    enum class ChromeMode { Auto, Compact };
+    void setChromeMode(ChromeMode mode);
+    bool chromeCompact() const { return m_chromeCompact; }
 
     /// The two profiles of an image, side by side or one above the other (the result row's
     /// switch); a tab with one plot has none to arrange.
@@ -312,6 +325,8 @@ protected:
     void resizeEvent(QResizeEvent *e) override;
     /// In a row: the controls and header it carries plus a readable plot for each row of plots.
     QSize minimumSizeHint() const override;
+    /// The header's tooltip is its description and the statistics (a compact header hides them).
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void savePlot1Png();
@@ -471,7 +486,18 @@ private:
     QToolButton *m_specPinBtn     { nullptr };
     QFrame      *m_specStatsBar   { nullptr };
     QLabel      *m_specStatsLabel { nullptr };
-    QFrame      *m_specFooter     { nullptr };   ///< save-buttons footer (hidden in pane mode)
+    QFrame      *m_specFooter     { nullptr };   ///< save-buttons footer
+    // The compact look of that chrome (setChromeMode): what it hides, and the menu it moves to.
+    ChromeMode   m_chromeMode{ ChromeMode::Auto };
+    bool         m_chromeCompact{ false };
+    QVector<QWidget *> m_compactHidden;     ///< the header parts a compact header leaves out
+    QPushButton *m_btnClearFit{ nullptr };
+    QToolButton *m_specMoreBtn{ nullptr };   ///< "⋯": the controls a compact header moved
+    QVBoxLayout *m_specHeaderLayout{ nullptr };
+    void applyChromeCompact(bool compact);
+    void updateChromeForHeight();
+    void fillMoreMenu(QMenu *menu);
+    void onFitRangePicked(int index);
 
     QString m_fileLabel;
     int     m_pixelX{ -1 };   ///< -1: no line of sight known (never "(0, 0)" by default)
