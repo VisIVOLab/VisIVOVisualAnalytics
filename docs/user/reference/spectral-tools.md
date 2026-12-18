@@ -174,16 +174,16 @@ spectrum over line-free channels and subtracts it from the whole spectrum.
   *RMS before / after* in the line-free channels and the file it saved, with a
   warning mark when the fit deserves one; the product's *Provenance* keeps the
   whole summary (the number of fit channels, the output path, the warning).
-- *Open*: appears beside it when the run is done, and opens the cube in a new
-  cube window (use *Link Views* to compare with the original).
 
 The result is a new cube saved in Workspace Exports (Data Hub), named
 `<source>_baseline_<fit>_<n>.fits` (for example `WALLABY_baseline_poly1_1.fits`),
 and a `BASE` row in Session Data named *Baseline-subtracted cube 1 (WALLABY.fits)*,
-listed from the moment the run starts. Open it from the block, from the row's
+listed from the moment the run starts. Open it (in a new cube window; use *Link Views* to compare with the original)
+from the *Open* button of the message that ends the run, from the row's
 right-click menu (*Open*) or with Enter on the row. The same fit on the same
-channels again updates that row (and frees the cube it made before); another fit
-is a new row with the next number. Removing the row never deletes the file in
+channels again replaces that file and updates that row (and frees the cube it made
+before); if the run fails the earlier file is kept. Another fit, or other
+line-free channels, is a new file and a new row with the next number. Removing the row never deletes the file in
 Workspace Exports. A run that ends after the window was closed frees the cube it
 made.
 

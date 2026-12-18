@@ -44,24 +44,9 @@ BaselineBlock::BaselineBlock(int depth, QWidget *parent)
     QPushButton *subtract = addButton(u"Subtract Baseline"_s, /*primary=*/true);
     QObject::connect(subtract, &QPushButton::clicked, this,
                      [this]() { emit subtractRequested(); });
-    // Beside Subtract Baseline once a run has left its cube in Workspace Exports.
-    m_open = addButton(u"Open"_s);
-    m_open->hide();
-    QObject::connect(m_open, &QPushButton::clicked, this, [this]() { emit openRequested(); });
     QObject::connect(m_method, &QComboBox::currentIndexChanged, this,
                      [this]() { updateOrderEnabled(); });
     updateOrderEnabled();
-}
-
-void BaselineBlock::setResultCube(const QString &path)
-{
-    if (!m_open)
-        return;
-    m_open->setVisible(!path.isEmpty());
-    m_open->setToolTip(path.isEmpty()
-                               ? QString()
-                               : tr("Open the baseline-subtracted cube in a new cube window.\n%1")
-                                         .arg(path));
 }
 
 void BaselineBlock::updateOrderEnabled()

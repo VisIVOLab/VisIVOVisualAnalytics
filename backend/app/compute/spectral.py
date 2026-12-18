@@ -633,8 +633,12 @@ def worker_baseline(
     poly_order: int,
     line_free_channels: list[int] | list[list[int]] | None,
     method: str = "polynomial",
+    run_key: str | None = None,
 ) -> dict[str, Any]:
     """Fit and subtract a per-pixel baseline from a spectral cube.
+
+    ``run_key`` is written to the output header (``VSBLKEY``): the identity of the
+    run, so a repeated identical run can find and replace its own file.
 
     ``method`` is ``"polynomial"`` (default) or ``"median"``.
     ``line_free_channels`` accepts a flat list of indices OR a list of
@@ -841,6 +845,8 @@ def worker_baseline(
     # BLANK and the stale DATAMIN/DATAMAX of the input go too.
     header["BITPIX"] = -32
     drop_surplus_axis_keywords(header, 3)
+    if run_key:
+        header["VSBLKEY"] = (str(run_key), "VisIVO baseline run identity")
     logger.info(
         "[BASELINE] writing FITS  output_path=%s  data.shape=%s  NAXIS3=%s",
         output_path, subtracted.shape, nchans,

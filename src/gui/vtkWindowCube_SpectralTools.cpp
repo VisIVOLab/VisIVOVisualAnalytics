@@ -270,8 +270,6 @@ void vtkWindowCube::setBaselineToolOn(bool on)
         block->hide();   // mounted below
         QObject::connect(block, &BaselineBlock::subtractRequested, this,
                          &vtkWindowCube::runBaseline);
-        QObject::connect(block, &BaselineBlock::openRequested, this,
-                         [this]() { this->openResultCube(m_baselineResultId); });
         m_baselineBlock = block;
     }
     ++m_baselineSession;
@@ -325,8 +323,10 @@ void vtkWindowCube::runBaseline()
     runningParams.insert(u"Status"_s, u"running…"_s);
     const QString baselineId = this->registerAnalysisProduct(
             u"baseline"_s, label, runningParams, nullptr, rowId);
-    m_baselineResultId.clear();
-    block->setResultCube({});
+
+    // The tool session this run began in; 0 off, so a run ending after an off/on does not
+    // close the block the user opened since (#969).
+    const quint64 startedIn = ui->actionBaselineSubtract->isChecked() ? m_baselineSession : 0;
 
     m_baselineRunning = true;
     block->setBusy(true);
@@ -341,8 +341,8 @@ void vtkWindowCube::runBaseline()
                 return client.requestBaseline(datasetId, 0, 0,   // channel range unused
                                               req.polyOrder, req.method, req.lineFree);
             },
-            [self, block, sheet, baselineId, label, url, token, sessionId,
-             datasetId](BackendBaselineResult result) mutable {
+            [self, block, sheet, baselineId, label, url, token, sessionId, datasetId,
+             startedIn](BackendBaselineResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
                 if (block)
                     block->setBusy(false);
@@ -412,11 +412,9 @@ void vtkWindowCube::runBaseline()
                 QVariantMap recipe;
                 if (!summary.isEmpty())
                     recipe.insert(u"Summary"_s, summary);
-                self->m_baselineResultId = self->recordResultCube(
+                const QString resultRow = self->recordResultCube(
                         u"baseline"_s, label, result.outputPath, result.newDatasetId, recipe,
                         baselineId);
-                if (block && !result.outputPath.isEmpty())
-                    block->setResultCube(result.outputPath);
 
                 // The warning marker rides on the short form too: a caveat that only
                 // exists in a closed popup is a caveat nobody read.
@@ -432,8 +430,28 @@ void vtkWindowCube::runBaseline()
                 if (block)
                     block->setStatus(shortMsg);
                 self->statusBar()->showMessage(shortMsg, 12000);
-                // The block stays up after a run: a caveat is read in it, and the cube the run
-                // saved is opened from its Open button (the result is a file, not a pane).
+                // A caveat is read in the block, so a run that has one keeps it open.
+                if (result.warning.isEmpty()
+                    && ToolRowText::runReleasesTool(
+                            startedIn,
+                            self->ui->actionBaselineSubtract->isChecked() ? self->m_baselineSession : 0))
+                    ToolRowText::releasePanelTool(self->ui->actionBaselineSubtract);
+                // The block is gone or going: the cube is opened from this message, or later
+                // from its Session Data row (right-click Open, Enter).
+                if (!result.outputPath.isEmpty())
+                    self->announceResultCube(
+                            self, u"Baseline Subtraction"_s,
+                            u"%1Baseline subtracted. The cube is saved in Workspace Exports as "
+                            u"%2 (%3 × %4 × %5), and listed in Session Data as “%6”.\n\n"
+                            u"RMS %7 → %8 over the line-free channels."_s
+                                    .arg(result.warning.isEmpty() ? QString()
+                                                                  : u"⚠ %1\n\n"_s.arg(result.warning),
+                                         QFileInfo(result.outputPath).fileName())
+                                    .arg(result.width).arg(result.height).arg(result.depth)
+                                    .arg(label)
+                                    .arg(result.rmsBefore, 0, 'g', 4)
+                                    .arg(result.rmsAfter, 0, 'g', 4),
+                            resultRow);
             });
 }
 

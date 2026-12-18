@@ -61,7 +61,7 @@ Fit and subtract a per-pixel polynomial or median baseline from a spectral cube.
 
 Response: `valid`, `error`, `new_dataset_id` (registered in session — use it directly for moment computation), `width`, `height`, `depth`, `range_min/max`, `poly_order`, `method`, `fit_channels`, `rms_before`, `rms_after`, `output_path`, `warning`.
 
-The cube is written to Workspace Exports (`VISIVO_EXPORTS_DIR`, default `~/.visivo/exports`) as `<source>_baseline_<fit>_<n>.fits`, with `<fit>` `poly<order>` or `median` and `<n>` the first free number from 1; it is not a temporary file.
+The cube is written to Workspace Exports (`VISIVO_EXPORTS_DIR`, default `~/.visivo/exports`) as `<source>_baseline_<fit>_<n>.fits`, with `<fit>` `poly<order>` or `median` and `<n>` the first free number from 1; it is not a temporary file. The header carries `VSBLKEY`, the identity of the run (cube file, fit, order and line-free channels): an identical run replaces the file that holds its key instead of taking a new number, and the file is written under `.partial/` and renamed over the target only when the run succeeded, so a failed run keeps the earlier file.
 
 ---
 

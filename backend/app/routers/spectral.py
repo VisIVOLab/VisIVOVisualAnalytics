@@ -525,6 +525,53 @@ async def spectral_linewidth_get(
                     headers=_linewidth_unit_headers(result, method))
 
 
+
+def _baseline_run_key(path: str, request: "BaselineRequest") -> str:
+    """Identity of a baseline run: the cube (file, size, mtime), the fit and the
+    line-free channels. The same key is the same result."""
+    import hashlib  # noqa: PLC0415
+
+    from ..compute.spectral import _expand_channel_ranges  # noqa: PLC0415
+
+    st = Path(path).stat()
+    try:
+        channels = sorted({int(i) for i in _expand_channel_ranges(
+            request.line_free_channels or None, 1 << 30)})
+    except ValueError:
+        channels = []   # the worker refuses this run; the key is never stored
+    order = int(request.poly_order) if request.method != "median" else 0
+    text = "|".join([os.path.realpath(path), str(st.st_size), str(st.st_mtime_ns),
+                     request.method, str(order),
+                     ",".join(map(str, channels))])
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def _baseline_target(source_stem: str, fit: str, run_key: str) -> tuple[Path, bool]:
+    """The file a baseline run writes: the one an identical earlier run made
+    (``reused`` True), else the next free ``<stem>_baseline_<fit>_<n>.fits``,
+    claimed so two runs started together get two files."""
+    from astropy.io import fits  # noqa: PLC0415
+
+    from .. import dependencies  # noqa: PLC0415 (read at call time: tests move the workspace)
+
+    for candidate in sorted(dependencies.get_exports_dir().glob(f"{source_stem}_baseline_{fit}_*.fits")):
+        try:
+            if fits.getheader(candidate).get("VSBLKEY") == run_key:
+                return candidate, True
+        except Exception:  # noqa: BLE001 - an empty placeholder or a foreign file
+            continue
+    return make_numbered_workspace_path(source_stem, f"baseline_{fit}", reserve=True), False
+
+
+def _partial_export_path(target: Path) -> Path:
+    """Where a result is written before it is renamed to ``target``: a hidden
+    folder of the same directory (same filesystem, so the rename is atomic, and
+    the listing of Workspace Exports skips folders)."""
+    folder = target.parent / ".partial"
+    folder.mkdir(exist_ok=True)
+    return folder / f"{target.stem}.{uuid.uuid4().hex[:8]}.fits"
+
+
 # ── S-03: Polynomial / median baseline subtraction ──────────────────────────
 
 @router.post(
@@ -550,12 +597,16 @@ async def spectral_baseline(
             raise HTTPException(422, "This endpoint requires a spectral cube dataset.")
 
         # A result of the cube, kept in Workspace Exports (not a temp folder) under a
-        # name that says what it is: WALLABY_baseline_poly1_1.fits. The name is
-        # claimed first, so two runs started together get two files.
+        # name that says what it is: WALLABY_baseline_poly1_1.fits. The same run again
+        # (same cube, fit and line-free channels) replaces that file; another run gets
+        # the next number.
         source_stem = Path(entry["path"]).name.split(".")[0] or "cube"
         fit = "median" if request.method == "median" else f"poly{int(request.poly_order)}"
-        output_file = make_numbered_workspace_path(source_stem, f"baseline_{fit}", reserve=True)
-        output_path = str(output_file)
+        run_key = _baseline_run_key(entry["path"], request)
+        target, reused = _baseline_target(source_stem, fit, run_key)
+        # Written beside it under a hidden name and renamed over the target only when
+        # the run succeeded, so a failed run keeps the file of the run before.
+        partial = _partial_export_path(target)
 
         from ..compute import worker_baseline  # noqa: PLC0415
         try:
@@ -563,16 +614,20 @@ async def spectral_baseline(
                 session,
                 worker_baseline,
                 entry["path"],
-                output_path,
+                str(partial),
                 request.channel_start,
                 request.channel_end,
                 request.poly_order,
                 request.line_free_channels or None,
                 request.method,
+                run_key,
             )
+            os.replace(partial, target)
+            result["output_path"] = str(target)
         except BaseException:
-            # The placeholder would otherwise list as an empty artefact.
-            output_file.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
+            if not reused:
+                target.unlink(missing_ok=True)   # the claimed name would list as an empty file
             raise
     except HTTPException:
         raise

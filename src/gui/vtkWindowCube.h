@@ -2746,8 +2746,6 @@ protected:
     QPointer<LteResultView> m_lteResultView;
     bool m_linewidthRunning{ false };
     bool m_baselineRunning{ false };
-    /// The Session Data row of the cube the last baseline run saved: what the block's Open opens.
-    QString m_baselineResultId;
     bool m_stackRunning{ false };
     /// Bumped each time the tool is switched on, so a run that ends later can tell whether the
     /// block it began in is still the one on screen (ToolRowText::runReleasesTool).

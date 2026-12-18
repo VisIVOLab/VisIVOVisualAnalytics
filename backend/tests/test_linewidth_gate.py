@@ -207,9 +207,12 @@ def test_notes_are_one_ascii_line_per_map():
 
 @pytest.mark.asyncio
 async def test_baseline_is_written_to_workspace_exports(client, opened_cube, _isolated_exports):
-    """The subtracted cube lands in the exports directory under a readable name,
-    not in the temp folder, and a second run does not overwrite the first."""
+    """The subtracted cube lands in the exports directory under a readable name, not
+    in the temp folder. The same run again replaces that file; another run gets the
+    next number."""
     from pathlib import Path
+
+    from astropy.io import fits
 
     stem = Path((await _dataset_path(client, opened_cube))).name.split(".")[0]
     body = {"session_id": opened_cube["session_id"], "dataset_id": opened_cube["dataset_id"],
@@ -217,23 +220,57 @@ async def test_baseline_is_written_to_workspace_exports(client, opened_cube, _is
             "line_free_channels": [[0, 10], [22, 31]]}
     url = f"/v1/spectral/baseline/{opened_cube['session_id']}/{opened_cube['dataset_id']}"
     first = (await client.post(url, json=body, headers=opened_cube["headers"])).json()
-    second = (await client.post(url, json=body, headers=opened_cube["headers"])).json()
-    assert first["valid"] and second["valid"], (first.get("error"), second.get("error"))
-    one, two = Path(first["output_path"]), Path(second["output_path"])
-    assert one.parent == _isolated_exports and two.parent == _isolated_exports
+    assert first["valid"], first.get("error")
+    one = Path(first["output_path"])
+    assert one.parent == _isolated_exports
     assert one.name == f"{stem}_baseline_poly1_1.fits"
-    assert two.name == f"{stem}_baseline_poly1_2.fits"
-    assert one.is_file() and two.is_file()
     assert "temporary" not in (first["warning"] or "").lower()
-    median = dict(body, method="median", poly_order=0)
-    third = (await client.post(url, json=median, headers=opened_cube["headers"])).json()
+    stamp = fits.getheader(one)["VSBLKEY"]
+
+    # The identical run again: the same file, replaced, and no second one.
+    again = (await client.post(url, json=body, headers=opened_cube["headers"])).json()
+    assert again["valid"], again.get("error")
+    assert Path(again["output_path"]) == one
+    assert fits.getheader(one)["VSBLKEY"] == stamp
+    assert sorted(p.name for p in _isolated_exports.iterdir() if p.is_file()) == [one.name]
+    assert not list((_isolated_exports / ".partial").iterdir())      # nothing left half written
+
+    # The same ranges written another way are the same run.
+    flat = dict(body, line_free_channels=list(range(0, 11)) + list(range(22, 32)))
+    assert Path((await client.post(url, json=flat, headers=opened_cube["headers"])).json()
+                ["output_path"]) == one
+
+    # Other line-free channels, or another fit: another file.
+    other = dict(body, line_free_channels=[[0, 9], [22, 31]])
+    two = Path((await client.post(url, json=other, headers=opened_cube["headers"])).json()["output_path"])
+    assert two.name == f"{stem}_baseline_poly1_2.fits"
+    third = (await client.post(url, json=dict(body, poly_order=0, method="median"),
+                               headers=opened_cube["headers"])).json()
     assert Path(third["output_path"]).name == f"{stem}_baseline_median_1.fits"
-    # A run that fails (no line-free channels) leaves no empty placeholder behind.
-    before = sorted(p.name for p in _isolated_exports.iterdir())
+
+    # A run that fails (no line-free channels) leaves no placeholder and keeps the others.
+    before = sorted(p.name for p in _isolated_exports.iterdir() if p.is_file())
     bad = (await client.post(url, json=dict(body, line_free_channels=[]),
                              headers=opened_cube["headers"])).json()
     assert bad["valid"] is False
-    assert sorted(p.name for p in _isolated_exports.iterdir()) == before
+    assert sorted(p.name for p in _isolated_exports.iterdir() if p.is_file()) == before
+    assert fits.getheader(one)["VSBLKEY"] == stamp
+
+    # An identical run that fails keeps the file of the run before.
+    import app.compute as compute
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the fit blew up")
+
+    real = compute.worker_baseline
+    compute.worker_baseline = broken
+    try:
+        failed = (await client.post(url, json=body, headers=opened_cube["headers"])).json()
+    finally:
+        compute.worker_baseline = real
+    assert failed["valid"] is False
+    assert fits.getheader(one)["VSBLKEY"] == stamp and one.stat().st_size > 0
+    assert not list((_isolated_exports / ".partial").iterdir())
 
 
 async def _dataset_path(client, opened_cube) -> str:
