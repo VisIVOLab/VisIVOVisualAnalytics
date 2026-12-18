@@ -23,6 +23,7 @@
 #include <QToolButton>
 #include <QSignalSpy>
 #include <QSplitter>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTest>
 #include <QVBoxLayout>
@@ -422,6 +423,50 @@ private slots:
         m_row->closeKey(key);
         drain();
         QVERIFY(m_row->plotForKey(key) == nullptr);
+    }
+
+    void aReplacedTabKeepsItsPlaceAmongTheTabs()
+    {
+        // A refresh replaces the "<region> stats" tab; the tabs must not swap order (#983).
+        const QString key = u"result:cube:region-1"_s;
+        auto *stats = new FakePlot();
+        m_row->addPlot(stats, u"Box 1 stats"_s, key);
+        auto *histogram = new FakePlot();
+        m_row->addPlot(histogram, u"Pixel histogram"_s, u"histogram"_s);
+        auto *tabs = m_row->frame()->findChild<QTabWidget *>();
+        QCOMPARE(tabs->indexOf(stats), 0);
+        QCOMPARE(tabs->indexOf(histogram), 1);
+
+        auto *again = new FakePlot();
+        m_row->addPlot(again, u"Box 1 stats"_s, key);
+        drain();
+        QCOMPARE(m_row->count(), 2);
+        QCOMPARE(tabs->indexOf(again), 0);
+        QCOMPARE(tabs->indexOf(histogram), 1);
+
+        // And a tab the user moved to the end stays at the end.
+        tabs->tabBar()->moveTab(0, 1);
+        QCOMPARE(tabs->indexOf(again), 1);
+        auto *third = new FakePlot();
+        m_row->addPlot(third, u"Box 1 stats"_s, key);
+        drain();
+        QCOMPARE(tabs->indexOf(third), 1);
+        QCOMPARE(tabs->indexOf(histogram), 0);
+    }
+
+    void showingAHiddenTabSaysSoToTheWindow()
+    {
+        // What makes a stats tab measured on an earlier channel refresh: it is shown (#983).
+        auto *first = new FakePlot();
+        m_row->addPlot(first, u"Box 1 stats"_s, u"result:a"_s);
+        auto *second = new FakePlot();
+        m_row->addPlot(second, u"Pixel histogram"_s, u"histogram"_s);
+        QSignalSpy shown(m_row, &ResultPlotRow::currentPlotChanged);
+        m_row->raisePlot(first);
+        QCOMPARE(shown.count(), 1);
+        QCOMPARE(shown.takeFirst().at(0).value<QWidget *>(), first);
+        m_row->raisePlot(first);   // already on show: nothing to refresh
+        QCOMPARE(shown.count(), 0);
     }
 
     void aBoxsNumbersFitTheRowWithoutABlankTail()

@@ -370,8 +370,13 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
 {
     if (!plot || !m_tabs)
         return;
-    if (QWidget *old = plotForKey(key); old && old != plot)
+    // A plot that replaces another of its subject takes its place among the tabs: a refresh
+    // must not send the tab to the end (the user may have moved it).
+    int slot = -1;
+    if (QWidget *old = plotForKey(key); old && old != plot) {
+        slot = m_tabs->indexOf(old);
         this->closePlot(old);
+    }
     if (const auto parked = m_parked.constFind(key); parked != m_parked.cend() && parked->plot != plot)
         this->dropParked(key);   // a new plot of the subject replaces the one put away
     if (contains(plot))
@@ -392,7 +397,8 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
         QTimer::singleShot(0, this, [this]() { this->purge(); });
     });
 
-    const int index = m_tabs->addTab(plot, e.title);
+    const int index = slot >= 0 ? m_tabs->insertTab(std::min(slot, m_tabs->count()), plot, e.title)
+                                : m_tabs->addTab(plot, e.title);
     m_tabs->setCurrentIndex(index);
     plot->installEventFilter(this);   // its minimum height can change (a layout request)
     plot->show();

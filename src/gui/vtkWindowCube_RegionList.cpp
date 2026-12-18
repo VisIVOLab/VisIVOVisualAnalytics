@@ -1700,8 +1700,10 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                             : u"spectrum: full resolution (%1 pixels)"_s.arg(samples);
         // The region spectrum is a first-class 1-D product (SPEC in Session
         // Data, openable in any pane); the 2-D statistics are in its Provenance.
-        const int rn = ++this->m_pinnedSpectrumCount;
-        const QString pid = this->scopedProductId(QStringLiteral("spectrum%1").arg(rn));
+        // One spectrum per region, replaced by the next measurement as its statistics tab is,
+        // and removed with the region (releaseStatsOfRemovedRegions).
+        const QString pid = this->scopedProductId(u"regionspectrum%1"_s.arg(region.id));
+        const bool replacing = this->m_products1d.contains(pid);
         const QString productLabel = u"%1 spectrum"_s.arg(label);
         Spectrum1D sp;
         sp.key = spectral;
@@ -1716,6 +1718,15 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         this->registerAnalysisProduct(u"spectrum"_s, productLabel, params, this, pid,
                                       u"spectrum1d"_s, origin,
                                       /*selectInSession=*/show);
+        m_regionStatsProducts.insert(pid, region.id);
+        if (replacing) {
+            // The row and a pane that show the earlier curve draw the new one.
+            this->refreshSpectrumRowCurve(pid);
+            for (int i = 0; i < 4; ++i)
+                if (m_slots[i].frame && m_slots[i].frame->isVisible()
+                    && m_slots[i].view == PaneView{ ViewId::Product, pid })
+                    this->mountView(i);
+        }
         // SHOW it, in the spectrum row (#843) next to the live region spectrum and the other
         // kept ones; no pane of the grid is added. A batch (Keep all) shows none: a plot per
         // region would take the row.

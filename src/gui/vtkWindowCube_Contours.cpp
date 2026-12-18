@@ -424,6 +424,15 @@ void vtkWindowCube::showEditedContourSet()
     }
     m_contourBlock->setShown(t ? t->visible : false);
     m_contourBlock->setDeletable(t && t->hasSet);
+    this->applyMomentToolGate();   // Export Contour Lines… follows what is drawn
+}
+
+bool vtkWindowCube::contoursToExport()
+{
+    if (!m_actContours || !m_actContours->isChecked())
+        return false;
+    const ContourLayer *layer = editedContourLayer();
+    return layer && layer->hasInput() && layer->visible();
 }
 
 // ── Starting, showing, deleting ──────────────────────────────────────────────
@@ -741,6 +750,7 @@ void vtkWindowCube::setContoursToolOn(bool on)
     this->renderContourViews();
     for (const ProductContourSet &set : std::as_const(m_productContours))
         this->renderContourViews(set.productId);
+    this->applyMomentToolGate();   // Export Contour Lines… needs the tool on
 }
 
 // ── The sets on the panes ────────────────────────────────────────────────────

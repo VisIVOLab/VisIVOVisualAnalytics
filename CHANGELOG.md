@@ -21,15 +21,19 @@ through a default mask, and every tool takes its parameters in the Inspector.
   replaces it, a channel change measures it again, moving the region marks it as of the earlier
   shape, deleting the region or right-click ▸ Clear Statistics removes it. Only the tab on show is
   measured again on a channel change; the others name their channel and refresh when shown, and
-  a channel that cannot be measured (a map under the slice) is flagged, not left quietly. The spectrum stays in the
-  Spectra row. No result switches the Inspector to Parameters any more, in any cube tool.
+  a channel that cannot be measured (a map under the slice) is flagged, not left quietly. A tab
+  keeps its place among the tabs when it is refreshed. The spectrum stays in the Spectra row,
+  one per region too: Analyse again replaces it, deleting the region removes it. No result
+  switches the Inspector to Parameters any more, in any cube tool.
 - **The Results ▾ menu of the cube lists what it can open** (pixel histogram, region statistics),
   greyed with the reason when it cannot. The pixel histogram is a tab of the row, not a window: its
-  markers stay in step with the colour range, it is read again on a channel change, and its
-  errors go to the status bar.
+  markers follow the colour range at once, whoever changes it (Clip fields, percentile buttons,
+  colour-map editor, scale), a drag of a marker is the same as typing the range in the Clip fields,
+  it is read again on a channel change, and its errors go to the status bar.
 - **The noise tab takes its title from the tool's record**, as in the image window.
 - **A region tool stays armed after a region is drawn** (Esc or the tool's button puts it down),
-  and Tools ▸ Contours gains Export Contour Lines….
+  and Tools ▸ Contours gains Export Contour Lines…, greyed out with its reason while no
+  contours are shown.
 
 ### Isosurface legend clear of the colour bar (#976)
 

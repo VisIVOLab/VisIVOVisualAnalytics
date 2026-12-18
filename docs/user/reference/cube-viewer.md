@@ -624,8 +624,9 @@ Rules that decide availability:
   region](region-pv-noise.md#gaussian-components-of-a-region).
 - *Pixel Histogram*: the histogram of the displayed channel, a *Pixel histogram* tab of the
   results row under the panes (also in its *Results ▾* menu, with *Region statistics*), the
-  image viewer's own widget. Drag the low and high markers to set the slice's colour range;
-  the tab is read again when the channel changes, and says in the status bar when a slice has
+  image viewer's own widget. Drag the low and high markers to set the slice's colour range
+  (letting go is the same as typing it in the Clip fields); the markers follow the range when
+  the Clip fields, a percentile button or the colour-map editor change it; the tab is read again when the channel changes, and says in the status bar when a slice has
   no histogram. Useful to tell apart the planes of a multi-plane product cube (RM, angle,
   error, fraction).
 
@@ -740,7 +741,7 @@ did not load from the same file is left as it is.
   with them in [Image viewer](image-viewer.md).
 - *Tools ▸ Contours ▸ Export Contour Lines…*, or the same button in that block, saves the contours of the source picked as a
   DS9 region file or a table of vertices, in the sky frame of the window or in
-  cube pixels. The PV diagram's contours have no sky: they are written in the
+  cube pixels. It is greyed out, with its reason, while no contours are shown. The PV diagram's contours have no sky: they are written in the
   diagram's own pixels (the offset axis along x, the rows along y).
 
 ### Views

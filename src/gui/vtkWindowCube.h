@@ -1552,6 +1552,9 @@ private:
     void setActiveDisplayColorMap(const QString &name);
     void setActiveDisplayScale(LutScale::Mode mode);
     void setActiveDisplayRange(double lo, double hi);
+    /// The 2-D slice's colour range as the user chose it (Clip fields, a percentile, the
+    /// histogram's markers): locks it for the next channel and shows it in the fields at once.
+    void applySliceDisplayRange(double lo, double hi);
     bool activeDisplayInvert() const;
     void setActiveDisplayInvert(bool on);
     void resetActiveDisplayLut();               ///< §5.4 popover Reset → default LUT by kind
@@ -4346,6 +4349,9 @@ protected:
     /// How many contour sets exist (the slice's, the maps', the added maps', the PV
     /// diagram's), drawn or hidden.
     int contourSetCount() const;
+    /// Whether Export Contour Lines… has lines to write: the tool is on and the set in the
+    /// "Contours of" box is drawn.
+    bool contoursToExport();
     /// After a set was deleted or its map removed: when no set is left and the box is not on
     /// another source being set up, the tool goes off with its block (queued, the caller may be
     /// walking the sets; ContourSets.h has the rule). The image window does the same

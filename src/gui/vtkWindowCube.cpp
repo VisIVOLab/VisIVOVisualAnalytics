@@ -5938,14 +5938,9 @@ void vtkWindowCube::showSliceHistogramPanel()
                 self->sliceWin->Render();
             return;
         }
-        self->setSliceRangeLocked(true);   // survives the next channel
-        // A range change can widen the colorbar labels → re-fit only if the gutter width
-        // actually changed (else the zoom is preserved).
-        self->layout2dPaneFor(/*slice=*/true, /*force=*/false);
-        // Always repaint the new LUT: layout2dPaneFor() early-returns (no render) when the
-        // gutter did not change.
-        if (self->sliceWin)
-            self->sliceWin->Render();
+        // Let go: the same as typing the range in the Clip fields (the fields show it at once,
+        // it survives the next channel).
+        self->applySliceDisplayRange(lo, hi);
         // A channel that arrived while the marker was held is read now that it is let go.
         if (self->m_histogramResamplePending) {
             self->m_histogramResamplePending = false;
@@ -8581,6 +8576,7 @@ void vtkWindowCube::onSliceLutEdited(LUTCustomizerWidget *editor)
     }
     this->renderImage();
     updateDisplaySectionForActivePane();   // resync the DISPLAY combo
+    this->syncSliceHistogram(/*resample=*/false);   // the editor may have moved the range
 }
 
 void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
@@ -9839,20 +9835,27 @@ void vtkWindowCube::setActiveDisplayRange(double lo, double hi)
         pv->setRange(lo, hi);   // emits rangeChanged → dock sync + Linked range propagate
         return;
     }
-    if (activePaneIsSlice() && this->lutSlice) {
-        if (!std::isfinite(lo) || !std::isfinite(hi) || hi <= lo)
-            return;
-        LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
-        this->lutSlice->Build();
-        this->setSliceRangeLocked(true);   // a chosen range must survive the next channel
-        this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
-        if (this->sliceWin)
-            this->sliceWin->Render();
-        // The clip fields must show the range now in force (Cube range, presets):
-        // stale values would be re-applied the next time a field loses focus.
-        if (!m_applyingPaneDisplay)
-            updateDisplaySectionForActivePane();
-    }
+    if (activePaneIsSlice() && this->lutSlice)
+        this->applySliceDisplayRange(lo, hi);
+}
+
+void vtkWindowCube::applySliceDisplayRange(double lo, double hi)
+{
+    if (!this->lutSlice || !std::isfinite(lo) || !std::isfinite(hi) || hi <= lo)
+        return;
+    LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
+    this->lutSlice->Build();
+    this->setSliceRangeLocked(true);   // a chosen range must survive the next channel
+    this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
+    if (this->sliceWin)
+        this->sliceWin->Render();
+    // The clip fields must show the range now in force (Cube range, presets):
+    // stale values would be re-applied the next time a field loses focus.
+    if (!m_applyingPaneDisplay)
+        updateDisplaySectionForActivePane();
+    // An open histogram's markers go where the range is, whoever chose it (a clip field, a
+    // percentile, the histogram's own drag, which finds them already there).
+    this->syncSliceHistogram(/*resample=*/false);
 }
 
 void vtkWindowCube::setSliceRangeLocked(bool locked)
@@ -15760,6 +15763,8 @@ void vtkWindowCube::applyMomentToolGate()
     static const QString reasonNoHiBeam = CommandGate::hiMass(true, QString(), true).reason;
     static const QString reasonNoContourView =
             u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's \u25be menu)"_s;
+    static const QString reasonNoContoursToExport =
+            u"nothing to export: turn Show Contours on, with the contours of a source drawn"_s;
     static const QString reasonIsoRemote =
             u"the server draws this 3D view with one surface: switch the 3D view to local "
             u"rendering for surfaces at several levels"_s;
@@ -15770,8 +15775,8 @@ void vtkWindowCube::applyMomentToolGate()
                                            reasonNoProbe,      reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
                                            reasonNoMoment,     reasonNoSelectedRegion,
-                                           reasonNoContourView, reasonIsoRemote,
-                                           reasonNoHiMap, reasonNoHiBeam };
+                                           reasonNoContourView, reasonNoContoursToExport,
+                                           reasonIsoRemote, reasonNoHiMap, reasonNoHiBeam };
 
     // enabled=false with a reason disables + explains; otherwise the action goes
     // back to its own baseline and its own tooltip.
@@ -15929,7 +15934,11 @@ void vtkWindowCube::applyMomentToolGate()
     m_momentToolGated = !d.slice2dTools;
     // Contours need the slice or a map on screen, whichever way the slice is cut.
     applyGate(m_actContours.data(), m_cubeActionsEnabled && d.contours, reasonNoContourView);
-    applyGate(m_actExportContours.data(), m_cubeActionsEnabled && d.contours, reasonNoContourView);
+    // Export writes the lines drawn: with Show Contours off, or the set in the box hidden, there
+    // are none, and the entry says so instead of opening a dialog for nothing.
+    const bool contourViewOk = m_cubeActionsEnabled && d.contours;
+    applyGate(m_actExportContours.data(), contourViewOk && this->contoursToExport(),
+              contourViewOk ? reasonNoContoursToExport : reasonNoContourView);
     // Surfaces at several levels need the 3-D view on screen and drawn locally. The
     // gate un-arms the tool when they go; the surfaces themselves stay drawn.
     applyGate(m_actIsoLevels.data(), m_cubeActionsEnabled && d.isoLevels,
