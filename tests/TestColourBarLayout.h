@@ -52,14 +52,8 @@ private slots:
     void aWordWiderThanTheLimitStaysWhole();
     void theImageIsCentredDownWithEqualMargins();
     void theAxisReachFollowsTheLabelsAsDrawn();
-    void the3dBarsStandBesideTheFramedBoxInAPaneThatIsNotMuchWider();
-    void the3dBarStandsAtTheEdgeOfAPaneMuchWiderThanTall();
-    void the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort();
-    void aPaneNotMuchWiderThanTallHasNoRoomToMoveAside();
-    void aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView();
-    void the3dBarsMoveAsideWithHysteresis();
-    void theProjectedDataRightFollowsTheCamera();
-    void aStreamedPictureIsProjectedFromWhereItIsDrawn();
+    void aPaneWithNoRoomRightOfTheBoxGetsItsBarsBesideTheView();
+    void the3dBarStandsAtTheEdgeInEveryPaneShape();
     void aStrayFailedCameraReadDoesNotMoveTheBars();
     void thePlateIsTheGroundOfThePageOnScreen();
     void aStripOfManyBarsStaysWithinItsShare();

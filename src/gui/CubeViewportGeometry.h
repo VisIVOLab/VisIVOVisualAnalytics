@@ -169,40 +169,6 @@ bool reframeForPaneShape(vtkRenderer *renderer, visivo::framing::ViewShape &fram
 /// The same for a view with no overlay strip, remembering only the aspect.
 bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx);
 
-/// The right-most x, in the pixels of a view @p widthPx x @p heightPx, of what @p renderer shows
-/// now: its visible props' bounds projected through the active camera (visivo::colourbar::
-/// projectedRightPx). The 3-D views' colour bars slide aside when it reaches them (#846).
-/// Nothing without a renderer, with nothing visible or with a degenerate view.
-/// @p dataBounds, when the window knows its data's box itself, are joined to the props' bounds:
-/// a mapper that reports none (or a few small helper props that do) must not make the data look
-/// as if it stopped at the middle of the view.
-using Bounds6 = std::array<double, 6>;
-std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx,
-                                           const std::optional<Bounds6> &dataBounds = std::nullopt);
-
-/// projectedDataRightPx for a view asked after every frame (and after every recomposite of the
-/// window, which is no new frame): the answer is kept while the camera, the renderer, the props
-/// (their count, visibility and modification times) and the view's size are as they were, and
-/// is made again at least once a second, so an idle window costs nothing and a data change that
-/// leaves no mark on its prop is still seen.
-class DataRightCache
-{
-public:
-    std::optional<double> get(vtkRenderer *renderer, double widthPx, double heightPx,
-                              const std::optional<Bounds6> &dataBounds = std::nullopt);
-
-private:
-    vtkRenderer *m_renderer{ nullptr };
-    unsigned long m_cameraMTime{ 0 };
-    unsigned long m_rendererMTime{ 0 };
-    unsigned long long m_propsStamp{ 0 };
-    double m_width{ 0.0 };
-    double m_height{ 0.0 };
-    long long m_madeAtMs{ -1 };
-    std::optional<Bounds6> m_dataBounds;
-    std::optional<double> m_result;
-};
-
 }  // namespace CubeGeom
 
 #endif  // CubeViewportGeometry_h

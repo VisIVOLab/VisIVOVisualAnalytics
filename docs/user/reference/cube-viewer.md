@@ -20,7 +20,8 @@ for regions, [Regions](../use-cases/04-regions.md).
   screen; clicking "1" keeps that pane as the window's single pane, "2" or "4"
   bring the panes back in that layout, and *⤡* or *Esc* restore the layout it
   was maximised from. The 3-D catalogue window and the image window's panels
-  do the same. When a pane changes shape (the split switched, the window or a dock
+  do the same; in the image window, "1" ends the panels with that panel's layer as the
+  one on screen. When a pane changes shape (the split switched, the window or a dock
   resized) the 3-D view keeps the whole box in view with the framing it had, and
   a camera you turned or zoomed keeps its orientation and relative zoom; the
   particle window does the same. The box is framed in the part of the pane
@@ -458,8 +459,7 @@ threshold caption (for instance "visual smoothing (Gaussian, uniform width)" und
 "LogMass") breaks into short rows at that width instead of widening the column, so
 the data beside it keeps the room. Only a single word wider than that widens the bar.
 
-The bars stand at the pane's right edge in every pane, the same distance from it
-(the 3-D view has one exception, described below), and in the same vertical band: a fixed margin from the top down to just above the
+The bars stand at the pane's right edge in every pane, the same distance from it, and in the same vertical band: a fixed margin from the top down to just above the
 channel bar (or to the bottom margin when none is shown). Two panes side by side
 therefore have bars with the same top, bottom and height, whatever their pictures.
 In the 2-D Slice, the moment map, the Product panes and the image viewer's panels
@@ -473,21 +473,15 @@ run along the whole view, or they have none.)
 
 In the 3-D view of the cube and of the particle window the view keeps the whole
 pane and the mouse works everywhere on it. The bars stand on a plate in the colour
-of the view's background, over the view. In a pane much wider than tall (a maximised
-pane, say) they stand against the pane's right edge, as in the 2-D panes, with no
-empty band right of them; in a pane only a little wider than tall they stand a short
-distance right of the box's framed area. From there, when a zoom or a pan brings the box
-up to the bars they slide to the pane's right edge, and come back once the box has moved
-clear. On the local page the client reads its own
-camera; on a streamed (Remote) page it asks the backend for the camera the picture is
-drawn with after you let go of a turn, a zoom or a pan, and after a resize, so the bars
-slide a moment after the gesture, not during a drag. A ray-traced page has no camera to
-read, and neither does a streamed page whose backend cannot give one: there the bars
-always stand beside the view, which stops at them, so they never cover data. In a pane
-that is not much wider than tall there is no room to slide to, so there the bars stand
-beside the view instead, on every page, as in earlier versions; widening the pane brings the overlay back (the switch has
-a margin so a resize near the line does not flip it). A saved picture, the movie frames and Save View As still carry the
-strip beside the picture. The bars never cover the axes. The plate takes no clicks: a click, a drag or the wheel on it goes to the data under it.
+of the view's background, over the view, against the pane's right edge, as in the 2-D
+panes, in every pane shape. A ray-traced page has no camera to read, and neither does a
+streamed page whose backend cannot give one: there the bars always stand beside the
+view, which stops at them, so they never cover data. In a pane that is not much wider
+than tall there is no room right of the box, so there the bars stand beside the view
+instead, on every page; widening the pane brings the overlay back (the switch has a
+margin so a resize near the line does not flip it). A saved picture, the movie frames
+and Save View As still carry the strip beside the picture. The bars never cover the
+axes. The plate takes no clicks: a click, a drag or the wheel on it goes to the data under it.
 
 A bar keeps its width while the channels play: it reserves room for the widest
 label the whole cube can need, so only the numbers and the colours change, and the

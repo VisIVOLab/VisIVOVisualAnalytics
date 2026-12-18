@@ -201,6 +201,15 @@ void vtkWindowImage::requestPanelCount(int panes)
 {
     panes = visivo::panes::normalisedCount(panes);
     if (panes == 1) {
+        // A maximised panel's "1" keeps what it shows: the plain view comes back with that
+        // panel's layer on and the others off, as the cube keeps its maximised pane (#993).
+        const int keep = this->m_panelMaximised >= 0 ? this->layerRowOfPanel(this->m_panelMaximised) : -1;
+        if (keep >= 0 && this->panelsActive() && this->layers) {
+            QList<const vtkImageSlice *> actors;
+            for (int row = 0; row < this->layers->rowCount(); ++row)
+                actors.append(this->layers->getLayerActor(row));
+            this->m_visibilitySaved = visivo::layersel::savedKeepingOnly(actors, keep);
+        }
         // The action's toggle ends the mode, as the View menu does.
         if (this->panelsActive() && this->m_actPanels)
             this->m_actPanels->setChecked(false);

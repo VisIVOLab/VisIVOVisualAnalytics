@@ -765,10 +765,10 @@ void TestColourBarLayout::theAxisReachFollowsTheLabelsAsDrawn()
 
 // ---- #846: the 3-D view's bars over the view ------------------------------------------------
 
-void TestColourBarLayout::aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView()
+void TestColourBarLayout::aPaneWithNoRoomRightOfTheBoxGetsItsBarsBesideTheView()
 {
     const int colW = 90, h = 600;
-    // A wide pane has room: the bars are over the view and can step aside.
+    // A wide pane has room: the bars are over the view.
     QVERIFY(!cb::bar3dBesideView(false, 1600, h, colW));
     QVERIFY(cb::bar3dAsideRoom(1600, h, colW) >= cb::kMinAsideRoom);
     // About as wide as tall: no room, the bars stand beside the view.
@@ -807,153 +807,14 @@ void TestColourBarLayout::aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView()
     QVERIFY(!cb::bar3dBesideView(false, 780, h, 0));
 }
 
-void TestColourBarLayout::aPaneNotMuchWiderThanTallHasNoRoomToMoveAside()
+void TestColourBarLayout::the3dBarStandsAtTheEdgeInEveryPaneShape()
 {
-    // The framed spot is half the pane's height right of its centre: in a pane wider than tall by
-    // less than about two column widths that already is the edge, so "aside" moves the bars by
-    // nothing and a zoomed box runs under the plate. (A 1280 pt window with both docks open leaves
-    // a particle pane of about this shape.)
-    const int colW = 70;
-    for (const auto &pane : { std::pair{ 780, 650 }, std::pair{ 760, 700 }, std::pair{ 850, 720 } }) {
-        const int framed = cb::bar3dFramedX(pane.first, pane.second, colW);
-        QCOMPARE(framed, cb::bar3dEdgeX(pane.first, colW));
-        QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, true), framed);
-    }
-    // A pane with a little room: the aside position is right of the framed one.
-    QVERIFY(cb::bar3dColumnX(880, 650, colW, true) > cb::bar3dColumnX(880, 650, colW, false));
-}
-
-void TestColourBarLayout::the3dBarsStandBesideTheFramedBoxInAPaneThatIsNotMuchWider()
-{
-    const int colW = 110, h = 700;
-    // A pane a little wider than tall: the plate begins a gap right of centre + half the height,
-    // a few pixels short of the edge, not at it.
-    const int w = 1000;
-    const int x = cb::bar3dFramedX(w, h, colW);
-    QCOMPARE(x + cb::kDataGap, w / 2 + h / 2 + cb::kBoxGap);
-    QVERIFY(x < cb::bar3dEdgeX(w, colW));
-    QVERIFY(cb::bar3dEdgeX(w, colW) - x <= cb::kFramedMaxRoom);
-    // A pane about as wide as tall: the framed spot would lie past the edge, so it is the edge.
-    QCOMPARE(cb::bar3dFramedX(800, h, colW), cb::bar3dEdgeX(800, colW));
-    QCOMPARE(cb::bar3dFramedX(300, h, colW), cb::bar3dEdgeX(300, colW));
-    // Never left of the pane's start, and never outside it.
-    QVERIFY(cb::bar3dFramedX(120, h, colW) >= 0);
-    QVERIFY(cb::bar3dFramedX(w, h, colW) + colW <= w);
-}
-
-// #980: a maximised pane (about 2270 px wide) had its bar at 70 % of the width, with a wide empty
-// band on its right. In a pane much wider than tall the bar stands at the edge, as beside the
-// 2-D picture; the framed spot is kept only where it is close to the edge anyway.
-void TestColourBarLayout::the3dBarStandsAtTheEdgeOfAPaneMuchWiderThanTall()
-{
-    for (const int colW : { 70, 110 }) {
-        for (const auto &pane : { std::pair{ 2270, 1000 }, std::pair{ 2000, 700 }, std::pair{ 1600, 650 },
-                                  std::pair{ 1500, 400 } }) {
-            const int edge = cb::bar3dEdgeX(pane.first, colW);
-            QCOMPARE(cb::bar3dFramedX(pane.first, pane.second, colW), edge);
-            QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, false), edge);
-            QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, true), edge);
-            // Standing at the edge, the column is still clear of the box's framed area.
-            QVERIFY(pane.first / 2 + pane.second / 2 + cb::kBoxGap <= edge);
-        }
-    }
-    // The bar's x never jumps by more than the room allowed to the framed spot, so a resize across
-    // the line moves it a little, once, and it never moves back for a wider pane.
-    const int colW = 90, h = 600;
-    int last = cb::bar3dColumnX(600, h, colW, false);
-    for (int w = 601; w <= 2400; ++w) {
-        const int x = cb::bar3dColumnX(w, h, colW, false);
-        QVERIFY2(x - last >= 0 && x - last <= 1 + cb::kFramedMaxRoom + 2, qPrintable(u"w=%1"_s.arg(w)));
-        last = x;
-        QVERIFY(x + colW <= w);
-    }
-    QCOMPARE(last, cb::bar3dEdgeX(2400, colW));
-}
-
-void TestColourBarLayout::the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort()
-{
-    QCOMPARE(cb::bar3dColumnX(2000, 700, 110, true), cb::bar3dEdgeX(2000, 110));
-    // A pane a little wider than tall keeps the framed spot until the bars move aside.
-    QCOMPARE(cb::bar3dColumnX(1000, 700, 110, false), cb::bar3dFramedX(1000, 700, 110));
-    QVERIFY(cb::bar3dColumnX(1000, 700, 110, true) > cb::bar3dColumnX(1000, 700, 110, false));
-    // A host still being laid out (under 16 px tall) is not placed against its height.
-    QCOMPARE(cb::bar3dColumnX(2000, cb::kMinPlacementPx - 1, 110, false), cb::bar3dEdgeX(2000, 110));
-}
-
-void TestColourBarLayout::the3dBarsMoveAsideWithHysteresis()
-{
-    const double plateLeft = 1000;
-    // Data well left: the bars stay beside the box.
-    QVERIFY(!cb::bar3dMovesAside(false, 600, plateLeft));
-    // Data comes within the gap of the plate: they move aside.
-    QVERIFY(!cb::bar3dMovesAside(false, plateLeft - cb::kAsideGap - 1, plateLeft));
-    QVERIFY(cb::bar3dMovesAside(false, plateLeft - cb::kAsideGap + 1, plateLeft));
-    // Once aside they stay aside until the data is a hysteresis clear: no flicker at the threshold.
-    const double edge = plateLeft - cb::kAsideGap;
-    QVERIFY(cb::bar3dMovesAside(true, edge - 1, plateLeft));
-    QVERIFY(cb::bar3dMovesAside(true, edge - cb::kAsideHysteresis + 1, plateLeft));
-    QVERIFY(!cb::bar3dMovesAside(true, edge - cb::kAsideHysteresis - 1, plateLeft));
-    // A value between the two thresholds keeps whichever state it was in.
-    const double between = edge - cb::kAsideHysteresis / 2.0;
-    QVERIFY(!cb::bar3dMovesAside(false, between, plateLeft));
-    QVERIFY(cb::bar3dMovesAside(true, between, plateLeft));
-}
-
-void TestColourBarLayout::theProjectedDataRightFollowsTheCamera()
-{
-    // A cube of half-size 1 about the origin seen along -z from 10 units, 30 degrees.
-    visivo::framing::Camera cam;
-    cam.position = { 0, 0, 10 };
-    cam.focal = { 0, 0, 0 };
-    cam.viewUp = { 0, 1, 0 };
-    cam.viewAngle = 30.0;
-    const std::array<double, 6> box{ -1, 1, -1, 1, -1, 1 };
-    const auto right = cb::projectedRightPx(cam, box, 1000, 500);
-    QVERIFY(right.has_value());
-    // The nearest face is the widest: x = 1 at depth 9, so right of the middle by its half width.
-    const double expected = 500 + 500 * (1.0 / (9.0 * std::tan(15.0 * 3.14159265358979323846 / 180.0) * 2.0));
-    QVERIFY(std::abs(*right - expected) < 1e-6);
-    // Zooming in (the camera closer) pushes it right; panning the focal point right pulls it left.
-    visivo::framing::Camera closer = cam;
-    closer.position = { 0, 0, 4 };
-    QVERIFY(*cb::projectedRightPx(closer, box, 1000, 500) > *right);
-    visivo::framing::Camera panned = cam;
-    panned.focal = { 3, 0, 0 };
-    panned.position = { 3, 0, 10 };
-    QVERIFY(*cb::projectedRightPx(panned, box, 1000, 500) < *right);
-    // A parallel camera: the scale is half the vertical extent.
-    visivo::framing::Camera par = cam;
-    par.parallel = true;
-    par.parallelScale = 2.0;
-    const auto parRight = cb::projectedRightPx(par, box, 1000, 500);
-    QVERIFY(std::abs(*parRight - (500 + 500 * (1.0 / (2.0 * 2.0)))) < 1e-6);
-    // Behind the camera, or a degenerate view or camera: reaching the whole view / nothing.
-    visivo::framing::Camera behind = cam;
-    behind.position = { 0, 0, 0.5 };
-    QCOMPARE(*cb::projectedRightPx(behind, box, 1000, 500), 1000.0);
-    QVERIFY(!cb::projectedRightPx(cam, box, 0, 500).has_value());
-    visivo::framing::Camera flat = cam;
-    flat.focal = flat.position;
-    QVERIFY(!cb::projectedRightPx(flat, box, 1000, 500).has_value());
-}
-
-void TestColourBarLayout::aStreamedPictureIsProjectedFromWhereItIsDrawn()
-{
-    // The same cube and camera as above, in a picture of 1000 x 500 drawn 120 px in from the
-    // widget's left edge (a letterboxed frame): the data's right edge moves by the offset and
-    // nothing else.
-    visivo::framing::Camera cam;
-    cam.position = { 0, 0, 10 };
-    cam.focal = { 0, 0, 0 };
-    cam.viewUp = { 0, 1, 0 };
-    cam.viewAngle = 30.0;
-    const std::array<double, 6> box{ -1, 1, -1, 1, -1, 1 };
-    const auto inPicture = cb::projectedRightPx(cam, box, 1000, 500);
-    const auto inWidget = cb::streamedDataRightPx(cam, box, 120, 1000, 500);
-    QVERIFY(inPicture && inWidget);
-    QVERIFY(std::abs(*inWidget - (*inPicture + 120.0)) < 1e-9);
-    // No picture yet: nothing to say.
-    QVERIFY(!cb::streamedDataRightPx(cam, box, 0, 0, 0).has_value());
+    // The column's x is the pane's right edge whatever the pane's shape (#993): the same
+    // distance from it as the bars of every 2-D pane.
+    for (const auto &pane : { std::pair{ 300, 700 }, std::pair{ 780, 650 }, std::pair{ 880, 650 },
+                              std::pair{ 1000, 700 }, std::pair{ 2400, 700 }, std::pair{ 120, 700 } })
+        QCOMPARE(cb::bar3dEdgeX(pane.first, 110), std::max(0, pane.first - 110));
+    QCOMPARE(cb::bar3dEdgeX(2000, 110) + 110, 2000);
 }
 
 void TestColourBarLayout::aStrayFailedCameraReadDoesNotMoveTheBars()

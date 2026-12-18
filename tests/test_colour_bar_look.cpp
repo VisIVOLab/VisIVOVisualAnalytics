@@ -111,11 +111,10 @@ private slots:
     void a3dExportKeepsTheBarOutsideTheData();
     void theBarFontIsTheScreensAndNotMonospace();
     void aLongDescriptionDoesNotWidenTheBar();
-    void the3dBarsOverlayAFullWidthViewAndSlideAside();
+    void the3dBarsOverlayAFullWidthViewAtTheEdge();
     void theOverlayFollowsThePageOnScreen();
     void aPaneWithNoRoomKeepsItsBarsBesideTheView();
-    void theBarsLookAtTheCameraOnATimerToo();
-    void aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside();
+    void aTracedOrBlindPageStandsBesideTheView();
     void everyPaneStandsItsBarsAtTheEdgeInTheSameBand();
 };
 
@@ -692,7 +691,7 @@ void TestColourBarLook::aLongDescriptionDoesNotWidenTheBar()
              VolumeColorbar::thresholdLines(fm, cutOut).size());
 }
 
-void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
+void TestColourBarLook::the3dBarsOverlayAFullWidthViewAtTheEdge()
 {
     QWidget parent;
     auto *layout = new QVBoxLayout(&parent);
@@ -705,8 +704,6 @@ void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
     auto *bar = new VolumeColorbar(column);
     bar->attachTo(column);   // follows the column's resizes, as in the windows
     bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
-    std::optional<double> dataRight;
-    column->setDataRightProvider([&dataRight]() { return dataRight; });
     parent.resize(1100, 500);
     parent.show();
     QCoreApplication::processEvents();
@@ -716,35 +713,17 @@ void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
     // The view keeps the whole host, and the mouse goes through the column to it.
     QCOMPARE(view->geometry(), host->rect());
     QVERIFY(column->testAttribute(Qt::WA_TransparentForMouseEvents));
-    // A pane much wider than tall: the bars stand at its edge, with no empty band right of them
-    // (#980), and with nothing to slide to.
+    // The bars stand at the pane's edge, with no empty band right of them (#980, #993), in a
+    // pane much wider than tall and in one only a little wider: the same distance from it.
     QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
-    // A pane only a little wider than tall keeps the framed spot, a few pixels short of the edge.
     const int colW = column->width();
     parent.resize(500 + 2 * (40 + colW + 6), 500);
     QCoreApplication::processEvents();
     QVERIFY(column->isOverlay());
     QVERIFY(!column->isBeside());
     QCOMPARE(column->width(), colW);
-    // No camera known (a streamed page): the framed position, a gap right of the box's area.
-    const int framed = cb::bar3dFramedX(host->width(), host->height(), column->width());
-    QCOMPARE(column->x(), framed);
-    QVERIFY(framed < cb::bar3dEdgeX(host->width(), column->width()));
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
     QCOMPARE(column->height(), host->height());
-    // Data left of the plate: it stays. Data reaching the plate: it slides to the edge.
-    dataRight = framed - 200.0;
-    column->updateAside();
-    QCOMPARE(column->x(), framed);
-    dataRight = framed + cb::kDataGap;
-    column->updateAside();
-    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
-    // It stays aside while the data is inside the hysteresis band, and returns once clear.
-    dataRight = framed + cb::kDataGap - cb::kAsideGap - cb::kAsideHysteresis / 2.0;
-    column->updateAside();
-    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
-    dataRight = framed - 200.0;
-    column->updateAside();
-    QCOMPARE(column->x(), framed);
     // The plate is painted explicitly in the background colour (not the style's), under the bars.
     QImage shot(column->size(), QImage::Format_ARGB32_Premultiplied);
     shot.fill(Qt::transparent);
@@ -783,12 +762,6 @@ void TestColourBarLook::theOverlayFollowsThePageOnScreen()
     auto *bar = new VolumeColorbar(column);
     bar->attachTo(column);
     bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
-    // The data reach is far right in this fake camera, whatever the page.
-    int asked = 0;
-    column->followCamera(stack, local, render, [&asked](int, int) -> std::optional<double> {
-        ++asked;
-        return 5000.0;
-    });
     column->followPageBackground(stack, [&](QWidget *page) {
         return page == traced ? QColor(0, 0, 0) : page == streamed ? QColor(15, 15, 25) : QColor(0, 0, 4);
     });
@@ -796,17 +769,8 @@ void TestColourBarLook::theOverlayFollowsThePageOnScreen()
     parent.show();
     QCoreApplication::processEvents();
 
-    // The local page is on screen: its camera is read through the container's page and the bars
-    // move aside.
-    column->updateAside();
-    QVERIFY(asked > 0);
-    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
-
-    // Another page: no camera is read and the bars keep their place; the plate colour follows.
+    // The bars stand at the edge on every page; the plate colour follows the page.
     stack->setCurrentWidget(streamed);
-    const int before = asked;
-    column->updateAside();
-    QCOMPARE(asked, before);
     QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
     QCOMPARE(column->background(), QColor(15, 15, 25));
     stack->setCurrentWidget(traced);
@@ -825,36 +789,7 @@ void TestColourBarLook::theOverlayFollowsThePageOnScreen()
     QCOMPARE(shot.pixelColor(x, floor + 2).alpha(), 0);
 }
 
-void TestColourBarLook::theBarsLookAtTheCameraOnATimerToo()
-{
-    // A camera that moves while no frame is swapped (nothing calls updateAside): the column
-    // still sees it within a fraction of a second.
-    QWidget parent;
-    auto *layout = new QVBoxLayout(&parent);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto *view = new QWidget(&parent);
-    layout->addWidget(view);
-    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
-    QWidget *host = column->parentWidget();
-    auto *bar = new VolumeColorbar(column);
-    bar->attachTo(column);
-    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
-    std::optional<double> dataRight = 100.0;
-    column->setDataRightProvider([&dataRight]() { return dataRight; });
-    parent.resize(1000, 500);
-    parent.show();
-    QCoreApplication::processEvents();
-    namespace cb = visivo::colourbar;
-    const int colW = column->reservedWidth();
-    const int framed = cb::bar3dFramedX(host->width(), host->height(), colW);
-    QCOMPARE(column->x(), framed);
-    dataRight = 5000.0;
-    QTRY_COMPARE_WITH_TIMEOUT(column->x(), cb::bar3dEdgeX(host->width(), colW), 1000);
-    dataRight = 100.0;
-    QTRY_COMPARE_WITH_TIMEOUT(column->x(), framed, 1000);
-}
-
-void TestColourBarLook::aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside()
+void TestColourBarLook::aTracedOrBlindPageStandsBesideTheView()
 {
     namespace cb = visivo::colourbar;
     // The particle window's stack: the local page, the streamed one and a ray-traced one.
@@ -874,43 +809,18 @@ void TestColourBarLook::aStreamedPageSlidesWithItsCameraAndATracedOneStaysBeside
     auto *bar = new VolumeColorbar(column);
     bar->attachTo(column);
     bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
-    // Each camera answers for its own page only: the page on show is the one asked.
-    std::optional<double> localRight = 100.0, streamedRight;
-    int askedLocal = 0, askedStreamed = 0;
-    column->followCamera(stack, local, local, [&](int, int) {
-        ++askedLocal;
-        return localRight;
-    });
-    column->followCamera(stack, streamed, streamed, [&](int, int) {
-        ++askedStreamed;
-        return streamedRight;
-    });
     bool streamedBlind = false;
     column->keepBesideOn(stack, [&](QWidget *page) {
         return page == traced || (page == streamed && streamedBlind);
     });
-    parent.resize(1200, 300);   // wide and short: room to move aside
+    parent.resize(1200, 300);   // wide and short: room right of the box
     parent.show();
     QCoreApplication::processEvents();
     const int colW = column->reservedWidth();
     QVERIFY(!column->isBeside());
-    const int framed = cb::bar3dFramedX(host->width(), host->height(), colW);
-    const int edge = cb::bar3dEdgeX(host->width(), colW);
-
-    // The streamed page, its camera not read yet: the local camera is not asked, the bars
-    // keep their place; then the backend's camera puts the data against them and they slide.
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));
     stack->setCurrentWidget(streamed);
-    askedLocal = 0;
-    column->updateAside();
-    QCOMPARE(askedLocal, 0);
-    QVERIFY(askedStreamed > 0);
-    QCOMPARE(column->x(), framed);
-    streamedRight = 5000.0;
-    column->updateAside();
-    QCOMPARE(column->x(), edge);
-    streamedRight = 100.0;
-    column->updateAside();
-    QCOMPARE(column->x(), framed);
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));
 
     // The backend gives no camera: the bars stand beside the view, with the room there is.
     streamedBlind = true;
@@ -940,19 +850,17 @@ void TestColourBarLook::aPaneWithNoRoomKeepsItsBarsBesideTheView()
     auto *bar = new VolumeColorbar(column);
     bar->attachTo(column);
     bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
-    // A camera that always reaches far right: in an overlay the bars would go aside.
-    column->setDataRightProvider([]() -> std::optional<double> { return 5000.0; });
     parent.resize(1000, 600);
     parent.show();
     QCoreApplication::processEvents();
     const int colW = column->reservedWidth();
     QVERIFY(colW > 0);
-    // Room to move aside: over the view, which keeps the whole host.
+    // Room right of the box: over the view, which keeps the whole host.
     QVERIFY(cb::bar3dAsideRoom(host->width(), host->height(), colW) >= cb::kMinAsideRoom);
     QCOMPARE(view->width(), host->width());
-    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));   // data reaches the plate: aside
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));
     // About as wide as tall: no room. The view stops at the bars and the bars stand beside it,
-    // wherever the data is, and the view's own resize carries the narrower width.
+    // and the view's own resize carries the narrower width.
     parent.resize(780, 600);
     QCoreApplication::processEvents();
     QCOMPARE(cb::bar3dAsideRoom(host->width(), host->height(), colW), 0);

@@ -77,9 +77,6 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
     if (m_overlay && obj == parentWidget() && event->type() == QEvent::Resize) {
         this->updateMode();
         this->placeOverlay();
-        // The layout has not resized the view inside the host yet: the camera is read for the
-        // size it has a turn of the loop from now.
-        QTimer::singleShot(0, this, [this]() { this->updateAside(); });
     }
     // A strip held to a share of the host follows the host's width and height; so does one that
     // holds an item (the isosurface legend), whose form depends on the pane's width.
@@ -351,41 +348,6 @@ void ColourBarColumn::raiseTopStrip()
         m_topStrip->raise();
 }
 
-void ColourBarColumn::setDataRightProvider(std::function<std::optional<double>()> provider)
-{
-    m_dataRight = std::move(provider);
-    // Looked at again on a timer, besides after every frame: a camera that moved while no frame
-    // was swapped (a view that only redraws its own texture) must still be seen.
-    if (!m_poll) {
-        m_poll = new QTimer(this);
-        m_poll->setInterval(200);
-        QObject::connect(m_poll, &QTimer::timeout, this, [this]() {
-            if (this->isVisible())
-                this->updateAside();
-        });
-        m_poll->start();
-    }
-    this->updateAside();
-}
-
-void ColourBarColumn::followCamera(QStackedWidget *stack, QWidget *page, QWidget *view,
-                                   std::function<std::optional<double>(int, int)> dataRight)
-{
-    if (!stack || !page || !view)
-        return;
-    m_cameraPages.push_back({ page, view, std::move(dataRight) });
-    if (m_cameraStack)
-        return;   // the provider is there: one answer per page on show
-    m_cameraStack = stack;
-    this->setDataRightProvider([this]() -> std::optional<double> {
-        QWidget *shown = m_cameraStack ? m_cameraStack->currentWidget() : nullptr;
-        for (const CameraPage &entry : std::as_const(m_cameraPages))
-            if (entry.page && entry.view && entry.page == shown)
-                return entry.dataRight(entry.view->width(), entry.view->height());
-        return std::nullopt;
-    });
-}
-
 void ColourBarColumn::keepBesideOn(QStackedWidget *stack, std::function<bool(QWidget *)> noCamera)
 {
     if (!stack || !noCamera)
@@ -400,7 +362,6 @@ void ColourBarColumn::refreshMode()
 {
     this->updateMode();
     this->placeOverlay();
-    this->updateAside();
     this->raiseTopStrip();
 }
 
@@ -423,8 +384,8 @@ void ColourBarColumn::updateMode()
     auto *row = host ? qobject_cast<QHBoxLayout *>(host->layout()) : nullptr;
     if (!m_overlay || !row)
         return;
-    // Over a picture whose camera cannot be read the bars cannot step aside from data they cannot
-    // see: beside, whatever the room.
+    // Over a picture whose camera cannot be read the bars cannot know whether data reaches the
+    // pane's edge: beside, whatever the room.
     QWidget *shown = m_noCameraStack ? m_noCameraStack->currentWidget() : nullptr;
     const bool forced = shown && m_noCamera && m_noCamera(shown);
     m_besideByRoom = visivo::colourbar::bar3dBesideView(m_besideByRoom, host->width(), host->height(), m_width);
@@ -432,11 +393,10 @@ void ColourBarColumn::updateMode()
     if (beside == m_beside)
         return;
     m_beside = beside;
-    m_aside = false;
-    qDebug().noquote() << u"[colourbar] 3-D bars %1 (pane %2x%3, column %4, room to move aside %5)"_s
+    qDebug().noquote() << u"[colourbar] 3-D bars %1 (pane %2x%3, column %4, room right of the box %5)"_s
                                  .arg(beside ? (forced ? u"BESIDE the view (no camera to read on this page)"_s
-                                                       : u"BESIDE the view (no room to move aside)"_s)
-                                             : u"OVER the view (room to move aside)"_s)
+                                                       : u"BESIDE the view (no room right of the box)"_s)
+                                             : u"OVER the view (room right of the box)"_s)
                                  .arg(host->width())
                                  .arg(host->height())
                                  .arg(m_width)
@@ -462,54 +422,12 @@ void ColourBarColumn::placeOverlay()
     // A host too short to place against is left as it is (it is being laid out).
     if (host->height() < visivo::colourbar::kMinPlacementPx)
         return;
-    const int x = visivo::colourbar::bar3dColumnX(host->width(), host->height(), m_width, m_aside);
+    const int x = visivo::colourbar::bar3dEdgeX(host->width(), m_width);
     const QRect target(x, 0, m_width, host->height());
     if (geometry() != target)
         setGeometry(target);
     raise();
     this->raiseTopStrip();
-}
-
-void ColourBarColumn::updateAside()
-{
-    QWidget *host = parentWidget();
-    if (!m_overlay || m_beside || !host || m_width <= 0 || !m_dataRight
-        || host->height() < visivo::colourbar::kMinPlacementPx)
-        return;
-    const std::optional<double> right = m_dataRight();
-    // What the provider answers, now and then (a line a second at most, and only for a change):
-    // the move-aside depends on a camera read the client cannot show.
-    if (!m_logClock.isValid() || m_logClock.elapsed() > 1000) {
-        const bool none = !right.has_value();
-        if (none != m_lastNone || (right && std::abs(*right - m_lastRight) > 6.0)) {
-            m_logClock.restart();
-            m_lastNone = none;
-            m_lastRight = right.value_or(0.0);
-            qDebug().noquote() << u"[colourbar] 3-D bars: data reaches %1 (pane %2x%3, framed column x=%4, edge x=%5, %6)"_s
-                                         .arg(right ? QString::number(*right, 'f', 0) : u"unknown (no camera read)"_s)
-                                         .arg(host->width())
-                                         .arg(host->height())
-                                         .arg(visivo::colourbar::bar3dFramedX(host->width(), host->height(), m_width))
-                                         .arg(visivo::colourbar::bar3dEdgeX(host->width(), m_width))
-                                         .arg(m_aside ? u"aside"_s : u"beside the box"_s);
-        }
-    }
-    if (!right)
-        return;   // no camera to read: the bars stay where they are
-    const int framed = visivo::colourbar::bar3dFramedX(host->width(), host->height(), m_width);
-    const bool aside = visivo::colourbar::bar3dMovesAside(
-            m_aside, *right, framed + visivo::colourbar::kDataGap);
-    if (aside == m_aside)
-        return;
-    m_aside = aside;
-    // How far the bars move: none in a pane that is not much wider than tall, where the framed
-    // spot already is the edge (the data then runs under the plate however far it is zoomed).
-    qDebug().noquote() << u"[colourbar] 3-D bars %1: data reaches x=%2, framed column x=%3, edge x=%4"_s
-                                 .arg(aside ? u"aside"_s : u"back beside the box"_s)
-                                 .arg(*right, 0, 'f', 0)
-                                 .arg(framed)
-                                 .arg(visivo::colourbar::bar3dEdgeX(host->width(), m_width));
-    this->placeOverlay();
 }
 
 std::optional<QPair<int, int>> ColourBarColumn::spanOf(const QWidget *host)
@@ -677,7 +595,6 @@ void ColourBarColumn::refit()
     if (m_overlay) {
         this->updateMode();
         this->placeOverlay();
-        this->updateAside();
     }
     emit reservedWidthChanged(needed);
     update();
