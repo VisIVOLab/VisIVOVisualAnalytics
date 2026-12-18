@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### One colour-map control for the 3-D and 2-D panes of the cube (#997)
+
+- **The 3-D pane has the colour-map swatch in its header**, as the slice and the 2-D
+  products do, in Volume mode (it is hidden in Isosurface mode, as the Display colour map
+  is). Picking a map there changes the volume, its colour bar and the Display combo;
+  *More maps…* opens the registry picker and *Edit LUT…* the volume's LUT editor.
+- **One colour-map list.** The 3-D Display combo, the slice pickers and the 2-D image
+  window's combo all show the six curated maps, the current map on top when it is not one
+  of them, and *More maps…*; MinMax (a range mode) is never listed. The fill, the custom
+  entry and the picker dialog are one shared unit.
+- **Scale on Display ▸ 3-D View.** The volume's Linear / Log / Sqrt stretch is a Scale row
+  under Color map, the same control as the slice's, and stays in step with the LUT editor
+  both ways.
+
 ### Two-pane button shows the split a click will open (#991)
 
 - The "2" button of the pane toolbar showed "two rows" in a window that was

@@ -14,6 +14,7 @@ class TestProductPaneDisplay : public QObject
 private slots:
     void segmentsRoundTrip();
     void editorOnlyStretchesShowAsLinear();
+    void lutStripShownForMapPanes();
     void linearBarIsEven();
     void logBarIsLogSpaced();
     void logBarOnSignedDataStartsAtTheFloor();

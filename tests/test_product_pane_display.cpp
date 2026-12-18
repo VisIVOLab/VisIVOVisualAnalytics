@@ -21,6 +21,17 @@ void TestProductPaneDisplay::segmentsRoundTrip()
     QCOMPARE(visivo::scaleForSegment(-1), Mode::Linear);   // nothing selected
 }
 
+void TestProductPaneDisplay::lutStripShownForMapPanes()
+{
+    // slice2d, product2d, view3d, volumeMode
+    QVERIFY(visivo::paneLutStripShown(true, false, false, false));    // 2-D slice
+    QVERIFY(visivo::paneLutStripShown(false, true, false, false));    // 2-D product
+    QVERIFY(visivo::paneLutStripShown(false, false, true, true));     // 3-D Volume
+    QVERIFY(!visivo::paneLutStripShown(false, false, true, false));   // 3-D Isosurface
+    QVERIFY(!visivo::paneLutStripShown(false, false, false, true));   // spectrum / empty pane
+    QVERIFY(!visivo::paneLutStripShown(false, false, false, false));
+}
+
 void TestProductPaneDisplay::editorOnlyStretchesShowAsLinear()
 {
     // Square and Power come from the colour-map editor and have no segment.
