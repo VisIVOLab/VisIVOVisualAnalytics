@@ -237,6 +237,37 @@ private slots:
         QVERIFY(!bar.stacked());
     }
 
+    void twoGlyph_followsTheWidthRuleWhileOneOrFourPanesAreShown()
+    {
+        // #991: a window opened small and then maximised kept the "two rows" glyph,
+        // while a click opened two columns.
+        PaneToolbar bar;
+        bool wide = false;   // the window's rule: narrow -> stacked
+        bar.setStackedSource([&wide]() { return !wide; });
+        bar.show();   // a hidden widget gets no resize events
+        bar.setLayoutState(1, true);
+        QVERIFY(bar.stacked());
+
+        wide = true;
+        bar.resize(1200, 30);
+        QTRY_VERIFY(!bar.stacked());   // re-read after the resize
+        QCOMPARE(segments(bar)[1]->toolTip(),
+                 u"Two panes, side by side: click again to stack them"_s);
+        QCOMPARE(bar.paneCountToggle()->currentIndex(), 0);   // still one pane
+
+        bar.setLayoutState(4, false);
+        wide = false;
+        bar.resize(600, 30);
+        QTRY_VERIFY(bar.stacked());   // the same at four panes
+
+        // At two panes the glyph is the layout on screen, not a guess.
+        bar.setLayoutState(2, false);
+        wide = false;
+        bar.resize(500, 30);
+        QTest::qWait(20);
+        QVERIFY(!bar.stacked());
+    }
+
     void viewMenuAction_followsTheToolbarAndFlipsLikeTheSecondClick()
     {
         PaneToolbar bar;

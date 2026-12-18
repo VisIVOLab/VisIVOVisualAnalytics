@@ -151,6 +151,8 @@ void vtkWindowImage::buildPanelsChrome()
     // cube are not added: an image links one thing, the sky position.
     auto *toolbar = new PaneToolbar(ui->viewerContainer);
     this->m_panelToolbar = toolbar;
+    // The "2" glyph follows the width rule while 1 or 4 panels are shown (#991).
+    toolbar->setStackedSource([this]() { return this->panelsStacked(); });
     toolbar->linkedButton()->hide();   // until bound
     // The interaction mode (Pan / Probe / Region / Ruler / Annotate) and its hint sit in the same
     // row, to the right of 1 / 2 / 4, where the cube window has its 3D / 2D switch.

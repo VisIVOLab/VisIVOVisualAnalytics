@@ -13,6 +13,13 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Two-pane button shows the split a click will open (#991)
+
+- The "2" button of the pane toolbar showed "two rows" in a window that was
+  opened small and then enlarged, while a click opened the panes side by side.
+  While one or four panes are shown, its icon and tooltip now follow the width
+  of the pane area, in the cube, 2-D image and 3-D catalogue windows.
+
 ### Cube Spectra row like the 2-D window's plots (#982)
 
 - **The row's plots keep their own controls.** Smooth, Fit Gaussian, range, Load/Clear Lines,
