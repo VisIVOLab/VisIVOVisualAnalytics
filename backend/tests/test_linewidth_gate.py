@@ -240,13 +240,24 @@ async def test_baseline_is_written_to_workspace_exports(client, opened_cube, _is
     assert Path((await client.post(url, json=flat, headers=opened_cube["headers"])).json()
                 ["output_path"]) == one
 
+    # Another channel range with the same fit and line-free channels is another run.
+    ranged = (await client.post(url, json=dict(body, channel_end=29),
+                                headers=opened_cube["headers"])).json()
+    assert ranged["valid"], ranged.get("error")
+    ranged_path = Path(ranged["output_path"])
+    assert ranged_path != one and ranged_path.name == f"{stem}_baseline_poly1_2.fits"
+    again_ranged = (await client.post(url, json=dict(body, channel_end=29),
+                                      headers=opened_cube["headers"])).json()
+    assert Path(again_ranged["output_path"]) == ranged_path
+
     # Other line-free channels, or another fit: another file.
     other = dict(body, line_free_channels=[[0, 9], [22, 31]])
     two = Path((await client.post(url, json=other, headers=opened_cube["headers"])).json()["output_path"])
-    assert two.name == f"{stem}_baseline_poly1_2.fits"
+    assert two.name == f"{stem}_baseline_poly1_3.fits"
     third = (await client.post(url, json=dict(body, poly_order=0, method="median"),
                                headers=opened_cube["headers"])).json()
-    assert Path(third["output_path"]).name == f"{stem}_baseline_median_1.fits"
+    # One series per cube: the number names one result whatever its fit.
+    assert Path(third["output_path"]).name == f"{stem}_baseline_median_4.fits"
 
     # A run that fails (no line-free channels) leaves no placeholder and keeps the others.
     before = sorted(p.name for p in _isolated_exports.iterdir() if p.is_file())
@@ -282,9 +293,98 @@ async def _dataset_path(client, opened_cube) -> str:
     raise AssertionError("the opened cube is not listed")
 
 
-def test_numbered_workspace_names_count_from_one(_isolated_exports):
+def test_numbered_workspace_names_are_one_series_per_cube(_isolated_exports):
     from app.dependencies import make_numbered_workspace_path
 
-    reserved = make_numbered_workspace_path("cube", "baseline_poly1", reserve=True)
+    reserved = make_numbered_workspace_path("cube", "baseline", "poly1", reserve=True)
     assert reserved.is_file() and reserved.name == "cube_baseline_poly1_1.fits"
-    assert make_numbered_workspace_path("cube", "baseline_poly1").name == "cube_baseline_poly1_2.fits"
+    # Another fit continues the series; another cube starts its own.
+    assert make_numbered_workspace_path("cube", "baseline", "median").name == "cube_baseline_median_2.fits"
+    assert make_numbered_workspace_path("other", "baseline", "poly1").name == "other_baseline_poly1_1.fits"
+    # A glob character in the name is just a character.
+    (_isolated_exports / "a[1]_baseline_poly1_1.fits").touch()
+    assert make_numbered_workspace_path("a[1]", "baseline", "poly1").name == "a[1]_baseline_poly1_2.fits"
+    assert make_numbered_workspace_path("a1", "baseline", "poly1").name == "a1_baseline_poly1_1.fits"
+
+
+def test_the_start_up_sweep_removes_only_stale_partial_files(_isolated_exports):
+    import os
+    import time
+
+    from app.dependencies import sweep_partial_exports
+
+    folder = _isolated_exports / ".partial"
+    folder.mkdir()
+    old, fresh = folder / "old.fits", folder / "fresh.fits"
+    old.write_bytes(b"x")
+    fresh.write_bytes(b"x")
+    stale = time.time() - 7200
+    os.utime(old, (stale, stale))
+    assert sweep_partial_exports() == 1
+    assert not old.exists() and fresh.exists()
+
+
+def test_a_gaussian_fit_works_on_a_descending_axis(tmp_path):
+    path = tmp_path / "down.fits"
+    mask = _disc_cube(path)
+    with fits.open(path, mode="update") as hdul:   # the same cube, the axis running the other way
+        hdul[0].data = hdul[0].data[::-1].copy()
+        hdul[0].header["CDELT3"] = -hdul[0].header["CDELT3"]
+        hdul[0].header["CRVAL3"] = -hdul[0].header["CRVAL3"] - 79 * hdul[0].header["CDELT3"] * -1
+    r = worker_linewidth(str(path), 0, 79, False, 0.0)
+    fwhm, _ = _maps(r)
+    assert np.nanmedian(fwhm[mask]) == pytest.approx(FWHM_KMS, rel=0.05)
+
+
+@pytest.mark.asyncio
+async def test_a_rename_that_fails_never_costs_the_old_file(client, opened_cube, _isolated_exports,
+                                                            monkeypatch):
+    """Windows refuses to replace a file another process has open. The identical run
+    then keeps the old file (same content), another run takes the next number."""
+    import os
+    from pathlib import Path
+
+    body = {"session_id": opened_cube["session_id"], "dataset_id": opened_cube["dataset_id"],
+            "channel_start": 0, "channel_end": 31, "poly_order": 1, "method": "polynomial",
+            "line_free_channels": [[0, 10], [22, 31]]}
+    url = f"/v1/spectral/baseline/{opened_cube['session_id']}/{opened_cube['dataset_id']}"
+    first = (await client.post(url, json=body, headers=opened_cube["headers"])).json()
+    one = Path(first["output_path"])
+    before = one.read_bytes()
+
+    real = os.replace
+    calls = []
+
+    def refusing(src, dst):
+        calls.append(dst)
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(os, "replace", refusing)
+    same = (await client.post(url, json=body, headers=opened_cube["headers"])).json()
+    assert same["valid"] and Path(same["output_path"]) == one and not calls   # nothing to replace
+    assert one.read_bytes() == before
+
+    other = dict(body, line_free_channels=[[0, 9], [22, 31]])
+    refused = (await client.post(url, json=other, headers=opened_cube["headers"])).json()
+    assert refused["valid"] is False                       # the fallback fails too, cleanly
+    monkeypatch.setattr(os, "replace", real)
+    assert one.read_bytes() == before
+    assert sorted(p.name for p in _isolated_exports.iterdir() if p.is_file()) == [one.name]
+    assert not list((_isolated_exports / ".partial").iterdir())
+
+    # Fails once, then works: the result takes the next number, the old file stays.
+    state = {"n": 0}
+
+    def once(src, dst):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise PermissionError("in use")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", once)
+    moved = (await client.post(url, json=other, headers=opened_cube["headers"])).json()
+    assert moved["valid"], moved.get("error")
+    assert Path(moved["output_path"]).name.endswith("_baseline_poly1_3.fits")
+    assert one.read_bytes() == before
+    assert sorted(p.name for p in _isolated_exports.iterdir() if p.is_file()) == sorted(
+        [one.name, Path(moved["output_path"]).name])

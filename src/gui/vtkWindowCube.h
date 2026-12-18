@@ -1802,9 +1802,10 @@ protected:
     /// Open the cube of row @p productId in a new cube window: what Open, Enter and the
     /// right-click menu do.
     void openResultCube(const QString &productId);
-    /// A message that a result cube was saved, with Open beside Close.
-    void announceResultCube(QWidget *owner, const QString &title, const QString &text,
-                            const QString &productId);
+    /// Say in the status bar that a result cube was saved, with an Open button beside the
+    /// message for a while (no dialog: the work goes on). @p text is one line.
+    void announceResultCube(const QString &text, const QString &productId);
+    QPointer<QPushButton> m_resultOpenButton;   ///< the Open of the last announcement
     /// Undo a half-started switch to remote rendering (guard, ticker, buttons,
     /// mode badge) and say why in the banner.
     void abortRemoteSwitch(const QString &reason);

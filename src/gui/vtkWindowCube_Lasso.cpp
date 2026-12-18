@@ -1775,13 +1775,14 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
                                  r.outputPath, r.newDatasetId, params,
                                  self->scopedProductId(u"lasso-"_s + r.newDatasetId), replay,
                                  replayCaveat);
-                         self->announceResultCube(self, u"Kinematic Lasso"_s,
-                             u"Selection %1 → new masked cube in the Workspace Exports:\n%2 "
-                             u"(%3 × %4 × %5).\n\nHow it was made is in its FITS HISTORY and in "
-                             u"Session Data › Provenance. Open it to analyse just the selection "
-                             u"(moment map, profile, …)."_s
-                             .arg(what, r.workspaceFilename).arg(r.width).arg(r.height).arg(r.depth),
-                             lassoProductId);
+                         // How it was made is in its FITS HISTORY and in Session Data ›
+                         // Provenance.
+                         self->announceResultCube(
+                                 u"Selection %1: masked cube saved in Workspace Exports as %2 "
+                                 u"(%3 × %4 × %5)."_s
+                                         .arg(what, r.workspaceFilename).arg(r.width)
+                                         .arg(r.height).arg(r.depth),
+                                 lassoProductId);
                      });
     watcher->setFuture(QtConcurrent::run(
             [url, token, session, dataset, maskBytes, ox, oy, oz, mw, mh, md, mode, recipe]() {

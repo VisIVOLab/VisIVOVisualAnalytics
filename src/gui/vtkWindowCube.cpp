@@ -5570,22 +5570,11 @@ void vtkWindowCube::exportSubCubeAsFits()
                                      r.outputPath, r.newDatasetId,
                                      { { u"Shape"_s, u"%1 × %2 × %3 (W×H×D)"_s.arg(r.width)
                                                              .arg(r.height).arg(r.depth) } });
-                             const QString msg =
-                                     u"Sub-cube saved to the Workspace Exports.\n\n"
-                                     u"Filename: %1\n"
-                                     u"Path: %2\n"
-                                     u"Shape: %3 × %4 × %5 (W × H × channels)\n\n"
-                                     u"Browse / download / delete from the\n"
-                                     u"Workspace Exports panel in the Data Hub.\n"
-                                     u"This sub-cube is also available in the current\n"
-                                     u"session as dataset '%6'."_s
-                                     .arg(r.workspaceFilename, r.outputPath)
-                                     .arg(r.width).arg(r.height).arg(r.depth)
-                                     .arg(r.newDatasetId);
                              self->announceResultCube(
-                                     dlgPtr ? static_cast<QWidget *>(dlgPtr)
-                                            : static_cast<QWidget *>(self),
-                                     u"Export Sub-Cube"_s, msg, rowId);
+                                     u"Sub-cube saved in Workspace Exports as %1 (%2 × %3 × %4)."_s
+                                             .arg(r.workspaceFilename).arg(r.width).arg(r.height)
+                                             .arg(r.depth),
+                                     rowId);
                          });
         watcher->setFuture(QtConcurrent::run(
                 [url, token, sessionId, datasetId, b, basename, displayUnit]() {
@@ -5799,17 +5788,11 @@ void vtkWindowCube::maskCubeRegion3d()
                                      { { u"Mode"_s, mode },
                                        { u"Shape"_s, u"%1 × %2 × %3 (W×H×D)"_s.arg(r.width)
                                                              .arg(r.height).arg(r.depth) } });
-                             self->announceResultCube(owner, u"Mask 3-D Region"_s,
-                                 u"Masked cube saved to the Workspace Exports and registered "
-                                 u"in this session.\n\n"
-                                 u"Filename: %1\n"
-                                 u"Shape: %2 × %3 × %4 (W × H × channels)\n\n"
-                                 u"Open it to volume-render, moment-map or profile just the "
-                                 u"selection; it stays in Session Data and in the Workspace "
-                                 u"Exports panel of the Data Hub."_s
-                                 .arg(r.workspaceFilename)
-                                 .arg(r.width).arg(r.height).arg(r.depth),
-                                 rowId);
+                             self->announceResultCube(
+                                     u"Masked cube saved in Workspace Exports as %1 (%2 × %3 × %4)."_s
+                                             .arg(r.workspaceFilename).arg(r.width).arg(r.height)
+                                             .arg(r.depth),
+                                     rowId);
                          });
         watcher->setFuture(QtConcurrent::run(
                 [url, token, sessionId, datasetId, b, mode]() {

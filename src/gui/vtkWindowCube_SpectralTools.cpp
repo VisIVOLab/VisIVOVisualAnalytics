@@ -303,23 +303,24 @@ void vtkWindowCube::runBaseline()
     // instead of adding a twin. Another fit is another row, with the next number.
     QStringList runParts{ req.method == u"median"_s ? u"median"_s
                                                     : u"poly%1"_s.arg(req.polyOrder) };
-    for (const auto &range : req.lineFree)
+    // Sorted and merged, as the backend reads them: 1-10, 5-20 is 1-20.
+    for (const auto &range : visivo::spectral::normalizedRanges(req.lineFree))
         runParts << u"%1-%2"_s.arg(range.first).arg(range.second);
     const QString rowId = this->scopedProductId(
             u"baseline-"_s + visivo::spectral::runKey(runParts));
     const QString source = visivo::datasetDisplayName(this->filepath);
-    QString label = ProductRegistry::instance().product(rowId).label;
-    if (label.isEmpty()) {
-        QStringList taken;
-        for (const AnalysisProduct &ap : ProductRegistry::instance().all())
-            if (ap.kind == u"baseline"_s && ap.ownerId == this->m_windowScope)
-                taken << ap.label;
-        label = visivo::spectral::numberedProductLabel(u"Baseline-subtracted cube"_s, source,
-                                                       taken);
-    }
+    // The number in the name is the one of the file the backend writes, known when the run
+    // ends: the row is named by it then, so the row and the file in Workspace Exports agree.
+    // A repeated run keeps the name it had.
+    const QString baseLabel = u"Baseline-subtracted cube"_s;
+    const AnalysisProduct previous = ProductRegistry::instance().product(rowId);
+    const QString label = previous.label.isEmpty()
+            ? visivo::spectral::numberedProductLabel(baseLabel, 0, source)
+            : previous.label;
     // A repeated run keeps what the row had (its file, its dataset) while it runs: if it
     // fails, the cube of the run before is still the row's, and still opens.
-    QVariantMap runningParams = ProductRegistry::instance().product(rowId).params;
+    const QVariantMap previousParams = previous.params;
+    QVariantMap runningParams = previousParams;
     runningParams.insert(u"Status"_s, u"running…"_s);
     const QString baselineId = this->registerAnalysisProduct(
             u"baseline"_s, label, runningParams, nullptr, rowId);
@@ -341,8 +342,8 @@ void vtkWindowCube::runBaseline()
                 return client.requestBaseline(datasetId, 0, 0,   // channel range unused
                                               req.polyOrder, req.method, req.lineFree);
             },
-            [self, block, sheet, baselineId, label, url, token, sessionId, datasetId,
-             startedIn](BackendBaselineResult result) mutable {
+            [self, block, sheet, baselineId, baseLabel, source, previousParams, url, token,
+             sessionId, datasetId, startedIn](BackendBaselineResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
                 if (block)
                     block->setBusy(false);
@@ -369,6 +370,12 @@ void vtkWindowCube::runBaseline()
                     if (block)
                         block->setStatus(message, /*error=*/true);
                     self->statusBar()->showMessage(message, 8000);
+                    // The row goes back to what it was before the run: the earlier cube of a
+                    // repeated run, or just the word "failed" for a first run.
+                    ProductRegistry::instance().setParams(
+                            baselineId, previousParams.isEmpty()
+                                                ? QVariantMap{ { u"Status"_s, u"failed"_s } }
+                                                : previousParams);
                     ProductRegistry::instance().setStatus(baselineId, u"failed"_s);
                     DiagnosticsManager::instance()->publish(
                             DiagnosticsLevel::Error, DiagnosticsCategory::Scientific,
@@ -412,6 +419,8 @@ void vtkWindowCube::runBaseline()
                 QVariantMap recipe;
                 if (!summary.isEmpty())
                     recipe.insert(u"Summary"_s, summary);
+                const QString label = visivo::spectral::numberedProductLabel(
+                        baseLabel, visivo::spectral::exportNumber(result.outputPath), source);
                 const QString resultRow = self->recordResultCube(
                         u"baseline"_s, label, result.outputPath, result.newDatasetId, recipe,
                         baselineId);
@@ -429,7 +438,6 @@ void vtkWindowCube::runBaseline()
                                              : u" - see the product's Provenance for a caveat"_s);
                 if (block)
                     block->setStatus(shortMsg);
-                self->statusBar()->showMessage(shortMsg, 12000);
                 // A caveat is read in the block, so a run that has one keeps it open.
                 if (result.warning.isEmpty()
                     && ToolRowText::runReleasesTool(
@@ -440,17 +448,9 @@ void vtkWindowCube::runBaseline()
                 // from its Session Data row (right-click Open, Enter).
                 if (!result.outputPath.isEmpty())
                     self->announceResultCube(
-                            self, u"Baseline Subtraction"_s,
-                            u"%1Baseline subtracted. The cube is saved in Workspace Exports as "
-                            u"%2 (%3 × %4 × %5), and listed in Session Data as “%6”.\n\n"
-                            u"RMS %7 → %8 over the line-free channels."_s
-                                    .arg(result.warning.isEmpty() ? QString()
-                                                                  : u"⚠ %1\n\n"_s.arg(result.warning),
-                                         QFileInfo(result.outputPath).fileName())
-                                    .arg(result.width).arg(result.height).arg(result.depth)
-                                    .arg(label)
-                                    .arg(result.rmsBefore, 0, 'g', 4)
-                                    .arg(result.rmsAfter, 0, 'g', 4),
+                            u"%1Baseline subtracted: “%2” saved in Workspace Exports as %3."_s
+                                    .arg(result.warning.isEmpty() ? QString() : u"⚠ "_s, label,
+                                         QFileInfo(result.outputPath).fileName()),
                             resultRow);
             });
 }

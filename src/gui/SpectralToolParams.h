@@ -282,22 +282,37 @@ inline QVariantMap resultCubeParams(const QString &outputPath, const QString &da
     return p;
 }
 
-/// "Baseline-subtracted cube 2 (WALLABY.fits)": @p base, the first number no row in
-/// @p taken has yet, and the cube it was made from.
-inline QString numberedProductLabel(const QString &base, const QString &source,
-                                    const QStringList &taken)
+/// "Baseline-subtracted cube 2 (WALLABY.fits)": @p base, the number @p n and the cube it was
+/// made from. The number is the one in the saved file's name, so the row and the file in
+/// Workspace Exports carry the same one; a run not saved yet (n <= 0) has none.
+inline QString numberedProductLabel(const QString &base, int n, const QString &source)
 {
-    const QRegularExpression re(u"^%1 (\\d+)\\b"_s.arg(QRegularExpression::escape(base)));
-    QSet<int> used;
-    for (const QString &label : taken) {
-        const auto m = re.match(label);
-        if (m.hasMatch())
-            used.insert(m.captured(1).toInt());
+    return n > 0 ? u"%1 %2 (%3)"_s.arg(base).arg(n).arg(source) : u"%1 (%2)"_s.arg(base, source);
+}
+
+/// The number the backend gave a saved result, from its name ("WALLABY_baseline_poly1_2.fits"
+/// is 2), or 0 when the name has none.
+inline int exportNumber(const QString &path)
+{
+    static const QRegularExpression re(u"_(\\d+)\\.fits$"_s,
+                                       QRegularExpression::CaseInsensitiveOption);
+    const auto m = re.match(QFileInfo(path).fileName());
+    return m.hasMatch() ? m.captured(1).toInt() : 0;
+}
+
+/// Line-free ranges sorted and merged (overlapping or touching ranges become one), so that
+/// the same channels written two ways are one selection, as the backend reads them.
+inline QVector<QPair<int, int>> normalizedRanges(QVector<QPair<int, int>> ranges)
+{
+    std::sort(ranges.begin(), ranges.end());
+    QVector<QPair<int, int>> merged;
+    for (const auto &r : std::as_const(ranges)) {
+        if (!merged.isEmpty() && r.first <= merged.last().second + 1)
+            merged.last().second = std::max(merged.last().second, r.second);
+        else
+            merged.append(r);
     }
-    int n = 1;
-    while (used.contains(n))
-        ++n;
-    return u"%1 %2 (%3)"_s.arg(base).arg(n).arg(source);
+    return merged;
 }
 
 /// A short stable key of a run's parameters: the same parameters give the same key,

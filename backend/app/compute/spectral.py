@@ -85,28 +85,31 @@ LINEWIDTH_REASONS = ("below_snr", "fit_failed", "width_out_of_range")
 
 
 def _box_smooth_channels(a: np.ndarray, width: int = LINEWIDTH_BOX_CHANNELS) -> np.ndarray:
-    """Running mean of ``width`` channels along axis 0, ignoring NaN.
+    """Running mean of ``width`` channels along axis 0, ignoring NaN, in the dtype
+    of ``a``.
 
     The edges average the channels they have. A pixel with no finite channel in
     a window comes back NaN."""
     valid = np.isfinite(a)
-    v = np.where(valid, a, 0.0)
+    num = np.where(valid, a, a.dtype.type(0))
+    cnt = np.zeros(a.shape, dtype=a.dtype)
+    out = np.zeros_like(num)
     n = a.shape[0]
     half = max(0, width // 2)
-    num = np.zeros_like(v)
-    cnt = np.zeros(v.shape, dtype=np.float64)
     for off in range(-half, half + 1):
         lo, hi = max(0, -off), min(n, n - off)
         if hi <= lo:
             continue
-        num[lo:hi] += v[lo + off : hi + off]
+        out[lo:hi] += num[lo + off : hi + off]
         cnt[lo:hi] += valid[lo + off : hi + off]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(cnt > 0, num / np.maximum(cnt, 1.0), np.nan)
+    has = cnt > 0
+    np.divide(out, cnt, out=out, where=has)
+    out[~has] = np.nan
+    return out
 
 
-# Voxels of a row block the gate reads at once (float64: 8 bytes each).
-_GATE_BLOCK_VOXELS = 16_000_000
+# Voxels of a row block the gate reads at once: float32, with a few temporaries.
+_GATE_BLOCK_VOXELS = 4_000_000
 
 
 def _linewidth_gate(data: np.ndarray, z0: int, z1: int, row_lo: int, row_hi: int,
@@ -125,16 +128,19 @@ def _linewidth_gate(data: np.ndarray, z0: int, z1: int, row_lo: int, row_hi: int
     step = max(1, _GATE_BLOCK_VOXELS // max(1, nz * nx))
     for r0 in range(row_lo, row_hi, step):
         r1 = min(row_hi, r0 + step)
-        block = np.asarray(data[:, r0:r1, :], dtype=np.float64)
+        block = np.asarray(data[:, r0:r1, :], dtype=np.float32)
         if snr_cutoff <= 0.0:
             out[r0 - row_lo : r1 - row_lo] = np.isfinite(block[z0 : z1 + 1]).any(axis=0)
             continue
         smooth = _box_smooth_channels(block)
+        del block
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             peak = np.nanmax(smooth[z0 : z1 + 1], axis=0)
             med = np.nanmedian(smooth, axis=0)
-            sigma = 1.4826 * np.nanmedian(np.abs(smooth - med[None, :, :]), axis=0)
+            smooth -= med[None, :, :]              # in place: |s - median|
+            np.abs(smooth, out=smooth)
+            sigma = 1.4826 * np.nanmedian(smooth, axis=0)
         with np.errstate(invalid="ignore", divide="ignore"):
             out[r0 - row_lo : r1 - row_lo] = (np.isfinite(peak) & np.isfinite(sigma)
                                               & (sigma > 0) & (peak / sigma >= snr_cutoff))
@@ -322,7 +328,7 @@ def worker_linewidth(
             mean0 = float(np.average(sv, weights=np.abs(sp)))
             sigma0 = float(np.sqrt(np.average((sv - mean0) ** 2, weights=np.abs(sp))))
             if sigma0 == 0.0:
-                sigma0 = (sv[-1] - sv[0]) / 4.0
+                sigma0 = abs(sv[-1] - sv[0]) / 4.0   # an axis may run downwards
             try:
                 popt, _ = curve_fit(
                     _gaussian,

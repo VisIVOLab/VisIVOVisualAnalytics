@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import verify_token
 from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
-                            make_numbered_workspace_path,
+                            _run, make_numbered_workspace_path,
                             acquire_task_slot, task_slot_busy_error)
 from ..product_cache import PRODUCT_CACHE
 from ..sessions import Session, get_session
@@ -526,22 +526,35 @@ async def spectral_linewidth_get(
 
 
 
-def _baseline_run_key(path: str, request: "BaselineRequest") -> str:
-    """Identity of a baseline run: the cube (file, size, mtime), the fit and the
-    line-free channels. The same key is the same result."""
+# Bump when the worker's output for the same inputs changes: older files then stop
+# counting as the result of an identical run.
+_BASELINE_KEY_VERSION = 2
+
+
+def _baseline_run_key(entry: dict[str, Any], request: "BaselineRequest") -> str:
+    """Identity of a baseline run: the cube (file, size, mtime), the channel range
+    it works on (the ``channel_end`` 0 sentinel resolved against the depth, as the
+    worker does), the fit and the line-free channels. The same key is the same result."""
     import hashlib  # noqa: PLC0415
 
     from ..compute.spectral import _expand_channel_ranges  # noqa: PLC0415
 
+    path = entry["path"]
     st = Path(path).stat()
+    depth = int(entry.get("depth") or 0)
+    z0 = max(0, int(request.channel_start))
+    z1 = int(request.channel_end) if int(request.channel_end) > 0 else max(0, depth - 1)
+    if depth > 0:
+        z0, z1 = min(z0, depth - 1), min(z1, depth - 1)
     try:
+        # Relative to the range, as the worker reads them.
         channels = sorted({int(i) for i in _expand_channel_ranges(
-            request.line_free_channels or None, 1 << 30)})
+            request.line_free_channels or None, max(1, z1 - z0 + 1))})
     except ValueError:
         channels = []   # the worker refuses this run; the key is never stored
     order = int(request.poly_order) if request.method != "median" else 0
-    text = "|".join([os.path.realpath(path), str(st.st_size), str(st.st_mtime_ns),
-                     request.method, str(order),
+    text = "|".join([str(_BASELINE_KEY_VERSION), os.path.realpath(path), str(st.st_size),
+                     str(st.st_mtime_ns), f"{z0}-{z1}", request.method, str(order),
                      ",".join(map(str, channels))])
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
@@ -550,17 +563,48 @@ def _baseline_target(source_stem: str, fit: str, run_key: str) -> tuple[Path, bo
     """The file a baseline run writes: the one an identical earlier run made
     (``reused`` True), else the next free ``<stem>_baseline_<fit>_<n>.fits``,
     claimed so two runs started together get two files."""
+    import glob  # noqa: PLC0415
+
     from astropy.io import fits  # noqa: PLC0415
 
     from .. import dependencies  # noqa: PLC0415 (read at call time: tests move the workspace)
 
-    for candidate in sorted(dependencies.get_exports_dir().glob(f"{source_stem}_baseline_{fit}_*.fits")):
+    pattern = f"{glob.escape(source_stem)}_baseline_{fit}_*.fits"
+    for candidate in sorted(dependencies.get_exports_dir().glob(pattern)):
         try:
             if fits.getheader(candidate).get("VSBLKEY") == run_key:
                 return candidate, True
         except Exception:  # noqa: BLE001 - an empty placeholder or a foreign file
             continue
-    return make_numbered_workspace_path(source_stem, f"baseline_{fit}", reserve=True), False
+    return make_numbered_workspace_path(source_stem, "baseline", fit, reserve=True), False
+
+
+def _publish_baseline(partial: Path, target: Path, reused: bool, source_stem: str,
+                      fit: str) -> Path:
+    """Put the finished ``partial`` where the run's result belongs; returns that path.
+
+    An identical earlier run made ``target`` from the same inputs, so its file is
+    already the result: it is kept and the new one dropped (nothing to replace, which
+    also spares a file another process holds open, as Windows refuses to replace).
+    Otherwise ``target`` is the name this run claimed, and the file is renamed over
+    it; if the rename fails, the result takes the next free number instead."""
+    if reused:
+        partial.unlink(missing_ok=True)
+        return target
+    try:
+        os.replace(partial, target)
+        return target
+    except OSError as exc:
+        logger.warning("[BASELINE] could not rename onto %s (%s); using the next number", target, exc)
+        fresh = make_numbered_workspace_path(source_stem, "baseline", fit, reserve=True)
+        try:
+            os.replace(partial, fresh)
+        except OSError:
+            fresh.unlink(missing_ok=True)
+            raise
+        if target.is_file() and target.stat().st_size == 0:
+            target.unlink(missing_ok=True)   # only the empty name this run had claimed
+        return fresh
 
 
 def _partial_export_path(target: Path) -> Path:
@@ -602,32 +646,44 @@ async def spectral_baseline(
         # the next number.
         source_stem = Path(entry["path"]).name.split(".")[0] or "cube"
         fit = "median" if request.method == "median" else f"poly{int(request.poly_order)}"
-        run_key = _baseline_run_key(entry["path"], request)
+        run_key = _baseline_run_key(entry, request)
         target, reused = _baseline_target(source_stem, fit, run_key)
-        # Written beside it under a hidden name and renamed over the target only when
-        # the run succeeded, so a failed run keeps the file of the run before.
+        # Written under a hidden name and published only when the run succeeded, so a
+        # failed run keeps the file of the run before.
         partial = _partial_export_path(target)
+        work: dict[str, Any] = {}
+
+        def _dispatch(fn, *args):
+            # The pool task is kept: a cancelled request leaves the worker running,
+            # and its half-written file goes when the worker ends, not before.
+            work["task"] = asyncio.ensure_future(_run(fn, *args))
+            return work["task"]
+
+        def _discard() -> None:
+            partial.unlink(missing_ok=True)
+            if not reused and target.is_file() and target.stat().st_size == 0:
+                target.unlink(missing_ok=True)   # the claimed name would list as an empty file
 
         from ..compute import worker_baseline  # noqa: PLC0415
         try:
-            result = await _run_heavy_with_limit(
-                session,
-                worker_baseline,
-                entry["path"],
-                str(partial),
-                request.channel_start,
-                request.channel_end,
-                request.poly_order,
-                request.line_free_channels or None,
-                request.method,
-                run_key,
-            )
-            os.replace(partial, target)
-            result["output_path"] = str(target)
+            if not await acquire_task_slot(session):
+                raise task_slot_busy_error()
+            try:
+                result = await _run_heavy(
+                    worker_baseline,
+                    entry["path"], str(partial), request.channel_start, request.channel_end,
+                    request.poly_order, request.line_free_channels or None, request.method,
+                    run_key, dispatch=_dispatch)
+            finally:
+                session.release_task_slot()
+            result["output_path"] = str(
+                _publish_baseline(partial, target, reused, source_stem, fit))
         except BaseException:
-            partial.unlink(missing_ok=True)
-            if not reused:
-                target.unlink(missing_ok=True)   # the claimed name would list as an empty file
+            handle = work.get("task")
+            if handle is not None and not handle.done():
+                handle.add_done_callback(lambda _f: _discard())
+            else:
+                _discard()
             raise
     except HTTPException:
         raise

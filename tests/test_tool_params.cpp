@@ -337,16 +337,24 @@ void TestToolParams::resultCube_labelsAreNumberedPerSource()
 {
     namespace sp = visivo::spectral;
     const QString base = u"Baseline-subtracted cube"_s;
-    QCOMPARE(sp::numberedProductLabel(base, u"W.fits"_s, {}),
-             u"Baseline-subtracted cube 1 (W.fits)"_s);
-    const QStringList taken{ u"Baseline-subtracted cube 1 (W.fits)"_s,
-                             u"Baseline-subtracted cube 3 (W.fits)"_s, u"Moment 0"_s };
-    // The first free number, so a removed row's number is reused and the others are kept.
-    QCOMPARE(sp::numberedProductLabel(base, u"W.fits"_s, taken),
+    // The label carries the number of the file the backend wrote.
+    QCOMPARE(sp::exportNumber(u"/ex/W_baseline_poly1_2.fits"_s), 2);
+    QCOMPARE(sp::exportNumber(u"/ex/W_baseline_median_14.FITS"_s), 14);
+    QCOMPARE(sp::exportNumber(u"/ex/W.fits"_s), 0);
+    QCOMPARE(sp::numberedProductLabel(base, 2, u"W.fits"_s),
              u"Baseline-subtracted cube 2 (W.fits)"_s);
-    QCOMPARE(sp::numberedProductLabel(base, u"X.fits"_s, { u"Baseline-subtracted cube 1 (W.fits)"_s,
-                                                           u"Baseline-subtracted cube 2 (W.fits)"_s }),
-             u"Baseline-subtracted cube 3 (X.fits)"_s);   // numbers are per window, not per file
+    QCOMPARE(sp::numberedProductLabel(base, 0, u"W.fits"_s),
+             u"Baseline-subtracted cube (W.fits)"_s);   // not saved yet
+}
+
+void TestToolParams::resultCube_equivalentRangesAreOneSelection()
+{
+    namespace sp = visivo::spectral;
+    using R = QVector<QPair<int, int>>;
+    QCOMPARE(sp::normalizedRanges({ { 22, 31 }, { 0, 10 } }), (R{ { 0, 10 }, { 22, 31 } }));
+    QCOMPARE(sp::normalizedRanges({ { 0, 5 }, { 3, 10 }, { 11, 12 } }), (R{ { 0, 12 } }));   // overlap, touch
+    QCOMPARE(sp::normalizedRanges({ { 4, 4 }, { 6, 6 } }), (R{ { 4, 4 }, { 6, 6 } }));      // a gap stays
+    QVERIFY(sp::normalizedRanges({}).isEmpty());
 }
 
 void TestToolParams::resultCube_sameParametersSameKey()

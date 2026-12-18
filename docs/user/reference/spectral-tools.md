@@ -138,7 +138,7 @@ in the range menu beside *Fit Gaussian* on the plot.
 Widths are in km/s. A velocity axis is rescaled from its unit (m/s on most HI
 cubes). A frequency axis with a rest frequency uses the same optical velocity
 axis as the spectral axis of the window, not the radio convention (which would
-read about 21 % narrower at z = 0.1). Without a rest frequency the width stays
+read about 17 % narrower at z = 0.1: the optical width is 21 % wider). Without a rest frequency the width stays
 in the axis unit, and the block says so. The colour bar and the product carry
 the unit.
 
@@ -176,19 +176,23 @@ spectrum over line-free channels and subtracts it from the whole spectrum.
   whole summary (the number of fit channels, the output path, the warning).
 
 The result is a new cube saved in Workspace Exports (Data Hub), named
-`<source>_baseline_<fit>_<n>.fits` (for example `WALLABY_baseline_poly1_1.fits`),
-and a `BASE` row in Session Data named *Baseline-subtracted cube 1 (WALLABY.fits)*,
-listed from the moment the run starts. Open it (in a new cube window; use *Link Views* to compare with the original)
-from the *Open* button of the message that ends the run, from the row's
-right-click menu (*Open*) or with Enter on the row. The same fit on the same
-channels again replaces that file and updates that row (and frees the cube it made
-before); if the run fails the earlier file is kept. Another fit, or other
-line-free channels, is a new file and a new row with the next number. Removing the row never deletes the file in
-Workspace Exports. A run that ends after the window was closed frees the cube it
-made.
+`<source>_baseline_<fit>_<n>.fits` (for example `WALLABY_baseline_poly1_1.fits`;
+`n` counts the baseline cubes of that source, whatever the fit), and a `BASE` row
+in Session Data named *Baseline-subtracted cube 1 (WALLABY.fits)* with the same
+number, listed from the moment the run starts. When the run ends, the status bar
+says where the file is and shows an *Open* button for a while; the row opens it
+too (right-click ▸ *Open*, or Enter), in a new cube window (use *Link Views* to
+compare with the original).
+
+The same cube, fit, channel range and line-free channels again give the same
+result, so that file is kept (nothing is written twice) and the row is updated
+(freeing the cube it made before). If a run fails, the earlier file and row stay.
+Another fit, range or other line-free channels is a new file and a new row with
+the next number. Removing the row never deletes the file in Workspace Exports. A
+run that ends after the window was closed frees the cube it made.
 
 The cubes of Mask 3-D Region, Export Sub-Cube and the Kinematic Lasso's masked
-cube get the same row and the same *Open* (in their "saved" message too).
+cube get the same row and the same *Open* (and the status bar offers *Open* after the run).
 
 Limits:
 

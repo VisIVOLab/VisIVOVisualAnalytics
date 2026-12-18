@@ -13,10 +13,10 @@
 #include "SpectralToolParams.h"
 #include "app/ProductRegistry.h"
 
-#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QTimer>
 
 using namespace Qt::StringLiterals;
 
@@ -52,15 +52,25 @@ void vtkWindowCube::openResultCube(const QString &productId)
     emit this->openBackendFitsRequested(path, p.label);
 }
 
-void vtkWindowCube::announceResultCube(QWidget *owner, const QString &title, const QString &text,
-                                       const QString &productId)
+void vtkWindowCube::announceResultCube(const QString &text, const QString &productId)
 {
+    constexpr int kShownMs = 20000;
+    this->statusBar()->showMessage(text, kShownMs);
+    // One Open at a time: the newest result's.
+    if (m_resultOpenButton)
+        m_resultOpenButton->deleteLater();
+    auto *open = new QPushButton(u"Open"_s);
+    open->setFlat(true);
+    open->setCursor(Qt::PointingHandCursor);
+    open->setToolTip(u"Open the cube in a new cube window (also in Session Data: right-click "
+                     u"▸ Open, or Enter)."_s);
+    this->statusBar()->addPermanentWidget(open);
+    m_resultOpenButton = open;
     QPointer<vtkWindowCube> self(this);
-    QMessageBox box(QMessageBox::Information, title, text, QMessageBox::Close, owner);
-    QPushButton *open = box.addButton(u"Open"_s, QMessageBox::AcceptRole);
-    open->setToolTip(u"Open the cube in a new cube window."_s);
-    box.setDefaultButton(open);
-    box.exec();
-    if (self && box.clickedButton() == open)
-        self->openResultCube(productId);
+    QObject::connect(open, &QPushButton::clicked, open, [self, productId, open]() {
+        if (self)
+            self->openResultCube(productId);
+        open->deleteLater();
+    });
+    QTimer::singleShot(kShownMs, open, [open]() { open->deleteLater(); });
 }
