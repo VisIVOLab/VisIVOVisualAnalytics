@@ -887,7 +887,6 @@ void Pane2DView::fit(bool force)
 
     // The gutter (hence the data-area size) depends on the LUT range via the measured
     // colorbar column, so a range change must re-fit even at the same viewport (§3.0b).
-    const double d = dpr();
     const auto gutter = this->gutter();
     const std::array<int, 2> viewport = { size[0], size[1] };
     if (!force && viewport == m_fitSize && gutter.right == m_fitRight
