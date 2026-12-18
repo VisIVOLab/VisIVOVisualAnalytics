@@ -24,6 +24,20 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Mask 3-D Region, sub-cube export and the lasso masked cube are saved there too. A status-bar
   *Open* appears after the run; Session Data rows open with right-click Open or Enter.
 
+
+### One colour-map control for the 3-D and 2-D panes of the cube (#997)
+
+- **The 3-D pane has the colour-map swatch in its header**, as the slice and the 2-D
+  products do, in Volume mode (it is hidden in Isosurface mode, as the Display colour map
+  is). Picking a map there changes the volume, its colour bar and the Display combo;
+  *More maps…* opens the registry picker and *Edit LUT…* the volume's LUT editor.
+- **One colour-map list.** The 3-D Display combo, the slice pickers and the 2-D image
+  window's combo all show the six curated maps, the current map on top when it is not one
+  of them, and *More maps…*; MinMax (a range mode) is never listed. The fill, the custom
+  entry and the picker dialog are one shared unit.
+- **Scale on Display ▸ 3-D View.** The volume's Linear / Log / Sqrt stretch is a Scale row
+  under Color map, the same control as the slice's, and stays in step with the LUT editor
+  both ways.
 ### Keep (+) is the only way to keep a spectrum; tools go off after their result (#994)
 
 - **Pin Spectrum is gone from Tools ▸ Spectral and Analysis.** *Keep (+)* in the Spectra row

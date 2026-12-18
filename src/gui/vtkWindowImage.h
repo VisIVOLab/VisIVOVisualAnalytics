@@ -322,6 +322,8 @@ private slots:
     void vtkRender();
     void changeLegendWCS();
     void changeCurrentColorMap();
+    void applyColorMap(const QString &name);   ///< the current layer takes this map
+    void onColorMapActivated(const QString &name);   ///< the combo's pick, or "More maps…"
     void changeCurrentColorScale();
     void changeCurrentLayerOpacity();
     void showCurrentLayerSettings();

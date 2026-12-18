@@ -1,6 +1,7 @@
 #include "CubeUiAssembler.h"
 #include "ui_vtkWindowCube.h"
 #include "ColorMaps.h"
+#include "ColourMapPicker.h"
 #include "theme/VisivoTheme.h"
 #include "theme/SegmentedToggle.h"
 
@@ -361,14 +362,9 @@ QWidget *CubeUiAssembler::buildThresholdPage()
         cl->addWidget(hdr);
 
         m_comboLut = new QComboBox();
-        m_comboLut->setIconSize(QSize(48, 12));
-        const auto names = ColorMaps::GetColorMapNames();
-        for (const auto &stdName : names) {
-            const QString qName = QString::fromStdString(stdName);
-            m_comboLut->addItem(QIcon(buildLutPreview(qName, 48, 12)), qName);
-        }
-        const QString defaultName = QString::fromStdString(ColorMaps::DefaultColorMap);
-        m_comboLut->setCurrentText(defaultName);
+        // The one colour-map list (ColourMapPicker): six curated maps + "More maps…".
+        visivo::colourmap::fill(m_comboLut);
+        visivo::colourmap::show(m_comboLut, QString::fromStdString(ColorMaps::DefaultColorMap));
         m_comboLut->setToolTip(u"Select the color map for volume rendering."_s);
         cl->addWidget(m_comboLut);
 

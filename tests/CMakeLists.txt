@@ -1123,6 +1123,29 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TAR
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 
+# The one colour-map list (#997): six curated maps, the current map on top when it is
+# not one of them, "More maps…" last, never MinMax. The real fill, on a real combo.
+if (TARGET Qt6::Widgets AND TARGET VTK::FiltersStatistics)
+    add_executable(VisIVOColourMapPickerTest
+        test_colour_map_picker.cpp
+        ${VISIVO_ROOT}/src/gui/ColourMapPicker.cpp
+        ${VISIVO_ROOT}/src/gui/ColormapIcon.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+    )
+    set_target_properties(VisIVOColourMapPickerTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOColourMapPickerTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/vtk
+    )
+    target_link_libraries(VisIVOColourMapPickerTest PRIVATE
+        Qt::Widgets Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
+    add_test(NAME VisIVOColourMapPicker COMMAND VisIVOColourMapPickerTest)
+    set_tests_properties(VisIVOColourMapPicker PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
 # The cube window's FIELDS cards (#825): FieldCardModel drawn by the image window's
 # LayerCardDelegate, clicked offscreen. Needs the VTK colour maps (the card's strip).
 if (TARGET Qt6::Widgets AND TARGET VTK::FiltersStatistics)

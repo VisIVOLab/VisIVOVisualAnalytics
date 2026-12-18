@@ -4,6 +4,7 @@
 
 #include <QtTest>
 
+#include <array>
 #include <limits>
 #include <vector>
 
@@ -19,6 +20,40 @@ void TestProductPaneDisplay::segmentsRoundTrip()
     QCOMPARE(visivo::scaleSegment(Mode::Log), 1);
     QCOMPARE(visivo::scaleSegment(Mode::Sqrt), 2);
     QCOMPARE(visivo::scaleForSegment(-1), Mode::Linear);   // nothing selected
+}
+
+void TestProductPaneDisplay::lutStripShownForMapPanes()
+{
+    // slice2d, product2d, view3d, volumeMode
+    QVERIFY(visivo::paneLutStripShown(true, false, false, false));    // 2-D slice
+    QVERIFY(visivo::paneLutStripShown(false, true, false, false));    // 2-D product
+    QVERIFY(visivo::paneLutStripShown(false, false, true, true));     // 3-D Volume
+    QVERIFY(!visivo::paneLutStripShown(false, false, true, false));   // 3-D Isosurface
+    QVERIFY(!visivo::paneLutStripShown(false, false, false, true));   // spectrum / empty pane
+    QVERIFY(!visivo::paneLutStripShown(false, false, false, false));
+}
+
+void TestProductPaneDisplay::typedRangeSurvivesALogFloor()
+{
+    // Typed Min=-1, Max=5; Log floors the table to (floor, 5); back to Linear the
+    // typed range is wanted, not (floor, 5).
+    const std::array<double, 2> typed{ -1.0, 5.0 };
+    const auto log = LutScale::rangeFor(Mode::Log, typed[0], typed[1]);
+    QVERIFY(log[0] > 0.0);
+    const auto back = LutScale::typedRange(Mode::Log, typed, log[0], log[1]);
+    QCOMPARE(back[0], -1.0);
+    QCOMPARE(back[1], 5.0);
+    // A table the editor changed since is the new typed range.
+    const auto edited = LutScale::typedRange(Mode::Log, typed, 0.5, 8.0);
+    QCOMPARE(edited[0], 0.5);
+    QCOMPARE(edited[1], 8.0);
+    // Linear: the table is the range.
+    const auto lin = LutScale::typedRange(Mode::Linear, typed, 2.0, 3.0);
+    QCOMPARE(lin[0], 2.0);
+    QCOMPARE(lin[1], 3.0);
+    // Nothing recorded: the table stands.
+    const auto none = LutScale::typedRange(Mode::Log, { 0.0, 0.0 }, 1e-6, 1e-6);
+    QCOMPARE(none[0], 1e-6);
 }
 
 void TestProductPaneDisplay::editorOnlyStretchesShowAsLinear()
