@@ -22,4 +22,5 @@ private slots:
     void regionsWithTheSameColourGetDistinctOnes();
     void keepAllTakesEveryRegionWithPixels();
     void aKeptSpectrumIsNotKeptTwice();
+    void editingARegionAndKeepingAgainMakesASecondProduct();
 };

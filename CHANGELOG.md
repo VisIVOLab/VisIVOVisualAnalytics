@@ -20,6 +20,8 @@ through a default mask, and every tool takes its parameters in the Inspector.
   (the same pixel read again or probed again later, or a region whose spectrum has its
   product), so the same spectrum cannot be kept twice, whichever way it is asked for; removing
   the kept spectrum turns Keep (+) on again. A new pixel is a new curve.
+  Keeping a region again after editing it adds a second product ("Box 1 spectrum (2)") and the
+  earlier one stays; the same shape is never kept twice.
 - **A tool that has produced its result goes off and closes its settings**, in the cube, and in
   the image window where the tool exists: Baseline Subtraction (also when it carries a warning, which stays in the status
   line and the product's Provenance), Line-width Map, Compute Moment, Estimate Noise, CO

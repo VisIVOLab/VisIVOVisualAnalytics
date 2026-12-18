@@ -872,7 +872,8 @@ void vtkWindowCube::keepLiveRegionSpectrum()
                 5000);
         return;
     }
-    const QString pid = this->analyzeRegion(m_regionLiveRegionId, win);
+    const QString pid = this->analyzeRegion(m_regionLiveRegionId, win, nullptr, /*show=*/true,
+                                            /*statsOnly=*/false, /*asKeptCopy=*/true);
     // Recorded only when the product holds the full spectrum now: with a
     // preview it is replaced later (or not, if the backend fails), and an
     // export must not take it for the full-resolution one.

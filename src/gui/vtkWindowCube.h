@@ -2003,7 +2003,7 @@ protected:
                                              const QString &regionLabel, QVariantMap params,
                                              const QVariantMap &origin, int validCount,
                                              int totalCount, const QString &statsScope,
-                                             quint64 generation);
+                                             quint64 generation, int generationKey);
     // Floating channel scrubber anchored at the bottom of the 3D viewport.
     // Created as a child of ui->vtkCube; positioned via an installed event
     // filter on resize. See ChannelOverlay.h.
@@ -3181,9 +3181,12 @@ protected:
     /// @p show false makes the product without opening a pane for it (nor a statistics tab).
     /// @p statsOnly measures the region again for its statistics tab and nothing else: the
     /// channel on screen changed, the spectrum is the same.
+    /// @p asKeptCopy: Keep (+). The region's spectrum product is normally one per region, replaced
+    /// by the next Analyse; when it already exists a kept copy is a product of its own ("<name>
+    /// spectrum (2)"), so keeping an edited region does not take the earlier one away.
     QString analyzeRegion(int id = -1, vtkRenderWindow *win = nullptr,
                           const QVector<double> *fullResSpectrum = nullptr, bool show = true,
-                          bool statsOnly = false);
+                          bool statsOnly = false, bool asKeptCopy = false);
     /// The statistics product of region @p id (one per region, as in the image window): its
     /// numbers are the "<region> stats" tab of the Results row, and it goes with the region.
     QString regionStatsProductId(int id) const;
