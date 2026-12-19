@@ -3,6 +3,7 @@
 
 #include "app/BackendClient.h"
 #include "Catalogue3DParser.h"
+#include "ResultPlotRow.h"
 #include "VelocityLodGeometry.h"
 
 #include <vtkGenericOpenGLRenderWindow.h>
@@ -124,6 +125,10 @@ private:
     void clearCatalogueOverlay();                 // remove the overlay + reset its controls
     void showBulkFlowProfile();                   // bulk flow |⟨v⟩| vs radius (galaxies vs field)
     void showFieldBulkFlow();                     // the field's own bulk flow vs radius (no catalogue)
+    /// The bulk-flow plots are tabs of a Results row under the view (#1005), as in the cube
+    /// and image windows: one tab per subject, so asking again replaces it.
+    QPointer<ResultPlotRow> m_resultRow;
+    void addResultPlot(QWidget *result, const QString &title, const QString &key);
 
     // Per-axis full-resolution cell size + centred origin (point-centred model:
     // box>0 → box/(n-1) and -box/2; else unit spacing, -(n-1)/2).

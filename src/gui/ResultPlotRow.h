@@ -37,6 +37,9 @@ public:
     /// Name of the dynamic property a hosted plot carries: the plot is shown by its host (a
     /// tab or a floating window), so it must not show() or raise() itself when it is updated.
     static constexpr const char *kHostedProperty = "resultRowHosted";
+    /// A plot with this property set is put away (parkKey), not deleted, by its tab's X or
+    /// Close: it holds what the user built on it, and its Session Data row reopens it.
+    static constexpr const char *kParkOnCloseProperty = "resultRowParkOnClose";
 
     /// The row goes last into @p outer, a vertical splitter whose first widget is the view.
     /// Floating windows are children of @p floatParent, so they close with it.
@@ -61,6 +64,8 @@ public:
     void raisePlot(QWidget *plot);
     /// Close @p plot: it is deleted, with whatever it held.
     void closePlot(QWidget *plot);
+    /// The tab's X or Close: closePlot, or parkKey for a plot that asks to be kept.
+    void closeByUser(QWidget *plot);
     void closeKey(const QString &key);
     /// Put the plot of @p key away without deleting it (#883): its tab or window goes, its
     /// curves, zoom and fits stay in a hidden holder, and the row counts it as closed. False
@@ -69,6 +74,9 @@ public:
     /// Bring a parked plot back as it was; false when none is parked under @p key. closeKey
     /// and closeAll delete a parked plot too.
     bool restoreKey(const QString &key);
+    /// A plot of @p key is put away (parkKey) and can be restored.
+    bool isParked(const QString &key) const { return parkedPlot(key) != nullptr; }
+    QWidget *parkedPlot(const QString &key) const;
     void closeAll();
 
     /// Pop @p plot out into its own window / put it back in the row.

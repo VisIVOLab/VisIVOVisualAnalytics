@@ -42,4 +42,5 @@ private slots:
     void scalingTo250NeverMixesDeconvolvedAndObservedSizes();
     void observedPlusGreybodyLuminosityFollowsTheCatalogueRecipe();
     void theResultSaysWhichBandsAndSettingsItUsed();
+    void theContentKeyTellsOtherPhotometryApart();
 };

@@ -168,6 +168,10 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
         m_plotRow->closeKey(u"spectrum:"_s + id);
         m_plotRow->closeKey(u"power-spectrum:"_s + id);
     }
+    // The tab of a result goes with its row (LTE, a fit table, a SED...), and the records a
+    // reopen would build it from.
+    m_resultTabs.forget(id);
+    m_lteRunRecords.remove(id);
     m_extractedSpectra.remove(id);
     m_extractedSpectrumYLabels.remove(id);
     m_figureOptions.remove(id);
@@ -184,25 +188,17 @@ void vtkWindowImage::forgetResultProduct(const QString &id)
     // A path profile's plot shows the numbers of this row: it goes with it.
     if (m_pathProfile)
         m_pathProfile->forgetProduct(id);
-    // A result window a row keeps alive (a SED with its fits): the last row that
-    // points at it takes it down, with the photometry and curves it holds.
+    // A SED with its fits is a tab the rows of its fits share: the last row takes it down
+    // (ResultTabs::forget, above), with the photometry and curves it holds.
     const AnalysisProduct gone = ProductRegistry::instance().product(id);
     // The statistics tab of a region's measurement goes with it (#883).
     if (m_plotRow && gone.regionId >= 0 && gone.kind == u"region"_s
         && visivo::measure::isRegionAnalysisRecord(gone.resultView))
         m_plotRow->closeKey(visivo::resultrow::regionStatisticsKey(gone.regionId));
-    const QPointer<QWidget> kept = gone.window;
     ProductRegistry::instance().removeProduct(id);
     // The region it was measured on no longer carries its summary.
     if (gone.regionId >= 0 && m_regionSession)
         m_regionSession->refresh();
-    if (kept && kept->property("keptByProducts").toBool()) {
-        bool stillUsed = false;
-        for (const AnalysisProduct &other : ProductRegistry::instance().productsFor(this->filepath))
-            stillUsed = stillUsed || other.window == kept;
-        if (!stillUsed)
-            kept->deleteLater();
-    }
 }
 
 void vtkWindowImage::removeSessionProducts(const QStringList &productIds)

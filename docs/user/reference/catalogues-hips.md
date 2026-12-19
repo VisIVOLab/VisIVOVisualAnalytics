@@ -153,11 +153,14 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   **Inspector ▸ Parameters**, with **Compute**, **Run again on newest
   snapshot** and **Cancel** at the bottom. The result (the plot or table, the
   line that describes it, and *Save CSV…*, *Save PNG…*, *Save PDF…* and *Save
-  FITS…* where they apply) opens in a window of its own when you press
-  **Compute**. Closing that window leaves the tool on; switching the tool off in
-  *Tools* takes the parameters out of the Inspector, and the window goes with it
-  unless it still shows a result (then it stays until you close it). Closing the
-  window, or switching the tool off, while a run is under way cancels the run.
+  FITS…* where they apply) opens as a tab of the *Results* row under the view when
+  you press **Compute**; the *Black-Hole History* and *Object Properties* windows
+  open there too. Closing the tab (its **✕**) leaves the tool on and puts the result
+  away: the next run, or its row in Session Data, brings it back; *Remove* on that row
+  deletes it. Switching the tool off in *Tools* takes the parameters out of the
+  Inspector, and the tab goes with it unless it is on show (then it stays until you
+  close it). Switching the tool off, or removing the result, while a run is under way
+  cancels the run; looking at another tab does not.
   The *Histogram* diagnostic gives an exact histogram and summary statistics of
   one quantity, optionally weighted, over every row the
   **applied** filters match (those last sent with *Apply*), not only the

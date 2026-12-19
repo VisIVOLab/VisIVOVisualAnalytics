@@ -70,6 +70,13 @@ public:
     ObjectPropertiesDialog(const Source &source, SiblingSource openSibling, QWidget *parent = nullptr);
     ~ObjectPropertiesDialog() override;
 
+    /// Escape or Enter in a tab of the Results row must not close the tab (its X does).
+    void done(int result) override;
+
+    /// Where the black-hole history of the selected object opens: the viewer's Results row.
+    /// Unset, it is a window of its own.
+    void setBlackHoleHost(std::function<void(QWidget *)> host) { m_blackHoleHost = std::move(host); }
+
     /// The object selected in the catalogue window (its row in the catalogue; -1: none): the
     /// table and the plot mark it, without asking the window to select it again.
     void setSelectedObject(qint64 catalogueRow);
@@ -189,6 +196,7 @@ private:
     QPointer<QPushButton> m_savePng, m_savePdf, m_saveCsv, m_saveFits;
     QPointer<QPushButton> m_bhHistory;
     QPointer<BlackHoleHistoryDialog> m_bhWindow;
+    std::function<void(QWidget *)> m_blackHoleHost;
 
     QPointer<QTabWidget> m_tabs;
     QPointer<QComboBox> m_xColumn, m_yColumn;

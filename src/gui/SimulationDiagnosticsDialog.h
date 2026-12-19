@@ -124,8 +124,11 @@ public:
     /// and then it stays until closed. The block is the caller's to take off the Inspector.
     /// True when the window stays (the tool can be switched on again for it).
     bool releaseParameters();
-    /// Brings the result window to the front.
+    /// Brings the result window to the front, or into the viewer's Results row when the
+    /// window gave it a host (#1005): the host takes the dialog as a tab, and showing it
+    /// again selects that tab. Only the results go there; the parameters are in the Inspector.
     void showResults();
+    void setResultHost(std::function<void(QWidget *)> host) { m_resultHost = std::move(host); }
     /// The selection the centre controls read has moved (another window's SubFind pick):
     /// their labels follow.
     void refreshCentreControls();
@@ -189,6 +192,11 @@ private:
     void changeEvent(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void setVisible(bool visible) override;
+    /// A tab of the Results row (ResultPlotRow sets the property): no Close button, and the
+    /// tab strip's own show/hide is not a window closing.
+    bool event(QEvent *event) override;
+    void done(int result) override;
+    bool hostedInRow() const;
     bool m_placed = false;   ///< the first show put the window inside its screen
 
     /// A tab as two halves: what to compute (null for the totals, which take no
@@ -339,6 +347,8 @@ private:
     QPointer<QComboBox> m_kindChoice;
     QPointer<QWidget> m_runBar;
     bool m_detached = false;
+    std::function<void(QWidget *)> m_resultHost;
+    QPointer<QPushButton> m_closeButton;
     bool m_presetTitle = false;   ///< the gas preset named the window; the kind does not
     QPointer<QLabel> m_population;
     QPointer<QProgressBar> m_progress;

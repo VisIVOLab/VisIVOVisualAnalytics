@@ -124,6 +124,8 @@ mean field agreement, residual and bulk flow (km/s) over the galaxies.
 - *Field bulk flow vs radius…*: the reconstruction's own bulk flow, without a
   catalogue.
 
+Both plots open as tabs of a Results row under the view; asking again replaces the tab.
+
 *Bulk flow: galaxies have no radial extent.* means the catalogue has no usable
 distances.
 

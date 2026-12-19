@@ -19,6 +19,7 @@
 
 #include "CosmologyCalculatorDialog.h"
 #include "InspectorPanel.h"
+#include "ResultPlotRowModel.h"
 #include "ParticleSmoothBlock.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "ToolParamBlock.h"
@@ -344,6 +345,21 @@ QString vtkWindowCatalogue3D::diagnosticsCaption(Tool tool)
     return u"Selection Diagnostics"_s;
 }
 
+void vtkWindowCatalogue3D::hostDiagnostics(SimulationDiagnosticsDialog *dialog, Tool tool)
+{
+    // Its result is a tab of the Results row, not a window of its own (#1005). Installed
+    // before anything can run: a run started at creation shows its result at once.
+    const QPointer<vtkWindowCatalogue3D> self(this);
+    const QString caption = diagnosticsCaption(tool);
+    dialog->setResultHost([self, tool, caption](QWidget *result) {
+        if (!self)
+            return;
+        const QString productId = self->diagnosticsProductId(tool);
+        self->showResultTab(productId, caption,
+                            visivo::resultrow::productTabKey(u"diagnostics"_s, productId), result);
+    });
+}
+
 void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
 {
     using Dialog = SimulationDiagnosticsDialog;
@@ -387,6 +403,7 @@ void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
                     this->m_tableFormat, this->m_componentMetadata);
             dialog = new Dialog(this->backendUrl, this->backendToken, this->remoteSessionId,
                                 this->remoteDatasetId, this->numericColumns(), {}, this);
+            this->hostDiagnostics(dialog, tool);   // before the preset's run opens its result
             // Detached first, so that the run the preset starts opens the result window.
             dialog->detachParameters({ Dialog::Kind::Phase });
             dialog->setGasPhasePreset(preset, this->shownName());
@@ -394,6 +411,7 @@ void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
     } else if (tool == Tool::SelectionDiagnostics) {
         if (!dialog) {
             dialog = this->createDiagnosticsDialog();
+            this->hostDiagnostics(dialog, tool);
             dialog->detachParameters({ Dialog::Kind::Histogram, Dialog::Kind::Profile,
                                        Dialog::Kind::Phase, Dialog::Kind::Totals,
                                        Dialog::Kind::Star });
@@ -407,6 +425,7 @@ void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
     }
     if (!slot || slot.data() != dialog) {
         slot = dialog;
+        this->hostDiagnostics(dialog, tool);
         // The tool is off when its window goes (the gas window it hangs on was closed).
         // A window this tool has left behind (its result stayed on show, the tool was
         // switched on for another object) says nothing about the tool.

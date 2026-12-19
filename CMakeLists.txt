@@ -453,6 +453,8 @@ set(PROJECT_SOURCES
         src/gui/ResultPlotRow.cpp
         src/gui/ResultPlotRow.h
         src/gui/ResultPlotRowModel.h
+        src/gui/ResultTabs.cpp
+        src/gui/ResultTabs.h
         src/gui/HistogramModel.h
         src/gui/PixelHistogramWidget.cpp
         src/gui/PixelHistogramWidget.h
@@ -813,6 +815,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Scene.cpp
         src/gui/vtkWindowCatalogue3D_SplatWidth.cpp
         src/gui/vtkWindowCatalogue3D_Remote.cpp
+        src/gui/vtkWindowCatalogue3D_ResultRow.cpp
         src/gui/vtkWindowCatalogue3D_Components.cpp
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp

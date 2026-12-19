@@ -19,6 +19,8 @@
 
 #include "CatalogueOverlayUtils.h"
 
+#include <QByteArray>
+#include <QCryptographicHash>
 #include <QMap>
 #include <QRegularExpression>
 #include <QString>
@@ -93,6 +95,21 @@ struct SedBuildResult
 };
 
 namespace SedBuilder {
+
+/// Names the photometry of @p sed: its source label and a short hash of what the catalogue gave
+/// (bands, wavelengths, fluxes, errors). The SED of one source asked for again, after the
+/// catalogue changed, is another SED and must not meet the old tab.
+inline QString contentKey(const SedBuildResult &sed)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    for (const SedPoint &p : sed.points) {
+        hash.addData(p.band.toUtf8());
+        hash.addData(p.label.toUtf8());
+        const double values[3] = { p.wavelengthUm, p.catalogueFluxJy, p.catalogueErrorJy };
+        hash.addData(QByteArrayView(reinterpret_cast<const char *>(values), sizeof values));
+    }
+    return sed.sourceLabel + QLatin1Char('#') + QString::fromLatin1(hash.result().toHex().left(8));
+}
 
 /// Wavelengths (µm) of the survey bands whose catalogue columns are named by a
 /// number that is not the wavelength. Hi-GAL/band-merged columns are named by

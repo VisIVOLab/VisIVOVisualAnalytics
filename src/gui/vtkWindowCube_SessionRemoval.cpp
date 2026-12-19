@@ -205,6 +205,11 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     m_momentDatasets.remove(id);
     m_momentPowerSpectra.remove(id);
     m_momentPowerFits.remove(id);
+    // The tab of a result goes with its row (power spectrum, LTE, channel maps, fit table...):
+    // the plot is deleted, and the records a reopen would build it from.
+    m_resultTabs.forget(id);
+    m_lteRunRecords.remove(id);
+    m_channelMapsRuns.remove(id);
     m_momentPowerLabels.remove(id);
     if (m_lastComputedMomentProductId == id)
         m_lastComputedMomentProductId.clear();
@@ -334,8 +339,9 @@ std::optional<bool> vtkWindowCube::productShown(const AnalysisProduct &p) const
 {
     if (!p.renderer.isEmpty())
         return std::nullopt;   // a pane shows it
-    if (m_momentPowerSpectra.contains(p.productId))
-        return p.window && p.window->isVisible();
+    // A result that is a tab of the Results row: its box says whether the tab is open.
+    if (m_resultTabs.owns(p.productId))
+        return m_resultTabs.shown(p.productId);
     if (p.window && p.window != this)
         return p.window->isVisible();
     // The numbers of a measurement, only once their window was shown: a product that
@@ -350,7 +356,12 @@ void vtkWindowCube::setProductShown(const QString &productId, bool shown)
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
     if (p.productId.isEmpty())
         return;
-    if (shown) {
+    if (m_resultTabs.owns(productId)) {
+        if (shown)
+            m_resultTabs.show(productId);
+        else
+            m_resultTabs.hide(productId);   // put away, not deleted: Remove frees it
+    } else if (shown) {
         if (p.window && p.window != this) {
             p.window->show();
             p.window->raise();

@@ -863,9 +863,11 @@ cut there.
 
 Every plot a tool of the image window draws, and the numbers of its tools (region
 statistics, the noise estimate, a result reopened from Session Data), opens as a tab in one row
-under the image (the cube window has the same row for the numbers of its tools): the row / column profile of
+under the image (the cube, the 3-D catalogue and the vector-field windows have the same row):
+the row / column profile of
 the pixel probe, the profile along a path, the pixel histogram, an extracted
-spectrum, the angular power spectrum and a pulse profile. The row stays hidden
+spectrum, the angular power spectrum, a pulse profile, the CO isotopologue (LTE) results,
+the table of a Gaussian-components fit and the SED of a catalogue source. The row stays hidden
 until the first plot, takes about a quarter of the window and keeps the height
 you drag it to: grab the divider above the row (a thin bar that turns blue under
 the pointer) and move it.
@@ -878,7 +880,14 @@ the pointer) and move it.
   its own, for a second screen. *Dock in the window* in that window, or the row's
   title menu, puts it back as a tab. Closing the window closes the plot.
 - One plot per subject: asking again for the histogram, or for the profile of
-  the same path, replaces the tab. Two different paths give two tabs.
+  the same path, replaces the tab. Two different paths give two tabs. A result
+  that has a Session Data row (LTE, a fit table, a SED with its fits) is shown
+  again by that row's box or a double-click, and *Remove* closes its tab. LTE and
+  the fit table add a tab per run, so runs can be compared. The
+  tab of a SED holds its photometry and fits: its **✕** puts it away (a click on
+  the source again, or a fit's row, brings it back as it was) and removing the last
+  row of its fits deletes it. A SED of the same source with other photometry is another tab.
+  Only a real pop-out is a separate window.
 - The row's title menu (*Results ▾*) lists the open plots and numbers, then the plots this window can
   open but has not: *Pixel histogram*, *Row / column profile*, *Profile along a path*,
   *Angular power spectrum* and, for a dynamic spectrum, *Extracted spectrum* and *Pulse
