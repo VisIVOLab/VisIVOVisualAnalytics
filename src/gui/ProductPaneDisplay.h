@@ -36,6 +36,14 @@ inline LutScale::Mode scaleForSegment(int segment)
                           : LutScale::Mode::Linear;
 }
 
+/// Whether a cube pane's header shows its colour-map swatch: the slice, a 2-D product
+/// and the 3-D view in Volume mode. A surface is one colour and a spectrum has no map,
+/// so neither shows it (issue #997).
+inline bool paneLutStripShown(bool slice2d, bool product2d, bool view3d, bool volumeMode)
+{
+    return slice2d || product2d || (view3d && volumeMode);
+}
+
 /// A short account of how a product was made, from its label and the recipe
 /// it was registered with (the same parameters Inspector › Parameters lists):
 /// "Moment 0 · channels 1–512 · mask off". Only the parameters that tell two

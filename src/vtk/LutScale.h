@@ -178,6 +178,21 @@ inline std::array<double, 2> rangeFor(Mode mode, double min, double max)
     return { flooredMin, flooredMax };
 }
 
+// The Min..Max a user typed, read back from the table a Log stretch left behind. Log
+// floors a non-positive endpoint, so the table no longer holds what was typed; when the
+// table is exactly what `recorded` installs under `mode`, the recorded range stands, and
+// a later switch back to Linear gets the typed Min again, not the floor.
+inline std::array<double, 2> typedRange(Mode mode, const std::array<double, 2> &recorded,
+                                        double tableMin, double tableMax)
+{
+    if (mode == Mode::Log && recorded[1] > recorded[0]) {
+        const std::array<double, 2> installed = rangeFor(mode, recorded[0], recorded[1]);
+        if (installed[0] == tableMin && installed[1] == tableMax)
+            return recorded;
+    }
+    return { tableMin, tableMax };
+}
+
 // True when the table range `cur` is already `want`, to a relative 1e-9 at EACH
 // end. One tolerance taken from the larger end would swallow edits to the
 // smaller one: on a log range 1e-24 .. 1e-3 it is 1e-12, wider than the whole

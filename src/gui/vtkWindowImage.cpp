@@ -15,6 +15,7 @@
 #include "CatalogueTableModel.h"
 #include "ColorMaps.h"
 #include "ColormapIcon.h"
+#include "ColourMapPicker.h"
 #include "CatalogueOverlayUtils.h"
 #include "DiagnosticsWindow.h"
 #include "ImageLayerController.h"
@@ -1775,13 +1776,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // and border are taken off; the 80×14 this used to ask for had room only
     // while the combo owned a line of its own.
     ui->comboLut->setIconSize(QSize(48, 12));
-    auto cmaps = ColorMaps::GetColorMapNames();
-    std::for_each(cmaps.cbegin(), cmaps.cend(), [this](const std::string &name) {
-        ui->comboLut->addItem(makeColormapIcon(name), QString::fromStdString(name));
-    });
-    ui->comboLut->setCurrentText(QString::fromStdString(ColorMaps::DefaultColorMap));
+    // The one colour-map list (ColourMapPicker): six curated maps + "More maps…".
+    visivo::colourmap::fill(ui->comboLut);
+    visivo::colourmap::show(ui->comboLut, QString::fromStdString(ColorMaps::DefaultColorMap));
     QObject::connect(ui->comboLut, &QComboBox::textActivated, this,
-                     &vtkWindowImage::changeCurrentColorMap);
+                     &vtkWindowImage::onColorMapActivated);
 
     // LUT customizer — an inline "Edit" beside the combo, as in the cube viewer.
     // A full-width "Advanced…" button under the combo read as a second control
@@ -3695,13 +3694,35 @@ void vtkWindowImage::changeLegendWCS()
     this->updateProbeProfile();
 }
 
+void vtkWindowImage::onColorMapActivated(const QString &name)
+{
+    if (!visivo::colourmap::isMoreMaps(name)) {
+        this->changeCurrentColorMap();
+        return;
+    }
+    if (visivo::colourmap::stepping(ui->comboLut))
+        return;   // a wheel turn or key passing over it, which the combo puts back
+    // "More maps…" asks for the registry picker; the combo returns to the layer's own
+    // map whatever the pick (changeCurrentColorMap applies the pick).
+    const auto state = this->layerController->layerViewState(this->currentLayerIndex());
+    const QString current = state.valid ? QString::fromStdString(state.colorMapName) : QString();
+    const QString picked = visivo::colourmap::pickFromRegistry(this, current);
+    visivo::colourmap::show(ui->comboLut, picked.isEmpty() ? current : picked);
+    if (!picked.isEmpty())
+        this->changeCurrentColorMap();
+}
+
 void vtkWindowImage::changeCurrentColorMap()
+{
+    this->applyColorMap(ui->comboLut->currentText());
+}
+
+void vtkWindowImage::applyColorMap(const QString &name)
 {
     qDebug().noquote() << QStringLiteral("[image] color map change index=%1 map=%2")
                                   .arg(this->currentLayerIndex())
-                                  .arg(ui->comboLut->currentText());
-    this->layerController->setCurrentColorMap(this->currentLayerIndex(),
-                                              ui->comboLut->currentText().toStdString());
+                                  .arg(name);
+    this->layerController->setCurrentColorMap(this->currentLayerIndex(), name.toStdString());
     this->markDisplayStateAdjusted("color map");
     this->vtkRender();
 }
@@ -3786,11 +3807,10 @@ void vtkWindowImage::applyCopilotActions(const QList<QJsonObject> &actions)
             for (const std::string &n : ColorMaps::GetColorMapNames()) {
                 const QString qn = QString::fromStdString(n);
                 if (qn.compare(want, Qt::CaseInsensitive) == 0) {
-                    if (ui->comboLut) {
-                        const QSignalBlocker b(ui->comboLut);
-                        ui->comboLut->setCurrentText(qn);
-                    }
-                    this->changeCurrentColorMap();
+                    // The name itself, not the combo's text: the combo shows only what it
+                    // lists (MinMax is not a colour map to pick from there).
+                    visivo::colourmap::show(ui->comboLut, qn);
+                    this->applyColorMap(qn);
                     break;
                 }
             }
@@ -3843,10 +3863,8 @@ void vtkWindowImage::undoCopilotActions()
         // Restore the captured layer's colormap directly (not the now-current one).
         this->layerController->setCurrentColorMap(s.layerIndex, s.colormap.toStdString());
         // Reflect in the combo only if that layer is still selected.
-        if (ui->comboLut && this->currentLayerIndex() == s.layerIndex) {
-            const QSignalBlocker b(ui->comboLut);
-            ui->comboLut->setCurrentText(s.colormap);
-        }
+        if (ui->comboLut && this->currentLayerIndex() == s.layerIndex)
+            visivo::colourmap::show(ui->comboLut, s.colormap);
     }
     if (s.scaleCaptured && this->layers && s.layerIndex >= 0
         && s.layerIndex < this->layers->rowCount()) {
@@ -4020,7 +4038,7 @@ void vtkWindowImage::showCurrentLayerSettings()
     const QSignalBlocker blockLog(ui->radioLog);
     const QSignalBlocker blockLinear(ui->radioLinear);
     const QSignalBlocker blockOpacity(ui->sliderOpacity);
-    ui->comboLut->setCurrentText(QString::fromStdString(state.colorMapName));
+    visivo::colourmap::show(ui->comboLut, QString::fromStdString(state.colorMapName));
     if (state.usingLogScale) {
         ui->radioLog->setChecked(true);
     } else {

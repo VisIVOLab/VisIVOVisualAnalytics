@@ -1268,6 +1268,8 @@ private:
     QPointer<QDoubleSpinBox> m_paneRangeMax;
     QPointer<QWidget> m_paneScaleRow;      ///< slice + image products (linear/log/sqrt)
     QPointer<SegmentedToggle> m_paneScaleSeg;
+    QPointer<QWidget> m_volumeScaleRow;      ///< Display > 3-D View: the volume's stretch (Volume mode)
+    QPointer<SegmentedToggle> m_volumeScaleSeg;
     /// Page 2's Scale row, shown only while the PV diagram is the active pane:
     /// the diagram draws with its own colour scale, not a Pane2DView.
     QPointer<QWidget> m_pvScaleRow;
@@ -1592,8 +1594,10 @@ private:
     // popover (colormap list + Edit LUT… · Invert · Reset), writing the same per-pane state.
     void refreshPaneLutStrip(int slot);         ///< update the strip swatch + visibility
     void showPaneLutStripPopover(int slot);     ///< the colormap popover for a pane
+    bool volumeLutStripShown() const;           ///< 3-D pane's swatch: Volume mode only
+    void refresh3dPaneLutStrips();              ///< the swatch(es) of the pane(s) showing the 3-D view
+    void pickVolumeColorMap();                  ///< More maps… for the volume: pick, then apply
     void showMoreColorMapsDialog();             ///< §5.4b full-registry picker (minus MinMax)
-    QString pickColorMapFromRegistry(const QString &current);   ///< the dialog alone; empty if cancelled
     void flashPaneLutStrip(int slot);           ///< §5.5: ~400ms confirmation flash on a receiver
     bool m_sliceInvert{ false };                ///< slice LUT inverted (Pane2DView tracks its own)
     void propagatePaneLutWithinWindow(int srcSlot);   ///< §5.5 Linked·LUT: same-product panes (full)
@@ -4120,6 +4124,10 @@ protected:
     /// the LUT editor has built it, over its own range), opacity, slider,
     /// remote and linked views again.
     void onVolumeScaleChanged(bool rebuildColours = true);
+    /// The Scale row of Display > 3-D View: one stretch for the volume, applied as the LUT
+    /// editor applies it. Square/Power (editor-only) show as Linear, as on the slice.
+    void setVolumeScale(LutScale::Mode mode);
+    void syncVolumeScaleRow();   ///< show m_volumeScaleMode in the row, without applying it
     /// The opacity ramp over [lower, upper] for ``threshold``, on the scale; from
     /// the mask's opacity floor while the volume is drawn through the mask.
     void fillVolumeOpacity(vtkPiecewiseFunction *f, double threshold, double lower,
@@ -4138,6 +4146,9 @@ protected:
     bool remoteDrawsOwnLut() const;
     /// Min..Max were typed in the LUT editor (reset by a new map or new data).
     bool m_volumeLutUserRange{ false };
+    /// The Min..Max behind m_volumeLutUserRange, as typed: a Log table floors a Min <= 0, so
+    /// the table cannot give it back when the stretch returns to Linear.
+    std::array<double, 2> m_volumeTypedRange{ 0.0, 0.0 };
     /// The scale a cube opens with, chosen once from its first known range:
     /// Log for values all positive over three decades or more (a simulation
     /// density, an emission measure), in 3-D and on the slice; Sqrt in 3-D for a

@@ -14,6 +14,7 @@
 
 #include "qcustomplot.h"
 #include "ColorMaps.h"
+#include "ColourMapPicker.h"
 #include "ChannelOverlay.h"
 #include "CubeUiAssembler.h"
 #include "CubeLodStatus.h"
@@ -641,8 +642,14 @@ void vtkWindowCube::setupSidebar()
     // ── LUT combo → apply 3D volume color map ────────────────────────────────
     QObject::connect(m_uiAssembler->lutCombo(), &QComboBox::currentTextChanged,
                      this, [this](const QString &name) {
+        // "More maps…" is a request, not a map: pickVolumeColorMap answers it on the
+        // activation below and puts the combo back on the active map.
+        if (visivo::colourmap::isMoreMaps(name))
+            return;
         this->applyColorMapByName(name);
     });
+    visivo::colourmap::bindMoreMaps(m_uiAssembler->lutCombo(), this,
+                                    [this]() { this->pickVolumeColorMap(); });
 
     // ── Bidirectional sync: 2D mode toggle ↔ actionSlice / actionMomentMap ───
     QObject::connect(m_uiAssembler->combo2dMode(), &SegmentedToggle::currentIndexChanged,

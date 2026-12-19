@@ -515,6 +515,8 @@ set(PROJECT_SOURCES
         src/gui/CardClickFilter.h
         src/gui/ColormapIcon.cpp
         src/gui/ColormapIcon.h
+        src/gui/ColourMapPicker.cpp
+        src/gui/ColourMapPicker.h
         src/gui/vtkWindowVectorField.cpp
         src/gui/vtkWindowVectorField_Catalogue.cpp
         src/gui/vtkWindowVectorField.h
