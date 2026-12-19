@@ -22,7 +22,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Baseline output** goes to Workspace Exports as `<source>_baseline_<fit>_<n>.fits` (no longer
   temporary). The same run again keeps its file; another fit or range takes the next number.
   Mask 3-D Region, sub-cube export and the lasso masked cube are saved there too. A status-bar
-  *Open* appears after the run; Session Data rows open with right-click Open or Enter.
+  *Open* appears after the run; Session Data rows open with right-click Open, or Enter (now in every Session Data tree, as a double-click).
 
 
 ### One colour-map control for the 3-D and 2-D panes of the cube (#997)

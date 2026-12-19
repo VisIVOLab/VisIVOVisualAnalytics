@@ -185,6 +185,9 @@ public:
         updateGeometry();
     }
 
+    /// A row's editor is open (its Enter is the editor's, not a row activation).
+    bool isEditing() const { return state() == QAbstractItemView::EditingState; }
+
     QSize sizeHint() const override
     {
         QSize hint = QTreeView::sizeHint();
@@ -700,6 +703,20 @@ bool SessionDataTree::eventFilter(QObject *watched, QEvent *event)
     // a selection of both removes both.
     if (m_tree && watched == m_tree && event->type() == QEvent::KeyPress) {
         const auto *ke = static_cast<QKeyEvent *>(event);
+        // Enter / Return on the current row does what a double-click does (its default
+        // action: show it, open it, expand it). An editor the row opened keeps its own Enter.
+        if ((ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)
+            && !static_cast<RowsTreeView *>(m_tree)->isEditing()
+            && m_tree->currentIndex().isValid()) {
+            const QModelIndex current = m_tree->currentIndex();
+            // After the key event, like the double-click: opening a window or remounting a
+            // pane does not belong inside this handler.
+            QTimer::singleShot(0, this, [this, current]() {
+                if (current.isValid())
+                    onActivated(current);
+            });
+            return true;
+        }
         if (ke->key() == Qt::Key_Delete || ke->key() == Qt::Key_Backspace) {
             const QStringList keys = selectedOverlayKeys();
             const QStringList ids = m_removal.remove ? selectedProductIds() : QStringList();
