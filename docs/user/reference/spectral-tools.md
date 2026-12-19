@@ -125,18 +125,41 @@ in the range menu beside *Fit Gaussian* on the plot.
   moment-2 dispersion), or *Equivalent width (fast)* (M0 / peak, a model-free
   width for any profile, no fit).
 - *Start channel*, *End channel*: the channels with the line.
-- *Mask* (*Enable threshold mask*) and *Threshold*: only pixels above the
-  threshold. After *Estimate Noise...* the mask is on at 3σ of the estimate.
+- *Mask* (*Enable threshold mask*) and *Threshold*: only samples above the
+  threshold go into the fit and the sums. After *Estimate Noise...* the mask is
+  on at 3σ of the estimate. The mask does not decide which pixels have a line
+  (see below), so it never removes a bright source.
 - *Rest frequency* (GHz): for a frequency axis, prefilled from `RESTFRQ`, so
   the widths come out in km/s.
 - *Compute*: the map is added to Session Data and shown in a pane, with its
   unit and provenance. *Compute* is greyed while a map is being computed, and
   the block says so if the cube is still loading.
 
+Widths are in km/s. A velocity axis is rescaled from its unit (m/s on most HI
+cubes). A frequency axis with a rest frequency uses the same optical velocity
+axis as the spectral axis of the window, not the radio convention (which would
+read about 17 % narrower at z = 0.1: the optical width is 21 % wider). Without a rest frequency the width stays
+in the axis unit, and the block says so. The colour bar and the product carry
+the unit.
+
+A pixel gets a width only when it has a line: the peak of its 3-channel
+box-smoothed spectrum must be at least 5 times the noise (MAD-σ) of that same
+smoothed spectrum, measured on the unmasked cube over all its channels (not just the
+selected range, so a range tight around the line does not hide it). A width must also be more than
+one channel and at most the selected channel range. Any other pixel is blank,
+for the Gaussian fit, the moment-2 path and the equivalent width alike. The
+block and the product's *Blank pixels* provenance row count each reason apart:
+*below S/N 5*, *fit failed*, *width out of range*. On a synthetic disc of known
+width this keeps 98 to 100 % of the disc and none of the noise; without the gate
+a noise fit can give widths over 10⁵ km/s.
+
+The moment-2 path is biased when no mask is on (noise outside the line inflates
+the dispersion), and says so; use the Gaussian fit, or switch the mask on.
+
 Reading the map: FWHM much larger than M2 points to a non-Gaussian line; EW
 much smaller than FWHM to a peaked profile, much larger to a flat or
-double-peaked one. NaN pixels are failed fits (low signal, divergence).
-Low-signal maps can be patchy; try a smoothed cube.
+double-peaked one. No baseline is fitted: if the continuum is not flat,
+subtract one first (below). Low-signal maps can be patchy; try a smoothed cube.
 
 ## Baseline subtraction
 
@@ -148,16 +171,28 @@ spectrum over line-free channels and subtracts it from the whole spectrum.
 - *Line-free channels ▸ Ranges*: required; 1-based inclusive ranges such as
   `1-50, 200-300`. They must contain no emission.
 - *Subtract Baseline*: runs it. The status line under the button gives the
-  *RMS before / after* in the line-free channels and the new dataset id, with a
+  *RMS before / after* in the line-free channels and the file it saved, with a
   warning mark when the fit deserves one; the product's *Provenance* keeps the
   whole summary (the number of fit channels, the output path, the warning).
 
-The result is a new cube: a `BASE` row in Session Data, listed from the moment
-the run starts. A run that ends after the window was closed frees the cube it
-made. Double-click the row to
-open it in its own cube window (use *Link Views* to compare with the original).
-The file is temporary; right-click the row for *Save a Permanent Copy
-(Workspace Exports)*, *Open as a New Cube* or *Copy File Path*.
+The result is a new cube saved in Workspace Exports (Data Hub), named
+`<source>_baseline_<fit>_<n>.fits` (for example `WALLABY_baseline_poly1_1.fits`;
+`n` counts the baseline cubes of that source, whatever the fit), and a `BASE` row
+in Session Data named *Baseline-subtracted cube 1 (WALLABY.fits)* with the same
+number, listed from the moment the run starts. When the run ends, the status bar
+says where the file is and shows an *Open* button for a while; the row opens it
+too (right-click ▸ *Open*, or Enter), in a new cube window (use *Link Views* to
+compare with the original).
+
+The same cube, fit, channel range and line-free channels again give the same
+result, so that file is kept (nothing is written twice) and the row is updated
+(freeing the cube it made before). If a run fails, the earlier file and row stay.
+Another fit, range or other line-free channels is a new file and a new row with
+the next number. Removing the row never deletes the file in Workspace Exports. A
+run that ends after the window was closed frees the cube it made.
+
+The cubes of Mask 3-D Region, Export Sub-Cube and the Kinematic Lasso's masked
+cube get the same row and the same *Open* (and the status bar offers *Open* after the run).
 
 Limits:
 
@@ -178,7 +213,8 @@ observations, and gives a 2-D mosaic even from cubes.)
 
 - The list shows the cubes open in the session, read again each time the
   tool is switched on (*Refresh list* reads it again at any time); the current
-  one is preselected. Cubes of a different size are greyed out. Tick at least
+  one is preselected. A cube a tool made is named as its Session Data row is
+  (*Baseline-subtracted cube 1 (WALLABY.fits)*); hover an entry for its file. Cubes of a different size are greyed out. Tick at least
   2; *Stack* waits until you have.
 - *Method*: *Mean*, *Median* (across cubes, per channel, of the mean
   spectra) or *Weighted Mean*.

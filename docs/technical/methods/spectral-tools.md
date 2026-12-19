@@ -99,10 +99,28 @@ or a derived product, the record says so in its caveat.
 
 FWHM is 2.3548 σ of a per-pixel Gaussian fit; EW is M0 / peak = ∫ I dv /
 max(I). The cube is split into row chunks fitted in parallel over the backend
-worker pool. An SNR cutoff (default 3, `VISIVO_LINEWIDTH_SNR`) skips background
-pixels before the fit. Results are cached by parameters and file identity
+worker pool. Results are cached by parameters and file identity
 (size, modification time). The fit is per pixel with no spatial
 regularisation.
+
+A pixel gets a width only when it has a line: the peak of its 3-channel
+box-smoothed spectrum, over the MAD-σ of that same smoothed spectrum, is at
+least 5 (default, `VISIVO_LINEWIDTH_SNR`). The noise is always taken from the
+UNMASKED cube over all its channels (the peak is taken inside the selected range): the threshold mask clips the spectrum, so a MAD taken after it is
+far too small for a bright source and rejected the galaxy itself (2.3 % of an
+S/N-25 disc survived). The width must also lie above one channel and at most
+the width of the selected range. Pixels that fail are NaN, for the Gaussian fit,
+the moment-2 path and the equivalent width alike, and each reason is counted
+(`blanked`). Measured on a synthetic disc of FWHM 28.26 km/s (S/N 5): 98 % of the
+disc kept, no noise pixel, median 27.5 km/s (the gate was 3 on the raw spectrum
+before: 179 of the noise pixels kept and widths up to 10⁵ km/s on a real HI
+cube). The mask-then-fit path is biased by the clip, as before.
+
+Widths are in km/s. A velocity axis is rescaled from its unit; a frequency axis
+with a rest frequency is converted channel by channel to the optical velocity
+the spectral axis of the app shows (`spectral_axis(..., "vopt")`), not to
+c·Δν/ν₀, which is the radio width and differs by (1 + z)². The channel width is
+that of the converted axis (it varies slightly across a frequency axis).
 
 ## Baseline subtraction
 
@@ -121,7 +139,7 @@ regularisation.
   written as NaN.
 - The polynomial is fitted in a channel coordinate rescaled so the line-free
   range spans [-1, 1], which keeps high orders well conditioned.
-- The output is written as a 3-D FITS in the backend's temp directory; a 4-D
+- The output is written as a 3-D FITS in Workspace Exports; a 4-D
   input with a degenerate Stokes axis loses `CTYPE4`, `CRVAL4`, `CDELT4`,
   `CRPIX4`, and `BLANK` is dropped (defined only for integer data).
 

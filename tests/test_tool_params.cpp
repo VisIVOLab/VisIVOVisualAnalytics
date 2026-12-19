@@ -315,6 +315,77 @@ void TestToolParams::stackReady_needsTwo()
     QVERIFY(visivo::spectral::stackReady(7));
 }
 
+// ── A cube a tool saved (#998) ───────────────────────────────────────────────
+
+void TestToolParams::resultCube_recordKeepsTheFileAndSaysWorkspaceExports()
+{
+    namespace sp = visivo::spectral;
+    const QVariantMap p = sp::resultCubeParams(u"/home/u/.visivo/exports/W_baseline_poly1_1.fits"_s,
+                                               u"ds_1"_s, { { u"Summary"_s, u"RMS"_s } });
+    QCOMPARE(p.value(u"Output path"_s).toString(),
+             u"/home/u/.visivo/exports/W_baseline_poly1_1.fits"_s);
+    QCOMPARE(p.value(u"New dataset ID"_s).toString(), u"ds_1"_s);
+    QCOMPARE(p.value(u"File"_s).toString(), u"W_baseline_poly1_1.fits"_s);
+    QCOMPARE(p.value(u"Summary"_s).toString(), u"RMS"_s);   // the tool's own recipe stays
+    // Not "temporary": removing the row must never delete the user's export.
+    QVERIFY(!p.value(u"Storage"_s).toString().contains(u"temporary"_s, Qt::CaseInsensitive));
+    QCOMPARE(p.value(u"Storage"_s).toString(), u"Workspace Exports"_s);
+    QVERIFY(!sp::resultCubeParams(u"/x/a.fits"_s, {}).contains(u"New dataset ID"_s));
+}
+
+void TestToolParams::resultCube_labelsAreNumberedPerSource()
+{
+    namespace sp = visivo::spectral;
+    const QString base = u"Baseline-subtracted cube"_s;
+    // The label carries the number of the file the backend wrote.
+    QCOMPARE(sp::exportNumber(u"/ex/W_baseline_poly1_2.fits"_s), 2);
+    QCOMPARE(sp::exportNumber(u"/ex/W_baseline_median_14.FITS"_s), 14);
+    QCOMPARE(sp::exportNumber(u"/ex/W.fits"_s), 0);
+    QCOMPARE(sp::numberedProductLabel(base, 2, u"W.fits"_s),
+             u"Baseline-subtracted cube 2 (W.fits)"_s);
+    QCOMPARE(sp::numberedProductLabel(base, 0, u"W.fits"_s),
+             u"Baseline-subtracted cube (W.fits)"_s);   // not saved yet
+}
+
+void TestToolParams::resultCube_equivalentRangesAreOneSelection()
+{
+    namespace sp = visivo::spectral;
+    using R = QVector<QPair<int, int>>;
+    QCOMPARE(sp::normalizedRanges({ { 22, 31 }, { 0, 10 } }), (R{ { 0, 10 }, { 22, 31 } }));
+    QCOMPARE(sp::normalizedRanges({ { 0, 5 }, { 3, 10 }, { 11, 12 } }), (R{ { 0, 12 } }));   // overlap, touch
+    QCOMPARE(sp::normalizedRanges({ { 4, 4 }, { 6, 6 } }), (R{ { 4, 4 }, { 6, 6 } }));      // a gap stays
+    QVERIFY(sp::normalizedRanges({}).isEmpty());
+}
+
+void TestToolParams::resultCube_sameParametersSameKey()
+{
+    namespace sp = visivo::spectral;
+    const QStringList a{ u"poly1"_s, u"0-9"_s, u"22-31"_s };
+    QCOMPARE(sp::runKey(a), sp::runKey(QStringList(a)));
+    QVERIFY(sp::runKey(a) != sp::runKey({ u"poly2"_s, u"0-9"_s, u"22-31"_s }));
+    QVERIFY(sp::runKey(a) != sp::runKey({ u"poly1"_s, u"0-9"_s, u"22-30"_s }));
+    // The parts are not glued: "ab"+"c" is not "a"+"bc".
+    QVERIFY(sp::runKey({ u"ab"_s, u"c"_s }) != sp::runKey({ u"a"_s, u"bc"_s }));
+    QVERIFY(!sp::runKey(a).isEmpty());
+}
+
+void TestToolParams::resultCube_pickerNamesADerivedCubeLikeItsRow()
+{
+    namespace sp = visivo::spectral;
+    const auto same = [](const QString &p) { return p; };
+    const QVector<sp::DerivedCube> derived{
+        { u"Baseline-subtracted cube 1 (W.fits)"_s, u"ds_b"_s, u"/ex/W_baseline_poly1_1.fits"_s } };
+    // By its dataset id…
+    QCOMPARE(sp::derivedCubeName(derived, u"ds_b"_s, {}, same),
+             u"Baseline-subtracted cube 1 (W.fits)"_s);
+    // …and by its file, for the cube opened again from it under a second id.
+    QCOMPARE(sp::derivedCubeName(derived, u"ds_other"_s, u"/ex/W_baseline_poly1_1.fits"_s, same),
+             u"Baseline-subtracted cube 1 (W.fits)"_s);
+    // A cube no row made is not named by any: the picker falls back to its file name.
+    QVERIFY(sp::derivedCubeName(derived, u"ds_w"_s, u"/data/W.fits"_s, same).isEmpty());
+    QVERIFY(sp::derivedCubeName({}, u"ds_b"_s, u"/ex/W_baseline_poly1_1.fits"_s, same).isEmpty());
+}
+
 // ── Gate ─────────────────────────────────────────────────────────────────────
 
 void TestToolParams::spectralTools_goWithTheSpectralAxis()

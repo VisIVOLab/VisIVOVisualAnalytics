@@ -1763,30 +1763,26 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
                          const QString what = removed ? u"removed"_s : u"isolated"_s;
                          // A product of this cube, with how it was made: a node of the
                          // analysis chain like a moment map or a PV diagram.
-                         QVariantMap p = params;
-                         p.insert(u"File"_s, r.workspaceFilename);
-                         const QString lassoProductId =
-                                 self->scopedProductId(u"lasso-"_s + r.newDatasetId);
                          // The masked cube is a dataset of this session: it goes from the
-                         // backend when this product is removed (#683).
-                         self->holdProductDataset(lassoProductId, r.newDatasetId);
-                         self->registerAnalysisProduct(
-                                 u"lasso"_s, removed ? u"Lasso: removed cube"_s : u"Lasso: isolated cube"_s,
-                                 p, /*window=*/nullptr,
-                                 lassoProductId,
-                                 /*renderer=*/QString(), /*origin=*/{}, /*selectInSession=*/true,
-                                 // The grow regenerates the selection from the seed and
-                                 // parameters (the slider's level field thresholded at
-                                 // the reach is the same voxels, test_lasso_levels_
-                                 // replay_select); the apply makes the cube from it.
-                                 replay,
+                         // backend when this product is removed (#683). The grow
+                         // regenerates the selection from the seed and parameters (the
+                         // slider's level field thresholded at the reach is the same
+                         // voxels, test_lasso_levels_replay_select); the apply makes the
+                         // cube from it.
+                         const QString lassoProductId = self->recordResultCube(
+                                 u"lasso"_s,
+                                 removed ? u"Lasso: removed cube"_s : u"Lasso: isolated cube"_s,
+                                 r.outputPath, r.newDatasetId, params,
+                                 self->scopedProductId(u"lasso-"_s + r.newDatasetId), replay,
                                  replayCaveat);
-                         QMessageBox::information(self, u"Kinematic Lasso"_s,
-                             u"Selection %1 → new masked cube in the Workspace Exports:\n%2 "
-                             u"(%3 × %4 × %5).\n\nHow it was made is in its FITS HISTORY and in "
-                             u"Session Data › Provenance. Open it from the Data Hub to analyse just "
-                             u"the selection (moment map, profile, …)."_s
-                             .arg(what, r.workspaceFilename).arg(r.width).arg(r.height).arg(r.depth));
+                         // How it was made is in its FITS HISTORY and in Session Data ›
+                         // Provenance.
+                         self->announceResultCube(
+                                 u"Selection %1: masked cube saved in Workspace Exports as %2 "
+                                 u"(%3 × %4 × %5)."_s
+                                         .arg(what, r.workspaceFilename).arg(r.width)
+                                         .arg(r.height).arg(r.depth),
+                                 lassoProductId);
                      });
     watcher->setFuture(QtConcurrent::run(
             [url, token, session, dataset, maskBytes, ox, oy, oz, mw, mh, md, mode, recipe]() {

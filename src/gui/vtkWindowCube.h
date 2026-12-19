@@ -1809,8 +1809,23 @@ protected:
     QWidget *recordedResultTab(const QString &productId) const;
     void closeRecordedResult(const QString &productId);
     QPointer<ResultPlotRow> m_resultRow;
-    void completeBaselineProduct(const QString &productId, const QString &newDatasetId,
-                                 const QString &outputPath, const QString &summary);
+    // ── A cube a tool wrote into Workspace Exports (#998): baseline, box mask, sub-cube,
+    // lasso mask. One Session Data record of it, and one way to open it. ───────────────────
+    /// Register (or, with the same @p stableId, update) the row of the cube at @p outputPath,
+    /// dataset @p datasetId of this session. @p recipe is how it was made. The row owns the
+    /// dataset (removing it frees it); the file is a Workspace Export and stays.
+    QString recordResultCube(const QString &kind, const QString &label, const QString &outputPath,
+                             const QString &datasetId, const QVariantMap &recipe,
+                             const QString &stableId = QString(),
+                             const QList<ReplayStep> &replay = {},
+                             const QString &replayCaveat = QString());
+    /// Open the cube of row @p productId in a new cube window: what Open, Enter and the
+    /// right-click menu do.
+    void openResultCube(const QString &productId);
+    /// Say in the status bar that a result cube was saved, with an Open button beside the
+    /// message for a while (no dialog: the work goes on). @p text is one line.
+    void announceResultCube(const QString &text, const QString &productId);
+    QPointer<QPushButton> m_resultOpenButton;   ///< the Open of the last announcement
     /// Undo a half-started switch to remote rendering (guard, ticker, buttons,
     /// mode badge) and say why in the banner.
     void abortRemoteSwitch(const QString &reason);
@@ -2745,7 +2760,7 @@ protected:
     /// The line-width map as a product pane (a float map, as a moment is).
     void addLinewidthProduct(const QByteArray &data, int width, int height,
                              const QString &label, const QString &unit,
-                             const QVariantMap &recipe);
+                             const QVariantMap &recipe, const QString &notes = {});
     /// The cube is loading: a spectral tool cannot start; the block says so.
     QString spectralToolBlocker() const;
     void setChannelMapsToolOn(bool on);

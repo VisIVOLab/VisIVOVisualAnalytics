@@ -133,6 +133,8 @@ X_VOXEL_OFFSET = "X-Visivo-Voxel-Offset"
 X_FWHM_UNIT = "X-Fwhm-Unit"
 X_EW_UNIT = "X-Ew-Unit"
 X_MAP_UNIT = "X-Map-Unit"
+# What the line-width map is and why pixels are blank (counts per reason, caveats).
+X_LINEWIDTH_NOTES = "X-Linewidth-Notes"
 
 # ── The VR page's layers (issue #190): point samples, velocity lines ───────
 X_COUNT = "X-Visivo-Count"

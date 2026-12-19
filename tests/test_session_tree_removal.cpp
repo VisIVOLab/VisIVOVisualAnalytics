@@ -12,6 +12,7 @@
 
 #include <QAbstractItemModel>
 #include <QApplication>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -215,6 +216,46 @@ private slots:
         QVERIFY(!rowOf(m_view, u"a"_s).isValid());
         QVERIFY(!rowOf(m_view, u"c"_s).isValid());
         QVERIFY(rowOf(m_view, u"b"_s).isValid());
+    }
+
+    void enterKey_doesWhatADoubleClickDoes()
+    {
+        // A product with no window is reopened from its file: that is the row's default
+        // action, and Enter on the current row asks for it like a double-click does.
+        build();
+        addProduct(u"a"_s, true);
+        QStringList reopened;
+        connect(m_tree, &SessionDataTree::productReopenRequested, this,
+                [&reopened](const QString &id) { reopened << id; });
+        select(m_view, { u"a"_s });
+        m_view->setFocus();
+        QTest::keyClick(m_view, Qt::Key_Return);
+        QTRY_COMPARE(reopened, (QStringList{ u"a"_s }));
+        QTest::keyClick(m_view, Qt::Key_Enter);
+        QTRY_COMPARE(reopened, (QStringList{ u"a"_s, u"a"_s }));
+        // The same row by double-click gives the same answer.
+        emit m_view->doubleClicked(rowOf(m_view, u"a"_s));
+        QCOMPARE(reopened.size(), 3);
+    }
+
+    void enterKey_leavesAnEditorItsOwnEnter()
+    {
+        build();
+        addProduct(u"a"_s, true);
+        QStringList reopened;
+        connect(m_tree, &SessionDataTree::productReopenRequested, this,
+                [&reopened](const QString &id) { reopened << id; });
+        select(m_view, { u"a"_s });
+        auto *model = qobject_cast<QStandardItemModel *>(m_view->model());
+        QVERIFY(model);
+        QStandardItem *item = model->itemFromIndex(rowOf(m_view, u"a"_s));
+        item->setFlags(item->flags() | Qt::ItemIsEditable);
+        m_view->setEditTriggers(QAbstractItemView::AllEditTriggers);
+        m_view->edit(rowOf(m_view, u"a"_s));
+        QVERIFY(m_view->findChild<QLineEdit *>());   // the editor is open
+        QTest::keyClick(m_view, Qt::Key_Return);
+        QTest::qWait(50);
+        QVERIFY(reopened.isEmpty());
     }
 
     void backspace_doesTheSame()

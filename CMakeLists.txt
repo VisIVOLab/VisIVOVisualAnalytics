@@ -843,6 +843,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
         src/gui/vtkWindowCube_SpectralTools.cpp
+        src/gui/vtkWindowCube_ResultCubes.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
         src/gui/vtkWindowCube_LineFit.cpp
         src/gui/vtkWindowCube_ImageFit.cpp

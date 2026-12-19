@@ -534,6 +534,49 @@ def make_workspace_path(basename: str, reserve: bool = False) -> _Path:
     )
 
 
+def make_numbered_workspace_path(stem: str, family: str, variant: str,
+                                 reserve: bool = False) -> _Path:
+    """``<stem>_<family>_<variant>_<n>.fits`` in the workspace, ``n`` the first
+    number from 1 that no file of the family has yet, whatever its variant: the
+    results derived from one cube (``WALLABY_baseline_poly1_1.fits``,
+    ``WALLABY_baseline_median_2.fits``) are numbered in one series, so a number
+    names one of them. ``reserve`` as in make_workspace_path."""
+    import glob as _glob  # noqa: PLC0415
+
+    safe_stem = _Path(stem or "cube").name.lstrip(".") or "cube"
+    taken = set()
+    for f in _EXPORTS_DIR.glob(f"{_glob.escape(safe_stem)}_{family}_*_*.fits"):
+        tail = f.stem.rsplit("_", 1)[-1]
+        if tail.isdigit():
+            taken.add(int(tail))
+    n = 1
+    while n in taken:
+        n += 1
+    return make_workspace_path(f"{safe_stem}_{family}_{variant}_{n}.fits", reserve=reserve)
+
+
+def sweep_partial_exports(max_age_s: float = 3600.0) -> int:
+    """Remove the files a run left in ``<exports>/.partial`` (a result written
+    there and renamed into place) that are older than ``max_age_s``: what is
+    left when a worker was killed or its request abandoned. Returns how many.
+    Run at start-up, when nothing of this process is writing."""
+    import time as _time  # noqa: PLC0415
+
+    folder = _EXPORTS_DIR / ".partial"
+    removed = 0
+    if not folder.is_dir():
+        return removed
+    cutoff = _time.time() - max_age_s
+    for f in folder.iterdir():
+        try:
+            if f.is_file() and f.stat().st_mtime < cutoff:
+                f.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def resolve_workspace_path(filename: str) -> _Path:
     """Resolve a workspace-relative filename to its absolute path,
     refusing any input that tries to escape ``_EXPORTS_DIR``.
