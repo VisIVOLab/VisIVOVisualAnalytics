@@ -67,8 +67,8 @@ then cut a position-velocity diagram along the galaxy's major axis.
    reminds you while you draw.
 
 10. The diagram is computed on the backend at full resolution and opens in a
-    pane. A pane that was showing the channels becomes *Channels*: it follows
-    the channel bar and shows the path too.
+    pane. A pane that was showing the channels keeps the name *2D Slice* and
+    follows the channel bar; the path is drawn on the map you drew it on.
 
     ```{figure} img/03-moments-and-pv-3.png
     :alt: The PV path drawn across the moment 1 map and the resulting PV diagram in the next pane.

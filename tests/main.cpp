@@ -143,6 +143,7 @@
 #include "TestOidcLoginFailure.h"
 #include "TestOidcPkce.h"
 #include "TestPvPathGeometry.h"
+#include "TestSliceToolRules.h"
 #include "TestPvDisplay.h"
 #include "TestOrbitPath.h"
 #include "TestCubeAxesEdgeOn.h"
@@ -342,6 +343,7 @@ int main(int argc, char *argv[])
     { TestOidcPkce         t; status |= QTest::qExec(&t, argc, argv); }
     { TestOidcLoginFailure t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvPathGeometry   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSliceToolRules   t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvDisplay        t; status |= QTest::qExec(&t, argc, argv); }
     { TestOrbitPath        t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeAxesEdgeOn   t; status |= QTest::qExec(&t, argc, argv); }
