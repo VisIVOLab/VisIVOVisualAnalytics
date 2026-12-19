@@ -195,15 +195,7 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
     auto *splitter = new QSplitter(Qt::Horizontal, this->m_paneRoot);
     splitter->setChildrenCollapsible(false);
     column->addWidget(splitter, 1);
-    // The grid sits in a vertical splitter whose second place is the Results row (#1005): the
-    // plots and tables of the tools, hidden until the first one opens.
-    auto *resultSplit = new QSplitter(Qt::Vertical, container);
-    resultSplit->setObjectName(u"resultSplitter"_s);
-    resultSplit->setChildrenCollapsible(false);
-    resultSplit->addWidget(this->m_paneRoot);
-    resultSplit->setStretchFactor(0, 1);
-    layout->replaceWidget(this->m_renderHost, resultSplit);
-    this->buildResultRow(resultSplit);
+    layout->replaceWidget(this->m_renderHost, this->m_paneRoot);
 
     this->m_paneGrid = new PaneGrid(splitter, this, this);
     this->m_paneGrid->setTitleProvider([this](int slot) {

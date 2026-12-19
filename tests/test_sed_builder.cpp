@@ -697,3 +697,26 @@ void TestSedBuilder::theResultSaysWhichBandsAndSettingsItUsed()
     QVERIFY(SedBuilder::parametersUsedText(u"both"_s, 1.0, 0.1, 250.0, 12.5, false)
                     .contains(u"source size 12.5\""));
 }
+
+void TestSedBuilder::theContentKeyTellsOtherPhotometryApart()
+{
+    // The SED tab of a source is found again by this key, but not once the catalogue gave other
+    // numbers for it (#1005).
+    SedBuildResult a;
+    a.sourceLabel = u"HIGAL1"_s;
+    visivo::SedPoint p;
+    p.wavelengthUm = 250.0;
+    p.catalogueFluxJy = 3.0;
+    p.catalogueErrorJy = 0.2;
+    p.band = u"250"_s;
+    a.points.push_back(p);
+    SedBuildResult same = a;
+    QCOMPARE(SedBuilder::contentKey(a), SedBuilder::contentKey(same));
+    QVERIFY(SedBuilder::contentKey(a).startsWith(u"HIGAL1#"));
+    SedBuildResult other = a;
+    other.points[0].catalogueFluxJy = 3.5;
+    QVERIFY(SedBuilder::contentKey(a) != SedBuilder::contentKey(other));
+    SedBuildResult renamed = a;
+    renamed.sourceLabel = u"HIGAL2"_s;
+    QVERIFY(SedBuilder::contentKey(a) != SedBuilder::contentKey(renamed));
+}

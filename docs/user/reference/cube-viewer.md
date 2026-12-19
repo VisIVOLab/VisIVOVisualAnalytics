@@ -642,8 +642,10 @@ Rules that decide availability:
 - Every plot or table a tool produces opens in that row, one tab per product: the angular
   power spectrum of a moment map, the *CO Isotopologues (LTE)* results, the channel maps, the
   profile along a path, the table of a Gaussian-components fit and a region's spectrum when
-  the Spectra row is not available. Running the tool again replaces its tab, the product's row
-  in Session Data shows it again (also after its **✕**), and *Remove* closes it.
+  the Spectra row is not available. The power spectrum of a moment map replaces its tab when you
+  run it again; the LTE results, the channel maps and a component fit add a tab per run, so two
+  runs can be compared. The product's row in Session Data shows its tab again (also after its
+  **✕**), and *Remove* closes it.
 - *Pixel Histogram*: the histogram of the displayed channel, a *Pixel histogram* tab of the
   results row under the panes (also in its *Results ▾* menu, with *Region statistics*), the
   image viewer's own widget. Drag the low and high markers to set the slice's colour range

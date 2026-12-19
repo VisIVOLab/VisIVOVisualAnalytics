@@ -1265,6 +1265,9 @@ SimulationDiagnosticsDialog *vtkWindowCatalogue3D::createDiagnosticsDialog(
     auto *dialog = new SimulationDiagnosticsDialog(
             this->backendUrl, this->backendToken, this->remoteSessionId, this->remoteDatasetId,
             this->numericColumns(), this->m_appliedFilters.filters(), this);
+    // It works on this window's dataset: when the window goes, so does the dialog, also once a
+    // tool of another window has put it in that window's Results row (#1005).
+    QObject::connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
     QObject::connect(this, &vtkWindowCatalogue3D::appliedFiltersChanged, dialog,
                      &SimulationDiagnosticsDialog::setFilters);
     const QPointer<vtkWindowCatalogue3D> self(this);
@@ -1377,6 +1380,8 @@ void vtkWindowCatalogue3D::openBlackHoleHistory()
     source.snapshot = visivo::datasetFilePath(this->filepath);
     auto *dialog = new BlackHoleHistoryDialog(source, ids, this);
     this->m_blackHoleHistory = dialog;
+    // A pane window closed while the host lives: its tab in the host's row goes with it.
+    QObject::connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
     this->showBlackHoleTab(dialog);
 }
 
@@ -1424,6 +1429,7 @@ void vtkWindowCatalogue3D::openObjectProperties()
             },
             this);
     this->m_objectProperties = dialog;
+    QObject::connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
     const QPointer<vtkWindowCatalogue3D> self(this);
     // The black-hole history of one of its objects opens in the same row.
     dialog->setBlackHoleHost([self](QWidget *history) {

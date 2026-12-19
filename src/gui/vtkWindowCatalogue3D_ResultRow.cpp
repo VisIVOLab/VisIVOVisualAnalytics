@@ -9,17 +9,34 @@
 #include "vtkWindowCatalogue3D.h"
 
 #include "ResultPlotRow.h"
+#include "ui_vtkWindowCatalogue3D.h"
 #include "ResultPlotRowModel.h"
 
+#include <QBoxLayout>
 #include <QScopedValueRollback>
 #include <QSplitter>
 
 using namespace Qt::StringLiterals;
 
-void vtkWindowCatalogue3D::buildResultRow(QSplitter *outer)
+void vtkWindowCatalogue3D::buildResultRow()
 {
-    if (m_resultRow || !outer)
+    // Under the whole view area (toolbar and grid included), whatever the window shows in it:
+    // every window of this class can hold a result, with or without a pane grid. The view's
+    // container goes into a vertical splitter in its place; the row is hidden until a result.
+    QWidget *view = ui->viewerContainer;
+    auto *box = qobject_cast<QBoxLayout *>(ui->centralwidget->layout());
+    if (m_resultRow || !view || !box)
         return;
+    auto *outer = new QSplitter(Qt::Vertical, ui->centralwidget);
+    outer->setObjectName(u"resultSplitter"_s);
+    outer->setChildrenCollapsible(false);
+    outer->setSizePolicy(view->sizePolicy());
+    const int stretch = box->stretch(box->indexOf(view));
+    box->replaceWidget(view, outer);
+    if (stretch > 0)
+        box->setStretchFactor(outer, stretch);
+    outer->addWidget(view);
+    outer->setStretchFactor(0, 1);
     m_resultRow = new ResultPlotRow(outer, this);
     m_resultTabs.setRow(m_resultRow);
     // A tab that opens or closes (its X) changes the Session Data rows of the results.
@@ -40,6 +57,7 @@ void vtkWindowCatalogue3D::addResultPlot(QWidget *result, const QString &title, 
         host->refreshPaneProducts();
         return;
     }
+    // Only a window with no central layout has no row (none exists): a window of its own.
     result->setWindowTitle(title);
     result->show();
     result->raise();

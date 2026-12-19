@@ -1753,7 +1753,8 @@ void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
 
     // The SED of a source is one tab of the Results row: asking again for the source shows it
     // (or brings it back from where its Session Data box put it) instead of a second copy.
-    const QString key = visivo::resultrow::productTabKey(u"sed"_s, sed.sourceLabel);
+    const QString key = visivo::resultrow::productTabKey(u"sed"_s,
+                                                         visivo::SedBuilder::contentKey(sed));
     if (m_plotRow && (m_plotRow->plotForKey(key) || m_plotRow->isParked(key))) {
         if (QWidget *open = m_plotRow->plotForKey(key))
             m_plotRow->raisePlot(open);
@@ -1766,14 +1767,15 @@ void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
 
 void vtkWindowImage::openSedTab(const visivo::SedBuildResult &sed)
 {
-    const QString key = visivo::resultrow::productTabKey(u"sed"_s, sed.sourceLabel);
+    const QString key = visivo::resultrow::productTabKey(u"sed"_s,
+                                                         visivo::SedBuilder::contentKey(sed));
     auto *window = new SedWindow(sed, this->remoteBackendUrl, this->remoteBackendToken, this);
     // The SED's fits are products of THIS viewer's dataset: the window does not
     // know the dataset key, the window scope or the backend session, and should
     // not have to.
     QPointer<vtkWindowImage> self(this);
     QObject::connect(window, &SedWindow::fitProduced, this,
-                     [self, key, sed, win = QPointer<SedWindow>(window)](
+                     [self, key, sed](
                              const QString &productLabel, const QVariantMap &params) {
         if (!self)
             return;
@@ -1787,9 +1789,11 @@ void vtkWindowImage::openSedTab(const visivo::SedBuildResult &sed)
                 self->openSedTab(sed);
         });
         self->registerAnalysisProduct(u"sedfit"_s, productLabel, params, fitId);
-        if (win)
-            win->setProperty(ResultPlotRow::kParkOnCloseProperty, true);
     });
+    // Its X puts it away from the start (the photometry and any fits stay): showing the source
+    // again, or a fit's row, brings it back. Removing the last fit row, or closing this window,
+    // deletes it.
+    window->setProperty(ResultPlotRow::kParkOnCloseProperty, true);
     this->addResultPlot(window, u"SED: %1"_s.arg(sed.sourceLabel), key);
 }
 

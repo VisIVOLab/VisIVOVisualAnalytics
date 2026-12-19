@@ -882,9 +882,11 @@ the pointer) and move it.
 - One plot per subject: asking again for the histogram, or for the profile of
   the same path, replaces the tab. Two different paths give two tabs. A result
   that has a Session Data row (LTE, a fit table, a SED with its fits) is shown
-  again by that row's box or a double-click, and *Remove* closes its tab. The
-  tab of a SED holds its photometry and fits: its **✕** puts it away (the
-  row brings it back as it was) and removing the last row of its fits deletes it.
+  again by that row's box or a double-click, and *Remove* closes its tab. LTE and
+  the fit table add a tab per run, so runs can be compared. The
+  tab of a SED holds its photometry and fits: its **✕** puts it away (a click on
+  the source again, or a fit's row, brings it back as it was) and removing the last
+  row of its fits deletes it. A SED of the same source with other photometry is another tab.
   Only a real pop-out is a separate window.
 - The row's title menu (*Results ▾*) lists the open plots and numbers, then the plots this window can
   open but has not: *Pixel histogram*, *Row / column profile*, *Profile along a path*,

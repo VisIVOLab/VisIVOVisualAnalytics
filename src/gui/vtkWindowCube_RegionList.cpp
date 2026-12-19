@@ -1760,40 +1760,31 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                 this->selectSpectrumInRow(pid);
             this->refreshPaneChrome();
         }
-        // The shared region plot (the Spectrum view's widget) follows every
-        // region analysis, as it always has. With no pane free the spectrum
-        // would only be a row in Session Data: then, and only then, the plot
-        // goes to the Results row (#1005), never a window of its own; with a pane it is
-        // shown there.
-        if (show && (pane < 0 || this->probePlotWidget)) {
-            const bool freshWidget = !this->probePlotWidget;
-            if (freshWidget) {
-                this->probePlotWidget = new ProfileWidget(this);
-                this->probePlotWidget->setBackend(this->remoteBackendUrl, this->remoteBackendToken);
-                this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
-                this->probePlotWidget->setupSpectrumPlot(
-                        this->spectralAxisTitle(),
-                        visivo::beam::meanValueAxisLabel(this->intensityAxisLabel()));
-                this->probePlotWidget->applyPlotTheme(this->m_darkPlots);
-                this->pushSpectralAxisContext(this->probePlotWidget);
-                // QPointer is not nulled before destroyed() fires.
-                QObject::connect(this->probePlotWidget, &QObject::destroyed, this,
-                                 [this]() { this->probePlotWidget = nullptr; });
-            } else {
-                this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
-            }
-            this->probePlotWidget->setRegionContext(
-                    label, stats.validCount, stats.totalCount,
-                    u"2D stats: %1  ·  "_s.arg(statsScope) + spectrumScope);
-            this->probePlotWidget->updateSpectrumPlot(spectral, meanValues, plotTitle, /*live=*/false);
+        // The shared region plot (the Spectrum view's widget) follows every region analysis,
+        // as it always has: it exists once a Spectrum pane has used it.
+        const auto fillPlot = [&](ProfileWidget *plot) {
+            plot->setRegionContext(label, stats.validCount, stats.totalCount,
+                                   u"2D stats: %1  ·  "_s.arg(statsScope) + spectrumScope);
+            plot->updateSpectrumPlot(spectral, meanValues, plotTitle, /*live=*/false);
+        };
+        if (show && this->probePlotWidget) {
+            this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
+            fillPlot(this->probePlotWidget);
             this->m_probePlotProductId = pid;
-            if (pane < 0) {
-                if (m_resultRow && m_resultRow->contains(this->probePlotWidget))
-                    m_resultRow->raisePlot(this->probePlotWidget);
-                else
-                    this->addResultPlot(this->probePlotWidget, u"Region spectrum"_s,
-                                        u"region-spectrum"_s);
-            }
+        }
+        // With no Spectra row to take the spectrum (#1005) it is a tab of the Results row, never
+        // a window of its own. A plot of its own: the shared one belongs to the Spectrum pane
+        // and must not be deleted with a tab.
+        if (show && pane < 0) {
+            auto *plot = new ProfileWidget(this);
+            plot->setBackend(this->remoteBackendUrl, this->remoteBackendToken);
+            plot->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
+            plot->setupSpectrumPlot(this->spectralAxisTitle(),
+                                    visivo::beam::meanValueAxisLabel(this->intensityAxisLabel()));
+            plot->applyPlotTheme(this->m_darkPlots);
+            this->pushSpectralAxisContext(plot);
+            fillPlot(plot);
+            this->addResultPlot(plot, u"Region spectrum"_s, u"region-spectrum"_s);
         }
         // A spectrum from the 3-D view's samples (a preview, or a box of the
         // cube that does not hold the whole region) is a first answer: the

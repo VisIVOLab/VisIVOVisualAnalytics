@@ -655,7 +655,7 @@ private:
     // history, the object properties) is a tab of one row under the view, the row the cube and
     // image windows have (ResultPlotRow). A window that is a pane in another's grid uses its
     // host's row.
-    void buildResultRow(QSplitter *outer);
+    void buildResultRow();
     /// Take @p result into a tab named @p title; the same @p key replaces its tab. Without a
     /// row (a window with no grid) it is a window of its own, as before.
     void addResultPlot(QWidget *result, const QString &title, const QString &key);
