@@ -93,6 +93,7 @@ class vtkCallbackCommand;
 #include "CubeLodAuto.h"
 #include "CubeLodGeometry.h"
 #include "DefaultMask.h"
+#include "VolumeOpacityRamp.h"
 #include "LiveRegionSpectra.h"
 #include "RegionFullRes.h"
 #include "RegionImportResult.h"
@@ -3415,6 +3416,10 @@ protected:
     /// The volume opacity ramp for ``threshold`` in the blend mode on screen (MinIP's
     /// is the mirror of the others, #1002); the blend-mode switch builds it again.
     void rebuildVolumeOpacity(double threshold);
+    /// The threshold across a blend switch: MinIP starts from the top of the range, the
+    /// other modes get theirs back (visivo::volramp::MinIpThreshold).
+    void switchThresholdForBlend(int before, int now);
+    visivo::volramp::MinIpThreshold m_minipThreshold;
 
     // Cube
     vtkNew<vtkLookupTable> lutVolume;  ///< tracks 3D color-map state; kept in sync by applyVolumeLutToPipeline

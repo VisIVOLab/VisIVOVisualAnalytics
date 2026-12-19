@@ -116,6 +116,22 @@ void TestVolumeOpacityRamp::minIpNodesAreOrderedAndInRange()
     }
 }
 
+void TestVolumeOpacityRamp::minIpThresholdStartsAtTheTopAndTheOthersComeBack()
+{
+    vr::MinIpThreshold memory;
+    // Composite at 2.0: MinIP opens on the whole cube, the top of the range.
+    QCOMPARE(memory.enter(2.0, 8.0), 8.0);
+    // Back to Composite / MIP: the threshold they had.
+    QCOMPARE(memory.leave().value(), 2.0);
+    QVERIFY(!memory.leave().has_value());   // nothing left behind twice
+    // The user lowers it in MinIP; the next entry starts from theirs, the others keep theirs.
+    QCOMPARE(memory.enter(2.5, 8.0), 8.0);
+    memory.userSet(5.0);
+    QCOMPARE(memory.leave().value(), 2.5);
+    QCOMPARE(memory.enter(3.0, 8.0), 5.0);
+    QCOMPARE(memory.leave().value(), 3.0);
+}
+
 void TestVolumeOpacityRamp::minIpShareCountsTheVoxelsBelow()
 {
     const std::vector<float> v{ -2.f, -1.f, 0.f, 1.f, 2.f, 3.f, 4.f, 5.f };

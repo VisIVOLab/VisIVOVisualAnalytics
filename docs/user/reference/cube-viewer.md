@@ -273,7 +273,12 @@ prints its one spectral value once.
   the threshold is the other way round: the voxels *below* it are drawn, opaque
   at the faintest values and fading to transparent at the threshold, and those
   above it are transparent. With the threshold at the top of the range the whole
-  cube shows, at the bottom nothing does. The share under the slider reads
+  cube shows, at the bottom nothing does. Switching to MinIP starts the threshold
+  at the top of the range, so the first view is the whole cube (lower it to hide
+  the bright voxels); a threshold you set in MinIP is remembered for the session,
+  and going back to Composite or MIP restores the one you had there. The default
+  mask's start value does not apply in MinIP; its excluded voxels stay
+  transparent. The share under the slider reads
   *% of voxels below* and the colour-bar caption *threshold ≤ x*. A remote view
   draws the same ramp.
 - *Cinematic lighting* (shading and ambient occlusion) acts in Composite and on

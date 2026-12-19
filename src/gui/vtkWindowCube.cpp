@@ -3812,6 +3812,7 @@ void vtkWindowCube::setVolumeInterpolation(vtkVolumeProperty *property, int blen
 
 void vtkWindowCube::applyVolumeBlendMode(int idx)
 {
+    const int before = this->m_volumeBlendMode;
     // Tracked for linked-views sync, and recorded even before the volume
     // exists: the mapper takes it when it is built (vtkWindowCube_Setup).
     this->m_volumeBlendMode = idx;
@@ -3835,7 +3836,9 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     this->setVolumeInterpolation(this->volume->GetProperty(), idx);
     // The masked copy's excluded voxels depend on the blend mode (#755).
     this->refreshMaskedVolume();
-    // And the threshold is the mask's start in every blend mode.
+    // MinIP starts from the whole cube, the other modes from the threshold they had (#1002).
+    this->switchThresholdForBlend(before, idx);
+    // And the threshold is the mask's start in every blend mode but MinIP's.
     this->reconcileMaskStart();
     // The opacity ramp is the mode's own (MinIP keeps what lies below the
     // threshold, #1002): made again, with the share and the caption that say so.
@@ -4285,7 +4288,8 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
                                           this->m_userSetThreshold,
                                           this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault);
-        if (late && late->threshold) {
+        // (In MinIP the threshold is the view's own, not the mask's start: #1002.)
+        if (late && late->threshold && this->m_volumeBlendMode != visivo::volramp::kMinIntensityBlend) {
             const float value = static_cast<float>(*late->threshold);
             const visivo::ThresholdBounds b =
                     visivo::including({ this->lowerBound, this->upperBound }, value);
@@ -7120,6 +7124,25 @@ void vtkWindowCube::rebuildVolumeOpacity(double threshold)
     }
 }
 
+void vtkWindowCube::switchThresholdForBlend(int before, int now)
+{
+    constexpr int minIp = visivo::volramp::kMinIntensityBlend;
+    if ((before == minIp) == (now == minIp))
+        return;
+    if (!this->m_initialThresholdApplied || !this->volumeOpacity || ui->lineThreshold->text().isEmpty()
+        || !(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]))
+        return;
+    const auto top = this->thresholdSpan().second;
+    std::optional<double> value;
+    if (now == minIp)
+        value = this->m_minipThreshold.enter(ui->lineThreshold->text().toDouble(), top);
+    else
+        value = this->m_minipThreshold.leave();
+    // applyThreshold takes it to the line, the slider, the pipeline and the backend.
+    if (value)
+        this->applyThreshold(static_cast<float>(*value));
+}
+
 void vtkWindowCube::refreshVolumeColorbar()
 {
     // The colour state of the volume changed: an open panel on it shows the new one,
@@ -8507,6 +8530,8 @@ void vtkWindowCube::thresholdSliderChanged(int action)
     const auto [lo, hi] = this->thresholdSpan();
     const float threshold = static_cast<float>(this->volumeScaleValue(0.01 * p, lo, hi));
     ui->lineThreshold->setText(visivo::thresholdText(threshold));
+    if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
+        this->m_minipThreshold.userSet(threshold);
     this->updateCube();
 }
 
@@ -8524,6 +8549,8 @@ void vtkWindowCube::thresholdLineChanged()
     ui->lineThreshold->setText(visivo::thresholdText(threshold));
     const int p = static_cast<int>(std::lround(100.0 * this->volumeScalePosition(threshold, lo, hi)));
     ui->sliderThreshold->setValue(p);
+    if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
+        this->m_minipThreshold.userSet(threshold);
     this->updateCube();
 }
 

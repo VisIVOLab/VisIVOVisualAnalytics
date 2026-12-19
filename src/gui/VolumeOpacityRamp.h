@@ -17,18 +17,20 @@
 //
 // No widgets and no VTK, so it can be tested.
 
+#include "DefaultMask.h"
 #include "LutScale.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
 namespace visivo::volramp {
 
 /// The blend mode that projects the minimum along the ray (the combo's third entry).
-constexpr int kMinIntensityBlend = 2;
+constexpr int kMinIntensityBlend = visivo::defmask::kMinIntensityBlend;
 
 /// (value, opacity) nodes, ascending in value.
 using Knots = std::vector<std::pair<double, double>>;
@@ -116,5 +118,31 @@ inline Knots minIntensityKnots(LutScale::Mode mode, double gamma, double thresho
         out.push_back({ upper, 0.0 });
     return out;
 }
+
+/// The threshold across a blend-mode switch (issue #1002). In MinIP the threshold keeps what
+/// lies below it, so the first view there is the whole cube (the threshold at the top of the
+/// range) unless the user has set one in MinIP this session; going back, the threshold the
+/// view had in Composite / MIP returns. One remembered value per direction.
+struct MinIpThreshold
+{
+    std::optional<double> own;       ///< the user's threshold in MinIP
+    std::optional<double> outside;   ///< the one left behind in Composite / MIP
+
+    /// Entering MinIP from ``current``: the threshold to show there.
+    double enter(double current, double top)
+    {
+        outside = current;
+        return own.value_or(top);
+    }
+    /// Leaving MinIP: the threshold to bring back (none when nothing was left behind).
+    std::optional<double> leave()
+    {
+        const std::optional<double> back = outside;
+        outside.reset();
+        return back;
+    }
+    /// The user moved the threshold while in MinIP.
+    void userSet(double value) { own = value; }
+};
 
 } // namespace visivo::volramp

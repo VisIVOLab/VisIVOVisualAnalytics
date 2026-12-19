@@ -1081,7 +1081,9 @@ void vtkWindowCube::resendThresholdToRemote()
     // bootstrap state push happened before applyCubeOpenResult set
     // m_initialThresholdApplied=true).
     // A threshold the user did not choose is the backend's own (issue #82).
-    if (!this->m_userSetThreshold) return;
+    // (MinIP's own start, the top of the range, is the client's: #1002.)
+    if (!this->m_userSetThreshold && this->m_volumeBlendMode != visivo::defmask::kMinIntensityBlend)
+        return;
     QVariantMap m;
     m[u"type"_s]  = u"set_threshold"_s;
     // Read from the line-edit, NOT from this->lowerBound — the latter
@@ -1338,7 +1340,7 @@ void vtkWindowCube::pushRenderStateToRemote()
         m[u"name"_s] = this->m_activeSliceLutName;
         this->sendRemoteRenderStateCommand(m);
     }
-    if (this->m_userSetThreshold) {
+    if (this->m_userSetThreshold || this->m_volumeBlendMode == visivo::defmask::kMinIntensityBlend) {
         QVariantMap m;
         m[u"type"_s]  = u"set_threshold"_s;
         // See resendThresholdToRemote() for why lineThreshold is the

@@ -20,7 +20,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   values, fading to transparent at the threshold, transparent above: the threshold at the
   top shows the cube, at the bottom nothing. The scale (Linear / Log / Sqrt) and the default
   mask behave as in the other modes, and the opacity is rebuilt when the blend mode changes.
-  The share under the slider reads *% of voxels below*, the colour-bar caption *threshold ≤ x*.
+  Switching to MinIP starts the threshold at the top of the range (the whole cube), keeps a
+  threshold you set there for the session, and going back restores the Composite / MIP one;
+  the default mask's start value no longer pulls it. The share under the slider reads
+  *% of voxels below*, the colour-bar caption *threshold ≤ x*.
   A remote view draws the same ramp.
 - **Cinematic lighting no longer makes the volume disappear.** Its occlusion pass left
   nothing on screen in MIP and MinIP. It now acts in Composite and on the isosurface only; in
