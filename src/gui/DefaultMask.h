@@ -349,7 +349,7 @@ inline std::size_t applyMask(const float *src, float *dst, const std::array<int,
 /// ``anyAbove`` (when given) says whether a drawn voxel above the threshold
 /// exists at all: when the sample finds none, the whole cube is scanned for one.
 /// ``below``: the voxels drawn below the threshold instead (a minimum-intensity
-/// projection draws those, #1002).
+/// projection draws those, #1002), as a share of the voxels inside the mask.
 /// The "share of voxels above" under the threshold slider of a cube drawn
 /// through its mask: the unmasked share counts the noise the mask leaves out.
 inline std::optional<double> shareAboveMasked(const float *src, const std::array<int, 3> &dims,
@@ -374,9 +374,7 @@ inline std::optional<double> shareAboveMasked(const float *src, const std::array
         ++step;
     const std::size_t mx = static_cast<std::size_t>(maskDims[0]);
     const std::size_t my = static_cast<std::size_t>(maskDims[1]);
-    const auto drawnAbove = [&](std::size_t i, float v) {
-        if (below ? !(v < threshold) : !(v > threshold))
-            return false;
+    const auto insideMask = [&](std::size_t i) {
         const std::size_t x = i % nx;
         const std::size_t y = (i / nx) % ny;
         const std::size_t z = i / (nx * ny);
@@ -384,10 +382,21 @@ inline std::optional<double> shareAboveMasked(const float *src, const std::array
                     + static_cast<std::size_t>(xs[x])]
                 != 0;
     };
+    const auto drawnAbove = [&](std::size_t i, float v) {
+        if (below ? !(v < threshold) : !(v > threshold))
+            return false;
+        return insideMask(i);
+    };
     std::size_t counted = 0, above = 0;
     for (std::size_t i = 0; i < n; i += step) {
         const float v = src[i];
         if (!std::isfinite(v) || !(v > sentinel))
+            continue;
+        // A minimum-intensity projection draws only the voxels inside the mask, so its
+        // share is of those: the voxels the mask leaves out are not part of the base
+        // (against all voxels the threshold at the top would read the mask's own
+        // fraction, not "nearly all").
+        if (below && !insideMask(i))
             continue;
         ++counted;
         if (drawnAbove(i, v))
