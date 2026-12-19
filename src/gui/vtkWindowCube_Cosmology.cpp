@@ -22,6 +22,7 @@
 #include "CosmologyToolWidgets.h"
 #include "app/DatasetName.h"
 #include "ToolProgressSheet.h"
+#include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
 #include "app/BackendClient.h"
@@ -429,6 +430,12 @@ void vtkWindowCube::runMomentAngularPower()
                         cosmo::powerSpectrumRunLabel(fit.valid, fit.slope, finishedAt,
                                                      momentLabel),
                         params, nullptr, productId, QString(), {}, true, replay);
+                self->m_resultTabs.bind(
+                        productId, visivo::resultrow::productTabKey(u"power-spectrum"_s, productId),
+                        [self, productId]() {
+                            if (self)
+                                self->showMomentPowerSpectrum(productId);
+                        });
                 self->showMomentPowerSpectrum(productId);
                 ToolRowText::releasePanelTool(self->m_actMomentPower);   // it has run (#947)
             });
@@ -459,9 +466,9 @@ void vtkWindowCube::showMomentPowerSpectrum(const QString &productId)
         params.insert(u"Fit: minimum modes per bin"_s, o.minModes);
         ProductRegistry::instance().setParams(productId, params);
     });
-    ProductRegistry::instance().attachWindow(productId, window);
-    window->show();
-    window->raise();
+    // One tab per spectrum, in the Results row: a second look replaces it (as in the image window).
+    this->addResultPlot(window, u"Power spectrum"_s,
+                        visivo::resultrow::productTabKey(u"power-spectrum"_s, productId));
     this->refreshProductChecks();
 }
 

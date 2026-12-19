@@ -2254,23 +2254,6 @@ void vtkWindowImage::setInteractorStyleRegion()
     this->vtkRender();
 }
 
-void vtkWindowImage::setInteractorStyleProfile()
-{
-    if (!this->profileWidget) {
-        vtkNew<vtkInteractorStyleProfile> style;
-        ui->vtk->renderWindow()->GetInteractor()->SetInteractorStyle(style);
-        this->vtkRender();
-
-        this->profileWidget =
-                new ProfileWidget(style, this->layers->getImageData(this->layers->getMasterIndex()),
-                                  this->filepath.toStdString(), this);
-        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive, u"Profile"_s);
-        this->profileWidget->setupImagePlots();
-        QObject::connect(this->profileWidget, &ProfileWidget::destroyed, this,
-                         &vtkWindowImage::setInteractorStyleImage, Qt::QueuedConnection);
-    }
-}
-
 void vtkWindowImage::elideLayerSettingsHeader()
 {
     if (!ui || !ui->labelLayerHdr)

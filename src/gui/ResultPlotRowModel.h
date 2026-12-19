@@ -86,6 +86,37 @@ inline QString resultKey(const QString &productId)
     return QStringLiteral("result:%1").arg(productId);
 }
 
+// ── One key per product for every result a tool opens (#1005) ───────────────
+
+/// The key of the tab that holds a result of kind @p kind ("power-spectrum", "lte",
+/// "channelmaps", "imagefit", "sed", "diagnostics", "bh-history", "object-properties",
+/// "bulk-flow") of product @p productId: running the tool again, or reopening the product from
+/// Session Data, finds this tab instead of opening a second one.
+inline QString productTabKey(const QString &kind, const QString &productId)
+{
+    return kind + QLatin1Char(':') + productId;
+}
+
+/// The product id in a key made by productTabKey for @p kind, or empty for any other key.
+inline QString productOfTabKey(const QString &kind, const QString &key)
+{
+    const QString prefix = kind + QLatin1Char(':');
+    return key.startsWith(prefix) ? key.mid(prefix.size()) : QString();
+}
+
+/// What opening a product's result must do, from what the row holds for it.
+enum class ReopenStep
+{
+    Raise,      ///< its tab is open: select it
+    Restore,    ///< its tab was put away (Session Data box unticked): bring it back as it was
+    Recreate,   ///< its tab was closed (its X): build the plot again from what the window kept
+};
+
+inline ReopenStep reopenStep(bool tabOpen, bool tabParked)
+{
+    return tabOpen ? ReopenStep::Raise : (tabParked ? ReopenStep::Restore : ReopenStep::Recreate);
+}
+
 /// Position of the plot of @p key among @p keys (one per open plot, in tab order), or -1. An
 /// empty key never matches: a plot with no subject is never replaced.
 inline int indexOfKey(const QStringList &keys, const QString &key)

@@ -11744,7 +11744,8 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         // open: the numbers it recorded. Double-click does it too, but a
         // double-click nobody guesses is the same as no action at all, which is
         // how this row felt (user report).
-        const bool isMeasurement = fitsPath.isEmpty() && !p.window && !p.params.isEmpty();
+        const bool inRow = m_resultTabs.owns(productId);
+        const bool isMeasurement = fitsPath.isEmpty() && !p.window && !inRow && !p.params.isEmpty();
         if (isMeasurement) {
             QObject::connect(menu.addAction(u"Show the Numbers Again"_s), &QAction::triggered,
                              this, [this, pid = p.productId]() {
@@ -11767,10 +11768,15 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         QAction *note = menu.addAction(
                 !fitsPath.isEmpty()  ? u"Stored on the backend"_s
                 : isMeasurement      ? u"A measurement: its numbers are in Provenance"_s
+                : inRow              ? u"Opens in the Results row"_s
                                      : u"Opens in its own window"_s);
         note->setEnabled(false);
+        if (inRow) {
+            QObject::connect(menu.addAction(u"Show"_s), &QAction::triggered, this,
+                             [this, productId]() { m_resultTabs.show(productId); });
+        }
         if (p.window) {
-            QObject::connect(menu.addAction(u"Bring window to front"_s), &QAction::triggered,
+            QObject::connect(menu.addAction(u"Show"_s), &QAction::triggered,
                              this, [win = QPointer<QWidget>(p.window)]() {
                                  if (win) {
                                      win->show();
@@ -15325,9 +15331,10 @@ void vtkWindowCube::reopenProductFromFile(const QString &productId)
     // Double-click on a product whose tool window is gone. If it left a FITS on
     // the backend, that is what "open" means; otherwise say so rather than
     // doing nothing at all, which is what the row did before (user report).
-    // A power spectrum of a moment map: the plot, not its numbers.
-    if (m_momentPowerSpectra.contains(productId)) {
-        this->showMomentPowerSpectrum(productId);
+    // A result that is a tab of the Results row (a power spectrum, LTE, channel maps, a fit
+    // table): select it, bring it back, or build it again.
+    if (m_resultTabs.owns(productId)) {
+        m_resultTabs.show(productId);
         return;
     }
     // A component fit: its table, and its ellipses on the maps again.
@@ -16099,29 +16106,6 @@ void vtkWindowCube::setInteractorStyleRegion()
     if (auto *win = this->active2dWin())
         win->Render();
 }
-
-void vtkWindowCube::setInteractorStyleProfile()
-{
-    if (!this->profileWidget) {
-        // Profile (spectrum) extraction draws on the SLICE — a slice-mode operation.
-        vtkNew<vtkInteractorStyleProfile> style;
-        if (this->sliceWin && this->sliceWin->GetInteractor())
-            this->sliceWin->GetInteractor()->SetInteractorStyle(style);
-        if (this->sliceWin)
-            this->sliceWin->Render();
-
-        this->profileWidget = new ProfileWidget(
-                style, vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0)),
-                                                this->filepath.toStdString(), this);
-        this->profileWidget->setUsageMode(ProfileWidget::UsageMode::ProbeLive, u"Profile"_s);
-        this->profileWidget->setupSpectrumPlot(this->spectralAxisTitle(), u"Value"_s);
-        this->profileWidget->applyPlotTheme(this->m_darkPlots);
-        QObject::connect(this->profileWidget, &ProfileWidget::destroyed, this,
-                         &vtkWindowCube::setInteractorStyleImage, Qt::QueuedConnection);
-    }
-}
-
-
 
 void vtkWindowCube::changeImageRenderer()
 {

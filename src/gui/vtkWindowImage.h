@@ -15,6 +15,7 @@
 #include "LayerSwipe.h"
 #include "LinkedCameraSync.h"
 #include "ProductRegistry.h"   // ReplayStep
+#include "ResultTabs.h"
 #include "PowerSpectrumSlope.h"
 #include "RegionFullRes.h"
 #include "RegionListOverlay.h"
@@ -136,6 +137,7 @@ class ContourSettingsPanel;
 class LteParamBlock;
 class LteResultView;
 struct LteRun;
+namespace visivo { struct SedBuildResult; }
 class ContourToolBlock;
 class QLineEdit;
 class QSpinBox;
@@ -338,7 +340,6 @@ private slots:
     /// View > Reset Display: the selected layer's stretch and colour range back to
     /// the autoscale it opened with. Colour map, opacity and the camera are kept.
     void resetDisplay();
-    void setInteractorStyleProfile();
     void setInteractorStyleRegion();
     void toggleProbeFreeze();
     void finishRegionInteraction();
@@ -352,6 +353,8 @@ private slots:
     /// catalogue the whole group of per-band detections becomes one SED; for a
     /// flat one the row's own flux columns do.
     void showCatalogueSourceSed(int entryIndex);
+    /// The SED window of one source, as a tab of the Results row.
+    void openSedTab(const visivo::SedBuildResult &sed);
     void setProbeModeActive(bool active);
     void beginImageInteraction();
     void endImageInteraction();
@@ -1673,8 +1676,10 @@ protected:
     void setupLteTool();
     void setLteToolOn(bool on);
     void showLteResult(const LteRun &run);
+    /// The tab of the LTE run recorded as @p productId, built again from the run kept.
+    void openLteTab(const QString &productId);
     QPointer<LteParamBlock> m_lteBlock;
-    QPointer<LteResultView> m_lteResultView;
+    QHash<QString, std::shared_ptr<LteRun>> m_lteRunRecords;   ///< by product: reopen and Remove
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actAngle;
     QPointer<QAction> m_actClearAllMeas;
@@ -1767,6 +1772,8 @@ protected:
     // (ResultPlotRow): row / column profile, path profile, histogram, extracted spectrum,
     // power spectrum. A tab can be popped out and docked back; closing one frees its plot.
     QPointer<ResultPlotRow> m_plotRow;
+    /// The products whose result is a tab of m_plotRow (#1005): show, put away, reopen, Remove.
+    ResultTabs m_resultTabs;
     void buildPlotRow(QSplitter *outer);
     /// The plots this window can open, for the row's Results menu (#883): each says whether it can
     /// be opened now and, when not, why.

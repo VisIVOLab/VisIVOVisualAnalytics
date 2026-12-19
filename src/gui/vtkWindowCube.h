@@ -46,6 +46,7 @@
 #include "LinkedViewFrame.h"
 #include "RegionImport.h"
 #include "ProductRegistry.h"
+#include "ResultTabs.h"
 #include "PowerSpectrumSlope.h"
 #include "ProbeSpectrumFetch.h"
 #include "CosmologyReplay.h"
@@ -172,6 +173,7 @@ class StackBlock;
 class LteParamBlock;
 class LteResultView;
 struct LteRun;
+struct ChannelMapsConfig;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -587,7 +589,6 @@ private slots:
     void refreshVolumeEditorsForBackend(bool rebuildColours);
 
     void setInteractorStyleImage();
-    void setInteractorStyleProfile();
     void setInteractorStyleRegion();
     void toggleProbeFreeze();
     void finishRegionInteraction();
@@ -1795,6 +1796,8 @@ protected:
     QWidget *recordedResultTab(const QString &productId) const;
     void closeRecordedResult(const QString &productId);
     QPointer<ResultPlotRow> m_resultRow;
+    /// The products whose result is a tab of m_resultRow (#1005): show, put away, reopen, Remove.
+    ResultTabs m_resultTabs;
     void completeBaselineProduct(const QString &productId, const QString &newDatasetId,
                                  const QString &outputPath, const QString &summary);
     /// Undo a half-started switch to remote rendering (guard, ticker, buttons,
@@ -2577,6 +2580,8 @@ protected:
     QPointer<QAction> m_actLteCo;
     QPointer<LteInputGate> m_lteGate;   ///< greys it until the session holds two inputs (#885)
     int m_lteRuns{ 0 };
+    QHash<QString, std::shared_ptr<ChannelMapsConfig>> m_channelMapsRuns;   ///< by product
+    int m_channelMapsCount{ 0 };
     QPointer<QAction> m_actKinematicLasso;
     int m_lassoLastSeed[3]{ -1, -1, -1 };         ///< primary picked full-res seed (z,y,x)
     bool m_lassoHasSeed{ false };
@@ -2728,6 +2733,10 @@ protected:
     void runStack();
     void refreshStackList();
     void showLteResult(const LteRun &run);
+    /// The tab of the LTE run recorded as @p productId, built again from the run kept.
+    void openLteTab(const QString &productId);
+    /// The channel-map grid of the run recorded as @p productId, as a tab of the Results row.
+    void openChannelMapsTab(const QString &productId);
     /// The line-width map as a product pane (a float map, as a moment is).
     void addLinewidthProduct(const QByteArray &data, int width, int height,
                              const QString &label, const QString &unit,
@@ -2746,7 +2755,7 @@ protected:
     QPointer<BaselineBlock> m_baselineBlock;
     QPointer<StackBlock> m_stackBlock;
     QPointer<LteParamBlock> m_lteBlock;
-    QPointer<LteResultView> m_lteResultView;
+    QHash<QString, std::shared_ptr<LteRun>> m_lteRunRecords;   ///< by product: reopen and Remove
     bool m_linewidthRunning{ false };
     bool m_baselineRunning{ false };
     bool m_stackRunning{ false };

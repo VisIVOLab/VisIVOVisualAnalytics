@@ -83,6 +83,10 @@ public:
                            const QList<ReplayStep> &replay)>
                 registerRun;
         std::function<QWidget *()> parentWidget;
+        /// Takes the results table of a run into the viewer's Results row (as the noise
+        /// controller's result host does): the host adds it as a tab keyed by @p productId. Null:
+        /// the table is a window of its own (a headless caller).
+        std::function<void(const QString &productId, QWidget *table, const QString &title)> hostTable;
         std::function<void(const QString &message, int ms)> status;
         /// A fit has ended: the last call of a successful run (table, maps and row are up,
         /// after any window it opened has taken the focus), or of a failed one, after its

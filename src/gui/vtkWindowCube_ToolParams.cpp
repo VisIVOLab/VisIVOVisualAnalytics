@@ -16,6 +16,7 @@
 #include "MomentMapController.h"
 #include "MomentToolBlock.h"
 #include "NoiseController.h"
+#include "ResultPlotRowModel.h"
 #include "ui_vtkWindowCube.h"
 
 #include <QAction>
@@ -166,12 +167,6 @@ void vtkWindowCube::generateChannelMaps()
         for (int z = cfg.channelStart; z <= cfg.channelEnd; ++z)
             cfg.channelCaptions.append(this->formatSpectralAxisValue(z, 8));
     }
-    auto *win = new ChannelMapsWindow(cfg, this->remoteBackendUrl, this->remoteBackendToken,
-                                      this->remoteSessionId, this->remoteDatasetId,
-                                      this->remoteDatasetWidth, this->remoteDatasetHeight,
-                                      this->remoteDatasetDepth, this->filepath, this);
-    win->show();
-    win->raise();
     // The recipe, not just the name: this row recorded nothing, so two runs over
     // different channel ranges were indistinguishable in the tree.
     QVariantMap cmParams;
@@ -180,12 +175,32 @@ void vtkWindowCube::generateChannelMaps()
     cmParams.insert(u"Grid"_s, u"%1 columns"_s.arg(cfg.columns));
     cmParams.insert(u"Colour map"_s, cfg.lutName);
     cmParams.insert(u"Scale"_s, cfg.sharedRange ? u"shared across panels"_s : u"per panel"_s);
+    const QString productId = this->scopedProductId(u"channelmaps%1"_s.arg(++m_channelMapsCount));
+    // The grid is a tab of the Results row, keyed by its product; the config is kept so the
+    // row reopens it after the tab's X deleted it (it fetches its channels again).
+    m_channelMapsRuns.insert(productId, std::make_shared<ChannelMapsConfig>(cfg));
+    m_resultTabs.bind(productId, visivo::resultrow::productTabKey(u"channelmaps"_s, productId),
+                      [this, productId]() { this->openChannelMapsTab(productId); });
     this->registerAnalysisProduct(u"channelmaps"_s,
                                   u"Channel maps %1..%2"_s.arg(cfg.channelStart + 1)
                                           .arg(cfg.channelEnd + 1),
-                                  cmParams, win);
+                                  cmParams, nullptr, productId);
+    this->openChannelMapsTab(productId);
     // The grid is up: the button is lit only while the block that asks for one is open (#969).
     ToolRowText::releasePanelTool(this->m_actChannelMaps);
+}
+
+void vtkWindowCube::openChannelMapsTab(const QString &productId)
+{
+    const auto it = m_channelMapsRuns.constFind(productId);
+    if (it == m_channelMapsRuns.cend())
+        return;
+    auto *grid = new ChannelMapsWindow(**it, this->remoteBackendUrl, this->remoteBackendToken,
+                                       this->remoteSessionId, this->remoteDatasetId,
+                                       this->remoteDatasetWidth, this->remoteDatasetHeight,
+                                       this->remoteDatasetDepth, this->filepath, this);
+    this->addResultPlot(grid, u"Channel maps"_s,
+                        visivo::resultrow::productTabKey(u"channelmaps"_s, productId));
 }
 
 // ── Isosurface Levels ────────────────────────────────────────────────────────

@@ -37,6 +37,7 @@ void vtkWindowImage::buildPlotRow(QSplitter *outer)
     if (m_plotRow || !outer)
         return;
     m_plotRow = new ResultPlotRow(outer, this);
+    m_resultTabs.setRow(m_plotRow);
     m_plotRow->setOfferProvider([this]() { return this->plotOffers(); });
     // A plot that opens or closes (its tab's X, a pop-out closed) changes the
     // boxes of the product rows that own plots (#883).

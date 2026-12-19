@@ -62,6 +62,9 @@ public:
                            QWidget *parent = nullptr);
     ~BlackHoleHistoryDialog() override;
 
+    /// Escape or Enter in a tab of the Results row must not close the tab (its X does).
+    void done(int result) override;
+
     /// Draw @p id as well: a pick made in a 3-D view of the same run reaches this window.
     void showBlackHole(qint64 id);
     const Source &source() const { return m_source; }

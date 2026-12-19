@@ -1,6 +1,7 @@
 #include "BlackHoleHistoryDialog.h"
 
 #include "RemoteFileBrowserDialog.h"
+#include "ResultPlotRow.h"
 #include "XyPlotWidget.h"
 #include "app/TaskQuitDrain.h"
 
@@ -85,6 +86,13 @@ BlackHoleHistoryDialog::BlackHoleHistoryDialog(const Source &source,
     // The logs are read as the window opens: a second open of the same run only looks at what
     // changed on the backend, and the first one is what the user came for.
     QTimer::singleShot(0, this, [this]() { this->readLogs(); });
+}
+
+void BlackHoleHistoryDialog::done(int result)
+{
+    if (property(ResultPlotRow::kHostedProperty).toBool())
+        return;
+    QDialog::done(result);
 }
 
 BlackHoleHistoryDialog::~BlackHoleHistoryDialog()

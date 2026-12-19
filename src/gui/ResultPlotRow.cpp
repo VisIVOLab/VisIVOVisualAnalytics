@@ -165,7 +165,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     });
     QObject::connect(m_tabs, &QTabWidget::tabCloseRequested, this, [this](int i) {
         if (QWidget *plot = m_tabs->widget(i))
-            this->closePlot(plot);
+            this->closeByUser(plot);
     });
     QObject::connect(m_detachBtn, &QToolButton::clicked, this, [this]() {
         if (QWidget *plot = m_tabs->currentWidget())
@@ -181,7 +181,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
         QObject::connect(menu.addAction(u"Pop out to a window"_s), &QAction::triggered, this,
                          [this, plot]() { this->detach(plot); });
         QObject::connect(menu.addAction(u"Close"_s), &QAction::triggered, this,
-                         [this, plot]() { this->closePlot(plot); });
+                         [this, plot]() { this->closeByUser(plot); });
         menu.exec(m_tabs->tabBar()->mapToGlobal(pos));
     });
 
@@ -384,9 +384,11 @@ void ResultPlotRow::addPlot(QWidget *plot, const QString &title, const QString &
 
     // The plot was a window of its own: it is a page now, shown by the row. It is deleted when
     // closed (the tab's ✕, the window's close box), which frees whatever it holds.
+    // The property first: a visible window that loses its window flag is hidden, and a plot
+    // that cancels its run when hidden must already know it is a tab.
+    plot->setProperty(kHostedProperty, true);
     plot->setWindowFlags(Qt::Widget);
     plot->setAttribute(Qt::WA_DeleteOnClose);
-    plot->setProperty(kHostedProperty, true);
 
     Entry e;
     e.plot = plot;
@@ -463,6 +465,17 @@ void ResultPlotRow::closePlot(QWidget *plot)
     emit countChanged(count());
 }
 
+void ResultPlotRow::closeByUser(QWidget *plot)
+{
+    // A plot that holds what the user built on it (a SED with its fits) is put away, so its
+    // row in Session Data can bring it back; Remove is what deletes it.
+    const Entry *e = find(plot);
+    if (e && !e->key.isEmpty() && plot->property(kParkOnCloseProperty).toBool()
+        && this->parkKey(e->key))
+        return;
+    this->closePlot(plot);
+}
+
 void ResultPlotRow::closeKey(const QString &key)
 {
     if (QWidget *plot = plotForKey(key))
@@ -503,6 +516,12 @@ bool ResultPlotRow::parkKey(const QString &key)
     this->syncChrome();
     emit countChanged(count());
     return true;
+}
+
+QWidget *ResultPlotRow::parkedPlot(const QString &key) const
+{
+    const auto it = m_parked.constFind(key);
+    return it != m_parked.cend() ? it->plot.data() : nullptr;
 }
 
 bool ResultPlotRow::restoreKey(const QString &key)

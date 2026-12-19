@@ -1325,6 +1325,7 @@ SimulationDiagnosticsDialog *vtkWindowCatalogue3D::openObjectDialog(bool starFor
             [self]() -> std::optional<visivo::profiles::CentreChoice> {
                 return self ? self->selectedSubfindObject() : std::nullopt;
             });
+    this->hostDiagnostics(dialog, tool);   // before showObject starts its run
     dialog->detachParameters({ starFormation ? SimulationDiagnosticsDialog::Kind::Star
                                              : SimulationDiagnosticsDialog::Kind::Profile });
     // One step from the object to its plot: the run starts here (Cancel stops it) and
@@ -1366,9 +1367,7 @@ void vtkWindowCatalogue3D::openBlackHoleHistory()
         // The same run: the black hole picked now is drawn with the others.
         if (!ids.isEmpty())
             this->m_blackHoleHistory->showBlackHole(ids.first());
-        this->m_blackHoleHistory->show();
-        this->m_blackHoleHistory->raise();
-        this->m_blackHoleHistory->activateWindow();
+        this->showBlackHoleTab(this->m_blackHoleHistory);
         return;
     }
     BlackHoleHistoryDialog::Source source;
@@ -1378,9 +1377,7 @@ void vtkWindowCatalogue3D::openBlackHoleHistory()
     source.snapshot = visivo::datasetFilePath(this->filepath);
     auto *dialog = new BlackHoleHistoryDialog(source, ids, this);
     this->m_blackHoleHistory = dialog;
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    this->showBlackHoleTab(dialog);
 }
 
 void vtkWindowCatalogue3D::openObjectProperties()
@@ -1397,9 +1394,7 @@ void vtkWindowCatalogue3D::openObjectProperties()
         return;
     }
     if (this->m_objectProperties) {
-        this->m_objectProperties->show();
-        this->m_objectProperties->raise();
-        this->m_objectProperties->activateWindow();
+        this->showObjectPropertiesTab(this->m_objectProperties);
         return;
     }
     // The snapshot's particles come from the gas window of the same snapshot (as for the
@@ -1430,6 +1425,11 @@ void vtkWindowCatalogue3D::openObjectProperties()
             this);
     this->m_objectProperties = dialog;
     const QPointer<vtkWindowCatalogue3D> self(this);
+    // The black-hole history of one of its objects opens in the same row.
+    dialog->setBlackHoleHost([self](QWidget *history) {
+        if (self)
+            self->showBlackHoleTab(history);
+    });
     // A row or a point picked in the dialog selects the object here, and frames it when the
     // dialog says so (a double-click, a point) ...
     QObject::connect(dialog, &ObjectPropertiesDialog::objectActivated, this,
@@ -1449,9 +1449,7 @@ void vtkWindowCatalogue3D::openObjectProperties()
     if (this->selectedIndex >= 0 && this->selectedIndex < static_cast<int>(this->entries.size()))
         dialog->setSelectedObject(
                 this->entries[static_cast<std::size_t>(this->selectedIndex)].sourceRow);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    this->showObjectPropertiesTab(dialog);
 }
 
 bool vtkWindowCatalogue3D::selectCatalogueRow(qint64 sourceRow, bool frame)

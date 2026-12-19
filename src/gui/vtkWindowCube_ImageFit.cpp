@@ -19,6 +19,7 @@
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
+#include "ResultPlotRowModel.h"
 #include "ImageFitController.h"
 #include "ImageFitMaps.h"
 #include "WorkspaceChrome.h"
@@ -205,12 +206,24 @@ void vtkWindowCube::setupImageFit()
     host.registerRun = [self](const QString &productId, const QString &label,
                               const QVariantMap &params, const QVariantMap &,
                               const QList<ReplayStep> &replay) {
-        // No window: a double-click reopens the table (reopenProductFromFile).
+        // The table is a tab of the Results row; Session Data shows, puts away and reopens it
+        // (the controller keeps the run).
         if (!self)
             return;
+        self->m_resultTabs.bind(productId,
+                                visivo::resultrow::productTabKey(u"imagefit"_s, productId),
+                                [self, productId]() {
+                                    if (self && self->m_imageFit)
+                                        self->m_imageFit->openProduct(productId);
+                                });
         self->registerAnalysisProduct(u"imagefit"_s, label, params, nullptr, productId,
                                       QString(), {},
                                       /*selectInSession=*/true, replay);
+    };
+    host.hostTable = [self](const QString &productId, QWidget *table, const QString &title) {
+        if (self)
+            self->addResultPlot(table, title,
+                                visivo::resultrow::productTabKey(u"imagefit"_s, productId));
     };
     // The fit has run and everything it shows is up: the button goes off (#947).
     host.finished = [self]() {

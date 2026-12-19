@@ -1192,6 +1192,10 @@ void vtkWindowCube::setupPathProfile()
     m_pathProfile = new PathProfileTool(/*cube=*/true, this);
     // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
     m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
+    // The profile opens as a tab of the Results row, as in the image window (#1005).
+    m_pathProfile->setPlotHost([this](QWidget *plot, const QString &title, const QString &key) {
+        this->addResultPlot(plot, title, key);
+    });
     m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(
@@ -1759,8 +1763,8 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
         // The shared region plot (the Spectrum view's widget) follows every
         // region analysis, as it always has. With no pane free the spectrum
         // would only be a row in Session Data: then, and only then, the plot
-        // is raised as a window of its own; with a pane it is shown there,
-        // and a window on top of the slice would hide the regions being edited.
+        // goes to the Results row (#1005), never a window of its own; with a pane it is
+        // shown there.
         if (show && (pane < 0 || this->probePlotWidget)) {
             const bool freshWidget = !this->probePlotWidget;
             if (freshWidget) {
@@ -1784,8 +1788,11 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
             this->probePlotWidget->updateSpectrumPlot(spectral, meanValues, plotTitle, /*live=*/false);
             this->m_probePlotProductId = pid;
             if (pane < 0) {
-                this->probePlotWidget->show();
-                this->probePlotWidget->raise();
+                if (m_resultRow && m_resultRow->contains(this->probePlotWidget))
+                    m_resultRow->raisePlot(this->probePlotWidget);
+                else
+                    this->addResultPlot(this->probePlotWidget, u"Region spectrum"_s,
+                                        u"region-spectrum"_s);
             }
         }
         // A spectrum from the 3-D view's samples (a preview, or a box of the
@@ -1801,8 +1808,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                 !show ? u"%1 - spectrum kept in Session Data."_s.arg(statusHead)
                 : (pane >= 0 ? u"%1 - spectrum in the Spectra row, numbers in the Results row."_s
                                        .arg(statusHead)
-                             : u"%1 - spectrum in its own window (no free pane), numbers in the "
-                               u"Results row."_s.arg(statusHead)),
+                             : u"%1 - spectrum and numbers in the Results row."_s.arg(statusHead)),
                 6000);
         return pid;
     }

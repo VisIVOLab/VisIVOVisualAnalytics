@@ -51,6 +51,7 @@
 #include <QGroupBox>
 #include <QScrollArea>
 #include <QHBoxLayout>
+#include <QSplitter>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -179,9 +180,16 @@ void vtkWindowVectorField::setupUi()
     auto *root = new QHBoxLayout(central);
     root->setContentsMargins(0, 0, 0, 0);
 
-    this->vtkWidget = new QVTKOpenGLNativeWidget(central);
+    // The view sits in a vertical splitter whose second place is the Results row (#1005): the
+    // bulk-flow plots, hidden until one opens. The colour-bar strip wraps the view inside it.
+    auto *viewSplit = new QSplitter(Qt::Vertical, central);
+    viewSplit->setChildrenCollapsible(false);
+    this->vtkWidget = new QVTKOpenGLNativeWidget(viewSplit);
     this->vtkWidget->setMinimumSize(700, 520);
-    root->addWidget(this->vtkWidget, 1);
+    viewSplit->addWidget(this->vtkWidget);
+    viewSplit->setStretchFactor(0, 1);
+    this->m_resultRow = new ResultPlotRow(viewSplit, this);
+    root->addWidget(viewSplit, 1);
 
     auto *side = new QFrame(central);
     side->setFrameShape(QFrame::StyledPanel);
@@ -500,6 +508,18 @@ void vtkWindowVectorField::setupUi()
     QObject::connect(&this->m_catalogueWatcher,
                      &QFutureWatcher<CatalogueOverlayData>::finished, this,
                      [this]() { this->onCatalogueOverlayReady(); });
+}
+
+void vtkWindowVectorField::addResultPlot(QWidget *result, const QString &title, const QString &key)
+{
+    if (!result)
+        return;
+    if (m_resultRow) {
+        m_resultRow->addPlot(result, title, key);
+        return;
+    }
+    result->setWindowTitle(title);
+    result->show();
 }
 
 void vtkWindowVectorField::setupRenderer()

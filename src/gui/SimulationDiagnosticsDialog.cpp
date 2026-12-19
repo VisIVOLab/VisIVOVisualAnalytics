@@ -12,11 +12,13 @@
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
+#include "ResultPlotRow.h"
 #include "theme/VisivoTheme.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDynamicPropertyChangeEvent>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -241,6 +243,7 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     QObject::connect(m_saveFits, &QPushButton::clicked, this,
                      &SimulationDiagnosticsDialog::saveFits);
     QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    m_closeButton = buttons->button(QDialogButtonBox::Close);
     outer->addWidget(buttons);
     QObject::connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) {
         this->updateSaveButtons();
@@ -699,8 +702,12 @@ ToolParamBlock *SimulationDiagnosticsDialog::parametersBlock() const
 
 ToolParamBlock *SimulationDiagnosticsDialog::claimParameters()
 {
-    if (m_detached)
+    if (m_detached) {
         this->setAttribute(Qt::WA_DeleteOnClose, false);
+        // The tool is on: the tab's X puts the result away (the next run, or its Session Data
+        // row, brings it back) rather than deleting what the tool still drives.
+        this->setProperty(ResultPlotRow::kParkOnCloseProperty, true);
+    }
     return m_block;
 }
 
@@ -708,6 +715,7 @@ bool SimulationDiagnosticsDialog::releaseParameters()
 {
     if (!m_detached)
         return true;
+    this->setProperty(ResultPlotRow::kParkOnCloseProperty, false);   // the tool is off: X deletes
     // The Cancel button and the progress bar are in the block, which leaves the screen with
     // the tool: a run still out is given up, as when the result window is closed on it.
     if (m_running)
@@ -721,7 +729,8 @@ bool SimulationDiagnosticsDialog::releaseParameters()
     }
     // A result still on show stays until the user closes it; an unseen window has
     // nothing to keep (a run under way is cancelled with it, by the destructor).
-    if (this->isVisible()) {
+    // A tab of the row counts as on show even when another tab is in front, or it is put away.
+    if (this->isVisible() || this->hostedInRow()) {
         this->setAttribute(Qt::WA_DeleteOnClose, true);
         return true;
     }
@@ -729,8 +738,38 @@ bool SimulationDiagnosticsDialog::releaseParameters()
     return false;
 }
 
+bool SimulationDiagnosticsDialog::hostedInRow() const
+{
+    return property(ResultPlotRow::kHostedProperty).toBool();
+}
+
+bool SimulationDiagnosticsDialog::event(QEvent *event)
+{
+    if (event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                == ResultPlotRow::kHostedProperty
+        && this->hostedInRow()) {
+        // The tab's X closes it; the Close button of the window has no place in a row.
+        if (m_closeButton)
+            m_closeButton->hide();
+        this->setSizeGripEnabled(false);
+    }
+    return QDialog::event(event);
+}
+
+void SimulationDiagnosticsDialog::done(int result)
+{
+    if (this->hostedInRow())
+        return;   // Escape or Enter in a tab: the row closes tabs, not the dialog
+    QDialog::done(result);
+}
+
 void SimulationDiagnosticsDialog::showResults()
 {
+    if (m_resultHost) {
+        m_resultHost(this);
+        return;
+    }
     if (this->isVisible()) {
         this->raise();
         return;
@@ -2266,7 +2305,7 @@ void SimulationDiagnosticsDialog::setVisible(bool visible)
     // The first show puts the window inside the screen it is wanted on: as tall as the
     // screen allows (room for the title bar and the margins), up to what the longest tab
     // asks for. The tabs scroll, so the buttons below them are always in sight.
-    if (visible && !m_placed) {
+    if (visible && !m_placed && !this->hostedInRow()) {
         m_placed = true;
         QScreen *screen = visivo::screenForNewWindow(this->parentWidget());
         if (screen) {
@@ -2279,7 +2318,9 @@ void SimulationDiagnosticsDialog::setVisible(bool visible)
     QDialog::setVisible(visible);
     // The result window closed on a run that is not finished: as when the dialog closed
     // with its window, the run is given up (the destructor does it for a deleted one).
-    if (!visible && m_detached && m_running)
+    // A tab the user looked away from is hidden, not closed: its run goes on (closing the tab
+    // deletes the dialog, and the destructor gives the run up).
+    if (!visible && m_detached && m_running && !this->hostedInRow())
         this->cancel();
 }
 

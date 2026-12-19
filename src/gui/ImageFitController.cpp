@@ -281,6 +281,10 @@ void ImageFitController::showTable(const QString &productId)
     QObject::connect(window, &ImageFitResultsWindow::keepRegionsRequested, this,
                      &ImageFitController::keepRegions);
     m_tables.insert(productId, window);
+    if (m_host.hostTable) {
+        m_host.hostTable(productId, window, (*it)->title);
+        return;
+    }
     window->show();
     window->raise();
 }

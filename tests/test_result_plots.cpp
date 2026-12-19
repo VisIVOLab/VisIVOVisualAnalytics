@@ -694,6 +694,48 @@ void TestResultPlots::resultKey_isPerProduct()
     QCOMPARE(rr::regionIdOfStatisticsKey(rr::resultKey(u"5"_s)), -1);
 }
 
+// ── Keys and reopen routing of the tool results in the Results row (#1005) ───
+
+void TestResultPlots::productTabKey_isPerKindAndProduct()
+{
+    QCOMPARE(rr::productTabKey(u"lte"_s, u"win1:lte2"_s), u"lte:win1:lte2"_s);
+    QVERIFY(rr::productTabKey(u"lte"_s, u"a"_s) != rr::productTabKey(u"lte"_s, u"b"_s));
+    QVERIFY(rr::productTabKey(u"lte"_s, u"a"_s) != rr::productTabKey(u"imagefit"_s, u"a"_s));
+    // Not the key of a region's statistics or of a recorded number result.
+    QCOMPARE(rr::regionIdOfStatisticsKey(rr::productTabKey(u"lte"_s, u"5"_s)), -1);
+    QVERIFY(rr::productTabKey(u"lte"_s, u"a"_s) != rr::resultKey(u"a"_s));
+}
+
+void TestResultPlots::productTabKey_roundTripsAndIgnoresOtherKinds()
+{
+    const QString key = rr::productTabKey(u"power-spectrum"_s, u"win3:ps1"_s);
+    QCOMPARE(rr::productOfTabKey(u"power-spectrum"_s, key), u"win3:ps1"_s);
+    QVERIFY(rr::productOfTabKey(u"lte"_s, key).isEmpty());
+    QVERIFY(rr::productOfTabKey(u"power-spectrum"_s, u"histogram"_s).isEmpty());
+    // A kind that is the start of another is not confused with it.
+    QVERIFY(rr::productOfTabKey(u"bh"_s, rr::productTabKey(u"bh-history"_s, u"x"_s)).isEmpty());
+}
+
+void TestResultPlots::productTabKey_rerunFindsItsTabAndNoOtherKindDoes()
+{
+    // The same product again meets its tab (a re-run replaces it); another kind's tab of the
+    // same product, or another product's, is left alone.
+    const QStringList open{ u"histogram"_s, rr::productTabKey(u"imagefit"_s, u"p1"_s),
+                            rr::productTabKey(u"lte"_s, u"p1"_s) };
+    QCOMPARE(rr::indexOfKey(open, rr::productTabKey(u"lte"_s, u"p1"_s)), 2);
+    QCOMPARE(rr::indexOfKey(open, rr::productTabKey(u"lte"_s, u"p2"_s)), -1);
+    QCOMPARE(rr::indexOfKey(open, rr::productTabKey(u"sed"_s, u"p1"_s)), -1);
+}
+
+void TestResultPlots::reopenStep_routesByWhatTheRowHolds()
+{
+    using S = rr::ReopenStep;
+    QCOMPARE(rr::reopenStep(true, false), S::Raise);      // its tab is open
+    QCOMPARE(rr::reopenStep(true, true), S::Raise);       // open wins over a stale parked copy
+    QCOMPARE(rr::reopenStep(false, true), S::Restore);    // put away by its box
+    QCOMPARE(rr::reopenStep(false, false), S::Recreate);  // closed with its X
+}
+
 void TestResultPlots::resultKey_replacementFindsTheSameKeyOnly()
 {
     // A second run of the noise estimate meets the tab of the first; another product's does not.
