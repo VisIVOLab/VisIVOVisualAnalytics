@@ -329,6 +329,8 @@ add_executable(VisIVOTests
     TestPvDisplay.h
     test_pv_display.cpp
     test_pv_path_geometry.cpp
+    TestSliceToolRules.h
+    test_slice_tool_rules.cpp
     TestOrbitPath.h
     test_orbit_path.cpp
     TestCubeAxesEdgeOn.h

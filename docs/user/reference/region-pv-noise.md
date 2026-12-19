@@ -42,7 +42,7 @@ measures every released shape as a product, as the image viewer does.
 Every region you draw, import or reopen from Session Data stays until you
 delete it, through channel changes and after its spectrum is closed. In the
 cube viewer the list is shown on the 2-D slice, on every pane showing a map
-of the cube's sky plane (moment maps, line-width maps, the *Channels* pane,
+of the cube's sky plane (moment maps, line-width maps, the channel pane next to a moment map,
 Faraday maps of an RM synthesis box) and on the 3-D cutting plane, also with
 *Remote* rendering. An edit in one place shows at once in the others. The
 selected region is drawn thicker, lightly filled, with white handles.
@@ -458,10 +458,26 @@ of the curve in its history rather than your vertices.
 This works for any map on the cube's grid: a moment map, and a 2-D map added
 with *Data ▸ Add 2-D Map to Session…*. Click the map's pane to make it active, then arm *Extract PV Diagram…* or
 the probe: the tool works on the map, which keeps its title and colours. If
-the 2-D Slice was in another pane, that pane becomes *Channels*: it follows
-the channel bar and shows the path too. The path is drawn on every map pane of
-the same field. *2D Slice* in a pane's menu (or in Session Data) brings the
-channels back.
+the 2-D Slice was in another pane, that pane keeps the name *2D Slice*: it
+follows the channel bar while the tool draws on the map.
+
+While *Extract PV Diagram…* or *Extract Spectrum* is armed, both panes are
+framed in amber and take the cross cursor: the map and the 2D Slice. A click on
+the one the tool is not drawing on moves the tool there and starts the path or
+the spectrum on that same click. A path half drawn is cancelled by the move, and
+the status line says so; a finished one stays. The region shapes draw on either
+pane without moving. *2D Slice* in a pane's menu (or in Session Data) brings the
+channels back to that pane.
+
+### Where the PV path is shown
+
+The path, with its handles and vertex numbers, is shown on the pane where it was
+drawn or is being edited, and only while its PV diagram is open in a pane;
+closing the diagram or removing it from Session Data takes the path off every
+map. The other sky maps (the 2D Slice, a line-width or another moment map) show
+nothing. Right-click the *PV diagram* row in Session Data ▸ *Show path on all
+maps* puts a thin line, without handles, on those maps too. It is off by default
+and belongs to that diagram.
 
 ### The diagram
 
