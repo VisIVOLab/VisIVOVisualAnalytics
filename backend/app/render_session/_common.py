@@ -269,7 +269,10 @@ def _build_color_tf(name: str, vmin: float, vmax: float):
 
 def _opacity_floor(vmin: float, vmax: float, threshold: float) -> float | None:
     """The value at and below which ``_build_opacity_tf`` is fully transparent
-    (None when the range is empty and everything has some opacity)."""
+    (None when the range is empty and everything has some opacity). Composite's
+    ramp: MIP and MinIP draw one level or region and choose no blocks by it
+    (``_ooc_opacity_floor`` returns None there), and a minimum-intensity ramp is
+    transparent above the threshold, not below it."""
     span = vmax - vmin
     if span <= 0.0:
         return None
@@ -384,7 +387,56 @@ MASKED_OPACITY_FLOOR = 0.4
 MASKED_FILL_GUARD = 1e-6
 
 
-def _build_opacity_tf(vmin: float, vmax: float, threshold: float, masked: bool = False):
+#: The blend mode that projects the minimum along the ray (0 Composite, 1 MIP).
+MIN_INTENSITY_BLEND = 2
+
+
+def _build_min_intensity_opacity_tf(vmin: float, vmax: float, threshold: float):
+    """The opacity of a minimum-intensity projection (issue #1002): the mirror of
+    the other modes' ramp. A MinIP ray carries the smallest value along it, so the
+    threshold keeps what lies *below* it: opaque at ``vmin``, down to transparent at
+    the threshold, transparent above. The desktop's
+    ``visivo::volramp::minIntensityKnots`` (VolumeOpacityRamp.h) draws the same
+    shape on the linear scale::
+
+        vmin                   → 1.0
+        threshold - 20 % span  → 0.9
+        threshold - 5 % span   → 0.6
+        threshold - 1 % span   → 0.25
+        threshold              → 0.0
+        vmax                   → 0.0
+
+    A threshold at or under ``vmin`` keeps nothing; one at or above ``vmax`` keeps
+    everything (a flat ramp: the top of the slider shows the whole cube)."""
+    import vtk
+    span = vmax - vmin
+    tf = vtk.vtkPiecewiseFunction()
+    if span <= 0.0:
+        # No range to draw on: the gentle flat ramp the desktop falls back to.
+        tf.AddPoint(vmin, 0.0)
+        tf.AddPoint(vmax, 0.4)
+        return tf
+    if threshold is None or not threshold > vmin:
+        tf.AddPoint(vmin, 0.0)
+        tf.AddPoint(vmax, 0.0)
+        return tf
+    if threshold >= vmax:
+        # The top of the slider keeps the whole cube, its last fraction included.
+        tf.AddPoint(vmin, 1.0)
+        tf.AddPoint(vmax, 1.0)
+        return tf
+    tf.AddPoint(vmin, 1.0)
+    for back, opacity in ((0.20, 0.90), (0.05, 0.60), (0.01, 0.25)):
+        x = threshold - back * span
+        if x > vmin:
+            tf.AddPoint(x, opacity)
+    tf.AddPoint(threshold, 0.0)
+    tf.AddPoint(vmax, 0.0)
+    return tf
+
+
+def _build_opacity_tf(vmin: float, vmax: float, threshold: float, masked: bool = False,
+                      blend_mode: int = 0):
     """Build a vtkPiecewiseFunction matching ``vtkWindowCube::applyThresholdToPipeline``.
 
     The desktop curve is a 6-point ramp anchored at the threshold:
@@ -406,7 +458,15 @@ def _build_opacity_tf(vmin: float, vmax: float, threshold: float, masked: bool =
     mode. The voxels outside the mask hold ``vmin`` (or a value above the data
     in a minimum-intensity projection, where the caller closes the opacity),
     so they stay fully transparent.
+
+    ``blend_mode`` 2 (minimum intensity) takes the mirrored ramp of
+    ``_build_min_intensity_opacity_tf``: the voxels outside the mask are above
+    the data there and closed by the caller (``_close_opacity_above_data``).
     """
+    if blend_mode == MIN_INTENSITY_BLEND:
+        return _build_min_intensity_opacity_tf(vmin, vmax, threshold)
+    if threshold is None:
+        threshold = vmin       # none yet (a cube still streaming in): the range's start
     import vtk
     span = vmax - vmin
     tf = vtk.vtkPiecewiseFunction()

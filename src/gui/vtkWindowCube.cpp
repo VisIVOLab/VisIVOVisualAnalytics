@@ -83,6 +83,8 @@
 #include "LutHistogram.h"
 #include "RemoteLevels.h"
 #include "ThresholdShare.h"
+#include "CinematicGate.h"
+#include "VolumeOpacityRamp.h"
 #include "ColourBarTicks.h"
 #include "ProductPaneDisplay.h"
 #include "RaytraceOverlay.h"
@@ -259,18 +261,6 @@ using namespace CubeStats;
 
 namespace {
 constexpr double pi = 3.14159265358979323846;
-
-// Tooltip of "Cinematic lighting": the volume shading only acts in Volume mode; the
-// isosurface has its own lighting, so there only the ambient occlusion shows.
-QString cinematicTooltip(bool isosurface)
-{
-    if (isosurface)
-        return u"Darkens the creases and hollows of the surface (ambient occlusion). Most "
-               u"visible on large folded surfaces, barely on small isolated blobs."_s;
-    return u"Lights the volume from its own gradients and darkens its creases (ambient "
-           u"occlusion): the 3-D shape reads better in a figure or a talk. Colours, threshold "
-           u"and colour bar keep their meaning; best with Composite blending."_s;
-}
 
 // §5.4b: a lightweight click filter so a custom QWidgetAction row in the LUT popover acts
 // like a menu item (a QWidgetAction's default widget doesn't trigger on click by itself).
@@ -3823,10 +3813,13 @@ void vtkWindowCube::setVolumeInterpolation(vtkVolumeProperty *property, int blen
 
 void vtkWindowCube::applyVolumeBlendMode(int idx)
 {
+    const int before = this->m_volumeBlendMode;
     // Tracked for linked-views sync, and recorded even before the volume
     // exists: the mapper takes it when it is built (vtkWindowCube_Setup).
     this->m_volumeBlendMode = idx;
     if (!this->volumeMapper) {
+        // No mapper yet, but a threshold may be: the mode's start still applies (#1002).
+        this->switchThresholdForBlend(before, idx);
         return;
     }
     switch (idx) {
@@ -3846,8 +3839,20 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     this->setVolumeInterpolation(this->volume->GetProperty(), idx);
     // The masked copy's excluded voxels depend on the blend mode (#755).
     this->refreshMaskedVolume();
-    // And the threshold is the mask's start in every blend mode.
+    // MinIP starts from the whole cube, the other modes from the threshold they had (#1002).
+    this->switchThresholdForBlend(before, idx);
+    // And the threshold is the mask's start in every blend mode but MinIP's.
     this->reconcileMaskStart();
+    // The opacity ramp is the mode's own (MinIP keeps what lies below the
+    // threshold, #1002): made again, with the share and the caption that say so.
+    if (this->m_initialThresholdApplied && this->volumeOpacity && !ui->lineThreshold->text().isEmpty()
+        && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]) {
+        const double threshold = ui->lineThreshold->text().toDouble();
+        this->rebuildVolumeOpacity(threshold);
+        this->updateThresholdShare(threshold);
+    }
+    // Cinematic lighting acts in Composite only: the checkbox and the passes follow.
+    this->refreshCinematicLighting();
     // The cast of several fields composites only: it gives way to the plain
     // volume in MIP / MinIP, and comes back in Composite (issue #525).
     if (!m_fields.empty())
@@ -3864,11 +3869,16 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     // so MIP/MinIP renders against the user's current slider value,
     // not whatever the backend was last told (which can lag behind
     // when the user hasn't touched the threshold since session open).
-    this->resendThresholdToRemote();
+    // Across MinIP the threshold moved (its start, or the one it gave back): the session
+    // is told it whether or not the user chose it.
+    this->resendThresholdToRemote(visivo::volramp::crossesMinIp(before, idx));
     QVariantMap cmd;
     cmd[u"type"_s] = u"set_blend_mode"_s;
     cmd[u"mode"_s] = (idx == 1 || idx == 2) ? idx : 0;
     this->sendRemoteRenderStateCommand(cmd);
+    // The backend rebuilt its own (linear) ramp for the mode; on another scale
+    // the functions, MinIP's mirrored one included, go again after it.
+    this->pushVolumeTransferFunctionsToRemote();
     this->refreshVolumeColorbar();
 }
 
@@ -4253,8 +4263,17 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             this->lowerBound = b.lower;
             this->upperBound = b.upper;
         }
+        this->m_minipThreshold.reset();   // nothing of an earlier cube applies
+        this->m_thresholdByBlend = false;
         this->applyThreshold(initial);   // updates UI + pipeline, no Render
         this->m_initialThresholdApplied = true;
+        // A view that opens in MinIP (a restored or linked blend mode) starts from the
+        // whole cube, as a switch into it does (#1002).
+        if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend) {
+            this->m_thresholdByBlend = true;
+            this->applyThreshold(static_cast<float>(this->m_minipThreshold.enter(
+                    initial, this->thresholdSpan().second)));
+        }
         // Where spikes would stretch the colour map, it starts over the
         // emission (issue #755): the range the backend chose, never wider than
         // the data's, which stays the editor's reset and the slider's bounds.
@@ -4283,7 +4302,8 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
                                           this->m_userSetThreshold,
                                           this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault);
-        if (late && late->threshold) {
+        // (In MinIP the threshold is the view's own, not the mask's start: #1002.)
+        if (late && late->threshold && this->m_volumeBlendMode != visivo::volramp::kMinIntensityBlend) {
             const float value = static_cast<float>(*late->threshold);
             const visivo::ThresholdBounds b =
                     visivo::including({ this->lowerBound, this->upperBound }, value);
@@ -7071,42 +7091,8 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
     // Isosurface isovalue
     this->isosurfaceFilter->SetValue(0, threshold);
 
-    // Volume opacity transfer function, in every blend mode: Composite
-    // accumulates it along the ray, and MIP / MinIP apply it to the value they
-    // project, so a ray whose maximum (minimum) is below the threshold is
-    // transparent there too (measured on vtkGPUVolumeRayCastMapper).
-    //
-    // Shape: fully transparent below threshold, steep ramp just above it,
-    // rapid saturation towards high values. Produces high contrast without
-    // requiring the user to tune additional parameters.
-    //
-    //  opacity
-    //  1.0 |                                  ___________
-    //  0.9 |                          _______/
-    //  0.6 |                  _______/
-    //  0.25|          _______/
-    //  0.0 |_________/
-    //       lower   t-ε   t   t+5%  t+20%   upper
-    {
-        const double lower  = this->currentCubeVisibleRange[0];
-        const double upper  = this->currentCubeVisibleRange[1];
-        // fillVolumeOpacity(): if the range is degenerate or the threshold out
-        // of it, a safe flat ramp so the volume is still visible -- except above
-        // the range: nothing in the data reaches the threshold, so nothing is
-        // drawn (a noise threshold can lie above a sampled preview's maximum, #93).
-        this->volumeOpacity->RemoveAllPoints();
-        // Masked / NaN sentinel: always invisible.
-        this->volumeOpacity->AddPoint(this->currentCubeInvisibleSentinel, 0.0);
-        this->fillVolumeOpacity(this->volumeOpacity, threshold, lower, upper);
-        this->m_rampThroughMask = this->volumeThroughMask();
-        // The masked copy's excluded voxels sit above the data in MinIP: they
-        // keep the ramp's top up to there and have no opacity of their own.
-        if (this->m_maskedAbove) {
-            this->volumeOpacity->AddPoint(this->m_maskedAbove->plateau,
-                                          this->volumeOpacity->GetValue(upper));
-            this->volumeOpacity->AddPoint(this->m_maskedAbove->value, 0.0);
-        }
-    }
+    // Volume opacity transfer function, in every blend mode (see rebuildVolumeOpacity).
+    this->rebuildVolumeOpacity(threshold);
 
     // A remote view on a non-linear scale draws with these functions.
     this->pushVolumeTransferFunctionsToRemote();
@@ -7121,6 +7107,69 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
     this->refreshVolumeColorbar();
     this->applyCube3dMode();
     // NOTE: does NOT call Render() — caller decides when to render.
+}
+
+void vtkWindowCube::rebuildVolumeOpacity(double threshold)
+{
+    // Volume opacity transfer function, in every blend mode: Composite
+    // accumulates it along the ray, and MIP / MinIP apply it to the value they
+    // project, so a ray whose maximum (minimum) is on the wrong side of the
+    // threshold is transparent there too (measured on vtkGPUVolumeRayCastMapper).
+    //
+    // Composite and MIP: fully transparent below threshold, steep ramp just
+    // above it, rapid saturation towards high values. Produces high contrast
+    // without requiring the user to tune additional parameters.
+    //
+    //  opacity
+    //  1.0 |                                  ___________
+    //  0.9 |                          _______/
+    //  0.6 |                  _______/
+    //  0.25|          _______/
+    //  0.0 |_________/
+    //       lower   t-ε   t   t+5%  t+20%   upper
+    //
+    // MinIP is the mirror image (visivo::volramp): its ray carries the smallest
+    // value, so the threshold keeps what lies below it (#1002).
+    const double lower  = this->currentCubeVisibleRange[0];
+    const double upper  = this->currentCubeVisibleRange[1];
+    // fillVolumeOpacity(): if the range is degenerate or the threshold out
+    // of it, a safe flat ramp so the volume is still visible -- except above
+    // the range: nothing in the data reaches the threshold, so nothing is
+    // drawn (a noise threshold can lie above a sampled preview's maximum, #93).
+    this->volumeOpacity->RemoveAllPoints();
+    // Masked / NaN sentinel: always invisible.
+    this->volumeOpacity->AddPoint(this->currentCubeInvisibleSentinel, 0.0);
+    this->fillVolumeOpacity(this->volumeOpacity, threshold, lower, upper);
+    this->m_rampThroughMask = this->volumeThroughMask();
+    // The masked copy's excluded voxels sit above the data in MinIP: they
+    // keep the ramp's top up to there and have no opacity of their own.
+    if (this->m_maskedAbove) {
+        this->volumeOpacity->AddPoint(this->m_maskedAbove->plateau,
+                                      this->volumeOpacity->GetValue(upper));
+        this->volumeOpacity->AddPoint(this->m_maskedAbove->value, 0.0);
+    }
+}
+
+void vtkWindowCube::switchThresholdForBlend(int before, int now)
+{
+    constexpr int minIp = visivo::volramp::kMinIntensityBlend;
+    if ((before == minIp) == (now == minIp))
+        return;
+    // Not on the cube's range: a view drawn only on the backend has no local one, and its
+    // threshold must move all the same.
+    if (!this->m_initialThresholdApplied || !this->volumeOpacity || ui->lineThreshold->text().isEmpty())
+        return;
+    const auto top = this->thresholdSpan().second;
+    std::optional<double> value;
+    if (now == minIp)
+        value = this->m_minipThreshold.enter(ui->lineThreshold->text().toDouble(), top);
+    else
+        value = this->m_minipThreshold.leave();
+    // applyThreshold takes it to the line, the slider, the pipeline and the backend.
+    if (value) {
+        this->m_thresholdByBlend = true;
+        this->applyThreshold(static_cast<float>(*value));
+    }
 }
 
 void vtkWindowCube::refreshVolumeColorbar()
@@ -7226,7 +7275,9 @@ void vtkWindowCube::updateVolumeBar()
                                                                      this->m_defaultMaskWanted);
         this->m_volumeColorbar->setThreshold(
                 this->volumeScalePosition(threshold, lo, hi),
-                visivo::colourbar::thresholdCaption(threshold, lo, hi, atMaskStart));
+                visivo::colourbar::thresholdCaption(
+                        threshold, lo, hi, atMaskStart,
+                        this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend));
     }
     this->m_volumeColorbar->show();
     this->refreshFieldBars3d();   // one bar per field, beside this one (issue #525)
@@ -7239,6 +7290,8 @@ void vtkWindowCube::updateThresholdShare(double threshold)
     // From the cube this viewer holds (a preview, or the full grid): a view
     // drawn only on the backend has none here, and says nothing.
     auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
+    // MinIP keeps what lies below the threshold: its share counts those (#1002).
+    const bool below = this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend;
     std::optional<double> share;
     std::optional<bool> someAbove;   // set where the masked view knows it
     const bool floats = image && image->GetScalarType() == VTK_FLOAT && image->GetNumberOfPoints() > 1;
@@ -7248,25 +7301,27 @@ void vtkWindowCube::updateThresholdShare(double threshold)
         // the mask leaves out. From the mask on the preview grid; a view with no
         // preview mask here says nothing rather than the unmasked share.
         bool any = false;
-        share = this->maskedThresholdShare(image, threshold, &any);
+        share = this->maskedThresholdShare(image, threshold, &any, below);
         someAbove = any;
     } else if (floats) {
         share = visivo::shareAbove(static_cast<const float *>(image->GetScalarPointer()),
                                    static_cast<std::size_t>(image->GetNumberOfPoints()),
-                                   threshold, this->currentCubeInvisibleSentinel);
+                                   threshold, this->currentCubeInvisibleSentinel, std::size_t(1) << 21,
+                                   below);
     }
     this->m_thresholdShareLabel->setVisible(share.has_value());
     if (share) {
         // None of the sampled voxels above, but the data goes higher: a few.
         double range[2] = { 0.0, 0.0 };
         image->GetScalarRange(range);
-        this->m_thresholdShareLabel->setText(
-                visivo::shareAboveText(*share, someAbove.value_or(range[1] > threshold)));
+        this->m_thresholdShareLabel->setText(visivo::shareAboveText(
+                *share, someAbove.value_or(below ? range[0] < threshold : range[1] > threshold),
+                below));
     }
 }
 
 std::optional<double> vtkWindowCube::maskedThresholdShare(vtkImageData *image, double threshold,
-                                                          bool *someAbove) const
+                                                          bool *someAbove, bool below) const
 {
     const auto &maskDims = this->m_defaultMaskDims;
     const std::size_t maskVoxels = static_cast<std::size_t>(std::max(0, maskDims[0]))
@@ -7294,7 +7349,8 @@ std::optional<double> vtkWindowCube::maskedThresholdShare(vtkImageData *image, d
     return visivo::defmask::shareAboveMasked(
             static_cast<const float *>(image->GetScalarPointer()), dims,
             reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()), maskDims, xs, ys,
-            zs, threshold, this->currentCubeInvisibleSentinel, std::size_t(1) << 21, someAbove);
+            zs, threshold, this->currentCubeInvisibleSentinel, std::size_t(1) << 21, someAbove,
+            below);
 }
 
 void vtkWindowCube::applyThreshold(float value)
@@ -7873,8 +7929,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // copy of the grid it replaced is released.
     this->refreshMaskedVolume();
     // The occlusion radius follows the cube's size, which the swap changed.
-    if (this->m_cinematicLighting)
-        this->applyCinematicLighting(true);
+    this->refreshCinematicLighting(/*force=*/true);
     // A lasso selection on screen was placed against the display we just replaced.
     this->refreshLassoAfterDisplaySwap();
     // …and so was any amber ROI preview box (Export Sub-Cube / Mask 3-D / noise).
@@ -8504,6 +8559,8 @@ void vtkWindowCube::thresholdSliderChanged(int action)
     const auto [lo, hi] = this->thresholdSpan();
     const float threshold = static_cast<float>(this->volumeScaleValue(0.01 * p, lo, hi));
     ui->lineThreshold->setText(visivo::thresholdText(threshold));
+    if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
+        this->m_minipThreshold.userSet(threshold);
     this->updateCube();
 }
 
@@ -8512,7 +8569,8 @@ void vtkWindowCube::thresholdLineChanged()
     // editingFinished also fires on Enter or leaving the field without an
     // edit: only an edit makes the threshold the user's. Without one nothing
     // changed, and a remote session keeps the backend's threshold.
-    if (ui->lineThreshold->isModified())
+    const bool wasEdited = ui->lineThreshold->isModified();
+    if (wasEdited)
         this->m_userSetThreshold = true;
     else if (!this->m_userSetThreshold)
         return;
@@ -8521,6 +8579,10 @@ void vtkWindowCube::thresholdLineChanged()
     ui->lineThreshold->setText(visivo::thresholdText(threshold));
     const int p = static_cast<int>(std::lround(100.0 * this->volumeScalePosition(threshold, lo, hi)));
     ui->sliderThreshold->setValue(p);
+    // Only an edit makes it the user's MinIP threshold (a value put in by code, such
+    // as an undo, is not).
+    if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend && wasEdited)
+        this->m_minipThreshold.userSet(threshold);
     this->updateCube();
 }
 
@@ -9353,10 +9415,8 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         h->setContentsMargins(0, 0, 0, 0);
         auto *cb = new QCheckBox(u"Cinematic lighting"_s, cineRow);
         cb->setStyleSheet(labelCss);
-        cb->setToolTip(cinematicTooltip(/*isosurface=*/false));   // follows the mode below
         cb->setChecked(this->m_cinematicLighting);
-        cb->setProperty("localTip", cb->toolTip());
-        this->m_cinematicCheck = cb;
+        this->m_cinematicCheck = cb;   // its tooltip and state follow the view (refreshCinematicLighting)
         QObject::connect(cb, &QCheckBox::toggled, this,
                          [this](bool on) { this->applyCinematicLighting(on); });
         h->addWidget(cb, 1);
@@ -9393,7 +9453,8 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         const QString thresholdTip =
                 u"Voxels below this value are transparent in the volume (in MIP, a ray whose "
                 u"maximum is below it) and emit no light in the ray-traced view; "
-                u"the isosurface is drawn at it. The slider follows the colour map's scale "
+                u"in MinIP it is the other way round: the voxels above it are transparent. "
+                u"The isosurface is drawn at it. The slider follows the colour map's scale "
                 u"(Edit)."_s;
         if (ui->lineThreshold)
             ui->lineThreshold->setToolTip(thresholdTip);
@@ -9517,14 +9578,8 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
             // own picker under Layers: the volume's map does nothing in Isosurface mode.
             if (lutRow) lutRow->setVisible(idx == 1);
             if (surfRow) surfRow->setVisible(idx == 0);
-            // The lighting does different things in the two modes: say which one.
-            if (this->m_cinematicCheck) {
-                const QString tip = cinematicTooltip(idx == 0);
-                this->m_cinematicCheck->setProperty("localTip", tip);
-                // On the backend's view the "drawn here only" text stays (updateRenderModeBadges).
-                if (this->m_effectiveRenderMode != RenderMode::Remote)
-                    this->m_cinematicCheck->setToolTip(tip);
-            }
+            // The lighting does different things in the two modes, and none in MIP / MinIP.
+            this->refreshCinematicLighting();
         };
         applyVis(modeCombo->currentIndex());
         QObject::connect(modeCombo, &SegmentedToggle::currentIndexChanged, root,
@@ -16571,6 +16626,7 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
         }
     }
 
+    std::optional<double> batchThreshold;   // a threshold set in this batch, not yet in a MinIP switch
     for (const QJsonObject &a : actions) {
         const QString type = a.value(u"type"_s).toString();
         if (type == u"set_colormap"_s) {
@@ -16593,13 +16649,30 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
                 this->m_userSetThreshold = true;
                 ui->lineThreshold->setText(QString::number(v, 'g', QLocale::FloatingPointShortest));
                 this->thresholdLineChanged();
+                // The copilot's threshold is a choice like the user's: MinIP's own when
+                // that is the mode, else what a MinIP switch later in the batch takes
+                // (the model may send the threshold before the blend mode).
+                if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
+                    this->m_minipThreshold.userSet(v);
+                else
+                    batchThreshold = v;
             }
         } else if (type == u"set_render_mode"_s) {
             this->setCopilotRenderMode(a.value(u"mode"_s).toString().compare(
                     u"isosurface"_s, Qt::CaseInsensitive) == 0);
         } else if (type == u"set_blend_mode"_s) {
             const QString m = a.value(u"mode"_s).toString().toLower();
-            this->applyCopilotBlendMode(m == u"mip"_s ? 1 : m == u"minip"_s ? 2 : 0);
+            const int blend = m == u"mip"_s ? 1 : m == u"minip"_s ? 2 : 0;
+            const bool intoMinIp = blend == visivo::volramp::kMinIntensityBlend
+                    && this->m_volumeBlendMode != blend;
+            this->applyCopilotBlendMode(blend);
+            // A threshold set earlier in this batch was meant for the mode it asked for:
+            // MinIP's, not the Composite one the switch leaves behind.
+            if (intoMinIp && batchThreshold) {
+                this->m_minipThreshold.userSet(*batchThreshold);
+                this->applyThreshold(static_cast<float>(*batchThreshold));
+            }
+            batchThreshold.reset();
         } else if (type == u"goto_channel"_s) {
             this->requestRemoteSlice(this->clampRemoteSliceIndex(a.value(u"index"_s).toInt()));
         } else if (type == u"reset_camera"_s) {
@@ -16709,12 +16782,14 @@ void vtkWindowCube::undoCopilotActions()
     this->setCopilotRenderMode(s.isosurface);   // representation first
     if (!s.colormap.isEmpty())
         this->applyColorMapByName(s.colormap);
+    // The blend mode before the threshold: the snapshot's threshold was the one of its
+    // mode, and the switch gives each mode its own (MinIP's start, the one left behind).
+    this->applyCopilotBlendMode(s.blendMode);
     if (ui->lineThreshold && !s.threshold.isEmpty()) {
         this->m_userSetThreshold = true;
         ui->lineThreshold->setText(s.threshold);
-        this->thresholdLineChanged();
+        this->thresholdLineChanged();   // set by code: not an edit, so not MinIP's own
     }
-    this->applyCopilotBlendMode(s.blendMode);
     this->requestRemoteSlice(this->clampRemoteSliceIndex(s.channel0));
     if (s.cameraCaptured && ui->vtkCube && ui->vtkCube->renderWindow()) {
         if (auto *ren = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()) {
@@ -17742,6 +17817,8 @@ void vtkWindowCube::setCubeRenderModeLocally(bool isosurfaceMode)
     this->refreshVolumeColorbar();
     // The isosurface replaces the volume layer: a refined box goes with it.
     this->updateRefineBoxAction();
+    // And the lighting acts in the one on screen (Composite volume or surface, #1002).
+    this->refreshCinematicLighting();
 }
 
 bool vtkWindowCube::isosurfaceMeshHeld() const
@@ -18057,7 +18134,7 @@ void vtkWindowCube::fillVolumeOpacity(vtkPiecewiseFunction *f, double threshold,
                                       double upper) const
 {
     fillRampOn(f, this->m_volumeScaleMode, this->m_volumeScaleGamma, threshold, lower, upper,
-               this->volumeThroughMask());
+               this->volumeThroughMask(), this->m_volumeBlendMode);
 }
 
 bool vtkWindowCube::volumeThroughMask() const
@@ -18075,8 +18152,17 @@ bool vtkWindowCube::volumeThroughMask() const
 }
 
 void vtkWindowCube::fillRampOn(vtkPiecewiseFunction *f, LutScale::Mode mode, double gamma,
-                               double threshold, double lower, double upper, bool throughMask)
+                               double threshold, double lower, double upper, bool throughMask,
+                               int blendMode)
 {
+    // MinIP keeps what lies below the threshold: the mirrored ramp (#1002), whose
+    // nodes are made without VTK (VolumeOpacityRamp.h) so they are tested.
+    if (blendMode == visivo::volramp::kMinIntensityBlend) {
+        for (const auto &[x, a] : visivo::volramp::minIntensityKnots(mode, gamma, threshold,
+                                                                     lower, upper))
+            f->AddPoint(x, a);
+        return;
+    }
     // The ramp over [lower, upper] for a threshold, on a scale; the local
     // pipeline, a remote view's functions and each field added to the box
     // (issue #525) are built the same way. Through the default mask it starts
@@ -18426,10 +18512,37 @@ void vtkWindowCube::pushVolumeTransferFunctionsToRemote()
 void vtkWindowCube::applyCinematicLighting(bool on)
 {
     this->m_cinematicLighting = on;
+    this->refreshCinematicLighting();
+}
+
+void vtkWindowCube::refreshCinematicLighting(bool force)
+{
+    // What is on screen, not the action: the volume stands in until the surface is
+    // there, and a switch made under a signal blocker (a linked view, the copilot)
+    // reaches setCubeRenderModeLocally, which calls this.
+    const bool isosurface = this->m_isosurfaceDrawn;
+    const bool remote = this->m_effectiveRenderMode == RenderMode::Remote;
+    const visivo::cinematic::Gate gate =
+            visivo::cinematic::gate(isosurface, remote, this->m_volumeBlendMode);
+    // The choice stays ticked where the lighting does not act, and acts again
+    // when the view comes back to one it does.
+    if (this->m_cinematicCheck) {
+        this->m_cinematicCheck->setEnabled(gate.enabled);
+        this->m_cinematicCheck->setToolTip(gate.tooltip);
+    }
+    const bool draw = visivo::cinematic::applied(this->m_cinematicLighting, gate);
+    if (draw == this->m_cinematicDrawn && !(force && draw))
+        return;
+    this->setCinematicPasses(draw);
+}
+
+void vtkWindowCube::setCinematicPasses(bool on)
+{
     vtkRenderWindow *win = ui->vtkCube->renderWindow();
     vtkRenderer *renderer = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
     if (!renderer)
         return;
+    this->m_cinematicDrawn = on;
     // Shading from the gradients of the data: the shape of the emission.
     if (vtkVolumeProperty *prop = this->volume->GetProperty()) {
         // Mostly ambient: the colours keep their brightness (the colour bar

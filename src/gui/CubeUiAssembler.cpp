@@ -199,8 +199,8 @@ QString CubeUiAssembler::blendTooltip(int mode)
         return u"MIP: the brightest value along each ray. Shows the peaks wherever they lie "
                u"in depth."_s;
     case 2:
-        return u"MinIP: the faintest value along each ray. For absorption: dark clouds and "
-               u"dips against a bright background."_s;
+        return u"MinIP: the faintest value along each ray; shows values below the threshold. "
+               u"For absorption: dark clouds and dips against a bright background."_s;
     default:
         return u"Composite: emission and absorption, each voxel adding light and hiding what "
                u"is behind it, as the opacity ramp (the threshold) says."_s;

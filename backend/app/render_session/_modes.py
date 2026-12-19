@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from ._common import (
+    MIN_INTENSITY_BLEND,
     SessionStats,
     SessionViewState,
     _build_color_tf,
@@ -288,6 +289,23 @@ class ModesMixin:
         if getattr(self, "_line_mask_on", False):
             self._refresh_line_mask_fill_on_thread()
 
+    def _threshold_or_vmin(self) -> float:
+        """The threshold, or the range's start while there is none (a cube still
+        streaming in): 0.0 is a value, not "unset"."""
+        threshold = self.view.threshold
+        return self._vmin if threshold is None else float(threshold)
+
+    def _opacity_threshold(self, vmin: float, vmax: float) -> float:
+        """The threshold the volume's opacity is built from. A minimum-intensity
+        projection keeps what lies below it, so a session the client has not
+        given a threshold (a headset's or the copilot's, the blend mode restored)
+        starts from the whole cube, the top of the range, as the desktop's view
+        does on entering MinIP (issue #1002)."""
+        if int(self.view.blend_mode) == MIN_INTENSITY_BLEND and not self._threshold_from_client:
+            return vmax
+        threshold = self.view.threshold
+        return vmin if threshold is None else float(threshold)
+
     def _rebuild_volume_tfs_on_thread(self) -> None:
         """Rebuild color + opacity TFs from current view state.
 
@@ -305,8 +323,8 @@ class ModesMixin:
                 self.view.volume_lut_name, self._vmin, self._vmax,
             )
             self._opacity_tf = _build_opacity_tf(
-                self._vmin, self._vmax, self.view.threshold or self._vmin,
-                self._drawn_through_mask(),
+                self._vmin, self._vmax, self._opacity_threshold(self._vmin, self._vmax),
+                self._drawn_through_mask(), int(self.view.blend_mode),
             )
         self._close_opacity_above_data(self._opacity_tf)
         self._volume_property.SetColor(self._color_tf)
