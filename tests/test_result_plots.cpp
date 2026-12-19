@@ -727,6 +727,18 @@ void TestResultPlots::productTabKey_rerunFindsItsTabAndNoOtherKindDoes()
     QCOMPARE(rr::indexOfKey(open, rr::productTabKey(u"sed"_s, u"p1"_s)), -1);
 }
 
+void TestResultPlots::powerSpectrumStem_isOnePerSource()
+{
+    // The same source map gives the same product id and tab key: a re-run replaces them.
+    QCOMPARE(rr::powerSpectrumStem(u"moment0"_s), rr::powerSpectrumStem(u"moment0"_s));
+    QCOMPARE(rr::productTabKey(u"power-spectrum"_s, rr::powerSpectrumStem(u"moment0"_s)),
+             rr::productTabKey(u"power-spectrum"_s, rr::powerSpectrumStem(u"moment0"_s)));
+    // Another map has its own, and the window with one image has a stem of its own.
+    QVERIFY(rr::powerSpectrumStem(u"moment0"_s) != rr::powerSpectrumStem(u"moment1"_s));
+    QCOMPARE(rr::powerSpectrumStem({}), u"powerspectrum"_s);
+    QVERIFY(rr::powerSpectrumStem({}) != rr::powerSpectrumStem(u"moment0"_s));
+}
+
 void TestResultPlots::reopenStep_routesByWhatTheRowHolds()
 {
     using S = rr::ReopenStep;

@@ -104,6 +104,16 @@ inline QString productOfTabKey(const QString &kind, const QString &key)
     return key.startsWith(prefix) ? key.mid(prefix.size()) : QString();
 }
 
+/// The stem of the product id of an angular power spectrum of @p sourceId (the moment map it
+/// was computed on; empty for a window with one image). One id per source, so computing it
+/// again replaces the Session Data row and the tab instead of adding a second pair; another
+/// source map has its own.
+inline QString powerSpectrumStem(const QString &sourceId)
+{
+    return sourceId.isEmpty() ? QStringLiteral("powerspectrum")
+                              : QStringLiteral("powerspectrum-") + sourceId;
+}
+
 /// What opening a product's result must do, from what the row holds for it.
 enum class ReopenStep
 {

@@ -1602,7 +1602,6 @@ protected:
     QPointer<SkeletonSettings> m_skeletonSettings;
     bool m_angularPowerBusy{ false };
     bool m_skeletonBusy{ false };
-    int m_powerSpectrumRuns{ 0 };
     int m_skeletonRuns{ 0 };
     /// One skeleton or void mask, as the backend returned it (full resolution).
     struct SkeletonMask

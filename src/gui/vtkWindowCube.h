@@ -1481,7 +1481,6 @@ private:
     QPointer<AngularPowerSettings> m_momentPowerSettings;
     QPointer<SkeletonSettings> m_momentSkeletonSettings;
     bool m_momentMapToolBusy{ false };
-    int m_momentPowerRuns{ 0 };
     int m_momentSkeletonRuns{ 0 };
     /// A moment written out for the map tools: its dataset on the backend, and
     /// the recipe (and generation) it was written from.

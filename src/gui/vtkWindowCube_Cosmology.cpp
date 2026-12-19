@@ -383,7 +383,7 @@ void vtkWindowCube::runMomentAngularPower()
             [nBins](BackendClient &client, const QString &datasetId) {
                 return client.requestAngularPower(datasetId, 0, nBins);
             },
-            [self, nBins, momentLabel](const BackendAngularPowerResult &r,
+            [self, nBins, momentLabel, momentId](const BackendAngularPowerResult &r,
                                        const MomentDataset &dataset, const QString &error) {
                 if (!self)
                     return;
@@ -397,8 +397,9 @@ void vtkWindowCube::runMomentAngularPower()
                 const visivo::PowerSlopeOptions options;
                 const visivo::PowerSlopeFit fit =
                         visivo::fitPowerSlope(r.ell, r.power, r.nModes, options, r.clErr);
+                // One id per source map: a second run on it replaces the row and the tab.
                 const QString productId = self->scopedProductId(
-                        u"powerspectrum-%1"_s.arg(++self->m_momentPowerRuns));
+                        visivo::resultrow::powerSpectrumStem(momentId));
                 QVariantMap params;
                 params.insert(u"Map"_s, u"%1, channels %2–%3"_s.arg(momentLabel)
                                                 .arg(dataset.source.channelStart + 1)

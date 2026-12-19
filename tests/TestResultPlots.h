@@ -81,6 +81,7 @@ private slots:
     void productTabKey_roundTripsAndIgnoresOtherKinds();
     void productTabKey_rerunFindsItsTabAndNoOtherKindDoes();
     void reopenStep_routesByWhatTheRowHolds();
+    void powerSpectrumStem_isOnePerSource();
     void resultKey_replacementFindsTheSameKeyOnly();
     void resultTabTitle_isTheToolsTitle();
     void cubeOffers_listHistogramAndRegionStatistics();
