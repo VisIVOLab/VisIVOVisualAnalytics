@@ -95,8 +95,7 @@ class PipelineMixin:
             if floor is not None and self.view.log_scalars:
                 floor = float(10.0 ** floor)
             return floor
-        threshold = self.view.threshold
-        return _opacity_floor(self._vmin, self._vmax, self._vmin if threshold is None else threshold)
+        return _opacity_floor(self._vmin, self._vmax, self._threshold_or_vmin())
 
     def _ooc_opacity_top(self) -> float | None:
         """Where the opacity ramp saturates (the colour range's top; an explicit
@@ -337,7 +336,7 @@ class PipelineMixin:
             self.view.explicit_tf = None
             self._set_log_scalars_on_thread(False)
             self._threshold_from_client = True
-            self.view.threshold = float(command.get("value", self.view.threshold or self._vmin))
+            self.view.threshold = float(command.get("value", self._threshold_or_vmin()))
             self._rebuild_volume_tfs_on_thread()
             self.request_idr()
         elif ctype == "set_default_mask":

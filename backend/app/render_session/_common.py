@@ -406,8 +406,8 @@ def _build_min_intensity_opacity_tf(vmin: float, vmax: float, threshold: float):
         threshold              → 0.0
         vmax                   → 0.0
 
-    A threshold at or under ``vmin`` keeps nothing; one above ``vmax`` keeps
-    everything (it is taken as ``vmax``)."""
+    A threshold at or under ``vmin`` keeps nothing; one at or above ``vmax`` keeps
+    everything (a flat ramp: the top of the slider shows the whole cube)."""
     import vtk
     span = vmax - vmin
     tf = vtk.vtkPiecewiseFunction()
@@ -420,15 +420,18 @@ def _build_min_intensity_opacity_tf(vmin: float, vmax: float, threshold: float):
         tf.AddPoint(vmin, 0.0)
         tf.AddPoint(vmax, 0.0)
         return tf
-    threshold = min(threshold, vmax)
+    if threshold >= vmax:
+        # The top of the slider keeps the whole cube, its last fraction included.
+        tf.AddPoint(vmin, 1.0)
+        tf.AddPoint(vmax, 1.0)
+        return tf
     tf.AddPoint(vmin, 1.0)
     for back, opacity in ((0.20, 0.90), (0.05, 0.60), (0.01, 0.25)):
         x = threshold - back * span
         if x > vmin:
             tf.AddPoint(x, opacity)
     tf.AddPoint(threshold, 0.0)
-    if threshold < vmax:
-        tf.AddPoint(vmax, 0.0)
+    tf.AddPoint(vmax, 0.0)
     return tf
 
 
@@ -462,6 +465,8 @@ def _build_opacity_tf(vmin: float, vmax: float, threshold: float, masked: bool =
     """
     if blend_mode == MIN_INTENSITY_BLEND:
         return _build_min_intensity_opacity_tf(vmin, vmax, threshold)
+    if threshold is None:
+        threshold = vmin       # none yet (a cube still streaming in): the range's start
     import vtk
     span = vmax - vmin
     tf = vtk.vtkPiecewiseFunction()

@@ -1072,14 +1072,13 @@ async def test_the_inset_looks_like_the_volume_mappers_frame_of_the_same_pose(tm
 
 _MODE_COMMANDS = {
     "mip": [{"type": "set_blend_mode", "mode": 1}],
-    # MinIP's own ramp (issue #1002) falls steeply across the data, which turns the
-    # sub-voxel sampling difference between the mapper and the marcher into a grey-level
-    # one at the body's rim; this test is about the frames agreeing, so it draws through a
-    # flat opacity of the page's own.
-    "minip": [{"type": "set_blend_mode", "mode": 2},
-              {"type": "set_transfer_functions",
-               "color": [[0.0, 0, 0, 0], [0.1, 0.25, 0.05, 0.0], [0.4, 0.9, 0.4, 0.05], [1.0, 1.0, 1.0, 0.8]],
-               "opacity": [[0.0, 0.8], [1.0, 0.8]]}],
+    # MinIP's own ramp (issue #1002): opaque below the threshold, fading to nothing at it.
+    "minip": [{"type": "set_blend_mode", "mode": 2}, {"type": "set_threshold", "value": 0.9}],
+    # The same blend through a flat opacity of the page's own.
+    "minip_flat": [{"type": "set_blend_mode", "mode": 2},
+                   {"type": "set_transfer_functions",
+                    "color": [[0.0, 0, 0, 0], [0.1, 0.25, 0.05, 0.0], [0.4, 0.9, 0.4, 0.05], [1.0, 1.0, 1.0, 0.8]],
+                    "opacity": [[0.0, 0.8], [1.0, 0.8]]}],
     "iso": [{"type": "set_threshold", "value": 0.35}, {"type": "set_cube_render_mode", "mode": "isosurface"}],
     # The page's own functions (so the section is drawn), a slanted plane through the middle.
     "clip": [{"type": "set_transfer_functions",
@@ -1107,7 +1106,7 @@ async def test_the_inset_of_every_look_matches_the_volume_mappers_frame_of_the_s
     data = (np.clip((24 - r) / 10.0, 0, 1) ** 1.5 * (0.6 + 0.4 * np.sin(x / 5.0) * np.cos(y / 7.0))
             ).astype(np.float32)
     data /= data.max()
-    if mode == "minip":                       # a dim body in a bright field: its minimum is the body's
+    if mode.startswith("minip"):              # a dim body in a bright field: its minimum is the body's
         data = (1.0 - 0.8 * data).astype(np.float32)
     path = tmp_path / "soft.fits"
     fits.PrimaryHDU(data).writeto(path)
@@ -1134,7 +1133,7 @@ async def test_the_inset_of_every_look_matches_the_volume_mappers_frame_of_the_s
         assert h2["tier"] == 1 and h2["inset_unavailable"] == I.ISO_FULL_RESOLUTION
         return
     assert h1["tier"] == 1 and h2["tier"] == 2 and "inset_unavailable" not in h2, h2.get("inset_unavailable")
-    if mode in ("mip", "minip"):
+    if mode in ("mip", "minip", "minip_flat"):
         assert h2["depth"] is None and "no first-hit depth" in h2["depth_unavailable"]
     for i in range(2):
         rr = h2["inset"]["eyes"][i]

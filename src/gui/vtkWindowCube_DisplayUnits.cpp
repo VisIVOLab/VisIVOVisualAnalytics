@@ -149,6 +149,8 @@ void vtkWindowCube::rescaleVolumeColourState(double factor)
     // has one too, re-applied after the reload).
     this->m_remoteDataMin *= factor;
     this->m_remoteDataMax *= factor;
+    // The thresholds MinIP and the other blend modes keep for each other.
+    this->m_minipThreshold.scale(factor);
     this->m_defaultVolumeRange = { this->m_defaultVolumeRange.first * factor,
                                    this->m_defaultVolumeRange.second * factor };
     // The mask numbers of both views: the threshold and the range a blend switch

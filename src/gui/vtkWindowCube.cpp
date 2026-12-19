@@ -3817,6 +3817,8 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     // exists: the mapper takes it when it is built (vtkWindowCube_Setup).
     this->m_volumeBlendMode = idx;
     if (!this->volumeMapper) {
+        // No mapper yet, but a threshold may be: the mode's start still applies (#1002).
+        this->switchThresholdForBlend(before, idx);
         return;
     }
     switch (idx) {
@@ -3866,7 +3868,9 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     // so MIP/MinIP renders against the user's current slider value,
     // not whatever the backend was last told (which can lag behind
     // when the user hasn't touched the threshold since session open).
-    this->resendThresholdToRemote();
+    // Across MinIP the threshold moved (its start, or the one it gave back): the session
+    // is told it whether or not the user chose it.
+    this->resendThresholdToRemote(visivo::volramp::crossesMinIp(before, idx));
     QVariantMap cmd;
     cmd[u"type"_s] = u"set_blend_mode"_s;
     cmd[u"mode"_s] = (idx == 1 || idx == 2) ? idx : 0;
@@ -4258,8 +4262,17 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             this->lowerBound = b.lower;
             this->upperBound = b.upper;
         }
+        this->m_minipThreshold.reset();   // nothing of an earlier cube applies
+        this->m_thresholdByBlend = false;
         this->applyThreshold(initial);   // updates UI + pipeline, no Render
         this->m_initialThresholdApplied = true;
+        // A view that opens in MinIP (a restored or linked blend mode) starts from the
+        // whole cube, as a switch into it does (#1002).
+        if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend) {
+            this->m_thresholdByBlend = true;
+            this->applyThreshold(static_cast<float>(this->m_minipThreshold.enter(
+                    initial, this->thresholdSpan().second)));
+        }
         // Where spikes would stretch the colour map, it starts over the
         // emission (issue #755): the range the backend chose, never wider than
         // the data's, which stays the editor's reset and the slider's bounds.
@@ -7129,8 +7142,9 @@ void vtkWindowCube::switchThresholdForBlend(int before, int now)
     constexpr int minIp = visivo::volramp::kMinIntensityBlend;
     if ((before == minIp) == (now == minIp))
         return;
-    if (!this->m_initialThresholdApplied || !this->volumeOpacity || ui->lineThreshold->text().isEmpty()
-        || !(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]))
+    // Not on the cube's range: a view drawn only on the backend has no local one, and its
+    // threshold must move all the same.
+    if (!this->m_initialThresholdApplied || !this->volumeOpacity || ui->lineThreshold->text().isEmpty())
         return;
     const auto top = this->thresholdSpan().second;
     std::optional<double> value;
@@ -7139,8 +7153,10 @@ void vtkWindowCube::switchThresholdForBlend(int before, int now)
     else
         value = this->m_minipThreshold.leave();
     // applyThreshold takes it to the line, the slider, the pipeline and the backend.
-    if (value)
+    if (value) {
+        this->m_thresholdByBlend = true;
         this->applyThreshold(static_cast<float>(*value));
+    }
 }
 
 void vtkWindowCube::refreshVolumeColorbar()
@@ -8540,7 +8556,8 @@ void vtkWindowCube::thresholdLineChanged()
     // editingFinished also fires on Enter or leaving the field without an
     // edit: only an edit makes the threshold the user's. Without one nothing
     // changed, and a remote session keeps the backend's threshold.
-    if (ui->lineThreshold->isModified())
+    const bool wasEdited = ui->lineThreshold->isModified();
+    if (wasEdited)
         this->m_userSetThreshold = true;
     else if (!this->m_userSetThreshold)
         return;
@@ -8549,7 +8566,9 @@ void vtkWindowCube::thresholdLineChanged()
     ui->lineThreshold->setText(visivo::thresholdText(threshold));
     const int p = static_cast<int>(std::lround(100.0 * this->volumeScalePosition(threshold, lo, hi)));
     ui->sliderThreshold->setValue(p);
-    if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
+    // Only an edit makes it the user's MinIP threshold (a value put in by code, such
+    // as an undo, is not).
+    if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend && wasEdited)
         this->m_minipThreshold.userSet(threshold);
     this->updateCube();
 }
@@ -16376,6 +16395,7 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
         }
     }
 
+    std::optional<double> batchThreshold;   // a threshold set in this batch, not yet in a MinIP switch
     for (const QJsonObject &a : actions) {
         const QString type = a.value(u"type"_s).toString();
         if (type == u"set_colormap"_s) {
@@ -16398,13 +16418,30 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
                 this->m_userSetThreshold = true;
                 ui->lineThreshold->setText(QString::number(v, 'g', QLocale::FloatingPointShortest));
                 this->thresholdLineChanged();
+                // The copilot's threshold is a choice like the user's: MinIP's own when
+                // that is the mode, else what a MinIP switch later in the batch takes
+                // (the model may send the threshold before the blend mode).
+                if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
+                    this->m_minipThreshold.userSet(v);
+                else
+                    batchThreshold = v;
             }
         } else if (type == u"set_render_mode"_s) {
             this->setCopilotRenderMode(a.value(u"mode"_s).toString().compare(
                     u"isosurface"_s, Qt::CaseInsensitive) == 0);
         } else if (type == u"set_blend_mode"_s) {
             const QString m = a.value(u"mode"_s).toString().toLower();
-            this->applyCopilotBlendMode(m == u"mip"_s ? 1 : m == u"minip"_s ? 2 : 0);
+            const int blend = m == u"mip"_s ? 1 : m == u"minip"_s ? 2 : 0;
+            const bool intoMinIp = blend == visivo::volramp::kMinIntensityBlend
+                    && this->m_volumeBlendMode != blend;
+            this->applyCopilotBlendMode(blend);
+            // A threshold set earlier in this batch was meant for the mode it asked for:
+            // MinIP's, not the Composite one the switch leaves behind.
+            if (intoMinIp && batchThreshold) {
+                this->m_minipThreshold.userSet(*batchThreshold);
+                this->applyThreshold(static_cast<float>(*batchThreshold));
+            }
+            batchThreshold.reset();
         } else if (type == u"goto_channel"_s) {
             this->requestRemoteSlice(this->clampRemoteSliceIndex(a.value(u"index"_s).toInt()));
         } else if (type == u"reset_camera"_s) {
@@ -16514,12 +16551,14 @@ void vtkWindowCube::undoCopilotActions()
     this->setCopilotRenderMode(s.isosurface);   // representation first
     if (!s.colormap.isEmpty())
         this->applyColorMapByName(s.colormap);
+    // The blend mode before the threshold: the snapshot's threshold was the one of its
+    // mode, and the switch gives each mode its own (MinIP's start, the one left behind).
+    this->applyCopilotBlendMode(s.blendMode);
     if (ui->lineThreshold && !s.threshold.isEmpty()) {
         this->m_userSetThreshold = true;
         ui->lineThreshold->setText(s.threshold);
-        this->thresholdLineChanged();
+        this->thresholdLineChanged();   // set by code: not an edit, so not MinIP's own
     }
-    this->applyCopilotBlendMode(s.blendMode);
     this->requestRemoteSlice(this->clampRemoteSliceIndex(s.channel0));
     if (s.cameraCaptured && ui->vtkCube && ui->vtkCube->renderWindow()) {
         if (auto *ren = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()) {

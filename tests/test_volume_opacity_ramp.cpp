@@ -87,6 +87,9 @@ void TestVolumeOpacityRamp::minIpThresholdAtTheEndsShowsEverythingOrNothing()
     const auto top = vr::minIntensityKnots(Mode::Linear, 2.0, 8.0, -2.0, 8.0);
     QCOMPARE(opacityAt(top, -2.0), 1.0);
     QVERIFY(opacityAt(top, 0.0) > 0.5);
+    // The whole cube, its last fraction included.
+    for (double x : { -2.0, 0.0, 7.9, 8.0 })
+        QCOMPARE(opacityAt(top, x), 1.0);
     const auto past = vr::minIntensityKnots(Mode::Linear, 2.0, 80.0, -2.0, 8.0);
     QCOMPARE(opacityAt(past, 0.0), opacityAt(top, 0.0));   // above the data: taken as the top
     for (double threshold : { -2.0, -5.0 }) {
@@ -111,7 +114,8 @@ void TestVolumeOpacityRamp::minIpNodesAreOrderedAndInRange()
                 if (i > 0)
                     QVERIFY2(k[i].first > k[i - 1].first, "ascending, no repeated position");
             }
-            QCOMPARE(opacityAt(k, std::min(threshold, 1e3)), 0.0);
+            // At the threshold nothing; at the top of the range the whole cube.
+            QCOMPARE(opacityAt(k, std::min(threshold, 1e3)), threshold >= 1e3 ? 1.0 : 0.0);
         }
     }
 }
@@ -130,6 +134,31 @@ void TestVolumeOpacityRamp::minIpThresholdStartsAtTheTopAndTheOthersComeBack()
     QCOMPARE(memory.leave().value(), 2.5);
     QCOMPARE(memory.enter(3.0, 8.0), 5.0);
     QCOMPARE(memory.leave().value(), 3.0);
+    // A unit change rescales both remembered numbers; a new cube forgets them.
+    memory.enter(3.0, 8.0);
+    memory.scale(10.0);
+    QCOMPARE(memory.own.value(), 50.0);
+    QCOMPARE(memory.leave().value(), 30.0);
+    memory.enter(1.0, 2.0);
+    memory.reset();
+    QVERIFY(!memory.own && !memory.outside);
+    QCOMPARE(memory.enter(1.0, 2.0), 2.0);   // the top again, not the last cube's own
+}
+
+void TestVolumeOpacityRamp::theSessionIsToldTheThresholdAcrossMinIp()
+{
+    // Not user-set, not MinIP, nothing moved by a switch: the session keeps its default.
+    QVERIFY(!vr::clientOwnsThreshold(false, false, 0));
+    QVERIFY(!vr::clientOwnsThreshold(false, false, 1));
+    // The user's, one a blend switch put on the view, and MinIP's own start are the client's.
+    QVERIFY(vr::clientOwnsThreshold(true, false, 0));
+    QVERIFY(vr::clientOwnsThreshold(false, true, 0));
+    QVERIFY(vr::clientOwnsThreshold(false, false, 2));
+    // A switch across MinIP either way is a move; Composite <-> MIP is not.
+    QVERIFY(vr::crossesMinIp(0, 2));
+    QVERIFY(vr::crossesMinIp(2, 1));
+    QVERIFY(!vr::crossesMinIp(0, 1));
+    QVERIFY(!vr::crossesMinIp(2, 2));
 }
 
 void TestVolumeOpacityRamp::minIpShareCountsTheVoxelsBelow()

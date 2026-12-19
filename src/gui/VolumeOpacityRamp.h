@@ -37,7 +37,8 @@ using Knots = std::vector<std::pair<double, double>>;
 
 /// The nodes of the MinIP ramp over [lower, upper] for ``threshold``, on a scale.
 /// A threshold at or under ``lower`` keeps nothing (all transparent); one above
-/// ``upper`` keeps everything (it is taken as ``upper``). The shape, mirrored from
+/// ``upper`` keeps everything, and so does one at ``upper`` (a flat ramp: the top of the
+/// slider shows the whole cube, not a cube whose last fraction fades). The shape, mirrored from
 /// the other modes' ramp (0.25 at 1 % of the span, 0.6 at 5 %, 0.9 at 20 %, 1 at the
 /// end), reads from the threshold downwards:
 ///
@@ -69,7 +70,12 @@ inline Knots minIntensityKnots(LutScale::Mode mode, double gamma, double thresho
         out.push_back({ upper, 0.0 });
         return out;
     }
-    threshold = std::min(threshold, upper);
+    if (threshold >= upper) {
+        // The top of the slider keeps the whole cube, its last fraction included.
+        out.push_back({ lower, 1.0 });
+        out.push_back({ upper, 1.0 });
+        return out;
+    }
 
     out.push_back({ lower, 1.0 });
     const double ut = LutScale::position(mode, threshold, lower, upper, gamma);
@@ -114,8 +120,7 @@ inline Knots minIntensityKnots(LutScale::Mode mode, double gamma, double thresho
         }
     }
     out.push_back({ threshold, 0.0 });
-    if (threshold < upper)
-        out.push_back({ upper, 0.0 });
+    out.push_back({ upper, 0.0 });
     return out;
 }
 
@@ -143,6 +148,36 @@ struct MinIpThreshold
     }
     /// The user moved the threshold while in MinIP.
     void userSet(double value) { own = value; }
+    /// A unit change: both remembered values are numbers in the unit shown.
+    void scale(double factor)
+    {
+        if (own)
+            own = *own * factor;
+        if (outside)
+            outside = *outside * factor;
+    }
+    /// A new cube: nothing of the last one's applies.
+    void reset()
+    {
+        own.reset();
+        outside.reset();
+    }
 };
+
+/// Whether the client's threshold is what the backend session must hold: one the user
+/// chose, one a blend switch put on the view (MinIP's start, or the one it restored), or
+/// the MinIP view itself, whose start is the client's. Otherwise the session keeps its own
+/// default (issue #82).
+inline bool clientOwnsThreshold(bool userSet, bool movedByBlend, int blendMode)
+{
+    return userSet || movedByBlend || blendMode == kMinIntensityBlend;
+}
+
+/// A blend switch across MinIP's boundary (either way) moves the threshold, so the
+/// session is told it on every such switch.
+inline bool crossesMinIp(int before, int now)
+{
+    return (before == kMinIntensityBlend) != (now == kMinIntensityBlend);
+}
 
 } // namespace visivo::volramp

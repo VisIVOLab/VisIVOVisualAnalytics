@@ -1070,7 +1070,7 @@ void vtkWindowCube::onRemoteRenderFpsChanged(double fps)
     }
 }
 
-void vtkWindowCube::resendThresholdToRemote()
+void vtkWindowCube::resendThresholdToRemote(bool force)
 {
     // Idempotent re-push of the slider's CURRENT value. Cheap on the
     // server (just rebuilds the opacity TF + flags a render). Used as
@@ -1081,8 +1081,13 @@ void vtkWindowCube::resendThresholdToRemote()
     // bootstrap state push happened before applyCubeOpenResult set
     // m_initialThresholdApplied=true).
     // A threshold the user did not choose is the backend's own (issue #82).
-    // (MinIP's own start, the top of the range, is the client's: #1002.)
-    if (!this->m_userSetThreshold && this->m_volumeBlendMode != visivo::defmask::kMinIntensityBlend)
+    // MinIP's start, the top of the range, and the threshold a switch gives back are the
+    // client's (#1002), and a switch across MinIP always tells the session.
+    if (!force
+        && !visivo::volramp::clientOwnsThreshold(this->m_userSetThreshold, this->m_thresholdByBlend,
+                                                 this->m_volumeBlendMode))
+        return;
+    if (ui->lineThreshold->text().isEmpty())
         return;
     QVariantMap m;
     m[u"type"_s]  = u"set_threshold"_s;
@@ -1131,7 +1136,14 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // in the background, a late poll) must not replace the preview's (#769).
     const bool viewIsLocal = this->m_effectiveRenderMode == RenderMode::Local
             && !this->m_remoteSwitchInProgress && this->m_initialThresholdApplied;
-    if (levels.threshold && !this->m_userSetThreshold && !typing && !viewIsLocal) {
+    // The client's own threshold (MinIP's start, or the one a switch gave back) is not
+    // replaced by the session's default once the view has one (#1002).
+    const bool clientHoldsIt = this->m_initialThresholdApplied
+            && visivo::volramp::clientOwnsThreshold(false, this->m_thresholdByBlend,
+                                                    this->m_volumeBlendMode);
+    bool minipStartPending = false;
+    if (levels.threshold && !this->m_userSetThreshold && !typing && !viewIsLocal
+        && !clientHoldsIt) {
         double threshold = *levels.threshold;
         std::optional<std::pair<double, double>> maskRange;
         bool throughMask = false;
@@ -1154,6 +1166,7 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         const QSignalBlocker blockLine(ui->lineThreshold);
         ui->lineThreshold->setText(visivo::thresholdText(value));
         this->m_initialThresholdApplied = true;
+        minipStartPending = this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend;
         qDebug().noquote() << "[remote-render] threshold from the backend:" << value;
         // And, where spikes would stretch the colour map, its range (#755),
         // applied below once the editors have taken the data's.
@@ -1168,6 +1181,21 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         this->m_initialThresholdApplied = true;
     }
     this->widenThresholdBoundsToRemoteRange();
+    if (minipStartPending) {
+        // A view that opens in MinIP starts from the whole cube, not from the session's
+        // default (#1002): the top of the range, and the session is told.
+        const double top = this->thresholdSpan().second;
+        const double shown = this->m_minipThreshold.enter(ui->lineThreshold->text().toDouble(), top);
+        {
+            const QSignalBlocker blockLine(ui->lineThreshold);
+            ui->lineThreshold->setText(visivo::thresholdText(static_cast<float>(shown)));
+        }
+        this->m_thresholdByBlend = true;
+        QVariantMap m;
+        m[u"type"_s] = u"set_threshold"_s;
+        m[u"value"_s] = shown;
+        this->sendRemoteRenderStateCommand(m);
+    }
     // A view drawn only on the backend learns the data's range here.
     if (this->m_remoteRangeKnown)
         this->chooseDefaultScale(this->m_remoteDataMin, this->m_remoteDataMax);
@@ -1340,7 +1368,8 @@ void vtkWindowCube::pushRenderStateToRemote()
         m[u"name"_s] = this->m_activeSliceLutName;
         this->sendRemoteRenderStateCommand(m);
     }
-    if (this->m_userSetThreshold || this->m_volumeBlendMode == visivo::defmask::kMinIntensityBlend) {
+    if (visivo::volramp::clientOwnsThreshold(this->m_userSetThreshold, this->m_thresholdByBlend,
+                                             this->m_volumeBlendMode)) {
         QVariantMap m;
         m[u"type"_s]  = u"set_threshold"_s;
         // See resendThresholdToRemote() for why lineThreshold is the

@@ -3420,6 +3420,9 @@ protected:
     /// other modes get theirs back (visivo::volramp::MinIpThreshold).
     void switchThresholdForBlend(int before, int now);
     visivo::volramp::MinIpThreshold m_minipThreshold;
+    /// A blend switch put the threshold on the view (MinIP's start, or the one it gave
+    /// back): the backend session holds it too, whether or not the user chose it.
+    bool m_thresholdByBlend{ false };
 
     // Cube
     vtkNew<vtkLookupTable> lutVolume;  ///< tracks 3D color-map state; kept in sync by applyVolumeLutToPipeline
@@ -5483,7 +5486,8 @@ protected:
     /// conditions where a stateful command (blend mode, LUT) arrives
     /// before the backend has caught up to the user's slider value —
     /// the call is cheap and idempotent server-side.
-    void resendThresholdToRemote();
+    /// ``force``: send it though it is not the user's (a blend switch moved it).
+    void resendThresholdToRemote(bool force = false);
     /// Show the backend's threshold and data range (create_session or
     /// /levels) in the threshold field and slider, without sending them back.
     void adoptRemoteLevels(const QJsonObject &levels);

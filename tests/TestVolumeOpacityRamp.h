@@ -15,6 +15,7 @@ private slots:
     void minIpThresholdAtTheEndsShowsEverythingOrNothing();
     void minIpNodesAreOrderedAndInRange();
     void minIpThresholdStartsAtTheTopAndTheOthersComeBack();
+    void theSessionIsToldTheThresholdAcrossMinIp();
     void minIpShareCountsTheVoxelsBelow();
     void minIpCaptionAndShareSayBelow();
     void cinematicActsInCompositeAndTheIsosurfaceOnThisMachine();

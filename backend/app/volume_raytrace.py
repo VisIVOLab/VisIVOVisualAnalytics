@@ -136,6 +136,17 @@ if njit is not None:
                 + (c01 * (1.0 - fy) + c11 * fy) * fz)
 
     @njit(cache=True, nogil=True, fastmath=True)
+    def _sample_nearest(grid, gx, gy, gz):
+        """The voxel nearest to the point: a minimum-intensity projection reads the
+        voxels as they are, as the mapper's nearest interpolation does (a blend of a
+        voxel and a blank or excluded neighbour is a value that exists nowhere)."""
+        nz, ny, nx = grid.shape
+        if gx < 0.0 or gy < 0.0 or gz < 0.0 or gx > nx - 1 or gy > ny - 1 or gz > nz - 1:
+            return 0.0
+        return grid[min(int(gz + 0.5), nz - 1), min(int(gy + 0.5), ny - 1),
+                    min(int(gx + 0.5), nx - 1)]
+
+    @njit(cache=True, nogil=True, fastmath=True)
     def _span(ox, oy, oz, dx, dy, dz, box):
         """The ray's parameter range inside the box (t0 > t1: it misses)."""
         t0, t1 = -1e300, 1e300
@@ -378,9 +389,11 @@ if njit is not None:
                     best = -_NONE if mode == 1 else _NONE
                     seen = False
                     while t < t1:
-                        val = _sample(vol, (eye[0] + t * dx - grid_o[0]) * inv_sp,
-                                      (eye[1] + t * dy - grid_o[1]) * inv_sp,
-                                      (eye[2] + t * dz - grid_o[2]) * inv_sp)
+                        sx = (eye[0] + t * dx - grid_o[0]) * inv_sp
+                        sy = (eye[1] + t * dy - grid_o[1]) * inv_sp
+                        sz = (eye[2] + t * dz - grid_o[2]) * inv_sp
+                        # MinIP reads the voxels as they are, as the mapper does.
+                        val = _sample_nearest(vol, sx, sy, sz) if mode == 2 else _sample(vol, sx, sy, sz)
                         t += dt
                         if (val > best) if mode == 1 else (val < best):
                             best = val
@@ -390,9 +403,10 @@ if njit is not None:
                         # silhouette of the box): its middle stands for it,
                         # as the mapper draws that edge in full.
                         tm = 0.5 * (t0 + t1)
-                        best = _sample(vol, (eye[0] + tm * dx - grid_o[0]) * inv_sp,
-                                       (eye[1] + tm * dy - grid_o[1]) * inv_sp,
-                                       (eye[2] + tm * dz - grid_o[2]) * inv_sp)
+                        mx = (eye[0] + tm * dx - grid_o[0]) * inv_sp
+                        my = (eye[1] + tm * dy - grid_o[1]) * inv_sp
+                        mz = (eye[2] + tm * dz - grid_o[2]) * inv_sp
+                        best = _sample_nearest(vol, mx, my, mz) if mode == 2 else _sample(vol, mx, my, mz)
                         seen = True
                     if seen:
                         a, cr, cg, cb = _tf_at(best, tlo, tscale, alpha, rgb)

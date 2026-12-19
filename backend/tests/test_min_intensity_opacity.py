@@ -42,6 +42,8 @@ def test_minip_threshold_at_the_top_shows_everything_and_at_the_bottom_nothing()
     top = _tf(8.0)
     assert top.GetValue(-2.0) == 1.0
     assert top.GetValue(0.0) > 0.0
+    # The whole cube, its last fraction included: a flat ramp, not one fading to the top.
+    assert all(top.GetValue(x) == 1.0 for x in (-2.0, 0.0, 7.9, 8.0))
     above = _tf(50.0)                                   # past the data: taken as the top
     assert above.GetValue(-2.0) == 1.0
     assert above.GetValue(0.0) == pytest.approx(top.GetValue(0.0))
@@ -96,6 +98,7 @@ def test_the_rebuild_reads_the_sessions_blend_mode_and_a_threshold_of_zero():
     s = object.__new__(RenderSession)
     s.view = SessionViewState()
     s._vmin, s._vmax = -2.0, 8.0
+    s._threshold_from_client = True
     s._volume_property = _FakeProperty()
     s._iso_mapper = None
     s._drawn_through_mask = lambda: False
@@ -110,6 +113,42 @@ def test_the_rebuild_reads_the_sessions_blend_mode_and_a_threshold_of_zero():
     s.view.blend_mode = 0
     s._rebuild_volume_tfs_on_thread()
     assert s._opacity_tf.GetValue(-1.0) == 0.0 and s._opacity_tf.GetValue(8.0) == 1.0
+
+
+def test_a_session_the_client_gave_no_threshold_starts_minip_from_the_whole_cube():
+    # A headset's or the copilot's session switched to MinIP has no threshold of the client's:
+    # it starts from the top of the range, as the desktop does on entering MinIP.
+    from app.render_session import RenderSession
+    from app.render_session._common import SessionViewState
+
+    s = object.__new__(RenderSession)
+    s.view = SessionViewState()
+    s._vmin, s._vmax = -2.0, 8.0
+    s._threshold_from_client = False
+    s.view.threshold = 1.0                       # the backend's own default
+    s.view.blend_mode = 2
+    assert s._opacity_threshold(-2.0, 8.0) == 8.0
+    s.view.blend_mode = 0
+    assert s._opacity_threshold(-2.0, 8.0) == 1.0
+    s.view.blend_mode = 2
+    s._threshold_from_client = True              # the client chose: its value stands
+    assert s._opacity_threshold(-2.0, 8.0) == 1.0
+
+
+def test_zero_is_a_threshold_and_none_is_not():
+    from app.render_session import RenderSession
+    from app.render_session._common import SessionViewState
+
+    s = object.__new__(RenderSession)
+    s.view = SessionViewState()
+    s._vmin, s._vmax = -2.0, 8.0
+    s._threshold_from_client = True
+    s.view.threshold = 0.0
+    assert s._threshold_or_vmin() == 0.0 and s._opacity_threshold(-2.0, 8.0) == 0.0
+    s.view.threshold = None                      # a cube still streaming in
+    assert s._threshold_or_vmin() == -2.0
+    # No threshold yet is the range's start, never a TypeError (Composite builds a ramp there).
+    assert _build_opacity_tf(-2.0, 8.0, None).GetValue(8.0) == 1.0
 
 
 class _FakeProperty:

@@ -153,8 +153,8 @@ class SceneMixin:
             # Use placeholders matching the legacy code's branches —
             # ``_poll_cube_chunks`` overrides on the ``complete`` event
             # with real p1/p99 from the actual data.
-            if self.view.threshold is None:
-                self.view.threshold = 0.0
+            # No threshold yet: ``_poll_cube_chunks`` sets the default once data has
+            # landed (a placeholder 0.0 would be read as a value and floor the cube).
             self._slice_vmin = 0.0
             self._slice_vmax = 1.0
         self.view.vmin = vmin if self.view.vmin is None else self.view.vmin
@@ -266,7 +266,7 @@ class SceneMixin:
 
         # ── 3. Transfer functions — driven by view state ─────────────
         self._color_tf   = _build_color_tf(self.view.volume_lut_name, vmin, vmax)
-        self._opacity_tf = _build_opacity_tf(vmin, vmax, self.view.threshold,
+        self._opacity_tf = _build_opacity_tf(vmin, vmax, self._opacity_threshold(vmin, vmax),
                                              self._drawn_through_mask(),
                                              int(self.view.blend_mode))
 
@@ -460,7 +460,7 @@ class SceneMixin:
         flying = vtk.vtkFlyingEdges3D()
         flying.SetInputData(self._image_data)
         flying.SetNumberOfContours(1)
-        flying.SetValue(0, self.view.threshold or self._vmin)
+        flying.SetValue(0, self._threshold_or_vmin())
         flying.ComputeNormalsOn()
         flying.ComputeGradientsOff()
         flying.ComputeScalarsOn()
@@ -807,10 +807,10 @@ class SceneMixin:
     def _rebuild_isosurface_value_on_thread(self) -> None:
         """Push the current threshold into BOTH the full and LOD iso filters."""
         if self._iso_filter is not None:
-            self._iso_filter.SetValue(0, self.view.threshold or self._vmin)
+            self._iso_filter.SetValue(0, self._threshold_or_vmin())
             self._iso_filter.Modified()
         if self._iso_lod_filter is not None:
-            self._iso_lod_filter.SetValue(0, self.view.threshold or self._vmin)
+            self._iso_lod_filter.SetValue(0, self._threshold_or_vmin())
             self._iso_lod_filter.Modified()
 
     def _build_iso_lod_on_thread(self) -> None:
@@ -853,7 +853,7 @@ class SceneMixin:
         flying = vtk.vtkFlyingEdges3D()
         flying.SetInputConnection(shrink.GetOutputPort())
         flying.SetNumberOfContours(1)
-        flying.SetValue(0, self.view.threshold or self._vmin)
+        flying.SetValue(0, self._threshold_or_vmin())
         flying.ComputeNormalsOff()    # not needed for wireframe
         flying.ComputeGradientsOff()
         flying.ComputeScalarsOff()
