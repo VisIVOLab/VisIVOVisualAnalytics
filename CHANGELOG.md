@@ -24,6 +24,18 @@ through a default mask, and every tool takes its parameters in the Inspector.
   Mask 3-D Region, sub-cube export and the lasso masked cube are saved there too. A status-bar
   *Open* appears after the run; Session Data rows open with right-click Open, or Enter (now in every Session Data tree, as a double-click).
 
+### Slice tools draw on the moment or on the channel slice; the PV path only where it is used (#1001)
+
+- **Extract Spectrum and the PV path work on both panes.** While one is armed, the moment map
+  and the 2D Slice are both framed and take the cross cursor. A click on the one the tool is not
+  drawing on moves the tool there and starts the path on that click; a path half drawn is
+  cancelled, with a status line, a finished one stays. The pane that keeps the channels is no
+  longer called "Channels": it stays *2D Slice*.
+- **The PV path shows only where it was drawn or is edited**, while its diagram is open.
+  Right-click the PV diagram row in Session Data ▸ *Show path on all maps* adds a thin line
+  without handles on the other sky maps (off by default, per diagram). Closing or removing the
+  diagram takes the path off every map.
+
 
 ### One colour-map control for the 3-D and 2-D panes of the cube (#997)
 

@@ -165,7 +165,7 @@ The image viewer has the same region list, the same *Region Properties* and
 the same import and export, so the steps above work on a 2-D image too.
 
 The list is also drawn on every pane that shows a map of the cube's sky
-plane: moment maps, line-width maps, the *Channels* pane and the Faraday maps
+plane: moment maps, line-width maps, the channel pane next to a moment map and the Faraday maps
 of an RM synthesis box. You can draw on those panes as on the slice; *Analyse*
 then measures the map in that pane.
 
