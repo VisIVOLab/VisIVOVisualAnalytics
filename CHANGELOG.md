@@ -29,6 +29,17 @@ through a default mask, and every tool takes its parameters in the Inspector.
   nothing on screen in MIP and MinIP. It now acts in Composite and on the isosurface only; in
   MIP and MinIP the box is disabled (*Acts in Composite only*), the choice is kept and
   applies again in Composite.
+### Line-width map gated by S/N and in km/s; baseline and other result cubes saved to Workspace Exports with Open (#998)
+
+- **Line-width map.** A pixel is kept only when the peak of the 3-channel smoothed spectrum is at
+  least 5 times the noise of that same spectrum; fits that fail, are one channel wide or wider than
+  the selected range are blank, and each reason is counted in the Provenance. Widths are in km/s
+  (optical velocity on frequency axes). The fast path says it is biased without a mask.
+- **Baseline output** goes to Workspace Exports as `<source>_baseline_<fit>_<n>.fits` (no longer
+  temporary). The same run again keeps its file; another fit or range takes the next number.
+  Mask 3-D Region, sub-cube export and the lasso masked cube are saved there too. A status-bar
+  *Open* appears after the run; Session Data rows open with right-click Open, or Enter (now in every Session Data tree, as a double-click).
+
 ### Slice tools draw on the moment or on the channel slice; the PV path only where it is used (#1001)
 
 - **Extract Spectrum and the PV path work on both panes.** While one is armed, the moment map

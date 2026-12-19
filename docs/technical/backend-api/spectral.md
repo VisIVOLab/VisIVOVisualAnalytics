@@ -23,15 +23,18 @@ Per-pixel line-width map. Returns both FWHM (Gaussian fit) and equivalent-width 
 ```
 `dataset_id` is required; the other fields default to 0, `false`, `null`.
 `method`: ignored by the JSON route, which always returns both maps; on the binary route `"fwhm"` or `"ew"` selects one.
-`rest_freq_hz`: rest frequency in Hz for velocity-axis conversion (FWHM only).
+`rest_freq_hz`: rest frequency in Hz for a frequency axis (header `RESTFRQ`/`RESTFREQ` when omitted).
+Widths are in km/s whenever the axis allows it: a velocity axis is rescaled from its unit, a frequency axis with a rest frequency uses the optical velocity axis of `/v1/spectral/axis` (`vopt`), not c·Δν/ν₀. Otherwise they stay in the axis unit and `warnings` says so.
 `fast`: a vectorised moment-dispersion FWHM instead of the per-pixel Gaussian fit, much faster on dense bright cubes.
 
 A non-cube dataset is 422; a failed computation is `valid: false` with the reason.
 
-Response: `valid`, `error`, `width`, `height`, `scalar_type`, `fwhm_unit`, `ew_unit`, `bunit`, `fwhm_range_min/max`, `ew_range_min/max`, `fwhm_base64`, `ew_base64`.
+Which pixels have a width: the peak of the 3-channel box-smoothed spectrum over the MAD-σ of the same smoothed, unmasked, full-depth spectrum must be at least 5 (`VISIVO_LINEWIDTH_SNR`; 0 disables the gate), and the width must be above one channel and at most the selected channel range. The other pixels are NaN, for the Gaussian fit, the fast path and the equivalent width. The threshold mask only decides which samples the fit and the sums see.
+
+Response: `valid`, `error`, `width`, `height`, `scalar_type`, `fwhm_unit`, `ew_unit`, `bunit`, `fwhm_range_min/max`, `ew_range_min/max`, `fwhm_base64`, `ew_base64`, `blanked` (per map, `fwhm` and `ew`: counts of `below_snr`, `fit_failed`, `width_out_of_range`) and `warnings` (the same counts as sentences, plus the caveat that the fast path without a mask is biased).
 
 ### `POST /v1/spectral/linewidth/binary`
-Same request. Returns a binary payload: with `method` `"fwhm"` or `"ew"` one frame, otherwise two concatenated frames (FWHM then EW). Each frame is a 12-byte big-endian header of three `uint32` values (rows, columns, flags = 0) followed by little-endian `float32` pixels in row-major order, NaN for masked pixels. Use `BackendClient::parseBinaryFrame()` to decode. The units ride in the headers `X-Fwhm-Unit` and `X-Ew-Unit`, plus `X-Map-Unit` for a single-frame answer. A failed computation is 500.
+Same request. Returns a binary payload: with `method` `"fwhm"` or `"ew"` one frame, otherwise two concatenated frames (FWHM then EW). Each frame is a 12-byte big-endian header of three `uint32` values (rows, columns, flags = 0) followed by little-endian `float32` pixels in row-major order, NaN for masked pixels. Use `BackendClient::parseBinaryFrame()` to decode. The units ride in the headers `X-Fwhm-Unit` and `X-Ew-Unit`, plus `X-Map-Unit` for a single-frame answer, and `X-Linewidth-Notes` (the `warnings`, joined by ` | `). A failed computation is 500.
 
 ### `GET /v1/spectral/linewidth/{dataset_id}`
 One line-width map as a single binary frame, with the same unit headers. Query: `method` (`"fwhm"`, the default, or `"ew"`), `rest_freq_hz`, `fast`, `channel_start`, `channel_end` (0, 0); no threshold mask. It shares the cache with the POST routes, so a map computed there is not computed again.
@@ -57,6 +60,8 @@ Fit and subtract a per-pixel polynomial or median baseline from a spectral cube.
 `session_id` and `dataset_id` are required in the body; the cube is the body's `dataset_id`, looked up in the session of the `X-Visivo-Session` header (the path segments are not used). A non-cube dataset is 422; a failed fit is `valid: false`.
 
 Response: `valid`, `error`, `new_dataset_id` (registered in session — use it directly for moment computation), `width`, `height`, `depth`, `range_min/max`, `poly_order`, `method`, `fit_channels`, `rms_before`, `rms_after`, `output_path`, `warning`.
+
+The cube is written to Workspace Exports (`VISIVO_EXPORTS_DIR`, default `~/.visivo/exports`) as `<source>_baseline_<fit>_<n>.fits`, with `<fit>` `poly<order>` or `median` and `<n>` the first free number from 1 among the baseline cubes of that source (one series, whatever the fit); it is not a temporary file. The header carries `VSBLKEY`, the identity of the run (cube file, channel range, fit, order and line-free channels, and a version of the method): an identical run keeps the file that holds its key (the result is the same, so nothing is replaced, which also spares a file another process holds open) instead of taking a new number. A new result is written under `.partial/` of the exports folder and renamed onto its claimed name only when the run succeeded, so a failed run keeps the earlier file; if the rename is refused (a Windows file in use) the result takes the next number. A half-written file left by an abandoned run goes when its worker ends, and at start-up when it is over an hour old.
 
 ---
 
