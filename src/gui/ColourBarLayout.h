@@ -593,9 +593,15 @@ inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(dou
 /// mask, not a cut, selects the voxels then, and the backend's colour range is
 /// clamped to the data's while the start value is the mask's own lower bound, so
 /// a start value under Min is how the view begins, not something to warn about.
-inline QString thresholdCaption(double threshold, double lo, double hi, bool startsAtMask = false)
+///
+/// @p keepsBelow: a minimum-intensity projection draws the values under the threshold,
+/// so the caption reads "threshold \u2264 x" (#1002).
+inline QString thresholdCaption(double threshold, double lo, double hi, bool startsAtMask = false,
+                                bool keepsBelow = false)
 {
-    QString caption = QStringLiteral("threshold %1").arg(QString::number(threshold, 'g', 3));
+    QString caption = QStringLiteral("threshold %1%2")
+                              .arg(keepsBelow ? QStringLiteral("\u2264 ") : QString(),
+                                   QString::number(threshold, 'g', 3));
     constexpr double kTwoFloatSteps = 2.4e-7;
     if (threshold < lo - kTwoFloatSteps * std::abs(lo)) {
         if (!startsAtMask)

@@ -348,6 +348,8 @@ inline std::size_t applyMask(const float *src, float *dst, const std::array<int,
 /// or the plane (else it reads a few columns only). None when no voxel counts.
 /// ``anyAbove`` (when given) says whether a drawn voxel above the threshold
 /// exists at all: when the sample finds none, the whole cube is scanned for one.
+/// ``below``: the voxels drawn below the threshold instead (a minimum-intensity
+/// projection draws those, #1002).
 /// The "share of voxels above" under the threshold slider of a cube drawn
 /// through its mask: the unmasked share counts the noise the mask leaves out.
 inline std::optional<double> shareAboveMasked(const float *src, const std::array<int, 3> &dims,
@@ -356,7 +358,7 @@ inline std::optional<double> shareAboveMasked(const float *src, const std::array
                                               const std::vector<int> &xs, const std::vector<int> &ys,
                                               const std::vector<int> &zs, double threshold,
                                               double sentinel, std::size_t maxSamples = 1u << 21,
-                                              bool *anyAbove = nullptr)
+                                              bool *anyAbove = nullptr, bool below = false)
 {
     if (anyAbove)
         *anyAbove = false;
@@ -373,7 +375,7 @@ inline std::optional<double> shareAboveMasked(const float *src, const std::array
     const std::size_t mx = static_cast<std::size_t>(maskDims[0]);
     const std::size_t my = static_cast<std::size_t>(maskDims[1]);
     const auto drawnAbove = [&](std::size_t i, float v) {
-        if (!(v > threshold))
+        if (below ? !(v < threshold) : !(v > threshold))
             return false;
         const std::size_t x = i % nx;
         const std::size_t y = (i / nx) % ny;

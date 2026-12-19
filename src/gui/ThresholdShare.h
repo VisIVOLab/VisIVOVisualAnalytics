@@ -19,8 +19,11 @@ namespace visivo {
 /// The share (0..1) of the values above `threshold`, among those that are
 /// finite and above `sentinel` (the value masked voxels carry). A large cube is
 /// read with a stride, about `maxSamples` values. None when no value counts.
+/// `below`: the share under the threshold instead (what a minimum-intensity
+/// projection draws, issue #1002).
 inline std::optional<double> shareAbove(const float *values, std::size_t n, double threshold,
-                                        double sentinel, std::size_t maxSamples = 1u << 21)
+                                        double sentinel, std::size_t maxSamples = 1u << 21,
+                                        bool below = false)
 {
     if (!values || n == 0)
         return std::nullopt;
@@ -32,7 +35,7 @@ inline std::optional<double> shareAbove(const float *values, std::size_t n, doub
         if (!std::isfinite(v) || !(v > sentinel))
             continue;
         ++counted;
-        if (v > threshold)
+        if (below ? v < threshold : v > threshold)
             ++above;
     }
     if (counted == 0)
@@ -43,7 +46,8 @@ inline std::optional<double> shareAbove(const float *values, std::size_t n, doub
 /// "1.0 % of voxels above", with as many digits as a small share needs.
 /// `someAbove`: the data goes above the threshold although the sample found
 /// nothing there (a threshold that keeps a hundred voxels of a large cube).
-inline QString shareAboveText(double share, bool someAbove = false)
+/// `below`: "of voxels below" (MinIP draws the values under the threshold).
+inline QString shareAboveText(double share, bool someAbove = false, bool below = false)
 {
     const double percent = 100.0 * share;
     QString number;
@@ -59,7 +63,8 @@ inline QString shareAboveText(double share, bool someAbove = false)
         number = QString::number(percent, 'f', 1);
     else
         number = QString::number(percent, 'f', 0);
-    return QStringLiteral("%1 % of voxels above").arg(number);
+    return QStringLiteral("%1 % of voxels %2").arg(number, below ? QStringLiteral("below")
+                                                                  : QStringLiteral("above"));
 }
 
 } // namespace visivo

@@ -13,6 +13,20 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### MinIP keeps what lies below the threshold; Cinematic lighting acts in Composite only (#1002)
+
+- **MinIP inverts the threshold.** A MinIP ray carries the smallest value along it, so the
+  usual ramp made the cube vanish at both ends of the slider. The ramp is now opaque at low
+  values, fading to transparent at the threshold, transparent above: the threshold at the
+  top shows the cube, at the bottom nothing. The scale (Linear / Log / Sqrt) and the default
+  mask behave as in the other modes, and the opacity is rebuilt when the blend mode changes.
+  The share under the slider reads *% of voxels below*, the colour-bar caption *threshold ≤ x*.
+  A remote view draws the same ramp.
+- **Cinematic lighting no longer makes the volume disappear.** Its occlusion pass left
+  nothing on screen in MIP and MinIP. It now acts in Composite and on the isosurface only; in
+  MIP and MinIP the box is disabled (*Acts in Composite only*), the choice is kept and
+  applies again in Composite.
+
 ### One colour-map control for the 3-D and 2-D panes of the cube (#997)
 
 - **The 3-D pane has the colour-map swatch in its header**, as the slice and the 2-D

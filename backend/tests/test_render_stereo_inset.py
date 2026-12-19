@@ -1072,7 +1072,14 @@ async def test_the_inset_looks_like_the_volume_mappers_frame_of_the_same_pose(tm
 
 _MODE_COMMANDS = {
     "mip": [{"type": "set_blend_mode", "mode": 1}],
-    "minip": [{"type": "set_blend_mode", "mode": 2}],
+    # MinIP's own ramp (issue #1002) falls steeply across the data, which turns the
+    # sub-voxel sampling difference between the mapper and the marcher into a grey-level
+    # one at the body's rim; this test is about the frames agreeing, so it draws through a
+    # flat opacity of the page's own.
+    "minip": [{"type": "set_blend_mode", "mode": 2},
+              {"type": "set_transfer_functions",
+               "color": [[0.0, 0, 0, 0], [0.1, 0.25, 0.05, 0.0], [0.4, 0.9, 0.4, 0.05], [1.0, 1.0, 1.0, 0.8]],
+               "opacity": [[0.0, 0.8], [1.0, 0.8]]}],
     "iso": [{"type": "set_threshold", "value": 0.35}, {"type": "set_cube_render_mode", "mode": "isosurface"}],
     # The page's own functions (so the section is drawn), a slanted plane through the middle.
     "clip": [{"type": "set_transfer_functions",

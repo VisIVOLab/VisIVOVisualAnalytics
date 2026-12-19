@@ -130,6 +130,7 @@
 #include "TestClusterConnection.h"
 #include "TestBusyFeedback.h"
 #include "TestThresholdShare.h"
+#include "TestVolumeOpacityRamp.h"
 #include "TestLayerCardGeometry.h"
 #include "TestLayerBlend.h"
 #include "TestFieldOverlay.h"
@@ -299,6 +300,7 @@ int main(int argc, char *argv[])
     { TestDockRowLayout    t; status |= QTest::qExec(&t, argc, argv); }
     { TestRecentReopen     t; status |= QTest::qExec(&t, argc, argv); }
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestVolumeOpacityRamp t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarLayout  t; status |= QTest::qExec(&t, argc, argv); }
     { TestCameraFraming    t; status |= QTest::qExec(&t, argc, argv); }

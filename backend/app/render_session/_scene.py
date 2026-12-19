@@ -267,7 +267,8 @@ class SceneMixin:
         # ── 3. Transfer functions — driven by view state ─────────────
         self._color_tf   = _build_color_tf(self.view.volume_lut_name, vmin, vmax)
         self._opacity_tf = _build_opacity_tf(vmin, vmax, self.view.threshold,
-                                             self._drawn_through_mask())
+                                             self._drawn_through_mask(),
+                                             int(self.view.blend_mode))
 
         prop = vtk.vtkVolumeProperty()
         prop.SetColor(self._color_tf)
