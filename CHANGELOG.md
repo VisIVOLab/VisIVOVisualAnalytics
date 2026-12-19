@@ -13,6 +13,30 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Line-width map gated by S/N and in km/s; baseline and other result cubes saved to Workspace Exports with Open (#998)
+
+- **Line-width map.** A pixel is kept only when the peak of the 3-channel smoothed spectrum is at
+  least 5 times the noise of that same spectrum; fits that fail, are one channel wide or wider than
+  the selected range are blank, and each reason is counted in the Provenance. Widths are in km/s
+  (optical velocity on frequency axes). The fast path says it is biased without a mask.
+- **Baseline output** goes to Workspace Exports as `<source>_baseline_<fit>_<n>.fits` (no longer
+  temporary). The same run again keeps its file; another fit or range takes the next number.
+  Mask 3-D Region, sub-cube export and the lasso masked cube are saved there too. A status-bar
+  *Open* appears after the run; Session Data rows open with right-click Open, or Enter (now in every Session Data tree, as a double-click).
+
+### Slice tools draw on the moment or on the channel slice; the PV path only where it is used (#1001)
+
+- **Extract Spectrum and the PV path work on both panes.** While one is armed, the moment map
+  and the 2D Slice are both framed and take the cross cursor. A click on the one the tool is not
+  drawing on moves the tool there and starts the path on that click; a path half drawn is
+  cancelled, with a status line, a finished one stays. The pane that keeps the channels is no
+  longer called "Channels": it stays *2D Slice*.
+- **The PV path shows only where it was drawn or is edited**, while its diagram is open.
+  Right-click the PV diagram row in Session Data ▸ *Show path on all maps* adds a thin line
+  without handles on the other sky maps (off by default, per diagram). Closing or removing the
+  diagram takes the path off every map.
+
+
 ### One colour-map control for the 3-D and 2-D panes of the cube (#997)
 
 - **The 3-D pane has the colour-map swatch in its header**, as the slice and the 2-D

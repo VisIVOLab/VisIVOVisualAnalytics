@@ -3,6 +3,7 @@
   "headers": [
     "X-Ew-Unit",
     "X-Fwhm-Unit",
+    "X-Linewidth-Notes",
     "X-Map-Unit",
     "X-Request-ID",
     "X-Soda-Applied",

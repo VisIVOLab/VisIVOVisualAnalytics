@@ -160,6 +160,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
             pv->disconnect(this);
             this->pvDiagramWidget = nullptr;
             this->m_pvProductId.clear();
+            this->m_pvPathOnAllMaps = false;   // per diagram
             this->clearPv();
             if (this->active2dWin())
                 this->active2dWin()->Render();

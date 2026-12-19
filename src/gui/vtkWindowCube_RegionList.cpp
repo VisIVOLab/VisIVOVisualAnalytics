@@ -1544,7 +1544,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     // own name to it.
     QString statsScope = surface.text;
     if (onChannels)
-        statsScope += u" (Channels pane)"_s;
+        statsScope += u" (2D Slice pane)"_s;
     else if (!paneProduct.isEmpty())
         statsScope += u" (pane %1)"_s.arg(paneSlot + 1);
     // The measured region goes into the product, so opening its Session Data

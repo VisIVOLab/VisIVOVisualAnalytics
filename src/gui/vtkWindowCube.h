@@ -26,6 +26,7 @@
 #include "CubeOpenPreviewTask.h"
 #include "CubeStatRows.h"
 #include "LutScale.h"
+#include "SliceToolRules.h"
 #include "MomentDisplayRange.h"
 #include "PaneGrid.h"
 #include "ProfileWidget.h"
@@ -1199,6 +1200,14 @@ private:
     /// user cannot select another pane (to reach its controls) without silently
     /// making the armed tool inert.
     bool paneIsArmedTarget(int slot) const;
+    /// What an armed tool listens to (visivo::slicetool::ToolFamily), and what the pane
+    /// shows as far as the tools care (#1001): the one place the two meet.
+    visivo::slicetool::ToolFamily armedToolFamily() const;
+    visivo::slicetool::PaneFacts slicePaneFacts(int slot) const;
+    /// A press on a pane that is not the one the slice tool draws on moves the tool there
+    /// (the swap arming does), through ONE path for every slice tool. Returns the slot the
+    /// slice is in afterwards, or -1 when the press needs no move.
+    int retargetSliceToolTo(int slot);
     /// Un-arm every armed interaction tool. True if any was armed (Esc).
     bool disarmArmedTools();
     /// The action of a cube pointer tool (the list is visivo::kCubePointerTools).
@@ -1660,6 +1669,11 @@ private:
     // is swallowed (press + release + the trailing double-click), so an armed tool
     // fires only on the NEXT, separate click — not on the activating click.
     QPointer<QWidget> m_paneActivationGesture;
+    // A press swallowed because it moved the slice tool to another pane (#1001): the release of
+    // that gesture arrives on the old widget and goes to the slice, which got the press.
+    QPointer<QWidget> m_retargetFrom;
+    QPointer<QWidget> m_retargetTo;
+    bool m_retargetReleased{ false };   ///< the button came up before the move was done
     void maximizePane(int slot);
     void restorePaneMaximize();
     void saveLayoutSettings();                 ///< §4.3 (layout_v2/cube/)
@@ -1797,8 +1811,23 @@ protected:
     QPointer<ResultPlotRow> m_resultRow;
     /// The products whose result is a tab of m_resultRow (#1005): show, put away, reopen, Remove.
     ResultTabs m_resultTabs;
-    void completeBaselineProduct(const QString &productId, const QString &newDatasetId,
-                                 const QString &outputPath, const QString &summary);
+    // ── A cube a tool wrote into Workspace Exports (#998): baseline, box mask, sub-cube,
+    // lasso mask. One Session Data record of it, and one way to open it. ───────────────────
+    /// Register (or, with the same @p stableId, update) the row of the cube at @p outputPath,
+    /// dataset @p datasetId of this session. @p recipe is how it was made. The row owns the
+    /// dataset (removing it frees it); the file is a Workspace Export and stays.
+    QString recordResultCube(const QString &kind, const QString &label, const QString &outputPath,
+                             const QString &datasetId, const QVariantMap &recipe,
+                             const QString &stableId = QString(),
+                             const QList<ReplayStep> &replay = {},
+                             const QString &replayCaveat = QString());
+    /// Open the cube of row @p productId in a new cube window: what Open, Enter and the
+    /// right-click menu do.
+    void openResultCube(const QString &productId);
+    /// Say in the status bar that a result cube was saved, with an Open button beside the
+    /// message for a while (no dialog: the work goes on). @p text is one line.
+    void announceResultCube(const QString &text, const QString &productId);
+    QPointer<QPushButton> m_resultOpenButton;   ///< the Open of the last announcement
     /// Undo a half-started switch to remote rendering (guard, ticker, buttons,
     /// mode badge) and say why in the banner.
     void abortRemoteSwitch(const QString &reason);
@@ -2739,7 +2768,7 @@ protected:
     /// The line-width map as a product pane (a float map, as a moment is).
     void addLinewidthProduct(const QByteArray &data, int width, int height,
                              const QString &label, const QString &unit,
-                             const QVariantMap &recipe);
+                             const QVariantMap &recipe, const QString &notes = {});
     /// The cube is loading: a spectral tool cannot start; the block says so.
     QString spectralToolBlocker() const;
     void setChannelMapsToolOn(bool on);
@@ -2815,6 +2844,20 @@ protected:
     /// Diagram again) to edit it: it then stays on until it is switched off. Without it, the
     /// tool goes off when a result arrives and the path is idle.
     bool m_pvResumedEditing{ false };
+    /// Where the PV path was drawn or last edited: the product id of the map the slice wore
+    /// (empty = the channels). Unset for a path that came from elsewhere (the headset, a
+    /// recipe): then it is the slice's. Other maps show nothing unless the option below is on.
+    std::optional<QString> m_pvPathSurface;
+    /// "Show path on all maps" (right-click on the PV row): a thin line on the other sky maps.
+    /// Per PV diagram: it goes off with the diagram.
+    bool m_pvPathOnAllMaps{ false };
+    /// The slice's own surface: the map it wears, or empty for the channels.
+    QString sliceSurfaceKey() const { return m_sliceBackdropProductId; }
+    /// The surface a map pane shows (the channels mirror reads as the channels).
+    QString paneSurfaceKey(int slot) const;
+    /// The PV diagram is open: in a pane, or its path is being drawn or edited, or its first
+    /// diagram is on the way.
+    bool pvDiagramOpen() const;
 
     // ── SAMP actions (issue #130, vtkWindowCube_Samp.cpp) ────────────────────
     /// The SAMP menu (this cube, the clicked position) and the click watch on
@@ -4070,6 +4113,11 @@ protected:
     /// Products that can be the slice background: image products covering the
     /// whole field on the slice's pixel grid. Pairs of (product id, label).
     QList<QPair<QString, QString>> sliceBackdropCandidates() const;
+    /// One product of that list, without building it (the pane rules ask on every event).
+    bool isSliceBackdropCandidate(const QString &productId) const;
+    /// The slice's pixel grid the candidates are compared with.
+    void sliceGridDims(int dims[3]) const;
+    bool fitsSliceGrid(const QString &key, const Product2D &p, const int dims[3]) const;
     /// Drops the background if its product is gone.
     void refreshSliceBackdropCombo();
     /// A visible pane showing a map the slice can take as background (active

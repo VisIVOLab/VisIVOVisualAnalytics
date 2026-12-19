@@ -7,9 +7,12 @@
 // blocks only show the fields; these decide what a field value means and whether
 // the run may start, so the same answer holds wherever a tool is run from.
 
+#include <QCryptographicHash>
+#include <QFileInfo>
 #include <QHash>
 #include <QPair>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -256,6 +259,95 @@ inline bool shapeCompatible(const StackEntry &e, const StackShape &ref)
 inline bool stackReady(int checked)
 {
     return checked >= 2;
+}
+
+// ── A cube a tool saved (issue #998) ─────────────────────────────────────────
+// Baseline, Mask 3-D Region, Export Sub-Cube and the lasso's masked cube each write a
+// cube into the backend's Workspace Exports. They share one record of it in Session
+// Data and one way to open it; what that record holds and how a derived cube is named
+// are decided here.
+
+/// What the Session Data row of a saved cube keeps. "Output path" is what Open, Enter
+/// and the right-click menu use; "Storage" says the file is a Workspace Export, which
+/// removing the row never deletes. @p extra is the tool's own recipe, kept as it is.
+inline QVariantMap resultCubeParams(const QString &outputPath, const QString &datasetId,
+                                    const QVariantMap &extra = {})
+{
+    QVariantMap p = extra;
+    p.insert(u"Output path"_s, outputPath);
+    if (!datasetId.isEmpty())
+        p.insert(u"New dataset ID"_s, datasetId);
+    p.insert(u"File"_s, QFileInfo(outputPath).fileName());
+    p.insert(u"Storage"_s, u"Workspace Exports"_s);
+    return p;
+}
+
+/// "Baseline-subtracted cube 2 (WALLABY.fits)": @p base, the number @p n and the cube it was
+/// made from. The number is the one in the saved file's name, so the row and the file in
+/// Workspace Exports carry the same one; a run not saved yet (n <= 0) has none.
+inline QString numberedProductLabel(const QString &base, int n, const QString &source)
+{
+    return n > 0 ? u"%1 %2 (%3)"_s.arg(base).arg(n).arg(source) : u"%1 (%2)"_s.arg(base, source);
+}
+
+/// The number the backend gave a saved result, from its name ("WALLABY_baseline_poly1_2.fits"
+/// is 2), or 0 when the name has none.
+inline int exportNumber(const QString &path)
+{
+    static const QRegularExpression re(u"_(\\d+)\\.fits$"_s,
+                                       QRegularExpression::CaseInsensitiveOption);
+    const auto m = re.match(QFileInfo(path).fileName());
+    return m.hasMatch() ? m.captured(1).toInt() : 0;
+}
+
+/// Line-free ranges sorted and merged (overlapping or touching ranges become one), so that
+/// the same channels written two ways are one selection, as the backend reads them.
+inline QVector<QPair<int, int>> normalizedRanges(QVector<QPair<int, int>> ranges)
+{
+    std::sort(ranges.begin(), ranges.end());
+    QVector<QPair<int, int>> merged;
+    for (const auto &r : std::as_const(ranges)) {
+        if (!merged.isEmpty() && r.first <= merged.last().second + 1)
+            merged.last().second = std::max(merged.last().second, r.second);
+        else
+            merged.append(r);
+    }
+    return merged;
+}
+
+/// A short stable key of a run's parameters: the same parameters give the same key,
+/// so a repeated run finds its own Session Data row and updates it.
+inline QString runKey(const QStringList &parts)
+{
+    const QByteArray hash = QCryptographicHash::hash(parts.join(u'\x1f').toUtf8(),
+                                                     QCryptographicHash::Sha1);
+    return QString::fromLatin1(hash.toHex().left(10));
+}
+
+/// A cube of the session that a Session Data row made (its id on the backend and its file).
+struct DerivedCube
+{
+    QString label;      ///< the row's name
+    QString datasetId;
+    QString path;
+};
+
+/// The Session Data name of the cube @p datasetId / @p path, or empty when no row made
+/// it. A pick list names a derived cube by this, not by its file name. The file is
+/// matched through @p canonical (QFileInfo::canonicalFilePath in the app) so that the
+/// cube opened again from its file, under a second id, keeps its row's name.
+inline QString derivedCubeName(const QVector<DerivedCube> &derived, const QString &datasetId,
+                               const QString &path,
+                               const std::function<QString(const QString &)> &canonical)
+{
+    const QString canon = path.isEmpty() ? QString() : canonical(path);
+    for (const DerivedCube &d : derived) {
+        if (!datasetId.isEmpty() && d.datasetId == datasetId)
+            return d.label;
+        if (!canon.isEmpty() && !d.path.isEmpty() && canonical(d.path) == canon)
+            return d.label;
+    }
+    return {};
 }
 
 }   // namespace visivo::spectral

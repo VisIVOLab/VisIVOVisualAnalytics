@@ -93,7 +93,12 @@ _render_mounted = False
 async def _lifespan(_app: "FastAPI"):
     # Multi-user mode fails closed on filesystem access. Say so at boot rather
     # than letting the operator discover it as an unexplained 404 per request.
-    from .dependencies import data_roots  # noqa: PLC0415 – avoids an import cycle
+    from .dependencies import data_roots, sweep_partial_exports  # noqa: PLC0415 – avoids an import cycle
+    # Half-written results an earlier run left in <exports>/.partial go at start.
+    try:
+        sweep_partial_exports()
+    except Exception as exc:  # noqa: BLE001 - housekeeping must not stop the start
+        logging.getLogger("visivo.backend").warning("[startup] partial exports sweep: %s", exc)
     if data_roots() is None:
         logging.getLogger("visivo.backend").warning(
             "[startup] VISIVO_TOKENS is set but VISIVO_DATA_ROOTS is not: "

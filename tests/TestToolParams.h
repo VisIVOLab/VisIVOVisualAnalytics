@@ -31,6 +31,11 @@ private slots:
     void stackEntries_oneRowPerFileCurrentWins();
     void stackEntries_shapeDecidesWhoCanJoin();
     void stackReady_needsTwo();
+    void resultCube_recordKeepsTheFileAndSaysWorkspaceExports();
+    void resultCube_labelsAreNumberedPerSource();
+    void resultCube_equivalentRangesAreOneSelection();
+    void resultCube_sameParametersSameKey();
+    void resultCube_pickerNamesADerivedCubeLikeItsRow();
     void spectralTools_goWithTheSpectralAxis();
 
     void provenanceWrap_breaksAfterSeparators();

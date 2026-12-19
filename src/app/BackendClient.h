@@ -1296,6 +1296,9 @@ struct BackendLinewidthResult
     int height{ 0 };
     QString fwhmUnit;
     QString ewUnit;
+    /// What the map is and why pixels are blank: the count of each reason, and the
+    /// caveats of the method (the fast path without a mask is biased), joined by " | ".
+    QString notes;
     QString bunit;
     double fwhmRangeMin{ 0. };
     double fwhmRangeMax{ 0. };

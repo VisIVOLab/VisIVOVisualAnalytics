@@ -22,7 +22,10 @@ LinewidthBlock::LinewidthBlock(int depth, double initialThreshold, const QString
     , m_axis(sp::classifyAxis(axisType, axisUnit))
 {
     addNote(u"A map of the line's width at each pixel, from the spectrum along the third "
-            u"axis. The map opens as a product pane and a Session Data row."_s);
+            u"axis, in km/s when the axis has a rest frequency or is a velocity. A pixel with "
+            u"no line (a peak under 5 times the noise of its 3-channel smoothed spectrum) or "
+            u"a width outside one channel to the selected range is left blank. The map opens "
+            u"as a product pane and a Session Data row."_s);
 
     addSection(u"Method"_s);
     auto *axisInfo = new QLabel(sp::axisLabel(m_axis)
@@ -41,9 +44,9 @@ LinewidthBlock::LinewidthBlock(int depth, double initialThreshold, const QString
     m_method->addItem(u"FWHM, moment-2 (fast)"_s, u"fwhm_fast"_s);
     m_method->addItem(u"Equivalent width (fast)"_s, u"ew"_s);
     m_method->setToolTip(
-            u"FWHM (Gaussian fit): 2.3548·σ from a per-pixel Gaussian + baseline fit. "
-            u"Exact for Gaussian-like emission, and the only one that costs a fit per "
-            u"pixel.\n\n"
+            u"FWHM (Gaussian fit): 2.3548·σ from a per-pixel Gaussian fit; no baseline is "
+            u"fitted, so subtract one first if the continuum is not flat. Exact for "
+            u"Gaussian-like emission, and the only one that costs a fit per pixel.\n\n"
             u"FWHM (moment-2): 2.3548·√M2, the intensity-weighted velocity dispersion. "
             u"Vectorised, so seconds instead of minutes; it differs from the fit where "
             u"the profile is non-Gaussian (double-horned, self-absorbed, blended).\n\n"
@@ -76,6 +79,9 @@ LinewidthBlock::LinewidthBlock(int depth, double initialThreshold, const QString
 
     addSection(u"Mask"_s);
     m_mask = new QCheckBox(u"Enable threshold mask"_s);
+    m_mask->setToolTip(u"Leave out the samples under the threshold from the fit and the sums. "
+                       u"Which pixels have a line is decided before, on the unmasked spectrum, "
+                       u"so the mask never removes a bright source."_s);
     addRow(QString(), m_mask);
     m_threshold = new QDoubleSpinBox;
     m_threshold->setRange(-1.0e30, 1.0e30);

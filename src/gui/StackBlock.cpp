@@ -95,13 +95,16 @@ void StackBlock::setDatasets(const QVector<sp::StackEntry> &all)
         auto *item = new QListWidgetItem(name + suffix, m_list);
         item->setData(Qt::UserRole, e.datasetId);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        if (!e.path.isEmpty())
+            item->setToolTip(e.path);
         if (!sp::shapeCompatible(e, ref)) {
             // Kept visible so the user sees why a known cube is not selectable.
             item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
             item->setToolTip(u"Shape %1×%2×%3 differs from the reference %4×%5×%6, so it "
                              u"cannot be stacked with it."_s
                                      .arg(e.width).arg(e.height).arg(e.depth)
-                                     .arg(ref.width).arg(ref.height).arg(ref.depth));
+                                     .arg(ref.width).arg(ref.height).arg(ref.depth)
+                             + (e.path.isEmpty() ? QString() : u"\n"_s + e.path));
             item->setCheckState(Qt::Unchecked);
         } else {
             const bool on = firstFill ? e.datasetId == m_currentId : checked.contains(e.datasetId);

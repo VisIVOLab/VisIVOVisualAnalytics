@@ -2515,6 +2515,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                             [this]() {
                                 this->pvDiagramWidget = nullptr;
                                 this->m_pvProductId.clear();
+                                this->m_pvPathOnAllMaps = false;   // per diagram
                                 // Its contours went with it.
                                 this->refreshContourTargets();
                                 // Window closed → remove the path overlay from
@@ -5169,9 +5170,22 @@ std::array<double, 4> vtkWindowCube::pvSkyMatrixOrHeader() const
 void vtkWindowCube::refreshPvOverlay()
 {
     // Drawn in world coordinates where cube pixel (x, y) sits at (x, y).
-    // Kept on screen while a diagram shows it, or while its first diagram computes.
-    const bool keepingForPlotWindow = (this->pvDiagramWidget != nullptr)
-            || (this->pvValid && this->pvController && this->pvController->isBusy());
+    // On screen while its diagram is open in a pane, while it is drawn or edited, or while its
+    // first diagram computes (#1001: a diagram closed in its pane takes the path with it).
+    const bool keepingForPlotWindow = this->pvDiagramOpen();
+    // Where it was drawn or last edited: the slice's own surface while the tool is on.
+    if (this->pvModeActive)
+        this->m_pvPathSurface = this->sliceSurfaceKey();
+    // The slice wears the path in full where it was drawn; on another surface only a thin line,
+    // and only when asked for.
+    using visivo::slicetool::PathLook;
+    const PathLook sliceLook = visivo::slicetool::pathLook(
+            keepingForPlotWindow,
+            !this->m_pvPathSurface || *this->m_pvPathSurface == this->sliceSurfaceKey(),
+            this->m_pvPathOnAllMaps);
+    // The legacy moment window is never where it was drawn.
+    const PathLook momentLook = visivo::slicetool::pathLook(keepingForPlotWindow, false,
+                                                            this->m_pvPathOnAllMaps);
     std::vector<std::array<double, 2>> control = this->pvPolylineVertices;
     // The hovering cursor extends the path only while it is being drawn.
     if (this->pvModeActive && this->pvDragging && this->pvCursorValid
@@ -5181,13 +5195,14 @@ void vtkWindowCube::refreshPvOverlay()
     const auto path = this->m_pvSmooth ? pvpath::smoothed(control, pvpath::kSmoothSamplesPerSegment) : control;
     const bool editing = this->pvEditing();
 
-    const auto updateLine = [&](vtkImageData *imageData, vtkPoints *points, vtkCellArray *cells,
+    const auto updateLine = [&](PathLook look, vtkImageData *imageData, vtkPoints *points,
+                                vtkCellArray *cells,
                                 vtkPolyData *polyData, vtkActor *actor, vtkPoints *upperPoints,
                                 vtkCellArray *upperCells, vtkPolyData *upperData,
                                 vtkActor *upperActor, vtkPoints *lowerPoints,
                                 vtkCellArray *lowerCells, vtkPolyData *lowerData,
                                 vtkActor *lowerActor) {
-        if (!imageData || (!this->pvModeActive && !keepingForPlotWindow) || path.size() < 2) {
+        if (!imageData || look == PathLook::Hidden || path.size() < 2) {
             actor->VisibilityOff();
             upperActor->VisibilityOff();
             lowerActor->VisibilityOff();
@@ -5204,7 +5219,7 @@ void vtkWindowCube::refreshPvOverlay()
         polyData->Modified();
         actor->VisibilityOn();
 
-        if (this->pvWidthPixels <= 1) {
+        if (this->pvWidthPixels <= 1 || look != PathLook::Full) {
             upperActor->VisibilityOff();
             lowerActor->VisibilityOff();
             return;
@@ -5238,12 +5253,14 @@ void vtkWindowCube::refreshPvOverlay()
         lowerActor->VisibilityOn();
     };
 
-    updateLine(vtkImageData::SafeDownCast(this->remoteSliceDisplaySource->GetOutputDataObject(0)),
+    updateLine(sliceLook,
+               vtkImageData::SafeDownCast(this->remoteSliceDisplaySource->GetOutputDataObject(0)),
                this->slicePvPoints, this->slicePvCells, this->slicePvData, this->slicePvActor,
                this->slicePvUpperPoints, this->slicePvUpperCells, this->slicePvUpperData,
                this->slicePvUpperActor, this->slicePvLowerPoints, this->slicePvLowerCells,
                this->slicePvLowerData, this->slicePvLowerActor);
-    updateLine(vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0)),
+    updateLine(momentLook,
+               vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0)),
                this->momentPvPoints, this->momentPvCells, this->momentPvData, this->momentPvActor,
                this->momentPvUpperPoints, this->momentPvUpperCells, this->momentPvUpperData,
                this->momentPvUpperActor, this->momentPvLowerPoints, this->momentPvLowerCells,
@@ -5260,19 +5277,18 @@ void vtkWindowCube::refreshPvOverlay()
     }
     this->slicePvHandlePoints->Modified();
     this->slicePvHandleData->Modified();
-    this->slicePvHandleActor->SetVisibility(editing);
+    this->slicePvHandleActor->SetVisibility(editing && sliceLook == PathLook::Full);
     // The vertices numbered, while the path is on view (editing or not): the
     // numbers are how the path is followed against the diagram's offset axis.
     this->refreshPvVertexLabels(this->pvPolylineVertices,
-                                (this->pvModeActive || keepingForPlotWindow)
-                                        && !this->pvPolylineVertices.empty());
+                                sliceLook == PathLook::Full && !this->pvPolylineVertices.empty());
 
     // The same path on the map panes of this field (channels, moments): the cut
     // is seen against every view of the data, as in kpvslice.
     // The COMMITTED path (no hover segment): the panes follow edits, not every
     // mouse move, which would re-render each of them for nothing.
     const auto committed = this->pvEffectivePath();
-    const bool pathShown = (this->pvModeActive || keepingForPlotWindow) && committed.size() >= 2;
+    const bool pathShown = keepingForPlotWindow && committed.size() >= 2;
     this->refreshPaneOverlayPaths(pathShown ? committed : std::vector<std::array<double, 2>>{});
 
     // The Delete key is bound to an action the gate enables, and a disabled
@@ -5296,6 +5312,7 @@ void vtkWindowCube::clearPv()
     this->slicePvHandleActor->VisibilityOff();
     this->refreshPvVertexLabels({}, false);
     this->refreshPaneOverlayPaths({});
+    this->m_pvPathSurface.reset();
     this->m_pvEdit = PvEdit::None;
     this->momentPvActor->VisibilityOff();
     this->momentPvUpperActor->VisibilityOff();
@@ -5583,22 +5600,17 @@ void vtkWindowCube::exportSubCubeAsFits()
                                  return;
                              }
                              emit self->workspaceExportsChanged();
-                             self->holdBackendDataset(r.newDatasetId);   // freed with this window
-                             const QString msg =
-                                     u"Sub-cube saved to the Workspace Exports.\n\n"
-                                     u"Filename: %1\n"
-                                     u"Path: %2\n"
-                                     u"Shape: %3 × %4 × %5 (W × H × channels)\n\n"
-                                     u"Browse / download / delete from the\n"
-                                     u"Workspace Exports panel in the Data Hub.\n"
-                                     u"This sub-cube is also available in the current\n"
-                                     u"session as dataset '%6'."_s
-                                     .arg(r.workspaceFilename, r.outputPath)
-                                     .arg(r.width).arg(r.height).arg(r.depth)
-                                     .arg(r.newDatasetId);
-                             QMessageBox::information(dlgPtr ? static_cast<QWidget *>(dlgPtr)
-                                                             : static_cast<QWidget *>(self),
-                                                      u"Export Sub-Cube"_s, msg);
+                             // A row of Session Data, which owns the dataset and opens the file.
+                             const QString rowId = self->recordResultCube(
+                                     u"subcube"_s, u"Sub-cube: %1"_s.arg(r.workspaceFilename),
+                                     r.outputPath, r.newDatasetId,
+                                     { { u"Shape"_s, u"%1 × %2 × %3 (W×H×D)"_s.arg(r.width)
+                                                             .arg(r.height).arg(r.depth) } });
+                             self->announceResultCube(
+                                     u"Sub-cube saved in Workspace Exports as %1 (%2 × %3 × %4)."_s
+                                             .arg(r.workspaceFilename).arg(r.width).arg(r.height)
+                                             .arg(r.depth),
+                                     rowId);
                          });
         watcher->setFuture(QtConcurrent::run(
                 [url, token, sessionId, datasetId, b, basename, displayUnit]() {
@@ -5779,7 +5791,7 @@ void vtkWindowCube::maskCubeRegion3d()
 
         auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
         QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
-                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId]() mutable {
+                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId, mode]() mutable {
                              const auto r = watcher->result();
                              watcher->deleteLater();
                              visivo::closeToolProgressSheet(sheetPtr);
@@ -5806,16 +5818,17 @@ void vtkWindowCube::maskCubeRegion3d()
                                  return;
                              }
                              emit self->workspaceExportsChanged();
-                             self->holdBackendDataset(r.newDatasetId);   // freed with this window
-                             QMessageBox::information(owner, u"Mask 3-D Region"_s,
-                                 u"Masked cube saved to the Workspace Exports and registered "
-                                 u"in this session as '%1'.\n\n"
-                                 u"Filename: %2\n"
-                                 u"Shape: %3 × %4 × %5 (W × H × channels)\n\n"
-                                 u"Open it from the Workspace Exports panel in the Data Hub to "
-                                 u"volume-render, moment-map or profile just the selection."_s
-                                 .arg(r.newDatasetId, r.workspaceFilename)
-                                 .arg(r.width).arg(r.height).arg(r.depth));
+                             const QString rowId = self->recordResultCube(
+                                     u"cubemask"_s, u"Masked cube: %1"_s.arg(r.workspaceFilename),
+                                     r.outputPath, r.newDatasetId,
+                                     { { u"Mode"_s, mode },
+                                       { u"Shape"_s, u"%1 × %2 × %3 (W×H×D)"_s.arg(r.width)
+                                                             .arg(r.height).arg(r.depth) } });
+                             self->announceResultCube(
+                                     u"Masked cube saved in Workspace Exports as %1 (%2 × %3 × %4)."_s
+                                             .arg(r.workspaceFilename).arg(r.width).arg(r.height)
+                                             .arg(r.depth),
+                                     rowId);
                          });
         watcher->setFuture(QtConcurrent::run(
                 [url, token, sessionId, datasetId, b, mode]() {
@@ -10023,10 +10036,9 @@ void vtkWindowCube::setSliceRangeLocked(bool locked)
     }
 }
 
-QList<QPair<QString, QString>> vtkWindowCube::sliceBackdropCandidates() const
+void vtkWindowCube::sliceGridDims(int dims[3]) const
 {
-    QList<QPair<QString, QString>> out;
-    int dims[3] = { 0, 0, 0 };
+    dims[0] = dims[1] = dims[2] = 0;
     if (auto *slice = vtkImageData::SafeDownCast(
                 this->remoteSliceDisplaySource->GetOutputDataObject(0)))
         slice->GetDimensions(dims);
@@ -10035,15 +10047,36 @@ QList<QPair<QString, QString>> vtkWindowCube::sliceBackdropCandidates() const
         dims[0] = this->m_displayedSliceGrid[0];
         dims[1] = this->m_displayedSliceGrid[1];
     }
-    const QString mirror = channelMirrorId();
+}
+
+bool vtkWindowCube::fitsSliceGrid(const QString &key, const Product2D &p, const int dims[3]) const
+{
+    if (!p.imageData || p.hasRegionOrigin || key == channelMirrorId() || isVariableRow(key))
+        return false;   // a cropped map is not on the slice's pixel grid; channels are channels
+    int pd[3] = { 0, 0, 0 };
+    p.imageData->GetDimensions(pd);
+    return !(dims[0] > 1 && (pd[0] != dims[0] || pd[1] != dims[1]));
+}
+
+bool vtkWindowCube::isSliceBackdropCandidate(const QString &productId) const
+{
+    const auto it = m_products2d.constFind(productId);
+    if (it == m_products2d.constEnd())
+        return false;
+    int dims[3];
+    sliceGridDims(dims);
+    return fitsSliceGrid(it.key(), it.value(), dims);
+}
+
+QList<QPair<QString, QString>> vtkWindowCube::sliceBackdropCandidates() const
+{
+    QList<QPair<QString, QString>> out;
+    int dims[3];
+    sliceGridDims(dims);
     for (auto it = m_products2d.constBegin(); it != m_products2d.constEnd(); ++it) {
-        const Product2D &p = it.value();
-        if (!p.imageData || p.hasRegionOrigin || it.key() == mirror || isVariableRow(it.key()))
-            continue;   // a cropped map is not on the slice's pixel grid; channels are channels
-        int pd[3] = { 0, 0, 0 };
-        p.imageData->GetDimensions(pd);
-        if (dims[0] > 1 && (pd[0] != dims[0] || pd[1] != dims[1]))
+        if (!fitsSliceGrid(it.key(), it.value(), dims))
             continue;
+        const Product2D &p = it.value();
         out.append({ it.key(), p.label.isEmpty() ? it.key() : p.label });
     }
     std::sort(out.begin(), out.end(),
@@ -10099,19 +10132,48 @@ void vtkWindowCube::updateChannelMirror(vtkImageData *img, double lo, double hi)
         }
 }
 
+QString vtkWindowCube::paneSurfaceKey(int slot) const
+{
+    // The channels mirror shows the channels: the surface the slice has with no map.
+    const QString &id = m_slots[slot].view.productId;
+    return id == channelMirrorId() ? QString() : id;
+}
+
+bool vtkWindowCube::pvDiagramOpen() const
+{
+    // In a pane's view, visible or not: a pane hidden by a maximise or a smaller layout still
+    // holds the diagram. A pane switched to another view parks the diagram (the widget and its
+    // product stay): the path is hidden while it is parked, its vertices and the "all maps"
+    // option are kept with the diagram, and both come back when a pane shows it again or when
+    // the tool is armed over it (Edit path resumes the path). Removing the product clears all.
+    bool inPane = false;
+    if (!m_pvProductId.isEmpty() && this->pvDiagramWidget)
+        for (int i = 0; i < 4; ++i)
+            if (m_slots[i].view == PaneView{ ViewId::Product, m_pvProductId })
+                inPane = true;
+    return this->pvModeActive || inPane
+            || (this->pvValid && this->pvController && this->pvController->isBusy());
+}
+
 void vtkWindowCube::refreshPaneOverlayPaths(const std::vector<std::array<double, 2>> &path)
 {
-    // Only maps on the slice's own pixel grid: the path is in those pixels.
+    // Only maps on the slice's own pixel grid: the path is in those pixels. Of those, the one
+    // it was drawn on wears it; the others only when the user asked (#1001).
     QSet<QString> sameGrid;
     for (const auto &c : sliceBackdropCandidates())
         sameGrid.insert(c.first);
     sameGrid.insert(channelMirrorId());
+    const bool open = !path.empty();
     for (int i = 0; i < 4; ++i) {
         if (!m_paneViews[i])
             continue;
         const PaneView &v = m_slots[i].view;
         const bool onGrid = v.kind == ViewId::Product && sameGrid.contains(v.productId);
-        m_paneViews[i]->setOverlayPath(onGrid ? path : std::vector<std::array<double, 2>>{});
+        const bool drawnHere = onGrid && m_pvPathSurface && *m_pvPathSurface == paneSurfaceKey(i);
+        const bool show = onGrid
+                && visivo::slicetool::pathLook(open, drawnHere, m_pvPathOnAllMaps)
+                        != visivo::slicetool::PathLook::Hidden;
+        m_paneViews[i]->setOverlayPath(show ? path : std::vector<std::array<double, 2>>{});
     }
 }
 
@@ -10235,7 +10297,7 @@ bool vtkWindowCube::ensureSliceForTools()
         channels.lutName = this->m_activeSliceLutName;
         channels.scaleMode = this->m_sliceScaleMode;
         channels.gamma = this->m_sliceScaleGamma;
-        channels.label = u"Channels"_s;
+        channels.label = u"2D Slice"_s;   // what the user knows it as (#1001)
         channels.unit = this->m_brightnessUnit;
         m_products2d.insert(channelMirrorId(), channels);
         m_channelMirrorInstalledRange = channels.imageRange;
@@ -11700,6 +11762,7 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         target = PaneView{ ViewId::Product, productId };
 
     QMenu menu;
+    menu.setToolTipsVisible(true);
     if (target.isNone()) {
         // A product that has no pane renderer (baseline, noise, channel maps, …)
         // lives in its own window. Say so, and offer the one thing that applies,
@@ -11713,10 +11776,11 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         // (user report).
         const QString fitsPath = p.params.value(u"Output path"_s).toString();
         if (!fitsPath.isEmpty()) {
-            QObject::connect(menu.addAction(u"Open as a New Cube"_s), &QAction::triggered, this,
-                             [this, fitsPath, label = p.label]() {
-                                 emit this->openBackendFitsRequested(fitsPath, label);
-                             });
+            QAction *open = menu.addAction(u"Open"_s);
+            open->setToolTip(u"Open this cube in a new cube window (Enter on the row does "
+                             u"the same)."_s);
+            QObject::connect(open, &QAction::triggered, this,
+                             [this, productId]() { this->openResultCube(productId); });
             // Keeping it. The file is in the backend's TEMP directory, so the
             // honest answer to "how do I hold on to this?" used to be "run
             // Export Sub-Cube as FITS" — a crop dialog, to copy a whole cube
@@ -11766,7 +11830,10 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
             menu.addSeparator();
         }
         QAction *note = menu.addAction(
-                !fitsPath.isEmpty()  ? u"Stored on the backend"_s
+                !fitsPath.isEmpty()  ? (p.params.value(u"Storage"_s).toString().contains(
+                                                u"Workspace Exports"_s)
+                                                ? u"Saved in Workspace Exports"_s
+                                                : u"Stored on the backend"_s)
                 : isMeasurement      ? u"A measurement: its numbers are in Provenance"_s
                 : inRow              ? u"Opens in the Results row"_s
                                      : u"Opens in its own window"_s);
@@ -11823,6 +11890,22 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         showIn->addSeparator();
         QObject::connect(showIn->addAction(u"New pane"_s), &QAction::triggered, this,
                          [this, target]() { showViewInPane(target, -1); });
+    }
+    // The PV row: the path is drawn only where it was made; this puts a thin line on the other
+    // sky maps too (#1001). Per diagram, off by default.
+    if (target.kind == ViewId::Product && !m_pvProductId.isEmpty()
+        && target.productId == m_pvProductId) {
+        menu.addSeparator();
+        QAction *onAll = menu.addAction(u"Show path on all maps"_s);
+        onAll->setCheckable(true);
+        onAll->setChecked(m_pvPathOnAllMaps);
+        onAll->setToolTip(u"A thin line on the other sky maps, without handles"_s);
+        QObject::connect(onAll, &QAction::toggled, this, [this](bool on) {
+            this->m_pvPathOnAllMaps = on;
+            this->refreshPvOverlay();
+            if (this->sliceWin)
+                this->sliceWin->Render();
+        });
     }
     this->appendSessionRemoveAction(menu, productId);
     menu.exec(globalPos);
@@ -12087,8 +12170,16 @@ void vtkWindowCube::changeEvent(QEvent *event)
     // moment before the user can reach for the tool, so it is a sufficient — and
     // cheap — place to recheck. (Ditto for the cross-window link peers, which the
     // registry already refreshes, but a re-run costs nothing.)
-    if (event && event->type() == QEvent::ActivationChange && this->isActiveWindow())
-        this->applyMomentToolGate();
+    if (event && event->type() == QEvent::ActivationChange) {
+        if (!this->isActiveWindow()) {
+            // A press that moved the slice tool cannot be finished by a release in another window.
+            m_retargetFrom = nullptr;
+            m_retargetTo = nullptr;
+            m_retargetReleased = false;
+        } else {
+            this->applyMomentToolGate();
+        }
+    }
 }
 
 bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
@@ -12205,6 +12296,38 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
                 break;
             }
         }
+    // The tail of a press that moved the tool: moves and the release are the slice's (it got the
+    // press). The old widget may keep the mouse grab although it left the screen, or Qt may hand
+    // the grab to the slice: either way the release ends the gesture.
+    const auto endRetargetGesture = [this]() {
+        m_retargetFrom = nullptr;
+        m_retargetTo = nullptr;
+        m_retargetReleased = false;
+    };
+    if (m_retargetTo && rw == m_retargetTo && et == QEvent::MouseButtonRelease)
+        endRetargetGesture();   // the slice got the release itself
+    if (rw && rw == m_retargetFrom
+        && (et == QEvent::MouseButtonRelease || et == QEvent::MouseMove
+            || et == QEvent::MouseButtonDblClick)) {
+        const auto *me = static_cast<QMouseEvent *>(event);
+        const bool held = me->buttons().testFlag(Qt::LeftButton);
+        if (QWidget *target = m_retargetTo; target && et != QEvent::MouseButtonDblClick
+            && (held || et == QEvent::MouseButtonRelease)) {
+            QMouseEvent forwarded(et, target->mapFromGlobal(me->globalPosition().toPoint()),
+                                  me->globalPosition(), me->button(), me->buttons(),
+                                  me->modifiers());
+            QCoreApplication::sendEvent(target, &forwarded);
+        }
+        if (et == QEvent::MouseButtonRelease) {
+            // Before the timer ran there is no slice yet: it sends the release itself.
+            const bool early = !m_retargetTo;
+            endRetargetGesture();
+            m_retargetReleased = early;
+        } else if (et == QEvent::MouseMove && !held) {
+            endRetargetGesture();   // no button down: the gesture is over whatever happened
+        }
+        return true;
+    }
     if (renderSlot >= 0) {
         // A pane showing the view an armed tool listens to keeps its input even
         // when the focus is elsewhere. Without this, selecting another pane — to
@@ -12237,6 +12360,56 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             nonActive = false;
         }
         if (et == QEvent::MouseButtonPress) {
+            // A slice tool armed, and the press is on the channels or on a moment the tool is not
+            // drawing on: the tool moves there, and the same press starts the path (#1001).
+            // Done after this event, once the widget is no longer in the middle of it.
+            if (!onControl && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton
+                && visivo::slicetool::retargetFor(armedToolFamily(), slicePaneFacts(renderSlot))
+                        != visivo::slicetool::Retarget::None) {
+                const auto *me = static_cast<QMouseEvent *>(event);
+                m_retargetFrom = rw;
+                m_retargetTo = nullptr;
+                m_retargetReleased = false;
+                const QPointF global = me->globalPosition();
+                const Qt::MouseButtons buttons = me->buttons();
+                const Qt::KeyboardModifiers mods = me->modifiers();
+                QTimer::singleShot(0, this, [this, renderSlot, global, buttons, mods]() {
+                    const int sliceSlot = retargetSliceToolTo(renderSlot);
+                    QWidget *target = sliceSlot >= 0 ? ui->vtkImage : nullptr;
+                    if (!target) {
+                        // The move did not happen (the layout is whole: the swap either ran or
+                        // not). The click still does what it did before: take the focus.
+                        m_retargetFrom = nullptr;
+                        m_retargetReleased = false;
+                        setActivePane(renderSlot);
+                        this->statusBar()->showMessage(
+                                u"The tool could not move to that pane."_s, 4000);
+                        return;
+                    }
+                    // The slice is mounted in its pane now: settle the layout and its fit, so the
+                    // press maps onto the pixels the user sees.
+                    if (m_slots[sliceSlot].frame && m_slots[sliceSlot].frame->layout())
+                        m_slots[sliceSlot].frame->layout()->activate();
+                    layout2dPane(true);
+                    const QPoint local = target->mapFromGlobal(global.toPoint());
+                    // Set before the press: the slice's own filter ends the gesture on a release.
+                    m_retargetTo = target;
+                    QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton,
+                                      buttons, mods);
+                    QCoreApplication::sendEvent(target, &press);
+                    if (m_retargetReleased) {
+                        // The button came up before this ran: finish the click here.
+                        QMouseEvent release(QEvent::MouseButtonRelease, local, global,
+                                            Qt::LeftButton, Qt::NoButton, mods);
+                        QCoreApplication::sendEvent(target, &release);
+                        m_retargetFrom = nullptr;
+                        m_retargetTo = nullptr;
+                        m_retargetReleased = false;
+                    }
+                    // Otherwise the old widget (or the slice) gets the release, and ends it.
+                });
+                return true;
+            }
             if (nonActive) {
                 setActivePane(renderSlot);
                 m_paneActivationGesture = rw;   // swallow the rest of this gesture
@@ -12833,10 +13006,86 @@ bool vtkWindowCube::paneIsArmedTarget(int slot) const
     if (k == ViewId::View3D)
         return anyTool3dArmed();
     // A map of the sky plane takes the region tools (#355): they draw there
-    // too, so it keeps its input while one is armed, as the slice does.
+    // too, so it keeps its input while one is armed, as the slice does. Extract Spectrum and
+    // the PV path also listen to the channels and to a moment the slice could wear (#1001).
     if (k == ViewId::Product)
-        return anyRegionToolArmed() && isRegionMapPane(slot);
+        return visivo::slicetool::isArmedTarget(armedToolFamily(), slicePaneFacts(slot));
     return false;
+}
+
+visivo::slicetool::ToolFamily vtkWindowCube::armedToolFamily() const
+{
+    using visivo::slicetool::ToolFamily;
+    const auto armed = [](const QAction *a) { return a && a->isChecked(); };
+    if (armed(ui->actionExtractSpectrum) || armed(actionExtractPvDiagram.data()))
+        return ToolFamily::SliceOnly;
+    return anyRegionToolArmed() ? ToolFamily::Region : ToolFamily::None;
+}
+
+visivo::slicetool::PaneFacts vtkWindowCube::slicePaneFacts(int slot) const
+{
+    visivo::slicetool::PaneFacts f;
+    if (slot < 0 || slot > 3)
+        return f;
+    const PaneView &v = m_slots[slot].view;
+    f.sliceView = v.kind == ViewId::Slice2D;
+    if (v.kind != ViewId::Product || !m_paneViews[slot] || !m_slots[slot].frame
+        || !m_slots[slot].frame->isVisible() || m_paneProductId[slot] != v.productId)
+        return f;   // not a map on screen
+    f.channelMirror = v.productId == channelMirrorId();
+    f.backdropCandidate = !f.channelMirror && isSliceBackdropCandidate(v.productId);
+    // The region lookup builds a placement: only when a region tool asks.
+    f.regionMap = anyRegionToolArmed() && isRegionMapPane(slot);
+    return f;
+}
+
+int vtkWindowCube::retargetSliceToolTo(int slot)
+{
+    using visivo::slicetool::Retarget;
+    const Retarget how = visivo::slicetool::retargetFor(armedToolFamily(), slicePaneFacts(slot));
+    if (how == Retarget::None)
+        return -1;
+    // A path or region half drawn belongs to the surface it started on: it is dropped, and the
+    // status line says so. Finished ones are products of their own and stay.
+    bool cancelled = false;
+    if (this->pvModeActive && this->pvDragging) {
+        this->pvPolylineVertices.clear();
+        this->pvDragging = false;
+        this->pvValid = false;
+        this->pvCursorValid = false;
+        this->refreshPvOverlay();
+        cancelled = true;
+    }
+    QString where;
+    if (how == Retarget::ToChannels) {
+        // The same swap the pane menu's 2D Slice entry does: the slice comes back here, the
+        // moment pane shows its map again.
+        setSliceBackdrop(QString());
+        where = u"the 2D Slice"_s;
+    } else {
+        // The same swap arming does, with the pressed map as the one to draw on.
+        const QString id = m_slots[slot].view.productId;
+        where = m_products2d.value(id).label;
+        setActivePane(slot);
+        if (!ensureSliceForTools())
+            return -1;
+    }
+    int sliceSlot = -1;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view.kind == ViewId::Slice2D && m_slots[i].frame
+            && m_slots[i].frame->isVisible()) {
+            sliceSlot = i;
+            break;
+        }
+    if (sliceSlot < 0)
+        return -1;
+    setActivePane(sliceSlot);
+    this->refreshPvOverlay();
+    this->statusBar()->showMessage(
+            cancelled ? u"The tool moved to %1: the path being drawn was cancelled."_s.arg(where)
+                      : u"The tool now draws on %1."_s.arg(where),
+            6000);
+    return sliceSlot;
 }
 
 QAction *vtkWindowCube::pointerActionFor(visivo::CubePointerTool tool) const
@@ -13817,10 +14066,18 @@ void vtkWindowCube::refreshPaneChrome()
             // user: same title, and the map's entry is the checked one below.
             const bool backdropHere = s.view.kind == ViewId::Slice2D
                     && !m_sliceBackdropProductId.isEmpty();
+            // The pane that keeps the channels while a tool draws on the map is the 2D Slice to
+            // the user: same title, same menu entry, same Session Data row (#1001).
+            const bool mirrorHere = s.view.kind == ViewId::Product
+                    && s.view.productId == channelMirrorId();
             const PaneView shownAs = backdropHere
                     ? PaneView{ ViewId::Product, m_sliceBackdropProductId }
-                    : s.view;
+                    : (mirrorHere ? PaneView{ ViewId::Slice2D, {} } : s.view);
             s.titleBtn->setText(viewTitle(shownAs) + u"  ▾"_s);
+            s.titleBtn->setToolTip(
+                    mirrorHere ? u"The cube's channel; while a tool draws on the moment map it "
+                                 u"follows the channel bar"_s
+                               : QString());
             QMenu *menu = new QMenu(s.titleBtn);
             menu->setToolTipsVisible(true);
             for (const PaneView &cand : choices) {
@@ -13856,6 +14113,8 @@ void vtkWindowCube::refreshPaneChrome()
                 // "2D Slice" entry is the way back to the channels, not "already here".
                 if (backdropHere && cand.kind == ViewId::Slice2D && atPane == i)
                     atPane = -1;
+                if (mirrorHere && cand.kind == ViewId::Slice2D)
+                    atPane = i;   // this pane IS the 2D Slice for now
                 if (backdropHere && cand.kind == ViewId::Product
                     && cand.productId == m_sliceBackdropProductId)
                     atPane = i;
@@ -13969,6 +14228,12 @@ void vtkWindowCube::refreshPaneChrome()
     // comes — so pinning a spectrum used to blank the live pane's status.
     updateLiveSpectrumHeader();
     refreshExternalContours();       // (#584) added maps' contours follow what the panes show
+    // The PV path follows its diagram: a pane that stops showing the diagram takes the path
+    // with it, one that starts showing it brings it back (#1001).
+    const bool pathWasShown = this->slicePvActor->GetVisibility();
+    this->refreshPvOverlay();
+    if (pathWasShown != bool(this->slicePvActor->GetVisibility()) && this->sliceWin)
+        this->sliceWin->Render();
 }
 
 void vtkWindowCube::setupPaneChrome()
@@ -15343,7 +15608,7 @@ void vtkWindowCube::reopenProductFromFile(const QString &productId)
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
     const QString fitsPath = p.params.value(u"Output path"_s).toString();
     if (!fitsPath.isEmpty()) {
-        emit this->openBackendFitsRequested(fitsPath, p.label);
+        this->openResultCube(productId);
         return;
     }
     // A MEASUREMENT has no file and no pane to mount: what it has is the numbers
@@ -15625,40 +15890,6 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     dlg->addSection(u"Recorded"_s, rows);
     this->addResultPlot(dlg, product.label.isEmpty() ? u"Result"_s : product.label, key);
     this->refreshProductChecks();
-}
-
-void vtkWindowCube::completeBaselineProduct(const QString &productId,
-                                            const QString &newDatasetId,
-                                            const QString &outputPath, const QString &summary)
-{
-    // Write down what the popup used to show once and then lose. "Output path"
-    // is the key one: it is what makes the row reopenable after the dialog is
-    // gone (see showSessionRowContextMenu), and it tells the user where the cube
-    // actually is — the backend's temp directory, which is why it was not in
-    // Workspace Exports (user report).
-    QVariantMap params;
-    // The baseline cube is a dataset of this session: it goes from the backend
-    // when this product is removed (#683).
-    this->holdProductDataset(productId, newDatasetId);
-    if (!newDatasetId.isEmpty())
-        params.insert(u"New dataset ID"_s, newDatasetId);
-    if (!outputPath.isEmpty()) {
-        params.insert(u"Output path"_s, outputPath);
-        params.insert(u"Storage"_s, u"temporary file on the backend, export to keep it"_s);
-    }
-    // The summary carries method / RMS before-after / fit channels; keep it as
-    // one Provenance row rather than re-parsing it into fields.
-    if (!summary.isEmpty())
-        params.insert(u"Summary"_s, summary);
-    ProductRegistry::instance().setParams(productId, params);
-    ProductRegistry::instance().setStatus(productId, u"ready"_s);
-    // Hand the row back its FILE. The product's window pointer is the Baseline
-    // dialog, and activation prefers a window over a path, so while that dialog
-    // was still open a double-click on the finished row raised the tool again
-    // instead of opening the cube it had just produced. The dialog is
-    // the tool, not the product; the cube is the product.
-    if (!outputPath.isEmpty())
-        ProductRegistry::instance().attachWindow(productId, nullptr);
 }
 
 void vtkWindowCube::saveProductCopyToWorkspace(const QString &backendDatasetId,
