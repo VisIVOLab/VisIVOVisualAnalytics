@@ -4388,8 +4388,17 @@ bool BackendClient::isHeavyPath(const QString &path)
     return isHeavyComputePath(path);
 }
 
+std::chrono::milliseconds BackendClient::openRequestTimeout() const
+{
+    return m_patientOpen ? std::chrono::milliseconds(kPatientOpenTimeoutMs)
+                         : requestTimeoutForPath(QStringLiteral("/v1/datasets/open"),
+                                                 !isLocalBackendUrl(m_baseUrl));
+}
+
 std::chrono::milliseconds BackendClient::requestTimeoutFor(const QUrl &url) const
 {
+    if (url.path().endsWith(QStringLiteral("/datasets/open")))
+        return openRequestTimeout();
     return requestTimeoutForPath(url.path(), !isLocalBackendUrl(m_baseUrl));
 }
 
@@ -4432,12 +4441,10 @@ std::chrono::milliseconds BackendClient::requestTimeoutForPath(const QString &pa
     // outlasted 120 s). Sent once more after a timeout (timeoutRetriesFor).
     if (remote && path.endsWith(QStringLiteral("/catalogue/query")))
         return std::chrono::milliseconds(300000);
-    // An open reads the file's header and, for a cube, what the viewers need at once; a
-    // multi-GB file straight after its decompression took more than the 10 s this once had,
-    // and a modal "timed out" followed for a dataset that opened anyway. A dead backend is
-    // caught by the health check before the open, not by this ceiling.
+    // The default for an open: callers that did not check the backend first fail fast. The
+    // open of a file the user chose waits longer (setPatientOpen).
     if (path.endsWith(QStringLiteral("/datasets/open"))) {
-        return std::chrono::milliseconds(300000);
+        return std::chrono::milliseconds(10000);
     }
     // The publication figure's colour-map listing: a lookup, which the dialog asks
     // for in the background. The first call imports matplotlib (seconds on slow

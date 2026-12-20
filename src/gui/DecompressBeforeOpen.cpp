@@ -61,6 +61,7 @@ DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClien
     ToolRunOptions options;
     options.control = control;
     options.requestedAt = requestedAt;
+    out.ranOnStrip = true;
     const quint64 runId = run->begin(
             (BackendClient::isDatasetDirectory(path) ? u"Converting %1 to FITS"_s
                                                      : u"Decompressing %1"_s)

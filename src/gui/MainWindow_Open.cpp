@@ -1040,12 +1040,12 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     std::optional<visivo::BusyPause> ownProgress;
     if (BackendClient::isCompressedFitsName(path))
         ownProgress.emplace();
-    if (!m_openRun) {
-        m_openRun = new ToolRun(this);
-        ToolRunStrip::inStatusBar(this, m_openRun);
+    if (!m_decompressRun) {
+        m_decompressRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_decompressRun);
     }
     const visivo::DecompressBeforeOpenResult r = visivo::decompressBeforeOpen(
-            m_openRun, client, path, this->openRequestedAt(path), refreshHub);
+            m_decompressRun, client, path, this->openRequestedAt(path), refreshHub);
     ownProgress.reset();
     if (r.proceed)
         return true;
@@ -1073,9 +1073,10 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     noteOpenEnded(record, u"failed"_s);
     // A failure is said on the strip, not in a box: nothing here needs a choice. A run that
     // failed already carries its reason; one refused before it began gets it now.
-    if (m_openRun->state() != ToolRun::State::Failed)
-        m_openRun->finish(m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
-                          ToolRun::End::Failed, r.error);
+    if (!r.ranOnStrip)
+        m_decompressRun->finish(
+                m_decompressRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
+                ToolRun::End::Failed, r.error);
     return false;
 }
 
@@ -1134,13 +1135,24 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
     // An open the user starts: a VBT is read as the backend was last told,
     // and warned again when its header looks wrong (issue #165).
     client.setUseRememberedVbtByteOrder(false);
-    // The open itself has its place on the strip: a large file takes a while to read.
+    // The open itself has its place on the strip: a large file takes a while to read. The
+    // backend was just found alive, so the request may wait longer than the default.
+    // Opens can overlap (the waits run event loops): the strip belongs to the first one in
+    // flight, and a later one says its outcome in the status bar.
     if (!m_openRun) {
         m_openRun = new ToolRun(this);
         ToolRunStrip::inStatusBar(this, m_openRun);
     }
+    ToolRun *const openRun = m_openRun->running() ? nullptr : m_openRun;
     const quint64 openRunId =
-            m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName()));
+            openRun ? openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())) : 0;
+    const auto endOpenRun = [this, openRun, openRunId](ToolRun::End how, const QString &note) {
+        if (openRun && openRun->finish(openRunId, how, note))
+            return;
+        if (how == ToolRun::End::Failed)   // no strip of its own: a failure is still said
+            this->statusBar()->showMessage(note, 15000);
+    };
+    client.setPatientOpen(true);
     auto opened = client.openDataset(path, /*alreadyDecompressed=*/true);
     client.setUseRememberedVbtByteOrder(true);
     // A VBT volume whose values look like the other byte order than its header
@@ -1153,6 +1165,7 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
         // changes: no orphan is left behind.
         opened = client.openDataset(path, /*alreadyDecompressed=*/true);
     }
+    client.setPatientOpen(false);   // the viewer's own requests keep their timeouts
     if (!opened.valid) {
         // The formats hint only where the format may be the problem: no reason
         // given, or the backend's own "Unsupported file type." (its start: the
@@ -1168,11 +1181,11 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
                     u"or simulation data, convert with VisIVOServer first."_s;
         noteOpenEnded(record, u"failed"_s);
         // On the strip, not in a box: there is nothing to choose. Its tooltip has the whole text.
-        m_openRun->finish(openRunId, ToolRun::End::Failed,
-                          u"Could not open %1: %2"_s.arg(QFileInfo(path).fileName(), text.simplified()));
+        endOpenRun(ToolRun::End::Failed,
+                   u"Could not open %1: %2"_s.arg(QFileInfo(path).fileName(), text.simplified()));
         return false;
     }
-    m_openRun->finish(openRunId, ToolRun::End::Done);
+    endOpenRun(ToolRun::End::Done, {});
     openViewerFromOpenedDataset(path, opened, client, record);
     return true;
 }

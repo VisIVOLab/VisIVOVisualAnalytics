@@ -235,7 +235,8 @@ private:
     /// Progress affordance for a VLKB inventory query, and the watchdog that
     /// ends it if the service never answers at all.
     ToolRun *m_vlkbQueryRun{ nullptr };   ///< the VLKB search, shown beside the Query button
-    ToolRun *m_openRun{ nullptr };  ///< opening a .fits.gz / dataset directory, in the status bar
+    ToolRun *m_decompressRun{ nullptr };  ///< decompressing a .fits.gz / dataset directory before an open
+    ToolRun *m_openRun{ nullptr };        ///< the open request itself; one strip, for the first open in flight
     QPointer<QTimer> m_vlkbQueryWatchdog;
 
     void buildDataMenu();

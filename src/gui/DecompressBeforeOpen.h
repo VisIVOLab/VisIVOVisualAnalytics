@@ -36,6 +36,9 @@ struct DecompressBeforeOpenResult
     /// modal box: a box's event loop would hold the other file's open until
     /// it is dismissed.
     bool busy{ false };
+    /// The run on the strip began (it then carries any failure); false for a refusal before
+    /// the task started, which the caller has to put on the strip itself.
+    bool ranOnStrip{ false };
     /// Why the file cannot be opened, when neither of the above.
     QString error;
 };

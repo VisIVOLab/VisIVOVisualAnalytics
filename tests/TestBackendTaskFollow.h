@@ -12,6 +12,7 @@ private slots:
     void aRequestsProgressIsReadFromItsTaskRecord();
     void theWaitTextNamesTheStageAndTheTime();
     void aColdRemoteFileSystemGetsALongerTimeoutAndOneRetry();
+    void theOpenOfAChosenFileWaitsLongerAndOtherCallersDoNot();
     void aLongTaskIsFollowedToItsEnd();
     void theBackOffStopsAtItsCeiling();
     void aFailedTaskDoesNotFallBackToSync();

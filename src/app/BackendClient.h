@@ -2919,6 +2919,13 @@ public:
     /// follow on their own; no for an open the user starts, so that the
     /// backend warns again and the choice can be reconsidered.
     void setUseRememberedVbtByteOrder(bool use) { m_useRememberedVbtByteOrder = use; }
+    /// Wait up to kPatientOpenTimeoutMs for POST /v1/datasets/open instead of the short
+    /// default: for an open that has just checked the backend is alive (a multi-GB file
+    /// straight after its decompression outlasts 10 s). Other calls keep their timeouts.
+    void setPatientOpen(bool patient) { m_patientOpen = patient; }
+    static constexpr int kPatientOpenTimeoutMs = 300000;
+    /// The timeout the open request gets on this client.
+    std::chrono::milliseconds openRequestTimeout() const;
     BackendCatalogueInfo openCatalogue(const QString &path, const QString &format = QStringLiteral("csv"));
     /// Open SEVERAL catalogue files of the same format as ONE concatenated
     /// catalogue (e.g. the spatial subtables of a cosmological snapshot).
@@ -4253,6 +4260,7 @@ private:
     QString m_token;
     QString m_sessionId;
     bool m_useRememberedVbtByteOrder{ true };   ///< issue #165
+    bool m_patientOpen{ false };
 
     static QString s_defaultSessionId;
     /// Minted sessions are cached per (base URL + token): a session belongs to one
