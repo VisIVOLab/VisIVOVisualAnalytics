@@ -557,7 +557,14 @@ void vtkWindowCube::runStack()
     // cube's spectral axis and unit, and that one overlays the probe spectra of this window.
     const QStringList sent = visivo::spectral::stackSendOrder(request->datasetIds, this->remoteDatasetId);
     StackBlock::Request req = *request;
+    // The paths follow their cubes into the new order (the run's identity pairs them).
+    QHash<QString, QString> pathOf;
+    for (qsizetype i = 0; i < request->datasetIds.size() && i < request->paths.size(); ++i)
+        pathOf.insert(request->datasetIds.at(i), request->paths.at(i));
     req.datasetIds = sent;
+    req.paths.clear();
+    for (const QString &id : sent)
+        req.paths << pathOf.value(id);
 
     if (req.output == visivo::spectral::StackOutput::Cube) {
         this->runStackCube(req.datasetIds, req.paths, req.method, req.weightBy);

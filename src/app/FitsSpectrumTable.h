@@ -15,6 +15,7 @@
 // are split by FitsHeaderCard.h, the header editor's own parser. Only what a
 // spectrum table needs is read: uncompressed, scalar numeric columns.
 
+#include "app/FitsCardWriter.h"
 #include "app/PhysicalUnits.h"
 #include "gui/FitsHeaderCard.h"
 
@@ -202,38 +203,6 @@ inline void splitQuantityLabel(const QString &label, QString &name, QString &uni
     }
 }
 
-namespace fitsspectrum_detail {
-
-/// One 80-byte header card: @p key, @p value (already formatted) and a comment.
-inline QByteArray card(const QString &key, const QString &value, const QString &comment = QString())
-{
-    QString text = key.leftJustified(8) + QStringLiteral("= ") + value;
-    if (!comment.isEmpty())
-        text += QStringLiteral(" / ") + comment;
-    return text.left(kCard).leftJustified(kCard).toLatin1();
-}
-
-inline QString quoted(const QString &text)
-{
-    QString t = text;
-    t.replace(QLatin1Char('\''), QStringLiteral("''"));
-    t = QString::fromLatin1(t.toLatin1());   // FITS strings are ASCII
-    return QStringLiteral("'") + t.leftJustified(8) + QStringLiteral("'");
-}
-
-inline QByteArray endCard()
-{
-    return QByteArray("END").leftJustified(kCard, ' ');
-}
-
-inline QByteArray padded(QByteArray bytes, char fill)
-{
-    const qint64 whole = roundUpToBlock(bytes.size());
-    bytes.append(QByteArray(whole - bytes.size(), fill));
-    return bytes;
-}
-
-}   // namespace fitsspectrum_detail
 
 /// A spectrum as the same FITS binary table the backend's spectrum_table route writes
 /// (CHANNEL, SPECTRAL, VALUE; SPECTYPE and the units named from the labels), so the app reads
@@ -244,7 +213,7 @@ inline QByteArray buildFitsSpectrumTable(const QVector<double> &axis, const QVec
                                          const QString &origin = QString(), int px = -1,
                                          int py = -1)
 {
-    using namespace fitsspectrum_detail;
+    using namespace visivo::fitscard;
     if (axis.size() != values.size() || axis.isEmpty())
         return QByteArray();
     QString xType, xUnit, yType, yUnit;
@@ -253,46 +222,47 @@ inline QByteArray buildFitsSpectrumTable(const QVector<double> &axis, const QVec
     const qint64 rows = axis.size();
     constexpr qint64 rowBytes = 4 + 8 + 8;
 
-    QByteArray primary;
-    primary += card(QStringLiteral("SIMPLE"), QStringLiteral("T").rightJustified(20));
-    primary += card(QStringLiteral("BITPIX"), QStringLiteral("8").rightJustified(20));
-    primary += card(QStringLiteral("NAXIS"), QStringLiteral("0").rightJustified(20));
-    primary += card(QStringLiteral("EXTEND"), QStringLiteral("T").rightJustified(20));
-    primary += endCard();
+    const auto key = [](const char *name, const QString &value) {
+        return keyCard(QString::fromLatin1(name), value);
+    };
+    const auto text = [](const QString &name, const QString &value) {
+        return stringCard(name, value);
+    };
+    QByteArray primary = key("SIMPLE", QStringLiteral("T")) + key("BITPIX", QStringLiteral("8"))
+            + key("NAXIS", QStringLiteral("0")) + key("EXTEND", QStringLiteral("T"))
+            + card(QStringLiteral("END"));
 
-    const auto integer = [](qint64 v) { return QString::number(v).rightJustified(20); };
-    QByteArray head;
-    head += card(QStringLiteral("XTENSION"), quoted(QStringLiteral("BINTABLE")));
-    head += card(QStringLiteral("BITPIX"), integer(8));
-    head += card(QStringLiteral("NAXIS"), integer(2));
-    head += card(QStringLiteral("NAXIS1"), integer(rowBytes));
-    head += card(QStringLiteral("NAXIS2"), integer(rows));
-    head += card(QStringLiteral("PCOUNT"), integer(0));
-    head += card(QStringLiteral("GCOUNT"), integer(1));
-    head += card(QStringLiteral("TFIELDS"), integer(3));
-    head += card(QStringLiteral("TTYPE1"), quoted(QStringLiteral("CHANNEL")));
-    head += card(QStringLiteral("TFORM1"), quoted(QStringLiteral("J")));
-    head += card(QStringLiteral("TTYPE2"), quoted(QStringLiteral("SPECTRAL")));
-    head += card(QStringLiteral("TFORM2"), quoted(QStringLiteral("D")));
+    QByteArray head = text(QStringLiteral("XTENSION"), QStringLiteral("BINTABLE"));
+    head += key("BITPIX", QStringLiteral("8"));
+    head += key("NAXIS", QStringLiteral("2"));
+    head += key("NAXIS1", QString::number(rowBytes));
+    head += key("NAXIS2", QString::number(rows));
+    head += key("PCOUNT", QStringLiteral("0"));
+    head += key("GCOUNT", QStringLiteral("1"));
+    head += key("TFIELDS", QStringLiteral("3"));
+    head += text(QStringLiteral("TTYPE1"), QStringLiteral("CHANNEL"));
+    head += text(QStringLiteral("TFORM1"), QStringLiteral("J"));
+    head += text(QStringLiteral("TTYPE2"), QStringLiteral("SPECTRAL"));
+    head += text(QStringLiteral("TFORM2"), QStringLiteral("D"));
     if (!xUnit.isEmpty())
-        head += card(QStringLiteral("TUNIT2"), quoted(xUnit));
-    head += card(QStringLiteral("TTYPE3"), quoted(QStringLiteral("VALUE")));
-    head += card(QStringLiteral("TFORM3"), quoted(QStringLiteral("D")));
+        head += text(QStringLiteral("TUNIT2"), xUnit);
+    head += text(QStringLiteral("TTYPE3"), QStringLiteral("VALUE"));
+    head += text(QStringLiteral("TFORM3"), QStringLiteral("D"));
     if (!yUnit.isEmpty())
-        head += card(QStringLiteral("TUNIT3"), quoted(yUnit));
-    head += card(QStringLiteral("EXTNAME"), quoted(QStringLiteral("SPECTRUM")));
+        head += text(QStringLiteral("TUNIT3"), yUnit);
+    head += text(QStringLiteral("EXTNAME"), QStringLiteral("SPECTRUM"));
     if (!xType.isEmpty())
-        head += card(QStringLiteral("SPECTYPE"), quoted(xType));
-    // The reader names the y axis "Intensity (...)"; the writer's own label rides as a comment.
+        head += text(QStringLiteral("SPECTYPE"), xType);
+    // The reader names the y axis "Intensity (...)"; the writer's own label rides as a card.
     if (!yType.isEmpty() && yType != QStringLiteral("Intensity"))
-        head += card(QStringLiteral("YLABEL"), quoted(yType));
+        head += text(QStringLiteral("YLABEL"), yType);
     if (px >= 0 && py >= 0) {
-        head += card(QStringLiteral("XPIX"), integer(px));
-        head += card(QStringLiteral("YPIX"), integer(py));
+        head += key("XPIX", QString::number(px));
+        head += key("YPIX", QString::number(py));
     }
     if (!origin.isEmpty())
-        head += card(QStringLiteral("ORIGIN"), quoted(origin));
-    head += endCard();
+        head += text(QStringLiteral("ORIGIN"), origin);
+    head += card(QStringLiteral("END"));
 
     QByteArray data;
     data.reserve(static_cast<qsizetype>(rows * rowBytes));

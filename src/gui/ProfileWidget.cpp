@@ -793,7 +793,8 @@ void ProfileWidget::fillMoreMenu(QMenu *menu)
     addButton(m_btnClearPins);
     menu->addSeparator();
     addButton(m_btnSaveCsv);
-    addButton(m_btnSaveFits);
+    if (!m_spatialProfile)   // a profile along a path has no spectral axis to write
+        addButton(m_btnSaveFits);
     addButton(m_btnSavePlot1);
 }
 
@@ -2748,9 +2749,8 @@ void ProfileWidget::saveSpectrumBody(bool fits)
                       m_lastSpectrumYLabel, m_pixelX, m_pixelY, m_wcsLabel);
 }
 
-void ProfileWidget::saveCurveAs(bool fits, const QVector<double> &key,
-                                const QVector<double> &values, const QString &xLbl,
-                                const QString &yLbl, int px, int py, const QString &wcsLabel)
+void ProfileWidget::saveCurveAs(bool fits, QVector<double> key, QVector<double> values,
+                                QString xLbl, QString yLbl, int px, int py, QString wcsLabel)
 {
     // QPointer-aware: macOS native sheets run a nested event loop; if
     // anything deletes this widget mid-dialog (cube viewer disposing the

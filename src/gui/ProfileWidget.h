@@ -251,9 +251,10 @@ public:
     /// Save any curve (not only the one on show) as a FITS table or a CSV, through the same
     /// dialogs and file forms as the plot's own Save buttons: the spectrum row's right-click
     /// menu saves an overlay or a stack with it.
-    void saveCurveAs(bool fits, const QVector<double> &key, const QVector<double> &values,
-                     const QString &xLabel, const QString &yLabel, int px = -1, int py = -1,
-                     const QString &wcsLabel = QString());
+    /// By value: the dialog runs a nested event loop in which the live probe replaces the
+    /// plot's own arrays, and the file must hold what was on show when the user asked.
+    void saveCurveAs(bool fits, QVector<double> key, QVector<double> values, QString xLabel,
+                     QString yLabel, int px = -1, int py = -1, QString wcsLabel = QString());
     void saveSpectrumCsvNow();                     ///< export the raw spectrum as CSV
     /// What an export (CSV, PNG) must wait for: called with the export to run,
     /// it calls it when ready, now or later, or never to cancel it. The live
