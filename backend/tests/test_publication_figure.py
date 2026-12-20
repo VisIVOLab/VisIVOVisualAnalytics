@@ -1652,3 +1652,66 @@ def test_a_cropped_figure_holds_a_title_longer_than_its_bar(side):
     # The tight crop leaves a small margin of white all round: nothing of a title is cut.
     edge = np.concatenate([picture[0], picture[-1], picture[:, 0], picture[:, -1]])
     assert (edge.min(axis=1) > 0.9).all()
+
+
+def test_a_cropped_figure_holds_region_labels_and_imported_text():
+    # Naming the bar titles as extra artists replaced matplotlib's own list, so the tight crop
+    # ignored a region label drawn past the picture and text added to the figure, and cut them
+    # (#1016): each must lie inside the box the figure is cropped to.
+    from matplotlib.figure import Figure
+
+    from app.figure_overlays import draw_regions
+    from app.publication_figure import _save_kwargs
+
+    fig = Figure(figsize=(4.0, 3.0), dpi=100)
+    ax = fig.add_subplot(111)
+    ax.imshow(np.zeros((50, 50)))
+    ax.set_clip_on(False)
+    region = {"shape": "polygon", "frame": "image", "unit": "pix",
+              "points": [[20.0, 62.0], [30.0, 62.0], [30.0, 70.0]],
+              "props": {"color": "#ff0000", "text": "A LONG REGION LABEL BELOW THE IMAGE",
+                        "show_label": True}}
+    draw_regions(ax, [region])
+    imported = fig.text(0.0, 0.99, "IMPORTED TEXT WIDER THAN THE PICTURE", fontsize=14)
+    label = ax.texts[0]
+    kwargs = _save_kwargs(fig, 100, "png", True)
+    renderer = fig.canvas.get_renderer() if hasattr(fig.canvas, "get_renderer") else None
+    if renderer is None:
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        renderer = FigureCanvasAgg(fig).get_renderer()
+    crop = fig.get_tightbbox(renderer, bbox_extra_artists=kwargs["bbox_extra_artists"])
+    for text in (label, imported):
+        box = text.get_window_extent(renderer).transformed(fig.dpi_scale_trans.inverted())
+        assert crop.x0 <= box.x0 + 1e-6 and crop.x1 >= box.x1 - 1e-6
+        assert crop.y0 <= box.y0 + 1e-6 and crop.y1 >= box.y1 - 1e-6
+
+
+def test_an_arrow_dashed_in_the_window_keeps_its_screen_lengths_at_any_zoom():
+    # The shaft is cut into dashes of the window's lengths (dash_lengths, with its floors for a
+    # thin line) in screen pixels, whatever the zoom: a dash is the same number of screen
+    # pixels, i.e. image pixels times pt_per_image_px / (px_per_screen), at every px_per_screen.
+    from matplotlib.figure import Figure
+
+    from app.figure_overlays import draw_regions, scale_annotations
+    from app.regions import dash_lengths
+
+    for width in (1.0, 2.0, 6.0):
+        for style, props in (("dashed", {"dash": True}),
+                             ("dotted", {"dash": True, "dashlist": "1 2"})):
+            seen = []
+            for px_per_screen in (0.25, 1.0, 6.0):
+                fig = Figure(figsize=(6.0, 4.0), dpi=100)
+                ax = fig.add_subplot(111)
+                ax.imshow(np.zeros((400, 600)))
+                draw_regions(ax, [_vector_region(width=width, px_per_screen=px_per_screen,
+                                                 head_size=10.0, color="#00ff00", **props)])
+                scale_annotations(ax)
+                shaft = ax.lines[0]
+                pt_per_screen_px = (ax.bbox.width * 72.0 / fig.dpi / abs(np.subtract(*ax.get_xlim()))
+                                    * px_per_screen)
+                on_pt, off_pt = shaft._dash_pattern[1]
+                seen.append((on_pt / pt_per_screen_px, off_pt / pt_per_screen_px))
+            expected = dash_lengths(style, width)
+            for on, off in seen:
+                assert on == pytest.approx(expected[0], rel=1e-6)
+                assert off == pytest.approx(expected[1], rel=1e-6)

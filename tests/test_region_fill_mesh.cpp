@@ -226,6 +226,37 @@ void TestRegionFillMesh::aSelfIntersectingOutlineEndsWithoutAnAreaClaim()
     }
 }
 
+void TestRegionFillMesh::aCrossingOutlineIsNotFilled()
+{
+    // A bow-tie, a pentagram and a loop pinched at a vertex have no inside the ear clipping can
+    // follow: no fill (the outline is still drawn) rather than shading outside it (#1016).
+    QVERIFY(reg::triangulateFill({ { { 0, 0 }, { 10, 10 }, { 10, 0 }, { 0, 10 } } }).triangles.empty());
+    QVERIFY(reg::triangulateFill({ { { 5, 10 }, { 8, 1 }, { 0, 7 }, { 10, 7 }, { 2, 1 } } }).triangles.empty());
+    QVERIFY(reg::triangulateFill({ { { 0, 0 }, { 4, 0 }, { 2, 3 }, { 4, 6 }, { 0, 6 }, { 2, 3 } } })
+                    .triangles.empty());
+    // The same outline without the crossing is filled, and a simple outline with a crossing
+    // hole is filled without the hole.
+    QCOMPARE(reg::triangulateFill({ { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } } }).area(), 100.0);
+    const Loop bowTie{ { 2, 2 }, { 6, 6 }, { 6, 2 }, { 2, 6 } };
+    QCOMPARE(reg::triangulateFill({ { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }, bowTie }).area(), 100.0);
+    // Random scribbles: only a simple outline is filled.
+    std::mt19937 gen(1016);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    for (int it = 0; it < 500; ++it) {
+        Loop v;
+        const int n = 4 + int(gen() % 8);
+        for (int i = 0; i < n; ++i)
+            v.push_back({ std::round(u(gen) * 30.0), std::round(u(gen) * 30.0) });
+        bool repeats = false;   // a neighbour on the same spot is dropped before the check
+        for (std::size_t i = 0; i < v.size(); ++i)
+            repeats = repeats || v[i] == v[(i + 1) % v.size()];
+        if (repeats)
+            continue;
+        if (!reg::triangulateFill({ v }).triangles.empty())
+            QVERIFY(isSimple(v));
+    }
+}
+
 void TestRegionFillMesh::aHoleOutsideTheOutlineIsDropped()
 {
     const Loop box{ { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };

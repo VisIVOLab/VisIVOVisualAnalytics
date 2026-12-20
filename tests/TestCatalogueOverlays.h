@@ -20,4 +20,5 @@ private slots:
     void twoFilesOfTheSameNameAreToldApartByTheirFolder();
     void bandColoursAreRoundedTheSameWhereverTheyAreUsed();
     void aFileFromTheBackendKeepsItsIdentityAcrossLoads();
+    void theChosenSourceFollowsTheTableSelection();
 };

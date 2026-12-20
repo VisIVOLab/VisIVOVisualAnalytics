@@ -185,7 +185,11 @@ void vtkWindowCube::setKinematicLassoActive(bool active)
         // Another pointer tool being armed also ends the listening, not the work: the group
         // turned the lasso off to hand the pointer over, and a selection grown and refined is
         // not thrown away for that (#968). Clicking the lasso off, or Esc, still closes it.
-        if (this->m_lassoDisarmIsSuspend || visivo::pointerToolDisplacedBy(m_pointerGroup, m_actKinematicLasso)) {
+        // Only a lasso with a source to keep is suspended: one that was never seeded has nothing
+        // to come back to, and left open its panel would stay with no way to close it (Esc only
+        // closes a suspended lasso that has a seed, lassoSuspended()) (#1016).
+        if ((this->m_lassoDisarmIsSuspend || visivo::pointerToolDisplacedBy(m_pointerGroup, m_actKinematicLasso))
+            && this->m_lassoHasSeed) {
             // The 3-D view left the layout, or another tool took the pointer: keep the
             // selection and its controls so they are still there when the tool comes back.
             this->updateLassoSeedMarkerVisibility();

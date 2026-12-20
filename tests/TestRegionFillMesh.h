@@ -19,6 +19,7 @@ private slots:
     void randomSimplePolygonsAreFilledExactly();
     void collinearAndRepeatedVerticesChangeNothing();
     void aSelfIntersectingOutlineEndsWithoutAnAreaClaim();
+    void aCrossingOutlineIsNotFilled();
     void aHoleOutsideTheOutlineIsDropped();
     void anAnnulusIsFilledBetweenItsRings();
     void aBoxAnnulusAndAnEmptyInnerLoop();

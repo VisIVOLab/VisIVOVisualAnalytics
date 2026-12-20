@@ -60,7 +60,7 @@ def _style(region: dict[str, Any], color: str) -> dict[str, Any]:
         width = 1.0
     return {"color": _color(props.get("color"), color),
             "lw": width if math.isfinite(width) and width > 0 else 1.0,
-            "ls": _LINE_STYLES[line_style(props)]}
+            "ls": _LINE_STYLES[line_style(props)], "style": line_style(props)}
 
 
 def _head_pixels(props: dict[str, Any]) -> float | None:
@@ -81,6 +81,17 @@ def _screen_scale(props: dict[str, Any]) -> float | None:
     except (KeyError, TypeError, ValueError):
         return None
     return scale if math.isfinite(scale) and scale > 0 else None
+
+
+def _screen_dash(style: str, width: float) -> tuple[float, float] | None:
+    """The dash and the gap of a line the window cut into dashes (screen pixels, with the
+    same floors as the window: a thin dashed line is not cut finer than 6 and 4 pixels), as a
+    matplotlib pattern in units of the line width, which is how matplotlib scales it. The line
+    is drawn ``width * scale`` image pixels wide, so the pattern keeps the length the dashes
+    have on screen at any zoom, and the figure's size does not change it (#1016)."""
+    from .regions import dash_lengths  # noqa: PLC0415
+    on, off = dash_lengths(style, width)
+    return (on / width, off / width) if on > 0.0 and width > 0.0 else None
 
 
 def _draw_arrow(ax, start, tip, st: dict[str, Any], head_px: float,
@@ -108,7 +119,8 @@ def _draw_arrow(ax, start, tip, st: dict[str, Any], head_px: float,
         part.set_clip_on(True)
         part.set_in_layout(False)
     if screen_scale:
-        shaft._visivo_screen = {"width": st["lw"], "scale": screen_scale}
+        shaft._visivo_screen = {"width": st["lw"], "scale": screen_scale,
+                                "dash": _screen_dash(st["style"], st["lw"])}
 
 
 def count_points(regions: list[dict[str, Any]]) -> int:
@@ -361,6 +373,8 @@ def scale_annotations(ax) -> None:
         look = getattr(line, "_visivo_screen", None)
         if look:
             line.set_linewidth(look["width"] * look["scale"] * pt_per_image_px)
+            if look.get("dash"):
+                line.set_linestyle((0, look["dash"]))
 
 
 def draw_beam(ax, wcs, beam, corner: str, color: str, notes: list[str]) -> bool:

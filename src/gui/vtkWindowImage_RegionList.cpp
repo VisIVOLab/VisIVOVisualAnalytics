@@ -565,9 +565,7 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
                                                     this->m_regionKnobOffset, &hit);
             if (const Region *r = id >= 0 ? this->m_regions.find(id) : nullptr)
                 region = { vp::Target::Region, id,
-                           hit.kind == Hit::OnHandle
-                                   ? 0.0
-                                   : visivo::regions::distanceToOutline(*r, p) / perPixel };
+                           visivo::regions::hitDistance(*r, hit, p) / perPixel };
         }
         const vp::Candidate won = vp::pickTarget({ note, ruler, region });
         const bool doubleClick = eventId == vtkCommand::LeftButtonDoubleClickEvent;

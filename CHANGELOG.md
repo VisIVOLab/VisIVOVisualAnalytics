@@ -13,6 +13,22 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Fixes from the review of merges #955-#973 (#1016)
+
+- **Catalogue table (cube).** The right-click menu is owned by nothing but the handler, so a window
+  closed while it is open cannot free it; Cmd-click the current row off and on again chooses its
+  source again.
+- **Regions.** A polygon whose outline crosses itself is drawn as an outline, with no fill (the fill
+  used to spill outside it). A double-click or right-click near a region's handle now counts the
+  real distance to the handle, so a closer ruler or note is picked instead.
+- **Profiles.** The X and Y profiles of an image say "profile", not "spectrum", in the save buttons
+  and dialogs.
+- **Kinematic Lasso.** A lasso that has no source yet closes when another tool takes the pointer, so
+  its panel is not left open.
+- **Publication figure.** With Crop, imported text and region labels stay inside the crop (the bar
+  titles were the only extra artists counted). A dashed arrow's dashes have the window's lengths
+  at any zoom, with its minimum for thin lines.
+
 ### Inline progress with Cancel (#1011)
 
 - **No modal "Working" sheet.** A tool that takes more than a moment shows a progress bar, the time
