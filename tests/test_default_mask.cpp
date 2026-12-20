@@ -191,6 +191,18 @@ void TestDefaultMask::theShareThroughTheMaskCountsOnlyTheVoxelsDrawn()
     QCOMPARE(*shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 4.5, -9.0, 1u << 21, &any),
              3.0 / 8.0);
     QVERIFY(any);
+    // MinIP draws the voxels below the threshold, inside the mask: the share is of the voxels
+    // the mask keeps (2, 3, 4, 6, 7, 8), not of all eight. Below 3.5: 2 and 3 of the six; at
+    // the top, all of them (a share against all the voxels would read 6 of 8, the mask's own).
+    QCOMPARE(*shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 3.5, -9.0, 1u << 21, nullptr,
+                               true),
+             2.0 / 6.0);
+    QCOMPARE(*shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 100.0, -9.0, 1u << 21, nullptr,
+                               true),
+             1.0);
+    QCOMPARE(*shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 0.0, -9.0, 1u << 21, nullptr,
+                               true),
+             0.0);
     std::vector<float> excludedOnly{ 9, 0, 0, 0, 9, 0, 0, 0 };   // 9 in column 0 only
     any = true;
     QCOMPARE(*shareAboveMasked(excludedOnly.data(), dims, mask, maskDims, xs, ys, zs, 5.0, -9.0, 1u << 21,

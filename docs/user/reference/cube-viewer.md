@@ -269,7 +269,22 @@ prints its one spectral value once.
   absorption). Hover a button for what it shows. MinIP reads each voxel as it
   is (no blending between neighbours), so the edge of a blank area or of the
   default mask shows no bright rim; Composite and MIP blend as before. The price
-  is that MinIP looks blockier than the others when you zoom in close.
+  is that MinIP looks blockier than the others when you zoom in close. In MinIP
+  the threshold is the other way round: the voxels *below* it are drawn, opaque
+  at the faintest values and fading to transparent at the threshold, and those
+  above it are transparent. With the threshold at the top of the range the whole
+  cube shows, at the bottom nothing does. Switching to MinIP starts the threshold
+  at the top of the range, so the first view is the whole cube (lower it to hide
+  the bright voxels); a threshold you set in MinIP is remembered for the session,
+  and going back to Composite or MIP restores the one you had there. The default
+  mask's start value does not apply in MinIP; its excluded voxels stay
+  transparent. The share under the slider reads
+  *% of voxels below* and the colour-bar caption *threshold ≤ x*. A remote view
+  draws the same ramp.
+- *Cinematic lighting* (shading and ambient occlusion) acts in Composite and on
+  the isosurface. In MIP and MinIP a ray has no surface to light, so the box is
+  greyed out (*Acts in Composite only*); your choice is kept and applies again
+  when you go back to Composite.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.
@@ -419,7 +434,7 @@ keeps the switch where it is, and a threshold or range you typed with it.
 ### Threshold, colour range and colour bar
 
 - *Threshold* (slider and field in *DISPLAY, 3D*): voxels below it are
-  transparent; the isosurface is drawn at it. The share of voxels above it is
+  transparent (in MinIP, voxels above it); the isosurface is drawn at it. The share of voxels above it is
   written underneath (*1.00 % of voxels above*); drawn through the default mask, it
   counts the voxels inside the mask above the threshold, of all the voxels. It applies in MIP and MinIP
   too.

@@ -223,13 +223,17 @@ void vtkWindowCube::adoptDefaultMaskView(const visivo::defmask::Info &mask)
     const bool rangeTyped = this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault;
     const visivo::defmask::Adopt a = visivo::defmask::adopt(mask, this->m_defaultMaskWanted,
                                                             this->m_userSetThreshold, rangeTyped);
-    if (a.threshold) {
+    if (a.threshold && this->m_volumeBlendMode != visivo::defmask::kMinIntensityBlend) {
         const float value = static_cast<float>(*a.threshold);
         const visivo::ThresholdBounds b =
                 visivo::including({ this->lowerBound, this->upperBound }, value);
         this->lowerBound = b.lower;
         this->upperBound = b.upper;
         this->applyThreshold(value);
+    } else if (a.threshold) {
+        // In MinIP the view's own threshold stays; the mask's start is what MIP and
+        // Composite get back when the view leaves it.
+        this->m_minipThreshold.outside = *a.threshold;
     }
     if (!rangeTyped) {
         // The map goes back to the data's range, then takes the view's own.
@@ -245,6 +249,9 @@ void vtkWindowCube::reconcileMaskStart()
     const visivo::defmask::Info *info = this->activeDefaultMask();
     if (!info || !this->m_initialThresholdApplied || !this->volumeMapper
         || ui->lineThreshold->text().isEmpty())
+        return;
+    // MinIP keeps what lies below the threshold: the mask's start would show nothing (#1002).
+    if (this->m_volumeBlendMode == visivo::defmask::kMinIntensityBlend)
         return;
     // Not over a value the user is typing (it becomes theirs when they finish).
     if (ui->lineThreshold->hasFocus() && ui->lineThreshold->isModified())

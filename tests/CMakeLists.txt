@@ -287,6 +287,8 @@ add_executable(VisIVOTests
     test_recent_reopen.cpp
     TestThresholdShare.h
     test_threshold_share.cpp
+    TestVolumeOpacityRamp.h
+    test_volume_opacity_ramp.cpp
     TestColourBarTicks.h
     TestColourBarLayout.h
     TestCameraFraming.h

@@ -95,6 +95,7 @@ class vtkCallbackCommand;
 #include "CubeLodAuto.h"
 #include "CubeLodGeometry.h"
 #include "DefaultMask.h"
+#include "VolumeOpacityRamp.h"
 #include "LiveRegionSpectra.h"
 #include "RegionFullRes.h"
 #include "RegionImportResult.h"
@@ -2135,8 +2136,17 @@ protected:
     /// Cinematic lighting of the 3-D volume (issue #101): shading from the
     /// data's gradients and screen-space ambient occlusion. A look for figures
     /// and talks; colours, threshold and colour bar keep their meaning.
+    /// The checkbox's slot: the user's choice, kept whatever the view; what is drawn
+    /// follows refreshCinematicLighting.
     void applyCinematicLighting(bool on);
-    bool m_cinematicLighting{ false };
+    /// Where the lighting acts (visivo::cinematic::gate: Composite and the isosurface, on
+    /// this machine): the checkbox, its tooltip and the passes follow the choice and the
+    /// view. ``force`` draws the passes again (the cube's size changed).
+    void refreshCinematicLighting(bool force = false);
+    /// The shading and occlusion passes themselves, on or off.
+    void setCinematicPasses(bool on);
+    bool m_cinematicLighting{ false };   ///< the user's choice
+    bool m_cinematicDrawn{ false };      ///< the passes are on the renderer now
     QPointer<QCheckBox> m_cinematicCheck;   ///< local views only (a remote one is not lit)
 
     // ── Ray-traced light (issue #106), vtkWindowCube_Raytrace.cpp ───────────
@@ -3459,6 +3469,16 @@ protected:
     /// Update only the VTK pipeline objects (opacity TF, isovalue) for a given threshold.
     /// Requires currentCubeVisibleRange to be valid. Does NOT Render.
     void applyThresholdToPipeline(double threshold);
+    /// The volume opacity ramp for ``threshold`` in the blend mode on screen (MinIP's
+    /// is the mirror of the others, #1002); the blend-mode switch builds it again.
+    void rebuildVolumeOpacity(double threshold);
+    /// The threshold across a blend switch: MinIP starts from the top of the range, the
+    /// other modes get theirs back (visivo::volramp::MinIpThreshold).
+    void switchThresholdForBlend(int before, int now);
+    visivo::volramp::MinIpThreshold m_minipThreshold;
+    /// A blend switch put the threshold on the view (MinIP's start, or the one it gave
+    /// back): the backend session holds it too, whether or not the user chose it.
+    bool m_thresholdByBlend{ false };
 
     // Cube
     vtkNew<vtkLookupTable> lutVolume;  ///< tracks 3D color-map state; kept in sync by applyVolumeLutToPipeline
@@ -4147,7 +4167,7 @@ protected:
     /// The share of all voxels that are drawn above ``threshold`` through the
     /// default mask (None without the mask's voxels on this grid).
     std::optional<double> maskedThresholdShare(vtkImageData *image, double threshold,
-                                               bool *someAbove = nullptr) const;
+                                               bool *someAbove = nullptr, bool below = false) const;
     /// After a scale change: colour map (unless ``rebuildColours`` is false:
     /// the LUT editor has built it, over its own range), opacity, slider,
     /// remote and linked views again.
@@ -5246,7 +5266,8 @@ protected:
     /// The image the slice pane is framed on: the combined picture when it is on, else the slice.
     vtkImageData *sliceFrameImage() const;
     static void fillRampOn(vtkPiecewiseFunction *f, LutScale::Mode mode, double gamma,
-                           double threshold, double lower, double upper, bool throughMask = false);
+                           double threshold, double lower, double upper, bool throughMask = false,
+                           int blendMode = 0);
     static double scalePositionOn(LutScale::Mode mode, double gamma, double value, double lo,
                                   double hi);
 
@@ -5526,7 +5547,8 @@ protected:
     /// conditions where a stateful command (blend mode, LUT) arrives
     /// before the backend has caught up to the user's slider value —
     /// the call is cheap and idempotent server-side.
-    void resendThresholdToRemote();
+    /// ``force``: send it though it is not the user's (a blend switch moved it).
+    void resendThresholdToRemote(bool force = false);
     /// Show the backend's threshold and data range (create_session or
     /// /levels) in the threshold field and slider, without sending them back.
     void adoptRemoteLevels(const QJsonObject &levels);
