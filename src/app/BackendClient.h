@@ -1307,6 +1307,8 @@ struct BackendLinewidthResult
     /// Two back-to-back binary frames: [FWHM frame][EW frame].
     /// Each frame: 12-byte big-endian header + float32 LE body.
     QByteArray binaryPayload;
+    /// The user cancelled the task (nothing was computed for them): no error to report.
+    bool cancelled{ false };
 };
 
 // ── Full-cube statistics (computed out-of-core on the full-res cube) ───────────
@@ -3584,6 +3586,28 @@ public:
                                                 /// desktop never sent it, so every map
                                                 /// paid for ~10⁶ fits (audit).
                                                 bool fast = false);
+
+    /** POST /v1/tasks/linewidth, followed to its end (issue #1011): the same maps as
+     *  fetchLinewidthBinary(), as a task that has no time limit and that @p control
+     *  can cancel (the backend stops the fits). Falls back to fetchLinewidthBinary()
+     *  only on a backend without the task route. Blocks: call it on a worker thread. */
+    BackendLinewidthResult fetchLinewidthFollowingTask(const QString &datasetId,
+                                                       int channelStart, int channelEnd,
+                                                       bool maskEnabled, float threshold,
+                                                       double restFreqHz, bool fast,
+                                                       visivo::BackendTaskControl *control);
+    BackendTaskCreateResult createLinewidthTask(const QString &datasetId, int channelStart,
+                                                int channelEnd, bool maskEnabled,
+                                                float threshold, double restFreqHz,
+                                                bool fast) const;
+    /// The body both line-width routes take (/v1/spectral/linewidth, /v1/tasks/linewidth).
+    /// @p threshold is already in the file's own unit.
+    static QJsonObject linewidthRequestBody(const QString &datasetId, int channelStart,
+                                            int channelEnd, bool maskEnabled, double threshold,
+                                            double restFreqHz, bool fast);
+    /// The result object of a completed linewidth task, in the shape of the binary
+    /// route's answer: two frames, the units, and the blank-pixel notes joined by " | ".
+    static BackendLinewidthResult parseLinewidthTaskResult(const QJsonObject &result);
 
     /** GET /v1/analysis/cube-stats/{dataset_id} — whole-cube statistics (min/max/mean/median/
      *  std/rms/sum + counts) computed on the FULL-resolution cube out-of-core. The desktop

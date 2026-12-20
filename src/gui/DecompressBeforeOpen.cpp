@@ -1,6 +1,6 @@
 #include "DecompressBeforeOpen.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "app/BackendClient.h"
 #include "app/BackendTaskFollow.h"
 
@@ -9,7 +9,6 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QPointer>
-#include <QProgressDialog>
 #include <QScopeGuard>
 #include <QElapsedTimer>
 #include <QThread>
@@ -21,19 +20,7 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace visivo {
 
-namespace {
-
-/// The progress window of the decompression under way, if it is on screen:
-/// a second open asked for meanwhile brings it to the front.
-QPointer<QProgressDialog> &runningSheet()
-{
-    static QPointer<QProgressDialog> sheet;
-    return sheet;
-}
-
-}   // namespace
-
-DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendClient &client,
+DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClient &client,
                                                 const QString &path,
                                                 const QElapsedTimer &requestedAt,
                                                 const std::function<void()> &onTaskStarted)
@@ -42,18 +29,12 @@ DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendCl
     if (!BackendClient::isCompressedFitsName(path))
         return out;
 
-    // One at a time. The sheet is not modal (below), so File ▸ Open stays
+    // One at a time. The strip is not modal (below), so File ▸ Open stays
     // reachable while it is up, and a second decompression would nest its
     // wait inside the first one's: the first could not finish before it.
     // Taken before the create request, which waits in an event loop too.
     static bool busy = false;
     if (busy) {
-        // Point at the work that is in the way. Only when it is on screen:
-        // show() would bypass the window's delayed appearance.
-        if (QProgressDialog *running = runningSheet(); running && running->isVisible()) {
-            running->raise();
-            running->activateWindow();
-        }
         out.proceed = false;
         out.busy = true;
         out.error = u"Another file is being decompressed. Wait for it to open, or cancel it, "
@@ -77,20 +58,19 @@ DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendCl
     }
 
     auto control = std::make_shared<BackendTaskControl>();
-    QPointer<QProgressDialog> sheet = showTaskProgressSheet(
-            parent,
+    ToolRunOptions options;
+    options.control = control;
+    options.requestedAt = requestedAt;
+    const quint64 runId = run->begin(
             (BackendClient::isDatasetDirectory(path) ? u"Converting %1 to FITS"_s
                                                      : u"Decompressing %1"_s)
                     .arg(QFileInfo(path).fileName()),
-            control, requestedAt);
-    // The sheet is not modal (showTaskProgressSheet), so Quit stays reachable
-    // on macOS: quitting ends the wait below, and the task is stopped as
-    // Cancel stops it.
-    runningSheet() = sheet;
+            options);
+    // The strip is not modal, so Quit stays reachable on macOS: quitting ends
+    // the wait below, and the task is stopped as Cancel stops it (the run's own
+    // quit hook does it too).
     if (onTaskStarted)
         onTaskStarted();
-    // The window going away takes the sheet with it: stop the work too.
-    QObject::connect(sheet, &QObject::destroyed, [control]() { control->requestAbort(); });
 
     TaskPollPolicy policy;
     policy.maxPollMs = 1000;            // the bar moves every second, not every three
@@ -100,7 +80,7 @@ DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendCl
 
     // Followed on a pool thread, as every task is (followBackendTask sleeps);
     // this thread waits in a local event loop, so the window keeps painting
-    // and the sheet's Cancel button works.
+    // and the strip's Cancel button works.
     const BackendClient worker = client;
     QFutureWatcher<TaskFollowResult> watcher;
     QEventLoop loop;
@@ -123,7 +103,7 @@ DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendCl
         // unreachable backend), so the request leaves before the process,
         // and the local backend with it, goes away.
         control->requestAbort();
-        closeToolProgressSheet(sheet);
+        run->finish(runId, ToolRun::End::Cancelled);
         QElapsedTimer waited;
         waited.start();
         // The worker ends within one abort check (100 ms) plus the DELETE's
@@ -137,18 +117,23 @@ DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendCl
     }
     const TaskFollowResult followed = watcher.result();
     // Cancel may have been pressed after the worker returned and before its
-    // answer reached this thread: the user's request wins. Read before the
-    // sheet closes, which can itself emit canceled().
+    // answer reached this thread: the user's request wins.
     const bool abortedHere = control->aborted();
-    closeToolProgressSheet(sheet);
 
-    if (followed.outcome == TaskOutcome::Completed && !abortedHere)
+    if (followed.outcome == TaskOutcome::Completed && !abortedHere) {
+        run->finish(runId, ToolRun::End::Done);
         return out;
+    }
     if (followed.outcome == TaskOutcome::Completed) {
+        run->finish(runId, ToolRun::End::Cancelled, u"Opening %1 cancelled."_s.arg(QFileInfo(path).fileName()));
         out.proceed = false;
         out.cancelled = true;
         return out;
     }
+    run->finish(runId,
+                followed.stoppedByUser() ? ToolRun::End::Cancelled : ToolRun::End::Failed,
+                followed.stoppedByUser() ? u"Opening %1 cancelled."_s.arg(QFileInfo(path).fileName())
+                                         : QString());
     out.proceed = false;
     out.cancelled = followed.stoppedByUser();
     out.error = followed.error;

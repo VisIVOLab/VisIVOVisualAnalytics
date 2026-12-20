@@ -5,7 +5,7 @@
 #include "RegionModel.h"
 #include "SessionDatasetEvents.h"
 #include "ToolBackgroundRun.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -203,7 +203,9 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
     addWidget(m_regionList);
     m_regionNote = addNote({});
 
+    m_run = new ToolRun(this);
     QPushButton *runBtn = addButton(u"Run"_s, /*primary=*/true);
+    attachRun(m_run);
     runBtn->setEnabled(false);   // until the session's datasets are listed
     QObject::connect(runBtn, &QPushButton::clicked, this, &LteParamBlock::run);
     QObject::connect(m_ds13, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -540,11 +542,18 @@ void LteParamBlock::run()
     const QString url = m_ctx.backendUrl, token = m_ctx.backendToken, session = m_ctx.sessionId;
     const int requestId = ++m_requestId;
     setBusy(true);
-    m_progressSheet = visivo::showToolProgressSheet(this->window(),
-                                                    u"Computing the LTE analysis"_s);
-    // The block is in the Inspector of a viewer, which the sheet must not freeze.
-    if (m_progressSheet)
-        m_progressSheet->setWindowModality(Qt::NonModal);
+    // One synchronous request: Cancel stops waiting; the analysis itself runs on to its end
+    // on the backend and its answer is dropped.
+    QPointer<LteParamBlock> owner(this);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [owner]() {
+        if (!owner)
+            return;
+        ++owner->m_requestId;
+        owner->setBusy(false);
+        emit owner->runEnded();
+    };
+    const quint64 runId = m_run->begin(u"Computing the LTE analysis"_s, runOptions);
 
     QPointer<LteParamBlock> self(this);
     visivo::runToolInBackground<BackendLteCoResult>(
@@ -553,15 +562,15 @@ void LteParamBlock::run()
                 client.setSessionId(session);
                 return client.lteCo(body);
             },
-            [self, requestId, session, runInfo](BackendLteCoResult result) mutable {
+            [self, requestId, runId, session, runInfo](BackendLteCoResult result) mutable {
                 if (!self)
                     return;
-                visivo::closeToolProgressSheet(self->m_progressSheet);
-                if (requestId != self->m_requestId)
+                if (requestId != self->m_requestId || !self->m_run->owns(runId))
                     return;
                 self->setBusy(false);
                 emit self->runEnded();
                 if (!result.valid) {
+                    self->m_run->finish(runId, ToolRun::End::Failed);   // the status line gives the reason
                     DiagnosticsManager::instance()->publish(
                             DiagnosticsLevel::Error, DiagnosticsCategory::Scientific,
                             u"LteParamBlock"_s, result.error, runInfo.inputs.dataset13co, session,
@@ -569,6 +578,7 @@ void LteParamBlock::run()
                     self->showFailure(result.error);
                     return;
                 }
+                self->m_run->finish(runId, ToolRun::End::Done);
                 runInfo.response = lte::parseResponse(result.payload);
                 QStringList used;
                 for (const lte::EtaUsed &e : lte::etaResolution(runInfo.response.assumptions)) {

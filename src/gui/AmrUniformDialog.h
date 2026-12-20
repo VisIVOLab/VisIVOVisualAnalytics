@@ -19,7 +19,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
-class QProgressDialog;
+class ToolRun;
 class QPushButton;
 class QSpinBox;
 
@@ -38,7 +38,7 @@ signals:
 
 private slots:
     void onPlanFinished();
-    void onExtractFinished();
+    void onExtractFinished(quint64 runId, const visivo::amrview::Result &result);
     void refreshPlan();
     void extract();
 
@@ -60,8 +60,7 @@ private:
     QString m_firstField{ QStringLiteral("density") };   ///< the field of the first plan
 
     QFutureWatcher<visivo::amrview::Plan> m_planWatcher;
-    QFutureWatcher<visivo::amrview::Result> m_extractWatcher;
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };   ///< the resample; its strip takes the Resample button's place
 
     QPointer<QLabel> m_planLabel;
     QPointer<QLabel> m_statusLabel;

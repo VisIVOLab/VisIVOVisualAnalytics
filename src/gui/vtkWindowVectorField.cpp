@@ -7,7 +7,7 @@
 
 #include "ColorMaps.h"
 #include "ColormapIcon.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "BusyStatus.h"
 #include "VelocityLodGeometry.h"
 
@@ -730,7 +730,8 @@ void vtkWindowVectorField::applyBoxSize(double boxMpc)
     if (this->roiStreamActor) { this->renderer->RemoveActor(this->roiStreamActor); this->roiStreamActor = nullptr; }
     // A region still loading was placed with the old spacing: drop its result.
     ++m_roiGen;
-    visivo::closeToolProgressSheet(m_roiSheet);
+    if (m_roiRun)
+        m_roiRun->reset();
     this->rebuildLodActors();
     // Basins shown or on their way. Their labels survive a box change that
     // scales every axis's cell alike (always, on a cubic grid), so they are only
@@ -738,7 +739,7 @@ void vtkWindowVectorField::applyBoxSize(double boxMpc)
     // cells' ratio, and with it the flow direction the backend segments on:
     // ask again (showBasins also supersedes a request still in flight).
     const bool basinsWanted = this->chkBasins && this->chkBasins->isChecked()
-            && (m_basins.valid || m_basinSheet);
+            && (m_basins.valid || (m_basinRun && m_basinRun->running()));
     if (basinsWanted
         && velocitylod::cellRatioChanges(this->fullShape(), m_basinsBoxMpc, boxMpc)) {
         this->showBasins(true);
@@ -848,18 +849,25 @@ void vtkWindowVectorField::loadFullResRoi()
     const int z0 = toIdx(b[4], oz, fsz, m_grid.fullNz), z1 = toIdx(b[5], oz, fsz, m_grid.fullNz);
 
     const int gen = ++m_roiGen;
-    visivo::closeToolProgressSheet(m_roiSheet);
-    m_roiSheet = visivo::showToolProgressSheet(this, u"Loading the full-resolution region"_s);
+    // A plain blocking request in a thread: Cancel stops waiting and the answer is dropped.
+    if (!m_roiRun) {
+        m_roiRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_roiRun);
+    }
+    ToolRunOptions roiOptions;
+    roiOptions.onCancel = [this]() { ++m_roiGen; };
+    const quint64 roiRunId = m_roiRun->begin(u"Loading the full-resolution region"_s, roiOptions);
     const QString url = m_backendUrl, token = m_backendToken, session = m_sessionId,
                   dataset = m_datasetId;
     auto *watcher = new QFutureWatcher<BackendVelocityGridResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendVelocityGridResult>::finished, this,
-                     [this, watcher, gen, fsx, fsy, fsz, ox, oy, oz]() {
+                     [this, watcher, gen, roiRunId, fsx, fsy, fsz, ox, oy, oz]() {
         const BackendVelocityGridResult roi = watcher->result();
         watcher->deleteLater();
         if (gen != m_roiGen)
-            return;   // a newer request owns the sheet now
-        visivo::closeToolProgressSheet(m_roiSheet);
+            return;   // a newer request, or Cancel, owns the strip now
+        m_roiRun->finish(roiRunId, roi.valid ? ToolRun::End::Done : ToolRun::End::Failed,
+                         u"The region could not be loaded."_s);
         this->placeFullResRoi(roi, fsx, fsy, fsz, ox, oy, oz);
     });
     watcher->setFuture(QtConcurrent::run([url, token, session, dataset,
@@ -912,7 +920,8 @@ void vtkWindowVectorField::showBasins(bool on)
 {
     // Any call, on or off, supersedes a computation still in flight.
     ++m_basinGen;
-    visivo::closeToolProgressSheet(m_basinSheet);
+    if (m_basinRun)
+        m_basinRun->reset();
     if (!on) {
         if (this->basinActor) { this->renderer->RemoveActor(this->basinActor); this->basinActor = nullptr; }
         this->m_basins = BackendVelocityBasinsResult{};
@@ -929,17 +938,28 @@ void vtkWindowVectorField::showBasins(bool on)
     const double box = m_boxMpc;
     m_basinsBoxMpc = box;
     const int direction = (this->comboBasinDir && this->comboBasinDir->currentIndex() == 1) ? -1 : 1;
-    m_basinSheet = visivo::showToolProgressSheet(this, u"Computing gravitational basins"_s);
+    if (!m_basinRun) {
+        m_basinRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_basinRun);
+    }
+    ToolRunOptions basinOptions;
+    basinOptions.onCancel = [this]() {
+        ++m_basinGen;   // the answer is dropped when it arrives
+        if (this->chkBasins) { QSignalBlocker blk(this->chkBasins); this->chkBasins->setChecked(false); }
+    };
+    const quint64 basinRunId = m_basinRun->begin(u"Computing gravitational basins"_s, basinOptions);
     const QString url = m_backendUrl, token = m_backendToken, session = m_sessionId,
                   dataset = m_datasetId;
     auto *watcher = new QFutureWatcher<BackendVelocityBasinsResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendVelocityBasinsResult>::finished, this,
-                     [this, watcher, gen]() {
+                     [this, watcher, gen, basinRunId]() {
         BackendVelocityBasinsResult result = watcher->result();
         watcher->deleteLater();
         if (gen != m_basinGen)
-            return;   // superseded by a newer request or by unticking Basins
-        visivo::closeToolProgressSheet(m_basinSheet);
+            return;   // superseded by a newer request, by unticking Basins, or by Cancel
+        m_basinRun->finish(basinRunId,
+                           result.valid && result.nBasins > 0 ? ToolRun::End::Done : ToolRun::End::Failed,
+                           u"The basins could not be computed."_s);
         if (!result.valid || result.nBasins <= 0) {
             QMessageBox::warning(this, u"Basins"_s,
                                  result.valid ? u"No basins found."_s

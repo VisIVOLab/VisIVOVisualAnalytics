@@ -27,6 +27,8 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
+class ToolRun;
+class ToolRunStrip;
 
 class AngularPowerSettings : public QWidget
 {
@@ -39,11 +41,14 @@ public:
     /// Greys Compute out with the reason when the source is not there.
     void setAvailable(bool available, const QString &reason = {});
     void setBusy(bool busy);
+    /// Show @p run here, in place of the Compute button while it runs (ToolRunStrip.h).
+    void attachRun(ToolRun *run);
 
 signals:
     void runRequested();
 
 private:
+    ToolRunStrip *m_strip{ nullptr };
     QPointer<QLabel> m_source;
     QPointer<QSpinBox> m_bins;
     QPointer<QPushButton> m_run;
@@ -62,6 +67,8 @@ public:
     void setSourceText(const QString &text);
     void setAvailable(bool available, const QString &reason = {});
     void setBusy(bool busy);
+    /// Show @p run here, in place of the Trace button while it runs (ToolRunStrip.h).
+    void attachRun(ToolRun *run);
     /// The last result's one-line summary, under the buttons.
     void setResultText(const QString &text);
     /// Hide Clear where the result is not an overlay (the cube's mask is a map).
@@ -72,6 +79,7 @@ signals:
     void clearRequested();
 
 private:
+    ToolRunStrip *m_strip{ nullptr };
     QPointer<QLabel> m_source;
     QPointer<QComboBox> m_mode;
     QPointer<QCheckBox> m_thresholdAuto;

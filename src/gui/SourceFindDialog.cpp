@@ -779,7 +779,7 @@ void SourceFindDialog::updateControls()
 void SourceFindDialog::closeEvent(QCloseEvent *event)
 {
     if (m_busy) {
-        // Unlike the synchronous tools (ToolDialogClose.h), this run can be
+        // Unlike a synchronous request, this run can be
         // stopped: closing cancels the task on the backend.
         const auto answer = QMessageBox::question(
                 this, u"SoFiA-2 running"_s,

@@ -1,0 +1,214 @@
+// test_tool_run_strip.cpp
+// The inline run strip of every long-running tool (issue #1011): its state
+// machine (idle, running, done / failed / cancelled), the 400 ms show delay,
+// what Cancel does for a backend task and for a synchronous request, and the
+// status bar's fallback view.
+
+#include "ToolRunStrip.h"
+
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QTest>
+#include <QVBoxLayout>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+/// A tool block in miniature: a Compute button, and the strip that stands in for it.
+struct Host
+{
+    QWidget window;
+    QPushButton *compute{ nullptr };
+    ToolRunStrip *strip{ nullptr };
+    ToolRun run;
+
+    Host()
+    {
+        auto *layout = new QVBoxLayout(&window);
+        compute = new QPushButton(u"Compute"_s, &window);
+        strip = new ToolRunStrip(&window);
+        strip->replaceWhileShown(compute);
+        layout->addWidget(compute);
+        layout->addWidget(strip);
+        strip->attach(&run);
+        window.show();
+    }
+    QPushButton *cancelButton() const
+    {
+        for (QPushButton *b : strip->findChildren<QPushButton *>())
+            return b;
+        return nullptr;
+    }
+    QProgressBar *bar() const { return strip->findChild<QProgressBar *>(); }
+};
+
+}   // namespace
+
+class TestToolRunStrip : public QObject
+{
+    Q_OBJECT
+private slots:
+    void aFastRunShowsNothing()
+    {
+        Host h;
+        const quint64 id = h.run.begin(u"Estimating the noise"_s);
+        QVERIFY(h.run.running());
+        QVERIFY(!h.run.shown());
+        QTest::qWait(100);
+        QVERIFY(!h.strip->isVisible());
+        QVERIFY(h.compute->isVisible());
+        QVERIFY(h.run.finish(id, ToolRun::End::Done));
+        QTest::qWait(500);   // past the delay: a finished run must not show late
+        QVERIFY(!h.strip->isVisible());
+        QVERIFY(h.compute->isVisible());
+        QCOMPARE(h.run.state(), ToolRun::State::Done);
+    }
+
+    void aSlowRunTakesTheButtonsPlaceAndGivesItBack()
+    {
+        Host h;
+        const quint64 id = h.run.begin(u"Computing the line-width map"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(h.strip->isVisible(), 1500);
+        QVERIFY(!h.compute->isVisible());
+        QVERIFY(h.strip->labelText().contains(u"Computing the line-width map"_s));
+        QCOMPARE(h.bar()->maximum(), 0);   // indeterminate
+        QVERIFY(h.cancelButton() && h.cancelButton()->isVisible());
+        QVERIFY(h.run.finish(id, ToolRun::End::Done));
+        QVERIFY(!h.strip->isVisible());
+        QVERIFY(h.compute->isVisible());
+    }
+
+    void theDelayCountsFromTheRequest()
+    {
+        Host h;
+        ToolRun::Options options;
+        options.requestedAt.start();
+        QTest::qWait(350);   // the user asked 350 ms before the work began
+        h.run.begin(u"Opening"_s, options);
+        QVERIFY(!h.run.shown() || h.run.elapsedMs() >= 400);
+        QTRY_VERIFY_WITH_TIMEOUT(h.strip->isVisible(), 300);   // 50 ms later, not 400
+        QVERIFY(h.run.elapsedMs() >= 350);
+    }
+
+    void aMeasuredRunHasADeterminateBar()
+    {
+        Host h;
+        ToolRun::Options options;
+        options.delayMs = 0;
+        const quint64 id = h.run.begin(u"Decompressing"_s, options);
+        QVERIFY(h.strip->isVisible());
+        h.run.setPercent(40);
+        QCOMPARE(h.bar()->maximum(), 100);
+        QCOMPARE(h.bar()->value(), 40);
+        QVERIFY(h.strip->labelText().contains(u"40"_s));
+        h.run.setPercent(-1);
+        QCOMPARE(h.bar()->maximum(), 0);
+        h.run.finish(id, ToolRun::End::Done);
+    }
+
+    void cancellingASynchronousRunStopsWaitingAndSaysSo()
+    {
+        Host h;
+        int freed = 0;
+        ToolRun::Options options;
+        options.delayMs = 0;
+        options.onCancel = [&freed]() { ++freed; };
+        const quint64 id = h.run.begin(u"Estimating the noise"_s, options);
+        QVERIFY(h.cancelButton()->isVisible());
+        QTest::mouseClick(h.cancelButton(), Qt::LeftButton);
+        QCOMPARE(h.run.state(), ToolRun::State::Cancelled);
+        QCOMPARE(freed, 1);
+        QVERIFY(h.strip->labelText().contains(u"Stopped: the result was discarded."_s));
+        QVERIFY(h.compute->isVisible());   // the tool can run again
+        QVERIFY(!h.cancelButton()->isVisible());
+        // The answer that arrives later is not the strip's any more.
+        QVERIFY(!h.run.finish(id, ToolRun::End::Done));
+        QCOMPARE(h.run.state(), ToolRun::State::Cancelled);
+    }
+
+    void cancellingATaskAsksTheWorkerAndWaitsForIt()
+    {
+        Host h;
+        auto control = std::make_shared<visivo::BackendTaskControl>();
+        ToolRun::Options options;
+        options.delayMs = 0;
+        options.control = control;
+        const quint64 id = h.run.begin(u"Computing the moment map"_s, options);
+        QTest::mouseClick(h.cancelButton(), Qt::LeftButton);
+        QVERIFY(control->aborted());
+        QCOMPARE(control->currentPhase(), visivo::TaskPhase::Cancelling);
+        QCOMPARE(h.run.state(), ToolRun::State::Running);   // the backend still has to answer
+        QVERIFY(h.run.cancelling());
+        QVERIFY(!h.cancelButton()->isEnabled());            // not pressed twice
+        QVERIFY(h.strip->labelText().contains(u"cancelling"_s));
+        QVERIFY(h.run.finish(id, ToolRun::End::Cancelled));
+        QCOMPARE(h.run.state(), ToolRun::State::Cancelled);
+        QVERIFY(h.strip->labelText().contains(u"Cancelled"_s));
+    }
+
+    void aFailedRunLeavesItsReasonUntilTheNextRun()
+    {
+        Host h;
+        ToolRun::Options options;
+        options.delayMs = 0;
+        quint64 id = h.run.begin(u"Stacking"_s, options);
+        QVERIFY(h.run.finish(id, ToolRun::End::Failed, u"The cubes differ in size."_s));
+        QVERIFY(h.strip->isVisible());
+        QCOMPARE(h.strip->labelText(), u"The cubes differ in size."_s);
+        QVERIFY(h.compute->isVisible());   // correct the parameters and run again
+        id = h.run.begin(u"Stacking"_s, options);
+        QVERIFY(!h.strip->labelText().contains(u"differ"_s));
+        h.run.finish(id, ToolRun::End::Done);
+        QVERIFY(!h.strip->isVisible());
+    }
+
+    void aNewerRunSupersedesAnOlderOne()
+    {
+        Host h;
+        const quint64 first = h.run.begin(u"A"_s);
+        const quint64 second = h.run.begin(u"B"_s);
+        QVERIFY(first != second);
+        QVERIFY(!h.run.finish(first, ToolRun::End::Done));
+        QVERIFY(h.run.running());
+        QVERIFY(h.run.finish(second, ToolRun::End::Done));
+    }
+
+    void theStatusBarViewYieldsToTheBlockAndTakesOverWhenItIsGone()
+    {
+        auto host = std::make_unique<Host>();
+        QWidget statusBar;   // stands in for the window's status bar
+        statusBar.show();
+        auto *fallback = new ToolRunStrip(&statusBar);
+        fallback->attach(&host->run, ToolRunStrip::Role::Fallback);
+        ToolRun::Options options;
+        options.delayMs = 0;
+        const quint64 id = host->run.begin(u"Computing"_s, options);
+        QVERIFY(host->strip->isVisible());
+        QVERIFY(!fallback->isVisible());   // the block shows it: one place only
+        host->window.hide();               // the tool was switched off mid-run
+        host->run.setPercent(10);          // a tick redraws the views
+        QVERIFY(fallback->isVisible());
+        QVERIFY(fallback->labelText().contains(u"Computing"_s));
+        host->run.finish(id, ToolRun::End::Done);
+        QVERIFY(!fallback->isVisible());
+    }
+
+    void aRunNobodyCollectsAbortsItsTask()
+    {
+        auto control = std::make_shared<visivo::BackendTaskControl>();
+        {
+            ToolRun run;
+            ToolRun::Options options;
+            options.control = control;
+            run.begin(u"Computing"_s, options);
+        }   // the window closed
+        QVERIFY(control->aborted());
+    }
+};
+
+QTEST_MAIN(TestToolRunStrip)
+#include "test_tool_run_strip.moc"

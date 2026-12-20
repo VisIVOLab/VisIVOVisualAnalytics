@@ -16,7 +16,7 @@
 #include "app/FilePreview.h"   // replyErrorText
 #include "app/MissingRoute.h"
 #include "app/RenderTaskHandle.h"
-#include "ToolProgressSheet.h"
+#include "TaskFailureBox.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -956,7 +956,7 @@ void RaytraceOutput::fail(const QString &headline, const QString &detail)
     const QString title = m_taskIsMaps ? u"Save Maps"_s
                                        : u"%1 render"_s.arg(m_source.label);
     // macOS draws no title on a message box: the bold line carries the name.
-    visivo::showTaskFailure(this, nullptr, title,
+    visivo::showTaskFailure(this, title,
                             m_taskIsMaps ? u"Save Maps: "_s + headline : headline, detail);
 }
 

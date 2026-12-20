@@ -27,7 +27,7 @@ is on, ready for the next run with other parameters.
   median + 3σ, with σ from the MAD of the cube.
 - *Mask threshold*: a value typed by hand when both options above are
   unticked.
-- *Compute*: starts the computation. A progress window shows whether the
+- *Compute*: starts the computation. A progress strip in the block shows whether the
   task is queued or running; *Cancel* stops it on the backend, as does
   closing the cube window. *Compute* is greyed while a moment is running, and
   says so when the cube is still loading.

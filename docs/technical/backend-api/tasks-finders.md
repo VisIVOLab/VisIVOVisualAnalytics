@@ -160,6 +160,17 @@ Every finder this node knows, available or not:
 `memory_factor` and `memory_floor_bytes` estimate a run's memory as
 `factor × dataset bytes + floor`.
 
+### `POST /v1/tasks/linewidth`
+The per-pixel Gaussian line-width fit as a cancellable task. The body is the
+one of `POST /v1/spectral/linewidth` (`LinewidthRequest`); it answers
+`{valid, error, task_id, status: "running"}`. The task runs the same chunked
+fit, with every chunk sharing one stop file: `DELETE /v1/tasks/{task_id}` makes
+each fit stop within 64 pixels and the task end `cancelled` with nothing left
+running. On completion `result` holds the maps, their units, the counts of
+blanked pixels (`blanked`) and the `warnings` the synchronous route sends in the
+`X-Linewidth-Notes` header. The client falls back to the synchronous
+route when the backend has no task route.
+
 ### `POST /v1/tasks/sourcefind`
 Run a finder as an asynchronous task.
 

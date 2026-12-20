@@ -305,6 +305,34 @@ class TaskRegistry:
             record.last_touched_monotonic = time.monotonic()
             return record
 
+    def add_work(self, task_id: str, work: asyncio.Future) -> TaskRecord | None:
+        """Register one more computation behind a task. A task that splits its work
+        into several pool jobs (the line-width map's row chunks) has all of them on its
+        record: ``work_handle`` then ends when the last of them has, which is what
+        cancellation waits for before it removes the stop file. With a single job this
+        is ``update(work_handle=work)``."""
+        with self._lock:
+            record = self._tasks.get(task_id)
+            if record is None:
+                return None
+            previous = record.work_handle
+            if not _live(previous):
+                record.work_handle = work
+                return record
+            joined = work.get_loop().create_future()
+            remaining = {"n": 2}
+
+            def _one_ended(_f: Any) -> None:
+                remaining["n"] -= 1
+                if remaining["n"] == 0 and not joined.done():
+                    joined.set_result(None)
+
+            previous.add_done_callback(_one_ended)
+            work.add_done_callback(_one_ended)
+            record.work_handle = joined
+            record.updated_at = _now_iso()
+            return record
+
     def cancel(self, task_id: str) -> bool:
         """Request cancellation of a running task.
 

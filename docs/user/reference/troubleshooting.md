@@ -128,7 +128,7 @@ restrict the channel range to the line.
 ### A moment map is still "Computing the moment map"
 
 On a cube of hundreds of GB a moment 1 or 2 can take 10 to 15 minutes. The
-progress window says whether the task is queued or running; *Cancel* stops it.
+progress strip says whether the task is queued or running; *Cancel* stops it.
 If it fails, Diagnostics has the reason: no spectral axis, an empty channel
 range, or only blank voxels in the range.
 

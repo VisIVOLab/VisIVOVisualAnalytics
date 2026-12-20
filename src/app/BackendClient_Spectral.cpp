@@ -1,6 +1,7 @@
 #include "BackendClient.h"
 #include "SessionDatasetEvents.h"
 #include "BackendHeaders.h"
+#include "BackendTaskFollow.h"
 #include "DiagnosticsManager.h"
 #include "LineFitRequest.h"
 #include "HistogramCounts.h"
@@ -65,25 +66,9 @@ BackendLinewidthResult BackendClient::fetchLinewidthBinary(const QString &datase
 {
     BackendLinewidthResult result;
     QString error;
-    QJsonObject bodyObj{
-            { QStringLiteral("dataset_id"),      datasetId },
-            { QStringLiteral("channel_start"),   channelStart },
-            { QStringLiteral("channel_end"),     channelEnd },
-            { QStringLiteral("mask_enabled"),    maskEnabled },
-            // The viewer's threshold is in the unit shown (issue #582); the file's is not.
-            { QStringLiteral("threshold_value"),
-              static_cast<double>(threshold) / displayValueScale(datasetId) },
-            // The endpoint has accepted this since R-07 and the desktop never
-            // sent it, so every line-width map ran one scipy curve_fit per
-            // pixel — ~10⁶ of them on a 1046×952 cube — even when the user
-            // asked for the equivalent width, which needs no fit at all.
-            { QStringLiteral("fast"),            fast } };
-    // Only include rest_freq_hz when the caller provides a meaningful value.
-    // Velocity-axis cubes must omit it; frequency/wavelength axes supply it.
-    if (restFreqHz > 0.0) {
-        bodyObj.insert(QStringLiteral("rest_freq_hz"), restFreqHz);
-    }
-    const QJsonDocument body(bodyObj);
+    const QJsonDocument body(linewidthRequestBody(datasetId, channelStart, channelEnd, maskEnabled,
+                                           static_cast<double>(threshold) / displayValueScale(datasetId),
+                                           restFreqHz, fast));
     QMap<QString, QString> headers;
     const QByteArray payload =
             performPostRetryingBackpressure(QUrl(m_baseUrl + QStringLiteral("/v1/spectral/linewidth/binary")),
@@ -112,6 +97,35 @@ BackendLinewidthResult BackendClient::fetchLinewidthBinary(const QString &datase
     result.width  = fwhm.cols;
     result.height = fwhm.rows;
     result.binaryPayload = payload;
+    return result;
+}
+
+BackendLinewidthResult BackendClient::fetchLinewidthFollowingTask(
+        const QString &datasetId, int channelStart, int channelEnd, bool maskEnabled,
+        float threshold, double restFreqHz, bool fast, visivo::BackendTaskControl *control)
+{
+    const BackendTaskCreateResult created = createLinewidthTask(
+            datasetId, channelStart, channelEnd, maskEnabled, threshold, restFreqHz, fast);
+    const visivo::TaskFollowResult followed = visivo::followBackendTask(
+            *this, created, QStringLiteral("[linewidth][task]"), control);
+    if (followed.outcome == visivo::TaskOutcome::Completed)
+        return parseLinewidthTaskResult(followed.status.resultObject);
+    if (followed.fallBackToSync()) {
+        // An older backend: the synchronous route, which cannot be cancelled.
+        if (control)
+            control->setPhase(visivo::TaskPhase::Synchronous);
+        DiagnosticsManager::instance()->publish(
+                DiagnosticsLevel::Warning, DiagnosticsCategory::Task,
+                QStringLiteral("BackendClient"),
+                QStringLiteral("This backend has no /v1/tasks/linewidth route; computing with "
+                               "the synchronous request (no cancel)."),
+                datasetId, m_sessionId, QStringLiteral("linewidth"));
+        return fetchLinewidthBinary(datasetId, channelStart, channelEnd, maskEnabled, threshold,
+                                    restFreqHz, fast);
+    }
+    BackendLinewidthResult result;
+    result.error = followed.error;
+    result.cancelled = followed.stoppedByUser();
     return result;
 }
 

@@ -1,5 +1,6 @@
 #include "ToolParamBlock.h"
 
+#include "ToolRunStrip.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAbstractItemModel>
@@ -202,6 +203,20 @@ QPushButton *ToolParamBlock::addButton(const QString &text, bool primary)
     qobject_cast<QHBoxLayout *>(m_buttonHost->layout())->addWidget(button);
     m_buttons.append(button);
     return button;
+}
+
+ToolRunStrip *ToolParamBlock::attachRun(ToolRun *run)
+{
+    ensureButtonRow();
+    if (!m_runStrip) {
+        m_runStrip = new ToolRunStrip(this);
+        m_runStrip->replaceWhileShown(m_buttonHost);
+        // Right under the buttons it replaces, above the status line.
+        const int at = m_card->indexOf(m_buttonHost);
+        m_card->insertWidget(at + 1, m_runStrip);
+    }
+    m_runStrip->attach(run, ToolRunStrip::Role::Primary);
+    return m_runStrip;
 }
 
 void ToolParamBlock::setStatus(const QString &text, bool error)

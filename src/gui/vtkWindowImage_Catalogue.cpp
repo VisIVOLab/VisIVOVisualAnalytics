@@ -28,7 +28,7 @@
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
 #include "SedBuilder.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "ResultPlotRow.h"
 #include "ResultPlotRowModel.h"
 #include "SedWindow.h"
@@ -2547,11 +2547,29 @@ void vtkWindowImage::openVlkbQueryComposer()
 }
 
 
+// The query runs in a thread that cannot be interrupted, so Cancel stops waiting:
+// the answer is dropped when it arrives (onVlkbCatalogueReady).
+void vtkWindowImage::beginVlkbRun(const QString &what)
+{
+    if (!this->m_vlkbRun) {
+        this->m_vlkbRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, this->m_vlkbRun, ToolRunStrip::Role::Primary);
+    }
+    ToolRunOptions options;
+    options.onCancel = [this]() { this->statusBar()->clearMessage(); };
+    this->m_vlkbRunId = this->m_vlkbRun->begin(what, options);
+}
+
 // Build the ADQL for the current mode over the given Galactic box and run the query.
 void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                                            double glatMin, double glatMax)
 {
-    if (this->m_vlkbCatWatcher.isRunning()) return;
+    if (this->m_vlkbCatWatcher.isRunning()) {
+        // A cancelled query is still finishing in its thread: its answer is dropped
+        // but the next query has to wait for it.
+        this->statusBar()->showMessage(u"The previous VLKB query is still finishing; try again in a moment."_s, 5000);
+        return;
+    }
     const QString vlkbUrl = vlkbBaseUrl();
     if (this->vlkbCatIsContour()) {
         // Filaments and bubbles are the same shape from two tables. The bubble
@@ -2569,8 +2587,7 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                         .arg(glatMin, 0, 'f', 6).arg(glatMax, 0, 'f', 6);
         const QString noun = vlkbCatalogueNoun(this->m_vlkbCatKind);
         this->statusBar()->showMessage(u"Querying VLKB %1…"_s.arg(noun));
-        this->m_vlkbProgressSheet = visivo::showToolProgressSheet(
-                this, u"Querying the VLKB for %1"_s.arg(noun));
+        this->beginVlkbRun(u"Querying the VLKB for %1"_s.arg(noun));
         this->m_vlkbCatWatcher.setFuture(QtConcurrent::run(
                 [vlkbUrl, adql, noun, bubbles]() {
                     return std::make_shared<VlkbCatalogueRaw>(
@@ -2596,8 +2613,7 @@ void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                         .arg(glonMin, 0, 'f', 6).arg(glonMax, 0, 'f', 6)
                         .arg(glatMin, 0, 'f', 6).arg(glatMax, 0, 'f', 6);
         this->statusBar()->showMessage(u"Querying VLKB compact sources (all bands)…"_s);
-        this->m_vlkbProgressSheet = visivo::showToolProgressSheet(
-                this, u"Querying the VLKB for compact sources"_s);
+        this->beginVlkbRun(u"Querying the VLKB for compact sources"_s);
         this->m_vlkbCatWatcher.setFuture(QtConcurrent::run(
                 [vlkbUrl, adql, bands]() {
                     return std::make_shared<VlkbCatalogueRaw>(fetchVlkbSources(vlkbUrl, adql, bands));
@@ -2812,13 +2828,17 @@ void vtkWindowImage::onVlkbCatalogueReady()
     });
     const std::shared_ptr<VlkbCatalogueRaw> held = this->m_vlkbCatWatcher.result();
     const VlkbCatalogueRaw raw = held ? std::move(*held) : VlkbCatalogueRaw{};
-    visivo::closeToolProgressSheet(this->m_vlkbProgressSheet);
+    // Cancelled while the thread was still fetching: the answer is dropped.
+    if (!this->m_vlkbRun || !this->m_vlkbRun->owns(this->m_vlkbRunId))
+        return;
     this->statusBar()->clearMessage();
     if (!raw.valid) {
+        this->m_vlkbRun->finish(this->m_vlkbRunId, ToolRun::End::Failed, u"The VLKB query failed."_s);
         QMessageBox::warning(this, u"VLKB catalogue"_s,
                              u"VLKB query failed:\n\n%1"_s.arg(raw.error));
         return;
     }
+    this->m_vlkbRun->finish(this->m_vlkbRunId, ToolRun::End::Done);
     CatalogueOverlayParseResult parsed;
     parsed.valid = true;
     parsed.frameLabel = u"Galactic"_s;

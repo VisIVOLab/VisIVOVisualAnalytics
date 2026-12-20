@@ -2,7 +2,7 @@
 
 #include "PlutoCartesianDialog.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 
 #include <QCheckBox>
 #include <QFormLayout>
@@ -76,6 +76,11 @@ PlutoCartesianDialog::PlutoCartesianDialog(const QString &plutoPath, const QStri
     auto *close = new QPushButton(u"Close"_s, this);
     actions->addWidget(close);
     layout->addLayout(actions);
+    m_run = new ToolRun(this);
+    auto *strip = new ToolRunStrip(this);
+    strip->replaceWhileShown(m_extractButton);
+    strip->attach(m_run);
+    layout->addWidget(strip);
 
     connect(m_extractButton, &QPushButton::clicked, this, &PlutoCartesianDialog::extract);
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
@@ -83,15 +88,10 @@ PlutoCartesianDialog::PlutoCartesianDialog(const QString &plutoPath, const QStri
     connect(m_mirror, &QCheckBox::toggled, this, &PlutoCartesianDialog::refreshPlan);
     connect(&m_planWatcher, &QFutureWatcher<pv::Plan>::finished, this,
             &PlutoCartesianDialog::onPlanFinished);
-    connect(&m_extractWatcher, &QFutureWatcher<pv::Result>::finished, this,
-            &PlutoCartesianDialog::onExtractFinished);
     refreshPlan();
 }
 
-PlutoCartesianDialog::~PlutoCartesianDialog()
-{
-    visivo::closeToolProgressSheet(m_progressSheet);
-}
+PlutoCartesianDialog::~PlutoCartesianDialog() = default;
 
 void PlutoCartesianDialog::refreshPlan()
 {
@@ -143,10 +143,18 @@ void PlutoCartesianDialog::fitToContents()
 
 void PlutoCartesianDialog::extract()
 {
-    if (m_extractWatcher.isRunning())
+    if (m_run->running())
         return;
-    setBusy(true, u"Resampling…"_s);
-    m_progressSheet = visivo::showToolProgressSheet(this, u"Resampling onto a Cartesian grid"_s);
+    setBusy(true);
+    // One synchronous request: Cancel stops waiting and frees the dialog; the resample runs on
+    // to its end on the backend and its answer is dropped.
+    QPointer<PlutoCartesianDialog> self(this);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [self]() {
+        if (self)
+            self->setBusy(false);
+    };
+    const quint64 runId = m_run->begin(u"Resampling onto a Cartesian grid"_s, runOptions);
 
     const QString path = m_path;
     const QString url = m_backendUrl;
@@ -154,21 +162,29 @@ void PlutoCartesianDialog::extract()
     const qint64 budget = pv::voxelBudget(m_millions->value());
     const bool mirror = m_mirror->isChecked();
     const bool all = m_all->isChecked();
-    m_extractWatcher.setFuture(QtConcurrent::run([path, url, token, budget, mirror, all]() {
+    auto *watcher = new QFutureWatcher<pv::Result>(this);
+    connect(watcher, &QFutureWatcher<pv::Result>::finished, this, [this, watcher, runId]() {
+        const pv::Result result = watcher->result();
+        watcher->deleteLater();
+        onExtractFinished(runId, result);
+    });
+    watcher->setFuture(QtConcurrent::run([path, url, token, budget, mirror, all]() {
         BackendClient client(url, token);
         return client.extractPlutoCartesian(path, budget, mirror, all);
     }));
 }
 
-void PlutoCartesianDialog::onExtractFinished()
+void PlutoCartesianDialog::onExtractFinished(quint64 runId, const pv::Result &result)
 {
-    visivo::closeToolProgressSheet(m_progressSheet);
+    if (!m_run->owns(runId))
+        return;   // the user stopped waiting (Cancel): the answer is not wanted
     setBusy(false);
-    const pv::Result result = m_extractWatcher.result();
     if (!result.valid) {
+        m_run->finish(runId, ToolRun::End::Failed);
         QMessageBox::warning(this, windowTitle(), result.error);
         return;
     }
+    m_run->finish(runId, ToolRun::End::Done);
     // The first variable opens; the others are listed with their paths on the
     // backend, for anyone who ticked "every variable".
     emit cubeReady(result.outputs.first().path);

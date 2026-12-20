@@ -14,7 +14,6 @@
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QPointer>
-#include <QProgressDialog>
 #include <QString>
 
 #include <array>
@@ -44,6 +43,7 @@ class QPushButton;
 class QSlider;
 class QSpinBox;
 class QVTKOpenGLNativeWidget;
+class ToolRun;
 class vtkActor;
 class vtkArrowSource;
 class vtkBoxWidget2;
@@ -177,10 +177,10 @@ private:
     vtkSmartPointer<vtkLookupTable> basinLut;    // categorical basin colours
     BackendVelocityBasinsResult m_basins;        // cached labels (re-placed on scale change)
     // Basins and the full-res ROI are fetched off the GUI thread under the house
-    // progress sheet (ToolProgressSheet.h). Each request bumps its generation, so
+    // progress strip in the status bar (ToolRunStrip.h). Each request bumps its generation, so
     // a result that a newer request (or unticking Basins) superseded is dropped.
-    QPointer<QProgressDialog> m_basinSheet;
-    QPointer<QProgressDialog> m_roiSheet;
+    ToolRun *m_basinRun{ nullptr };
+    ToolRun *m_roiRun{ nullptr };
     QPointer<VrHeadsetDialog> m_vrHeadsetDialog;
     int m_basinGen = 0;
     double m_basinsBoxMpc = 0.0;   // box the shown (or in-flight) basins were asked for

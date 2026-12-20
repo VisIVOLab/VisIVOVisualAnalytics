@@ -665,7 +665,7 @@ unit, are taken at the next grid check.
 Before anything runs the block shows the grid the backend would make: the
 size, the passes over the particles and the peak memory for a cube, or why it
 refuses (a grid above the limit, a plane without extent). *Make slice* or
-*Make cube* runs it as a backend task with a progress sheet and *Cancel*; a
+*Make cube* runs it as a backend task with a progress strip and *Cancel*; a
 click right after typing in a field waits for the grid check and then runs, and
 a grid that is refused says so on the status line. A failure is shown with the
 backend's own message. The slice opens in the image window and the cube in the cube window, so every image or cube tool
@@ -683,7 +683,7 @@ outside the data with the periodic box off), the run ends with a message
 saying what to move and no blank image opens. A window that spans dozens of
 periods of a box you typed (or that the run states) is refused with the number
 of periods and what to change: set the periodic box to *None*, or to the real
-length. A run that fails closes its progress window and says why in a message
+length. A run that fails ends its progress strip and says why in a message
 in front. *Cancel* stops the backend within about a second.
 
 The same block grids the particles' velocity for the velocity viewer

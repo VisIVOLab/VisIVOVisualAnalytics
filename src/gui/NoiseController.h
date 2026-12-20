@@ -39,7 +39,7 @@
 // Forward declarations
 class QWidget;
 class NoiseRegionBlock;
-class QProgressDialog;
+class ToolRun;
 
 // ---------------------------------------------------------------------------
 
@@ -152,9 +152,11 @@ private:
     QPointer<QWidget> m_resultDialog;
     std::array<int, 6> m_resultRegion{};
     quint64 m_resultGeneration{ 0 };
-    /// The region block, alive while the tool is on in Tools, and the progress sheet.
+    /// The region block, alive while the tool is on in Tools, and the run its strip shows
+    /// (made on first use; with the tool off the window's status bar shows it).
     QPointer<NoiseRegionBlock> m_regionBlock;
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };
+    ToolRun *run();
 };
 
 #endif // NoiseController_h

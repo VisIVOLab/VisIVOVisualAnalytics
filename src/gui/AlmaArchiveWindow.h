@@ -30,7 +30,7 @@ class QDoubleSpinBox;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
-class QProgressDialog;
+class ToolRun;
 class QPushButton;
 class QTableWidget;
 
@@ -93,7 +93,11 @@ private:
     int m_previewSerial{ 0 };
     bool m_fetching{ false };
     std::shared_ptr<visivo::BackendTaskControl> m_control;
-    QPointer<QProgressDialog> m_sheet;
+    /// Progress with Cancel, in place of the Search and Fetch buttons while they run.
+    ToolRun *m_searchRun{ nullptr };
+    ToolRun *m_fetchRun{ nullptr };
+    quint64 m_searchRunId{ 0 };
+    quint64 m_fetchRunId{ 0 };
 
     QFutureWatcher<visivo::alma::SearchResult> m_searchWatcher;
     QFutureWatcher<FetchOutcome> m_fetchWatcher;

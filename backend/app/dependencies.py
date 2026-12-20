@@ -1888,7 +1888,7 @@ async def _run_heavy(fn, *args, task_id: str | None = None, dispatch: Any = None
     # On the record when there is one (so that its cancellation can wait for
     # the worker); a record that vanished between the check and here is not
     # possible on one event loop, but the detached list is the fallback.
-    registered = task_id is not None and TASKS.update(task_id, work_handle=task) is not None
+    registered = task_id is not None and TASKS.add_work(task_id, task) is not None
 
     def _abandon() -> None:
         task.add_done_callback(_release_once)

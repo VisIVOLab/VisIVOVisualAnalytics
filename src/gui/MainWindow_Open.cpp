@@ -2,6 +2,7 @@
 #include "RunLogPlotDialog.h"
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
+#include "ToolRunStrip.h"
 
 #include "AlmaArchiveWindow.h"
 #include "ConeSearchWindow.h"
@@ -1042,8 +1043,12 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     std::optional<visivo::BusyPause> ownProgress;
     if (BackendClient::isCompressedFitsName(path))
         ownProgress.emplace();
+    if (!m_decompressRun) {
+        m_decompressRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_decompressRun);
+    }
     const visivo::DecompressBeforeOpenResult r = visivo::decompressBeforeOpen(
-            this, client, path, this->openRequestedAt(path), refreshHub);
+            m_decompressRun, client, path, this->openRequestedAt(path), refreshHub);
     ownProgress.reset();
     if (r.proceed)
         return true;

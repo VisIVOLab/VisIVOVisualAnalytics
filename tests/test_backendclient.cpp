@@ -1192,3 +1192,45 @@ void TestBackendClient::extraAxes_aStokesAxisOfSeveralPlanesIsTheFilesOwn()
     time.size = 8;
     QVERIFY(!visivo::hasOwnStokesAxis({ time }));
 }
+
+void TestBackendClient::linewidthTask_resultBecomesTheBinaryRoutesFramesAndNotes()
+{
+    using namespace Qt::StringLiterals;
+    // Two columns, one row: each map is 2 float32 values.
+    const QByteArray maps(2 * int(sizeof(float)), '\x01');
+    QJsonObject result;
+    result[u"valid"_s] = true;
+    result[u"width"_s] = 2;
+    result[u"height"_s] = 1;
+    result[u"fwhm_base64"_s] = QString::fromLatin1(maps.toBase64());
+    result[u"ew_base64"_s] = QString::fromLatin1(maps.toBase64());
+    result[u"fwhm_unit"_s] = u"km/s"_s;
+    result[u"ew_unit"_s] = u"Jy/beam km/s"_s;
+    result[u"warnings"_s] = QJsonArray{ u"3 pixels blanked"_s, u"gate: 5 sigma"_s };
+    const BackendLinewidthResult r = BackendClient::parseLinewidthTaskResult(result);
+    QVERIFY(r.valid);
+    QCOMPARE(r.width, 2);
+    QCOMPARE(r.height, 1);
+    QCOMPARE(r.fwhmUnit, u"km/s"_s);
+    QCOMPARE(r.notes, u"3 pixels blanked | gate: 5 sigma"_s);
+    // Two frames: a 12-byte header (rows, cols, flags) and the floats, each.
+    QCOMPARE(r.binaryPayload.size(), 2 * (12 + maps.size()));
+    QCOMPARE(static_cast<unsigned char>(r.binaryPayload.at(3)), static_cast<unsigned char>(1));   // rows
+    QCOMPARE(static_cast<unsigned char>(r.binaryPayload.at(7)), static_cast<unsigned char>(2));   // cols
+}
+
+void TestBackendClient::linewidthTask_refusesAnIncompleteMapAndCarriesTheError()
+{
+    using namespace Qt::StringLiterals;
+    QJsonObject result;
+    result[u"valid"_s] = true;
+    result[u"width"_s] = 4;
+    result[u"height"_s] = 4;
+    result[u"fwhm_base64"_s] = u"AAAA"_s;
+    result[u"ew_base64"_s] = u"AAAA"_s;
+    QVERIFY(!BackendClient::parseLinewidthTaskResult(result).valid);
+    QJsonObject failed;
+    failed[u"valid"_s] = false;
+    failed[u"error"_s] = u"no spectral axis"_s;
+    QCOMPARE(BackendClient::parseLinewidthTaskResult(failed).error, u"no spectral axis"_s);
+}

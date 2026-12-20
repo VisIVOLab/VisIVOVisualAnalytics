@@ -591,20 +591,39 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOPointerToolGroup PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
-    # A failed backend task closes its progress sheet and shows its error in front.
-    add_executable(VisIVOTaskFailureSheetTest
-        test_task_failure_sheet.cpp
+    # The inline run strip of every long-running tool (#1011): states, delay, Cancel.
+    add_executable(VisIVOToolRunStripTest
+        test_tool_run_strip.cpp
+        ${VISIVO_ROOT}/src/gui/ToolRunStrip.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
     )
-    set_target_properties(VisIVOTaskFailureSheetTest PROPERTIES AUTOMOC ON)
-    target_include_directories(VisIVOTaskFailureSheetTest PRIVATE
+    set_target_properties(VisIVOToolRunStripTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOToolRunStripTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+    )
+    target_link_libraries(VisIVOToolRunStripTest PRIVATE
+        visivo_test_support Qt::Widgets Qt::Svg Qt::Test)
+    add_test(NAME VisIVOToolRunStrip COMMAND VisIVOToolRunStripTest)
+    set_tests_properties(VisIVOToolRunStrip PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # A failed backend task shows its error in front.
+    add_executable(VisIVOTaskFailureBoxTest
+        test_task_failure_box.cpp
+    )
+    set_target_properties(VisIVOTaskFailureBoxTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOTaskFailureBoxTest PRIVATE
         ${VISIVO_ROOT}/src
         ${VISIVO_ROOT}/src/app
         ${VISIVO_ROOT}/src/gui
     )
-    target_link_libraries(VisIVOTaskFailureSheetTest PRIVATE
+    target_link_libraries(VisIVOTaskFailureBoxTest PRIVATE
         visivo_test_support Qt::Widgets Qt::Test)
-    add_test(NAME VisIVOTaskFailureSheet COMMAND VisIVOTaskFailureSheetTest)
-    set_tests_properties(VisIVOTaskFailureSheet PROPERTIES
+    add_test(NAME VisIVOTaskFailureBox COMMAND VisIVOTaskFailureBoxTest)
+    set_tests_properties(VisIVOTaskFailureBox PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
     # Temporary status-bar messages keep their room (issue #508).
@@ -875,6 +894,7 @@ if (TARGET Qt6::Widgets)
             test_tool_param_layout.cpp
             InspectorFitCheck.h
             ${VISIVO_ROOT}/src/gui/ToolParamBlock.cpp
+            ${VISIVO_ROOT}/src/gui/ToolRunStrip.cpp
             ${VISIVO_ROOT}/src/gui/MomentToolBlock.cpp
             ${VISIVO_ROOT}/src/gui/IsoLevelsPanel.cpp
             ${VISIVO_ROOT}/src/gui/KinematicModelBlock.cpp

@@ -70,6 +70,7 @@ class NoiseController;
 class PvController;
 class PaneToolbar;
 class RaytraceOutput;
+class ToolRun;
 namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
@@ -2591,11 +2592,15 @@ protected:
     QPointer<QDialog> m_subCubeDialog;
     QPointer<QDialog> m_maskRegionDialog;
     bool m_subCubeBusy{ false };
+    ToolRun *m_subCubeRun{ nullptr };      ///< shown in the dialog, or the status bar once it is closed
+    ToolRun *m_maskRegionRun{ nullptr };
     bool m_maskRegionBusy{ false };
-    QPointer<QProgressDialog> m_kinematicSheet;
-    // The moment FITS export under way, if any: its sheet is not modal, so the
+    ToolRun *m_momentToolRun{ nullptr };   ///< the angular power / skeleton run, in both blocks
+    ToolRun *m_kinematicRun{ nullptr };   ///< the fit and the model build share it (one at a time)
+    quint64 m_kinematicRunId{ 0 };       ///< the model build's run, for onKinematicModelReady
+    // The moment FITS export under way, if any: it does not block the window, so the
     // export could otherwise be asked for again while it runs.
-    QPointer<QProgressDialog> m_momentFitsExportSheet;
+    ToolRun *m_momentFitsExportRun{ nullptr };
     /// Edit ▸ Undo: reverses the copilot's last batch of DISPLAY changes. Enabled
     /// only while a snapshot exists to go back to.
     QPointer<QAction> m_actUndoCopilot;
@@ -2766,6 +2771,12 @@ protected:
     void setBaselineToolOn(bool on);
     void setStackToolOn(bool on);
     void setLteToolOn(bool on);
+    /// The run in @p slot, made on first use, with a fallback strip in the status bar for
+    /// when its block is not on screen (ToolRunStrip.h).
+    ToolRun *toolRun(ToolRun *&slot);
+    /// Like toolRun(), for a window action with no block of its own: the strip is the
+    /// status bar's.
+    ToolRun *windowRun(ToolRun *&slot);
     void runLinewidth();
     void runBaseline();
     void runStack();
@@ -2797,6 +2808,10 @@ protected:
     bool m_linewidthRunning{ false };
     bool m_baselineRunning{ false };
     bool m_stackRunning{ false };
+    /// The runs of the spectral tools, shown in their blocks (ToolRunStrip.h).
+    ToolRun *m_linewidthRun{ nullptr };
+    ToolRun *m_baselineRun{ nullptr };
+    ToolRun *m_stackRun{ nullptr };
     /// Bumped each time the tool is switched on, so a run that ends later can tell whether the
     /// block it began in is still the one on screen (ToolRowText::runReleasesTool).
     quint64 m_linewidthSession{ 0 };
@@ -4818,6 +4833,7 @@ protected:
     QPointer<QAction> m_actRefineAmr;
     QPointer<QDialog> m_refineAmrDialog;
     bool m_refineAmrBusy{ false };
+    ToolRun *m_refineAmrRun{ nullptr };   ///< the resample, shown in the Refine dialog
     /// Read the header once the window is up and, for an AMR cube, switch the
     /// AMR tools on.
     void detectAmrCube();

@@ -12,7 +12,7 @@
 
 #include "InspectorPanel.h"
 #include "RegionPanePlacement.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "app/BackendClient.h"
 
 #include <vtkGenericOpenGLRenderWindow.h>
@@ -327,17 +327,25 @@ void vtkWindowCube::runAmrRefine(const std::array<int, 6> &box, QWidget *owner,
                 parent = ownerPtr ? ownerPtr.data() : static_cast<QWidget *>(self.data());
                 // The level is left to the backend: the finest the box holds.
                 auto *runWatcher = new QFutureWatcher<av::Result>(self.data());
-                auto *sheet = visivo::showToolProgressSheet(parent, u"Refining the box"_s);
-                QPointer<QProgressDialog> sheetPtr(sheet);
+                // One synchronous request: Cancel stops waiting and frees the dialog; the
+                // resample runs on to its end on the backend and its answer is dropped.
+                ToolRun::Options runOptions;
+                runOptions.onCancel = done;
+                ToolRun *run = self->toolRun(self->m_refineAmrRun);
+                const quint64 runId = run->begin(u"Refining the box"_s, runOptions);
+                QPointer<ToolRun> runGuard(run);
                 QObject::connect(
                         runWatcher, &QFutureWatcher<av::Result>::finished, self.data(),
-                        [self, runWatcher, sheetPtr, parent = QPointer<QWidget>(parent), done]() mutable {
+                        [self, runWatcher, runGuard, runId, parent = QPointer<QWidget>(parent), done]() mutable {
                             const av::Result result = runWatcher->result();
                             runWatcher->deleteLater();
-                            visivo::closeToolProgressSheet(sheetPtr);
-                            done();
                             if (!self)
                                 return;
+                            if (!runGuard || !runGuard->owns(runId))
+                                return;   // the user stopped waiting (Cancel)
+                            runGuard->finish(runId, result.valid ? ToolRun::End::Done
+                                                                 : ToolRun::End::Failed);
+                            done();
                             QWidget *where = parent ? parent.data() : static_cast<QWidget *>(self.data());
                             if (!result.valid) {
                                 QMessageBox::warning(where, u"Refine a Box"_s, result.error);

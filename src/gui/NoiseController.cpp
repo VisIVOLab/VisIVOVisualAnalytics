@@ -6,7 +6,7 @@
 #include "NoiseController.h"
 #include "ToolRowText.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 
 #include "AnalysisParamStore.h"
 #include "CubeNoiseTypes.h"
@@ -116,6 +116,7 @@ void NoiseController::startEstimation()
     auto *blockPtr = new NoiseRegionBlock(m_width, m_height, m_depth, m_parentWindow);
     blockPtr->hide();   // the window mounts it
     m_regionBlock = blockPtr;
+    blockPtr->attachRun(this->run());
     ++m_blockSession;
     m_blockDrewPreview = false;
     NoiseRegionBlock &dlg = *blockPtr;
@@ -247,14 +248,21 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
         win->statusBar()->showMessage(u"Estimating backend noise..."_s, 2000);
     }
     ++m_previewGeneration;   // this run now owns the overlay
-    m_progressSheet = visivo::showToolProgressSheet(m_parentWindow, u"Estimating the noise"_s);
-    // The sheet used to be modal on the settings window; the block lives in the
-    // cube window now, and a modal sheet there would freeze the views and the
-    // tool's own switch for the length of the estimate. Estimate is greyed and
-    // the controller refuses a second run, so nothing needs blocking.
-    if (m_progressSheet)
-        m_progressSheet->setWindowModality(Qt::NonModal);
     block->setBusy(true);
+    // One synchronous request: Cancel stops waiting and frees the tool (the estimate itself
+    // runs on to its end on the backend, and its answer is dropped).
+    QPointer<NoiseController> owner(this);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [owner]() {
+        if (!owner)
+            return;
+        owner->m_busy = false;
+        if (owner->m_regionBlock)
+            owner->m_regionBlock->setBusy(false);
+        if (owner->m_onRunFinished)
+            owner->m_onRunFinished();
+    };
+    const quint64 runId = this->run()->begin(u"Estimating the noise"_s, runOptions);
 
     m_busy = true;
 
@@ -272,7 +280,7 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
     QPointer<NoiseController> self(this);
     auto *watcher = new QFutureWatcher<CubeNoiseEstimateResult>();
     QObject::connect(watcher, &QFutureWatcher<CubeNoiseEstimateResult>::finished,
-                     watcher, [self, watcher, datasetId, sessionId, startedIn]() {
+                     watcher, [self, watcher, datasetId, sessionId, startedIn, runId]() {
         const auto result = watcher->result();
         watcher->deleteLater();
 
@@ -280,8 +288,10 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
             return; // controller was destroyed while request was in-flight
         }
 
+        // The user stopped waiting (Cancel): the answer is not wanted.
+        if (!self->m_run->owns(runId))
+            return;
         self->m_busy = false;
-        visivo::closeToolProgressSheet(self->m_progressSheet);
         // The block on screen NOW, not the one the run started from: the user can
         // switch the tool off mid-run and on again, and the original is gone.
         // Only one run exists at a time (m_busy), so the current block is free.
@@ -289,6 +299,9 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
             self->m_regionBlock->setBusy(false);
 
         if (!result.valid) {
+            self->m_run->finish(runId, ToolRun::End::Failed,
+                                result.errorMessage.isEmpty() ? u"Noise estimation failed."_s
+                                                              : result.errorMessage);
             DiagnosticsManager::instance()->publish(
                     DiagnosticsLevel::Warning, DiagnosticsCategory::Remote,
                     QStringLiteral("NoiseController"),
@@ -311,6 +324,7 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
                     datasetId, sessionId,
                     QStringLiteral("noise"));
 
+            self->m_run->finish(runId, ToolRun::End::Done);
             self->showResult(result);
             // Last, so nothing the result opened can re-light the button; only for a run
             // from the block still on screen (#969).
@@ -331,6 +345,16 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
                 return runNoiseRequest(backendUrl, datasetId, sessionId, backendToken,
                                       x0, x1, y0, y1, channelStart, channelEnd);
             }));
+}
+
+ToolRun *NoiseController::run()
+{
+    if (!m_run) {
+        m_run = new ToolRun(this);
+        if (auto *window = qobject_cast<QMainWindow *>(m_parentWindow))
+            ToolRunStrip::inStatusBar(window, m_run, ToolRunStrip::Role::Fallback);
+    }
+    return m_run;
 }
 
 void NoiseController::showResult(const CubeNoiseEstimateResult &result)

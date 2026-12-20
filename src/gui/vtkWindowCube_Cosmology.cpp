@@ -21,7 +21,7 @@
 
 #include "CosmologyToolWidgets.h"
 #include "app/DatasetName.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
@@ -81,8 +81,10 @@ void vtkWindowCube::setupMomentMapTextureTools()
             u"map. Settings in Inspector ▸ Parameters."_s);
 
     m_momentPowerSettings = new AngularPowerSettings(this);
+    m_momentPowerSettings->attachRun(this->toolRun(m_momentToolRun));
     m_momentPowerSettings->hide();
     m_momentSkeletonSettings = new SkeletonSettings(this);
+    m_momentSkeletonSettings->attachRun(this->toolRun(m_momentToolRun));
     m_momentSkeletonSettings->hide();
     // Here the mask is a map of its own, in a pane, not an overlay on the
     // moment: there is nothing for a Clear button to take off the view.
@@ -159,7 +161,7 @@ void vtkWindowCube::withMomentDataset(
         std::function<void(const Result &, const MomentDataset &, const QString &)> done,
         std::function<void()> stopped)
 {
-    // One at a time: the progress sheet is not modal (showTaskProgressSheet),
+    // One at a time: the run strip does not block the window (ToolRunStrip.h),
     // so this window stays usable while a run goes on.
     if (m_momentMapToolBusy) {
         if (stopped)
@@ -203,8 +205,11 @@ void vtkWindowCube::withMomentDataset(
         m_momentSkeletonSettings->setBusy(true);
 
     auto control = std::make_shared<visivo::BackendTaskControl>();
-    QPointer<QProgressDialog> sheet = visivo::showTaskProgressSheet(
-            this, reuse ? title : u"%1 (writing the moment map first)"_s.arg(title), control);
+    ToolRun::Options runOptions;
+    runOptions.control = control;
+    const quint64 runId = this->toolRun(m_momentToolRun)->begin(
+            reuse ? title : u"%1 (writing the moment map first)"_s.arg(title), runOptions);
+    QPointer<ToolRun> runGuard(m_momentToolRun);
     const QMetaObject::Connection abortOnClose =
             QObject::connect(this, &QObject::destroyed, [control]() { control->requestAbort(); });
 
@@ -218,17 +223,14 @@ void vtkWindowCube::withMomentDataset(
     auto *watcher = new QFutureWatcher<Run>(qApp);
     QPointer<vtkWindowCube> self(this);
     QObject::connect(watcher, &QFutureWatcher<Run>::finished, watcher,
-                     [self, watcher, sheet, abortOnClose, dataset, momentProductId,
+                     [self, watcher, runGuard, runId, abortOnClose, dataset, momentProductId,
                       done, stopped, control, url, token, sessionId, reusedDataset]() mutable {
                          const Run run = watcher->result();
                          watcher->deleteLater();
                          QObject::disconnect(abortOnClose);
-                         // Read BEFORE closing the sheet: QProgressDialog::close()
-                         // emits canceled(), which sets the flag for a run that
-                         // finished normally. Cancel can still land after the
-                         // worker's last check and before this queued handler.
+                         // Cancel can land after the worker's last check and before
+                         // this queued handler.
                          const bool cancelled = run.cancelled || control->aborted();
-                         visivo::closeToolProgressSheet(sheet);
                          // A dataset this run opened (not the one reused) that nobody
                          // will keep is closed on the backend, or it stays there until
                          // the session ends (#683).
@@ -247,6 +249,17 @@ void vtkWindowCube::withMomentDataset(
                          // The product it was run for was removed meanwhile: nothing
                          // will use the result or the dataset.
                          const bool productGone = !self->m_products2d.contains(momentProductId);
+                         if (runGuard) {
+                             if (cancelled)
+                                 runGuard->finish(runId, ToolRun::End::Cancelled,
+                                                  u"Cancelled: nothing was kept."_s);
+                             else if (productGone)
+                                 runGuard->finish(runId, ToolRun::End::Done);
+                             else if (!run.error.isEmpty())
+                                 runGuard->finish(runId, ToolRun::End::Failed, run.error);
+                             else
+                                 runGuard->finish(runId, ToolRun::End::Done);
+                         }
                          if (cancelled || productGone) {
                              if (opened)
                                  visivo::closeDatasetInBackground(url, token, sessionId,

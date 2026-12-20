@@ -42,6 +42,7 @@ from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
                             acquire_task_slot, task_slot_busy_error)
 from ..product_cache import PRODUCT_CACHE
 from ..sessions import Session, get_session
+from ..tasks import TASKS
 
 router = APIRouter(tags=["spectral"])
 logger = logging.getLogger("visivo.backend")
@@ -307,8 +308,13 @@ async def _compute_linewidth(
     cube_height: int,
     rest_freq_hz: float | None = None,
     fast: bool = False,
+    task_id: str | None = None,
 ) -> dict[str, Any]:
     """Compute (or retrieve cached) linewidth maps for a cube.
+
+    ``task_id`` names the task this runs for (POST /v1/tasks/linewidth): its stop
+    file (app/compute/abort.py) goes to every chunk, so cancelling the task stops
+    the fits within a moment, and the task has no wall-clock ceiling.
 
     Strategy:
     1. Look up PRODUCT_CACHE; on hit return immediately (sub-millisecond).
@@ -339,6 +345,7 @@ async def _compute_linewidth(
     try:
         from ..compute import worker_linewidth  # noqa: PLC0415
 
+        stop_file = TASKS.stop_file(task_id) if task_id else None
         n_chunks = max(1, min(_LINEWIDTH_PARALLEL_CHUNKS, max(1, cube_height)))
         # Even split with remainder distributed to the first chunks.
         base = cube_height // n_chunks
@@ -362,7 +369,8 @@ async def _compute_linewidth(
                 path, int(channel_start), int(channel_end),
                 bool(mask_enabled), float(threshold_value),
                 _LINEWIDTH_SNR_THRESHOLD, int(y0), int(y1),
-                rest_freq_hz, fast,
+                rest_freq_hz, fast, stop_file,
+                task_id=task_id,
             )
             for (y0, y1) in ranges
         ]

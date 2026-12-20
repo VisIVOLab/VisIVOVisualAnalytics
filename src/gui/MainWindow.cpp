@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "ToolRunStrip.h"
 #include "ui_MainWindow.h"
 #include "StatusMessageRoom.h"
 #include "app/TaskQuitDrain.h"
@@ -358,6 +359,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     refreshVlkbQueryPreview();
 
     QObject::connect(ui->btnQuery, &QPushButton::clicked, this, &MainWindow::queryVlkb);
+    // A search over a crowded region takes seconds: its run strip, with Cancel, takes the
+    // Query button's place.
+    m_vlkbQueryRun = new ToolRun(this);
+    if (QLayout *queryLayout = ui->btnQuery->parentWidget()->layout()) {
+        auto *queryStrip = new ToolRunStrip(ui->btnQuery->parentWidget());
+        queryStrip->replaceWhileShown(ui->btnQuery);
+        queryStrip->attach(m_vlkbQueryRun);
+        queryLayout->addWidget(queryStrip);
+    }
 
     // ── Wire DataHub signals to MainWindow actions ────────────────────────────
     QObject::connect(this->dataHub, &DataHubWidget::openAnythingRequested,

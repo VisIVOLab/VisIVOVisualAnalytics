@@ -18,6 +18,8 @@ from ..tasks import TASKS
 from ..product_cache import PRODUCT_CACHE
 from ..fits_dataset import ScientificFitsDataset
 from .products import MomentSaveFitsRequest
+from .spectral import LinewidthRequest, _compute_linewidth
+from ..compute.abort import ComputationAborted
 import asyncio
 
 router = APIRouter(tags=['tasks'])
@@ -76,6 +78,54 @@ async def create_moment_task(
     handle = asyncio.create_task(_runner())
     TASKS.update(task.task_id, asyncio_handle=handle)
     return TaskCreateResponse(valid=True, error="", task_id=task.task_id, status="running", cache_hit=False)
+
+@router.post("/v1/tasks/linewidth", response_model=TaskCreateResponse, tags=["tasks"])
+async def create_linewidth_task(
+    request: LinewidthRequest,
+    token: str = _auth,
+    session: Session = Depends(get_session),
+) -> TaskCreateResponse:
+    """The per-pixel line-width map (POST /v1/spectral/linewidth) as a task: the
+    same request, the same cache and the same result (maps, units, ``blanked``
+    counts and ``warnings``, in ``result``), but with no time limit and a Cancel:
+    DELETE /v1/tasks/{id} touches the stop file the fit's chunks poll
+    (app/compute/abort.py), so they end within a moment and nothing is cached."""
+    entry = _require_dataset(session, request.dataset_id)
+    if entry["kind"] != "cube":
+        raise HTTPException(422, "Line-width tasks require a spectral cube dataset.")
+
+    task = TASKS.create("linewidth", owner_token=token)
+    TASKS.update(task.task_id, status="running", progress=0.05)
+
+    async def _runner() -> None:
+        ticker = asyncio.create_task(_progress_ticker(task.task_id))
+        try:
+            result = await _compute_linewidth(
+                session, entry["path"],
+                request.channel_start, request.channel_end,
+                request.mask_enabled, request.threshold_value,
+                cube_height=int(entry.get("height") or 0),
+                rest_freq_hz=request.rest_freq_hz,
+                fast=request.fast,
+                task_id=task.task_id,
+            )
+            ticker.cancel()
+            TASKS.update(task.task_id, status="completed", progress=1.0,
+                         result={"valid": True, "error": "", **result})
+        except (asyncio.CancelledError, ComputationAborted):
+            ticker.cancel()
+            TASKS.update(task.task_id, status="cancelled", progress=0.0,
+                         error="Cancelled by client.")
+        except Exception as exc:  # noqa: BLE001 - reported through the task
+            ticker.cancel()
+            detail = getattr(exc, "detail", None) or str(exc)
+            logger.warning("[linewidth][task] failed task_id=%s error=%s", task.task_id, detail)
+            TASKS.update(task.task_id, status="failed", progress=1.0, error=str(detail))
+
+    TASKS.update(task.task_id, asyncio_handle=asyncio.create_task(_runner()))
+    return TaskCreateResponse(valid=True, error="", task_id=task.task_id, status="running",
+                              cache_hit=False)
+
 
 @router.post("/v1/tasks/decompress", response_model=TaskCreateResponse, tags=["tasks"])
 async def create_decompress_task(

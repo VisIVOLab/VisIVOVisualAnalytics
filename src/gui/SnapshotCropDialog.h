@@ -27,7 +27,7 @@ class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QListWidget;
-class QProgressDialog;
+class ToolRun;
 class QPushButton;
 class QRadioButton;
 
@@ -102,7 +102,8 @@ private:
     bool m_copying{ false };
     std::shared_ptr<visivo::BackendTaskControl> m_control;
     QFutureWatcher<Outcome> m_watcher;
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };   ///< the plan or the copy in flight, shown in the dialog
+    quint64 m_runId{ 0 };
 
     QPointer<QLabel> m_intro;
     QPointer<QRadioButton> m_region;

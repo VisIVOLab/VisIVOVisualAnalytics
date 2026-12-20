@@ -2,7 +2,7 @@
 
 #include "AmrUniformDialog.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -109,6 +109,11 @@ AmrUniformDialog::AmrUniformDialog(const QString &outputPath, const QString &bac
     auto *close = new QPushButton(u"Close"_s, this);
     actions->addWidget(close);
     layout->addLayout(actions);
+    m_run = new ToolRun(this);
+    auto *strip = new ToolRunStrip(this);
+    strip->replaceWhileShown(m_extractButton);
+    strip->attach(m_run);
+    layout->addWidget(strip);
 
     connect(m_extractButton, &QPushButton::clicked, this, &AmrUniformDialog::extract);
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
@@ -118,15 +123,10 @@ AmrUniformDialog::AmrUniformDialog(const QString &outputPath, const QString &bac
     connect(m_level, &QComboBox::currentIndexChanged, this, &AmrUniformDialog::refreshPlan);
     connect(&m_planWatcher, &QFutureWatcher<av::Plan>::finished, this,
             &AmrUniformDialog::onPlanFinished);
-    connect(&m_extractWatcher, &QFutureWatcher<av::Result>::finished, this,
-            &AmrUniformDialog::onExtractFinished);
     refreshPlan();
 }
 
-AmrUniformDialog::~AmrUniformDialog()
-{
-    visivo::closeToolProgressSheet(m_progressSheet);
-}
+AmrUniformDialog::~AmrUniformDialog() = default;
 
 av::Region AmrUniformDialog::region() const
 {
@@ -225,10 +225,18 @@ void AmrUniformDialog::fitToContents()
 
 void AmrUniformDialog::extract()
 {
-    if (m_extractWatcher.isRunning())
+    if (m_run->running())
         return;
-    setBusy(true, u"Resampling…"_s);
-    m_progressSheet = visivo::showToolProgressSheet(this, u"Resampling the AMR mesh"_s);
+    setBusy(true);
+    // One synchronous request: Cancel stops waiting and frees the dialog; the resample runs on
+    // to its end on the backend and its answer is dropped.
+    QPointer<AmrUniformDialog> self(this);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [self]() {
+        if (self)
+            self->setBusy(false);
+    };
+    const quint64 runId = m_run->begin(u"Resampling the AMR mesh"_s, runOptions);
 
     const QString path = m_path;
     const QString url = m_backendUrl;
@@ -237,22 +245,29 @@ void AmrUniformDialog::extract()
     const int level = m_level->currentData().toInt();
     const qint64 budget = av::voxelBudget(m_millions->value());
     const av::Region region = this->region();
-    m_extractWatcher.setFuture(
-            QtConcurrent::run([path, url, token, field, level, budget, region]() {
-                BackendClient client(url, token);
-                return client.extractAmrUniform(path, field, level, region, budget);
-            }));
+    auto *watcher = new QFutureWatcher<av::Result>(this);
+    connect(watcher, &QFutureWatcher<av::Result>::finished, this, [this, watcher, runId]() {
+        const av::Result result = watcher->result();
+        watcher->deleteLater();
+        onExtractFinished(runId, result);
+    });
+    watcher->setFuture(QtConcurrent::run([path, url, token, field, level, budget, region]() {
+        BackendClient client(url, token);
+        return client.extractAmrUniform(path, field, level, region, budget);
+    }));
 }
 
-void AmrUniformDialog::onExtractFinished()
+void AmrUniformDialog::onExtractFinished(quint64 runId, const av::Result &result)
 {
-    visivo::closeToolProgressSheet(m_progressSheet);
+    if (!m_run->owns(runId))
+        return;   // the user stopped waiting (Cancel): the answer is not wanted
     setBusy(false);
-    const av::Result result = m_extractWatcher.result();
     if (!result.valid) {
+        m_run->finish(runId, ToolRun::End::Failed);
         QMessageBox::warning(this, windowTitle(), result.error);
         return;
     }
+    m_run->finish(runId, ToolRun::End::Done);
     emit cubeReady(result.outputs.first().path);
     m_statusLabel->setText(u"Made the %1 cube at level %2; it is open."_s
                                    .arg(result.outputs.first().field)

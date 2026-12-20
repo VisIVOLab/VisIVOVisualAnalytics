@@ -16,9 +16,9 @@
 
 class QCheckBox;
 class QLabel;
-class QProgressDialog;
 class QPushButton;
 class QSpinBox;
+class ToolRun;
 
 class PlutoCartesianDialog : public QDialog
 {
@@ -35,7 +35,7 @@ signals:
 
 private slots:
     void onPlanFinished();
-    void onExtractFinished();
+    void onExtractFinished(quint64 runId, const visivo::plutoview::Result &result);
     void refreshPlan();
     void extract();
 
@@ -51,8 +51,7 @@ private:
     bool m_planDirty{ false };
 
     QFutureWatcher<visivo::plutoview::Plan> m_planWatcher;
-    QFutureWatcher<visivo::plutoview::Result> m_extractWatcher;
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };   ///< the resample; its strip takes the Resample button's place
 
     QPointer<QLabel> m_planLabel;
     QPointer<QLabel> m_statusLabel;
