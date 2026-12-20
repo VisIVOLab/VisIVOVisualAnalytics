@@ -118,6 +118,10 @@ async def create_linewidth_task(
                          error="Cancelled by client.")
         except Exception as exc:  # noqa: BLE001 - reported through the task
             ticker.cancel()
+            # The other chunks have no use left: stop them rather than let them burn CPU.
+            stop = TASKS.stop_file(task.task_id)
+            if stop:
+                Path(stop).touch()
             detail = getattr(exc, "detail", None) or str(exc)
             logger.warning("[linewidth][task] failed task_id=%s error=%s", task.task_id, detail)
             TASKS.update(task.task_id, status="failed", progress=1.0, error=str(detail))

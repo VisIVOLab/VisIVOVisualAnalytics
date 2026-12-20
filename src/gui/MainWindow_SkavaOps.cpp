@@ -34,6 +34,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QThread>
 #include <QtConcurrentRun>
 
@@ -58,6 +59,10 @@ void runJobWithProgress(QWidget *parent, const QString &title, const QString &la
     auto cancel = std::make_shared<std::atomic_bool>(false);
     auto *window = qobject_cast<QMainWindow *>(parent->window());
     ToolRun *run = ToolRunStrip::statusBarRun(window, u"skavaRun:"_s + title);
+    if (run->running()) {
+        window->statusBar()->showMessage(title + u" is already running; wait for it or cancel it."_s, 6000);
+        return;
+    }
     ToolRunOptions options;
     options.onCancel = [cancel]() { cancel->store(true); };
     const quint64 runId = run->begin(label, options);

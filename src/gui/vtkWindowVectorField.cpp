@@ -731,7 +731,7 @@ void vtkWindowVectorField::applyBoxSize(double boxMpc)
     // A region still loading was placed with the old spacing: drop its result.
     ++m_roiGen;
     if (m_roiRun)
-        m_roiRun->reset();
+        m_roiRun->abandon();
     this->rebuildLodActors();
     // Basins shown or on their way. Their labels survive a box change that
     // scales every axis's cell alike (always, on a cubic grid), so they are only
@@ -921,7 +921,7 @@ void vtkWindowVectorField::showBasins(bool on)
     // Any call, on or off, supersedes a computation still in flight.
     ++m_basinGen;
     if (m_basinRun)
-        m_basinRun->reset();
+        m_basinRun->abandon();
     if (!on) {
         if (this->basinActor) { this->renderer->RemoveActor(this->basinActor); this->basinActor = nullptr; }
         this->m_basins = BackendVelocityBasinsResult{};

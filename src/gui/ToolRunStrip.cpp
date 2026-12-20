@@ -36,6 +36,8 @@ ToolRun::~ToolRun()
 
 quint64 ToolRun::begin(const QString &what, const Options &options)
 {
+    // A run still going is replaced: its answer, when it comes, is no longer used.
+    abandon();
     stopTimers();
     m_state = State::Running;
     m_what = what;
@@ -162,10 +164,25 @@ void ToolRun::setWhat(const QString &what)
     Q_EMIT changed();
 }
 
+void ToolRun::abandon()
+{
+    if (m_state != State::Running)
+        return;
+    if (m_control)
+        m_control->requestAbort();
+    stopTimers();
+    m_state = State::Idle;
+    m_shown = false;
+    m_note.clear();
+    m_onCancel = nullptr;
+    ++m_id;   // the run's own finish() finds it is no longer this run's
+    Q_EMIT changed();
+}
+
 void ToolRun::reset()
 {
     if (m_state == State::Running)
-        return;   // a run in flight is ended by finish()
+        return;   // a run in flight is ended by finish() or abandon()
     m_state = State::Idle;
     m_note.clear();
     Q_EMIT changed();

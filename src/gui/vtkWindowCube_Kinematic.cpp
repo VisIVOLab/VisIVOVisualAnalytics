@@ -291,7 +291,8 @@ void vtkWindowCube::runKinematicFit()
 {
     using visivo::kinematic::Ring;
     QPointer<KinematicModelBlock> block = m_kinematicBuild;
-    if (!block || this->m_lassoMaskBytes.isEmpty() || this->m_kinFitRunning)
+    if (!block || this->m_lassoMaskBytes.isEmpty() || this->m_kinFitRunning
+        || this->m_kinematicBusy)   // the fit and the model build share one strip
         return;
     this->m_kinFitRunning = true;
     block->fitButton()->setEnabled(false);
@@ -399,7 +400,7 @@ void vtkWindowCube::runKinematicOverlay()
     // sheet stayed on screen forever and its result was dropped
     // (reproduced in a Qt harness). The flag is held until the result has been
     // HANDLED, not until the worker stops.
-    if (!block || this->m_kinematicBusy)
+    if (!block || this->m_kinematicBusy || this->m_kinFitRunning)
         return;
     // The model as typed, the per-ring table validated so a mistyped cell is not a zero.
     KinematicModelBlock::Model m;
@@ -574,7 +575,7 @@ void vtkWindowCube::refreshKinematicFitAvailability()
     const bool haveSelection = !this->m_lassoMaskBytes.isEmpty();
     const bool growing = this->m_lassoSelectWatcher.isRunning()
             || this->m_lassoLevelsWatcher.isRunning() || this->m_lassoPendingRegrow;
-    m_kinFitBtn->setEnabled(haveSelection && !growing && !m_kinFitRunning);
+    m_kinFitBtn->setEnabled(haveSelection && !growing && !m_kinFitRunning && !m_kinematicBusy);
     // Keep a fit's summary; replace only the instructions.
     if (!m_kinFitInfo->property("fitShown").toBool())
         m_kinFitInfo->setText(haveSelection

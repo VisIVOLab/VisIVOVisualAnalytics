@@ -115,6 +115,11 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     // Progress and Cancel in the window's status bar; Cancel stops the joining and the
     // answer is dropped.
     ToolRun *run = ToolRunStrip::statusBarRun(window, u"contourExportRun"_s);
+    if (run->running()) {
+        window->statusBar()->showMessage(
+                u"The contour lines are still being written; wait for them or cancel."_s, 6000);
+        return;
+    }
     ToolRunOptions options;
     options.onCancel = [cancel]() { cancel->store(true); };
     const quint64 runId = run->begin(u"Writing the contour lines"_s, options);

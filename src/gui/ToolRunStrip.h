@@ -100,6 +100,10 @@ public:
     void setWhat(const QString &what);
     /// Back to idle, text cleared (the tool starts afresh).
     void reset();
+    /// End a run in flight without a verdict, for the caller that supersedes it (a newer
+    /// request, a tool switched off): its control is aborted and its answer will find
+    /// owns() false. Nothing remains on the strip.
+    void abandon();
 
     /// True while @p run is the run in flight: false once it was finished, stopped
     /// (a synchronous Cancel) or replaced. A completion handler asks it first, to know

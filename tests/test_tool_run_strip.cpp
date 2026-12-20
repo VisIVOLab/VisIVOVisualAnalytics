@@ -177,6 +177,22 @@ private slots:
         QVERIFY(h.run.finish(second, ToolRun::End::Done));
     }
 
+    void abandoningARunEndsItAndAbortsItsTask()
+    {
+        Host h;
+        auto control = std::make_shared<visivo::BackendTaskControl>();
+        ToolRunOptions options;
+        options.control = control;
+        options.delayMs = 0;
+        const quint64 id = h.run.begin(u"A"_s, options);
+        QVERIFY(h.run.running());
+        h.run.abandon();
+        QVERIFY(!h.run.running());
+        QVERIFY(control->aborted());
+        QVERIFY(!h.run.finish(id, ToolRun::End::Done));   // its late answer finds nothing to end
+        QVERIFY(!h.strip->isVisible());
+    }
+
     void theStatusBarViewYieldsToTheBlockAndTakesOverWhenItIsGone()
     {
         auto host = std::make_unique<Host>();

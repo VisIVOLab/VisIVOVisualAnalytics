@@ -245,6 +245,12 @@ void runWithProgress(QWidget *parent, const QString &title, const QString &label
 {
     auto *window = qobject_cast<QMainWindow *>(parent->window());
     ToolRun *run = ToolRunStrip::statusBarRun(window, u"openRun:"_s + title);
+    if (run->running()) {
+        // One at a time per kind: a second request would take the first one's strip and
+        // drop its answer.
+        window->statusBar()->showMessage(title + u" is already running; wait for it or cancel it."_s, 6000);
+        return;
+    }
     const quint64 runId = run->begin(label);
     const QPointer<ToolRun> runGuard(run);
     auto *watcher = new QFutureWatcher<T>(parent);
