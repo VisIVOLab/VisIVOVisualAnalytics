@@ -486,7 +486,7 @@ void MainWindow::buildCombineMenu()
     // dataset first" (user report). Those moved to the viewers, where the tool
     // gate already knows what is on screen:
     //
-    //   Line-Width Map, Baseline Subtraction, Stack Cubes to a Spectrum
+    //   Line-Width Map, Baseline Subtraction, Stack Cubes
     //       → already in the cube viewer's Analysis list (this was a duplicate)
     //   Source Finding (SoFiA-2)      → cube viewer, Sources & Kinematics
     //   Publication Figure,

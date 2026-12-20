@@ -608,7 +608,7 @@ QWidget *CubeUiAssembler::buildToolsPage()
         m_btnMomentMap     = makeSidebarToolButton(u"Moment Map\u2026"_s);
         m_btnLineWidth     = makeSidebarToolButton(u"Line-width Map\u2026"_s);
         m_btnBaselineSub   = makeSidebarToolButton(u"Baseline Subtraction\u2026"_s);
-        m_btnStackCubes    = makeSidebarToolButton(u"Stack Cubes to a Spectrum\u2026"_s);
+        m_btnStackCubes    = makeSidebarToolButton(u"Stack Cubes\u2026"_s);
         m_btnPvDiagram     = makeSidebarToolButton(u"PV Diagram"_s);
         m_btnChannelMaps   = makeSidebarToolButton(u"Channel Maps\u2026"_s);
         cl->addWidget(m_btnEstimateNoise);

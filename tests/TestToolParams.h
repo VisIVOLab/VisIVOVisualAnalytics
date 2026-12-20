@@ -31,12 +31,22 @@ private slots:
     void stackEntries_oneRowPerFileCurrentWins();
     void stackEntries_shapeDecidesWhoCanJoin();
     void stackReady_needsTwo();
+    void stackAxis_theWindowsOwnAxisWhenItIsTheReference();
+    void stackAxis_cubesOnDifferentAxesAreStackedInChannels();
+    void stackAxis_theReferenceCubesAxisWhenItIsNotTheWindows();
+    void stackAxis_aCubeWithNoAxisIsInChannelsButKeepsItsUnit();
+    void stackAxis_anAxisOfAnotherLengthIsNotUsed();
+    void stackOrder_theWindowsCubeGoesFirst();
+    void stackCube_refusedWithTheReasonWhenTheShapesDiffer();
     void resultCube_recordKeepsTheFileAndSaysWorkspaceExports();
     void resultCube_labelsAreNumberedPerSource();
     void resultCube_equivalentRangesAreOneSelection();
     void resultCube_sameParametersSameKey();
     void resultCube_pickerNamesADerivedCubeLikeItsRow();
     void spectralTools_goWithTheSpectralAxis();
+    void spectrumFits_isReadBackWithItsAxisAndUnits();
+    void spectrumFits_aChannelAxisAndMismatchedArrays();
+    void spectrumFits_savedFromASpectrumNotAProfile();
 
     void provenanceWrap_breaksAfterSeparators();
     void provenanceWrap_breaksAWordWithNone();

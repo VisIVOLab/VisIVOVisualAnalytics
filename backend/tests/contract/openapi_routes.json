@@ -271,6 +271,7 @@
     "POST /v1/tasks/pv",
     "POST /v1/tasks/snapshot_crop",
     "POST /v1/tasks/sourcefind",
+    "POST /v1/tasks/stack_cube",
     "POST /v1/tasks/star_formation",
     "POST /v1/tasks/volume_render",
     "POST /v1/units/brightness",

@@ -627,7 +627,7 @@ Rules that decide availability:
   on it, and the spectrum is that of the voxel under the click, as in Local.
 - *Extract PV Diagram…*: position-velocity diagram along a path. See
   [Regions, PV diagrams, noise](region-pv-noise.md).
-- *Line-width Map*, *Baseline Subtraction*, *Stack Cubes to a Spectrum*,
+- *Line-width Map*, *Baseline Subtraction*, *Stack Cubes*,
   *CO Isotopologues (LTE)*: switch them on; their settings are in *Inspector ▸
   Parameters*. See [Spectral analysis tools](spectral-tools.md).
 
@@ -873,17 +873,20 @@ whatever the layout.
 - On a short plot the value ticks are fewer and written short (1.5e+05), and
   the legend stands beside the plot, never over the curves.
 - *Layered* (default) draws every spectrum in one plot, each in its own colour
-  with a legend. *Split* draws one plot per spectrum, stacked, sharing the
-  spectral axis (zoom or drag one and the others follow) and the channel cursor,
-  each with its own value axis, so spectra of very different amplitude stay
-  readable. Only the bottom plot shows the spectral-axis labels and title; the
-  plots above it are tight, and none is shorter than about 130 px. When the plots
-  do not fit the row it scrolls: use the scroll bar, or hold *Shift* and turn
-  the wheel over a plot (the wheel alone never scrolls the row: it zooms the plot, also over its margin or title). A zoom or drag is kept while the live curve of the same pixel is replaced; another pixel starts from the full range. The plot areas
-  are lined up, so the shared axis and the cursor stay vertical. Spectra in another unit (one
-  saved before the display unit was switched) or on another spectral axis (a
-  stack over channels) are never drawn on one axis: they are split even in
-  *Layered*, and the header says *split by unit*.
+  with a legend. *Tabs* gives each spectrum its own tab, named by the spectrum,
+  with the plot's own value axis, so spectra of very different amplitude stay
+  readable. The tabs are the look of the Results row's tabs (drag to reorder, the
+  *x* of a tab takes that spectrum out of the row). A new spectrum opens its own
+  tab in *Tabs* and joins the plot in *Layered*. The mode is remembered for the
+  window and with the layout of the file. Plots are never stacked one above the
+  other, so the plot always has the row's height.
+- Spectra in another unit (one saved before the display unit was switched, or a
+  region's *Mean value*) or on another spectral axis (a stack over channels in a
+  cube without a spectral axis) are never drawn on one axis. In *Layered* they go
+  to tabs, one per unit with the spectra of that unit overlaid in it; the tab bar
+  appears when there are two or more, and the header says *tabs by unit*. The
+  stack of cubes is on the spectral axis and the brightness unit of the cubes, so
+  it overlays a probe spectrum of the same cube.
 - Switching the spectral axis (*WCS ▸ Spectral Axis*) draws the live spectrum
   again on the new axis, with its channel cursor. Spectra you kept are records:
   they keep the axis they were measured on, so they are not drawn on the same
@@ -893,10 +896,10 @@ whatever the layout.
   dragging) moves the slice to that channel. Both stay linked while the slice
   is in view.
 - Click the row or a plot to make it the selected pane: Session Data selects
-  that plot's spectrum (in *Split*, the one you clicked), *Fit Lines…* in the
+  that plot's spectrum (in *Tabs*, the tab on show), *Fit Lines…* in the
   row header fits that plot's main curve (the live spectrum when the plot has
   one, else the first added), and *File ▸ Export Selected View* saves its CSV.
-  To fit or smooth one spectrum of several, split them or put it in a pane.
+  To fit or smooth one spectrum of several, give them tabs or put it in a pane.
 - *Keep (+)* in the row header keeps the live curve the row shows. For the
   probe's spectrum, the spectrum
   becomes a product, stays in the row, and the next click on the slice adds a
@@ -910,8 +913,10 @@ whatever the layout.
   offers *Keep as product* (the same as *Analyse Region*), *Keep Spectra of All
   Regions* and *Overlay All Region Spectra*, the same actions as *Tools ▸
   Regions*.
-- Right-click a curve (or the plot) for *Close*, which takes the spectrum out of
-  the row and leaves it in Session Data, and *Remove from Session*, which also
+- Right-click a curve (or a tab) for *Close*, which takes the spectrum out of
+  the row and leaves it in Session Data, *Save as FITS (1-D)…* and *Save as CSV…*
+  (also in the spectrum's right-click menu in Session Data; the same files as the plot's save buttons, for that spectrum whichever it is,
+  a stack included), and *Remove from Session*, which also
   frees its arrays and what the backend holds for it. *Delete* (or *Backspace*)
   with the row selected does the same for the selected plot's main curve: a kept
   spectrum is removed from the session (after the usual question), a live one
@@ -926,8 +931,8 @@ Every spectrum plot, in the row or in a pane, carries its own controls, as the
 image window's plots do. *Inspector ▸ Analysis* lists tools only.
 
 - A plot that is short (a spectrum in a small pane, the row at its usual height, every plot of a
-  *Split* row) shows a thin header: *Smooth*, *Fit Gaussian* and a *⋯* menu with the line list,
-  the fit range, *Clear Fit*, *Compare* / *Clear Overlays* and the two save commands. What the
+  *Tabs* row) shows a thin header: *Smooth*, *Fit Gaussian* and a *⋯* menu with the line list,
+  the fit range, *Clear Fit*, *Compare* / *Clear Overlays* and the save commands (FITS 1-D, CSV, PNG). What the
   spectrum is and its statistics are in the header's tooltip. A taller plot shows the full
   header, the statistics line and the save buttons.
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and

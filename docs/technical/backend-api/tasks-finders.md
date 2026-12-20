@@ -68,6 +68,35 @@ Exports until the map is written. If the name
 is already taken, a numeric suffix is added (`cube_m0_1.fits`), so read the
 name from `result.workspace_filename`.
 
+### `POST /v1/tasks/stack_cube`
+Combine N open cubes voxel by voxel into one cube in Workspace Exports, as a
+task (chunked and out of core; see Stacking in the
+[methods](../methods/spectral-tools.md#stacking)). The spectrum stack stays at
+[`POST /v1/spectral/stack`](spectral.md).
+
+Request: `dataset_ids` (at least 2, all cubes of the session), `method`
+(`mean` default, `median`, `weighted_mean`), `weights` (explicit, one per cube,
+used only for `weighted_mean`), `weight_by` (`uniform`, `rms`, `peak`).
+
+Answers at once: 200 `{valid: true, task_id, status: "running"}`; 422 with the
+reason when fewer than 2 cubes, an unknown method, an unknown dataset, a dataset
+that is not a cube, cubes in different `BUNIT`, or cubes that differ in shape or WCS grid (the
+reason names the cube and the axis).
+
+The file is `<first cube alphabetically>_stack_<method><N>_<n>.fits`, `<method>`
+without underscore (`weightedmean3`), `<n>` the first free number among the
+stack cubes of that source. Its header carries `VSSTKKEY`, the identity of the
+run (the files, method, weights and a method version, independent of the order
+of the cubes): an identical run keeps that file instead of taking a new number.
+It is written under `.partial/` and renamed when whole; a cancelled or failed
+task removes it.
+
+`result` when `completed`: `valid`, `new_dataset_id` (registered in the session),
+`output_path`, `workspace_filename`, `width`, `height`, `depth`, `method`,
+`n_cubes`, `range_min`, `range_max`, `weights`, `note` (cubes of another beam; also in `HISTORY`).
+
+---
+
 ### `POST /v1/tasks/decompress`
 Decompress a compressed FITS (`.fits.gz`, `.fz`) into the workspace cache, as a
 task, before opening it (see [Datasets](datasets.md), *Compressed FITS*). The

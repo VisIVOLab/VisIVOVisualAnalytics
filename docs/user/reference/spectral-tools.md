@@ -203,29 +203,49 @@ Limits:
   warns when the extrapolation is large.
 - A 4-D input with a degenerate Stokes axis is written as a 3-D cube.
 
-## Stack cubes to a spectrum
+## Stack cubes
 
-*Tools ▸ Spectral ▸ Stack Cubes to a Spectrum* averages each selected cube
-over all its pixels into one mean spectrum, then combines those spectra
-channel by channel into one 1-D spectrum. It does not merge cubes.
-(*Combine ▸ Mosaic (noise-weighted)…* in the Data Hub co-adds overlapping
-observations, and gives a 2-D mosaic even from cubes.)
+*Tools ▸ Spectral ▸ Stack Cubes* combines the selected cubes, with *Output*
+choosing what comes out: **Spectrum** (default) or **Cube**.
 
 - The list shows the cubes open in the session, read again each time the
   tool is switched on (*Refresh list* reads it again at any time); the current
   one is preselected. A cube a tool made is named as its Session Data row is
-  (*Baseline-subtracted cube 1 (WALLABY.fits)*); hover an entry for its file. Cubes of a different size are greyed out. Tick at least
-  2; *Stack* waits until you have.
-- *Method*: *Mean*, *Median* (across cubes, per channel, of the mean
-  spectra) or *Weighted Mean*.
-- *Weight by* (Weighted Mean only): *Uniform*, *RMS* (1/σ² of each cube's
-  mean spectrum) or *Peak*. A channel blank in one cube is averaged over the
-  others.
-- *Stack*: the result is a SPEC product, *Stacked (method, N=…)*, in a
-  spectrum pane.
+  (*Baseline-subtracted cube 1 (WALLABY.fits)*); hover an entry for its file.
+  Cubes of a different size are greyed out. Tick at least 2; *Stack* waits until
+  you have.
+- *Method*: *Mean*, *Median* or *Weighted Mean*. *Weight by* (Weighted Mean
+  only): *Uniform*, *RMS* (1/σ² of each cube) or *Peak*. A channel blank in one
+  cube is combined from the others.
 
-The cubes are not aligned: they must already share the spatial grid and the
-spectral axis (channels, width, frame). Nothing warns you if they do not.
+**Output: Spectrum.** Each cube is averaged over all its pixels, then those mean
+spectra are combined channel by channel into one 1-D spectrum, *Stacked (method,
+N=…)*, in the spectrum row. It is drawn on the spectral axis and brightness unit
+of the first cube (the window's own when it is one of them: km/s and Jy/beam, say),
+so it overlays a probe spectrum of that cube. Right-click it (or use the plot's
+*⋯* menu, or its row in Session Data) for *Save as FITS (1-D)…* and *Save as CSV…*; the
+CSV's `dataset:` line names the stack and its cubes. The spectra are
+combined as they are: the cubes need the same shape and the same brightness unit.
+Cubes in different units (Jy/beam and K) are refused with the reason. If their spectral
+axes differ (another reference value, step, axis type or rest frequency) the cubes are
+stacked channel by channel and the spectrum is drawn against the channel number, with a
+note in the block and in the product's Provenance. A beam that differs is also noted.
+
+**Output: Cube.** Every voxel is combined across the cubes (mean, median or
+weighted mean), so the result is a cube, not a spectrum. It is computed on the
+backend a slab of channels at a time, so it works for cubes larger than memory,
+with a progress sheet and *Cancel*. The cubes must lie on the same grid, or the
+run is refused at once with the reason (the cube and both shapes, or which of
+the axes, reference pixels, reference values, increments or rest frequency
+differ), or the brightness units are not the same. Cubes of another beam stack, with a note in the
+file's HISTORY and in the row's Provenance. The cube is written to Workspace Exports as
+`<first cube>_stack_<method><N>_<n>.fits` and listed in Session Data as
+*Stacked cube n (source)*, where *Open*, *Enter* or the right-click menu opens
+it in a new cube window. Running the same cubes with the same method again
+updates that row and file instead of adding a twin. A refused or cancelled run leaves no row.
+
+Combine overlapping observations of different grids with *Combine ▸ Mosaic
+(noise-weighted)…* in the Data Hub, which gives a 2-D mosaic.
 
 Details: [Spectral tools: methods](../../technical/methods/spectral-tools.md),
 [Spectral API](../../technical/backend-api/spectral.md).

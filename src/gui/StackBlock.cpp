@@ -16,12 +16,18 @@ StackBlock::StackBlock(const QString &currentId, QWidget *parent)
     , m_currentId(currentId)
 {
     // Says what comes OUT, first: "Stack" was read as "merge these cubes into one
-    // cube" and the 1-D result came as a surprise (user report).
-    addNote(u"Each checked cube is collapsed to its own mean spectrum (averaged over all "
-            u"its pixels), and those spectra are combined into ONE 1-D spectrum, so a "
-            u"signal too faint in any one cube can show up in their average. The cubes "
-            u"are not merged into a larger cube. Check two or more with the same "
-            u"spectral grid and spatial shape."_s);
+    // cube" and the 1-D result came as a surprise (user report). The choice is below;
+    // the note under it says what the one in force does.
+    addNote(u"Combine the checked cubes of the session: into one 1-D spectrum (each cube's "
+            u"mean spectrum, so a signal too faint in any one cube can show up in their "
+            u"average), or voxel by voxel into one cube."_s);
+
+    addSection(u"Output"_s);
+    m_output = new QComboBox;
+    m_output->addItem(u"Spectrum"_s, int(sp::StackOutput::Spectrum));
+    m_output->addItem(u"Cube"_s, int(sp::StackOutput::Cube));
+    addRow(u"Output"_s, m_output);
+    m_outputNote = addNote({});
 
     addSection(u"Cubes in session"_s);
     m_list = new QListWidget;
@@ -44,11 +50,12 @@ StackBlock::StackBlock(const QString &currentId, QWidget *parent)
     addRow(u"Weight by"_s, m_weightBy);
     addNote(u"Mean: best S/N for cubes of similar noise. Median: robust to outliers and "
             u"spikes. Weighted mean: for cubes of different noise (RMS) or peak "
-            u"brightness. The spectrum lands in Session Data."_s);
+            u"brightness."_s);
 
     m_stack = addButton(u"Stack"_s, /*primary=*/true);
     QPushButton *refresh = addButton(u"Refresh list"_s);
     QObject::connect(m_stack, &QPushButton::clicked, this, [this]() { emit stackRequested(); });
+    QObject::connect(m_output, &QComboBox::currentIndexChanged, this, [this]() { updateOutput(); });
     QObject::connect(refresh, &QPushButton::clicked, this,
                      [this]() { emit refreshRequested(); });
     QObject::connect(m_list, &QListWidget::itemChanged, this, [this]() { updateSelection(); });
@@ -60,11 +67,30 @@ StackBlock::StackBlock(const QString &currentId, QWidget *parent)
 
     auto *loading = new QListWidgetItem(tr("Listing the session's cubes…"), m_list);
     loading->setFlags(Qt::NoItemFlags);
+    updateOutput();
     updateSelection();
+}
+
+void StackBlock::updateOutput()
+{
+    const bool cube = m_output->currentData().toInt() == int(sp::StackOutput::Cube);
+    m_outputNote->setText(
+            cube ? tr("One cube: the checked cubes are combined voxel by voxel (blank voxels "
+                      "ignored) on the backend, a few channels at a time, and the result is "
+                      "saved in Workspace Exports and listed in Session Data, where Open "
+                      "shows it. The cubes must share their shape and their spatial and "
+                      "spectral grid (reference pixels and values, increments); otherwise "
+                      "the run is refused and says why.")
+                 : tr("One spectrum: each cube is averaged over its pixels, and those spectra "
+                      "are combined channel by channel. It is drawn on the cubes' spectral "
+                      "axis and brightness unit, like a probe spectrum, and lands in "
+                      "Session Data. Check two or more cubes of the same channel count."));
+    m_stack->setText(cube ? tr("Stack to cube") : tr("Stack"));
 }
 
 void StackBlock::setDatasets(const QVector<sp::StackEntry> &all)
 {
+    m_entries = all;
     // What was checked stays checked across a refresh.
     QSet<QString> checked;
     bool firstFill = true;
@@ -94,6 +120,7 @@ void StackBlock::setDatasets(const QVector<sp::StackEntry> &all)
                 : QString();
         auto *item = new QListWidgetItem(name + suffix, m_list);
         item->setData(Qt::UserRole, e.datasetId);
+        item->setData(Qt::UserRole + 1, e.path);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         if (!e.path.isEmpty())
             item->setToolTip(e.path);
@@ -153,6 +180,7 @@ void StackBlock::setBusy(bool busy)
 {
     m_busy = busy;
     m_list->setEnabled(!busy);
+    m_output->setEnabled(!busy);
     m_method->setEnabled(!busy);
     m_weightBy->setEnabled(!busy && m_method->currentData().toString() == u"weighted_mean"_s);
     updateSelection();
@@ -161,15 +189,31 @@ void StackBlock::setBusy(bool busy)
 std::optional<StackBlock::Request> StackBlock::request()
 {
     Request r;
+    QVector<sp::StackEntry> checked;
     for (int i = 0; i < m_list->count(); ++i) {
         const QListWidgetItem *item = m_list->item(i);
         const QString id = item->data(Qt::UserRole).toString();
-        if (!id.isEmpty() && item->checkState() == Qt::Checked)
-            r.datasetIds << id;
+        if (id.isEmpty() || item->checkState() != Qt::Checked)
+            continue;
+        r.datasetIds << id;
+        r.paths << item->data(Qt::UserRole + 1).toString();
+        for (const sp::StackEntry &e : std::as_const(m_entries))
+            if (e.datasetId == id) {
+                checked.append(e);
+                break;
+            }
     }
     if (!sp::stackReady(static_cast<int>(r.datasetIds.size()))) {
         setStatus(tr("Check at least two cubes to stack."), /*error=*/true);
         return std::nullopt;
+    }
+    r.output = static_cast<sp::StackOutput>(m_output->currentData().toInt());
+    if (r.output == sp::StackOutput::Cube) {
+        // Said now what is already known against it; the grid and WCS only the backend reads.
+        if (const QString why = sp::stackCubeRefusal(checked); !why.isEmpty()) {
+            setStatus(why, /*error=*/true);
+            return std::nullopt;
+        }
     }
     setStatus({});
     r.method = m_method->currentData().toString();

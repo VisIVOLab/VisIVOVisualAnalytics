@@ -837,8 +837,16 @@ private:
         /// dataset pixel and WCS position; -1 / empty for a region or a stack.
         int pixelX{ -1 }, pixelY{ -1 };
         QString position;
+        /// What the CSV's "dataset:" line says it comes from, when that is not this window's
+        /// cube (a stack: itself and the cubes it combines).
+        QString source;
     };
     QHash<QString, Spectrum1D> m_products1d;
+    /// Save a 1-D spectrum product as a FITS table or a CSV (the shared SpectrumSave path),
+    /// from the plot's menu, the spectrum row's or Session Data's.
+    void saveSpectrumProductAs(const QString &productId, bool fits);
+    /// "Save as FITS (1-D)…" and "Save as CSV…" for a 1-D spectrum product, when it is one.
+    void appendSpectrumSaveActions(QMenu &menu, const QString &productId);
     std::array<class ProfileWidget *, 4> m_paneSpectra{ nullptr, nullptr, nullptr, nullptr };
     class ProfileWidget *ensureSlotSpectrumView(int slot, const QString &xLabel,
                                                 const QString &yLabel);   ///< per-slot spectrum view
@@ -891,11 +899,8 @@ private:
     /// Maximise the row over the grid or give the grid back; the row returns to its remembered
     /// share of the height afterwards.
     void setSpectrumRowMaximised(bool on);
-    QPointer<class QTimer> m_rowAlignTimer;   ///< lines the stacked plots' areas up once things rest
-    void requestRowAlignment();
     void zoomRowPlotUnder(const class QWheelEvent *wheel);   ///< a plain wheel beside a plot
     void selectSessionSpectrum(const QString &productId);   ///< passive: the tree row of a spectrum
-    void alignRowPlots();
     QPointer<class QTimer> m_rowSaveTimer;    ///< saves the layout once a drag of the divider rests
     /// Put the dashed channel marker of the spectrum row's plots (and the shared probe plot) at
     /// 0-based @p channel; -1 reads the channel on screen (m_displayedSliceIndex), else the
@@ -923,7 +928,13 @@ private:
     };
     QList<visivo::spectrumrow::Curve> spectrumRowCurves() const;   ///< the row's products as curves
     void applyRowOverlays(const RowPlot &plot);   ///< the curves laid over a plot's main one
-    void applyRowPlotStyles();                    ///< shared x axis on the bottom plot, minimum heights
+    void applyRowPlotStyles();                    ///< a plot's chrome and least height
+    /// Name the tabs, show the one of @p focusId (the selected plot's when empty), and show the
+    /// tab bar when there is more than one tab or the row is in Tabs mode.
+    void syncRowTabs(const QString &focusId = QString());
+    /// The tab titles last written: a live hover that changes none of them leaves the tabs alone.
+    QStringList m_rowTabTitles;
+    void closeRowTab(int plot);   ///< the tab's close button: its spectra leave the row
     QList<RowPlot> m_rowPlots;
     QString m_rowAxisKey;                     ///< the cube's spectral axis the plots were grouped under
     QString currentRowAxisKey() const;
@@ -937,7 +948,8 @@ private:
     bool m_rowBuilt{ false };
     QPointer<QSplitter> m_gridSplitter;       ///< vertical: the main splitter, then the row
     QPointer<class QScrollArea> m_rowScroll;  ///< scrolls the plots when they do not fit the row
-    QPointer<QWidget> m_rowTracks;            ///< the plots, stacked (the scroll area's widget)
+    QPointer<QWidget> m_rowTracks;            ///< holds the row's tabs (the scroll area's widget)
+    QPointer<class QTabWidget> m_rowTabs;     ///< one tab per plot, in the order of m_rowPlots
     QPointer<QComboBox> m_rowModeCombo;
     /// The row header's own controls, for what the plots' chrome does not have: keeping a
     /// spectrum (Keep (+)), the live region spectrum's keep / overlay actions, and the
@@ -2769,6 +2781,9 @@ protected:
     void runLinewidth();
     void runBaseline();
     void runStack();
+    /// Output: Cube of the Stack block: the cubes combined voxel by voxel into a result cube.
+    void runStackCube(const QStringList &datasetIds, const QStringList &paths,
+                      const QString &method, const QString &weightBy);
     void refreshStackList();
     void showLteResult(const LteRun &run);
     /// The tab of the LTE run recorded as @p productId, built again from the run kept.

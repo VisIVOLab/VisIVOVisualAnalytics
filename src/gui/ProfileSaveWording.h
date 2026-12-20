@@ -11,9 +11,12 @@ namespace visivo {
 struct ProfileSaveWording
 {
     QString pngButton, csvButton;       ///< the footer buttons
+    QString fitsButton;                 ///< empty for a profile: only a spectrum has a FITS table
     QString pngTitle, csvTitle;         ///< the file dialogs' titles
+    QString fitsTitle;
     QString pngName;                    ///< default file name of the PNG
     QString csvName;                    ///< default file name of the CSV
+    QString fitsName;                   ///< default file name of the FITS table
     QString noDataText;                 ///< said when there is nothing to save yet
 };
 
@@ -35,9 +38,13 @@ inline ProfileSaveWording profileSaveWording(bool spatialProfile, int px = -1, i
         w.pngTitle = QStringLiteral("Save spectrum as PNG");
         w.csvTitle = QStringLiteral("Save spectrum as CSV");
         w.pngName = QStringLiteral("spectrum.png");
-        w.csvName = px >= 0 && py >= 0
-                ? QStringLiteral("spectrum_x%1_y%2.csv").arg(px).arg(py)
-                : QStringLiteral("spectrum.csv");
+        w.fitsButton = QStringLiteral("Save spectrum as FITS (1-D)…");
+        w.fitsTitle = QStringLiteral("Save spectrum as FITS (1-D)");
+        const QString stem = px >= 0 && py >= 0
+                ? QStringLiteral("spectrum_x%1_y%2").arg(px).arg(py)
+                : QStringLiteral("spectrum");
+        w.csvName = stem + QStringLiteral(".csv");
+        w.fitsName = stem + QStringLiteral(".fits");
         w.noDataText = QStringLiteral(
                 "No spectrum to export yet. Pick a pixel on the slice first.");
     }

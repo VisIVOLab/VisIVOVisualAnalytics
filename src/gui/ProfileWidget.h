@@ -153,6 +153,9 @@ public:
     /// drop them, take smaller fonts, a short value-axis title and tight margins, so a short plot
     /// stays readable. @p stacked false gives the plot back its usual look.
     void setStackedStyle(bool stacked, bool showXAxis);
+    /// The plot is a page of a tab widget its host manages (the cube window's spectrum row): the
+    /// host shows and hides it, so it never shows itself when it is updated while hidden.
+    void setShownByHost(bool on) { m_shownByHost = on; }
     /// The room the plot area would take left and right of itself on its own (the width of its
     /// value tick labels and title, the overhang of the last x label), for lining up stacked
     /// plots: each is told the widest of them (setPlotAreaMargins) so their areas, and the shared
@@ -245,6 +248,14 @@ public:
     QString spectrumYAxisLabel() const { return m_lastSpectrumYLabel; }
     /// Ask where to save and write @p csv there (the fit's parameter table).
     bool saveFitTable(const QString &csv, const QString &suggestedName);
+    /// Save any curve (not only the one on show) as a FITS table or a CSV, through the same
+    /// dialogs and file forms as the plot's own Save buttons: the spectrum row's right-click
+    /// menu saves an overlay or a stack with it.
+    /// By value: the dialog runs a nested event loop in which the live probe replaces the
+    /// plot's own arrays, and the file must hold what was on show when the user asked.
+    void saveCurveAs(bool fits, QVector<double> key, QVector<double> values, QString xLabel,
+                     QString yLabel, int px = -1, int py = -1, QString wcsLabel = QString(),
+                     QString datasetLabel = QString());
     void saveSpectrumCsvNow();                     ///< export the raw spectrum as CSV
     /// What an export (CSV, PNG) must wait for: called with the export to run,
     /// it calls it when ready, now or later, or never to cancel it. The live
@@ -337,9 +348,11 @@ private slots:
     /// two columns. Only meaningful in spectrum-mode — the button is
     /// hidden in image-profile mode.
     void saveSpectrumCsv();
+    /// The same spectrum as a 1-D FITS table (the form the backend's spectrum_table writes).
+    void saveSpectrumFits();
     /// The bodies of the two exports above, after the gate let them go.
     void savePlot1PngNow();
-    void saveSpectrumCsvBody();
+    void saveSpectrumBody(bool fits);
     /// Runs @p action at once, or when the export gate says so.
     void runGated(std::function<void()> action);
     /// Fit a Gaussian to the current spectrum via the backend and overlay it.
@@ -388,6 +401,7 @@ private:
     QPushButton *m_btnSavePlot1 { nullptr };
     QPushButton *m_btnSavePlot2 { nullptr };
     QPushButton *m_btnSaveCsv   { nullptr };
+    QPushButton *m_btnSaveFits  { nullptr };
     bool m_darkTheme{ true };
 
     // ── Multi-region comparison (pinned spectra) ────────────────────────────
@@ -424,6 +438,8 @@ private:
     /// shows or raises itself, and it is laid out for a short, wide place (the two image
     /// profiles side by side, a slim footer).
     bool hostedInRow() const;
+    /// The plot is a page of a tab widget its host manages (see setShownByHost).
+    bool m_shownByHost{ false };
     void applyHostedLayout();
     ImageAxes m_imageAxes;
     bool m_hostedLayoutApplied{ false };
@@ -459,7 +475,7 @@ private:
     /// false after saying why not (no backend, a typed range on another axis,
     /// fewer than @p minChannels channels for @p what).
     /// The application-modal Save dialog the CSV exports share; the chosen path, or empty.
-    QString chooseCsvPath(const QString &title, const QString &suggestedName);
+    QString chooseCsvPath(const QString &title, const QString &suggestedName, bool fits = false);
     bool prepareFitInput(int minChannels, const QString &what, QVector<double> *key,
                          QVector<double> *values, visivo::linefit::FitWindow *window);
     void overlayMultiFit(const visivo::linefit::MultiFitResult &fit,

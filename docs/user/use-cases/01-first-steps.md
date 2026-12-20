@@ -87,8 +87,8 @@ read the spectrum of any pixel.
     *Extract Spectrum* off (or press Esc) while a spectrum is held. It is
     saved as a spectrum product in *Session Data*, with its pixel recorded in
     the Inspector's *Parameters* tab. It stays in the row, so the next spectrum
-    you keep is drawn beside it; *Split* in the row header gives each its own
-    plot.
+    you keep is drawn beside it; *Tabs* in the row header gives each its own
+    tab.
 
 11. You can also pick a spectrum from the 3-D view. Choose *Tools ▸ Spectral
     ▸ Pick Spectrum on Plane Click* (also in *Inspector ▸ Analysis*), then click the rendered emission. The 3-D

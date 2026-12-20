@@ -18,6 +18,8 @@ from ..tasks import TASKS
 from ..product_cache import PRODUCT_CACHE
 from ..fits_dataset import ScientificFitsDataset
 from .products import MomentSaveFitsRequest
+from .spectral import (StackRequest, _partial_export_path, _publish_result, _result_target,
+                       stack_cube_inputs, stack_cube_names, stack_cube_run_key)
 import asyncio
 
 router = APIRouter(tags=['tasks'])
@@ -300,6 +302,99 @@ async def create_moment_fits_task(
             ticker.cancel()
             _drop_placeholder()
             logger.warning("[moment_fits][task] failed task_id=%s error=%s", task.task_id, exc)
+            TASKS.update(task.task_id, status="failed", progress=1.0, error=str(exc))
+
+    handle = asyncio.create_task(_runner())
+    TASKS.update(task.task_id, asyncio_handle=handle)
+    return TaskCreateResponse(valid=True, error="", task_id=task.task_id, status="running", cache_hit=False)
+
+
+# ── Stack cubes into one cube, as a task ─────────────────────────────────────
+# The cubes of the request are combined voxel by voxel, a slab of channels at a time (the
+# worker memory-maps them and writes the result the same way), so a cube larger than memory
+# stacks, the stop file is read between slabs, and Cancel stops it. The result is a cube in
+# Workspace Exports, registered as a dataset of the session: the same run again (same cubes,
+# method and weights) finds its own file and keeps it, another run gets the next number.
+
+@router.post("/v1/tasks/stack_cube", response_model=TaskCreateResponse, tags=["tasks"])
+async def create_stack_cube_task(
+    request: StackRequest,
+    token: str = _auth,
+    session: Session = Depends(get_session),
+) -> TaskCreateResponse:
+    from ..compute import check_stack_cubes, worker_stack_cube  # noqa: PLC0415
+    from ..dependencies import _run, _run_heavy, _run_in_pool  # noqa: PLC0415
+
+    paths = stack_cube_inputs(session, request)
+    # Refused now, with the reason, not after minutes: a shape or grid that differs is known
+    # from the headers.
+    try:
+        await _run(check_stack_cubes, paths)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    run_key = stack_cube_run_key(paths, request)
+    stem, variant = stack_cube_names(paths, request.method)
+    target, reused = _result_target(stem, "stack", variant, run_key, "VSSTKKEY")
+    # Written under a hidden name and published only when the run succeeded, so a failed or
+    # cancelled run keeps the file of the run before.
+    partial = _partial_export_path(target)
+
+    task = TASKS.create("stack_cube", owner_token=token)
+    TASKS.update(task.task_id, status="running", progress=0.05)
+    stop_file = TASKS.stop_file(task.task_id)
+
+    def _discard() -> None:
+        """Give the names back once the worker has ended: a task that did not complete leaves
+        no half-written file and no empty claimed name (the file of an earlier identical run
+        is never touched)."""
+        def _remove(_f: Any = None) -> None:
+            partial.unlink(missing_ok=True)
+            if not reused and target.is_file() and target.stat().st_size == 0:
+                target.unlink(missing_ok=True)
+
+        record = TASKS.peek(task.task_id)
+        work = getattr(record, "work_handle", None)
+        if work is not None and not work.done():
+            work.add_done_callback(_remove)
+        else:
+            _remove()
+
+    async def _runner() -> None:
+        ticker = asyncio.create_task(_progress_ticker(task.task_id))
+        try:
+            result = await _run_heavy(
+                worker_stack_cube, paths, str(partial), request.method,
+                request.weights or None, request.weight_by, run_key, stop_file,
+                task_id=task.task_id, dispatch=_run_in_pool)
+            ticker.cancel()
+            output = _publish_result(partial, target, reused, stem, "stack", variant)
+            new_id = f"ds_{uuid.uuid4().hex[:12]}"
+            session.datasets[new_id] = {
+                "path": str(output), "kind": "cube", "width": result["width"],
+                "height": result["height"], "depth": result["depth"],
+            }
+            TASKS.update(
+                task.task_id, status="completed", progress=1.0,
+                result={"valid": True, "error": "", "new_dataset_id": new_id,
+                        "output_path": str(output), "workspace_filename": output.name,
+                        **{k: result[k] for k in ("width", "height", "depth", "method",
+                                                  "n_cubes", "range_min", "range_max",
+                                                  "weights", "note")}},
+            )
+            record_history(
+                session, operation="stack_cube", dataset_id=request.dataset_ids[0],
+                endpoint="/v1/tasks/stack_cube",
+                params={"dataset_ids": list(request.dataset_ids), "method": request.method,
+                        "weight_by": request.weight_by, "weights": list(request.weights)})
+        except asyncio.CancelledError:
+            ticker.cancel()
+            _discard()
+            TASKS.update(task.task_id, status="cancelled", progress=0.0, error="Cancelled by client.")
+        except Exception as exc:
+            ticker.cancel()
+            _discard()
+            logger.warning("[stack_cube][task] failed task_id=%s error=%s", task.task_id, exc)
             TASKS.update(task.task_id, status="failed", progress=1.0, error=str(exc))
 
     handle = asyncio.create_task(_runner())
