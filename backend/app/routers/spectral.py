@@ -37,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from ..auth import verify_token
+from ..compute import StackRefused
 from ..compute.abort import ComputationAborted
 from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
                             _run, make_numbered_workspace_path,
@@ -135,6 +136,15 @@ class StackResponse(BaseModel):
     range_min: float = 0.0
     range_max: float = 0.0
     data_base64: str = ""
+    # The spectral axis and brightness unit of the first cube (the reference), so the stacked
+    # spectrum is drawn on the axis the probe spectra of that cube use. Blank values are null.
+    spectral_axis: list[float | None] = []
+    spectral_unit: str = ""
+    spectral_type: str = ""
+    bunit: str = ""
+    # What the caller should know of this stack: cubes of another beam, or spectral axes that
+    # differ (the spectrum is then in channels). Empty when nothing.
+    note: str = ""
 
 
 # ── Internal helper ──────────────────────────────────────────────────────────
@@ -605,28 +615,33 @@ def _baseline_run_key(entry: dict[str, Any], request: "BaselineRequest") -> str:
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
-def _baseline_target(source_stem: str, fit: str, run_key: str) -> tuple[Path, bool]:
-    """The file a baseline run writes: the one an identical earlier run made
-    (``reused`` True), else the next free ``<stem>_baseline_<fit>_<n>.fits``,
-    claimed so two runs started together get two files."""
+def _result_target(source_stem: str, family: str, variant: str, run_key: str,
+                   key_card: str) -> tuple[Path, bool]:
+    """The file a result run writes: the one an identical earlier run made (``reused`` True;
+    its header card ``key_card`` holds the run's key), else the next free
+    ``<stem>_<family>_<variant>_<n>.fits``, claimed so two runs started together get two files."""
     import glob  # noqa: PLC0415
 
     from astropy.io import fits  # noqa: PLC0415
 
     from .. import dependencies  # noqa: PLC0415 (read at call time: tests move the workspace)
 
-    pattern = f"{glob.escape(source_stem)}_baseline_{fit}_*.fits"
+    pattern = f"{glob.escape(source_stem)}_{family}_{variant}_*.fits"
     for candidate in sorted(dependencies.get_exports_dir().glob(pattern)):
         try:
-            if fits.getheader(candidate).get("VSBLKEY") == run_key:
+            if fits.getheader(candidate).get(key_card) == run_key:
                 return candidate, True
         except Exception:  # noqa: BLE001 - an empty placeholder or a foreign file
             continue
-    return make_numbered_workspace_path(source_stem, "baseline", fit, reserve=True), False
+    return make_numbered_workspace_path(source_stem, family, variant, reserve=True), False
 
 
-def _publish_baseline(partial: Path, target: Path, reused: bool, source_stem: str,
-                      fit: str) -> Path:
+def _baseline_target(source_stem: str, fit: str, run_key: str) -> tuple[Path, bool]:
+    return _result_target(source_stem, "baseline", fit, run_key, "VSBLKEY")
+
+
+def _publish_result(partial: Path, target: Path, reused: bool, source_stem: str,
+                    family: str, variant: str) -> Path:
     """Put the finished ``partial`` where the run's result belongs; returns that path.
 
     An identical earlier run made ``target`` from the same inputs, so its file is
@@ -641,8 +656,9 @@ def _publish_baseline(partial: Path, target: Path, reused: bool, source_stem: st
         os.replace(partial, target)
         return target
     except OSError as exc:
-        logger.warning("[BASELINE] could not rename onto %s (%s); using the next number", target, exc)
-        fresh = make_numbered_workspace_path(source_stem, "baseline", fit, reserve=True)
+        logger.warning("[%s] could not rename onto %s (%s); using the next number",
+                       family.upper(), target, exc)
+        fresh = make_numbered_workspace_path(source_stem, family, variant, reserve=True)
         try:
             os.replace(partial, fresh)
         except OSError:
@@ -651,6 +667,11 @@ def _publish_baseline(partial: Path, target: Path, reused: bool, source_stem: st
         if target.is_file() and target.stat().st_size == 0:
             target.unlink(missing_ok=True)   # only the empty name this run had claimed
         return fresh
+
+
+def _publish_baseline(partial: Path, target: Path, reused: bool, source_stem: str,
+                      fit: str) -> Path:
+    return _publish_result(partial, target, reused, source_stem, "baseline", fit)
 
 
 def _partial_export_path(target: Path) -> Path:
@@ -787,9 +808,69 @@ async def spectral_stack(
         )
     except HTTPException:
         raise
+    except StackRefused as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         return StackResponse(valid=False, error=str(exc))
     return StackResponse(valid=True, **result)
+
+
+# ── S-04b: Stack cubes into one cube ─────────────────────────────────────────
+# Bump when the worker's output for the same inputs changes.
+_STACK_KEY_VERSION = 1
+
+
+def stack_cube_inputs(session: Session, request: "StackRequest") -> list[str]:
+    """The cube paths of a cube-stack request, in the order given; HTTP 422 for what cannot
+    be stacked (fewer than two cubes, a dataset that is not a cube, an unknown method). A
+    dataset that is not in the session is a 422 as well: a 404 on a task route reads as an
+    older backend with no such route."""
+    if len(request.dataset_ids) < 2:
+        raise HTTPException(422, "Check two or more cubes to stack.")
+    if request.method not in ("mean", "median", "weighted_mean"):
+        raise HTTPException(422, f"Unknown stacking method '{request.method}'. "
+                                 "Choose mean, median or weighted_mean.")
+    paths: list[str] = []
+    for did in request.dataset_ids:
+        try:
+            entry = _require_dataset(session, did)
+        except HTTPException as exc:
+            raise HTTPException(422, f"Dataset '{did}' is not open in this session.") from exc
+        if entry["kind"] != "cube":
+            raise HTTPException(422, f"Dataset '{did}' is not a spectral cube.")
+        paths.append(entry["path"])
+    return paths
+
+
+def stack_cube_run_key(paths: list[str], request: "StackRequest") -> str:
+    """Identity of a cube stack: the cubes (file, size, mtime; their order does not matter to
+    the result), the method, and what weights it uses (the explicit ones paired with their
+    cube, else the automatic scheme; neither for a mean or a median). The same key is the
+    same result."""
+    import hashlib  # noqa: PLC0415
+
+    ids = []
+    for p in paths:
+        st = Path(p).stat()
+        ids.append(f"{os.path.realpath(p)}:{st.st_size}:{st.st_mtime_ns}")
+    method = request.method
+    weighting = ""
+    if method == "weighted_mean":
+        if request.weights and len(request.weights) == len(paths):
+            weighting = "explicit"
+            ids = [f"{i}*{float(w):.12g}" for i, w in zip(ids, request.weights)]
+        else:
+            weighting = request.weight_by
+    text = "|".join([str(_STACK_KEY_VERSION), method, weighting, *sorted(ids)])
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def stack_cube_names(paths: list[str], method: str) -> tuple[str, str]:
+    """(stem, variant) of a cube stack's file, ``<stem>_stack_<method><n>_<number>.fits``:
+    the stem is the alphabetically first cube's, so the same set is named the same whatever
+    the order it was checked in."""
+    stem = sorted(Path(p).name.split(".")[0] or "cube" for p in paths)[0]
+    return stem, f"{method.replace('_', '')}{len(paths)}"
 
 
 @router.post("/v1/spectral/stack/binary")

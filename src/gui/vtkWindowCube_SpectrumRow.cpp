@@ -9,9 +9,11 @@
 //     they only give the row its height, always the same share;
 //   * the row is a pane of the grid, with the same chrome (PaneGrid::row(): active border,
 //     title menu, maximise), and is closed with its own button: no separate dock;
-//   * the live spectrum and the kept ones share it, Layered in one plot or Split into stacked
-//     plots that share the spectral axis and the channel cursor. Curves that cannot share a
-//     value axis (another unit) are split even in Layered (SpectrumRowModel.h);
+//   * the live spectrum and the kept ones share it, Layered in one plot or Tabs, one plot per
+//     tab as in the 2-D window's Results row; the plots share the spectral axis and the channel
+//     cursor. Curves that cannot share a value axis (another unit) go to a tab each, with the
+//     same-unit ones overlaid inside it, even in Layered: plots are never stacked
+//     (SpectrumRowModel.h);
 //   * the channel cursor of every plot on the cube's spectral axis follows the slice's channel,
 //     and a click on a plot moves the slice to that channel.
 //
@@ -22,6 +24,7 @@
 // The pure rules (height, grouping, tokens) are in SpectrumRowModel.h and unit-tested.
 
 #include "vtkWindowCube.h"
+#include "SpectrumSave.h"
 #include "ui_vtkWindowCube.h"
 
 #include "ProfileWidget.h"
@@ -37,6 +40,8 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QScrollArea>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QWheelEvent>
 #include <QPair>
 #include <QShortcut>
@@ -106,8 +111,8 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
         return;
     row.frame->setMinimumHeight(sr::kMinRowHeight);
 
-    // The row's plots: one, or several stacked. They share the height the row has, but never get
-    // shorter than kMinPlotHeight: when they do not fit, the row scrolls instead of squashing them.
+    // The row's plots: one, or one per tab. A plot is never shorter than kMinLonePlotHeight:
+    // when the row is squeezed below it, the row scrolls instead of squashing the plot.
     auto *scroll = new RowScrollArea(row.viewHost);
     scroll->plainWheel = [this](const QWheelEvent *e) { this->zoomRowPlotUnder(e); };
     m_rowScroll = scroll;
@@ -118,7 +123,27 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     auto *tracks = new QVBoxLayout(m_rowTracks);
     tracks->setContentsMargins(0, 0, 0, 0);
     tracks->setSpacing(1);
+    // The same tab widget and look as the 2-D window's Results row. A tab is not movable: its
+    // index is the plot's index in m_rowPlots.
+    m_rowTabs = new QTabWidget(m_rowTracks);
+    ResultPlotRow::styleTabs(m_rowTabs, /*movable=*/false);
+    m_rowTabs->setTabBarAutoHide(true);
+    m_rowTabs->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+    tracks->addWidget(m_rowTabs, 1);
     m_rowScroll->setWidget(m_rowTracks);
+    QObject::connect(m_rowTabs, &QTabWidget::currentChanged, this, [this](int i) {
+        if (i >= 0 && i < m_rowPlots.size())
+            this->selectSpectrumRow(i);
+    });
+    QObject::connect(m_rowTabs, &QTabWidget::tabCloseRequested, this,
+                     [this](int i) { this->closeRowTab(i); });
+    QObject::connect(m_rowTabs->tabBar(), &QWidget::customContextMenuRequested, this,
+                     [this](const QPoint &pos) {
+                         const int i = m_rowTabs->tabBar()->tabAt(pos);
+                         if (i >= 0 && i < m_rowPlots.size())
+                             this->showRowCurveMenu(i, m_rowTabs->tabBar()->mapToGlobal(pos),
+                                                    m_rowPlots[i].primary);
+                     });
     // Only Shift+wheel scrolls the row (the window's event filter); a plain wheel is for the plots
     // and must not fall through to the scroll area when it lands beside one.
     m_rowScroll->installEventFilter(this);
@@ -262,14 +287,14 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
             m_actLineFit->setChecked(on);
     });
 
-    // Layered / Split: the same two words as a pane's fields.
+    // Layered / Tabs.
     m_rowModeCombo = new QComboBox();
-    for (const sr::Mode m : { sr::Mode::Layered, sr::Mode::Split })
+    for (const sr::Mode m : { sr::Mode::Layered, sr::Mode::Tabs })
         m_rowModeCombo->addItem(sr::modeLabel(m), int(m));
     m_rowModeCombo->setToolTip(
-            u"Layered: every spectrum in one plot. Split: one plot per spectrum, stacked, sharing "
-            u"the spectral axis and the channel cursor, each with its own value axis. Spectra in "
-            u"another unit are never drawn on one value axis: they are split even when Layered."_s);
+            u"Layered: the spectra that share a unit are drawn in one plot, one tab per unit. "
+            u"Tabs: one plot per spectrum, each in its own tab. The plots share the spectral axis "
+            u"and the channel cursor; spectra in another unit are never drawn on one value axis."_s);
     if (row.controls)
         row.controls->addWidget(m_rowModeCombo);
     QObject::connect(m_rowModeCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
@@ -298,10 +323,6 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     m_rowSaveTimer->setSingleShot(true);
     m_rowSaveTimer->setInterval(400);
     QObject::connect(m_rowSaveTimer, &QTimer::timeout, this, [this]() { this->saveLayoutSettings(); });
-    m_rowAlignTimer = new QTimer(this);
-    m_rowAlignTimer->setSingleShot(true);
-    m_rowAlignTimer->setInterval(40);
-    QObject::connect(m_rowAlignTimer, &QTimer::timeout, this, [this]() { this->alignRowPlots(); });
     QObject::connect(m_gridSplitter, &QSplitter::splitterMoved, this, [this]() {
         if (!spectrumRowOpen() || m_paneGrid->rowMaximised())
             return;
@@ -383,7 +404,8 @@ bool vtkWindowCube::addSpectrumToRow(const QString &id)
 {
     if (!m_rowBuilt || !m_products1d.contains(id))
         return false;
-    if (!m_rowSpectra.contains(id))
+    const bool isNew = !m_rowSpectra.contains(id);
+    if (isNew)
         m_rowSpectra << id;
     const bool opening = !spectrumRowOpen();
     if (opening) {
@@ -392,7 +414,11 @@ bool vtkWindowCube::addSpectrumToRow(const QString &id)
         // The splitter is laid out a moment later when the row has just been shown.
         QTimer::singleShot(0, this, [this]() { this->applyRowHeight(); });
     }
+    // A spectrum that joins the row is the one on show: its own tab in Tabs, or the tab of the
+    // plot it was layered into.
     this->rebuildSpectrumRow();
+    if (isNew)
+        this->syncRowTabs(id);
     if (opening)
         this->saveLayoutSettings();
     return true;
@@ -418,6 +444,7 @@ void vtkWindowCube::closeSpectrumRow()
     if (!m_rowBuilt)
         return;
     const bool wasOpen = spectrumRowOpen();
+    const QSignalBlocker tabsQuiet(m_rowTabs);
     m_rowSpectra.clear();
     // Let go of every plot and the curves in them: a closed row holds nothing.
     while (!m_rowPlots.isEmpty()) {
@@ -426,6 +453,8 @@ void vtkWindowCube::closeSpectrumRow()
             p.view->setLinkedAxisSignals(false);
             p.view->updateSpectrumPlot({}, {}, QString(), /*live=*/false);
             p.view->setOverlaySpectra({});
+            if (m_rowTabs)
+                m_rowTabs->removeTab(m_rowTabs->indexOf(p.view));
             p.view->setParent(nullptr);
             p.view->deleteLater();
         }
@@ -472,26 +501,18 @@ void vtkWindowCube::applyRowHeight(int gridHeight)
         return;
     const int total = (gridHeight >= 0 ? gridHeight : m_gridSplitter->height())
             - m_gridSplitter->handleWidth();
-    // The row opens tall enough for the first plot to show a readable curve: its own header, the
-    // hint line, and the plot with the title and axes around its curve. A row the user dragged
-    // keeps the height they gave it (down to the common floor); the plots scroll then.
+    // The row opens tall enough for a plot to show a readable curve: its own header, the hint
+    // line, the tab bar when there is one, and the plot with the title and axes around its
+    // curve. A row the user dragged keeps the height they gave it (down to the common floor);
+    // the plot scrolls then.
     int floor = sr::kMinRowHeight;
     if (!m_rowUserSized && !m_rowPlots.isEmpty() && m_rowPlots[0].view) {
         const int hint = m_rowHint && !m_rowHint->isHidden() ? m_rowHint->sizeHint().height() : 0;
-        // A lone plot; or the first two of a stack (each with its own thin header), the rest
-        // scrolls. The ceiling (kMaxFraction) still wins in a short window.
+        const int tabBar = m_rowTabs && m_rowTabs->tabBar()->isVisibleTo(m_rowTabs)
+                ? m_rowTabs->tabBar()->sizeHint().height()
+                : 0;
         const int chrome = m_rowPlots[0].view->compactChromeHeight();
-        int plots = sr::kLonePlotHeight;
-        if (m_rowPlots.size() > 1) {
-            plots = 0;
-            const int shown = std::min<int>(2, int(m_rowPlots.size()));
-            for (int i = 0; i < shown; ++i) {
-                const bool showsX = i + 1 == m_rowPlots.size() || m_rowPlots[i].xKey != m_rowPlots[i + 1].xKey;
-                plots += chrome + sr::kMinPlotHeight + (showsX ? sr::kXAxisAllowance : 0);
-            }
-            plots -= chrome;   // (the first one's header is counted as the row's chrome below)
-        }
-        floor = sr::rowFloorFor(PaneGrid::kHeaderHeight, hint, chrome, plots);
+        floor = sr::rowFloorFor(PaneGrid::kHeaderHeight, hint + tabBar, chrome, sr::kLonePlotHeight);
     }
     const int h = sr::rowHeightFor(total, m_rowFraction, floor);
     if (h <= 0)
@@ -519,6 +540,12 @@ QList<sr::Curve> vtkWindowCube::spectrumRowCurves() const
         c.x = sr::curveX(it->xLabel, cubeAxis);
         c.y = sr::curveY(it->unit, it->yLabel, cubeUnit);
         c.live = (id == m_spectrumLiveId) || (id == m_regionLiveId);
+        c.label = it->label;
+        // As written, for the name of a unit group's tab: the recorded unit, else the value
+        // title's, else the cube's own.
+        c.unit = !it->unit.isEmpty() ? it->unit : sr::writtenUnitOfAxisTitle(it->yLabel);
+        if (c.unit.isEmpty())
+            c.unit = sr::writtenUnitOfAxisTitle(this->intensityAxisLabel());
         out.push_back(c);
     }
     return out;
@@ -544,6 +571,13 @@ void vtkWindowCube::rebuildSpectrumRow()
     const QList<sr::Curve> curves = this->spectrumRowCurves();
     const QList<QList<int>> groups = sr::plotGroups(curves, m_rowMode);
     m_rowAxisKey = this->currentRowAxisKey();
+    // Tabs come and go below without the row taking the selection: which tab is on show is
+    // settled at the end (syncRowTabs), and only a click on a tab selects the row.
+    const QSignalBlocker tabsQuiet(m_rowTabs);
+    // The plot that has the focus, by its curve: a tab removed before it shifts the indices.
+    const QString focusedId = m_rowPlots.isEmpty()
+            ? QString()
+            : m_rowPlots[std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1)].primary;
 
     while (m_rowPlots.size() < groups.size()) {
         ProfileWidget *v = this->createSpectrumView(QString(), QString());
@@ -564,8 +598,6 @@ void vtkWindowCube::rebuildSpectrumRow()
                                      p.view->setSpectrumXRange(lo, hi);
                              m_rowSyncingX = false;
                          });
-        QObject::connect(v, &ProfileWidget::yRangeChanged, this,
-                         [this]() { this->requestRowAlignment(); });
         QObject::connect(v, &ProfileWidget::channelPicked, this,
                          [this](double value) { this->onRowChannelPicked(value); });
         // Right-click on a curve: Close / Remove from Session, as on the 2-D row's tabs.
@@ -575,8 +607,9 @@ void vtkWindowCube::rebuildSpectrumRow()
                                  if (m_rowPlots[i].view == view)
                                      this->showRowCurveMenu(i, global, id);
                          });
-        static_cast<QVBoxLayout *>(m_rowTracks->layout())->addWidget(v, 1);
-        v->show();
+        // The tab widget shows and hides the page: the plot never shows itself while hidden.
+        v->setShownByHost(true);
+        m_rowTabs->addTab(v, QString());
         RowPlot p;
         p.view = v;
         m_rowPlots.push_back(p);
@@ -587,6 +620,7 @@ void vtkWindowCube::rebuildSpectrumRow()
             p.view->setLinkedAxisSignals(false);
             p.view->updateSpectrumPlot({}, {}, QString(), /*live=*/false);   // frees its curve
             p.view->setOverlaySpectra({});
+            m_rowTabs->removeTab(m_rowTabs->indexOf(p.view));
             p.view->setParent(nullptr);
             p.view->deleteLater();
         }
@@ -617,7 +651,8 @@ void vtkWindowCube::rebuildSpectrumRow()
         this->applyRowOverlays(p);
     }
     this->applyRowPlotStyles();
-    m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
+    m_rowFocusPlot = sr::focusPlotOf(sr::plotSignatures(curves, groups), focusedId, m_rowFocusPlot);
+    this->syncRowTabs();
     // Loading a plot gives it its product's label as the meta line: the live ones say more.
     this->updateLiveSpectrumHeader();
     this->updateLiveRegionHeader();
@@ -654,59 +689,57 @@ void vtkWindowCube::zoomRowPlotUnder(const QWheelEvent *wheel)
 
 void vtkWindowCube::applyRowPlotStyles()
 {
-    // The plots share their x axis, so only the bottom one of a run on the same axis shows it
-    // (tick labels and title); the others are tight above it. A plot that shows it is taller
-    // for it, and none is shorter than kMinPlotHeight: the row scrolls when they do not fit.
-    QStringList xKeys;
-    for (const RowPlot &p : std::as_const(m_rowPlots))
-        xKeys << p.xKey;
-    const QList<bool> showX = sr::showXAxis(xKeys);
-    const bool stacked = m_rowPlots.size() > 1;
-    for (int i = 0; i < m_rowPlots.size(); ++i) {
-        ProfileWidget *v = m_rowPlots[i].view;
-        if (!v)
-            continue;
-        v->setStackedStyle(stacked, showX[i]);
-        // The plot's own header comes on top of the plot itself. Stacked plots always use the thin
-        // one-line header; a lone plot does while it is short (its own rule), which it is at this
-        // least height, so that is the one counted.
-        v->setChromeMode(stacked ? ProfileWidget::ChromeMode::Compact : ProfileWidget::ChromeMode::Auto);
-        v->setMinimumHeight(v->compactChromeHeight()
-                            + (stacked ? sr::kMinPlotHeight + (showX[i] ? sr::kXAxisAllowance : 0)
-                                       : sr::kMinLonePlotHeight));
-    }
-    this->requestRowAlignment();
-}
-
-void vtkWindowCube::requestRowAlignment()
-{
-    // Coalesced: a live spectrum asks at every update, and a zoom at every wheel step.
-    if (m_rowPlots.size() > 1 && m_rowAlignTimer)
-        m_rowAlignTimer->start();
-}
-
-void vtkWindowCube::alignRowPlots()
-{
-    // The stacked plots share one x axis and one channel cursor, which only line up when their
-    // plot areas start and end at the same x. Value tick labels of different widths ("5" and
-    // "0.0012") would shift them, so every plot keeps the room the widest one needs.
-    if (m_rowPlots.size() < 2) {
-        for (const RowPlot &p : std::as_const(m_rowPlots))
-            if (p.view)
-                p.view->setPlotAreaMargins(0, 0);
-        return;
-    }
-    int left = 0, right = 0;
+    // One plot is on show at a time, so each has the room of a lone plot: its usual look, its
+    // own header (which shortens by itself while the row is short) and a least height under
+    // which the row scrolls instead of squashing it.
     for (const RowPlot &p : std::as_const(m_rowPlots)) {
         if (!p.view)
             continue;
-        const QMargins m = p.view->naturalPlotAreaMargins();
-        left = std::max(left, m.left());
-        right = std::max(right, m.right());
+        p.view->setStackedStyle(/*stacked=*/false, /*showXAxis=*/true);
+        p.view->setChromeMode(ProfileWidget::ChromeMode::Auto);
+        p.view->setMinimumHeight(p.view->compactChromeHeight() + sr::kMinLonePlotHeight);
     }
-    for (const RowPlot &p : std::as_const(m_rowPlots))
-        if (p.view)
-            p.view->setPlotAreaMargins(left, right);
+}
+
+void vtkWindowCube::syncRowTabs(const QString &focusId)
+{
+    if (!m_rowTabs)
+        return;
+    const QList<sr::Curve> curves = this->spectrumRowCurves();
+    const QList<QList<int>> groups = sr::plotGroups(curves, m_rowMode);
+    // The tabs are in the order of the plots; a plot of the row that the curves no longer make
+    // (a row being laid out) keeps its old name until the next pass.
+    const QSignalBlocker block(m_rowTabs);
+    m_rowTabTitles = sr::tabTitles(curves, groups, m_rowMode);
+    for (int i = 0; i < m_rowPlots.size() && i < groups.size(); ++i) {
+        const int tab = m_rowTabs->indexOf(m_rowPlots[i].view);
+        if (tab >= 0)
+            m_rowTabs->setTabText(tab, m_rowTabTitles.at(i));
+    }
+    // A tab bar over a lone plot says nothing, except in Tabs, where it shows the spectrum's tab.
+    m_rowTabs->setTabBarAutoHide(m_rowMode == sr::Mode::Layered);
+    if (m_rowPlots.isEmpty())
+        return;
+    if (!focusId.isEmpty())
+        for (int i = 0; i < m_rowPlots.size(); ++i)
+            if (m_rowPlots[i].ids.contains(focusId)) {
+                m_rowFocusPlot = i;
+                break;
+            }
+    m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
+    if (m_rowPlots[m_rowFocusPlot].view)
+        m_rowTabs->setCurrentWidget(m_rowPlots[m_rowFocusPlot].view);
+}
+
+void vtkWindowCube::closeRowTab(int plot)
+{
+    // The tab's close button: what its plot draws leaves the row (a kept spectrum stays in
+    // Session Data), and the row closes with its last curve.
+    if (plot < 0 || plot >= m_rowPlots.size())
+        return;
+    for (const QString &id : m_rowPlots[plot].ids)
+        m_rowSpectra.removeAll(id);
+    this->rebuildSpectrumRow();
 }
 
 void vtkWindowCube::applyRowOverlays(const RowPlot &plot)
@@ -783,11 +816,16 @@ void vtkWindowCube::refreshSpectrumRowCurve(const QString &id)
             p.view->setSpectrumAxisLabels(it->xLabel, it->yLabel);
             // The pixel first: another line of sight starts from the full range, the same one
             // keeps the user's zoom while its curve is replaced.
-            p.view->setSpectrumContext(this->filepath, it->pixelX, it->pixelY, it->position);
+            p.view->setSpectrumContext(it->source.isEmpty() ? this->filepath : it->source, it->pixelX,
+                                       it->pixelY, it->position);
             p.view->updateSpectrumPlot(it->key, it->values, it->label, /*live=*/true);
         }
         this->applyRowOverlays(p);
     }
+    // A live spectrum's name may have changed; a hover that changes no tab's title (the usual
+    // one) does not touch the tabs.
+    if (sr::tabTitles(curves, groups, m_rowMode) != m_rowTabTitles)
+        this->syncRowTabs();
     this->syncRowChrome();
 }
 
@@ -873,8 +911,8 @@ void vtkWindowCube::syncRowChrome()
         return;
     QStringList bits;
     bits << (m_rowSpectra.size() == 1 ? u"1 spectrum"_s : u"%1 spectra"_s.arg(m_rowSpectra.size()));
-    if (sr::splitByUnits(this->spectrumRowCurves(), m_rowMode))
-        bits << u"split by unit"_s;
+    if (sr::tabbedByUnits(this->spectrumRowCurves(), m_rowMode))
+        bits << u"tabs by unit"_s;
     // The same strings as a pane's header (the pixel, live / pinned / saved as, the region's
     // full-resolution or preview state).
     if (!m_spectrumLiveId.isEmpty() && m_rowSpectra.contains(m_spectrumLiveId))
@@ -919,6 +957,8 @@ void vtkWindowCube::showRowCurveMenu(int plot, const QPoint &globalPos, const QS
                            : u"Take it out of the row. It stays in Session Data."_s);
     QObject::connect(close, &QAction::triggered, this,
                      [this, productId]() { this->removeSpectrumFromRow(productId); });
+    // Save the curve under the cursor, whichever it is (a stack included).
+    this->appendSpectrumSaveActions(menu, productId);
     // A kept spectrum can also go from the session, as from the Session Data row: its client
     // arrays and what the backend holds for it are released. A live one belongs to its tool.
     if (!live)
@@ -932,8 +972,14 @@ void vtkWindowCube::selectSpectrumRow(int plot)
 {
     if (!spectrumRowOpen())
         return;
-    if (plot >= 0 && plot < m_rowPlots.size())
+    if (plot >= 0 && plot < m_rowPlots.size()) {
         m_rowFocusPlot = plot;
+        // The plot selected is the one on show (a click on a plot is already on it).
+        if (m_rowTabs && m_rowPlots[plot].view && m_rowTabs->currentWidget() != m_rowPlots[plot].view) {
+            const QSignalBlocker block(m_rowTabs);
+            m_rowTabs->setCurrentWidget(m_rowPlots[plot].view);
+        }
+    }
     m_rowSelected = true;
     if (const PaneGrid::Slot &row = m_paneGrid->row(); row.frame)
         row.frame->setFocus(Qt::MouseFocusReason);   // so Delete acts on this plot
@@ -1104,4 +1150,33 @@ void vtkWindowCube::applySpectrumRowState(const sr::State &state)
         this->applyRowHeight();
         this->rebuildSpectrumRow();
     }
+}
+
+void vtkWindowCube::appendSpectrumSaveActions(QMenu &menu, const QString &productId)
+{
+    if (!m_products1d.contains(productId))
+        return;
+    menu.addSeparator();
+    for (const bool fits : { true, false }) {
+        QAction *save = menu.addAction(fits ? u"Save as FITS (1-D)…"_s : u"Save as CSV…"_s);
+        QObject::connect(save, &QAction::triggered, this,
+                         [this, productId, fits]() { this->saveSpectrumProductAs(productId, fits); });
+    }
+}
+
+void vtkWindowCube::saveSpectrumProductAs(const QString &productId, bool fits)
+{
+    const auto it = m_products1d.constFind(productId);
+    if (it == m_products1d.constEnd())
+        return;
+    visivo::spectrumsave::Curve curve;   // a copy: the dialog runs a nested event loop
+    curve.key = it->key;
+    curve.values = it->values;
+    curve.xLabel = it->xLabel;
+    curve.yLabel = it->yLabel;
+    curve.px = it->pixelX;
+    curve.py = it->pixelY;
+    curve.wcsLabel = it->position;
+    curve.datasetLabel = it->source.isEmpty() ? this->filepath : it->source;
+    visivo::spectrumsave::saveCurve(this, fits, curve);
 }

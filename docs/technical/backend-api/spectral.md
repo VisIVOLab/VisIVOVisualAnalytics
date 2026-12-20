@@ -82,7 +82,9 @@ Stack N open cubes into one spectrum: each cube is averaged over its pixels, and
 
 Blank (NaN) channels are left out channel by channel: `"mean"` and `"median"` use the cubes that have a value there, and `"weighted_mean"` divides by the weights of those cubes only, so a channel one cube does not cover is not pulled towards zero. A channel no cube covers (or whose only values weigh zero) is NaN.
 
-Response: `valid`, `error`, `rows` (1), `cols` (channels), `scalar_type`, `method`, `n_cubes`, `range_min/max`, `data_base64`. A dataset that is not a cube is 422; any other failure is `valid: false`.
+Response: `valid`, `error`, `rows` (1), `cols` (channels), `scalar_type`, `method`, `n_cubes`, `range_min/max`, `data_base64`, and the axis of the first cube: `spectral_axis` (one value per channel, in `spectral_unit`, the unit its header writes, for example `km/s`; `null` entries where there is none), `spectral_unit`, `spectral_type` (`VRAD`, `FREQ`, … or `CHANNEL`) and `bunit`, and `note` (cubes of another beam, or spectral axes that differ, in which case the axis is the channel number and `spectral_type` is `CHANNEL`; empty otherwise). Cubes in different `BUNIT` are 422 with the reason. A dataset that is not a cube is 422; any other failure is `valid: false`.
+
+To combine the cubes voxel by voxel into a cube, use [`POST /v1/tasks/stack_cube`](tasks-finders.md#post-v1tasksstack_cube).
 
 ### `POST /v1/spectral/stack/binary`
 Same request. Returns a single binary frame of 1 × channels (same format as `/linewidth/binary`); a failure is 500.

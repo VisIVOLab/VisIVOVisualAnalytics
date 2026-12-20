@@ -1,4 +1,7 @@
 #include "BackendClient.h"
+#include "BackendTaskFollow.h"
+#include "SofiaSuggest.h"
+#include "TaskQuitDrain.h"
 #include "SessionDatasetEvents.h"
 #include "BackendHeaders.h"
 #include "BackendTaskFollow.h"
@@ -335,41 +338,133 @@ BackendDynspecRfiMaskResult BackendClient::rfiMask(
     return result;
 }
 
-BackendStackResult BackendClient::fetchStackBinary(const QStringList &datasetIds,
-                                                    const QString &method,
-                                                    const QVector<double> &weights,
-                                                    const QString &weightBy)
+static QJsonDocument stackBody(const QStringList &datasetIds, const QString &method,
+                               const QVector<double> &weights, const QString &weightBy)
 {
-    BackendStackResult result;
-    QString error;
     QJsonArray idsArray;
     for (const QString &id : datasetIds)
         idsArray.append(id);
     QJsonArray wArray;
     for (double w : weights)
         wArray.append(w);
-    const QJsonDocument body(QJsonObject{
+    return QJsonDocument(QJsonObject{
             { QStringLiteral("dataset_ids"), idsArray },
             { QStringLiteral("method"),      method },
             { QStringLiteral("weights"),     wArray },
             { QStringLiteral("weight_by"),   weightBy } });
-    const QByteArray payload =
-            performPostRetryingBackpressure(QUrl(m_baseUrl + QStringLiteral("/v1/spectral/stack/binary")),
-                        body, error);
+}
+
+BackendStackResult BackendClient::fetchStack(const QStringList &datasetIds,
+                                              const QString &method,
+                                              const QVector<double> &weights,
+                                              const QString &weightBy)
+{
+    BackendStackResult result;
+    QString error;
+    const QByteArray payload = performPostRetryingBackpressure(
+            QUrl(m_baseUrl + QStringLiteral("/v1/spectral/stack")),
+            stackBody(datasetIds, method, weights, weightBy), error);
     if (!error.isEmpty()) {
-        result.error = error;
+        // A refusal (cubes in different brightness units, 422) says why in the body; the
+        // error is only Qt's HTTP phrase. 400 stands for "an HTTP refusal" to refusalText.
+        result.error = visivo::refusalText(400, payload, error);
         return result;
     }
-    int offset = 0;
-    BinaryArrayResult frame;
-    if (!parseBinaryFrame(payload, offset, frame)) {
-        result.error = frame.error;
+    const QJsonObject o = QJsonDocument::fromJson(payload).object();
+    if (!o.value(QStringLiteral("valid")).toBool(false)) {
+        result.error = o.value(QStringLiteral("error")).toString();
         return result;
     }
-    result.valid    = true;
-    result.spectrum = frame;
-    result.method   = method;
-    result.nCubes   = datasetIds.size();
+    // float32 samples, as the binary route sent them.
+    const QByteArray data =
+            QByteArray::fromBase64(o.value(QStringLiteral("data_base64")).toString().toLatin1());
+    result.spectrum.rows = o.value(QStringLiteral("rows")).toInt(1);
+    result.spectrum.cols = o.value(QStringLiteral("cols")).toInt();
+    result.spectrum.data = data;
+    if (data.size() != result.spectrum.rows * result.spectrum.cols * int(sizeof(float))) {
+        result.error = QStringLiteral("The server's stacked spectrum is malformed.");
+        return result;
+    }
+    result.valid  = true;
+    result.method = method;
+    result.nCubes = datasetIds.size();
+    for (const QJsonValue &v : o.value(QStringLiteral("spectral_axis")).toArray())
+        result.spectralAxis.append(v.isNull() ? std::numeric_limits<double>::quiet_NaN()
+                                              : v.toDouble());
+    result.spectralUnit = o.value(QStringLiteral("spectral_unit")).toString();
+    result.spectralType = o.value(QStringLiteral("spectral_type")).toString();
+    result.bunit        = o.value(QStringLiteral("bunit")).toString();
+    result.note         = o.value(QStringLiteral("note")).toString();
+    return result;
+}
+
+BackendTaskCreateResult BackendClient::createStackCubeTask(const QStringList &datasetIds,
+                                                           const QString &method,
+                                                           const QVector<double> &weights,
+                                                           const QString &weightBy) const
+{
+    BackendTaskCreateResult result;
+    // Not while quitting: the quit would have to cancel it (TaskQuitDrain.h).
+    if (visivo::refuseTaskWhileQuitting(result.error))
+        return result;
+    QString error;
+    const QByteArray payload =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/tasks/stack_cube")),
+                        stackBody(datasetIds, method, weights, weightBy), error, nullptr,
+                        &result.httpStatus);
+    if (!error.isEmpty()) {
+        // A refusal (shape or grid that differs, 422) says why in the body; performPost's error
+        // is only Qt's HTTP phrase.
+        result.error = visivo::refusalText(result.httpStatus, payload, error);
+        return result;
+    }
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    result.valid = object.value(QStringLiteral("valid")).toBool(false);
+    result.error = object.value(QStringLiteral("error")).toString();
+    result.taskId = object.value(QStringLiteral("task_id")).toString();
+    result.status = object.value(QStringLiteral("status")).toString();
+    return result;
+}
+
+BackendStackCubeResult BackendClient::stackCubeFollowingTask(const QStringList &datasetIds,
+                                                             const QString &method,
+                                                             const QVector<double> &weights,
+                                                             const QString &weightBy,
+                                                             visivo::BackendTaskControl *control)
+{
+    BackendStackCubeResult result;
+    const BackendTaskCreateResult created =
+            createStackCubeTask(datasetIds, method, weights, weightBy);
+    const visivo::TaskFollowResult followed = visivo::followBackendTask(
+            *this, created, QStringLiteral("[stack_cube][task]"), control);
+    if (followed.fallBackToSync()) {
+        result.error = QStringLiteral(
+                "This backend has no cube stack (POST /v1/tasks/stack_cube): update the backend "
+                "to combine cubes, or stack to a spectrum.");
+        return result;
+    }
+    if (followed.outcome != visivo::TaskOutcome::Completed) {
+        result.error = followed.error;
+        result.cancelled = followed.stoppedByUser();
+        return result;
+    }
+    const QJsonObject o = followed.status.resultObject;
+    result.valid = o.value(QStringLiteral("valid")).toBool(false);
+    result.error = o.value(QStringLiteral("error")).toString();
+    result.newDatasetId = o.value(QStringLiteral("new_dataset_id")).toString();
+    visivo::SessionDatasetEvents::notifyIfNew(result.newDatasetId);
+    result.outputPath = o.value(QStringLiteral("output_path")).toString();
+    result.workspaceFilename = o.value(QStringLiteral("workspace_filename")).toString();
+    result.width = o.value(QStringLiteral("width")).toInt();
+    result.height = o.value(QStringLiteral("height")).toInt();
+    result.depth = o.value(QStringLiteral("depth")).toInt();
+    result.rangeMin = o.value(QStringLiteral("range_min")).toDouble();
+    result.rangeMax = o.value(QStringLiteral("range_max")).toDouble();
+    result.method = o.value(QStringLiteral("method")).toString(method);
+    result.nCubes = o.value(QStringLiteral("n_cubes")).toInt(datasetIds.size());
+    for (const QJsonValue &v : o.value(QStringLiteral("weights")).toArray())
+        result.weights.append(v.toDouble());
+    result.note = o.value(QStringLiteral("note")).toString();
     return result;
 }
 

@@ -690,6 +690,8 @@ set(PROJECT_SOURCES
         src/app/RecipeReplay.h
         src/gui/MainWindow.h
         src/gui/ProfileWidget.cpp
+        src/gui/SpectrumSave.cpp
+        src/gui/SpectrumSave.h
         src/gui/ProfileWidget.h
         src/gui/ChannelMapsSettings.cpp
         src/gui/ViewHintLabel.cpp
