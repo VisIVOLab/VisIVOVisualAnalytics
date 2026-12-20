@@ -516,6 +516,28 @@ private slots:
         m_row->closeKey(u"region-stats:9"_s);
     }
 
+    void aPageOfNumbersOnlyHasAHeight()
+    {
+        // The noise report: short keys and values, no paragraph, so the page's layout has no
+        // height-for-width. It must still ask for its lines, not collapse to nothing.
+        auto *dialog = new ToolResultDialog(m_host);
+        dialog->addSection(u"Noise"_s, { { u"Mean"_s, u"0.0146"_s },
+                                         { u"Sigma"_s, u"0.0021"_s },
+                                         { u"MAD"_s, u"0.0019"_s } });
+        m_row->addPlot(dialog, u"noise"_s, u"noise:1"_s);
+        m_host->resize(900, 900);
+        for (int i = 0; i < 5; ++i) {
+            QTest::qWait(30);
+            drain();
+        }
+        auto *scroll = dialog->findChild<QScrollArea *>();
+        QVERIFY(scroll);
+        // Three lines of numbers and the header: the collapsed page asked for 23 px, this one 67.
+        QVERIFY2(scroll->widget()->height() > 40, qPrintable(QString::number(scroll->widget()->height())));
+        QVERIFY2(dialog->minimumSizeHint().height() > 50, qPrintable(QString::number(dialog->minimumSizeHint().height())));
+        m_row->closeKey(u"noise:1"_s);
+    }
+
     void countChangedIsEmitted()
     {
         QSignalSpy spy(m_row, &ResultPlotRow::countChanged);

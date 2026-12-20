@@ -521,6 +521,15 @@ test('a look change or a cube change drops the inset, and a moving view fades it
   r.setEnabled(false);
 });
 
+test('a new look starts a new allowance of poses asked again while a finer set loads (#913)', async () => {
+  const { r, ctx, now } = await stillWithDraw();
+  r.refineAsks = 40;                       // the allowance of the last look, used up
+  r.refineBase = ctx(0).aCentre;           // asked for this very pose: no move to reset it
+  r.frame({ ...ctx(now() + 16), lookKey: 'a new crop' });
+  assert.equal(r.refineAsks, 0);
+  r.setEnabled(false);
+});
+
 test('an inset with a malformed rectangle is dropped, not drawn (#896)', async () => {
   const { r, insetPoses, still, draw } = await stillWithDraw();
   still(80);

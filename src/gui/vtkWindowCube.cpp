@@ -15872,10 +15872,14 @@ void vtkWindowCube::showRecordedResult(const AnalysisProduct &product)
     const QString key = visivo::resultrow::resultKey(product.productId);
     // The tab it replaces is not "closed by the user": a noise estimate's tab clears its preview
     // box when it goes, and the box was just put back with the rest of the measurement.
-    if (m_resultRow)
-        if (QWidget *old = m_resultRow->plotForKey(key))
-            old->setProperty("visivoResultReplaced", true);
+    // The window that replaces it is named, so what the old one cleared on closing (the
+    // noise box) is cleared by the new one.
     auto *dlg = new ToolResultDialog(this);
+    if (m_resultRow)
+        if (QWidget *old = m_resultRow->plotForKey(key)) {
+            old->setProperty("visivoResultReplaced", true);
+            old->setProperty("visivoResultSuccessor", QVariant::fromValue(QPointer<QObject>(dlg)));
+        }
     m_recordedProducts.insert(product.productId);   // its row keeps a box once the tab is closed
 
     // The recorded window, replayed. Same record the tool showed, same code

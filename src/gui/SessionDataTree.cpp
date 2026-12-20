@@ -361,6 +361,15 @@ SessionDataTree::SessionDataTree(QWidget *parent)
                 }
             });
 
+    // Pressing the row that is already current changes nothing for the model, but the user
+    // means it: the catalogue table may have gone to another overlay since, and Clear and
+    // Export must act on the row just pressed. The listener takes the same key twice quietly.
+    connect(m_tree, &QAbstractItemView::pressed, this, [this](const QModelIndex &index) {
+        if (!m_updatingOverlays && !m_selectingProgrammatically
+            && overlayNodeOf(index) == OverlayRowItem)
+            emit overlaySelected(index.data(kOverlayKeyRole).toString());
+    });
+
     // (#388) A region row the user selects selects the region on the image.
     // On the selection, not the current row: setRegions() clears the
     // highlight when the image lets go of the region and leaves the current
