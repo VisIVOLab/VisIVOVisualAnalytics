@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QFontMetrics>
+#include <QBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
@@ -254,11 +255,10 @@ bool ToolRun::hasVisiblePrimaryView() const
 ToolRunStrip::ToolRunStrip(QWidget *parent)
     : QWidget(parent)
 {
-    // A status-bar strip is read while another window or a dialog may be active: its
-    // reason must show on hover all the same.
-    setAttribute(Qt::WA_AlwaysShowToolTips);
+    // No Qt::WA_AlwaysShowToolTips: Qt reads it on the top-level window only, so on a child it
+    // does nothing, and setting it on the whole window is a change this strip should not make.
+    // The tooltips show while the window is the active one, as every tooltip here does.
     m_label = new QLabel(this);
-    m_label->setAttribute(Qt::WA_AlwaysShowToolTips);
     m_label->setWordWrap(true);
     m_label->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     m_bar = new QProgressBar(this);
@@ -283,7 +283,8 @@ ToolRunStrip::ToolRunStrip(QWidget *parent)
         refresh();
     });
 
-    auto *column = new QVBoxLayout(this);
+    m_column = new QBoxLayout(QBoxLayout::TopToBottom, this);
+    auto *column = m_column;
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(4);
     column->addWidget(m_label);
@@ -300,8 +301,20 @@ void ToolRunStrip::setCompact(bool compact)
 {
     m_compact = compact;
     m_label->setWordWrap(!compact);
-    if (compact)
+    if (compact) {
         m_bar->setFixedWidth(110);
+        // One line, so the status bar keeps its height whatever the strip shows: the text,
+        // the bar and the button side by side, the button as small as the text beside it.
+        m_column->setDirection(QBoxLayout::LeftToRight);
+        m_column->setSpacing(6);
+        m_cancel->setStyleSheet(m_cancel->styleSheet()
+                                + u"QPushButton { padding: 0px 10px; font-size: 10px; "
+                                  "border-radius: 4px; }"_s);
+        m_cancel->setFixedHeight(18);   // the label's 10 px text and a margin
+    } else {
+        m_column->setDirection(QBoxLayout::TopToBottom);
+        m_column->setSpacing(4);
+    }
     refresh();
 }
 
@@ -388,12 +401,16 @@ void ToolRunStrip::refresh()
     const bool dismissable = up && terminal && m_compact;
     m_cancel->setVisible((running && m_run->cancellable()) || dismissable);
     m_cancel->setEnabled(!m_run->cancelling());
-    if (dismissable)
+    if (dismissable) {
         m_cancel->setText(tr("Dismiss"));
-    else if (m_run->cancelling())
+        m_cancel->setToolTip(tr("Dismiss this message"));
+    } else if (m_run->cancelling()) {
         m_cancel->setText(tr("Cancelling…"));
-    else
+        m_cancel->setToolTip({});
+    } else {
         m_cancel->setText(tr("Cancel"));
+        m_cancel->setToolTip(tr("Stop this run"));
+    }
     m_label->setStyleSheet(m_run->state() == ToolRun::State::Failed
                                    ? u"QLabel { color: #d9534f; font-size: 10px; }"_s
                                    : VisivoTheme::infoKeyStyleSheet());

@@ -1041,6 +1041,10 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
         m_decompressRun = new ToolRun(this);
         ToolRunStrip::inStatusBar(this, m_decompressRun);
     }
+    // A new open starts from a clean strip: the reason an earlier decompression failed with
+    // would otherwise stay on it (a plain open, or a cached copy, never begins a run here).
+    // A run still in flight is left alone.
+    m_decompressRun->reset();
     const auto taskStarted = [&]() {
         // A compressed file is decompressed by a backend task, which the backend lists as
         // "decompress": the open has reached it.

@@ -48,6 +48,7 @@
 #include <functional>
 #include <memory>
 
+class QBoxLayout;
 class QLabel;
 class QMainWindow;
 class QProgressBar;
@@ -212,6 +213,7 @@ private:
     bool m_expired{ false };
     int m_lifetimeMs{ 0 };
     QPointer<QWidget> m_replaced;
+    QBoxLayout *m_column{ nullptr };   ///< top to bottom in a block, one line in the status bar
     QLabel *m_label{ nullptr };
     QProgressBar *m_bar{ nullptr };
     QPushButton *m_cancel{ nullptr };

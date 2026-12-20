@@ -335,6 +335,36 @@ private slots:
         QVERIFY(label->isVisible());
     }
 
+    void theDismissButtonDoesNotMakeTheStatusBarTaller()
+    {
+        QMainWindow window;
+        window.resize(1280, 300);
+        ToolRun run;
+        ToolRunStrip *strip = ToolRunStrip::inStatusBar(&window, &run);
+        window.show();
+        QLabel *label = strip->findChild<QLabel *>();
+        QPushButton *button = strip->findChild<QPushButton *>();
+        ToolRun::Options options;
+        options.delayMs = 0;
+        // Running (Cancel and the bar) and failed (Dismiss): one line of the text beside it.
+        run.begin(u"Opening a.fits"_s, options);
+        QVERIFY(button->isVisible());
+        QCOMPARE(button->text(), u"Cancel"_s);
+        QVERIFY2(strip->sizeHint().height() <= label->sizeHint().height() + 6,
+                 qPrintable(QString::number(strip->sizeHint().height()) + u" vs "_s
+                            + QString::number(label->sizeHint().height())));
+        run.finish(run.currentId(), ToolRun::End::Failed, u"It failed."_s);
+        QVERIFY(button->isVisible());
+        QCOMPARE(button->text(), u"Dismiss"_s);
+        QVERIFY2(strip->sizeHint().height() <= label->sizeHint().height() + 6,
+                 qPrintable(QString::number(strip->sizeHint().height()) + u" vs "_s
+                            + QString::number(label->sizeHint().height())));
+        QVERIFY(!button->toolTip().isEmpty());
+        // A reset (a new open) takes an old failure off the strip.
+        run.reset();
+        QVERIFY(!strip->isVisible());
+    }
+
     void aTaskRunAsOneRequestOffersNoCancel()
     {
         Host h;

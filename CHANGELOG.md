@@ -23,7 +23,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   task, and the others were decompressed inside the open request, with no progress.
 - **Failures stay readable.** The reason of a failed open or tool run stays in the status bar until
   the next run or its *Dismiss* button (it went after 20 s), and hovering the text, or the strip
-  around it, shows the whole reason broken into lines. A stop's note still goes after 6 s.
+  around it, shows the whole reason broken into lines. A stop's note still goes after 6 s. The
+  status-bar strip is one line (text, bar, a small *Cancel* or *Dismiss*), so the bar keeps its height,
+  and a new open clears the failure an earlier decompression left.
 
 ### Inline progress with Cancel (#1011)
 
