@@ -473,13 +473,23 @@ inline std::vector<std::vector<bool>> thinForBudget(
             if (keep[l][p])
                 credit -= n;
         }
-        // Every outline longer than the overlay's share would leave it out of the figure
-        // altogether: its smallest outline stays, so the overlay appears (over its share by
-        // at most that one outline) as long as the budget could hold it.
-        if (allowed[l] > 0 && std::none_of(keep[l].begin(), keep[l].end(), [](bool k) { return k; })) {
-            const auto smallest = std::min_element(sizes[l].begin(), sizes[l].end());
-            if (*smallest <= budget)
-                keep[l][std::size_t(smallest - sizes[l].begin())] = true;
+    }
+    // An overlay whose every outline is longer than its share would be left out of the figure
+    // altogether: its smallest outline stays, so it appears, as long as what is kept in all
+    // the overlays still fits the budget (the backend refuses a figure over it).
+    std::size_t kept = 0;
+    for (std::size_t l = 0; l < layers; ++l)
+        for (std::size_t p = 0; p < sizes[l].size(); ++p)
+            if (keep[l][p])
+                kept += sizes[l][p];
+    for (const std::size_t l : order) {
+        if (allowed[l] == 0 || sizes[l].empty()
+            || std::any_of(keep[l].begin(), keep[l].end(), [](bool k) { return k; }))
+            continue;
+        const auto smallest = std::min_element(sizes[l].begin(), sizes[l].end());
+        if (kept + *smallest <= budget) {
+            keep[l][std::size_t(smallest - sizes[l].begin())] = true;
+            kept += *smallest;
         }
     }
     return keep;

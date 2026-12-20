@@ -730,14 +730,19 @@ void TestPublicationFigure::everyCatalogueOverlayAppearsWhenTheFigureIsOverBudge
     // Under the budget nothing is dropped.
     const auto all = vf::thinForBudget(sizes, 1'000'000);
     QVERIFY(std::all_of(all[0].begin(), all[0].end(), [](bool b) { return b; }));
-    // Outlines each longer than the overlay's share (two smaller overlays took theirs): the
-    // smallest one stays, the overlay is not lost. Nothing is kept that the budget cannot hold.
-    const std::vector<std::vector<std::size_t>> crowded{ { 900, 700 }, { 500 }, { 500 } };
-    const auto kept3 = vf::thinForBudget(crowded, 1500);
-    QVERIFY(!kept3[0][0]);
-    QVERIFY(kept3[0][1]);
-    QVERIFY(kept3[1][0] && kept3[2][0]);
+    // Outlines each longer than the overlay's share (two such overlays split 1000 vertices):
+    // the smallest outline of one stays so it is not lost, and the other gives way, since
+    // both together would be over the budget.
+    const std::vector<std::vector<std::size_t>> crowded{ { 900, 700 }, { 900, 700 } };
+    const auto kept2 = vf::thinForBudget(crowded, 1000);
+    QVERIFY(kept2[0][1] && !kept2[0][0]);
+    QVERIFY(!kept2[1][0] && !kept2[1][1]);
+    // Nothing is kept that the budget cannot hold at all.
     QVERIFY(!vf::thinForBudget(crowded, 600)[0][1]);
+    // Seven overlays of one long outline each: as many as the budget holds, not all of them.
+    const std::vector<std::vector<std::size_t>> many(7, std::vector<std::size_t>{ 500 });
+    const auto fewer = vf::thinForBudget(many, 2000);
+    QCOMPARE(std::count_if(fewer.begin(), fewer.end(), [](const std::vector<bool> &k) { return k[0]; }), 4);
     // Two equally big overlays share the budget equally.
     std::vector<std::vector<std::size_t>> twins{ std::vector<std::size_t>(500, 10),
                                                  std::vector<std::size_t>(500, 10) };
