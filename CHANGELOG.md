@@ -15,12 +15,15 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Open strip labels and hover (#1013)
 
-- **Decompressing, then Opening.** While a `.fits.gz` is decompressed the status bar no longer keeps
-  the line "Opening <file>…" over the progress strip: the strip says "Decompressing <file>…" (with the
-  bytes read as a percentage), and "Opening <file>…" comes back for the open request itself.
-- **Full reason on hover.** The text of a failed or stopped run in a status-bar strip is cut to a
-  third of the window; hovering it, or the strip around it, shows the whole reason, broken into
-  lines so its end is readable, for every tool that uses the strip.
+- **Decompressing, then Opening.** While a compressed file is decompressed the strip says
+  "Decompressing <file>…" with the bytes read as a percentage, and the status bar no longer keeps
+  "Opening <file>…" over it; "Opening <file>…" comes back for the open request itself. The backend
+  recognises a compressed FITS by its content, so a file such as `cube.gz.fits` (an fpack file) is
+  now asked about too: before, only names ending `.fits.gz` or `.fz` reached the decompression
+  task, and the others were decompressed inside the open request, with no progress.
+- **Failures stay readable.** The reason of a failed open or tool run stays in the status bar until
+  the next run or its *Dismiss* button (it went after 20 s), and hovering the text, or the strip
+  around it, shows the whole reason broken into lines. A stop's note still goes after 6 s.
 
 ### Inline progress with Cancel (#1011)
 

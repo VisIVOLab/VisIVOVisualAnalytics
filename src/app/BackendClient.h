@@ -2858,6 +2858,12 @@ public:
      *  ``.fz``…), or a CASA image / MIRIAD dataset directory (#495; see
      *  rememberDatasetDirectory). */
     static bool isCompressedFitsName(const QString &path);
+    /** Whether @p path may need the decompression task though its name does not say so:
+     *  isCompressedFitsName, or any FITS or ``.gz`` name. The backend decides by content
+     *  (gzip magic bytes, a tile-compressed image HDU), so a ``cube.gz.fits`` that is an fpack
+     *  file decompresses inside the open request, with no progress, unless it is asked about
+     *  first; an ordinary file is answered at once (decompressionAlreadyDone). */
+    static bool mayBeCompressedFits(const QString &path);
     /** Whether @p path is a CASA image or MIRIAD dataset directory: one the
      *  file browser listed as such, or by the names CASA and MIRIAD give them
      *  (``.image``, ``.im``, ``.mir``). A wrong guess costs one request, which

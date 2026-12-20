@@ -268,8 +268,13 @@ ToolRunStrip::ToolRunStrip(QWidget *parent)
     m_cancel = VisivoTheme::makeSecondaryButton(tr("Cancel"), this);
     m_cancel->setAutoDefault(false);
     connect(m_cancel, &QPushButton::clicked, this, [this]() {
-        if (m_run)
+        if (!m_run)
+            return;
+        // The same button takes a finished run's reason off the status bar.
+        if (m_run->running())
             m_run->requestCancel();
+        else
+            m_run->reset();
     });
 
     m_expiry.setSingleShot(true);
@@ -344,9 +349,11 @@ void ToolRunStrip::refresh()
     if (!terminal) {
         m_expiry.stop();
         m_expired = false;
-    } else if (m_compact && !m_expired && !m_expiry.isActive()) {
-        m_expiry.start(m_lifetimeMs > 0 ? m_lifetimeMs
-                       : m_run->state() == ToolRun::State::Failed ? 20000 : 6000);
+    } else if (m_compact && !m_expired && !m_expiry.isActive()
+               && m_run->state() == ToolRun::State::Cancelled) {
+        // A stop is a passing remark. A failure stays until the next run or Dismiss: its
+        // reason is what the user has to read, and a timer took it away before it was read.
+        m_expiry.start(m_lifetimeMs > 0 ? m_lifetimeMs : 6000);
     }
     const bool up = !yields && (running || (terminal && m_role == Role::Primary && !m_expired));
 
@@ -377,9 +384,13 @@ void ToolRunStrip::refresh()
     } else if (m_bar->maximum() != 0) {
         m_bar->setRange(0, 0);
     }
-    m_cancel->setVisible(running && m_run->cancellable());
+    // A status-bar strip that keeps the reason of a failure offers to put it away.
+    const bool dismissable = up && terminal && m_compact;
+    m_cancel->setVisible((running && m_run->cancellable()) || dismissable);
     m_cancel->setEnabled(!m_run->cancelling());
-    if (m_run->cancelling())
+    if (dismissable)
+        m_cancel->setText(tr("Dismiss"));
+    else if (m_run->cancelling())
         m_cancel->setText(tr("Cancelling…"));
     else
         m_cancel->setText(tr("Cancel"));

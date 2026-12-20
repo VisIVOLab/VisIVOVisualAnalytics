@@ -4,16 +4,19 @@
 // what Cancel does for a backend task and for a synchronous request, and the
 // status bar's fallback view.
 
+#include "StatusMessageRoom.h"
 #include "ToolRunStrip.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QMainWindow>
 #include <QStatusBar>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QTest>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -215,7 +218,7 @@ private slots:
         QVERIFY(!fallback->isVisible());
     }
 
-    void aStatusBarStripDropsTheReasonOfAFailedRunAfterAWhile()
+    void aStatusBarStripDropsTheNoteOfAStoppedRunAfterAWhile()
     {
         Host h;
         auto *bar = new ToolRunStrip(&h.window);
@@ -225,12 +228,40 @@ private slots:
         ToolRun::Options options;
         options.delayMs = 0;
         const quint64 id = h.run.begin(u"Computing"_s, options);
-        h.run.finish(id, ToolRun::End::Failed, u"It failed."_s);
+        h.run.finish(id, ToolRun::End::Cancelled, u"Stopped."_s);
+        QVERIFY(bar->isVisible());
+        QVERIFY(bar->labelText().contains(u"Stopped."_s));
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
+        // The block's own strip keeps the note until the next run.
+        QVERIFY(h.strip->isVisible());
+    }
+
+    void aStatusBarStripKeepsAFailureUntilTheNextRunOrDismiss()
+    {
+        Host h;
+        auto *bar = new ToolRunStrip(&h.window);
+        bar->setCompact(true);
+        bar->setNoteLifetimeMs(60);   // a stop would be gone by now
+        bar->attach(&h.run);
+        ToolRun::Options options;
+        options.delayMs = 0;
+        h.run.finish(h.run.begin(u"Computing"_s, options), ToolRun::End::Failed, u"It failed."_s);
+        QTest::qWait(400);
         QVERIFY(bar->isVisible());
         QVERIFY(bar->labelText().contains(u"It failed."_s));
-        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
-        // The block's own strip keeps the reason until the next run.
-        QVERIFY(h.strip->isVisible());
+        QPushButton *dismiss = nullptr;
+        for (QPushButton *b : bar->findChildren<QPushButton *>())
+            dismiss = b;
+        QVERIFY(dismiss && dismiss->isVisible());
+        QCOMPARE(dismiss->text(), u"Dismiss"_s);
+        dismiss->click();
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(h.run.state(), ToolRun::State::Idle);
+        // The next run takes the place of a failure that was not dismissed.
+        h.run.finish(h.run.begin(u"Computing"_s, options), ToolRun::End::Failed, u"Again."_s);
+        QVERIFY(bar->isVisible());
+        h.run.begin(u"Computing"_s, options);
+        QVERIFY(bar->labelText().startsWith(u"Computing"_s));
     }
 
     void aFailedRunInTheStatusBarKeepsItsFullReasonInTheTooltipOfTheVisibleText()
@@ -266,6 +297,42 @@ private slots:
         QCOMPARE(strip->labelToolTip(), u"Opening b cancelled."_s);
         run.reset();
         QVERIFY(strip->labelToolTip().isEmpty());
+    }
+
+    void hoveringTheRedTextOfAFailedRunShowsTheWholeReason()
+    {
+        // The window as the application builds it: a badge, the message room, a strip.
+        QMainWindow window;
+        window.resize(1280, 400);
+        window.statusBar()->addPermanentWidget(new QLabel(u"Local backend    "_s, &window));
+        visivo::StatusMessageRoom::attach(window.statusBar());
+        ToolRun run;
+        ToolRunStrip::inStatusBar(&window, &run);
+        window.show();
+        const QString reason =
+                u"Could not open trunc.fits: The backend could not open this dataset. The file is "
+                u"truncated at byte 100 of 5000; download it again."_s;
+        ToolRun::Options options;
+        options.delayMs = 0;
+        window.statusBar()->showMessage(u"Could not open trunc.fits."_s, 12000);
+        run.finish(run.begin(u"Opening trunc.fits"_s, options), ToolRun::End::Failed, reason);
+        QTest::qWait(50);
+        // What is under the pointer over the text is the label, and the hover reaches a tip.
+        QLabel *label = window.statusBar()->findChild<ToolRunStrip *>()->findChild<QLabel *>();
+        QVERIFY(label && label->isVisible());
+        const QPoint inside = label->mapTo(&window, label->rect().center());
+        QCOMPARE(window.childAt(inside), label);
+        QHelpEvent help(QEvent::ToolTip, inside, window.mapToGlobal(inside));
+        QApplication::sendEvent(label, &help);
+        QVERIFY(QToolTip::isVisible());
+        QString shown = QToolTip::text();
+        QCOMPARE(shown.remove(u'\n'), reason);
+        QToolTip::hideText();
+        // The reason of a failure stays until the next run: a later message does not take
+        // the strip away, nor does time.
+        window.statusBar()->showMessage(u"Opening other.fits…"_s, 0);
+        QTest::qWait(300);
+        QVERIFY(label->isVisible());
     }
 
     void aTaskRunAsOneRequestOffersNoCancel()

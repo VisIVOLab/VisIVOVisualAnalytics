@@ -595,6 +595,7 @@ if (TARGET Qt6::Widgets)
     add_executable(VisIVOToolRunStripTest
         test_tool_run_strip.cpp
         ${VISIVO_ROOT}/src/gui/ToolRunStrip.cpp
+        ${VISIVO_ROOT}/src/gui/StatusMessageRoom.cpp
         ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
     )
     set_target_properties(VisIVOToolRunStripTest PROPERTIES AUTOMOC ON)

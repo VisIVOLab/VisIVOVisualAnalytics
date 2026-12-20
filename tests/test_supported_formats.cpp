@@ -279,6 +279,18 @@ void TestSupportedFormats::aCasaOrMiriadDirectoryIsListedAsOneImage()
     QVERIFY(BackendClient::isDatasetDirectory(u"/data/other.MIR"_s));
     QVERIFY(!BackendClient::isCompressedFitsName(u"/data/folder"_s));
     QVERIFY(!BackendClient::isCompressedFitsName(u"/data/cube.fits"_s));
+    // An fpack file named "cube.gz.fits" is decompressed by content on the backend: the name
+    // check alone sent its open down the request that has no progress (#1013). Any FITS or
+    // .gz name is asked about; a catalogue, a VBT or an HDF5 file is not.
+    QVERIFY(BackendClient::mayBeCompressedFits(u"/data/fornax.gz.fits"_s));
+    QVERIFY(BackendClient::mayBeCompressedFits(u"/data/CUBE.FITS"_s));
+    QVERIFY(BackendClient::mayBeCompressedFits(u"/data/cube.fts"_s));
+    QVERIFY(BackendClient::mayBeCompressedFits(u"/data/cube.gz"_s));
+    QVERIFY(BackendClient::mayBeCompressedFits(u"/data/cube.fits.gz"_s));
+    QVERIFY(BackendClient::mayBeCompressedFits(u"/data/obs42"_s));   // a dataset directory
+    QVERIFY(!BackendClient::mayBeCompressedFits(u"/data/table.csv"_s));
+    QVERIFY(!BackendClient::mayBeCompressedFits(u"/data/snap_000.hdf5"_s));
+    QVERIFY(!BackendClient::mayBeCompressedFits(u"/data/volume.vbt"_s));
 
     // A run's blackhole_details folder (#729) is a directory that opens as it is: listed under
     // the Gadget group and the two catch-alls, never converted like an image.
