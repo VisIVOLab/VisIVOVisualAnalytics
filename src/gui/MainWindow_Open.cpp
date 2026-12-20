@@ -1040,12 +1040,12 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     std::optional<visivo::BusyPause> ownProgress;
     if (BackendClient::isCompressedFitsName(path))
         ownProgress.emplace();
-    if (!m_decompressRun) {
-        m_decompressRun = new ToolRun(this);
-        ToolRunStrip::inStatusBar(this, m_decompressRun);
+    if (!m_openRun) {
+        m_openRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_openRun);
     }
     const visivo::DecompressBeforeOpenResult r = visivo::decompressBeforeOpen(
-            m_decompressRun, client, path, this->openRequestedAt(path), refreshHub);
+            m_openRun, client, path, this->openRequestedAt(path), refreshHub);
     ownProgress.reset();
     if (r.proceed)
         return true;
@@ -1071,8 +1071,11 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
         return false;
     }
     noteOpenEnded(record, u"failed"_s);
-    QMessageBox::critical(this, u"Could not open dataset"_s,
-                          u"The backend could not decompress this file.\n\n%1"_s.arg(r.error));
+    // A failure is said on the strip, not in a box: nothing here needs a choice. A run that
+    // failed already carries its reason; one refused before it began gets it now.
+    if (m_openRun->state() != ToolRun::State::Failed)
+        m_openRun->finish(m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
+                          ToolRun::End::Failed, r.error);
     return false;
 }
 
@@ -1131,6 +1134,13 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
     // An open the user starts: a VBT is read as the backend was last told,
     // and warned again when its header looks wrong (issue #165).
     client.setUseRememberedVbtByteOrder(false);
+    // The open itself has its place on the strip: a large file takes a while to read.
+    if (!m_openRun) {
+        m_openRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_openRun);
+    }
+    const quint64 openRunId =
+            m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName()));
     auto opened = client.openDataset(path, /*alreadyDecompressed=*/true);
     client.setUseRememberedVbtByteOrder(true);
     // A VBT volume whose values look like the other byte order than its header
@@ -1157,9 +1167,12 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
             text += u"\n\nSupported formats: FITS (image, cube). For HDF5, Gadget, VOTable, "
                     u"or simulation data, convert with VisIVOServer first."_s;
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::critical(this, u"Could not open dataset"_s, text);
+        // On the strip, not in a box: there is nothing to choose. Its tooltip has the whole text.
+        m_openRun->finish(openRunId, ToolRun::End::Failed,
+                          u"Could not open %1: %2"_s.arg(QFileInfo(path).fileName(), text.simplified()));
         return false;
     }
+    m_openRun->finish(openRunId, ToolRun::End::Done);
     openViewerFromOpenedDataset(path, opened, client, record);
     return true;
 }

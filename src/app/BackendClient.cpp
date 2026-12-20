@@ -4432,8 +4432,12 @@ std::chrono::milliseconds BackendClient::requestTimeoutForPath(const QString &pa
     // outlasted 120 s). Sent once more after a timeout (timeoutRetriesFor).
     if (remote && path.endsWith(QStringLiteral("/catalogue/query")))
         return std::chrono::milliseconds(300000);
+    // An open reads the file's header and, for a cube, what the viewers need at once; a
+    // multi-GB file straight after its decompression took more than the 10 s this once had,
+    // and a modal "timed out" followed for a dataset that opened anyway. A dead backend is
+    // caught by the health check before the open, not by this ceiling.
     if (path.endsWith(QStringLiteral("/datasets/open"))) {
-        return std::chrono::milliseconds(10000);
+        return std::chrono::milliseconds(300000);
     }
     // The publication figure's colour-map listing: a lookup, which the dialog asks
     // for in the background. The first call imports matplotlib (seconds on slow

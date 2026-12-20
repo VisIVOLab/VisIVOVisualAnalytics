@@ -133,7 +133,7 @@ DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClien
     run->finish(runId,
                 followed.stoppedByUser() ? ToolRun::End::Cancelled : ToolRun::End::Failed,
                 followed.stoppedByUser() ? u"Opening %1 cancelled."_s.arg(QFileInfo(path).fileName())
-                                         : QString());
+                                         : followed.error);   // the reason stays on the strip
     out.proceed = false;
     out.cancelled = followed.stoppedByUser();
     out.error = followed.error;

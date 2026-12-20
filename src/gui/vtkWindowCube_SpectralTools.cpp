@@ -842,8 +842,9 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
                             ? tr("Cancelled: no cube was written.")
                             : result.error.isEmpty() ? u"Backend returned an error with no detail."_s
                                                      : result.error;
+                    // A stop is said once, by the run strip under the button.
                     if (block)
-                        block->setStatus(message, /*error=*/!cancelled);
+                        block->setStatus(cancelled ? QString() : message, /*error=*/!cancelled);
                     self->statusBar()->showMessage(message, 8000);
                     if (!cancelled)
                         DiagnosticsManager::instance()->publish(

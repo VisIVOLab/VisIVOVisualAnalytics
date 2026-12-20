@@ -627,6 +627,9 @@ void TestBackendTaskFollow::aColdRemoteFileSystemGetsALongerTimeoutAndOneRetry()
 {
     // The first listing of a cold folder on a cluster timed out at 5 s with a modal
     // error, and the first query of 224 M particles at 120 s (issue #723).
+    // An open of a large file (right after its decompression) outlasts 10 s: it must not
+    // end in a "timed out" box for a dataset that opens anyway.
+    QVERIFY(BackendClient::requestTimeoutForPath(u"/v1/datasets/open"_s, false).count() >= 120000);
     QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/files/list"_s, false).count(), 5000);
     QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/files/list"_s, true).count(), 30000);
     QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/catalogue/query"_s, false).count(),
