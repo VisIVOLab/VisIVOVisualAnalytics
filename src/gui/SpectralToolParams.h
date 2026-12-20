@@ -261,6 +261,95 @@ inline bool stackReady(int checked)
     return checked >= 2;
 }
 
+/// What the stack makes: the mean spectrum of each cube combined into one 1-D spectrum, or the
+/// cubes combined voxel by voxel into one cube.
+enum class StackOutput { Spectrum, Cube };
+
+/// The cubes the user checked, as far as a cube stack can tell before it asks the backend: why they
+/// cannot be combined voxel by voxel, or empty when nothing known is against it. Cubes combine
+/// only on one shape; an unknown shape is let through (the backend checks the shape again, and
+/// the grid and WCS, which only it reads).
+inline QString stackCubeRefusal(const QVector<StackEntry> &checked)
+{
+    if (!stackReady(static_cast<int>(checked.size())))
+        return u"Check two or more cubes to combine."_s;
+    const StackShape ref = stackReference(checked, checked.first().datasetId);
+    for (const StackEntry &e : checked)
+        if (!shapeCompatible(e, ref))
+            return u"%1 is %2 x %3 x %4 (width x height x channels), not %5 x %6 x %7 like the "
+                   u"others: cubes of another shape cannot be combined voxel by voxel."_s
+                    .arg(e.label.isEmpty() ? e.datasetId : e.label)
+                    .arg(e.width).arg(e.height).arg(e.depth)
+                    .arg(ref.width).arg(ref.height).arg(ref.depth);
+    return {};
+}
+
+/// The datasets of a stack in the order they are sent: the window's own first when it is
+/// among them (the backend labels the stacked spectrum with the first cube's axis and unit),
+/// the rest as they were checked.
+inline QStringList stackSendOrder(const QStringList &checked, const QString &windowDatasetId)
+{
+    QStringList out = checked;
+    const qsizetype at = out.indexOf(windowDatasetId);
+    if (at > 0)
+        out.move(at, 0);
+    return out;
+}
+
+/// What a spectrum stack is drawn on: the cubes' spectral axis and brightness unit, like a
+/// probe spectrum of the reference cube, so it overlays one.
+struct StackAxis
+{
+    QVector<double> key;
+    QString xLabel;
+    QString yLabel;
+    double valueScale{ 1.0 };   ///< the "Show as" scale the values are brought to
+    bool fromWindow{ false };
+};
+
+/// What the axis of a stacked spectrum is made from: the window's own axis when the reference
+/// (first) cube is the window's, else what the backend reported of the reference cube.
+struct StackAxisSources
+{
+    bool windowIsReference{ false };
+    QVector<double> windowKey;   ///< the window's spectral axis, one value per channel
+    QString windowXTitle;        ///< e.g. "Velocity (km/s)"
+    QString windowYLabel;        ///< e.g. "Intensity (Jy/beam)"
+    double windowScale{ 1.0 };
+    QVector<double> axis;        ///< the backend's axis of the reference cube
+    QString axisUnit;
+    QString axisType;            ///< its CTYPE ("VRAD"), or "CHANNEL" when the cube has no axis
+    QString bunit;
+};
+
+/// The axis and unit to draw @p nChan channels of a stacked spectrum on. The window's own axis
+/// and display unit when the reference cube is the window's (the stack then overlays the probe
+/// spectra exactly), else the reference cube's own, else the channel index.
+inline StackAxis stackAxis(const StackAxisSources &s, int nChan)
+{
+    StackAxis out;
+    if (s.windowIsReference && s.windowKey.size() == nChan && !s.windowXTitle.isEmpty()) {
+        out.key = s.windowKey;
+        out.xLabel = s.windowXTitle;
+        out.yLabel = s.windowYLabel.isEmpty() ? u"Intensity"_s : s.windowYLabel;
+        out.valueScale = s.windowScale;
+        out.fromWindow = true;
+        return out;
+    }
+    out.yLabel = s.bunit.isEmpty() ? u"Intensity"_s : u"Intensity (%1)"_s.arg(s.bunit);
+    if (s.axis.size() == nChan && !s.axisType.isEmpty()
+        && s.axisType.compare(u"CHANNEL"_s, Qt::CaseInsensitive) != 0) {
+        out.key = s.axis;
+        out.xLabel = s.axisUnit.isEmpty() ? s.axisType : u"%1 (%2)"_s.arg(s.axisType, s.axisUnit);
+        return out;
+    }
+    out.key.resize(nChan);
+    for (int i = 0; i < nChan; ++i)
+        out.key[i] = i;
+    out.xLabel = u"Channel"_s;
+    return out;
+}
+
 // ── A cube a tool saved (issue #998) ─────────────────────────────────────────
 // Baseline, Mask 3-D Region, Export Sub-Cube and the lasso's masked cube each write a
 // cube into the backend's Workspace Exports. They share one record of it in Session

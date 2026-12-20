@@ -16,6 +16,7 @@ import numpy as np
 
 from ..display_units import spectral_unit_spelling
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
+from .abort import check_abort
 from .imutils import cube_header, drop_surplus_axis_keywords
 from ._common import (  # noqa: F401
     clamped_sqrt,
@@ -905,6 +906,70 @@ def _weighted_channel_mean(stack: np.ndarray, weights: np.ndarray) -> np.ndarray
     return out
 
 
+# The cubes a stack reads are walked in slabs of channels, so a cube larger than memory
+# is read a few channels at a time (the file is memory-mapped, never loaded whole).
+_STACK_SLAB_BYTES = int(_os.environ.get("VISIVO_STACK_SLAB_MB", "192")) * 1024 * 1024
+
+
+def _stack_channels_per_slab(n_cubes: int, ny: int, nx: int, copies: int = 4) -> int:
+    """How many channels of ``n_cubes`` cubes fit one slab: float32 samples, and a few
+    temporary copies (the median sorts a copy, the mean masks one)."""
+    per_channel = max(1, n_cubes) * max(1, ny) * max(1, nx) * 4 * copies
+    return max(1, _STACK_SLAB_BYTES // per_channel)
+
+
+def _cube_mean_spectrum(cube) -> np.ndarray:
+    """Mean over the pixels of each channel (NaN-aware), walking the cube slab by slab."""
+    nz = cube.shape[0]
+    step = _stack_channels_per_slab(1, cube.shape[1], cube.shape[2], copies=2)
+    out = np.empty(nz, dtype=np.float64)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)   # a blank channel is NaN, not an error
+        for z0 in range(0, nz, step):
+            slab = np.asarray(cube[z0:z0 + step], dtype=np.float64)
+            out[z0:z0 + slab.shape[0]] = np.nanmean(slab.reshape(slab.shape[0], -1), axis=1)
+    return out
+
+
+def _stack_weights(
+    spectra: list[np.ndarray] | None, n: int, weights: list[float] | None, weight_by: str,
+) -> np.ndarray:
+    """One weight per cube for a weighted mean: the explicit ``weights`` when given, else
+    from ``weight_by`` ("uniform", "rms" ~ 1/RMS^2, "peak" ~ peak brightness), computed
+    from the cubes' mean spectra. ``spectra`` may be None for "uniform"."""
+    # A list of the wrong length is an error, not a silent switch to automatic weights the
+    # caller did not ask for.
+    if weights and len(weights) != n:
+        raise ValueError(
+            f"Got {len(weights)} stacking weights for {n} cubes; "
+            "give one per cube, or none for automatic weights.")
+    if weights:
+        w = np.array(weights, dtype=np.float64)
+    elif weight_by == "rms":
+        # Weight ~ 1/RMS^2 (higher-SNR cubes get more weight)
+        rms = np.array([float(np.sqrt(np.nanmean(s ** 2))) for s in spectra])
+        rms = np.where(rms > 0, rms, 1.0)
+        w = 1.0 / rms ** 2
+    elif weight_by == "peak":
+        peak = np.array([float(np.nanmax(np.abs(s))) for s in spectra])
+        peak = np.where(peak > 0, peak, 1.0)
+        w = peak
+    else:  # "uniform"
+        w = np.ones(n, dtype=np.float64)
+    if not np.all(np.isfinite(w)) or np.any(w < 0) or not w.sum() > 0:
+        raise ValueError("Stacking weights must be finite, non-negative and not all zero.")
+    return w
+
+
+def _check_stack_method(method: str, weight_by: str) -> tuple[str, str]:
+    method = (method or "mean").lower()
+    weight_by = (weight_by or "uniform").lower()
+    valid_methods = {"mean", "median", "weighted_mean"}
+    if method not in valid_methods:
+        raise ValueError(f"Unknown stacking method '{method}'. Choose from {valid_methods}.")
+    return method, weight_by
+
+
 def worker_stack(
     paths: list[str],
     method: str,
@@ -917,19 +982,16 @@ def worker_stack(
     ``weight_by``: "uniform" | "rms" | "peak" — auto-computes per-cube weights
                    when method="weighted_mean" and no explicit weights given.
 
-    Returns rows=1, cols=n_chan binary-compatible result.
+    Returns rows=1, cols=n_chan binary-compatible result, with the spectral axis and
+    brightness unit of the first cube (the reference) so the caller can label it.
     """
     if not paths:
         raise ValueError("No input paths supplied for stacking.")
-
-    method = (method or "mean").lower()
-    weight_by = (weight_by or "uniform").lower()
-    valid_methods = {"mean", "median", "weighted_mean"}
-    if method not in valid_methods:
-        raise ValueError(f"Unknown stacking method '{method}'. Choose from {valid_methods}.")
+    method, weight_by = _check_stack_method(method, weight_by)
 
     spectra: list[np.ndarray] = []
     spatial_shapes: list[tuple] = []
+    axis_info: dict[str, Any] = {}
     for p in paths:
         ds = ScientificFitsDataset(p)
         hdul, raw = ds.open_memmap()
@@ -937,13 +999,13 @@ def worker_stack(
             cube = ds.squeeze_to_3d(raw)
             if cube.ndim != 3:
                 raise ValueError(f"Stack input '{p}' is not a 3-D cube.")
-            arr = np.asarray(cube, dtype=np.float64)
+            spatial_shapes.append((cube.shape[1], cube.shape[2]))
+            # Collapse spatial dimensions → mean spectrum (nchans,)
+            spectra.append(_cube_mean_spectrum(cube))
+            if not axis_info:
+                axis_info = _reference_axis_of(p, ds, cube.shape[0])
         finally:
             hdul.close()
-        spatial_shapes.append((arr.shape[1], arr.shape[2]))
-        # Collapse spatial dimensions → mean spectrum (nchans,)
-        spec = np.nanmean(arr.reshape(arr.shape[0], -1), axis=1)
-        spectra.append(spec)
 
     # Validate all cubes share the same spatial shape (422 on mismatch)
     if len(set(spatial_shapes)) > 1:
@@ -959,35 +1021,15 @@ def worker_stack(
 
     stack = np.stack(spectra, axis=0)  # (N, n_chan)
 
-    if method == "median":
-        result_1d = np.nanmedian(stack, axis=0)
-    elif method == "weighted_mean":
-        # Use explicit weights if provided; otherwise auto-compute from weight_by
-        # strategy. A list of the wrong length is an error, not a silent switch
-        # to automatic weights the caller did not ask for.
-        if weights and len(weights) != len(paths):
-            raise ValueError(
-                f"Got {len(weights)} stacking weights for {len(paths)} cubes; "
-                "give one per cube, or none for automatic weights.")
-        if weights:
-            w = np.array(weights, dtype=np.float64)
-        elif weight_by == "rms":
-            # Weight ∝ 1/RMS² (higher-SNR cubes get more weight)
-            rms = np.array([float(np.sqrt(np.nanmean(s ** 2))) for s in spectra])
-            rms = np.where(rms > 0, rms, 1.0)
-            w = 1.0 / rms ** 2
-        elif weight_by == "peak":
-            # Weight ∝ peak brightness
-            peak = np.array([float(np.nanmax(np.abs(s))) for s in spectra])
-            peak = np.where(peak > 0, peak, 1.0)
-            w = peak
-        else:  # "uniform"
-            w = np.ones(len(paths), dtype=np.float64)
-        if not np.all(np.isfinite(w)) or np.any(w < 0) or not w.sum() > 0:
-            raise ValueError("Stacking weights must be finite, non-negative and not all zero.")
-        result_1d = _weighted_channel_mean(stack, w)
-    else:  # "mean"
-        result_1d = np.nanmean(stack, axis=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)   # a channel blank in every cube
+        if method == "median":
+            result_1d = np.nanmedian(stack, axis=0)
+        elif method == "weighted_mean":
+            w = _stack_weights(spectra, len(paths), weights, weight_by)
+            result_1d = _weighted_channel_mean(stack, w)
+        else:  # "mean"
+            result_1d = np.nanmean(stack, axis=0)
 
     result_f32 = result_1d.astype(np.float32)
     range_min, range_max = _finite_range(result_f32.reshape(1, -1))
@@ -1000,6 +1042,258 @@ def worker_stack(
         "range_min": float(range_min),
         "range_max": float(range_max),
         "data_base64": _b64f32(result_f32.reshape(1, n_chan)),
+        **axis_info,
+    }
+
+
+def _reference_axis_of(path: str, dataset, n_chan: int) -> dict[str, Any]:
+    """The spectral axis (values, unit, CTYPE) and brightness unit of one cube, as the probe
+    of that cube reports them (``_cube_and_spectral_axis``): the stacked spectrum is labelled
+    with these. A cube with no usable spectral WCS gives the channel index."""
+    from astropy.wcs import WCS  # noqa: PLC0415
+    import astropy.units as u    # noqa: PLC0415
+
+    try:
+        wcs = WCS(dataset.header)
+        if wcs.has_spectral and wcs.spectral.naxis == 1:
+            world = u.Quantity(wcs.spectral.pixel_to_world(np.arange(n_chan)))
+            # wcslib states a velocity in m/s whatever the file says; the file's own unit
+            # (km/s) is the one the user reads and the probe spectra are shown in.
+            written = str(cube_header(dataset.header, dataset.axis_sizes).get("CUNIT3", "")).strip()
+            if written:
+                try:
+                    world = world.to(u.Unit(written))
+                except (u.UnitConversionError, ValueError):
+                    pass
+            axis = [float(v) for v in np.asarray(world.value)]
+            unit = spectral_unit_spelling(str(world.unit))
+            ctype = str(wcs.spectral.wcs.ctype[0] or "").strip()
+        else:
+            axis, unit, ctype = [float(i) for i in range(n_chan)], "", "CHANNEL"
+    except Exception:  # noqa: BLE001 - WCS may be absent or odd
+        axis, unit, ctype = [float(i) for i in range(n_chan)], "", "CHANNEL"
+    try:
+        bunit = str(dataset.intensity_unit or "")
+    except Exception:  # noqa: BLE001
+        bunit = ""
+    return {"spectral_axis": _json_safe(axis), "spectral_unit": unit,
+            "spectral_type": ctype, "bunit": bunit}
+
+
+# ── Stack to a cube ───────────────────────────────────────────────────────────
+
+# Grid agreement of the cubes of a stack: the reference pixel (pixels), the reference
+# value (as a fraction of a pixel of its own axis) and the increments (relative).
+_GRID_TOL_CRPIX = 1e-3
+_GRID_TOL_CRVAL_PIX = 1e-3
+_GRID_TOL_DELT = 1e-6
+
+
+def _axis_matrix(header, n: int = 3) -> list[list[float]]:
+    """The n x n pixel-to-intermediate matrix of a header: CDi_j when it has any, else
+    CDELTi x PCi_j (PC defaulting to the identity)."""
+    has_cd = any(f"CD{i}_{j}" in header for i in range(1, n + 1) for j in range(1, n + 1))
+    rows = []
+    for i in range(1, n + 1):
+        row = []
+        for j in range(1, n + 1):
+            if has_cd:
+                row.append(float(header.get(f"CD{i}_{j}", 0.0)))
+            else:
+                pc = float(header.get(f"PC{i}_{j}", 1.0 if i == j else 0.0))
+                row.append(float(header.get(f"CDELT{i}", 1.0)) * pc)
+        rows.append(row)
+    return rows
+
+
+def stack_grid_mismatch(headers: list, names: list[str]) -> str:
+    """Why the cubes of ``headers`` (3-D cube headers, axes 1-3 the cube's own) are not on one
+    grid, or "" when they are: the same axis types and units, and the same reference pixels,
+    reference values and increments, within a thousandth of a pixel (the increments within
+    1e-6 of themselves). The first cube is the reference."""
+    if len(headers) < 2:
+        return ""
+    ref = headers[0]
+    ref_m = _axis_matrix(ref)
+    for k in range(1, len(headers)):
+        h, name = headers[k], names[k]
+        h_m = _axis_matrix(h)
+        for axis in (1, 2, 3):
+            label = {1: "first spatial axis", 2: "second spatial axis", 3: "spectral axis"}[axis]
+            ct_a = str(ref.get(f"CTYPE{axis}", "")).strip().upper()
+            ct_b = str(h.get(f"CTYPE{axis}", "")).strip().upper()
+            if ct_a != ct_b:
+                return (f"{name} is not on the grid of {names[0]}: the {label} is "
+                        f"{ct_b or 'untyped'}, not {ct_a or 'untyped'}.")
+            un_a = str(ref.get(f"CUNIT{axis}", "")).strip().lower()
+            un_b = str(h.get(f"CUNIT{axis}", "")).strip().lower()
+            if un_a != un_b:
+                return (f"{name} is not on the grid of {names[0]}: the {label} is in "
+                        f"'{un_b or 'no unit'}', not '{un_a or 'no unit'}'.")
+            pix = max((abs(v) for v in ref_m[axis - 1]), default=0.0) or 1.0
+            d_crpix = abs(float(h.get(f"CRPIX{axis}", 0.0)) - float(ref.get(f"CRPIX{axis}", 0.0)))
+            if d_crpix > _GRID_TOL_CRPIX:
+                return (f"{name} is not on the grid of {names[0]}: the reference pixel of the "
+                        f"{label} is {float(h.get(f'CRPIX{axis}', 0.0)):g}, not "
+                        f"{float(ref.get(f'CRPIX{axis}', 0.0)):g}.")
+            d_crval = abs(float(h.get(f"CRVAL{axis}", 0.0)) - float(ref.get(f"CRVAL{axis}", 0.0)))
+            if d_crval > _GRID_TOL_CRVAL_PIX * pix:
+                return (f"{name} is not on the grid of {names[0]}: the reference value of the "
+                        f"{label} is {float(h.get(f'CRVAL{axis}', 0.0)):.10g}, not "
+                        f"{float(ref.get(f'CRVAL{axis}', 0.0)):.10g}.")
+            for j in range(3):
+                a, b = ref_m[axis - 1][j], h_m[axis - 1][j]
+                if abs(a - b) > _GRID_TOL_DELT * max(abs(a), abs(b), 1e-300):
+                    return (f"{name} is not on the grid of {names[0]}: the increment of the "
+                            f"{label} is {b:.10g}, not {a:.10g}.")
+        # A velocity axis is only the same axis with the same rest frequency.
+        for key in ("RESTFRQ", "RESTFREQ"):
+            if key in ref and key in h:
+                a, b = float(ref[key]), float(h[key])
+                if abs(a - b) > 1e-6 * max(abs(a), abs(b), 1e-300):
+                    return (f"{name} is not on the grid of {names[0]}: the rest frequency is "
+                            f"{b:.10g}, not {a:.10g}.")
+    return ""
+
+
+def stack_run_cube_info(path: str) -> dict[str, Any]:
+    """What a cube stack needs to know of one cube before it runs: its 3-D header (axes
+    renumbered 1-3) and shape."""
+    ds = ScientificFitsDataset(path)
+    hdul, raw = ds.open_memmap()
+    try:
+        shape = tuple(int(v) for v in ds.squeeze_to_3d(raw).shape)
+    finally:
+        hdul.close()
+    return {"header": cube_header(ds.header, ds.axis_sizes), "shape": shape, "dataset": ds}
+
+
+def check_stack_cubes(paths: list[str]) -> None:
+    """Refuse a cube stack of cubes that do not share their shape and their grid, with the
+    reason. Raises ValueError."""
+    if len(paths) < 2:
+        raise ValueError("Check two or more cubes to stack.")
+    infos = [stack_run_cube_info(p) for p in paths]
+    names = [Path(p).name for p in paths]
+    shapes = [i["shape"] for i in infos]
+    for k in range(1, len(paths)):
+        if shapes[k] != shapes[0]:
+            raise ValueError(
+                f"{names[k]} is {shapes[k][2]} x {shapes[k][1]} x {shapes[k][0]} "
+                f"(width x height x channels), not {shapes[0][2]} x {shapes[0][1]} x "
+                f"{shapes[0][0]} like {names[0]}: cubes of another shape cannot be combined "
+                "voxel by voxel.")
+    reason = stack_grid_mismatch([i["header"] for i in infos], names)
+    if reason:
+        raise ValueError(reason)
+
+
+def worker_stack_cube(
+    paths: list[str],
+    output_path: str,
+    method: str,
+    weights: list[float] | None,
+    weight_by: str = "uniform",
+    run_key: str | None = None,
+    stop_file: str | None = None,
+) -> dict[str, Any]:
+    """Combine N cubes of one grid voxel by voxel into one cube, written to ``output_path``.
+
+    ``method`` is "mean", "median" or "weighted_mean" (``weights`` per cube, else from
+    ``weight_by`` as for the stacked spectrum), blanks (NaN) ignored per voxel: a voxel
+    no cube covers is blank. The cubes are read a slab of channels at a time (memory-mapped)
+    and the result is written the same way, so a cube larger than memory stacks; the stop
+    file is read between slabs. The cubes must share shape and grid (``check_stack_cubes``).
+    ``run_key`` goes to the header (``VSSTKKEY``), the identity of the run."""
+    from astropy.io import fits as _fits  # noqa: PLC0415
+
+    if not paths:
+        raise ValueError("No input paths supplied for stacking.")
+    method, weight_by = _check_stack_method(method, weight_by)
+    check_abort(stop_file)
+    check_stack_cubes(paths)
+
+    datasets = [ScientificFitsDataset(p) for p in paths]
+    handles = []
+    try:
+        cubes = []
+        for ds in datasets:
+            hdul, raw = ds.open_memmap()
+            handles.append(hdul)
+            cubes.append(ds.squeeze_to_3d(raw))
+        nz, ny, nx = (int(v) for v in cubes[0].shape)
+        n = len(cubes)
+
+        w = None
+        if method == "weighted_mean":
+            spectra = None
+            if not weights and weight_by in ("rms", "peak"):
+                spectra = []
+                for cube in cubes:
+                    check_abort(stop_file)
+                    spectra.append(_cube_mean_spectrum(cube))
+            w = _stack_weights(spectra, n, weights, weight_by)
+
+        header = cube_header(datasets[0].header, datasets[0].axis_sizes)
+        _repair_celestial_units(datasets[0], header)
+        header["BITPIX"] = -32
+        drop_surplus_axis_keywords(header, 3)
+        for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
+            header.remove(key, ignore_missing=True)
+        if run_key:
+            header["VSSTKKEY"] = (str(run_key), "VisIVO cube stack run identity")
+        names = ", ".join(Path(p).name for p in paths)
+        header.add_history(f"VisIVO cube stack ({method}) of {n} cubes: {names}"[:72])
+        if w is not None:
+            header.add_history("weights: " + ", ".join(f"{float(v):.6g}" for v in w))
+        shape = (nz, ny, nx)
+        # The header of the output, written first; the data follow as slabs in a sparse file.
+        # (astropy builds the NAXIS cards from the shape; the broadcast array is never read.)
+        hdu = _fits.PrimaryHDU(data=np.broadcast_to(np.float32(0), shape), header=header)
+        head = hdu.header.tostring(sep="", endcard=True, padding=True).encode("ascii")
+        nbytes = nz * ny * nx * 4
+        with open(output_path, "wb") as fh:
+            fh.write(head)
+            fh.truncate(len(head) + nbytes + (-nbytes) % 2880)
+
+        out = np.memmap(output_path, dtype=">f4", mode="r+", offset=len(head), shape=shape)
+        step = _stack_channels_per_slab(n, ny, nx)
+        lo, hi, n_finite = np.inf, -np.inf, 0
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)   # a voxel blank in every cube
+                for z0 in range(0, nz, step):
+                    check_abort(stop_file)
+                    z1 = min(nz, z0 + step)
+                    slab = np.stack([np.asarray(c[z0:z1], dtype=np.float32) for c in cubes], axis=0)
+                    if method == "median":
+                        res = np.nanmedian(slab, axis=0)
+                    elif method == "weighted_mean":
+                        res = _weighted_channel_mean(slab.reshape(n, -1), w).reshape(slab.shape[1:])
+                    else:
+                        res = np.nanmean(slab, axis=0)
+                    res = res.astype(np.float32)
+                    out[z0:z1] = res
+                    finite = res[np.isfinite(res)]
+                    if finite.size:
+                        lo, hi = min(lo, float(finite.min())), max(hi, float(finite.max()))
+                        n_finite += int(finite.size)
+            out.flush()
+        finally:
+            del out
+    finally:
+        for hdul in handles:
+            hdul.close()
+    if not n_finite:
+        raise RuntimeError("The stack has no finite voxel: the cubes share no valid data.")
+    return {
+        "width": nx, "height": ny, "depth": nz,
+        "scalar_type": "float32",
+        "method": method,
+        "n_cubes": n,
+        "range_min": lo, "range_max": hi,
+        "weights": [float(v) for v in w] if w is not None else [],
+        "output_path": output_path,
     }
 
 

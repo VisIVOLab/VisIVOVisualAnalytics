@@ -2617,7 +2617,7 @@ void ProfileWidget::savePlot2Png()
 void ProfileWidget::showAndRaiseFirstTime()
 {
     // A tab is shown by its row (a hidden tab must stay hidden under the one on top).
-    if (hostedInRow())
+    if (hostedInRow() || m_shownByHost)
         return;
     // On the very first call we make sure the window is visible AND in
     // front (so the user actually notices it appeared). On every subsequent

@@ -1752,6 +1752,33 @@ struct BackendStackResult
     BinaryArrayResult spectrum;
     QString method;
     int nCubes{ 0 };
+    /// The spectral axis and brightness unit of the first cube sent (the reference), one axis
+    /// value per channel, so the spectrum can be drawn like a probe spectrum of that cube.
+    QVector<double> spectralAxis;
+    QString spectralUnit;
+    QString spectralType;
+    QString bunit;
+};
+
+/// The cube a stack to a cube made (POST /v1/tasks/stack_cube): a file in Workspace Exports,
+/// registered as a dataset of the session.
+struct BackendStackCubeResult
+{
+    bool valid{ false };
+    QString error;
+    /// The user stopped the run (not a failure: reported quietly).
+    bool cancelled{ false };
+    QString newDatasetId;
+    QString outputPath;
+    QString workspaceFilename;
+    int width{ 0 };
+    int height{ 0 };
+    int depth{ 0 };
+    double rangeMin{ 0. };
+    double rangeMax{ 0. };
+    QString method;
+    int nCubes{ 0 };
+    QVector<double> weights;   ///< the weights a weighted mean used, one per cube
 };
 
 // ── S-05: SoFiA-2 source finding ──────────────────────────────────────────────
@@ -3857,15 +3884,31 @@ public:
                         const std::atomic_bool *abort = nullptr);
 
     // ── S-04: Spectral stacking ───────────────────────────────────────────────
-    /** POST /v1/spectral/stack/binary — stack N cubes into a 1-D spectrum.
+    /** POST /v1/spectral/stack — stack N cubes into a 1-D spectrum, with the spectral axis and
+     *  brightness unit of the first cube (the reference) so the spectrum can be labelled.
      *  @param datasetIds  Dataset IDs already opened in this session.
      *  @param method      "mean", "median", or "weighted_mean".
      *  @param weights     Optional per-cube weights (used only for weighted_mean).
      *  @param weightBy    "uniform", "rms", or "peak" (auto-weights for weighted_mean). */
-    BackendStackResult fetchStackBinary(const QStringList &datasetIds,
-                                         const QString &method = QStringLiteral("mean"),
-                                         const QVector<double> &weights = {},
-                                         const QString &weightBy = QStringLiteral("uniform"));
+    BackendStackResult fetchStack(const QStringList &datasetIds,
+                                   const QString &method = QStringLiteral("mean"),
+                                   const QVector<double> &weights = {},
+                                   const QString &weightBy = QStringLiteral("uniform"));
+    /** POST /v1/tasks/stack_cube — the same cubes combined voxel by voxel into one cube in
+     *  Workspace Exports, as a task (chunked and out of core on the backend). A shape or grid
+     *  that differs is refused at once with the reason (the create answers 422). */
+    BackendTaskCreateResult createStackCubeTask(const QStringList &datasetIds,
+                                                const QString &method,
+                                                const QVector<double> &weights,
+                                                const QString &weightBy) const;
+    /** Stack into a cube through the task route, followed to its end (@p control aborts it and
+     *  cancels the task). There is no synchronous fallback: a backend without the route says
+     *  so. Blocks: call it on a worker thread. */
+    BackendStackCubeResult stackCubeFollowingTask(const QStringList &datasetIds,
+                                                  const QString &method,
+                                                  const QVector<double> &weights,
+                                                  const QString &weightBy,
+                                                  visivo::BackendTaskControl *control);
 
     // ── S-05: SoFiA-2 source finding ──────────────────────────────────────────
     /** POST /v1/sourcefind/{dataset_id} — run SoFiA-2 on the cube.

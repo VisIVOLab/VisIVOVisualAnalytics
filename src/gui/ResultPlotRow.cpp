@@ -150,9 +150,7 @@ ResultPlotRow::ResultPlotRow(QSplitter *outer, QWidget *floatParent)
     v->addWidget(parts.header);
 
     m_tabs = new QTabWidget(m_frame);
-    m_tabs->setDocumentMode(true);
-    m_tabs->setTabsClosable(true);
-    m_tabs->setMovable(true);
+    styleTabs(m_tabs, /*movable=*/true);
     m_tabs->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tabs->tabBar()->installEventFilter(this);
     v->addWidget(m_tabs, 1);
@@ -355,6 +353,13 @@ bool ResultPlotRow::isFloating(const QWidget *plot) const
 QWidget *ResultPlotRow::currentPlot() const
 {
     return m_tabs ? m_tabs->currentWidget() : nullptr;
+}
+
+void ResultPlotRow::styleTabs(QTabWidget *tabs, bool movable)
+{
+    tabs->setDocumentMode(true);
+    tabs->setTabsClosable(true);
+    tabs->setMovable(movable);
 }
 
 QWidget *ResultPlotRow::plotForKey(const QString &key) const

@@ -153,6 +153,9 @@ public:
     /// drop them, take smaller fonts, a short value-axis title and tight margins, so a short plot
     /// stays readable. @p stacked false gives the plot back its usual look.
     void setStackedStyle(bool stacked, bool showXAxis);
+    /// The plot is a page of a tab widget its host manages (the cube window's spectrum row): the
+    /// host shows and hides it, so it never shows itself when it is updated while hidden.
+    void setShownByHost(bool on) { m_shownByHost = on; }
     /// The room the plot area would take left and right of itself on its own (the width of its
     /// value tick labels and title, the overhang of the last x label), for lining up stacked
     /// plots: each is told the widest of them (setPlotAreaMargins) so their areas, and the shared
@@ -424,6 +427,8 @@ private:
     /// shows or raises itself, and it is laid out for a short, wide place (the two image
     /// profiles side by side, a slim footer).
     bool hostedInRow() const;
+    /// The plot is a page of a tab widget its host manages (see setShownByHost).
+    bool m_shownByHost{ false };
     void applyHostedLayout();
     ImageAxes m_imageAxes;
     bool m_hostedLayoutApplied{ false };

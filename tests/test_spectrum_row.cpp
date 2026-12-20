@@ -132,10 +132,10 @@ void TestSpectrumRow::groups_layeredNeverMixesSpectralAxes()
     QCOMPARE(sr::plotGroups(c, sr::Mode::Layered).size(), 2);
 }
 
-void TestSpectrumRow::groups_splitGivesEveryCurveItsOwnPlot()
+void TestSpectrumRow::groups_tabsGivesEveryCurveItsOwnPlot()
 {
     const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s), curve(u"c"_s) };
-    const auto g = sr::plotGroups(c, sr::Mode::Split);
+    const auto g = sr::plotGroups(c, sr::Mode::Tabs);
     QCOMPARE(g.size(), 3);
     QCOMPARE(g[1], (QList<int>{ 1 }));
 }
@@ -143,17 +143,104 @@ void TestSpectrumRow::groups_splitGivesEveryCurveItsOwnPlot()
 void TestSpectrumRow::groups_noCurvesNoPlots()
 {
     QVERIFY(sr::plotGroups({}, sr::Mode::Layered).isEmpty());
-    QVERIFY(sr::plotGroups({}, sr::Mode::Split).isEmpty());
+    QVERIFY(sr::plotGroups({}, sr::Mode::Tabs).isEmpty());
 }
 
-void TestSpectrumRow::groups_splitByUnitsOnlyInLayered()
+void TestSpectrumRow::groups_tabbedByUnitsOnlyInLayered()
 {
     const QList<sr::Curve> same{ curve(u"a"_s), curve(u"b"_s) };
     const QList<sr::Curve> mixed{ curve(u"a"_s), curve(u"b"_s, u"Velocity"_s, u"k"_s) };
-    QVERIFY(!sr::splitByUnits(same, sr::Mode::Layered));
-    QVERIFY(sr::splitByUnits(mixed, sr::Mode::Layered));
-    // In Split the user asked for it: not the units' doing.
-    QVERIFY(!sr::splitByUnits(mixed, sr::Mode::Split));
+    QVERIFY(!sr::tabbedByUnits(same, sr::Mode::Layered));
+    QVERIFY(sr::tabbedByUnits(mixed, sr::Mode::Layered));
+    // In Tabs the user asked for it: not the units' doing.
+    QVERIFY(!sr::tabbedByUnits(mixed, sr::Mode::Tabs));
+}
+
+void TestSpectrumRow::groups_twoSpectraOfOneUnitShareOnePlotNotTwoTabs()
+{
+    // Layered: same unit, same axis, so one plot, whatever the number of spectra.
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s) };
+    QCOMPARE(sr::plotGroups(c, sr::Mode::Layered).size(), 1);
+    // Tabs: one tab each.
+    QCOMPARE(sr::plotGroups(c, sr::Mode::Tabs).size(), 2);
+}
+
+void TestSpectrumRow::groups_mixedUnitsNeverStackInLayered()
+{
+    // Three in Jy/beam, two in K: two plots (each a tab), never five and never one.
+    const QList<sr::Curve> c{ curve(u"a"_s), curve(u"k1"_s, u"Velocity"_s, u"k"_s), curve(u"b"_s),
+                              curve(u"k2"_s, u"Velocity"_s, u"k"_s), curve(u"c"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(g[0], (QList<int>{ 0, 2, 4 }));
+    QCOMPARE(g[1], (QList<int>{ 1, 3 }));
+}
+
+namespace {
+sr::Curve named(const QString &id, const QString &label, const QString &unit,
+                const QString &x = u"Velocity"_s)
+{
+    sr::Curve c;
+    c.id = id;
+    c.label = label;
+    c.unit = unit;
+    c.x = x;
+    c.y = unit.toLower();
+    return c;
+}
+}   // namespace
+
+void TestSpectrumRow::tabTitle_tabsNameEachSpectrum()
+{
+    const QList<sr::Curve> c{ named(u"a"_s, u"Spectrum 1"_s, u"Jy/beam"_s),
+                              named(u"b"_s, u"Stacked (mean, N=3)"_s, u"Jy/beam"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Tabs);
+    QCOMPARE(sr::groupTitle(c, g, 0, sr::Mode::Tabs), u"Spectrum 1"_s);
+    QCOMPARE(sr::groupTitle(c, g, 1, sr::Mode::Tabs), u"Stacked (mean, N=3)"_s);
+    // A spectrum with no name is its id.
+    const QList<sr::Curve> bare{ named(u"x"_s, QString(), u"K"_s) };
+    QCOMPARE(sr::groupTitle(bare, sr::plotGroups(bare, sr::Mode::Tabs), 0, sr::Mode::Tabs), u"x"_s);
+}
+
+void TestSpectrumRow::tabTitle_layeredNamesTheUnitWhenTheUnitsSplitThePlots()
+{
+    const QList<sr::Curve> c{ named(u"a"_s, u"Spectrum 1"_s, u"Jy/beam"_s),
+                              named(u"k"_s, u"Region"_s, u"K"_s),
+                              named(u"b"_s, u"Spectrum 2"_s, u"Jy/beam"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(sr::groupTitle(c, g, 0, sr::Mode::Layered), u"Jy/beam (2)"_s);
+    QCOMPARE(sr::groupTitle(c, g, 1, sr::Mode::Layered), u"K"_s);
+}
+
+void TestSpectrumRow::tabTitle_aLonePlotIsNamedByItsSpectraNotAUnit()
+{
+    const QList<sr::Curve> one{ named(u"a"_s, u"Spectrum 1"_s, u"Jy/beam"_s) };
+    QCOMPARE(sr::groupTitle(one, sr::plotGroups(one, sr::Mode::Layered), 0, sr::Mode::Layered),
+             u"Spectrum 1"_s);
+    const QList<sr::Curve> two{ named(u"a"_s, u"Spectrum 1"_s, u"Jy/beam"_s),
+                                named(u"b"_s, u"Spectrum 2"_s, u"Jy/beam"_s) };
+    QCOMPARE(sr::groupTitle(two, sr::plotGroups(two, sr::Mode::Layered), 0, sr::Mode::Layered),
+             u"2 spectra"_s);
+    QVERIFY(sr::groupTitle(two, {}, 0, sr::Mode::Layered).isEmpty());
+}
+
+void TestSpectrumRow::tabTitle_aUnitOnTwoAxesNamesTheAxisToo()
+{
+    const QList<sr::Curve> c{ named(u"a"_s, u"Spectrum 1"_s, u"Jy/beam"_s, u"Velocity (km/s)"_s),
+                              named(u"b"_s, u"Stacked"_s, u"Jy/beam"_s, u"Channel"_s) };
+    const auto g = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(g.size(), 2);
+    QCOMPARE(sr::groupTitle(c, g, 0, sr::Mode::Layered), u"Jy/beam \u00B7 Velocity (km/s)"_s);
+    QCOMPARE(sr::groupTitle(c, g, 1, sr::Mode::Layered), u"Jy/beam \u00B7 Channel"_s);
+}
+
+void TestSpectrumRow::tabTitle_theLivePreviewNamesItsTab()
+{
+    // The tab of a plot is named by its main curve, which is the live preview when it has one.
+    QList<sr::Curve> c{ named(u"a"_s, u"Spectrum 1"_s, u"K"_s), named(u"live"_s, u"Live"_s, u"K"_s) };
+    c[1].live = true;
+    QCOMPARE(sr::groupTitle(c, sr::plotGroups(c, sr::Mode::Tabs), 1, sr::Mode::Tabs), u"Live"_s);
 }
 
 void TestSpectrumRow::primary_theLivePreviewElseTheFirst()
@@ -202,7 +289,7 @@ void TestSpectrumRow::state_roundTrips()
     sr::State s;
     s.open = true;
     s.fraction = 0.33;
-    s.mode = sr::Mode::Split;
+    s.mode = sr::Mode::Tabs;
     const QString token = sr::encodeState(s);
     QVERIFY(!token.isEmpty());
     QVERIFY(sr::decodeState(token) == s);
@@ -241,11 +328,14 @@ void TestSpectrumRow::state_theDefaultIsNotWritten()
 
 void TestSpectrumRow::mode_tokens()
 {
-    QCOMPARE(int(sr::modeFromToken(u"split"_s)), int(sr::Mode::Split));
-    QCOMPARE(int(sr::modeFromToken(u"SPLIT"_s)), int(sr::Mode::Split));
+    QCOMPARE(int(sr::modeFromToken(u"tabs"_s)), int(sr::Mode::Tabs));
+    QCOMPARE(int(sr::modeFromToken(u"TABS"_s)), int(sr::Mode::Tabs));
+    // What a layout saved before Tabs wrote: one plot per spectrum, which is Tabs.
+    QCOMPARE(int(sr::modeFromToken(u"split"_s)), int(sr::Mode::Tabs));
     QCOMPARE(int(sr::modeFromToken(u"layered"_s)), int(sr::Mode::Layered));
     QCOMPARE(int(sr::modeFromToken(u"nonsense"_s)), int(sr::Mode::Layered));
-    QCOMPARE(sr::modeLabel(sr::Mode::Split), u"Split"_s);
+    QCOMPARE(sr::modeLabel(sr::Mode::Tabs), u"Tabs"_s);
+    QCOMPARE(sr::modeToken(sr::Mode::Tabs), u"tabs"_s);
     QCOMPARE(sr::modeLabel(sr::Mode::Layered), u"Layered"_s);
 }
 
@@ -304,28 +394,6 @@ void TestSpectrumRow::layout_aFrequencySwitchKeepsTheCursorOnTheLiveCurve()
     QCOMPARE(groups.size(), 2);   // not drawn on one x axis
     QCOMPARE(c[groups[0][0]].x, cube);
     QVERIFY(c[groups[1][0]].x != cube);
-}
-
-void TestSpectrumRow::xAxis_onlyTheBottomOfARunShowsIt()
-{
-    const QStringList x{ u"v"_s, u"v"_s, u"v"_s };
-    QCOMPARE(sr::showXAxis(x), (QList<bool>{ false, false, true }));
-    QCOMPARE(sr::showXAxis({ u"v"_s }), (QList<bool>{ true }));
-    QVERIFY(sr::showXAxis({}).isEmpty());
-}
-
-void TestSpectrumRow::xAxis_aPlotOnAnotherAxisShowsItsOwn()
-{
-    const QStringList x{ u"f"_s, u"f"_s, u"v"_s, u"f"_s };
-    QCOMPARE(sr::showXAxis(x), (QList<bool>{ false, true, true, true }));
-}
-
-void TestSpectrumRow::plotHeight_leavesRoomForTheAxisOfTheBottomPlot()
-{
-    QVERIFY(sr::kXAxisAllowance > 0);
-    // A stacked plot that does not show the axis keeps at least the readable curve.
-    QVERIFY(sr::curveHeightIn(sr::kMinPlotHeight, true, false) >= sr::kMinCurveHeight);
-    QVERIFY(sr::curveHeightIn(sr::kMinPlotHeight + sr::kXAxisAllowance, true, true) >= sr::kMinCurveHeight);
 }
 
 void TestSpectrumRow::plotHeight_aLonePlotKeepsItsCurve()

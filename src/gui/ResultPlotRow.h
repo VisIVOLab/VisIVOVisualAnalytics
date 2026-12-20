@@ -49,6 +49,10 @@ public:
     /// closed. Selects the tab and opens the row.
     void addPlot(QWidget *plot, const QString &title, const QString &key = {});
 
+    /// The look of the row's tabs, for another row of plots that is tabbed the same way (the cube
+    /// window's spectrum row): document mode, closable, @p movable or not.
+    static void styleTabs(QTabWidget *tabs, bool movable);
+
     /// The open plot of @p key, or null.
     QWidget *plotForKey(const QString &key) const;
     /// The plot whose tab is selected, or null when none is docked.

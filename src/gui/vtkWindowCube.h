@@ -889,11 +889,8 @@ private:
     /// Maximise the row over the grid or give the grid back; the row returns to its remembered
     /// share of the height afterwards.
     void setSpectrumRowMaximised(bool on);
-    QPointer<class QTimer> m_rowAlignTimer;   ///< lines the stacked plots' areas up once things rest
-    void requestRowAlignment();
     void zoomRowPlotUnder(const class QWheelEvent *wheel);   ///< a plain wheel beside a plot
     void selectSessionSpectrum(const QString &productId);   ///< passive: the tree row of a spectrum
-    void alignRowPlots();
     QPointer<class QTimer> m_rowSaveTimer;    ///< saves the layout once a drag of the divider rests
     /// Put the dashed channel marker of the spectrum row's plots (and the shared probe plot) at
     /// 0-based @p channel; -1 reads the channel on screen (m_displayedSliceIndex), else the
@@ -921,7 +918,11 @@ private:
     };
     QList<visivo::spectrumrow::Curve> spectrumRowCurves() const;   ///< the row's products as curves
     void applyRowOverlays(const RowPlot &plot);   ///< the curves laid over a plot's main one
-    void applyRowPlotStyles();                    ///< shared x axis on the bottom plot, minimum heights
+    void applyRowPlotStyles();                    ///< a plot's chrome and least height
+    /// Name the tabs, show the one of @p focusId (the selected plot's when empty), and show the
+    /// tab bar when there is more than one tab or the row is in Tabs mode.
+    void syncRowTabs(const QString &focusId = QString());
+    void closeRowTab(int plot);   ///< the tab's close button: its spectra leave the row
     QList<RowPlot> m_rowPlots;
     QString m_rowAxisKey;                     ///< the cube's spectral axis the plots were grouped under
     QString currentRowAxisKey() const;
@@ -935,7 +936,8 @@ private:
     bool m_rowBuilt{ false };
     QPointer<QSplitter> m_gridSplitter;       ///< vertical: the main splitter, then the row
     QPointer<class QScrollArea> m_rowScroll;  ///< scrolls the plots when they do not fit the row
-    QPointer<QWidget> m_rowTracks;            ///< the plots, stacked (the scroll area's widget)
+    QPointer<QWidget> m_rowTracks;            ///< holds the row's tabs (the scroll area's widget)
+    QPointer<class QTabWidget> m_rowTabs;     ///< one tab per plot, in the order of m_rowPlots
     QPointer<QComboBox> m_rowModeCombo;
     /// The row header's own controls, for what the plots' chrome does not have: keeping a
     /// spectrum (Keep (+)), the live region spectrum's keep / overlay actions, and the

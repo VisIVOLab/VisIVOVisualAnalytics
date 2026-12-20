@@ -4,9 +4,10 @@
 // Pure rules of the cube window's spectrum row (#843): the full-width pane under the 1 / 2 / 4
 // pane grid that holds the live spectrum and the kept ones. Header-only and free of Qt Widgets
 // and VTK so the rules can be unit-tested: how the row's height starts and is remembered, how
-// its curves are grouped into plots (Layered / Split, and the units that are never drawn on one
+// its curves are grouped into plots (Layered / Tabs, and the units that are never drawn on one
 // axis), which curve of a plot the Inspector's controls act on, and the token the saved layout
-// keeps. The widget side is vtkWindowCube_SpectrumRow.cpp (the row's chrome is PaneGrid's).
+// keeps. One plot is on show at a time: a plot is a tab of the row, as in the 2-D window's Results
+// row, so plots are never stacked. The widget side is vtkWindowCube_SpectrumRow.cpp (the row's chrome is PaneGrid's).
 
 #include <QHash>
 #include <QList>
@@ -19,19 +20,23 @@
 
 namespace visivo::spectrumrow {
 
-/// How the row draws its curves. The same two names as a pane's fields (FieldOverlay.h
-/// Layout::Layered / Split), so one word means one thing in both places.
-enum class Mode { Layered, Split };
+/// How the row draws its curves: Layered puts the spectra that can share an axis in one plot
+/// (the others get a tab each), Tabs gives every spectrum a tab of its own.
+enum class Mode { Layered, Tabs };
 
-inline QString modeLabel(Mode m) { return m == Mode::Split ? QStringLiteral("Split") : QStringLiteral("Layered"); }
+inline QString modeLabel(Mode m) { return m == Mode::Tabs ? QStringLiteral("Tabs") : QStringLiteral("Layered"); }
 
-inline QString modeToken(Mode m) { return m == Mode::Split ? QStringLiteral("split") : QStringLiteral("layered"); }
+inline QString modeToken(Mode m) { return m == Mode::Tabs ? QStringLiteral("tabs") : QStringLiteral("layered"); }
 
-/// An unknown or empty token reads as Layered, the default.
+/// An unknown or empty token reads as Layered, the default. "split", what a layout saved
+/// before Tabs wrote, is one plot per spectrum too: it reads as Tabs.
 inline Mode modeFromToken(const QString &token)
 {
-    return token.trimmed().compare(QStringLiteral("split"), Qt::CaseInsensitive) == 0 ? Mode::Split
-                                                                                       : Mode::Layered;
+    const QString t = token.trimmed();
+    return t.compare(QStringLiteral("tabs"), Qt::CaseInsensitive) == 0
+                    || t.compare(QStringLiteral("split"), Qt::CaseInsensitive) == 0
+            ? Mode::Tabs
+            : Mode::Layered;
 }
 
 // ── Height ────────────────────────────────────────────────────────────────────
@@ -87,6 +92,8 @@ struct Curve
     QString x;
     QString y;
     bool live{ false };
+    QString label;   ///< the spectrum's name, for its tab
+    QString unit;    ///< the unit of its values as written ("Jy/beam"), for the tab of a unit group
 };
 
 /// The dataset z position of each of @p count channels of a spectrum that starts at @p origin and
@@ -225,20 +232,6 @@ struct PlotSig
     QString x;
 };
 
-/// Plots are stacked and share their x axis: only the bottom one of a run on the same axis
-/// shows its tick labels and title, the others are tight above it. @p xKeys is each plot's x key,
-/// top to bottom.
-inline QList<bool> showXAxis(const QStringList &xKeys)
-{
-    QList<bool> out;
-    for (int i = 0; i < xKeys.size(); ++i)
-        out << (i + 1 == xKeys.size() || xKeys[i + 1] != xKeys[i]);
-    return out;
-}
-
-/// The least a stacked plot is tall (px): below it the row scrolls rather than squashing them.
-/// It leaves the curve of a plot that does not show the x axis about kMinCurveHeight.
-constexpr int kMinPlotHeight = 130;
 /// The least a lone plot is made to be tall when the user squeezes the row (px): it scrolls then.
 constexpr int kMinLonePlotHeight = 124;
 /// What the plot that shows the x axis needs on top of that, for the tick labels and the title.
@@ -305,9 +298,10 @@ inline QString shortYLabel(const QString &title)
 }
 
 /// The curves of the row as plots: each plot is a list of indexes into @p curves, in the
-/// order the curves were added. Layered puts every curve in one plot, except that curves
-/// that cannot share an axis (another unit of the value, or another spectral axis) are never
-/// drawn on one: they go to a plot of their own, even here. Split gives each curve its own.
+/// order the curves were added, and each is a tab of the row. Layered puts every curve in one
+/// plot, except that curves that cannot share an axis (another unit of the value, or another
+/// spectral axis) are never drawn on one: they go to a tab of their own, even here. Tabs gives
+/// each curve its own tab.
 inline QList<QList<int>> plotGroups(const QList<Curve> &curves, Mode mode)
 {
     QList<QList<int>> groups;
@@ -330,9 +324,9 @@ inline QList<QList<int>> plotGroups(const QList<Curve> &curves, Mode mode)
     return groups;
 }
 
-/// True when Layered had to split what it was asked to layer: the row shows more than one
-/// plot for the units' sake, not the user's. Drives the row's hint.
-inline bool splitByUnits(const QList<Curve> &curves, Mode mode)
+/// True when Layered had to give tabs to what it was asked to layer: the row shows more than
+/// one plot for the units' sake, not the user's. Drives the row's header text.
+inline bool tabbedByUnits(const QList<Curve> &curves, Mode mode)
 {
     return mode == Mode::Layered && plotGroups(curves, mode).size() > 1;
 }
@@ -349,6 +343,35 @@ inline int primaryOfGroup(const QList<Curve> &curves, const QList<int> &group)
         if (curves[group[k]].live)
             return k;
     return 0;
+}
+
+/// The name of the tab of plot @p group among @p groups. In Tabs it is the spectrum's own name.
+/// In Layered a lone plot holds everything, so it has no unit to name: its main curve's name,
+/// or the count when it layers several; when the units split the curves, a tab is named by its
+/// unit ("Jy/beam"), with the spectral axis added when two tabs share a unit and the count
+/// of spectra when it holds several.
+inline QString groupTitle(const QList<Curve> &curves, const QList<QList<int>> &groups, int group,
+                          Mode mode)
+{
+    if (group < 0 || group >= groups.size() || groups[group].isEmpty())
+        return {};
+    const QList<int> &g = groups[group];
+    const Curve &main = curves[g[std::max(0, primaryOfGroup(curves, g))]];
+    const QString own = main.label.isEmpty() ? main.id : main.label;
+    if (mode == Mode::Tabs)
+        return own;
+    const QString count = g.size() > 1 ? QStringLiteral(" (%1)").arg(g.size()) : QString();
+    if (groups.size() == 1)
+        return g.size() > 1 ? QStringLiteral("%1 spectra").arg(g.size()) : own;
+    QString title = main.unit.isEmpty() ? own : main.unit;
+    if (!main.unit.isEmpty())
+        for (int other = 0; other < groups.size(); ++other)
+            if (other != group && !groups[other].isEmpty()
+                && curves[groups[other].first()].unit == main.unit) {
+                title += QStringLiteral(" \u00B7 ") + main.x;   // the same unit on another axis
+                break;
+            }
+    return title + count;
 }
 
 /// What the row's grouping depends on in the cube's own spectral axis: its title and unit.

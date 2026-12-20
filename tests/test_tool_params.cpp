@@ -10,6 +10,7 @@
 #include "MomentParams.h"
 #include "ProvenanceWrap.h"
 #include "SpectralToolParams.h"
+#include "SpectrumRowModel.h"
 
 #include <QRegularExpression>
 #include <QTest>
@@ -313,6 +314,109 @@ void TestToolParams::stackReady_needsTwo()
     QVERIFY(!visivo::spectral::stackReady(1));
     QVERIFY(visivo::spectral::stackReady(2));
     QVERIFY(visivo::spectral::stackReady(7));
+}
+
+void TestToolParams::stackAxis_theWindowsOwnAxisWhenItIsTheReference()
+{
+    namespace sp = visivo::spectral;
+    sp::StackAxisSources s;
+    s.windowIsReference = true;
+    s.windowKey = { 100.0, 105.0, 110.0 };
+    s.windowXTitle = u"Velocity (km/s)"_s;
+    s.windowYLabel = u"Intensity (mK)"_s;
+    s.windowScale = 1000.0;
+    s.axis = { 1.0e5, 1.05e5, 1.1e5 };   // the backend's own, in m/s: not used
+    s.axisType = u"VRAD"_s;
+    s.axisUnit = u"m/s"_s;
+    s.bunit = u"K"_s;
+    const sp::StackAxis a = sp::stackAxis(s, 3);
+    QVERIFY(a.fromWindow);
+    QCOMPARE(a.key, s.windowKey);
+    QCOMPARE(a.xLabel, u"Velocity (km/s)"_s);
+    QCOMPARE(a.yLabel, u"Intensity (mK)"_s);   // the "Show as" unit the probe spectra carry
+    QCOMPARE(a.valueScale, 1000.0);
+    // The same labels as a probe spectrum, so the row layers the two in one plot.
+    namespace sr = visivo::spectrumrow;
+    QCOMPARE(sr::curveX(a.xLabel, s.windowXTitle), sr::curveX(QString(), s.windowXTitle));
+    QCOMPARE(sr::unitOfAxisTitle(a.yLabel), sr::unitOfAxisTitle(s.windowYLabel));
+}
+
+void TestToolParams::stackAxis_theReferenceCubesAxisWhenItIsNotTheWindows()
+{
+    namespace sp = visivo::spectral;
+    sp::StackAxisSources s;
+    s.windowIsReference = false;
+    s.windowKey = { 1.0, 2.0 };
+    s.windowXTitle = u"Frequency (Hz)"_s;
+    s.axis = { 1000.0, 1005.0 };
+    s.axisType = u"VRAD"_s;
+    s.axisUnit = u"km/s"_s;
+    s.bunit = u"Jy/beam"_s;
+    const sp::StackAxis a = sp::stackAxis(s, 2);
+    QVERIFY(!a.fromWindow);
+    QCOMPARE(a.key, (QVector<double>{ 1000.0, 1005.0 }));
+    QCOMPARE(a.xLabel, u"VRAD (km/s)"_s);
+    QCOMPARE(a.yLabel, u"Intensity (Jy/beam)"_s);
+    QCOMPARE(a.valueScale, 1.0);
+    // An axis with no unit is named by its type alone.
+    s.axisUnit.clear();
+    QCOMPARE(sp::stackAxis(s, 2).xLabel, u"VRAD"_s);
+}
+
+void TestToolParams::stackAxis_aCubeWithNoAxisIsInChannelsButKeepsItsUnit()
+{
+    namespace sp = visivo::spectral;
+    sp::StackAxisSources s;
+    s.axis = { 0.0, 1.0, 2.0 };
+    s.axisType = u"CHANNEL"_s;
+    s.bunit = u"Jy/beam"_s;
+    const sp::StackAxis a = sp::stackAxis(s, 3);
+    QCOMPARE(a.xLabel, u"Channel"_s);
+    QCOMPARE(a.key, (QVector<double>{ 0.0, 1.0, 2.0 }));
+    QCOMPARE(a.yLabel, u"Intensity (Jy/beam)"_s);
+    // Nothing known at all: the channel index and a plain intensity.
+    const sp::StackAxis none = sp::stackAxis({}, 2);
+    QCOMPARE(none.xLabel, u"Channel"_s);
+    QCOMPARE(none.yLabel, u"Intensity"_s);
+}
+
+void TestToolParams::stackAxis_anAxisOfAnotherLengthIsNotUsed()
+{
+    namespace sp = visivo::spectral;
+    sp::StackAxisSources s;
+    s.windowIsReference = true;
+    s.windowKey = { 1.0, 2.0 };       // the window's cube has 2 channels, the stack 3
+    s.windowXTitle = u"Velocity (km/s)"_s;
+    s.axis = { 1.0, 2.0 };
+    s.axisType = u"VRAD"_s;
+    const sp::StackAxis a = sp::stackAxis(s, 3);
+    QVERIFY(!a.fromWindow);
+    QCOMPARE(a.xLabel, u"Channel"_s);
+    QCOMPARE(a.key.size(), 3);
+}
+
+void TestToolParams::stackOrder_theWindowsCubeGoesFirst()
+{
+    namespace sp = visivo::spectral;
+    QCOMPARE(sp::stackSendOrder({ u"b"_s, u"a"_s, u"c"_s }, u"a"_s),
+             (QStringList{ u"a"_s, u"b"_s, u"c"_s }));
+    QCOMPARE(sp::stackSendOrder({ u"b"_s, u"c"_s }, u"a"_s), (QStringList{ u"b"_s, u"c"_s }));
+    QCOMPARE(sp::stackSendOrder({ u"a"_s, u"b"_s }, u"a"_s), (QStringList{ u"a"_s, u"b"_s }));
+}
+
+void TestToolParams::stackCube_refusedWithTheReasonWhenTheShapesDiffer()
+{
+    namespace sp = visivo::spectral;
+    const sp::StackEntry a{ u"a"_s, u"cube"_s, u"A.fits"_s, 10, 10, 20, {} };
+    const sp::StackEntry b{ u"b"_s, u"cube"_s, u"B.fits"_s, 10, 10, 20, {} };
+    const sp::StackEntry c{ u"c"_s, u"cube"_s, u"C.fits"_s, 10, 12, 20, {} };
+    const sp::StackEntry unknown{ u"d"_s, u"cube"_s, u"D.fits"_s, 0, 0, 0, {} };
+    QVERIFY(sp::stackCubeRefusal({ a, b }).isEmpty());
+    QVERIFY(sp::stackCubeRefusal({ a, unknown }).isEmpty());   // the backend checks it again
+    const QString why = sp::stackCubeRefusal({ a, c });
+    QVERIFY(why.contains(u"C.fits"_s));
+    QVERIFY(why.contains(u"10 x 12 x 20"_s) && why.contains(u"10 x 10 x 20"_s));
+    QVERIFY(!sp::stackCubeRefusal({ a }).isEmpty());   // one cube is nothing to combine
 }
 
 // ── A cube a tool saved (#998) ───────────────────────────────────────────────

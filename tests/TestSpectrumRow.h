@@ -1,7 +1,7 @@
 #pragma once
 // TestSpectrumRow.h
 // QTest class for the cube window's spectrum row (#843): its height rule and the share the user
-// leaves it at, how its curves are grouped into plots (Layered, Split, and the units that are
+// leaves it at, how its curves are grouped into plots (Layered, Tabs, and the units that are
 // never drawn on one axis), which curve of a plot the controls act on, and the saved token.
 
 #include <QObject>
@@ -24,9 +24,16 @@ private slots:
     void groups_layeredPutsSameUnitCurvesInOnePlot();
     void groups_layeredNeverMixesUnits();
     void groups_layeredNeverMixesSpectralAxes();
-    void groups_splitGivesEveryCurveItsOwnPlot();
+    void groups_tabsGivesEveryCurveItsOwnPlot();
     void groups_noCurvesNoPlots();
-    void groups_splitByUnitsOnlyInLayered();
+    void groups_tabbedByUnitsOnlyInLayered();
+    void groups_twoSpectraOfOneUnitShareOnePlotNotTwoTabs();
+    void groups_mixedUnitsNeverStackInLayered();
+    void tabTitle_tabsNameEachSpectrum();
+    void tabTitle_layeredNamesTheUnitWhenTheUnitsSplitThePlots();
+    void tabTitle_aLonePlotIsNamedByItsSpectraNotAUnit();
+    void tabTitle_aUnitOnTwoAxesNamesTheAxisToo();
+    void tabTitle_theLivePreviewNamesItsTab();
     void primary_theLivePreviewElseTheFirst();
     void groupOf_findsThePlotOfACurve();
     void regroup_onlyWhenTheCubeAxisChanged();
@@ -42,9 +49,6 @@ private slots:
     void layout_theLiveCurveBecomingPrimaryChangesTheLayout();
     void layout_theOrderOfTheOverlaysDoesNotMatter();
     void layout_aFrequencySwitchKeepsTheCursorOnTheLiveCurve();
-    void xAxis_onlyTheBottomOfARunShowsIt();
-    void xAxis_aPlotOnAnotherAxisShowsItsOwn();
-    void plotHeight_leavesRoomForTheAxisOfTheBottomPlot();
     void plotHeight_aLonePlotKeepsItsCurve();
     void rowFloor_countsEverythingAroundTheFirstPlot();
     void yTicks_followTheHeightOfTheAxis();
