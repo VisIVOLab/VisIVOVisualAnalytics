@@ -1035,6 +1035,8 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     // Its own progress strip (with Cancel) says what happens meanwhile: the busy indicator's
     // "Opening…" steps aside from the moment the backend has a decompress task.
     std::optional<visivo::BusyPause> ownProgress;
+    if (BackendClient::isCompressedFitsName(path))
+        noteOpenReachedBackend(record);
     if (!m_decompressRun) {
         m_decompressRun = new ToolRun(this);
         ToolRunStrip::inStatusBar(this, m_decompressRun);

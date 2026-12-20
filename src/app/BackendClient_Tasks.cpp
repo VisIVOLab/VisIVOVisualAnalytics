@@ -871,6 +871,10 @@ QString BackendClient::decompressForOpen(const QString &path) const
     // its own message); a missing file is a 404 too, and the open says so.
     if (!created.valid && (created.httpStatus == 404 || created.httpStatus == 405))
         return {};
+    // A name that did not say "compressed" was only asked about (mayBeCompressedFits): if the
+    // question failed, the open goes on as it always did and says its own reason.
+    if (!created.valid && !isCompressedFitsName(path))
+        return {};
     // Opened before (the copy is cached) or not compressed after all: the
     // backend says so in the create response, and there is nothing to follow.
     if (decompressionAlreadyDone(created))
