@@ -446,8 +446,8 @@ def classify_path(path: str | Path, allowed=None) -> dict:
             # A table is read whole by the catalogue opener, which reads gzip.
             return verdict
         if not inflated:
-            # No gzip magic, or a stream that does not inflate: the bytes are not
-            # compressed data at all (issue #1015), so "decompress it first" would
+            # No gzip magic, a stream that does not inflate, or one that holds nothing:
+            # no compressed data to speak of (issue #1015), so "decompress it first" would
             # send the user after something that is not there.
             what = ("gzip-compressed FITS file" if stem_suffixes.endswith(
                 (".fits.gz", ".fit.gz", ".fts.gz")) else "gzip file")
