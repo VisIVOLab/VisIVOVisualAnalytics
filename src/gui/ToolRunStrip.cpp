@@ -352,3 +352,15 @@ ToolRunStrip *ToolRunStrip::inStatusBar(QMainWindow *window, ToolRun *run, Role 
     window->statusBar()->addPermanentWidget(strip);
     return strip;
 }
+
+ToolRun *ToolRunStrip::statusBarRun(QMainWindow *window, const QString &key)
+{
+    if (!window)
+        return nullptr;
+    if (auto *existing = window->findChild<ToolRun *>(key, Qt::FindDirectChildrenOnly))
+        return existing;
+    auto *run = new ToolRun(window);
+    run->setObjectName(key);
+    inStatusBar(window, run);
+    return run;
+}

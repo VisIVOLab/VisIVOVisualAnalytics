@@ -1,6 +1,7 @@
 #include "ContourExport.h"
 
 #include "FileSheet.h"
+#include "ToolRunStrip.h"
 #include "app/BackendClient.h"
 
 #include <QFile>
@@ -12,7 +13,6 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPointer>
-#include <QProgressDialog>
 #include <QStatusBar>
 #include <QtConcurrentRun>
 
@@ -112,34 +112,23 @@ void exportContours(QMainWindow *window, std::vector<LineSource> sources,
     const auto cancel = std::make_shared<std::atomic<bool>>(false);
     const QString url = ctx.backendUrl, token = ctx.token, session = ctx.sessionId,
                   dataset = ctx.datasetId;
-    auto *progress = new QProgressDialog(u"Writing the contour lines…"_s, u"Cancel"_s, 0, 0, window);
-    progress->setWindowTitle(u"Export Contour Lines"_s);
-    progress->setWindowModality(Qt::WindowModal);
-    progress->setMinimumDuration(400);
-    progress->setAutoClose(false);
-    progress->setAutoReset(false);
-    progress->setAttribute(Qt::WA_DeleteOnClose);
-    QObject::connect(progress, &QProgressDialog::canceled, window,
-                     [cancel]() { cancel->store(true); });
-    window->statusBar()->showMessage(u"Writing the contour lines…"_s, 0);
+    // Progress and Cancel in the window's status bar; Cancel stops the joining and the
+    // answer is dropped.
+    ToolRun *run = ToolRunStrip::statusBarRun(window, u"contourExportRun"_s);
+    ToolRunOptions options;
+    options.onCancel = [cancel]() { cancel->store(true); };
+    const quint64 runId = run->begin(u"Writing the contour lines"_s, options);
     auto *watcher = new QFutureWatcher<Written>(window);
     const QPointer<QMainWindow> self(window);
-    const QPointer<QProgressDialog> dialog(progress);
+    const QPointer<ToolRun> runGuard(run);
     QObject::connect(watcher, &QFutureWatcher<Written>::finished, window,
-                     [self, watcher, path, dialog, cancel]() {
+                     [self, watcher, path, runGuard, runId]() {
                          const Written r = watcher->result();
                          watcher->deleteLater();
-                         // Closing the box emits canceled(), so ask before it.
-                         const bool cancelled = cancel->load();
-                         if (dialog)
-                             dialog->close();
-                         if (!self)
-                             return;
-                         self->statusBar()->clearMessage();
-                         if (cancelled) {
-                             self->statusBar()->showMessage(u"Export of the contours cancelled."_s, 5000);
-                             return;
-                         }
+                         if (!self || !runGuard || !runGuard->owns(runId))
+                             return;   // cancelled: the answer is dropped
+                         runGuard->finish(runId, r.valid ? ToolRun::End::Done : ToolRun::End::Failed,
+                                          u"The export failed."_s);
                          if (!r.valid) {
                              QMessageBox::warning(self, u"Export Contour Lines"_s,
                                                   u"Export failed:\n%1"_s.arg(r.error));

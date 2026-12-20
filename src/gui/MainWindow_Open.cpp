@@ -102,7 +102,7 @@
 #include <QtConcurrent>
 #include <functional>
 #include <QInputDialog>
-#include <QProgressDialog>
+#include <QPointer>
 
 #include <memory>
 
@@ -232,9 +232,9 @@ static VbtOpenTaskResult runVbtOpenTask(const QString &headerPath,
 
 namespace {
 
-/// Run @p work on a worker thread behind a cancellable progress dialog and
-/// hand the result to @p done on the UI thread. Cancelling dismisses the
-/// dialog and drops the result: the request cannot be recalled from the
+/// Run @p work on a worker thread behind a cancellable progress strip in the
+/// window's status bar and hand the result to @p done on the UI thread.
+/// Cancelling drops the result: the request cannot be recalled from the
 /// server, but the window is never frozen behind it. @p dropped, when given,
 /// still receives the result of a cancelled request once the worker returns
 /// (to release what the request registered).
@@ -243,30 +243,21 @@ void runWithProgress(QWidget *parent, const QString &title, const QString &label
                      std::function<T()> work, std::function<void(const T &)> done,
                      std::function<void(const T &)> dropped = {})
 {
-    auto *progress = new QProgressDialog(label, QObject::tr("Cancel"), 0, 0, parent);
-    progress->setWindowTitle(title);
-    progress->setWindowModality(Qt::WindowModal);
-    progress->setMinimumDuration(400);
-    progress->setAttribute(Qt::WA_DeleteOnClose);
+    auto *window = qobject_cast<QMainWindow *>(parent->window());
+    ToolRun *run = ToolRunStrip::statusBarRun(window, u"openRun:"_s + title);
+    const quint64 runId = run->begin(label);
+    const QPointer<ToolRun> runGuard(run);
     auto *watcher = new QFutureWatcher<T>(parent);
-    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress, dropped]() {
-        QObject::disconnect(watcher, nullptr, nullptr, nullptr);
-        if (dropped) {
-            QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher, [watcher, dropped]() {
-                dropped(watcher->result());
-                watcher->deleteLater();
-            });
-        } else {
-            watcher->deleteLater();   // the worker finishes on its own; nobody reads the result
-        }
-        // Cancel only hides the dialog (QProgressDialog::cancel → reset/hide), so
-        // WA_DeleteOnClose never fires on this path: free it explicitly.
-        progress->deleteLater();
-    });
-    QObject::connect(watcher, &QFutureWatcher<T>::finished, parent, [watcher, progress, done]() {
+    QObject::connect(watcher, &QFutureWatcher<T>::finished, parent,
+                     [watcher, runGuard, runId, done, dropped]() {
         const T result = watcher->result();
         watcher->deleteLater();
-        progress->close();
+        if (!runGuard || !runGuard->owns(runId)) {
+            if (dropped)
+                dropped(result);   // cancelled: nobody opens it
+            return;
+        }
+        runGuard->finish(runId, ToolRun::End::Done);
         done(result);
     });
     watcher->setFuture(QtConcurrent::run(std::move(work)));

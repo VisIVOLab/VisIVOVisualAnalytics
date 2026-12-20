@@ -179,6 +179,11 @@ public:
     static ToolRunStrip *inStatusBar(QMainWindow *window, ToolRun *run,
                                      Role role = Role::Primary);
 
+    /// The run named @p key of @p window, made on first use with a strip in the
+    /// status bar: for a helper shared by several windows that has no member of
+    /// its own to keep one in.
+    static ToolRun *statusBarRun(QMainWindow *window, const QString &key);
+
     /// The label's text now (what a user reads); for tests.
     QString labelText() const;
 
