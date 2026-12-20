@@ -95,7 +95,7 @@ class PipelineMixin:
             if floor is not None and self.view.log_scalars:
                 floor = float(10.0 ** floor)
             return floor
-        return _opacity_floor(self._vmin, self._vmax, self.view.threshold or self._vmin)
+        return _opacity_floor(self._vmin, self._vmax, self._threshold_or_vmin())
 
     def _ooc_opacity_top(self) -> float | None:
         """Where the opacity ramp saturates (the colour range's top; an explicit
@@ -336,7 +336,7 @@ class PipelineMixin:
             self.view.explicit_tf = None
             self._set_log_scalars_on_thread(False)
             self._threshold_from_client = True
-            self.view.threshold = float(command.get("value", self.view.threshold or self._vmin))
+            self.view.threshold = float(command.get("value", self._threshold_or_vmin()))
             self._rebuild_volume_tfs_on_thread()
             self.request_idr()
         elif ctype == "set_default_mask":
@@ -345,6 +345,9 @@ class PipelineMixin:
         elif ctype == "set_blend_mode":
             self.view.blend_mode = int(command.get("mode", 0))
             self._apply_blend_mode_on_thread(self.view.blend_mode)
+            # The opacity ramp is the mode's own: a minimum-intensity projection
+            # keeps what lies below the threshold (issue #1002).
+            self._rebuild_volume_tfs_on_thread()
             self.request_idr()
         elif ctype == "set_crop":
             # The VR page's clipping box (issue #170): its refined frames must
