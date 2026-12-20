@@ -573,6 +573,10 @@ void vtkWindowCube::rebuildSpectrumRow()
     // Tabs come and go below without the row taking the selection: which tab is on show is
     // settled at the end (syncRowTabs), and only a click on a tab selects the row.
     const QSignalBlocker tabsQuiet(m_rowTabs);
+    // The plot that has the focus, by its curve: a tab removed before it shifts the indices.
+    const QString focusedId = m_rowPlots.isEmpty()
+            ? QString()
+            : m_rowPlots[std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1)].primary;
 
     while (m_rowPlots.size() < groups.size()) {
         ProfileWidget *v = this->createSpectrumView(QString(), QString());
@@ -646,7 +650,7 @@ void vtkWindowCube::rebuildSpectrumRow()
         this->applyRowOverlays(p);
     }
     this->applyRowPlotStyles();
-    m_rowFocusPlot = std::clamp(m_rowFocusPlot, 0, int(m_rowPlots.size()) - 1);
+    m_rowFocusPlot = sr::focusPlotOf(sr::plotSignatures(curves, groups), focusedId, m_rowFocusPlot);
     this->syncRowTabs();
     // Loading a plot gives it its product's label as the meta line: the live ones say more.
     this->updateLiveSpectrumHeader();
@@ -705,10 +709,11 @@ void vtkWindowCube::syncRowTabs(const QString &focusId)
     // The tabs are in the order of the plots; a plot of the row that the curves no longer make
     // (a row being laid out) keeps its old name until the next pass.
     const QSignalBlocker block(m_rowTabs);
+    m_rowTabTitles = sr::tabTitles(curves, groups, m_rowMode);
     for (int i = 0; i < m_rowPlots.size() && i < groups.size(); ++i) {
         const int tab = m_rowTabs->indexOf(m_rowPlots[i].view);
         if (tab >= 0)
-            m_rowTabs->setTabText(tab, sr::groupTitle(curves, groups, i, m_rowMode));
+            m_rowTabs->setTabText(tab, m_rowTabTitles.at(i));
     }
     // A tab bar over a lone plot says nothing, except in Tabs, where it shows the spectrum's tab.
     m_rowTabs->setTabBarAutoHide(m_rowMode == sr::Mode::Layered);
@@ -815,7 +820,10 @@ void vtkWindowCube::refreshSpectrumRowCurve(const QString &id)
         }
         this->applyRowOverlays(p);
     }
-    this->syncRowTabs();   // a live spectrum's name may have changed
+    // A live spectrum's name may have changed; a hover that changes no tab's title (the usual
+    // one) does not touch the tabs.
+    if (sr::tabTitles(curves, groups, m_rowMode) != m_rowTabTitles)
+        this->syncRowTabs();
     this->syncRowChrome();
 }
 

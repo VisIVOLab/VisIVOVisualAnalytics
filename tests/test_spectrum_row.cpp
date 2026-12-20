@@ -757,3 +757,41 @@ void TestSpectrumRow::rescale_theLiveProbeIsNotDoneTwice()
     QVERIFY(!sr::rescaleRecorded(v, title, unit, 0.001, u"mK"_s, u"K"_s));
     QCOMPARE(v[0], 1.0);
 }
+
+void TestSpectrumRow::focus_followsTheSpectrumWhenATabBeforeItCloses()
+{
+    // Three tabs a, b, c with the focus on c (index 2); a closes: c is now index 1, and it keeps
+    // the focus (the old index would have put it on nothing, or on a neighbour).
+    const QList<sr::PlotSig> after{ { { u"b"_s }, u"b"_s, u"x"_s }, { { u"c"_s }, u"c"_s, u"x"_s } };
+    QCOMPARE(sr::focusPlotOf(after, u"c"_s, 2), 1);
+    // Layered: the focused spectrum may sit in a plot as a non-main curve.
+    const QList<sr::PlotSig> merged{ { { u"b"_s, u"c"_s }, u"b"_s, u"x"_s } };
+    QCOMPARE(sr::focusPlotOf(merged, u"c"_s, 2), 0);
+}
+
+void TestSpectrumRow::focus_aClosedFocusedTabGivesWayToItsNeighbour()
+{
+    const QList<sr::PlotSig> plots{ { { u"a"_s }, u"a"_s, u"x"_s }, { { u"c"_s }, u"c"_s, u"x"_s } };
+    QCOMPARE(sr::focusPlotOf(plots, u"b"_s, 1), 1);   // b closed: the one now at its place
+    QCOMPARE(sr::focusPlotOf(plots, u"b"_s, 2), 1);   // the last one closed: the new last
+    QCOMPARE(sr::focusPlotOf(plots, QString(), 5), 1);
+    QCOMPARE(sr::focusPlotOf({}, u"a"_s, 3), 0);
+}
+
+void TestSpectrumRow::tabTitles_changeOnlyWhenALabelOrUnitDoes()
+{
+    QList<sr::Curve> curves(2);
+    curves[0].id = u"live"_s;
+    curves[0].label = u"Probe (3, 4)"_s;
+    curves[0].unit = u"Jy/beam"_s;
+    curves[1].id = u"kept"_s;
+    curves[1].label = u"Kept 1"_s;
+    curves[1].unit = u"Jy/beam"_s;
+    const QList<QList<int>> groups = sr::plotGroups(curves, sr::Mode::Tabs);
+    const QStringList before = sr::tabTitles(curves, groups, sr::Mode::Tabs);
+    QCOMPARE(before.size(), groups.size());
+    // A hover moves the live curve's data, not its title: nothing to write to the tabs.
+    QCOMPARE(sr::tabTitles(curves, groups, sr::Mode::Tabs), before);
+    curves[0].label = u"Probe (5, 6)"_s;
+    QVERIFY(sr::tabTitles(curves, groups, sr::Mode::Tabs) != before);
+}

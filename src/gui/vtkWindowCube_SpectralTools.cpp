@@ -630,6 +630,8 @@ void vtkWindowCube::runStack()
                 src.axisUnit = result.spectralUnit;
                 src.axisType = result.spectralType;
                 src.bunit = result.bunit;
+                src.axesDiffer = !result.note.isEmpty()
+                        && result.spectralType.compare(u"CHANNEL"_s, Qt::CaseInsensitive) == 0;
                 const visivo::spectral::StackAxis axis = visivo::spectral::stackAxis(src, nPts);
                 QVector<double> values(nPts);
                 for (int i = 0; i < nPts; ++i)
@@ -644,11 +646,16 @@ void vtkWindowCube::runStack()
                 meta.insert(u"Cubes"_s, QString::number(result.nCubes));
                 meta.insert(u"Datasets"_s, req.datasetIds.join(u", "_s));
                 meta.insert(u"Channels"_s, QString::number(nPts));
+                if (!result.note.isEmpty())
+                    meta.insert(u"Note"_s, result.note);
                 // Each stack is a DISTINCT product (to compare two stacks), so the
                 // stable key carries an incrementing suffix.
                 self->addSpectrumProduct(u"stack"_s, u"stack%1"_s.arg(++self->m_stackCount),
                                          label, axis.key, values, axis.xLabel, axis.yLabel, meta);
-                const QString done = tr("Done: %1").arg(label);
+                // A caveat is said where the user looks: in the block, not only in Provenance.
+                const QString done = result.note.isEmpty()
+                        ? tr("Done: %1").arg(label)
+                        : tr("Done: %1. %2").arg(label, result.note);
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
@@ -785,13 +792,16 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
                 }
                 recipe.insert(u"Cubes"_s, QString::number(result.nCubes));
                 recipe.insert(u"Datasets"_s, datasetIds.join(u", "_s));
+                if (!result.note.isEmpty())
+                    recipe.insert(u"Note"_s, result.note);
                 const QString rowLabel = visivo::spectral::numberedProductLabel(
                         u"Stacked cube"_s, visivo::spectral::exportNumber(result.outputPath), source);
                 const QString resultRow = self->recordResultCube(
                         u"stackcube"_s, rowLabel, result.outputPath, result.newDatasetId, recipe,
                         stackId);
-                const QString shortMsg = u"Done, saved as %1 in Workspace Exports"_s.arg(
-                        QFileInfo(result.outputPath).fileName());
+                const QString shortMsg = u"Done, saved as %1 in Workspace Exports%2"_s.arg(
+                        QFileInfo(result.outputPath).fileName(),
+                        result.note.isEmpty() ? QString() : u". "_s + result.note);
                 if (block)
                     block->setStatus(shortMsg);
                 ToolRowText::finishRun(

@@ -924,6 +924,8 @@ private:
     /// Name the tabs, show the one of @p focusId (the selected plot's when empty), and show the
     /// tab bar when there is more than one tab or the row is in Tabs mode.
     void syncRowTabs(const QString &focusId = QString());
+    /// The tab titles last written: a live hover that changes none of them leaves the tabs alone.
+    QStringList m_rowTabTitles;
     void closeRowTab(int plot);   ///< the tab's close button: its spectra leave the row
     QList<RowPlot> m_rowPlots;
     QString m_rowAxisKey;                     ///< the cube's spectral axis the plots were grouped under

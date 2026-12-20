@@ -32,6 +32,7 @@ private slots:
     void stackEntries_shapeDecidesWhoCanJoin();
     void stackReady_needsTwo();
     void stackAxis_theWindowsOwnAxisWhenItIsTheReference();
+    void stackAxis_cubesOnDifferentAxesAreStackedInChannels();
     void stackAxis_theReferenceCubesAxisWhenItIsNotTheWindows();
     void stackAxis_aCubeWithNoAxisIsInChannelsButKeepsItsUnit();
     void stackAxis_anAxisOfAnotherLengthIsNotUsed();

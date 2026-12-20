@@ -1758,6 +1758,9 @@ struct BackendStackResult
     QString spectralUnit;
     QString spectralType;
     QString bunit;
+    /// What the backend says of this stack (another beam; spectral axes that differ, in which
+    /// case the axis above is the channel number). Empty when nothing.
+    QString note;
 };
 
 /// The cube a stack to a cube made (POST /v1/tasks/stack_cube): a file in Workspace Exports,
@@ -1779,6 +1782,7 @@ struct BackendStackCubeResult
     QString method;
     int nCubes{ 0 };
     QVector<double> weights;   ///< the weights a weighted mean used, one per cube
+    QString note;              ///< a caveat (cubes of another beam), also in the file's HISTORY
 };
 
 // ── S-05: SoFiA-2 source finding ──────────────────────────────────────────────

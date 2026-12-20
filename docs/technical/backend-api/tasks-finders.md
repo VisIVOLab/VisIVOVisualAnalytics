@@ -80,7 +80,7 @@ used only for `weighted_mean`), `weight_by` (`uniform`, `rms`, `peak`).
 
 Answers at once: 200 `{valid: true, task_id, status: "running"}`; 422 with the
 reason when fewer than 2 cubes, an unknown method, an unknown dataset, a dataset
-that is not a cube, or cubes that differ in shape or WCS grid (the
+that is not a cube, cubes in different `BUNIT`, or cubes that differ in shape or WCS grid (the
 reason names the cube and the axis).
 
 The file is `<first cube alphabetically>_stack_<method><N>_<n>.fits`, `<method>`
@@ -93,7 +93,7 @@ task removes it.
 
 `result` when `completed`: `valid`, `new_dataset_id` (registered in the session),
 `output_path`, `workspace_filename`, `width`, `height`, `depth`, `method`,
-`n_cubes`, `range_min`, `range_max`, `weights`.
+`n_cubes`, `range_min`, `range_max`, `weights`, `note` (cubes of another beam; also in `HISTORY`).
 
 ---
 

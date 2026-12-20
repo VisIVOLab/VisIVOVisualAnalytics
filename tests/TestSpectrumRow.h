@@ -81,4 +81,7 @@ private slots:
     void rescale_aRegionCurveWithARecordedUnitFollows();
     void rescale_aCurveInAnotherUnitIsLeftAlone();
     void rescale_theLiveProbeIsNotDoneTwice();
+    void focus_followsTheSpectrumWhenATabBeforeItCloses();
+    void focus_aClosedFocusedTabGivesWayToItsNeighbour();
+    void tabTitles_changeOnlyWhenALabelOrUnitDoes();
 };

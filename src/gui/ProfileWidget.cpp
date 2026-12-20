@@ -2780,8 +2780,15 @@ void ProfileWidget::saveCurveAs(bool fits, QVector<double> key, QVector<double> 
         // does astropy.
         const QByteArray bytes = visivo::buildFitsSpectrumTable(
                 key, values, xLbl, yLbl, u"VisIVO Visual Analytics"_s, px, py);
+        if (bytes.isEmpty()) {
+            QMessageBox::warning(this, csvTitle,
+                                 u"The spectrum could not be written as a FITS table: its "
+                                 u"axis and its values differ in length, or there is nothing "
+                                 u"in them."_s);
+            return;
+        }
         QFile fitsOut(chosen);
-        if (bytes.isEmpty() || !fitsOut.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        if (!fitsOut.open(QIODevice::WriteOnly | QIODevice::Truncate)
             || fitsOut.write(bytes) != bytes.size()) {
             QMessageBox::warning(this, csvTitle,
                                  u"Could not write the file:\n%1\n\n%2"_s

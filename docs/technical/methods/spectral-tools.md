@@ -173,6 +173,17 @@ answers 422 with the first difference, naming the cube. The output keeps the
 first cube's header (reference cube: the window's, then the order sent), with
 the scaling and blank keywords removed and `VSSTKKEY`/`HISTORY` added.
 
+**Units, beams, axes.** The cubes' `BUNIT` must be the same quantity (spelling is
+normalised: `Jy/beam` = `Jy / beam`); a cube with none is not compared. Different
+units are refused for both outputs (422, `StackRefused`). A beam (`BMAJ`, `BMIN`, `BPA`)
+that differs by more than 1 % (1° for the angle) is a note: in the response (`note`) and,
+for a cube, in `HISTORY`. For the spectrum, the spectral axis of every cube is compared
+(`CTYPE3`, `CUNIT3`, `CRPIX3`, `CRVAL3`, the increment, `RESTFRQ`): when it differs the
+spectrum is stacked by channel index, the response axis is the channel number
+(`spectral_type: "CHANNEL"`) and `note` says so; this is not refused. `HISTORY` text is
+split over several 72-character cards. The weighted mean uses a smaller slab (8 temporary
+copies instead of 4).
+
 The cubes are not reprojected. Bring them onto a common grid first: VisIVO
 Visual Analytics has no cube reprojection (the mosaic collapses cubes to their
 first plane); use `POST /v1/astrometry/reproject/{dataset_id}` per plane, or

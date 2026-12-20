@@ -320,6 +320,9 @@ struct StackAxisSources
     QString axisUnit;
     QString axisType;            ///< its CTYPE ("VRAD"), or "CHANNEL" when the cube has no axis
     QString bunit;
+    /// The cubes are not on one spectral axis (the backend stacked them by channel): neither
+    /// the window's axis nor the reference cube's describes the spectrum.
+    bool axesDiffer{ false };
 };
 
 /// The axis and unit to draw @p nChan channels of a stacked spectrum on. The window's own axis
@@ -328,7 +331,7 @@ struct StackAxisSources
 inline StackAxis stackAxis(const StackAxisSources &s, int nChan)
 {
     StackAxis out;
-    if (s.windowIsReference && s.windowKey.size() == nChan && !s.windowXTitle.isEmpty()) {
+    if (!s.axesDiffer && s.windowIsReference && s.windowKey.size() == nChan && !s.windowXTitle.isEmpty()) {
         out.key = s.windowKey;
         out.xLabel = s.windowXTitle;
         out.yLabel = s.windowYLabel.isEmpty() ? u"Intensity"_s : s.windowYLabel;
@@ -337,7 +340,7 @@ inline StackAxis stackAxis(const StackAxisSources &s, int nChan)
         return out;
     }
     out.yLabel = s.bunit.isEmpty() ? u"Intensity"_s : u"Intensity (%1)"_s.arg(s.bunit);
-    if (s.axis.size() == nChan && !s.axisType.isEmpty()
+    if (!s.axesDiffer && s.axis.size() == nChan && !s.axisType.isEmpty()
         && s.axisType.compare(u"CHANNEL"_s, Qt::CaseInsensitive) != 0) {
         out.key = s.axis;
         out.xLabel = s.axisUnit.isEmpty() ? s.axisType : u"%1 (%2)"_s.arg(s.axisType, s.axisUnit);

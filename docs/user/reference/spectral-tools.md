@@ -224,7 +224,11 @@ N=…)*, in the spectrum row. It is drawn on the spectral axis and brightness un
 of the first cube (the window's own when it is one of them: km/s and Jy/beam, say),
 so it overlays a probe spectrum of that cube. Right-click it (or use the plot's
 *⋯* menu) for *Save as FITS (1-D)…* and *Save as CSV…*. The spectra are
-combined as they are: the cubes need the same shape, nothing more.
+combined as they are: the cubes need the same shape and the same brightness unit.
+Cubes in different units (Jy/beam and K) are refused with the reason. If their spectral
+axes differ (another reference value, step, axis type or rest frequency) the cubes are
+stacked channel by channel and the spectrum is drawn against the channel number, with a
+note in the block and in the product's Provenance. A beam that differs is also noted.
 
 **Output: Cube.** Every voxel is combined across the cubes (mean, median or
 weighted mean), so the result is a cube, not a spectrum. It is computed on the
@@ -232,7 +236,8 @@ backend a slab of channels at a time, so it works for cubes larger than memory,
 with a progress sheet and *Cancel*. The cubes must lie on the same grid, or the
 run is refused at once with the reason (the cube and both shapes, or which of
 the axes, reference pixels, reference values, increments or rest frequency
-differ). The cube is written to Workspace Exports as
+differ), or the brightness units are not the same. Cubes of another beam stack, with a note in the
+file's HISTORY and in the row's Provenance. The cube is written to Workspace Exports as
 `<first cube>_stack_<method><N>_<n>.fits` and listed in Session Data as
 *Stacked cube n (source)*, where *Open*, *Enter* or the right-click menu opens
 it in a new cube window. Running the same cubes with the same method again

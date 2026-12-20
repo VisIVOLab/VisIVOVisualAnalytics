@@ -380,7 +380,7 @@ async def create_stack_cube_task(
                         "output_path": str(output), "workspace_filename": output.name,
                         **{k: result[k] for k in ("width", "height", "depth", "method",
                                                   "n_cubes", "range_min", "range_max",
-                                                  "weights")}},
+                                                  "weights", "note")}},
             )
             record_history(
                 session, operation="stack_cube", dataset_id=request.dataset_ids[0],

@@ -232,6 +232,21 @@ struct PlotSig
     QString x;
 };
 
+/// The plot that keeps the focus when the plots are laid out again: the one that now holds the
+/// spectrum (@p focusedId) the focused plot had as its main curve, else (it left) the plot now at
+/// the old index, clamped. A tab removed before the focused one shifts every index after it, so
+/// the index alone would move the focus to a neighbour.
+inline int focusPlotOf(const QList<PlotSig> &plots, const QString &focusedId, int oldIndex)
+{
+    if (plots.isEmpty())
+        return 0;
+    if (!focusedId.isEmpty())
+        for (int i = 0; i < plots.size(); ++i)
+            if (plots[i].ids.contains(focusedId))
+                return i;
+    return std::clamp(oldIndex, 0, int(plots.size()) - 1);
+}
+
 /// The least a lone plot is made to be tall when the user squeezes the row (px): it scrolls then.
 constexpr int kMinLonePlotHeight = 124;
 /// What the plot that shows the x axis needs on top of that, for the tick labels and the title.
@@ -372,6 +387,15 @@ inline QString groupTitle(const QList<Curve> &curves, const QList<QList<int>> &g
                 break;
             }
     return title + count;
+}
+
+/// The titles of all the plots' tabs, in the order of the plots.
+inline QStringList tabTitles(const QList<Curve> &curves, const QList<QList<int>> &groups, Mode mode)
+{
+    QStringList out;
+    for (int g = 0; g < groups.size(); ++g)
+        out << groupTitle(curves, groups, g, mode);
+    return out;
 }
 
 /// What the row's grouping depends on in the cube's own spectral axis: its title and unit.

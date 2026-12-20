@@ -343,6 +343,25 @@ void TestToolParams::stackAxis_theWindowsOwnAxisWhenItIsTheReference()
     QCOMPARE(sr::unitOfAxisTitle(a.yLabel), sr::unitOfAxisTitle(s.windowYLabel));
 }
 
+void TestToolParams::stackAxis_cubesOnDifferentAxesAreStackedInChannels()
+{
+    namespace sp = visivo::spectral;
+    sp::StackAxisSources s;
+    s.windowIsReference = true;
+    s.windowKey = { 100.0, 105.0, 110.0 };
+    s.windowXTitle = u"Velocity (km/s)"_s;
+    s.windowYLabel = u"Intensity (Jy/beam)"_s;
+    s.axis = { 0, 1, 2 };
+    s.axisType = u"CHANNEL"_s;
+    s.bunit = u"Jy/beam"_s;
+    s.axesDiffer = true;   // the backend said so: the window's axis is not the spectrum's
+    const sp::StackAxis a = sp::stackAxis(s, 3);
+    QVERIFY(!a.fromWindow);
+    QCOMPARE(a.xLabel, u"Channel"_s);
+    QCOMPARE(a.key, (QVector<double>{ 0, 1, 2 }));
+    QCOMPARE(a.yLabel, u"Intensity (Jy/beam)"_s);
+}
+
 void TestToolParams::stackAxis_theReferenceCubesAxisWhenItIsNotTheWindows()
 {
     namespace sp = visivo::spectral;

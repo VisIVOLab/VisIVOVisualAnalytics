@@ -351,7 +351,9 @@ BackendStackResult BackendClient::fetchStack(const QStringList &datasetIds,
             QUrl(m_baseUrl + QStringLiteral("/v1/spectral/stack")),
             stackBody(datasetIds, method, weights, weightBy), error);
     if (!error.isEmpty()) {
-        result.error = error;
+        // A refusal (cubes in different brightness units, 422) says why in the body; the
+        // error is only Qt's HTTP phrase. 400 stands for "an HTTP refusal" to refusalText.
+        result.error = visivo::refusalText(400, payload, error);
         return result;
     }
     const QJsonObject o = QJsonDocument::fromJson(payload).object();
@@ -378,6 +380,7 @@ BackendStackResult BackendClient::fetchStack(const QStringList &datasetIds,
     result.spectralUnit = o.value(QStringLiteral("spectral_unit")).toString();
     result.spectralType = o.value(QStringLiteral("spectral_type")).toString();
     result.bunit        = o.value(QStringLiteral("bunit")).toString();
+    result.note         = o.value(QStringLiteral("note")).toString();
     return result;
 }
 
@@ -447,6 +450,7 @@ BackendStackCubeResult BackendClient::stackCubeFollowingTask(const QStringList &
     result.nCubes = o.value(QStringLiteral("n_cubes")).toInt(datasetIds.size());
     for (const QJsonValue &v : o.value(QStringLiteral("weights")).toArray())
         result.weights.append(v.toDouble());
+    result.note = o.value(QStringLiteral("note")).toString();
     return result;
 }
 

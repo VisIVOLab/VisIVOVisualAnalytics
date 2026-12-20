@@ -4,6 +4,7 @@ import base64
 import concurrent.futures as _cf  # noqa: F401
 import logging  # noqa: F401
 import re
+import textwrap
 import os as _os  # noqa: F401
 import shutil  # noqa: F401
 import subprocess  # noqa: F401
@@ -992,6 +993,9 @@ def worker_stack(
     spectra: list[np.ndarray] = []
     spatial_shapes: list[tuple] = []
     axis_info: dict[str, Any] = {}
+    headers: list = []
+    raw_headers: list = []
+    units: list[str] = []
     for p in paths:
         ds = ScientificFitsDataset(p)
         hdul, raw = ds.open_memmap()
@@ -1004,8 +1008,14 @@ def worker_stack(
             spectra.append(_cube_mean_spectrum(cube))
             if not axis_info:
                 axis_info = _reference_axis_of(p, ds, cube.shape[0])
+            headers.append(cube_header(ds.header, ds.axis_sizes))
+            raw_headers.append(ds.header)
+            units.append(_bunit_of(ds))
         finally:
             hdul.close()
+    names = [Path(p).name for p in paths]
+    # A stack of different quantities is not a stack: refused, with the reason.
+    stack_unit_check(units, names)
 
     # Validate all cubes share the same spatial shape (422 on mismatch)
     if len(set(spatial_shapes)) > 1:
@@ -1018,6 +1028,18 @@ def worker_stack(
     n_chan = spectra[0].shape[0]
     if any(s.shape[0] != n_chan for s in spectra):
         raise ValueError("All input cubes must have the same number of spectral channels.")
+
+    # Stacking by channel index is legitimate whatever the axes are; but the spectrum is then
+    # not on the first cube's axis, and the result says so.
+    notes = stack_beam_notes(raw_headers, names)
+    off_axis = stack_grid_mismatch(headers, names, axes=(3,))
+    if off_axis:
+        axis_info = {"spectral_axis": _json_safe([float(i) for i in range(n_chan)]),
+                     "spectral_unit": "", "spectral_type": "CHANNEL",
+                     "bunit": axis_info.get("bunit", "")}
+        notes.append(f"The cubes are not on the same spectral axis. {off_axis} They were "
+                     "stacked channel by channel, and the spectrum is drawn against the "
+                     "channel number.")
 
     stack = np.stack(spectra, axis=0)  # (N, n_chan)
 
@@ -1042,6 +1064,7 @@ def worker_stack(
         "range_min": float(range_min),
         "range_max": float(range_max),
         "data_base64": _b64f32(result_f32.reshape(1, n_chan)),
+        "note": " ".join(notes),
         **axis_info,
     }
 
@@ -1072,10 +1095,7 @@ def _reference_axis_of(path: str, dataset, n_chan: int) -> dict[str, Any]:
             axis, unit, ctype = [float(i) for i in range(n_chan)], "", "CHANNEL"
     except Exception:  # noqa: BLE001 - WCS may be absent or odd
         axis, unit, ctype = [float(i) for i in range(n_chan)], "", "CHANNEL"
-    try:
-        bunit = str(dataset.intensity_unit or "")
-    except Exception:  # noqa: BLE001
-        bunit = ""
+    bunit = _bunit_of(dataset)
     return {"spectral_axis": _json_safe(axis), "spectral_unit": unit,
             "spectral_type": ctype, "bunit": bunit}
 
@@ -1087,6 +1107,13 @@ def _reference_axis_of(path: str, dataset, n_chan: int) -> dict[str, Any]:
 _GRID_TOL_CRPIX = 1e-3
 _GRID_TOL_CRVAL_PIX = 1e-3
 _GRID_TOL_DELT = 1e-6
+
+
+def _bunit_of(dataset) -> str:
+    try:
+        return str(dataset.intensity_unit or "")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _axis_matrix(header, n: int = 3) -> list[list[float]]:
@@ -1106,7 +1133,8 @@ def _axis_matrix(header, n: int = 3) -> list[list[float]]:
     return rows
 
 
-def stack_grid_mismatch(headers: list, names: list[str]) -> str:
+def stack_grid_mismatch(headers: list, names: list[str],
+                        axes: tuple[int, ...] = (1, 2, 3)) -> str:
     """Why the cubes of ``headers`` (3-D cube headers, axes 1-3 the cube's own) are not on one
     grid, or "" when they are: the same axis types and units, and the same reference pixels,
     reference values and increments, within a thousandth of a pixel (the increments within
@@ -1118,7 +1146,7 @@ def stack_grid_mismatch(headers: list, names: list[str]) -> str:
     for k in range(1, len(headers)):
         h, name = headers[k], names[k]
         h_m = _axis_matrix(h)
-        for axis in (1, 2, 3):
+        for axis in axes:
             label = {1: "first spatial axis", 2: "second spatial axis", 3: "spectral axis"}[axis]
             ct_a = str(ref.get(f"CTYPE{axis}", "")).strip().upper()
             ct_b = str(h.get(f"CTYPE{axis}", "")).strip().upper()
@@ -1156,6 +1184,63 @@ def stack_grid_mismatch(headers: list, names: list[str]) -> str:
     return ""
 
 
+class StackRefused(ValueError):
+    """A stack the data cannot answer (cubes in different brightness units): a 422 with the
+    reason, not a failed computation."""
+
+
+def _unit_key(text: str) -> str:
+    """A brightness unit in a form two spellings of one unit share ("Jy/beam" = "JY/BEAM")."""
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    try:
+        import astropy.units as u  # noqa: PLC0415
+        unit = u.Unit(raw, parse_strict="silent")
+        if not isinstance(unit, u.UnrecognizedUnit):
+            return unit.to_string()
+    except Exception:  # noqa: BLE001 - a unit astropy cannot read compares as text
+        pass
+    return raw.lower().replace(" ", "")
+
+
+def stack_unit_check(units: list[str], names: list[str]) -> None:
+    """Refuse cubes whose BUNIT differ (a Jy/beam cube and a K cube would be stacked and
+    labelled with the first one's unit). A cube with no BUNIT is not compared: nothing says
+    what it is in. Raises StackRefused."""
+    ref = next((i for i, un in enumerate(units) if un.strip()), None)
+    if ref is None:
+        return
+    for k, un in enumerate(units):
+        if k == ref or not un.strip():
+            continue
+        if _unit_key(un) != _unit_key(units[ref]):
+            raise StackRefused(
+                f"{names[k]} is in '{un.strip()}', {names[ref]} in '{units[ref].strip()}': "
+                "cubes in different brightness units cannot be stacked.")
+
+
+def stack_beam_notes(headers: list, names: list[str]) -> list[str]:
+    """A note per cube whose beam (BMAJ, BMIN, BPA) differs from the first with a beam: the
+    stack still runs, the notes go to the provenance."""
+    ref = None
+    notes: list[str] = []
+    for h, name in zip(headers, names):
+        if "BMAJ" not in h or "BMIN" not in h:
+            continue
+        beam = (float(h["BMAJ"]), float(h["BMIN"]), float(h.get("BPA", 0.0)))
+        if ref is None:
+            ref = (name, beam)
+            continue
+        a, b = ref[1], beam
+        if (abs(a[0] - b[0]) > 0.01 * a[0] or abs(a[1] - b[1]) > 0.01 * a[1]
+                or abs(a[2] - b[2]) > 1.0):
+            notes.append(f"{name} has another beam than {ref[0]} "
+                         f"({b[0] * 3600:.3g} x {b[1] * 3600:.3g} arcsec, not "
+                         f"{a[0] * 3600:.3g} x {a[1] * 3600:.3g}): the stack mixes resolutions.")
+    return notes
+
+
 def stack_run_cube_info(path: str) -> dict[str, Any]:
     """What a cube stack needs to know of one cube before it runs: its 3-D header (axes
     renumbered 1-3) and shape."""
@@ -1168,9 +1253,10 @@ def stack_run_cube_info(path: str) -> dict[str, Any]:
     return {"header": cube_header(ds.header, ds.axis_sizes), "shape": shape, "dataset": ds}
 
 
-def check_stack_cubes(paths: list[str]) -> None:
-    """Refuse a cube stack of cubes that do not share their shape and their grid, with the
-    reason. Raises ValueError."""
+def check_stack_cubes(paths: list[str]) -> list[str]:
+    """Refuse a cube stack of cubes that do not share their shape, their grid and their
+    brightness unit, with the reason (ValueError). Returns the notes of a stack that can run
+    (cubes of another beam)."""
     if len(paths) < 2:
         raise ValueError("Check two or more cubes to stack.")
     infos = [stack_run_cube_info(p) for p in paths]
@@ -1186,6 +1272,8 @@ def check_stack_cubes(paths: list[str]) -> None:
     reason = stack_grid_mismatch([i["header"] for i in infos], names)
     if reason:
         raise ValueError(reason)
+    stack_unit_check([_bunit_of(i["dataset"]) for i in infos], names)
+    return stack_beam_notes([i["dataset"].header for i in infos], names)
 
 
 def worker_stack_cube(
@@ -1211,7 +1299,7 @@ def worker_stack_cube(
         raise ValueError("No input paths supplied for stacking.")
     method, weight_by = _check_stack_method(method, weight_by)
     check_abort(stop_file)
-    check_stack_cubes(paths)
+    notes = check_stack_cubes(paths)
 
     datasets = [ScientificFitsDataset(p) for p in paths]
     handles = []
@@ -1243,9 +1331,11 @@ def worker_stack_cube(
         if run_key:
             header["VSSTKKEY"] = (str(run_key), "VisIVO cube stack run identity")
         names = ", ".join(Path(p).name for p in paths)
-        header.add_history(f"VisIVO cube stack ({method}) of {n} cubes: {names}"[:72])
-        if w is not None:
-            header.add_history("weights: " + ", ".join(f"{float(v):.6g}" for v in w))
+        # HISTORY cards hold 72 characters: a longer text goes over several cards.
+        for text in [f"VisIVO cube stack ({method}) of {n} cubes: {names}"] + notes + (
+                ["weights: " + ", ".join(f"{float(v):.6g}" for v in w)] if w is not None else []):
+            for chunk in textwrap.wrap(text, 72, break_long_words=True) or [""]:
+                header.add_history(chunk)
         shape = (nz, ny, nx)
         # The header of the output, written first; the data follow as slabs in a sparse file.
         # (astropy builds the NAXIS cards from the shape; the broadcast array is never read.)
@@ -1257,7 +1347,9 @@ def worker_stack_cube(
             fh.truncate(len(head) + nbytes + (-nbytes) % 2880)
 
         out = np.memmap(output_path, dtype=">f4", mode="r+", offset=len(head), shape=shape)
-        step = _stack_channels_per_slab(n, ny, nx)
+        # The weighted mean holds more temporaries per slab (the weights broadcast, the masked
+        # products) than the mean or the median.
+        step = _stack_channels_per_slab(n, ny, nx, copies=8 if method == "weighted_mean" else 4)
         lo, hi, n_finite = np.inf, -np.inf, 0
         try:
             with warnings.catch_warnings():
@@ -1294,6 +1386,7 @@ def worker_stack_cube(
         "range_min": lo, "range_max": hi,
         "weights": [float(v) for v in w] if w is not None else [],
         "output_path": output_path,
+        "note": " ".join(notes),
     }
 
 

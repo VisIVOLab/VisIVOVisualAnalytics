@@ -37,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from ..auth import verify_token
+from ..compute import StackRefused
 from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
                             _run, make_numbered_workspace_path,
                             acquire_task_slot, task_slot_busy_error)
@@ -139,6 +140,9 @@ class StackResponse(BaseModel):
     spectral_unit: str = ""
     spectral_type: str = ""
     bunit: str = ""
+    # What the caller should know of this stack: cubes of another beam, or spectral axes that
+    # differ (the spectrum is then in channels). Empty when nothing.
+    note: str = ""
 
 
 # ── Internal helper ──────────────────────────────────────────────────────────
@@ -758,6 +762,8 @@ async def spectral_stack(
         )
     except HTTPException:
         raise
+    except StackRefused as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         return StackResponse(valid=False, error=str(exc))
     return StackResponse(valid=True, **result)

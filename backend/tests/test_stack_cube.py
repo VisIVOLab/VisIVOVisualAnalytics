@@ -328,3 +328,83 @@ async def test_the_stack_route_answers_with_the_axis_and_unit(client, auth_heade
     assert body["valid"], body["error"]
     assert body["spectral_unit"] == "km/s" and body["spectral_type"] == "VRAD"
     assert body["bunit"] == "Jy/beam" and len(body["spectral_axis"]) == body["cols"] == NZ
+
+
+# ── Units, beams and spectral axes that differ ───────────────────────────────
+
+def test_cubes_in_different_brightness_units_are_refused_for_both_outputs(tmp_path):
+    from app.compute import StackRefused
+    data = np.ones((NZ, NY, NX), np.float32)
+    a = _cube(tmp_path / "a.fits", data)
+    b = _cube(tmp_path / "b.fits", data, BUNIT="K")
+    with pytest.raises(StackRefused, match=r"'K'.*'Jy/beam'|'Jy/beam'.*'K'"):
+        worker_stack([a, b], "mean", None)
+    with pytest.raises(StackRefused, match="different brightness units"):
+        check_stack_cubes([a, b])
+
+
+def test_another_spelling_of_the_same_unit_or_no_unit_is_not_a_mismatch(tmp_path):
+    data = np.ones((NZ, NY, NX), np.float32)
+    a = _cube(tmp_path / "a.fits", data)
+    b = _cube(tmp_path / "b.fits", data, BUNIT="Jy / beam")
+    c = _cube(tmp_path / "c.fits", data, BUNIT="")
+    assert worker_stack([a, b, c], "mean", None)["note"] == ""
+    assert check_stack_cubes([a, b, c]) == []
+
+
+def test_a_beam_that_differs_is_a_note_in_the_provenance_not_a_refusal(tmp_path):
+    data = np.ones((NZ, NY, NX), np.float32)
+    a = _cube(tmp_path / "a.fits", data, BMAJ=0.001, BMIN=0.0008, BPA=10.0)
+    b = _cube(tmp_path / "b.fits", data, BMAJ=0.002, BMIN=0.0008, BPA=10.0)
+    assert "another beam" in worker_stack([a, b], "mean", None)["note"]
+    out = str(tmp_path / "out.fits")
+    info = worker_stack_cube([a, b], out, "mean", None)
+    assert "another beam" in info["note"]
+    history = " ".join(str(h) for h in fits.getheader(out)["HISTORY"])
+    assert "another beam" in history
+
+
+@pytest.mark.parametrize("cards", [{"CRVAL3": 1010.0}, {"CDELT3": 10.0}, {"CTYPE3": "FREQ"},
+                                   {"CUNIT3": "m/s"}, {"RESTFRQ": 1.4e9}])
+def test_a_spectrum_of_cubes_on_other_spectral_axes_falls_back_to_channels(tmp_path, cards):
+    data = np.ones((NZ, NY, NX), np.float32)
+    a = _cube(tmp_path / "a.fits", data, RESTFRQ=1.42e9)
+    b = _cube(tmp_path / "b.fits", data, **{"RESTFRQ": 1.42e9, **cards})
+    result = worker_stack([a, b], "mean", None)
+    assert result["spectral_type"] == "CHANNEL" and result["spectral_unit"] == ""
+    assert result["spectral_axis"] == [float(i) for i in range(NZ)]
+    assert result["bunit"] == "Jy/beam"
+    assert "stacked channel by channel" in result["note"]
+    assert "spectral axis" in result["note"]
+    # Nothing is refused: the numbers are the stack of the channels.
+    assert result["cols"] == NZ
+
+
+def test_a_long_history_goes_over_several_cards(tmp_path):
+    data = np.ones((NZ, NY, NX), np.float32)
+    paths = [_cube(tmp_path / f"{'long' * 8}_{i}.fits", data) for i in range(3)]
+    out = str(tmp_path / "out.fits")
+    worker_stack_cube(paths, out, "mean", None)
+    history = [str(h) for h in fits.getheader(out)["HISTORY"]]
+    assert all(len(h) <= 72 for h in history)
+    assert len(history) >= 2
+    # Nothing is cut: the last cube's name is still in the cards.
+    assert f"{'long' * 8}_2.fits" in "".join(h.replace(" ", "") for h in history) or \
+        f"{'long' * 8}_2.fits" in " ".join(history)
+
+
+@pytest.mark.asyncio
+async def test_the_stack_routes_answer_422_for_cubes_in_different_units(
+        client, auth_headers, tmp_path, _isolated_exports):
+    data = np.ones((NZ, NY, NX), np.float32)
+    a = _cube(tmp_path / "a.fits", data)
+    b = _cube(tmp_path / "b.fits", data, BUNIT="K")
+    first_id, headers = await _session(client, auth_headers, a)
+    second_id = await _open(client, headers, b)
+    body = {"dataset_ids": [first_id, second_id], "method": "mean"}
+    spectrum = await client.post("/v1/spectral/stack", json=body, headers=headers)
+    cube = await client.post("/v1/tasks/stack_cube", json=body, headers=headers)
+    for resp in (spectrum, cube):
+        assert resp.status_code == 422
+        assert "different brightness units" in resp.json()["detail"]
+    assert not [p for p in _isolated_exports.iterdir() if p.is_file()]
