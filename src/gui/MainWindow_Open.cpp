@@ -1032,20 +1032,28 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
         if (hub)
             QTimer::singleShot(0, hub, &DataHubWidget::refreshStatus);
     };
-    // A compressed file is decompressed by a backend task, which the backend
-    // lists as "decompress": the open has reached it.
-    if (BackendClient::isCompressedFitsName(path))
-        noteOpenReachedBackend(record);
-    // Its own progress window (with Cancel) says what happens meanwhile.
+    // Its own progress strip (with Cancel) says what happens meanwhile: the busy indicator's
+    // "Opening…" steps aside from the moment the backend has a decompress task.
     std::optional<visivo::BusyPause> ownProgress;
     if (BackendClient::isCompressedFitsName(path))
-        ownProgress.emplace();
+        noteOpenReachedBackend(record);
     if (!m_decompressRun) {
         m_decompressRun = new ToolRun(this);
         ToolRunStrip::inStatusBar(this, m_decompressRun);
     }
+    // A new open starts from a clean strip: the reason an earlier decompression failed with
+    // would otherwise stay on it (a plain open, or a cached copy, never begins a run here).
+    // A run still in flight is left alone.
+    m_decompressRun->reset();
+    const auto taskStarted = [&]() {
+        // A compressed file is decompressed by a backend task, which the backend lists as
+        // "decompress": the open has reached it.
+        noteOpenReachedBackend(record);
+        ownProgress.emplace();
+        refreshHub();
+    };
     const visivo::DecompressBeforeOpenResult r = visivo::decompressBeforeOpen(
-            m_decompressRun, client, path, this->openRequestedAt(path), refreshHub);
+            m_decompressRun, client, path, this->openRequestedAt(path), taskStarted);
     ownProgress.reset();
     if (r.proceed)
         return true;

@@ -733,6 +733,22 @@ bool BackendClient::isCompressedFitsName(const QString &path)
     return isDatasetDirectory(path);
 }
 
+bool BackendClient::mayBeCompressedFits(const QString &path)
+{
+    if (isCompressedFitsName(path))
+        return true;
+    // The backend tells by content, not by name: gzip by its magic bytes, fpack by the
+    // image HDU's type, so "cube.gz.fits" or a plain-named "cube.fits" may be either. A FITS
+    // name is therefore asked about; the backend answers an ordinary file at once.
+    static const QStringList suffixes{ QStringLiteral(".fits"), QStringLiteral(".fit"),
+                                       QStringLiteral(".fts"), QStringLiteral(".gz") };
+    for (const QString &suffix : suffixes) {
+        if (path.endsWith(suffix, Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
+}
+
 namespace {
 QMutex &datasetDirectoriesMutex()
 {
@@ -854,6 +870,10 @@ QString BackendClient::decompressForOpen(const QString &path) const
     // An older backend has no route (it refuses compressed files on open, with
     // its own message); a missing file is a 404 too, and the open says so.
     if (!created.valid && (created.httpStatus == 404 || created.httpStatus == 405))
+        return {};
+    // A name that did not say "compressed" was only asked about (mayBeCompressedFits): if the
+    // question failed, the open goes on as it always did and says its own reason.
+    if (!created.valid && !isCompressedFitsName(path))
         return {};
     // Opened before (the copy is cached) or not compressed after all: the
     // backend says so in the create response, and there is nothing to follow.
