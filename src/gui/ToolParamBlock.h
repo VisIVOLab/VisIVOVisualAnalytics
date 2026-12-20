@@ -21,6 +21,8 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
+class ToolRun;
+class ToolRunStrip;
 
 class ToolParamBlock : public QWidget
 {
@@ -68,6 +70,14 @@ public:
     /// cannot run. @p error colours it as a problem.
     void setStatus(const QString &text, bool error = false);
 
+    /// Show @p run (the tool's current run, owned by its controller) in the block: a strip
+    /// under the buttons that stands in for them while the run shows, with the bar, the
+    /// elapsed time and Cancel (ToolRunStrip.h). The run outlives the block, so a tool
+    /// switched off and on again mid-run finds its run still on show.
+    ToolRunStrip *attachRun(ToolRun *run);
+    /// The strip made by attachRun(), or null.
+    ToolRunStrip *runStrip() const { return m_runStrip; }
+
     /// Grey the tool's buttons while a run is in flight, or when the cube cannot
     /// take one. @p reason is the buttons' tooltip while @p enabled is false.
     void setRunnable(bool enabled, const QString &reason = {});
@@ -91,6 +101,7 @@ private:
     QPointer<QFormLayout> m_form;   ///< the open section's rows, or null
     QPointer<QWidget> m_buttonHost;
     QPointer<QLabel> m_status;
+    ToolRunStrip *m_runStrip{ nullptr };   ///< a child of this block
     QVector<QPointer<QPushButton>> m_buttons;
 };
 

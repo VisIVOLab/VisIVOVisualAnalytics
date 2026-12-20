@@ -1,6 +1,6 @@
 #include "SnapshotCropDialog.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 
 #include <QCheckBox>
 #include <QDir>
@@ -13,7 +13,6 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QProgressDialog>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSignalBlocker>
@@ -109,6 +108,12 @@ SnapshotCropDialog::SnapshotCropDialog(Source source, QWidget *parent)
     m_openAfter->setChecked(true);
     outer->addWidget(m_openAfter);
 
+    // The plan and the copy are backend tasks: the strip, with Cancel, goes above the buttons.
+    m_run = new ToolRun(this);
+    auto *strip = new ToolRunStrip(this);
+    strip->attach(m_run);
+    outer->addWidget(strip);
+
     auto *buttons = new QHBoxLayout;
     m_update = new QPushButton(u"Update plan"_s, this);
     m_update->setToolTip(u"Count again what the copy would hold with the choices above."_s);
@@ -155,7 +160,6 @@ SnapshotCropDialog::~SnapshotCropDialog()
     // A run nobody will collect: the worker sends the DELETE as it sees this.
     if (m_control)
         m_control->requestAbort();
-    visivo::closeToolProgressSheet(m_progressSheet);
 }
 
 int SnapshotCropDialog::spatialFilterCount() const
@@ -340,8 +344,9 @@ void SnapshotCropDialog::runPlan()
     m_planText = u"Counting what the copy would hold…"_s;
     m_planLabel->setText(m_planText);
     m_control = std::make_shared<visivo::BackendTaskControl>();
-    m_progressSheet = visivo::showTaskProgressSheet(this, u"Counting the particles to copy"_s,
-                                                    m_control);
+    ToolRun::Options runOptions;
+    runOptions.control = m_control;
+    m_runId = m_run->begin(u"Counting the particles to copy"_s, runOptions);
     m_watcher.setFuture(QtConcurrent::run(
             [source = m_source, req, filters, control = m_control]() {
                 BackendClient client(source.backendUrl, source.backendToken);
@@ -385,17 +390,18 @@ void SnapshotCropDialog::fillLists(const crop::Plan &plan)
 void SnapshotCropDialog::onPlanFinished()
 {
     const Outcome outcome = m_watcher.result();
-    // Read before the sheet closes: closing it emits canceled().
     const bool stopped = outcome.cancelled;
-    visivo::closeToolProgressSheet(m_progressSheet);
     m_control.reset();
     this->setBusy(false);
     if (stopped) {
+        m_run->finish(m_runId, ToolRun::End::Cancelled, tr("Cancelled: nothing was counted."));
         m_planLabel->setText(u"Cancelled: nothing was counted."_s);
         return;
     }
     const crop::Result &result = outcome.result;
     // A refusal for size still carries the plan: the figures are what the user needs.
+    m_run->finish(m_runId, !result.valid && !result.tooLarge() ? ToolRun::End::Failed
+                                                              : ToolRun::End::Done);
     if (!result.valid && !result.tooLarge()) {
         m_planText = crop::refusalText(result);
         m_planLabel->setText(m_planText);
@@ -449,7 +455,9 @@ void SnapshotCropDialog::copy()
     m_copying = true;
     this->setStatus(u"Copying…"_s);
     m_control = std::make_shared<visivo::BackendTaskControl>();
-    m_progressSheet = visivo::showTaskProgressSheet(this, u"Copying the region"_s, m_control);
+    ToolRun::Options runOptions;
+    runOptions.control = m_control;
+    m_runId = m_run->begin(u"Copying the region"_s, runOptions);
     m_watcher.setFuture(QtConcurrent::run(
             [source = m_source, req, filters, folder, control = m_control]() {
                 BackendClient client(source.backendUrl, source.backendToken);
@@ -491,15 +499,18 @@ void SnapshotCropDialog::onCopyFinished()
 {
     const Outcome outcome = m_watcher.result();
     const bool stopped = outcome.cancelled;
-    visivo::closeToolProgressSheet(m_progressSheet);
     m_control.reset();
     m_copying = false;
     this->setBusy(false);
     if (stopped) {
+        m_run->finish(m_runId, ToolRun::End::Cancelled, tr("Cancelled: nothing was copied."));
         this->setStatus(u"Cancelled: nothing was copied."_s);
         return;
     }
     const crop::Result &result = outcome.result;
+    m_run->finish(m_runId, result.written() && outcome.downloadError.isEmpty()
+                                   ? ToolRun::End::Done
+                                   : ToolRun::End::Failed);
     if (!result.written()) {
         const QString text = crop::refusalText(result);
         this->setStatus(text);

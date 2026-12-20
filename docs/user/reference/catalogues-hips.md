@@ -377,7 +377,7 @@ backend the file goes from ALMA to that machine and nothing passes through yours
    disk is refused. Where the archive offers a cutout, tick *Ask the archive for
    a cutout*: give a position, a radius and, for a cube, a frequency range, and
    only that piece is fetched. ARI-L products are whole files (a `.fits.tgz` is
-   unpacked as it arrives). Cancel in the progress window stops the download and
+   unpacked as it arrives). Cancel on the progress strip stops the download and
    removes what was written.
 
 The product opens through the ordinary open, so every image or cube tool works

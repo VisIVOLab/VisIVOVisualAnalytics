@@ -330,6 +330,111 @@ BackendSaveMomentFitsResult BackendClient::exportMomentFitsFollowingTask(
     return result;
 }
 
+QJsonObject BackendClient::linewidthRequestBody(const QString &datasetId, int channelStart,
+                                                int channelEnd, bool maskEnabled, double threshold,
+                                                double restFreqHz, bool fast)
+{
+    QJsonObject body{
+            { QStringLiteral("dataset_id"),      datasetId },
+            { QStringLiteral("channel_start"),   channelStart },
+            { QStringLiteral("channel_end"),     channelEnd },
+            { QStringLiteral("mask_enabled"),    maskEnabled },
+            // The viewer's threshold is in the unit shown (issue #582); the file's is not.
+            { QStringLiteral("threshold_value"), threshold },
+            // The endpoint has accepted this since R-07 and the desktop never
+            // sent it, so every line-width map ran one scipy curve_fit per
+            // pixel (~10^6 of them on a 1046x952 cube), even when the user
+            // asked for the equivalent width, which needs no fit at all.
+            { QStringLiteral("fast"),            fast } };
+    // Velocity-axis cubes omit the rest frequency; frequency/wavelength axes supply it.
+    if (restFreqHz > 0.0)
+        body.insert(QStringLiteral("rest_freq_hz"), restFreqHz);
+    return body;
+}
+
+BackendTaskCreateResult BackendClient::createLinewidthTask(const QString &datasetId,
+                                                           int channelStart, int channelEnd,
+                                                           bool maskEnabled, float threshold,
+                                                           double restFreqHz, bool fast) const
+{
+    BackendTaskCreateResult result;
+    // Not while quitting: the quit would have to cancel it (TaskQuitDrain.h).
+    if (visivo::refuseTaskWhileQuitting(result.error))
+        return result;
+    QString error;
+    const QJsonDocument body(linewidthRequestBody(
+            datasetId, channelStart, channelEnd, maskEnabled,
+            static_cast<double>(threshold) / displayValueScale(datasetId), restFreqHz, fast));
+    const QByteArray payload =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/tasks/linewidth")), body, error,
+                        nullptr, &result.httpStatus);
+    if (!error.isEmpty()) {
+        result.error = error;
+        return result;
+    }
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    result.valid = object.value(QStringLiteral("valid")).toBool(false);
+    result.error = object.value(QStringLiteral("error")).toString();
+    result.taskId = object.value(QStringLiteral("task_id")).toString();
+    result.status = object.value(QStringLiteral("status")).toString();
+    result.cacheHit = object.value(QStringLiteral("cache_hit")).toBool(false);
+    return result;
+}
+
+namespace {
+/// One of the binary route's frames: 12-byte big-endian header (rows, cols, flags), then
+/// the float32 values as they came (little-endian, row-major).
+QByteArray linewidthFrame(int rows, int cols, const QByteArray &floats)
+{
+    QByteArray frame;
+    QDataStream header(&frame, QIODevice::WriteOnly);
+    header.setByteOrder(QDataStream::BigEndian);
+    header << static_cast<quint32>(rows) << static_cast<quint32>(cols) << static_cast<quint32>(0);
+    frame.append(floats);
+    return frame;
+}
+}  // namespace
+
+BackendLinewidthResult BackendClient::parseLinewidthTaskResult(const QJsonObject &result)
+{
+    BackendLinewidthResult out;
+    if (!result.value(QStringLiteral("valid")).toBool(false)) {
+        out.error = result.value(QStringLiteral("error")).toString();
+        if (out.error.isEmpty())
+            out.error = QStringLiteral("The backend returned no line-width map.");
+        return out;
+    }
+    const int width = result.value(QStringLiteral("width")).toInt();
+    const int height = result.value(QStringLiteral("height")).toInt();
+    const QByteArray fwhm = QByteArray::fromBase64(
+            result.value(QStringLiteral("fwhm_base64")).toString().toLatin1());
+    const QByteArray ew = QByteArray::fromBase64(
+            result.value(QStringLiteral("ew_base64")).toString().toLatin1());
+    const qsizetype expected = static_cast<qsizetype>(width) * height
+            * static_cast<qsizetype>(sizeof(float));
+    if (width <= 0 || height <= 0 || fwhm.size() != expected || ew.size() != expected) {
+        out.error = QStringLiteral("The line-width map the backend returned is incomplete.");
+        return out;
+    }
+    out.valid = true;
+    out.width = width;
+    out.height = height;
+    out.fwhmUnit = result.value(QStringLiteral("fwhm_unit")).toString();
+    out.ewUnit = result.value(QStringLiteral("ew_unit")).toString();
+    out.bunit = result.value(QStringLiteral("bunit")).toString();
+    out.fwhmRangeMin = result.value(QStringLiteral("fwhm_range_min")).toDouble();
+    out.fwhmRangeMax = result.value(QStringLiteral("fwhm_range_max")).toDouble();
+    out.ewRangeMin = result.value(QStringLiteral("ew_range_min")).toDouble();
+    out.ewRangeMax = result.value(QStringLiteral("ew_range_max")).toDouble();
+    // What the binary route sends as X-Linewidth-Notes: one line, the reasons joined.
+    QStringList notes;
+    for (const QJsonValue &w : result.value(QStringLiteral("warnings")).toArray())
+        notes << w.toString();
+    out.notes = notes.join(QStringLiteral(" | "));
+    out.binaryPayload = linewidthFrame(height, width, fwhm) + linewidthFrame(height, width, ew);
+    return out;
+}
+
 BackendHeaderPatchResult BackendClient::patchFitsHeader(
         const QString &path, const QList<BackendHeaderCardEdit> &cards,
         const QStringList &remove, const QString &outputBasename)

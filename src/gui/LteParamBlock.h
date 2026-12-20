@@ -33,7 +33,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QProgressDialog;
+class ToolRun;
 
 class LteParamBlock : public ToolParamBlock
 {
@@ -129,7 +129,7 @@ private:
 
     bool m_busy{ false };
     int m_requestId{ 0 };
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };   ///< the run its strip shows; a child of this block
 };
 
 #endif   // LteParamBlock_h

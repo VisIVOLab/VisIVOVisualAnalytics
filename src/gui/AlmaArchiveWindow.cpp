@@ -2,7 +2,7 @@
 
 #include "AlmaArchiveWindow.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "WindowCloseShortcut.h"
 #include "app/BackendTaskFollow.h"
 
@@ -82,7 +82,6 @@ AlmaArchiveWindow::~AlmaArchiveWindow()
     // file nobody will open.
     if (m_control)
         m_control->requestAbort();
-    visivo::closeToolProgressSheet(m_sheet);
 }
 
 void AlmaArchiveWindow::buildUi()
@@ -136,6 +135,12 @@ void AlmaArchiveWindow::buildUi()
     m_searchButton->setDefault(true);
     connect(m_searchButton, &QPushButton::clicked, this, &AlmaArchiveWindow::search);
     options->addWidget(m_searchButton);
+    // Progress and Cancel take the button's place while the archive answers.
+    m_searchRun = new ToolRun(this);
+    auto *searchStrip = new ToolRunStrip(this);
+    searchStrip->attach(m_searchRun);
+    searchStrip->replaceWhileShown(m_searchButton);
+    options->addWidget(searchStrip);
     layout->addLayout(options);
 
     // ── the results: observations, then the products of the one selected ─────
@@ -215,6 +220,11 @@ void AlmaArchiveWindow::buildUi()
     m_openButton->setEnabled(false);
     connect(m_openButton, &QPushButton::clicked, this, &AlmaArchiveWindow::openSelected);
     rightLayout->addWidget(m_openButton);
+    m_fetchRun = new ToolRun(this);
+    auto *fetchStrip = new ToolRunStrip(right);
+    fetchStrip->attach(m_fetchRun);
+    fetchStrip->replaceWhileShown(m_openButton);
+    rightLayout->addWidget(fetchStrip);
     rightLayout->addStretch(1);
 
     split->addWidget(left);
@@ -278,6 +288,17 @@ void AlmaArchiveWindow::search()
     setBusyForSearch(true);
     ++m_previewSerial;
     m_status->setText(u"Searching the ALMA archive…"_s);
+    // The query is a plain blocking request in a thread, so Cancel stops waiting
+    // and drops the answer.
+    ToolRunOptions searchOptions;
+    searchOptions.onCancel = [this]() {
+        // Let go of the thread's future: its late answer is never delivered, so a new
+        // search can start at once and supersede it.
+        m_searchWatcher.setFuture(QFuture<alma::SearchResult>());
+        setBusyForSearch(false);
+        m_status->setText(u"Search stopped."_s);
+    };
+    m_searchRunId = m_searchRun->begin(u"Searching the ALMA archive"_s, searchOptions);
     const QString url = m_backendUrl;
     const QString token = m_backendToken;
     m_searchWatcher.setFuture(QtConcurrent::run([url, token, request]() {
@@ -287,7 +308,12 @@ void AlmaArchiveWindow::search()
 
 void AlmaArchiveWindow::onSearchFinished()
 {
-    m_search = m_searchWatcher.result();
+    const auto answer = m_searchWatcher.result();
+    if (!m_searchRun->owns(m_searchRunId))
+        return;   // stopped by the user: the answer is dropped
+    m_search = answer;
+    m_searchRun->finish(m_searchRunId, m_search.valid ? ToolRun::End::Done : ToolRun::End::Failed,
+                        u"The search failed."_s);
     setBusyForSearch(false);
     m_observations->setRowCount(0);
     m_productTable->setRowCount(0);
@@ -561,11 +587,11 @@ void AlmaArchiveWindow::openSelected()
     m_fetching = true;
     updateOpenState();
     m_control = std::make_shared<visivo::BackendTaskControl>();
-    m_sheet = visivo::showTaskProgressSheet(
-            this,
-            cutting ? u"Asking the archive for a cutout of %1"_s.arg(product.name)
-                    : u"Fetching %1 to the backend"_s.arg(product.name),
-            m_control);
+    ToolRunOptions fetchOptions;
+    fetchOptions.control = m_control;
+    m_fetchRunId = m_fetchRun->begin(cutting ? u"Asking the archive for a cutout of %1"_s.arg(product.name)
+                                             : u"Fetching %1 to the backend"_s.arg(product.name),
+                                     fetchOptions);
     m_status->setText(cutting ? u"The archive is cutting %1…"_s.arg(product.name)
                               : u"Fetching %1…"_s.arg(product.name));
     const QString url = m_backendUrl;
@@ -581,12 +607,16 @@ void AlmaArchiveWindow::openSelected()
 void AlmaArchiveWindow::onFetchFinished()
 {
     const FetchOutcome outcome = m_fetchWatcher.result();
-    // Read before the sheet closes (closing it emits canceled()), and read
-    // again here: Cancel may have been pressed after the worker returned and
+    // Read again here: Cancel may have been pressed after the worker returned and
     // before this ran, and the user's request wins.
     const bool abortedHere = m_control && m_control->aborted();
-    visivo::closeToolProgressSheet(m_sheet);
     m_control.reset();
+    const bool cancelledRun = outcome.cancelled || abortedHere;
+    m_fetchRun->finish(m_fetchRunId,
+                       cancelledRun ? ToolRun::End::Cancelled
+                       : (outcome.result.valid && !outcome.result.path.isEmpty()) ? ToolRun::End::Done
+                                                                                    : ToolRun::End::Failed,
+                       cancelledRun ? u"Cancelled: nothing was kept."_s : QString());
     m_fetching = false;
     updateOpenState();
     if (outcome.cancelled || abortedHere) {

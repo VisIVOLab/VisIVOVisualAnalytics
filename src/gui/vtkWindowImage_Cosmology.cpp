@@ -14,6 +14,7 @@
 // opening that product's row puts the plot or the overlay back.
 
 #include "ToolRowText.h"
+#include "ToolRunStrip.h"
 #include "vtkWindowImage.h"
 #include "ui_vtkWindowImage.h"
 
@@ -86,6 +87,13 @@ void vtkWindowImage::setupMapTextureTools()
             u"This image: %1"_s.arg(QFileInfo(this->filepath).fileName()));
     m_skeletonSettings = new SkeletonSettings(this);
     m_skeletonSettings->hide();
+    // Progress and Cancel in the block, or in the status bar once the block is hidden.
+    m_angularPowerRun = new ToolRun(this);
+    ToolRunStrip::inStatusBar(this, m_angularPowerRun, ToolRunStrip::Role::Fallback);
+    m_angularPowerSettings->attachRun(m_angularPowerRun);
+    m_skeletonRun = new ToolRun(this);
+    ToolRunStrip::inStatusBar(this, m_skeletonRun, ToolRunStrip::Role::Fallback);
+    m_skeletonSettings->attachRun(m_skeletonRun);
     m_skeletonSettings->setSourceText(
             u"This image: %1"_s.arg(QFileInfo(this->filepath).fileName()));
 
@@ -136,7 +144,14 @@ void vtkWindowImage::runAngularPower()
     m_angularPowerBusy = true;
     if (m_angularPowerSettings)
         m_angularPowerSettings->setBusy(true);
-    statusBar()->showMessage(u"Computing the angular power spectrum on the backend…"_s);
+    // A plain blocking request in a thread: Cancel stops waiting and the answer is dropped.
+    ToolRunOptions runOptions;
+    runOptions.onCancel = [this]() {
+        m_angularPowerBusy = false;
+        if (m_angularPowerSettings)
+            m_angularPowerSettings->setBusy(false);
+    };
+    const quint64 runId = m_angularPowerRun->begin(u"Computing the angular power spectrum"_s, runOptions);
 
     const QString url = this->remoteBackendUrl;
     const QString token = this->remoteBackendToken;
@@ -145,11 +160,12 @@ void vtkWindowImage::runAngularPower()
     auto *watcher = new QFutureWatcher<BackendAngularPowerResult>(this);
     QPointer<vtkWindowImage> self(this);
     QObject::connect(watcher, &QFutureWatcher<BackendAngularPowerResult>::finished, this,
-                     [self, watcher, nBins]() {
+                     [self, watcher, nBins, runId]() {
         const BackendAngularPowerResult r = watcher->result();
         watcher->deleteLater();
-        if (!self)
+        if (!self || !self->m_angularPowerRun->owns(runId))
             return;
+        self->m_angularPowerRun->finish(runId, r.valid ? ToolRun::End::Done : ToolRun::End::Failed);
         self->m_angularPowerBusy = false;
         if (self->m_angularPowerSettings)
             self->m_angularPowerSettings->setBusy(false);
@@ -255,7 +271,13 @@ void vtkWindowImage::runSkeleton()
     m_skeletonBusy = true;
     if (m_skeletonSettings)
         m_skeletonSettings->setBusy(true);
-    statusBar()->showMessage(u"Tracing the skeleton on the backend…"_s);
+    ToolRunOptions runOptions;
+    runOptions.onCancel = [this]() {
+        m_skeletonBusy = false;
+        if (m_skeletonSettings)
+            m_skeletonSettings->setBusy(false);
+    };
+    const quint64 runId = m_skeletonRun->begin(u"Tracing the skeleton"_s, runOptions);
 
     const QString url = this->remoteBackendUrl;
     const QString token = this->remoteBackendToken;
@@ -264,11 +286,12 @@ void vtkWindowImage::runSkeleton()
     auto *watcher = new QFutureWatcher<BackendSkeletonResult>(this);
     QPointer<vtkWindowImage> self(this);
     QObject::connect(watcher, &QFutureWatcher<BackendSkeletonResult>::finished, this,
-                     [self, watcher, request, shown, scale]() {
+                     [self, watcher, request, shown, scale, runId]() {
         const BackendSkeletonResult r = watcher->result();
         watcher->deleteLater();
-        if (!self)
+        if (!self || !self->m_skeletonRun->owns(runId))
             return;
+        self->m_skeletonRun->finish(runId, r.valid ? ToolRun::End::Done : ToolRun::End::Failed);
         self->m_skeletonBusy = false;
         if (self->m_skeletonSettings)
             self->m_skeletonSettings->setBusy(false);

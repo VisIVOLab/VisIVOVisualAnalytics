@@ -27,7 +27,7 @@
 
 #include "KinematicModelBlock.h"
 #include "ToolRowText.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "theme/ToolDialogStyle.h"
 #include "ui_vtkWindowCube.h"
 
@@ -76,7 +76,6 @@
 #include <QScrollArea>
 #include <QStatusBar>
 #include <QStandardPaths>
-#include <QProgressDialog>
 #include <QPointer>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -279,6 +278,7 @@ void vtkWindowCube::setKinematicToolOn(bool on)
                          &vtkWindowCube::runKinematicOverlay);
         QObject::connect(block, &KinematicModelBlock::fitRequested, this,
                          &vtkWindowCube::runKinematicFit);
+        block->attachRun(this->toolRun(m_kinematicRun));
         m_kinematicBuild = block;
         m_kinFitBtn = block->fitButton();
         m_kinFitInfo = block->fitInfo();
@@ -291,7 +291,8 @@ void vtkWindowCube::runKinematicFit()
 {
     using visivo::kinematic::Ring;
     QPointer<KinematicModelBlock> block = m_kinematicBuild;
-    if (!block || this->m_lassoMaskBytes.isEmpty() || this->m_kinFitRunning)
+    if (!block || this->m_lassoMaskBytes.isEmpty() || this->m_kinFitRunning
+        || this->m_kinematicBusy)   // the fit and the model build share one strip
         return;
     this->m_kinFitRunning = true;
     block->fitButton()->setEnabled(false);
@@ -310,15 +311,26 @@ void vtkWindowCube::runKinematicFit()
     // body, with the ROI its own grow answers (LassoReplay), so the record
     // carries the fit's parameters only.
     const ReplayStep fitCall = visivo::lassoFitStep(sigma, minRingPix);
-    QPointer<QProgressDialog> sheet =
-            visivo::showToolProgressSheet(this, u"Fitting the selection"_s);
+    // One synchronous request: Cancel stops waiting and frees the tool; the fit runs on to
+    // its end on the backend and its answer is dropped.
+    ToolRun *run = this->toolRun(m_kinematicRun);
+    QPointer<vtkWindowCube> window(this);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [window]() {
+        if (!window)
+            return;
+        window->m_kinFitRequest = nullptr;
+        window->m_kinFitRunning = false;
+        window->refreshKinematicFitAvailability();
+    };
+    const quint64 runId = run->begin(tr("Fitting the selection"), runOptions);
     auto *watcher = new QFutureWatcher<BackendKinematicFitResult>(block);
     // Switching the tool off mid-fit deletes the watcher with the block, and its result is
     // never handled: the request is over either way.
     this->m_kinFitRequest = watcher;
-    QObject::connect(watcher, &QObject::destroyed, this, [this, watcher, sheet]() {
-        if (sheet)
-            sheet->close();   // the tool was switched off mid-fit: the sheet has no result to wait for
+    QObject::connect(watcher, &QObject::destroyed, this, [this, watcher, run, runId]() {
+        // The tool was switched off mid-fit: there is no result to wait for.
+        run->finish(runId, ToolRun::End::Cancelled, tr("Stopped: the tool was switched off."));
         if (this->m_kinFitRequest != watcher)
             return;   // an older request, long handled
         this->m_kinFitRequest = nullptr;
@@ -329,8 +341,8 @@ void vtkWindowCube::runKinematicFit()
                      [=]() {
         const BackendKinematicFitResult r = watcher->result();
         watcher->deleteLater();
-        if (sheet)
-            sheet->close();
+        if (!run->owns(runId))
+            return;   // the user stopped waiting (Cancel): the answer is not wanted
         if (this->m_kinFitRequest == watcher)
             this->m_kinFitRequest = nullptr;
         this->m_kinFitRunning = false;
@@ -341,15 +353,19 @@ void vtkWindowCube::runKinematicFit()
             || this->m_lassoMaskOrigin[0] != o[0] || this->m_lassoMaskOrigin[1] != o[1]
             || this->m_lassoMaskOrigin[2] != o[2] || this->m_lassoMaskDims[0] != d[0]
             || this->m_lassoMaskDims[1] != d[1] || this->m_lassoMaskDims[2] != d[2]) {
+            run->finish(runId, ToolRun::End::Failed,
+                        tr("The selection changed while it was being fitted. Fit it again."));
             QMessageBox::information(this, u"Kinematic Model"_s,
                     u"The selection changed while it was being fitted. Fit it again."_s);
             return;
         }
         if (!r.valid) {
+            run->finish(runId, ToolRun::End::Failed, tr("The fit failed."));
             QMessageBox::warning(this, u"Kinematic Model"_s,
                                  u"The fit failed:\n\n%1"_s.arg(r.error));
             return;
         }
+        run->finish(runId, ToolRun::End::Done);
         KinematicModelBlock::Model fit;
         fit.x0 = r.x0;
         fit.y0 = r.y0;
@@ -384,7 +400,7 @@ void vtkWindowCube::runKinematicOverlay()
     // sheet stayed on screen forever and its result was dropped
     // (reproduced in a Qt harness). The flag is held until the result has been
     // HANDLED, not until the worker stops.
-    if (!block || this->m_kinematicBusy)
+    if (!block || this->m_kinematicBusy || this->m_kinFitRunning)
         return;
     // The model as typed, the per-ring table validated so a mistyped cell is not a zero.
     KinematicModelBlock::Model m;
@@ -421,8 +437,25 @@ void vtkWindowCube::runKinematicOverlay()
     if (this->m_actKinematicModel)
         this->m_actKinematicModel->setEnabled(false);
     this->statusBar()->showMessage(u"Building tilted-ring kinematic model…"_s);
-    this->m_kinematicSheet = visivo::showToolProgressSheet(
-            this, u"Building the tilted-ring model"_s);
+    // One synchronous request: Cancel stops waiting and frees the tool; the result that
+    // arrives later is dropped (onKinematicModelReady).
+    {
+        QPointer<vtkWindowCube> window(this);
+        ToolRun::Options runOptions;
+        runOptions.onCancel = [window]() {
+            if (!window)
+                return;
+            window->m_kinematicBusy = false;
+            if (window->m_actKinematicModel)
+                window->m_actKinematicModel->setEnabled(true);
+            if (window->m_kinematicBuild)
+                window->m_kinematicBuild->setBusy(false);
+            window->statusBar()->clearMessage();
+            window->refreshKinematicFitAvailability();
+        };
+        this->m_kinematicRunId = this->toolRun(m_kinematicRun)->begin(
+                tr("Building the tilted-ring model"), runOptions);
+    }
     // The model as the product row and the comparator say it.
     const QString modelText = rings.isEmpty()
             ? u"flat disc: centre (%1, %2), PA %3°, i %4°, V_rot %5, r_max %6, V_sys %7"_s
@@ -542,7 +575,7 @@ void vtkWindowCube::refreshKinematicFitAvailability()
     const bool haveSelection = !this->m_lassoMaskBytes.isEmpty();
     const bool growing = this->m_lassoSelectWatcher.isRunning()
             || this->m_lassoLevelsWatcher.isRunning() || this->m_lassoPendingRegrow;
-    m_kinFitBtn->setEnabled(haveSelection && !growing && !m_kinFitRunning);
+    m_kinFitBtn->setEnabled(haveSelection && !growing && !m_kinFitRunning && !m_kinematicBusy);
     // Keep a fit's summary; replace only the instructions.
     if (!m_kinFitInfo->property("fitShown").toBool())
         m_kinFitInfo->setText(haveSelection
@@ -692,21 +725,26 @@ void vtkWindowCube::publishKinematicFit(const BackendKinematicFitResult &r,
 
 void vtkWindowCube::onKinematicModelReady()
 {
+    // The user stopped waiting (Cancel): the answer is not wanted, and the tool was freed then.
+    if (!this->m_kinematicRun || !this->m_kinematicRun->owns(this->m_kinematicRunId))
+        return;
     if (this->m_actKinematicModel)
         this->m_actKinematicModel->setEnabled(true);
 
     this->m_kinematicBusy = false;
     if (this->m_kinematicBuild)
         this->m_kinematicBuild->setBusy(false);
-    visivo::closeToolProgressSheet(this->m_kinematicSheet);
     const RemoteKinematicModelResult result = this->m_kinematicWatcher.result();
     this->statusBar()->clearMessage();
 
     if (!result.valid) {
+        this->m_kinematicRun->finish(this->m_kinematicRunId, ToolRun::End::Failed,
+                                     tr("The model could not be built."));
         QMessageBox::warning(this, u"Kinematic Model"_s,
                              u"Model build failed: %1"_s.arg(result.errorMessage));
         return;
     }
+    this->m_kinematicRun->finish(this->m_kinematicRunId, ToolRun::End::Done);
     if (result.empty) {
         QMessageBox::information(
                 this, u"Kinematic Model"_s,

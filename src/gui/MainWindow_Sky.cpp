@@ -32,7 +32,7 @@
 #include "McutoutJobDialog.h"
 #include "SourceTableDialog.h"
 #include "VLKBInventoryTree.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "VlkbPosString.h"
 #include "SkavaSearchPanel.h"
 #include "../skava/SkavaClient.h"
@@ -487,8 +487,8 @@ void MainWindow::openSourceTableCutouts()
 void MainWindow::queryVlkb()
 {
     if (m_vlkbQueryWatchdog && m_vlkbQueryWatchdog->isActive()) {
-        // A second query would replace the sheet and the watchdog connection,
-        // and the first one's completion would then close the second's sheet.
+        // A second query would replace the run and the watchdog connection,
+        // and the first one's completion would then end the second's run.
         QMessageBox::information(this, u"VLKB"_s,
                                  u"A VLKB query is already running."_s);
         return;
@@ -518,21 +518,34 @@ void MainWindow::queryVlkb()
 
     ui->btnQuery->setEnabled(false);
     // A query over a crowded region takes seconds, and a disabled button is not
-    // feedback: the panel sat there looking broken.
-    m_vlkbQuerySheet = visivo::showToolProgressSheet(this, u"Querying the VLKB archive"_s);
-
+    // feedback: the panel sat there looking broken. The run strip takes the button's place.
     auto *svc = new VlkbQueryService(this->settings->getVLKBUrl(), this->auth, this);
+    // Cancel stops waiting: deleting the service drops its request with it, and nothing it
+    // would have said is heard.
+    QPointer<VlkbQueryService> svcGuard(svc);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [this, svcGuard]() {
+        if (m_vlkbQueryWatchdog)
+            m_vlkbQueryWatchdog->stop();
+        ui->btnQuery->setEnabled(true);
+        if (svcGuard) {
+            svcGuard->disconnect(this);
+            svcGuard->deleteLater();
+        }
+    };
+    const quint64 runId = m_vlkbQueryRun->begin(u"Querying the VLKB archive"_s, runOptions);
 
     // Neither signal is guaranteed to arrive: a connection that stalls leaves
     // the service waiting for ever, and with it the disabled button and the
-    // progress sheet. The watchdog ends that, and says so.
+    // run strip. The watchdog ends that, and says so.
     if (!m_vlkbQueryWatchdog) {
         m_vlkbQueryWatchdog = new QTimer(this);
         m_vlkbQueryWatchdog->setSingleShot(true);
     }
     m_vlkbQueryWatchdog->disconnect();
-    QObject::connect(m_vlkbQueryWatchdog, &QTimer::timeout, this, [this, svc]() {
-        visivo::closeToolProgressSheet(m_vlkbQuerySheet);
+    QObject::connect(m_vlkbQueryWatchdog, &QTimer::timeout, this, [this, svc, runId]() {
+        m_vlkbQueryRun->finish(runId, ToolRun::End::Failed,
+                               u"The VLKB archive did not answer."_s);
         ui->btnQuery->setEnabled(true);
         svc->disconnect(this);
         svc->deleteLater();
@@ -544,9 +557,9 @@ void MainWindow::queryVlkb()
 
     // On success — show the inventory tree; svc lives until it emits.
     QObject::connect(svc, &VlkbQueryService::searchFinished, this,
-                     [this, svc, posStr](const QByteArray &votable) {
+                     [this, svc, posStr, runId](const QByteArray &votable) {
                          m_vlkbQueryWatchdog->stop();
-                         visivo::closeToolProgressSheet(m_vlkbQuerySheet);
+                         m_vlkbQueryRun->finish(runId, ToolRun::End::Done);
                          ui->btnQuery->setEnabled(true);
                          svc->deleteLater();
 
@@ -604,9 +617,10 @@ void MainWindow::queryVlkb()
                      });
 
     QObject::connect(svc, &VlkbQueryService::searchFailed, this,
-                     [this, svc](const QString &err) {
+                     [this, svc, runId](const QString &err) {
                          m_vlkbQueryWatchdog->stop();
-                         visivo::closeToolProgressSheet(m_vlkbQuerySheet);
+                         m_vlkbQueryRun->finish(runId, ToolRun::End::Failed,
+                                                u"The VLKB query failed."_s);
                          ui->btnQuery->setEnabled(true);
                          svc->deleteLater();
                          QMessageBox queryBox(QMessageBox::Critical, u"VLKB query failed"_s,

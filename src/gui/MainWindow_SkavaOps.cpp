@@ -12,6 +12,7 @@
 #include "../skava/NodeSoda.h"
 #include "../skava/SkavaClient.h"
 #include "SkavaSourceFindDialog.h"
+#include "ToolRunStrip.h"
 #include "app/BackendClient.h"
 #include "app/FinderTaskRun.h"
 #include "vtkWindowCatalogue3D.h"
@@ -27,11 +28,13 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMainWindow>
 #include <QMessageBox>
-#include <QProgressDialog>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QThread>
 #include <QtConcurrentRun>
 
@@ -44,36 +47,37 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-/// Run @p work on a worker thread behind a cancellable progress dialog and
-/// hand the result to @p done on the UI thread. Cancel sets the flag the
-/// worker watches: a job on a node is aborted there, not just forgotten.
+/// Run @p work on a worker thread behind a cancellable progress strip in the
+/// window's status bar and hand the result to @p done on the UI thread. Cancel
+/// sets the flag the worker watches: a job on a node is aborted there, not just
+/// forgotten, and its answer is dropped.
 template <typename T>
 void runJobWithProgress(QWidget *parent, const QString &title, const QString &label,
                         std::function<T(std::atomic_bool *)> work,
                         std::function<void(const T &)> done)
 {
     auto cancel = std::make_shared<std::atomic_bool>(false);
-    auto *progress = new QProgressDialog(label, QObject::tr("Cancel"), 0, 0, parent);
-    progress->setWindowTitle(title);
-    progress->setWindowModality(Qt::WindowModal);
-    progress->setMinimumDuration(400);
-    progress->setAttribute(Qt::WA_DeleteOnClose);
+    auto *window = qobject_cast<QMainWindow *>(parent->window());
+    ToolRun *run = ToolRunStrip::statusBarRun(window, u"skavaRun:"_s + title);
+    if (run->running()) {
+        window->statusBar()->showMessage(title + u" is already running; wait for it or cancel it."_s, 6000);
+        return;
+    }
+    ToolRunOptions options;
+    options.onCancel = [cancel]() { cancel->store(true); };
+    const quint64 runId = run->begin(label, options);
+    const QPointer<ToolRun> runGuard(run);
     auto *watcher = new QFutureWatcher<T>(parent);
     // The window going away (the application quitting) is a cancel too:
     // the worker must not keep a job alive that nobody will read.
     QObject::connect(parent, &QObject::destroyed, [cancel]() { cancel->store(true); });
-    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress, cancel]() {
-        cancel->store(true);      // the worker aborts the job and returns; nobody reads the result
-        QObject::disconnect(watcher, nullptr, nullptr, nullptr);
-        watcher->deleteLater();
-        // Cancel only hides the dialog (QProgressDialog::cancel → reset/hide), so
-        // WA_DeleteOnClose never fires on this path: free it explicitly.
-        progress->deleteLater();
-    });
-    QObject::connect(watcher, &QFutureWatcher<T>::finished, parent, [watcher, progress, done]() {
+    QObject::connect(watcher, &QFutureWatcher<T>::finished, parent,
+                     [watcher, runGuard, runId, done]() {
         const T result = watcher->result();
         watcher->deleteLater();
-        progress->close();
+        if (!runGuard || !runGuard->owns(runId))
+            return;   // cancelled: nobody reads the result
+        runGuard->finish(runId, ToolRun::End::Done);
         done(result);
     });
     watcher->setFuture(QtConcurrent::run([work, cancel]() { return work(cancel.get()); }));

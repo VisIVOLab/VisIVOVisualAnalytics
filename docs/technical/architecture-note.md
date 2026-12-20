@@ -391,95 +391,39 @@ Three fixes to the same complaint ("the log tells me nothing while a tool runs")
   completion. The announcement is suppressed on a 429 retry, so the line belongs
   to the attempt the user triggered.
 
-### Closing a tool window while it computes
+### "Is anything happening?" — inline progress with Cancel
 
-Every compute dialog had the same `closeEvent`: `event->accept()`, with a comment
-noting that the worker finishes on the thread pool and the `finished` handler
-discards the result because its `QPointer` to the dialog is null. All accurate,
-and entirely silent. What actually happens:
+Every tool that can take more than a moment shows its progress where it was
+started, never in a modal sheet. One model and one view do it
+(`src/gui/ToolRunStrip.h`):
 
-- the computation **keeps running**, on the backend to completion, holding one of
-  the session's compute slots, and its result is thrown away;
-- it **cannot be cancelled**: these are synchronous POSTs with no cancel route,
-  and the backend's process-pool children cannot be killed from Python (the note
-  in `dependencies.py`). Nothing leaks as an OS zombie — the work finishes
-  unobserved;
-- while it runs it is now visible in "N running" and in Diagnostics.
+- `ToolRun` is the state machine of one tool run (idle, running, done, failed,
+  cancelled). It belongs to a controller, window or dialog and outlives any block.
+- `ToolRunStrip` is a view of it: an indeterminate bar (determinate where the
+  backend counts something, as the decompression of a `.fits.gz` does), what is
+  being done, the elapsed time and Cancel. It takes the place of the block's
+  Compute button while the run goes on. A run that ends within 400 ms (counted
+  from the user's request) never shows it.
+- Where it lives: in the Inspector block of a block tool (`ToolParamBlock::attachRun`),
+  in the dialog of a dialog tool, in the window's status bar for an action with
+  neither (an archive query, opening a compressed file). A block switched off
+  during a run leaves its run visible: a fallback strip in the status bar appears
+  only when no block strip is on screen.
+- Cancel of a backend task asks its worker to stop (`DELETE /v1/tasks/{id}`,
+  cooperative stop file). A synchronous request cannot be told to stop: Cancel
+  stops waiting, frees the tool and discards the late answer ("Stopped: the result
+  was discarded."); when that answer made a backend dataset, it is closed.
+- A completion handler first asks `run->owns(runId)`: when the run was cancelled or
+  replaced, the answer is dropped. `finish()` then closes the strip with the
+  outcome; a tool closes on success and stays open on failure or cancel (#996).
 
-`ToolDialogClose.h` holds that explanation once, and `LinewidthDialog`,
-`BaselineDialog`, `StackDialog` and `SourceFindDialog` ask before discarding
-("Close and Discard" / "Keep Waiting", the latter the default). The two that had
-no `closeEvent` at all also had no busy flag; `setUiBusy()` — the one place that
-already knew — now sets one.
+The per-pixel line-width fit is a backend task (`POST /v1/tasks/linewidth`) for
+that reason: its chunks share one stop file, so Cancel stops every chunk and the
+fit leaves nothing running.
 
-The real fix, deferred: hand the request to something that outlives the dialog,
-so closing it yields the map instead of wasting the compute. The result already
-opens in its own window, so nothing but ownership stands in the way.
-
-### "Is anything happening?" — one progress affordance
-
-The tools had grown three answers. Stack and Source Finding put up a
-window-modal `QProgressDialog` (on macOS a sheet out of the title bar, the one
-users actually noticed); Line-width and Baseline wrote into their own dialog's
-status bar; Compute Moment closed its dialog *first* and then reported into the
-**cube window's** status bar, bottom-left, away from where the user had just
-been working. Same operation, three places to look.
-
-`ToolProgressSheet.h` is now the only way to make one, and every tool that runs
-a backend compute follows the same shape:
-
-> **The settings window stays open across the run, and the sheet goes on IT.**
-> The action button starts the work instead of closing the window; the sheet is
-> window-modal on that window, so it both reports the work and blocks the
-> controls underneath for the duration; when the result lands the same window is
-> still there to run again with different parameters.
-
-Line-width, Baseline, Stack and Source Finding already worked that way. Compute
-Moment, Estimate Noise, Export Sub-Cube, Mask 3-D Region and Kinematic Model
-Overlay did not: they were `QDialog::exec()` prompts that closed on Accept, so
-the compute they started had no window of its own and its only sign of life was
-a line in the *cube window's* status bar, bottom-left, away from where the user
-had just been working (user report). They are persistent windows now.
-
-Two of them also asked **twice**. Export Sub-Cube prompted for bounds, closed,
-then prompted for a filename; Mask 3-D Region prompted for bounds, closed, then
-asked for the mask mode — and it borrowed the export's dialog verbatim, so it
-opened a window titled "Export Sub-Cube as FITS" that described exporting. Both
-now have one window with every parameter in it (`CubeBoxToolDialog`, shared by
-the two tools that act on a 3-D box, with per-tool title, hint, action verb and
-extra field).
-
-The remaining exceptions are **Export Current Channel as 2-D FITS** and **Export
-Moment Map as FITS**, which take one filename and nothing else and so have no
-settings window to host a sheet. They are not always fast, and the note that
-used to sit here (0.01–0.03 s, therefore never a sheet) generalised one
-measurement on a small cube: `worker_moment_save_fits` RE-COMPUTES the moment,
-auto-thresholding included, rather than serialising the map already on screen,
-so on a large cube, a queued backend or slow storage it can pass 400 ms easily.
-They are simply not converted yet. **Export Movie** keeps its own determinate progress dialog:
-it is the one operation that can actually report per-frame progress, and a real
-percentage beats the shared spinner. **Channel Maps** opens a window that *is*
-the result rather than computing into one.
-
-Three properties of the sheet are deliberate:
-
-- **Indeterminate.** No backend compute reports per-chunk progress yet, and a
-  fabricated percentage is worse than an honest spinner. (The missing piece is
-  unchanged: line-width dispatches N chunks and reports none of them, which
-  needs a channel back to the dialog, not just a log line.)
-- **No Cancel button.** The compute keeps running on the backend whether or not
-  the client watches, so a Cancel that merely hid the sheet would be a lie.
-  Note this does not make the sheet un-dismissable: Escape still closes it
-  (measured), and the settings windows converted below do not route their own
-  close through `confirmAbandonRunningCompute`. Dismissing either does not
-  cancel anything and does not lose the result — the completion handler still
-  runs, clears the status line and shows the outcome, parented to the viewer
-  when its dialog is gone.
-- **Interactive paths only.** `MomentMapController::dispatch()` is also the
-  copilot's entry point, so the sheet is created in `startComputation()` and
-  `dispatch()` only closes whatever it finds. An agent-driven compute must not
-  put a modal sheet in the user's way. It is closed *after* the staleness check,
-  so a superseded result cannot close the sheet of the request that replaced it.
+What still opens a box is a result, not progress: a failure is put in front by
+`visivo::showTaskFailure()` (`TaskFailureBox.h`), and a file or colour picker is a
+sheet by nature (below).
 
 **File and colour pickers** a viewer opens go through two shared helpers, `runFileSheet`
 (`FileSheet.h`) and `runColourSheet` (`ColourSheet.h`). Each is a window-modal dialog of the
@@ -489,19 +433,8 @@ next key window to the system, which gave it to the Data Hub (#836, #855, #886).
 picker is the Qt-drawn `QColorDialog` (the native macOS colour panel cannot be a sheet). A new
 colour picker in a viewer calls `runColourSheet`, not `QColorDialog::getColor`.
 
-A backend **task** gets a different sheet, `showTaskProgressSheet()`: the work
-can be stopped (`DELETE /v1/tasks/{id}`), so it has a Cancel button and shows
-the task's state and elapsed time, and it is a non-modal tool window, so the
-application menu, Quit included, stays usable while it runs. The decompression
-of a `.fits.gz` counts its bytes and is the one sheet with a determinate bar.
-
-It is armed with `setValue(0)`, **not** `show()`. `show()` puts the sheet up at
-once, which defeats `minimumDuration` and flashes a sheet at every fast compute
-(measured: visible after 50 ms). `setValue()` arms QProgressDialog's own delayed
-timer, and because that timer belongs to the dialog, closing it cancels the
-pending show. A hand-rolled `QTimer::singleShot(400, …, show)` does not: measured
-in an offscreen Qt harness, it re-showed a sheet the completion handler had
-already closed.
+Quitting: `TaskQuitDrain` aborts every followed task, and a `ToolRun` that is
+running when its owner goes away aborts its task too.
 
 ---
 
@@ -2028,7 +1961,7 @@ nothing would ever have freed them. **Region needs no section**: its only
 preview during the drag, not standing state - its real parameters are the drawn
 geometry, which is provenance. Tools that already own a persistent dialog — Moment Map Settings,
 Export Sub-Cube, the noise region — keep it: the dialog hosts their progress
-sheet, and duplicating their parameters in the tab would be two sources of truth.
+strip, and duplicating their parameters in the tab would be two sources of truth.
 For those the tab is the read-only half, after the fact.
 
 ### Region bounds: a circle is a centre and a rim, not two corners
@@ -2486,8 +2419,8 @@ of them relabel the primary (*Export…*, *Overlay*) and the rest read *OK*.
 primary/secondary buttons and a verb label like the family above.
 
 The pickers that *launch a computation* are **no longer modal** — Export
-Sub-Cube / Mask 3-D Region (`CubeBoxToolDialog`) stay open and host the progress
-sheet themselves, so the modal sheet appears on the dialog the user is looking at
+Sub-Cube / Mask 3-D Region (`CubeBoxToolDialog`) stay open and host their
+progress strip themselves, so it appears on the dialog the user is looking at
 rather than on the cube window behind it.
 
 **Analysis tools in the Inspector (issue #685).** The parameters of the most
@@ -2499,7 +2432,7 @@ run by `MomentMapController`), Estimate Noise (`NoiseRegionBlock`,
 (`IsoLevelsPanel`). Each is a checkable entry of `cubeTools()`; switching it on
 mounts its block through `claimToolSettings` (`mountToolBlock` in
 `vtkWindowCube_ToolParams.cpp`), switching it off releases and deletes it. The
-progress sheet of a run goes on the cube window. What a result needs a window
+progress strip of a run goes in the block or the window status bar. What a result needs a window
 for stays one (the channel-map mosaic, the noise result).
 
 Window titles are Title Case throughout ("Stack Cubes", "Color Maps",

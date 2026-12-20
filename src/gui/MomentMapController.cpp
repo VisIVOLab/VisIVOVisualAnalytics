@@ -8,7 +8,7 @@
 #include "ToolRowText.h"
 
 #include "MomentToolBlock.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 
 #include "AnalysisParamStore.h"
 #include "app/DiagnosticsManager.h"
@@ -142,6 +142,7 @@ void MomentMapController::showBlock(int order)
     auto *block = new MomentToolBlock(m_depth, describeMomentScope(m_backendUrl), m_parentWindow);
     block->hide();   // the window mounts it
     m_block = block;
+    block->attachRun(this->run());
     ++m_blockSession;
     if (m_noiseSigma > 0.0)
         block->setNoiseEstimate(m_noiseSigma, m_noiseWhere);
@@ -187,6 +188,9 @@ void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
     if (m_block)
         m_block->setBusy(true);
     m_taskControl = std::make_shared<visivo::BackendTaskControl>();
+    ToolRun::Options runOptions;
+    runOptions.control = m_taskControl;
+    const quint64 runId = this->run()->begin(u"Computing the moment map"_s, runOptions);
 
     // Notify immediately so vtkWindowCube can disable moment actions.
     if (m_onRunFinished) {
@@ -207,7 +211,7 @@ void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
     QPointer<MomentMapController> self(this);
     auto *watcher = new QFutureWatcher<MomentMapComputeResult>();
     QObject::connect(watcher, &QFutureWatcher<MomentMapComputeResult>::finished,
-                     watcher, [self, watcher, requestId, config, fromBlock]() {
+                     watcher, [self, watcher, requestId, runId, config, fromBlock]() {
         const auto result = watcher->result();
         watcher->deleteLater();
 
@@ -218,10 +222,6 @@ void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
         if (requestId != self->m_currentRequestId) {
             return; // stale result from a superseded request – discard
         }
-        // After the staleness check, never before: a superseded result must not
-        // close the sheet belonging to the request that replaced it.
-        visivo::closeToolProgressSheet(self->m_progressSheet);
-
         self->m_busy = false;
         if (self->m_block)
             self->m_block->setBusy(false);
@@ -235,6 +235,8 @@ void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
             // Asked for by the user: said in the status bar and the log, not
             // raised as an error.
             self->m_lastError = u"MomentMap M%1: cancelled."_s.arg(config.order);
+            self->run()->finish(runId, ToolRun::End::Cancelled,
+                                u"Cancelled: no moment map was made."_s);
             if (auto *win = qobject_cast<QMainWindow *>(self->m_parentWindow))
                 win->statusBar()->showMessage(u"Moment map cancelled. %1"_s.arg(result.errorMessage));
             DiagnosticsManager::instance()->publish(
@@ -248,6 +250,9 @@ void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
             self->m_lastError = result.errorMessage.isEmpty()
                     ? u"MomentMap M%1: backend returned an error with no detail."_s.arg(config.order)
                     : u"MomentMap M%1: %2"_s.arg(config.order).arg(result.errorMessage);
+            self->run()->finish(runId, ToolRun::End::Failed,
+                                result.errorMessage.isEmpty() ? self->m_lastError
+                                                              : result.errorMessage);
             if (auto *win = qobject_cast<QMainWindow *>(self->m_parentWindow)) {
                 win->statusBar()->showMessage(self->m_lastError);
             }
@@ -259,6 +264,7 @@ void MomentMapController::dispatch(const Config &config, quint64 fromBlock)
             return;
         }
         self->m_lastError.clear();
+        self->run()->finish(runId, ToolRun::End::Done);
         DiagnosticsManager::instance()->publish(
                 DiagnosticsLevel::Info, DiagnosticsCategory::Scientific,
                 QStringLiteral("MomentMapController"),
@@ -369,15 +375,20 @@ void MomentMapController::computeFromBlock()
                               visivo::moment::toSaved(config, this->displayScale()));
 
     emit this->computationStarted(config);
+    // The run's Cancel aborts the task; the run's end ends the strip. The tool can be
+    // switched off while the moment runs: the window's status bar then shows the run. A
+    // second Compute meanwhile is refused above.
     this->dispatch(config, m_blockSession);
-    // After dispatch(), which made this run's task control; the sheet's Cancel
-    // aborts it, and the run's end closes the sheet (no result handler can run
-    // before control returns to the event loop). The sheet is not modal (Quit
-    // stays reachable on macOS, #133), so the tool can be switched off while the
-    // moment runs: the sheet belongs to the cube window, which receives the map.
-    // A second Compute meanwhile is refused above.
-    m_progressSheet = visivo::showTaskProgressSheet(m_parentWindow, u"Computing the moment map"_s,
-                                                    m_taskControl);
+}
+
+ToolRun *MomentMapController::run()
+{
+    if (!m_run) {
+        m_run = new ToolRun(this);
+        if (auto *window = qobject_cast<QMainWindow *>(m_parentWindow))
+            ToolRunStrip::inStatusBar(window, m_run, ToolRunStrip::Role::Fallback);
+    }
+    return m_run;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

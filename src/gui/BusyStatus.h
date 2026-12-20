@@ -3,7 +3,7 @@
 // BusyStatus.h
 // The one busy indicator of a window (issue #159): for an operation that can
 // take more than a moment and reports no progress of its own (a progress
-// window with Cancel is for those that do, ToolProgressSheet.h). While an
+// window with Cancel, ToolRunStrip.h, is for those that do). While an
 // operation runs the window's status bar shows a moving bar and what is going
 // on, and the window has a busy cursor; its outcome is said in the status bar
 // when it comes. Operations are kept apart and steps of one operation join it

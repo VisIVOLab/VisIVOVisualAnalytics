@@ -26,7 +26,7 @@ class QDialogButtonBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
-class QProgressDialog;
+class ToolRun;
 class QPushButton;
 class QSpinBox;
 class QTreeWidget;
@@ -48,7 +48,7 @@ signals:
 private slots:
     void onInspectFinished();
     void onPlanFinished();
-    void onExtractFinished();
+    void onExtractFinished(quint64 runId, const BackendArepoExtractResult &result);
     void refreshPlan();
     void extract();
 
@@ -72,8 +72,7 @@ private:
 
     QFutureWatcher<BackendArepoInspectResult> m_inspectWatcher;
     QFutureWatcher<BackendArepoPlan> m_planWatcher;
-    QFutureWatcher<BackendArepoExtractResult> m_extractWatcher;
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };   ///< the extraction; its strip takes the Extract button's place
 
     QPointer<QTreeWidget> m_tree;
     QPointer<QLabel> m_boxSizeLabel;

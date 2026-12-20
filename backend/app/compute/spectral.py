@@ -210,6 +210,11 @@ def linewidth_notes(blanked: dict[str, dict[str, int]], *, fast: bool, mask_enab
     return out
 
 
+# Pixels fitted between two looks at the stop file: a fit takes about a millisecond, so a
+# cancelled task ends within a tenth of a second.
+_LINEWIDTH_ABORT_EVERY = 64
+
+
 def worker_linewidth(
     path: str,
     channel_start: int,
@@ -221,6 +226,7 @@ def worker_linewidth(
     iy_end: int | None = None,
     rest_freq_hz: float | None = None,
     fast: bool = False,
+    stop_file: str | None = None,
 ) -> dict[str, Any]:
     """Compute per-pixel FWHM (Gaussian fit) and equivalent-width maps.
 
@@ -242,6 +248,9 @@ def worker_linewidth(
     Both maps are returned as float32 arrays encoded in base64.
 
     - ``snr_threshold``: set to 0 to disable the gate.
+    - ``stop_file`` (app/compute/abort.py): checked before the cube is read and
+      every few pixels of the fit, so a cancelled task ends within a moment and
+      the partial maps are dropped.
     - ``iy_start``/``iy_end``: process only rows in ``[iy_start, iy_end)``;
       used by the parallel orchestrator to spread work across the worker
       pool. When both are None the entire image is processed. The returned
@@ -250,6 +259,9 @@ def worker_linewidth(
     """
     from scipy.optimize import curve_fit  # noqa: PLC0415 (lazy - not in every worker)
 
+    from .abort import check_abort  # noqa: PLC0415
+
+    check_abort(stop_file)          # a task cancelled while it waited never reads the cube
     dataset = ScientificFitsDataset(path)
     hdul, raw = dataset.open_memmap()
     try:
@@ -315,7 +327,9 @@ def worker_linewidth(
             fwhm_chunk = 2.3548 * np.sqrt(np.where(m2 >= 0.0, m2, np.nan))
         fit_failed = ~np.isfinite(fwhm_chunk)
     else:
-        for iy_local, ix in zip(*np.nonzero(gate)):
+        for n_fitted, (iy_local, ix) in enumerate(zip(*np.nonzero(gate))):
+            if n_fitted % _LINEWIDTH_ABORT_EVERY == 0:
+                check_abort(stop_file)
             spectrum = safe[:, iy_local, ix]
             finite_mask = np.isfinite(spectrum)
             if finite_mask.sum() < 4:

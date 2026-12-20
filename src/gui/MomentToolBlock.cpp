@@ -263,7 +263,6 @@ void MomentToolBlock::rescaleThreshold(double factor)
 
 void MomentToolBlock::setBusy(bool busy)
 {
+    // The run strip takes the button's place and says what is going on (ToolRunStrip.h).
     setRunnable(!busy);
-    if (m_compute)
-        m_compute->setText(busy ? u"Computing…"_s : u"Compute"_s);
 }

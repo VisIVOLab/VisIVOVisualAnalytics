@@ -2,7 +2,7 @@
 
 #include "ArepoExtractDialog.h"
 
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "app/ByteSize.h"
 
 #include <QDialogButtonBox>
@@ -42,8 +42,6 @@ ArepoExtractDialog::ArepoExtractDialog(const QString &snapshotPath, const QStrin
             this, &ArepoExtractDialog::onInspectFinished);
     connect(&m_planWatcher, &QFutureWatcher<BackendArepoPlan>::finished,
             this, &ArepoExtractDialog::onPlanFinished);
-    connect(&m_extractWatcher, &QFutureWatcher<BackendArepoExtractResult>::finished,
-            this, &ArepoExtractDialog::onExtractFinished);
 
     setBusy(true, u"Reading the snapshot…"_s);
     const QString path = m_path;
@@ -61,7 +59,6 @@ ArepoExtractDialog::~ArepoExtractDialog()
     // flight simply finishes into a watcher whose connections Qt has dropped.
     m_inspectWatcher.disconnect(this);
     m_planWatcher.disconnect(this);
-    m_extractWatcher.disconnect(this);
 }
 
 void ArepoExtractDialog::buildUi()
@@ -172,6 +169,11 @@ void ArepoExtractDialog::buildUi()
     connect(closeButton, &QPushButton::clicked, this, &QDialog::reject);
     actionLayout->addWidget(closeButton);
     layout->addWidget(actions);
+    m_run = new ToolRun(this);
+    auto *strip = new ToolRunStrip(this);
+    strip->replaceWhileShown(m_extractButton);
+    strip->attach(m_run);
+    layout->addWidget(strip);
 }
 
 // ── inspection ────────────────────────────────────────────────────────────────
@@ -320,7 +322,7 @@ void ArepoExtractDialog::onPlanFinished()
 
 void ArepoExtractDialog::extract()
 {
-    if (m_extractWatcher.isRunning())
+    if (m_run->running())
         return;
     const QStringList fields = m_fields->text().split(QRegularExpression(u"[\\s,]+"_s),
                                                       Qt::SkipEmptyParts);
@@ -330,8 +332,16 @@ void ArepoExtractDialog::extract()
         return;
     }
 
-    setBusy(true, u"Extracting…"_s);
-    m_progressSheet = visivo::showToolProgressSheet(this, u"Extracting the AREPO window"_s);
+    setBusy(true);
+    // One synchronous request: Cancel stops waiting and frees the dialog; the extraction runs
+    // on to its end on the backend and its answer is dropped.
+    QPointer<ArepoExtractDialog> self(this);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [self]() {
+        if (self)
+            self->setBusy(false);
+    };
+    const quint64 runId = m_run->begin(u"Extracting the AREPO window"_s, runOptions);
 
     const QString path = m_path;
     const QString url = m_backendUrl;
@@ -340,22 +350,31 @@ void ArepoExtractDialog::extract()
     const QString particle = m_particle->text().trimmed();
     const QVector<double> window = windowKpc();
     const QVector<double> offset = offsetKpc();
-    m_extractWatcher.setFuture(
+    auto *watcher = new QFutureWatcher<BackendArepoExtractResult>(this);
+    connect(watcher, &QFutureWatcher<BackendArepoExtractResult>::finished, this,
+            [this, watcher, runId]() {
+                const BackendArepoExtractResult result = watcher->result();
+                watcher->deleteLater();
+                onExtractFinished(runId, result);
+            });
+    watcher->setFuture(
             QtConcurrent::run([path, url, token, level, particle, fields, window, offset]() {
                 BackendClient client(url, token);
                 return client.extractArepoCubes(path, level, particle, fields, window, offset);
             }));
 }
 
-void ArepoExtractDialog::onExtractFinished()
+void ArepoExtractDialog::onExtractFinished(quint64 runId, const BackendArepoExtractResult &result)
 {
-    visivo::closeToolProgressSheet(m_progressSheet);
+    if (!m_run->owns(runId))
+        return;   // the user stopped waiting (Cancel): the answer is not wanted
     setBusy(false);
-    const BackendArepoExtractResult result = m_extractWatcher.result();
     if (!result.valid) {
+        m_run->finish(runId, ToolRun::End::Failed);
         QMessageBox::warning(this, u"AREPO snapshot"_s, result.error);
         return;
     }
+    m_run->finish(runId, ToolRun::End::Done);
 
     QStringList lines;
     for (const BackendArepoCube &cube : result.outputs) {

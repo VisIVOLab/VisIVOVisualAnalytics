@@ -130,7 +130,7 @@ Notes on what opens:
   first extension that holds data; the header viewer shows the primary cards
   beside it.
 - Compressed FITS (`.fits.gz`, fpack `.fz`) open directly. The first open
-  decompresses the file once into the backend's cache, behind a progress window
+  decompresses the file once into the backend's cache, behind a progress strip in the status bar
   with *Cancel*; later opens are as fast as a plain file. The backend needs the
   full uncompressed size on its disk. fpack's default float quantisation is
   lossy: values differ from the original by a fraction of the noise.
@@ -139,7 +139,7 @@ Notes on what opens:
   file: pick the folder, do not walk into it. The browser marks them by
   content, whatever the folder is called, and shows their header as the FITS
   cards they become. The first open converts the image once into an ordinary
-  FITS file in the backend's cache, behind the same progress window as a
+  FITS file in the backend's cache, behind the same progress strip as a
   compressed FITS; the folder is not touched and later opens are as fast as a
   plain file. It works on a Remote backend the same way, and everything else
   (spectra, moments, PV diagrams, regions, the copilot, VR) then works on the

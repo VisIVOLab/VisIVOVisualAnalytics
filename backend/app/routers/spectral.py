@@ -38,11 +38,13 @@ from pydantic import BaseModel, Field
 
 from ..auth import verify_token
 from ..compute import StackRefused
+from ..compute.abort import ComputationAborted
 from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
                             _run, make_numbered_workspace_path,
                             acquire_task_slot, task_slot_busy_error)
 from ..product_cache import PRODUCT_CACHE
 from ..sessions import Session, get_session
+from ..tasks import TASKS
 
 router = APIRouter(tags=["spectral"])
 logger = logging.getLogger("visivo.backend")
@@ -159,6 +161,15 @@ def _array_to_binary(rows: int, cols: int, arr: np.ndarray) -> bytes:
     return header + body
 
 
+def _header_safe_unit(unit: str) -> str:
+    """A unit as the response headers (and the line-width task's result) spell it:
+    HTTP header values are latin-1. The common non-latin-1 unit char (Greek mu / micro
+    sign, e.g. "μm") becomes ASCII "u" first so a wavelength unit survives readably
+    instead of becoming "?m"."""
+    u = (unit or "").replace("μ", "u").replace("µ", "u")
+    return u.encode("latin-1", "replace").decode("latin-1")
+
+
 def _linewidth_unit_headers(
     result: dict[str, Any], method: str | None = None
 ) -> dict[str, str]:
@@ -174,12 +185,7 @@ def _linewidth_unit_headers(
     single frame the caller asked for (``method`` ``fwhm``/``ew``), so the
     single-map GET/POST paths need read only one header.
     """
-    def _safe(unit: str) -> str:
-        # HTTP header values are latin-1. Canonicalise the common non-latin-1 unit char (Greek mu
-        # / micro sign, e.g. "μm") to ASCII "u" first so a wavelength unit survives readably
-        # instead of becoming "?m".
-        u = (unit or "").replace("μ", "u").replace("µ", "u")
-        return u.encode("latin-1", "replace").decode("latin-1")
+    _safe = _header_safe_unit
 
     fwhm_u = _safe(str(result.get("fwhm_unit", "")))
     ew_u = _safe(str(result.get("ew_unit", "")))
@@ -307,6 +313,18 @@ def _linewidth_cache_key(path: str, channel_start: int, channel_end: int,
     })
 
 
+def _release_slot_when_work_ends(session: Session, task_id: str | None) -> None:
+    """Give the session's task slot back once the pool jobs behind ``task_id`` have
+    returned. A cancelled task's runner ends at once, but its chunks stop only at their
+    next check of the stop file; the slot counts real worker occupancy until then."""
+    record = TASKS.peek(task_id) if task_id else None
+    work = record.work_handle if record is not None else None
+    if work is not None and not work.done():
+        work.add_done_callback(lambda _f: session.release_task_slot())
+    else:
+        session.release_task_slot()
+
+
 async def _compute_linewidth(
     session: Session,
     path: str,
@@ -317,8 +335,13 @@ async def _compute_linewidth(
     cube_height: int,
     rest_freq_hz: float | None = None,
     fast: bool = False,
+    task_id: str | None = None,
 ) -> dict[str, Any]:
     """Compute (or retrieve cached) linewidth maps for a cube.
+
+    ``task_id`` names the task this runs for (POST /v1/tasks/linewidth): its stop
+    file (app/compute/abort.py) goes to every chunk, so cancelling the task stops
+    the fits within a moment, and the task has no wall-clock ceiling.
 
     Strategy:
     1. Look up PRODUCT_CACHE; on hit return immediately (sub-millisecond).
@@ -349,6 +372,7 @@ async def _compute_linewidth(
     try:
         from ..compute import worker_linewidth  # noqa: PLC0415
 
+        stop_file = TASKS.stop_file(task_id) if task_id else None
         n_chunks = max(1, min(_LINEWIDTH_PARALLEL_CHUNKS, max(1, cube_height)))
         # Even split with remainder distributed to the first chunks.
         base = cube_height // n_chunks
@@ -362,7 +386,21 @@ async def _compute_linewidth(
             ranges.append((cursor, cursor + length))
             cursor += length
 
-        tasks = [
+        async def _chunk(coro):
+            # A chunk that fails for a real reason makes its siblings pointless: stop them
+            # through the task's stop file rather than let them burn CPU to the end.
+            try:
+                return await coro
+            except BaseException as exc:  # noqa: BLE001 - re-raised
+                if (stop_file and not isinstance(
+                        exc, (ComputationAborted, asyncio.CancelledError))):
+                    try:
+                        Path(stop_file).touch()
+                    except OSError:
+                        pass
+                raise
+
+        tasks = [_chunk(
             # Each chunk is a heavy task; the global heavy-task semaphore
             # ensures at most VISIVO_HEAVY_SLOTS chunks run concurrently,
             # leaving ≥1 pool slot free for interactive requests even if
@@ -372,18 +410,26 @@ async def _compute_linewidth(
                 path, int(channel_start), int(channel_end),
                 bool(mask_enabled), float(threshold_value),
                 _LINEWIDTH_SNR_THRESHOLD, int(y0), int(y1),
-                rest_freq_hz, fast,
-            )
+                rest_freq_hz, fast, stop_file,
+                task_id=task_id,
+            ))
             for (y0, y1) in ranges
         ]
         logger.info(
             "[linewidth] dispatching %d parallel chunks over %d rows (path=%s)",
             len(tasks), cube_height, path,
         )
-        chunks = await asyncio.gather(*tasks)
-        result = _combine_linewidth_chunks(chunks, fast=fast, mask_enabled=mask_enabled)
+        # Every chunk is waited for, so the slot below is held until the aborted ones have
+        # returned; the first real error (not an abort) is the one reported.
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        failures = [o for o in outcomes if isinstance(o, BaseException)]
+        if failures:
+            real = [f for f in failures
+                    if not isinstance(f, (ComputationAborted, asyncio.CancelledError))]
+            raise (real or failures)[0]
+        result = _combine_linewidth_chunks(outcomes, fast=fast, mask_enabled=mask_enabled)
     finally:
-        session.release_task_slot()
+        _release_slot_when_work_ends(session, task_id)
 
     PRODUCT_CACHE.put(
         key=cache_key,

@@ -91,7 +91,7 @@ class QJsonArray;
 class QCheckBox;
 class QDockWidget;
 class QSplitter;
-class QProgressDialog;
+class ToolRun;
 class QFrame;
 class PaneToolbar;
 class ImagePanelChrome;
@@ -1296,10 +1296,10 @@ protected:
     /// next query, and for a band-merged catalogue that is every column of every row. The
     /// handler moves the payload out and leaves the future holding an empty one.
     QFutureWatcher<std::shared_ptr<VlkbCatalogueRaw>> m_vlkbCatWatcher;
-    /// Progress affordance for the VLKB query. A status-bar line at the very
-    /// bottom of a full-screen window is not feedback: the query takes
-    /// seconds, nothing moves, and the overlay looks like it did nothing.
-    QPointer<QProgressDialog> m_vlkbProgressSheet;
+    /// Progress of the VLKB query: a strip in the status bar with Cancel, never a modal.
+    ToolRun *m_vlkbRun{ nullptr };
+    quint64 m_vlkbRunId{ 0 };
+    void beginVlkbRun(const QString &what);
     /// Which VLKB catalogue the pending query is for. Sources are ellipses;
     /// filaments and bubbles are both contours, and differ only in the table
     /// they come from and in whether the contour closes.
@@ -1602,6 +1602,8 @@ protected:
     QPointer<SkeletonSettings> m_skeletonSettings;
     bool m_angularPowerBusy{ false };
     bool m_skeletonBusy{ false };
+    ToolRun *m_angularPowerRun{ nullptr };
+    ToolRun *m_skeletonRun{ nullptr };
     int m_skeletonRuns{ 0 };
     /// One skeleton or void mask, as the backend returned it (full resolution).
     struct SkeletonMask

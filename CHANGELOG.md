@@ -13,6 +13,16 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Inline progress with Cancel (#1011)
+
+- **No modal "Working" sheet.** A tool that takes more than a moment shows a progress bar, the time
+  elapsed and *Cancel* in its own block (or dialog, or the window's status bar when it has none),
+  in the place of its *Compute* button. The window stays usable, and a run shorter than 400 ms
+  shows nothing. The tool still closes on success and stays open on failure or cancel.
+- **Cancel.** Backend tasks are stopped on the backend; a request that cannot be interrupted stops
+  being waited for and its answer is discarded. The per-pixel line-width fit is now a backend task
+  (`POST /v1/tasks/linewidth`) so it can be cancelled.
+
 ### Fixes from the review of recent merges (#1008)
 
 - **Result tabs.** A result of numbers only (the noise report) keeps its height instead of

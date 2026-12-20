@@ -259,6 +259,7 @@
     "POST /v1/tasks/catalogue_profile",
     "POST /v1/tasks/catalogue_totals",
     "POST /v1/tasks/decompress",
+    "POST /v1/tasks/linewidth",
     "POST /v1/tasks/moment",
     "POST /v1/tasks/moment_fits",
     "POST /v1/tasks/object_properties",

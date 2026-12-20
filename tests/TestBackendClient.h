@@ -92,4 +92,8 @@ private slots:
     void imageRefusal_showsTheBackendsReason();
     void extraAxes_areParsedAndNamed();
     void extraAxes_aStokesAxisOfSeveralPlanesIsTheFilesOwn();
+
+    // ── The line-width task's answer, as the binary route's frames (#1011) ────
+    void linewidthTask_resultBecomesTheBinaryRoutesFramesAndNotes();
+    void linewidthTask_refusesAnIncompleteMapAndCarriesTheError();
 };

@@ -24,7 +24,7 @@
 #include "SpectralToolParams.h"
 #include "StackBlock.h"
 #include "ToolBackgroundRun.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "app/DatasetName.h"
 #include "app/DatasetRelease.h"
 #include "app/ProductRegistry.h"
@@ -49,18 +49,25 @@ namespace {
 const QString kLinewidthTool = u"Line-Width Map"_s;
 const QString kBaselineTool = u"Baseline Subtraction"_s;
 const QString kStackTool = u"Stack Cubes"_s;
-
-/// The sheet for a run, not modal: the block lives in the viewer's Inspector,
-/// and a modal sheet there would freeze the views and the tool's own switch.
-/// The block greys its button for the length of the run.
-QPointer<QProgressDialog> runningSheet(QWidget *window, const QString &what)
-{
-    QPointer<QProgressDialog> sheet = visivo::showToolProgressSheet(window, what);
-    if (sheet)
-        sheet->setWindowModality(Qt::NonModal);
-    return sheet;
-}
 }   // namespace
+
+ToolRun *vtkWindowCube::toolRun(ToolRun *&slot)
+{
+    if (!slot) {
+        slot = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, slot, ToolRunStrip::Role::Fallback);
+    }
+    return slot;
+}
+
+ToolRun *vtkWindowCube::windowRun(ToolRun *&slot)
+{
+    if (!slot) {
+        slot = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, slot, ToolRunStrip::Role::Primary);
+    }
+    return slot;
+}
 
 QString vtkWindowCube::spectralToolBlocker() const
 {
@@ -105,6 +112,7 @@ void vtkWindowCube::setLinewidthToolOn(bool on)
                              &LinewidthBlock::setNoiseEstimate);
         QObject::connect(block, &LinewidthBlock::computeRequested, this,
                          &vtkWindowCube::runLinewidth);
+        block->attachRun(this->toolRun(m_linewidthRun));
         m_linewidthBlock = block;
     }
     ++m_linewidthSession;
@@ -134,31 +142,39 @@ void vtkWindowCube::runLinewidth()
     const quint64 startedIn = ui->actionLinewidthMap->isChecked() ? m_linewidthSession : 0;
     m_linewidthRunning = true;
     block->setBusy(true);
-    block->setStatus(req.method.fastPath
-                             ? tr("Computing the line-width map (vectorised)…")
-                             : tr("Computing the line-width map, one Gaussian fit per pixel: "
-                                  "minutes on a large cube…"));
-    QPointer<QProgressDialog> sheet = runningSheet(
-            this, req.method.fastPath ? u"Computing the line-width map"_s
-                                      : u"Computing the line-width map, one Gaussian fit per pixel"_s);
+    block->setStatus({});   // the run strip says what is going on
+    // A backend task: Cancel stops the fits on the backend (DELETE /v1/tasks/{id}).
+    auto control = std::make_shared<visivo::BackendTaskControl>();
+    ToolRun *run = this->toolRun(m_linewidthRun);
+    ToolRun::Options runOptions;
+    runOptions.control = control;
+    const quint64 runId = run->begin(
+            req.method.fastPath ? tr("Computing the line-width map")
+                                : tr("Computing the line-width map, one Gaussian fit per pixel"),
+            runOptions);
 
     QPointer<vtkWindowCube> self(this);
+    QPointer<ToolRun> runGuard(run);
     visivo::runToolInBackground<BackendLinewidthResult>(
-            [url, token, sessionId, datasetId, req]() {
+            [url, token, sessionId, datasetId, req, control]() {
                 BackendClient client(url, token);
                 client.setSessionId(sessionId);
-                return client.fetchLinewidthBinary(datasetId, req.channelStart, req.channelEnd,
-                                                   req.maskEnabled, req.threshold,
-                                                   req.restFreqHz, req.method.fastPath);
+                return client.fetchLinewidthFollowingTask(
+                        datasetId, req.channelStart, req.channelEnd, req.maskEnabled,
+                        req.threshold, req.restFreqHz, req.method.fastPath, control.get());
             },
-            [self, block, sheet, req, sessionId, datasetId, startedIn](BackendLinewidthResult result) mutable {
-                visivo::closeToolProgressSheet(sheet);
+            [self, block, runGuard, runId, req, sessionId, datasetId, startedIn, control](BackendLinewidthResult result) mutable {
                 if (block)
                     block->setBusy(false);
                 if (!self)
                     return;
                 self->m_linewidthRunning = false;
+                const auto end = [&](ToolRun::End how, const QString &note = {}) {
+                    if (runGuard)
+                        runGuard->finish(runId, how, note);
+                };
                 const auto fail = [&](const QString &message, DiagnosticsLevel level) {
+                    end(ToolRun::End::Failed);   // the block's status line gives the reason
                     if (block)
                         block->setStatus(message, /*error=*/true);
                     self->statusBar()->showMessage(message, 8000);
@@ -166,6 +182,13 @@ void vtkWindowCube::runLinewidth()
                             level, DiagnosticsCategory::Scientific, u"LinewidthBlock"_s, message,
                             datasetId, sessionId, u"linewidth"_s);
                 };
+                // Cancel can land after the worker's last check and before this handler:
+                // the user's request wins and the map is not applied.
+                if (result.cancelled || control->aborted()) {
+                    // The user stopped it: nothing was cached, nothing to report as an error.
+                    end(ToolRun::End::Cancelled, tr("Cancelled: no map was made."));
+                    return;
+                }
                 if (!result.valid) {
                     fail(result.error.isEmpty() ? u"Backend returned an error with no detail."_s
                                                 : result.error,
@@ -205,6 +228,7 @@ void vtkWindowCube::runLinewidth()
                 const QString done = u"Done, %1 map: %2 × %3 px"_s.arg(label).arg(result.width)
                                              .arg(result.height)
                         + (noteLines.isEmpty() ? QString() : u"\n"_s + noteLines);
+                end(ToolRun::End::Done);
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done.section(u'\n', 0, 0), 8000);
@@ -269,6 +293,7 @@ void vtkWindowCube::setBaselineToolOn(bool on)
         block->hide();   // mounted below
         QObject::connect(block, &BaselineBlock::subtractRequested, this,
                          &vtkWindowCube::runBaseline);
+        block->attachRun(this->toolRun(m_baselineRun));
         m_baselineBlock = block;
     }
     ++m_baselineSession;
@@ -330,10 +355,25 @@ void vtkWindowCube::runBaseline()
 
     m_baselineRunning = true;
     block->setBusy(true);
-    block->setStatus(tr("Subtracting the baseline…"));
-    QPointer<QProgressDialog> sheet = runningSheet(this, u"Subtracting the baseline"_s);
-
+    block->setStatus({});   // the run strip says what is going on
+    // One synchronous request: Cancel stops waiting, frees the tool and puts the row back as
+    // it was; the cube the backend still makes is released when its answer arrives.
+    ToolRun *run = this->toolRun(m_baselineRun);
     QPointer<vtkWindowCube> self(this);
+    QPointer<ToolRun> runGuard(run);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [self, block, baselineId, previousParams]() {
+        if (block)
+            block->setBusy(false);
+        if (!self)
+            return;
+        self->m_baselineRunning = false;
+        ProductRegistry::instance().setParams(
+                baselineId, previousParams.isEmpty() ? QVariantMap{ { u"Status"_s, u"cancelled"_s } }
+                                                     : previousParams);
+        ProductRegistry::instance().setStatus(baselineId, u"cancelled"_s);
+    };
+    const quint64 runId = run->begin(tr("Subtracting the baseline"), runOptions);
     visivo::runToolInBackground<BackendBaselineResult>(
             [url, token, sessionId, datasetId, req]() {
                 BackendClient client(url, token);
@@ -341,9 +381,15 @@ void vtkWindowCube::runBaseline()
                 return client.requestBaseline(datasetId, 0, 0,   // channel range unused
                                               req.polyOrder, req.method, req.lineFree);
             },
-            [self, block, sheet, baselineId, baseLabel, source, previousParams, url, token,
+            [self, block, runGuard, runId, baselineId, baseLabel, source, previousParams, url, token,
              sessionId, datasetId, startedIn](BackendBaselineResult result) mutable {
-                visivo::closeToolProgressSheet(sheet);
+                // The user stopped waiting (Cancel): the answer is not wanted, and the cube
+                // the backend made for it has no owner.
+                if (!runGuard || !runGuard->owns(runId)) {
+                    if (result.valid)
+                        visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    return;
+                }
                 if (block)
                     block->setBusy(false);
                 if (!self) {
@@ -353,11 +399,15 @@ void vtkWindowCube::runBaseline()
                     return;
                 }
                 self->m_baselineRunning = false;
+                const auto end = [&](ToolRun::End how, const QString &note = {}) {
+                    runGuard->finish(runId, how, note);
+                };
                 // The "running" row was removed from Session Data while the run
                 // went on: the cube has no owner left (#683), and the registry
                 // would take no update for it.
                 if (result.valid && ProductRegistry::instance().product(baselineId).productId.isEmpty()) {
                     visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    end(ToolRun::End::Done);
                     if (block)
                         block->setStatus(tr("The baseline row was removed; its cube was released."));
                     return;
@@ -366,6 +416,7 @@ void vtkWindowCube::runBaseline()
                     const QString message = result.error.isEmpty()
                             ? u"Backend returned an error with no detail."_s
                             : result.error;
+                    end(ToolRun::End::Failed);   // the block's status line gives the reason
                     if (block)
                         block->setStatus(message, /*error=*/true);
                     self->statusBar()->showMessage(message, 8000);
@@ -436,6 +487,7 @@ void vtkWindowCube::runBaseline()
                                 .arg(result.warning.isEmpty()
                                              ? QString()
                                              : u" - see the product's Provenance for a caveat"_s);
+                end(ToolRun::End::Done);
                 if (block)
                     block->setStatus(shortMsg);
                 // The result is in; a caveat is in the status line and the product's Provenance,
@@ -482,6 +534,7 @@ void vtkWindowCube::setStackToolOn(bool on)
         QObject::connect(block, &StackBlock::stackRequested, this, &vtkWindowCube::runStack);
         QObject::connect(block, &StackBlock::refreshRequested, this,
                          &vtkWindowCube::refreshStackList);
+        block->attachRun(this->toolRun(m_stackRun));
         m_stackBlock = block;
     }
     ++m_stackSession;
@@ -577,24 +630,34 @@ void vtkWindowCube::runStack()
     const quint64 startedIn = ui->actionStackCubes->isChecked() ? m_stackSession : 0;
     m_stackRunning = true;
     block->setBusy(true);
-    block->setStatus(tr("Stacking the spectra…"));
-    QPointer<QProgressDialog> sheet = runningSheet(this, u"Stacking the spectra"_s);
-
+    block->setStatus({});   // the run strip says what is going on
+    ToolRun *run = this->toolRun(m_stackRun);
     QPointer<vtkWindowCube> self(this);
+    QPointer<ToolRun> runGuard(run);
+    ToolRun::Options runOptions;
+    runOptions.onCancel = [self, block]() {   // a synchronous request: stop waiting
+        if (block)
+            block->setBusy(false);
+        if (self)
+            self->m_stackRunning = false;
+    };
+    const quint64 runId = run->begin(tr("Stacking the spectra"), runOptions);
     visivo::runToolInBackground<BackendStackResult>(
             [url, token, sessionId, req]() {
                 BackendClient client(url, token);
                 client.setSessionId(sessionId);
                 return client.fetchStack(req.datasetIds, req.method, {}, req.weightBy);
             },
-            [self, block, sheet, req, startedIn](BackendStackResult result) mutable {
-                visivo::closeToolProgressSheet(sheet);
+            [self, block, runGuard, runId, req, startedIn](BackendStackResult result) mutable {
+                if (!runGuard || !runGuard->owns(runId))
+                    return;   // the user stopped waiting: the answer is not wanted
                 if (block)
                     block->setBusy(false);
                 if (!self)
                     return;
                 self->m_stackRunning = false;
                 const auto fail = [&](const QString &message) {
+                    runGuard->finish(runId, ToolRun::End::Failed);   // the block's status line says why
                     if (block)
                         block->setStatus(message, /*error=*/true);
                     self->statusBar()->showMessage(message, 8000);
@@ -666,6 +729,7 @@ void vtkWindowCube::runStack()
                 const QString done = result.note.isEmpty()
                         ? tr("Done: %1").arg(label)
                         : tr("Done: %1. %2").arg(label, result.note);
+                runGuard->finish(runId, ToolRun::End::Done);
                 if (block)
                     block->setStatus(done);
                 self->statusBar()->showMessage(done, 8000);
@@ -718,13 +782,13 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
     const quint64 startedIn = ui->actionStackCubes->isChecked() ? m_stackSession : 0;
     m_stackRunning = true;
     block->setBusy(true);
-    block->setStatus(tr("Combining the cubes…"));
-    // A task: the sheet offers Cancel, which stops the backend between two slabs of channels.
+    block->setStatus({});   // the run strip says what is going on
+    // A task: Cancel on the strip stops the backend between two slabs of channels.
     auto control = std::make_shared<visivo::BackendTaskControl>();
-    QPointer<QProgressDialog> sheet = visivo::showTaskProgressSheet(
-            this, u"Combining the cubes"_s, control);
-    if (sheet)
-        sheet->setWindowModality(Qt::NonModal);
+    ToolRun::Options runOptions;
+    runOptions.control = control;
+    QPointer<ToolRun> runGuard(this->toolRun(m_stackRun));
+    const quint64 runId = runGuard->begin(tr("Combining the cubes"), runOptions);
 
     QPointer<vtkWindowCube> self(this);
     visivo::runToolInBackground<BackendStackCubeResult>(
@@ -734,9 +798,17 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
                 return client.stackCubeFollowingTask(datasetIds, method, {}, weightBy,
                                                      control.get());
             },
-            [self, block, sheet, stackId, label, source, previousParams, url, token, sessionId,
-             datasetIds, method, weightBy, startedIn](BackendStackCubeResult result) mutable {
-                visivo::closeToolProgressSheet(sheet);
+            [self, block, runGuard, runId, stackId, label, source, previousParams, url, token,
+             sessionId, datasetIds, method, weightBy, startedIn,
+             control](BackendStackCubeResult result) mutable {
+                // Cancel can land after the worker's last check and before this handler.
+                const bool cancelled = result.cancelled || control->aborted();
+                if (runGuard) {
+                    runGuard->finish(runId,
+                                     cancelled ? ToolRun::End::Cancelled
+                                     : result.valid ? ToolRun::End::Done : ToolRun::End::Failed,
+                                     cancelled ? tr("Cancelled: no cube was written.") : QString());
+                }
                 if (block)
                     block->setBusy(false);
                 if (!self) {
@@ -754,7 +826,7 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
                         block->setStatus(tr("The stacked-cube row was removed; its cube was released."));
                     return;
                 }
-                if (!result.valid) {
+                if (!result.valid || cancelled) {
                     // A refused, cancelled or failed run leaves no row of its own; a repeat
                     // of an earlier run keeps that run's row, as it was.
                     if (previousParams.isEmpty()) {
@@ -763,14 +835,18 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
                         ProductRegistry::instance().setParams(stackId, previousParams);
                         ProductRegistry::instance().setStatus(stackId, u"ready"_s);
                     }
-                    const QString message = result.cancelled
+                    // A cube a cancelled run still registered has no owner.
+                    if (cancelled && result.valid)
+                        visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    const QString message = cancelled
                             ? tr("Cancelled: no cube was written.")
                             : result.error.isEmpty() ? u"Backend returned an error with no detail."_s
                                                      : result.error;
+                    // A stop is said once, by the run strip under the button.
                     if (block)
-                        block->setStatus(message, /*error=*/!result.cancelled);
+                        block->setStatus(cancelled ? QString() : message, /*error=*/!cancelled);
                     self->statusBar()->showMessage(message, 8000);
-                    if (!result.cancelled)
+                    if (!cancelled)
                         DiagnosticsManager::instance()->publish(
                                 DiagnosticsLevel::Error, DiagnosticsCategory::Scientific,
                                 u"StackBlock"_s, message, {}, sessionId, u"stack_cube"_s);

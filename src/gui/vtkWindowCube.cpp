@@ -67,7 +67,7 @@
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "theme/ToolDialogStyle.h"
-#include "ToolProgressSheet.h"
+#include "ToolRunStrip.h"
 #include "ProductOrigin.h"
 #include "ToolResultDialog.h"
 #include "RegionMeasure.h"
@@ -5437,6 +5437,7 @@ public:
         }
         root->addLayout(form);
 
+        // The run strip takes the action button's place while the run shows.
         auto *btnRow = new QHBoxLayout();
         btnRow->addStretch();
         auto *closeBtn = VisivoTheme::makeSecondaryButton(u"Close"_s, this);
@@ -5444,6 +5445,9 @@ public:
         m_actionBtn->setDefault(true);
         btnRow->addWidget(closeBtn);
         btnRow->addWidget(m_actionBtn);
+        m_strip = new ToolRunStrip(this);
+        m_strip->replaceWhileShown(m_actionBtn);
+        root->addWidget(m_strip);
         root->addLayout(btnRow);
         QObject::connect(closeBtn, &QPushButton::clicked, this, &QDialog::close);
     }
@@ -5481,9 +5485,10 @@ public:
         handler(bounds());
     }
 
-    /// The progress sheet is window-modal on this dialog and already blocks it;
-    /// greying the action button makes the state visible as well as felt.
+    /// Grey the action button for the length of a run (its strip says what is going on).
     void setBusy(bool busy) { if (m_actionBtn) m_actionBtn->setEnabled(!busy); }
+    /// Show the window's @p run here, in the action button's place while it runs.
+    void attachRun(ToolRun *run) { m_strip->attach(run); }
 
 private:
     QSpinBox *m_spX0{ nullptr };
@@ -5493,6 +5498,7 @@ private:
     QSpinBox *m_spZ0{ nullptr };
     QSpinBox *m_spZ1{ nullptr };
     QPushButton *m_actionBtn{ nullptr };
+    ToolRunStrip *m_strip{ nullptr };
     int m_zBase{ 1 };   ///< what the Z boxes show for plane 0: channel 1, or 0
 };
 void previewBoxWhileEditing(vtkWindowCube *window, CubeBoxToolDialog *dialog)
@@ -5592,16 +5598,35 @@ void vtkWindowCube::exportSubCubeAsFits()
 
         this->statusBar()->showMessage(u"Exporting sub-cube to workspace…"_s, 0);
         dlg->setBusy(true);
-        auto *sheet = visivo::showToolProgressSheet(dlg, u"Exporting the sub-cube"_s);
-        QPointer<QProgressDialog> sheetPtr(sheet);
         QPointer<CubeBoxToolDialog> dlgPtr(dlg);
+        // One synchronous request: Cancel stops waiting and frees the tool; the cube the
+        // backend still writes is released when its answer arrives.
+        ToolRun *run = this->toolRun(m_subCubeRun);
+        dlg->attachRun(run);
+        ToolRun::Options runOptions;
+        runOptions.onCancel = [self, dlgPtr]() {
+            if (dlgPtr) dlgPtr->setBusy(false);
+            if (self) {
+                self->m_subCubeBusy = false;
+                self->statusBar()->clearMessage();
+            }
+        };
+        const quint64 runId = run->begin(u"Exporting the sub-cube"_s, runOptions);
+        QPointer<ToolRun> runGuard(run);
 
         auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
         QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
-                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId]() mutable {
+                         [self, watcher, runGuard, runId, dlgPtr, url, token, sessionId]() mutable {
                              const auto r = watcher->result();
                              watcher->deleteLater();
-                             visivo::closeToolProgressSheet(sheetPtr);
+                             // The user stopped waiting (Cancel): the cube the backend wrote
+                             // has no owner.
+                             if (self && runGuard && !runGuard->owns(runId)) {
+                                 if (r.valid)
+                                     visivo::closeDatasetInBackground(url, token, sessionId,
+                                                                      r.newDatasetId);
+                                 return;
+                             }
                              if (dlgPtr) dlgPtr->setBusy(false);
                              if (self) self->m_subCubeBusy = false;
                              if (!self) {
@@ -5612,6 +5637,8 @@ void vtkWindowCube::exportSubCubeAsFits()
                              return;
                          }
                              self->statusBar()->clearMessage();
+                             runGuard->finish(runId, r.valid ? ToolRun::End::Done
+                                                             : ToolRun::End::Failed);
                              if (!r.valid) {
                                  QMessageBox::warning(dlgPtr ? static_cast<QWidget *>(dlgPtr)
                                                              : static_cast<QWidget *>(self),
@@ -5730,6 +5757,7 @@ void vtkWindowCube::refineAmrBox()
             defX0, defX1, defY0, defY1, mz[0], mz[1],
             QString(), nullptr, /*zIsChannels=*/false);
     m_refineAmrDialog = dlg;
+    dlg->attachRun(this->toolRun(m_refineAmrRun));
     previewBoxWhileEditing(this, dlg);
     QPointer<vtkWindowCube> self(this);
     QPointer<CubeBoxToolDialog> dlgPtr(dlg);
@@ -5805,16 +5833,36 @@ void vtkWindowCube::maskCubeRegion3d()
         const QString datasetId = this->remoteDatasetId;
         this->statusBar()->showMessage(u"Masking cube region…"_s, 0);
         dlg->setBusy(true);
-        auto *sheet = visivo::showToolProgressSheet(dlg, u"Masking the region"_s);
-        QPointer<QProgressDialog> sheetPtr(sheet);
         QPointer<CubeBoxToolDialog> dlgPtr(dlg);
+        // One synchronous request: Cancel stops waiting and frees the tool; the cube the
+        // backend still writes is released when its answer arrives.
+        ToolRun *run = this->toolRun(m_maskRegionRun);
+        dlg->attachRun(run);
+        ToolRun::Options runOptions;
+        runOptions.onCancel = [self, dlgPtr]() {
+            if (dlgPtr) dlgPtr->setBusy(false);
+            if (self) {
+                self->m_maskRegionBusy = false;
+                if (self->m_actMaskRegion)
+                    self->m_actMaskRegion->setEnabled(true);
+                self->statusBar()->clearMessage();
+                self->clearNoiseRegionPreview();
+            }
+        };
+        const quint64 runId = run->begin(u"Masking the region"_s, runOptions);
+        QPointer<ToolRun> runGuard(run);
 
         auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
         QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
-                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId, mode]() mutable {
+                         [self, watcher, runGuard, runId, dlgPtr, url, token, sessionId, mode]() mutable {
                              const auto r = watcher->result();
                              watcher->deleteLater();
-                             visivo::closeToolProgressSheet(sheetPtr);
+                             if (self && runGuard && !runGuard->owns(runId)) {
+                                 if (r.valid)
+                                     visivo::closeDatasetInBackground(url, token, sessionId,
+                                                                      r.newDatasetId);
+                                 return;   // the user stopped waiting (Cancel)
+                             }
                              if (dlgPtr) dlgPtr->setBusy(false);
                              if (self) {
                                  self->m_maskRegionBusy = false;
@@ -5830,6 +5878,8 @@ void vtkWindowCube::maskCubeRegion3d()
                          }
                              self->statusBar()->clearMessage();
                              self->clearNoiseRegionPreview();
+                             runGuard->finish(runId, r.valid ? ToolRun::End::Done
+                                                             : ToolRun::End::Failed);
                              QWidget *owner = dlgPtr ? static_cast<QWidget *>(dlgPtr)
                                                      : static_cast<QWidget *>(self);
                              if (!r.valid) {
@@ -6356,13 +6406,8 @@ void vtkWindowCube::exportDisplayedMapAsFits(const QString &requestedProductId)
 void vtkWindowCube::exportMomentMapAsFits(const QString &requestedProductId)
 {
     if (!this->momentController) return;
-    if (this->m_momentFitsExportSheet) {
-        // One already runs; its sheet does not block this window. Point at it
-        // (only once it is on screen: show() would bypass its delayed show).
-        if (this->m_momentFitsExportSheet->isVisible()) {
-            this->m_momentFitsExportSheet->raise();
-            this->m_momentFitsExportSheet->activateWindow();
-        }
+    if (this->m_momentFitsExportRun && this->m_momentFitsExportRun->running()) {
+        // One already runs; its strip in the status bar does not block this window.
         this->statusBar()->showMessage(
                 u"A moment FITS export is already running; wait for it or cancel it."_s, 6000);
         return;
@@ -6436,11 +6481,13 @@ void vtkWindowCube::exportMomentMapAsFits(const QString &requestedProductId)
 
     // The export recomputes the moment, so on an SKA-scale cube it runs for
     // as long as the moment itself (tens of minutes): a backend task with a
-    // progress sheet and Cancel, which cancels the task on the backend.
+    // run strip and Cancel, which cancels the task on the backend.
     auto control = std::make_shared<visivo::BackendTaskControl>();
-    QPointer<QProgressDialog> sheet = visivo::showTaskProgressSheet(
-            this, u"Exporting the moment-%1 map as FITS"_s.arg(order), control);
-    this->m_momentFitsExportSheet = sheet;
+    ToolRun::Options runOptions;
+    runOptions.control = control;
+    const quint64 runId = this->windowRun(m_momentFitsExportRun)->begin(
+            u"Exporting the moment-%1 map as FITS"_s.arg(order), runOptions);
+    QPointer<ToolRun> runGuard(m_momentFitsExportRun);
     auto *watcher = new QFutureWatcher<BackendSaveMomentFitsResult>(this);
     // The window going away is an abort too: nobody will read the result, and
     // the backend task must not hold a compute slot for nothing.
@@ -6448,13 +6495,19 @@ void vtkWindowCube::exportMomentMapAsFits(const QString &requestedProductId)
             QObject::connect(this, &QObject::destroyed, [control]() { control->requestAbort(); });
     QPointer<vtkWindowCube> self(this);
     QObject::connect(watcher, &QFutureWatcher<BackendSaveMomentFitsResult>::finished, this,
-                     [self, watcher, order, sheet, abortOnClose]() mutable {
+                     [self, watcher, order, runGuard, runId, abortOnClose]() mutable {
                          const auto r = watcher->result();
                          watcher->deleteLater();
                          QObject::disconnect(abortOnClose);
-                         visivo::closeToolProgressSheet(sheet);
                          if (!self) return;
                          self->statusBar()->clearMessage();
+                         if (runGuard)
+                             runGuard->finish(runId,
+                                              r.cancelled ? ToolRun::End::Cancelled
+                                              : r.valid   ? ToolRun::End::Done
+                                                          : ToolRun::End::Failed,
+                                              r.cancelled ? u"Cancelled: no file was written."_s
+                                                          : r.error);
                          if (r.cancelled) {
                              self->statusBar()->showMessage(
                                      u"Moment FITS export cancelled. %1"_s.arg(r.error), 8000);

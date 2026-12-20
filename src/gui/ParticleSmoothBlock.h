@@ -33,7 +33,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
-class QProgressDialog;
+class ToolRun;
 class QPushButton;
 class QSpinBox;
 class QWidget;
@@ -174,7 +174,8 @@ private:
 
     QFutureWatcher<visivo::smooth::Plan> m_planWatcher;
     QFutureWatcher<visivo::smooth::Result> m_runWatcher;
-    QPointer<QProgressDialog> m_progressSheet;
+    ToolRun *m_run{ nullptr };   ///< the run its strip shows; a child of this block
+    quint64 m_runId{ 0 };
     QTimer m_planTimer;
 
     QPointer<QComboBox> m_field;

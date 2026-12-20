@@ -2,6 +2,7 @@
 #include "RunLogPlotDialog.h"
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
+#include "ToolRunStrip.h"
 
 #include "AlmaArchiveWindow.h"
 #include "ConeSearchWindow.h"
@@ -101,7 +102,7 @@
 #include <QtConcurrent>
 #include <functional>
 #include <QInputDialog>
-#include <QProgressDialog>
+#include <QPointer>
 
 #include <memory>
 
@@ -231,9 +232,9 @@ static VbtOpenTaskResult runVbtOpenTask(const QString &headerPath,
 
 namespace {
 
-/// Run @p work on a worker thread behind a cancellable progress dialog and
-/// hand the result to @p done on the UI thread. Cancelling dismisses the
-/// dialog and drops the result: the request cannot be recalled from the
+/// Run @p work on a worker thread behind a cancellable progress strip in the
+/// window's status bar and hand the result to @p done on the UI thread.
+/// Cancelling drops the result: the request cannot be recalled from the
 /// server, but the window is never frozen behind it. @p dropped, when given,
 /// still receives the result of a cancelled request once the worker returns
 /// (to release what the request registered).
@@ -242,30 +243,27 @@ void runWithProgress(QWidget *parent, const QString &title, const QString &label
                      std::function<T()> work, std::function<void(const T &)> done,
                      std::function<void(const T &)> dropped = {})
 {
-    auto *progress = new QProgressDialog(label, QObject::tr("Cancel"), 0, 0, parent);
-    progress->setWindowTitle(title);
-    progress->setWindowModality(Qt::WindowModal);
-    progress->setMinimumDuration(400);
-    progress->setAttribute(Qt::WA_DeleteOnClose);
+    auto *window = qobject_cast<QMainWindow *>(parent->window());
+    ToolRun *run = ToolRunStrip::statusBarRun(window, u"openRun:"_s + title);
+    if (run->running()) {
+        // One at a time per kind: a second request would take the first one's strip and
+        // drop its answer.
+        window->statusBar()->showMessage(title + u" is already running; wait for it or cancel it."_s, 6000);
+        return;
+    }
+    const quint64 runId = run->begin(label);
+    const QPointer<ToolRun> runGuard(run);
     auto *watcher = new QFutureWatcher<T>(parent);
-    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress, dropped]() {
-        QObject::disconnect(watcher, nullptr, nullptr, nullptr);
-        if (dropped) {
-            QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher, [watcher, dropped]() {
-                dropped(watcher->result());
-                watcher->deleteLater();
-            });
-        } else {
-            watcher->deleteLater();   // the worker finishes on its own; nobody reads the result
-        }
-        // Cancel only hides the dialog (QProgressDialog::cancel → reset/hide), so
-        // WA_DeleteOnClose never fires on this path: free it explicitly.
-        progress->deleteLater();
-    });
-    QObject::connect(watcher, &QFutureWatcher<T>::finished, parent, [watcher, progress, done]() {
+    QObject::connect(watcher, &QFutureWatcher<T>::finished, parent,
+                     [watcher, runGuard, runId, done, dropped]() {
         const T result = watcher->result();
         watcher->deleteLater();
-        progress->close();
+        if (!runGuard || !runGuard->owns(runId)) {
+            if (dropped)
+                dropped(result);   // cancelled: nobody opens it
+            return;
+        }
+        runGuard->finish(runId, ToolRun::End::Done);
         done(result);
     });
     watcher->setFuture(QtConcurrent::run(std::move(work)));
@@ -1042,8 +1040,12 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     std::optional<visivo::BusyPause> ownProgress;
     if (BackendClient::isCompressedFitsName(path))
         ownProgress.emplace();
+    if (!m_decompressRun) {
+        m_decompressRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_decompressRun);
+    }
     const visivo::DecompressBeforeOpenResult r = visivo::decompressBeforeOpen(
-            this, client, path, this->openRequestedAt(path), refreshHub);
+            m_decompressRun, client, path, this->openRequestedAt(path), refreshHub);
     ownProgress.reset();
     if (r.proceed)
         return true;
@@ -1064,13 +1066,17 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     if (r.busy) {
         // Not a modal box: its event loop would run inside the first file's
         // wait, and that file could not open until the box was dismissed.
-        // The first file's progress window has been brought to the front.
+        // The first file's progress strip is in this status bar, with its Cancel.
         this->statusBar()->showMessage(r.error, 10000);
         return false;
     }
     noteOpenEnded(record, u"failed"_s);
-    QMessageBox::critical(this, u"Could not open dataset"_s,
-                          u"The backend could not decompress this file.\n\n%1"_s.arg(r.error));
+    // A failure is said on the strip, not in a box: nothing here needs a choice. A run that
+    // failed already carries its reason; one refused before it began gets it now.
+    if (!r.ranOnStrip)
+        m_decompressRun->finish(
+                m_decompressRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
+                ToolRun::End::Failed, r.error);
     return false;
 }
 
@@ -1129,6 +1135,24 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
     // An open the user starts: a VBT is read as the backend was last told,
     // and warned again when its header looks wrong (issue #165).
     client.setUseRememberedVbtByteOrder(false);
+    // The open itself has its place on the strip: a large file takes a while to read. The
+    // backend was just found alive, so the request may wait longer than the default.
+    // Opens can overlap (the waits run event loops): the strip belongs to the first one in
+    // flight, and a later one says its outcome in the status bar.
+    if (!m_openRun) {
+        m_openRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_openRun);
+    }
+    ToolRun *const openRun = m_openRun->running() ? nullptr : m_openRun;
+    const quint64 openRunId =
+            openRun ? openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())) : 0;
+    const auto endOpenRun = [this, openRun, openRunId](ToolRun::End how, const QString &note) {
+        if (openRun && openRun->finish(openRunId, how, note))
+            return;
+        if (how == ToolRun::End::Failed)   // no strip of its own: a failure is still said
+            this->statusBar()->showMessage(note, 15000);
+    };
+    client.setPatientOpen(true);
     auto opened = client.openDataset(path, /*alreadyDecompressed=*/true);
     client.setUseRememberedVbtByteOrder(true);
     // A VBT volume whose values look like the other byte order than its header
@@ -1141,6 +1165,7 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
         // changes: no orphan is left behind.
         opened = client.openDataset(path, /*alreadyDecompressed=*/true);
     }
+    client.setPatientOpen(false);   // the viewer's own requests keep their timeouts
     if (!opened.valid) {
         // The formats hint only where the format may be the problem: no reason
         // given, or the backend's own "Unsupported file type." (its start: the
@@ -1155,9 +1180,12 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
             text += u"\n\nSupported formats: FITS (image, cube). For HDF5, Gadget, VOTable, "
                     u"or simulation data, convert with VisIVOServer first."_s;
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::critical(this, u"Could not open dataset"_s, text);
+        // On the strip, not in a box: there is nothing to choose. Its tooltip has the whole text.
+        endOpenRun(ToolRun::End::Failed,
+                   u"Could not open %1: %2"_s.arg(QFileInfo(path).fileName(), text.simplified()));
         return false;
     }
+    endOpenRun(ToolRun::End::Done, {});
     openViewerFromOpenedDataset(path, opened, client, record);
     return true;
 }

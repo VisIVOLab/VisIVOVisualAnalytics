@@ -4,6 +4,7 @@
 #include "CosmologyToolWidgets.h"
 
 #include "qcustomplot.h"
+#include "ToolRunStrip.h"
 #include "theme/VisivoTheme.h"
 
 #include <QCheckBox>
@@ -55,6 +56,9 @@ AngularPowerSettings::AngularPowerSettings(QWidget *parent) : QWidget(parent)
 
     m_run = new QPushButton(u"Compute P(ℓ)"_s, this);
     layout->addWidget(m_run);
+    m_strip = new ToolRunStrip(this);
+    m_strip->replaceWhileShown(m_run);
+    layout->addWidget(m_strip);
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);
     m_hint->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
@@ -86,9 +90,12 @@ void AngularPowerSettings::setAvailable(bool available, const QString &reason)
 void AngularPowerSettings::setBusy(bool busy)
 {
     m_busy = busy;
-    if (m_run)
-        m_run->setText(busy ? u"Computing…"_s : u"Compute P(ℓ)"_s);
-    refreshRun();
+    refreshRun();   // the run strip says what is going on, in the button's place
+}
+
+void AngularPowerSettings::attachRun(ToolRun *run)
+{
+    m_strip->attach(run);
 }
 
 void AngularPowerSettings::refreshRun()
@@ -174,6 +181,9 @@ SkeletonSettings::SkeletonSettings(QWidget *parent) : QWidget(parent)
     buttons->addWidget(m_run, 1);
     buttons->addWidget(m_clear);
     layout->addLayout(buttons);
+    m_strip = new ToolRunStrip(this);
+    m_strip->replaceWhileShown(m_run);
+    layout->addWidget(m_strip);
 
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);
@@ -240,9 +250,12 @@ void SkeletonSettings::setAvailable(bool available, const QString &reason)
 void SkeletonSettings::setBusy(bool busy)
 {
     m_busy = busy;
-    if (m_run)
-        m_run->setText(busy ? u"Tracing…"_s : u"Trace"_s);
-    refreshRun();
+    refreshRun();   // the run strip says what is going on, in the button's place
+}
+
+void SkeletonSettings::attachRun(ToolRun *run)
+{
+    m_strip->attach(run);
 }
 
 void SkeletonSettings::setResultText(const QString &text)

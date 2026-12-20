@@ -149,6 +149,7 @@ struct TaskFollowHooks
 inline const QStringList &taskCreateKinds()
 {
     static const QStringList kinds{ QStringLiteral("moment"),      QStringLiteral("moment_fits"),
+                                    QStringLiteral("linewidth"),
                                     QStringLiteral("pv"),          QStringLiteral("sourcefind"),
                                     QStringLiteral("decompress"),  QStringLiteral("particle_render"),
                                     QStringLiteral("volume_render"), QStringLiteral("catalogue_diagnostics"),

@@ -603,6 +603,13 @@ Rules that decide availability:
   another source you are setting up. Only a run started from the settings on screen closes
   them: a copilot or recipe run, or a run that ends after you closed and reopened the tool,
   leaves them alone.
+- While a tool runs, a progress bar with the time elapsed and a *Cancel* button takes the
+  place of its *Compute* button, in the same block (a dialog tool shows it in the dialog; an
+  action with no block, such as an archive query or opening a compressed file, shows it in the
+  window's status bar). Nothing blocks the window: you can pan, switch tools or open another
+  file meanwhile. A run shorter than a moment shows nothing. *Cancel* stops a backend task
+  (the line-width map, moments); for a request that cannot be interrupted
+  it stops waiting, discards the answer and says "Stopped: the result was discarded."
 - Tools that need a spectral third axis (line-width map, baseline subtraction,
   stacking, polarimetry, source finding, kinematic model) are hidden when
   `CTYPE3` is spatial, as in a VBT volume. Catalogue tools are hidden without a

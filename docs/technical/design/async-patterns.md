@@ -199,8 +199,8 @@ Used by:
 - `FinderTaskRun` — source finders (`POST /v1/tasks/sourcefind`), with its own
   polling loop under the same quit rule
 
-Their progress windows (`showTaskProgressSheet()`) are non-modal tool windows
-with Cancel. On quit, `TaskQuitDrain` (`src/app/TaskQuitDrain.h`) aborts every
+Their progress is an inline strip with Cancel (`ToolRunStrip`, in the tool's block,
+dialog or window status bar), never a modal sheet. On quit, `TaskQuitDrain` (`src/app/TaskQuitDrain.h`) aborts every
 followed task and waits, within one deadline, until each `DELETE` has gone out
 and the thread pool is idle, while the application object still exists; once
 the drain has begun no task is created and unsent requests are dropped.

@@ -2,7 +2,8 @@
 
 #include "ParticleSmoothBlock.h"
 
-#include "ToolProgressSheet.h"
+#include "TaskFailureBox.h"
+#include "ToolRunStrip.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -10,7 +11,6 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
-#include <QProgressDialog>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -261,6 +261,8 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
     m_planLabel->setTextFormat(Qt::RichText);
 
     m_runButton = addButton(u"Make"_s, /*primary=*/true);
+    m_run = new ToolRun(this);
+    attachRun(m_run);
 
 
     // Defaults from the scene: the box around the rows drawn, and a window as
@@ -400,7 +402,6 @@ ParticleSmoothBlock::~ParticleSmoothBlock()
     // A run nobody will collect: the worker sends the DELETE as it sees this.
     if (m_control)
         m_control->requestAbort();
-    visivo::closeToolProgressSheet(m_progressSheet);
 }
 
 void ParticleSmoothBlock::shutDown()
@@ -411,7 +412,6 @@ void ParticleSmoothBlock::shutDown()
     m_planTimer.stop();
     if (m_control)
         m_control->requestAbort();
-    visivo::closeToolProgressSheet(m_progressSheet);
     // A Make click queued by Enter must not start a task of a block that is going.
     m_runButton->setEnabled(false);
     // Nobody is told of a product this block was asked for and will not wait for.
@@ -862,15 +862,15 @@ void ParticleSmoothBlock::startRun(const sm::Request &req)
     setStatus(QString());
     m_control = std::make_shared<visivo::BackendTaskControl>();
     const sm::Kind what = m_runKind = req.kind;
-    // Not modal: the window underneath stays usable, and Quit stops the task.
-    // The sheet and a failure box belong to the particle window, not to this block: it is
-    // a small widget in the Inspector, and may be parked while another tool shows.
-    m_progressSheet = visivo::showTaskProgressSheet(
-            dialogParent(),
-            what == sm::Kind::Slice      ? u"Smoothing the slice"_s
-                    : what == sm::Kind::Velocity ? u"Gridding the velocity field"_s
-                                                 : u"Smoothing the cube"_s,
-            m_control);
+    // The window underneath stays usable, and Quit stops the task. A failure box belongs to
+    // the particle window, not to this block: it is a small widget in the Inspector, and may be
+    // parked while another tool shows.
+    ToolRun::Options runOptions;
+    runOptions.control = m_control;
+    m_runId = m_run->begin(what == sm::Kind::Slice      ? u"Smoothing the slice"_s
+                                   : what == sm::Kind::Velocity ? u"Gridding the velocity field"_s
+                                                                : u"Smoothing the cube"_s,
+                           runOptions);
     m_runWatcher.setFuture(QtConcurrent::run([source = m_source, req, control = m_control]() {
         BackendClient client(source.backendUrl, source.backendToken);
         client.setSessionId(source.sessionId);
@@ -882,33 +882,30 @@ void ParticleSmoothBlock::startRun(const sm::Request &req)
 void ParticleSmoothBlock::onRunFinished()
 {
     const sm::Result result = m_runWatcher.result();
-    // Read before the sheet closes: closing it emits canceled(), which would
-    // mark a run that finished normally as stopped.
     const bool stopped = result.cancelled || (m_control && m_control->aborted());
     m_control.reset();
     setBusy(false);
     if (stopped) {
-        visivo::closeToolProgressSheet(m_progressSheet);
+        m_run->finish(m_runId, ToolRun::End::Cancelled, tr("Cancelled: nothing was made."));
         setStatus(u"Cancelled."_s);
         return;
     }
     if (!result.valid) {
-        // The sheet goes before the reason is shown, and the reason is put in
-        // front of it (a task that fails at once used to leave the sheet up,
-        // saying "cancelling", behind the box).
+        // The reason is put in front, in a box; the strip keeps a line of it.
+        m_run->finish(m_runId, ToolRun::End::Failed);
         setStatus(u"Failed."_s);
         const QString product = m_runKind == sm::Kind::Slice      ? u"smoothed slice"_s
                 : m_runKind == sm::Kind::Velocity ? u"velocity field"_s
                                                   : u"smoothed cube"_s;
-        visivo::showTaskFailure(dialogParent(), &m_progressSheet, toolTitle(),
+        visivo::showTaskFailure(dialogParent(), toolTitle(),
                                 u"The %1 could not be made."_s.arg(product), result.error);
         return;
     }
-    visivo::closeToolProgressSheet(m_progressSheet);
+    m_run->finish(m_runId, ToolRun::End::Done);
     const QString empty = sm::emptyProductReason(m_runKind, result);
     if (!empty.isEmpty()) {
         setStatus(u"Nothing to show."_s);
-        visivo::showTaskFailure(dialogParent(), nullptr, toolTitle(), u"Nothing to show."_s, empty);
+        visivo::showTaskFailure(dialogParent(), toolTitle(), u"Nothing to show."_s, empty);
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));
