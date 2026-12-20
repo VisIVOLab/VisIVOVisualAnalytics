@@ -5,6 +5,7 @@
 
 #include "CatalogueOverlayPolicy.h"
 #include "VlkbBandColours.h"
+#include "OverlayFilePicker.h"
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -127,4 +128,25 @@ void TestCatalogueOverlays::bandColoursAreRoundedTheSameWhereverTheyAreUsed()
     // Out-of-range values are clamped, not wrapped.
     QCOMPARE(int(vb::toBytes({ 2.0, -1.0, 0.5 })[0]), 255);
     QCOMPARE(int(vb::toBytes({ 2.0, -1.0, 0.5 })[1]), 0);
+}
+
+void TestCatalogueOverlays::aFileFromTheBackendKeepsItsIdentityAcrossLoads()
+{
+    // Each fetch of a backend file lands in a fresh temporary folder; the overlay is told apart
+    // by the file's path on the backend, so a reload replaces it instead of adding a second.
+    visivo::PickedTextFile first;
+    first.path = u"/tmp/visivo-aaaa/cat.csv"_s;
+    first.fromBackend = true;
+    first.backendPath = u"/data/hi-gal/cat.csv"_s;
+    visivo::PickedTextFile second = first;
+    second.path = u"/tmp/visivo-bbbb/cat.csv"_s;
+    QCOMPARE(first.identity(), second.identity());
+    QCOMPARE(first.identity(), u"/data/hi-gal/cat.csv"_s);
+    // A file of this computer is its own absolute path.
+    visivo::PickedTextFile local;
+    local.path = u"/tmp/visivo-aaaa/cat.csv"_s;
+    QCOMPARE(local.identity(), u"/tmp/visivo-aaaa/cat.csv"_s);
+    // Another file on the backend is another overlay.
+    second.backendPath = u"/data/other/cat.csv"_s;
+    QVERIFY(first.identity() != second.identity());
 }

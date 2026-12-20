@@ -128,6 +128,9 @@ private:
     /// screen. Both the settings block and each result window can outlive the
     /// estimate that drew the overlay, so neither may clear it unconditionally.
     void clearPreviewIfCurrent(quint64 generation);
+    /// Clears the overlay (as clearPreviewIfCurrent) when @p dlg closes; a result reopened from
+    /// Session Data takes over the watch from the window it replaced.
+    void watchResultForPreview(QWidget *dlg, quint64 generation);
     void showResult(const CubeNoiseEstimateResult &result);
 
     const QString m_backendUrl;

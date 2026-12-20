@@ -730,6 +730,14 @@ void TestPublicationFigure::everyCatalogueOverlayAppearsWhenTheFigureIsOverBudge
     // Under the budget nothing is dropped.
     const auto all = vf::thinForBudget(sizes, 1'000'000);
     QVERIFY(std::all_of(all[0].begin(), all[0].end(), [](bool b) { return b; }));
+    // Outlines each longer than the overlay's share (two smaller overlays took theirs): the
+    // smallest one stays, the overlay is not lost. Nothing is kept that the budget cannot hold.
+    const std::vector<std::vector<std::size_t>> crowded{ { 900, 700 }, { 500 }, { 500 } };
+    const auto kept3 = vf::thinForBudget(crowded, 1500);
+    QVERIFY(!kept3[0][0]);
+    QVERIFY(kept3[0][1]);
+    QVERIFY(kept3[1][0] && kept3[2][0]);
+    QVERIFY(!vf::thinForBudget(crowded, 600)[0][1]);
     // Two equally big overlays share the budget equally.
     std::vector<std::vector<std::size_t>> twins{ std::vector<std::size_t>(500, 10),
                                                  std::vector<std::size_t>(500, 10) };

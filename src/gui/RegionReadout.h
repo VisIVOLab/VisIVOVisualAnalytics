@@ -202,7 +202,8 @@ inline RegionBlockScaled regionScaledByBlock(double sum, long long validCount, l
 /// The readout's text for a box @p maxPx wide: @p measure gives a text's width in pixels (its
 /// widest line). The numbers and their unit are never cut: when the one-line text is too wide
 /// the layer's name is shortened (@p layers, from the longest to the shortest form), then the
-/// name and the shape go on a line above the numbers, and last the name is left out.
+/// name and the shape go on a line above the numbers, and last the name is left out. When even
+/// the numbers are wider than the box they take a line each (the sum, the mean).
 template<typename Measure>
 inline QString regionReadoutFitted(const QString &shape, double sum, double mean,
                                    long long validPixels, bool sampled,
@@ -232,7 +233,10 @@ inline QString regionReadoutFitted(const QString &shape, double sum, double mean
                 return text;
         }
     }
-    return numbers;
+    // Nothing fits on one line: the sum and the mean stand on a line each, the narrowest the
+    // numbers can be, so the box clips as little as it can.
+    QString stacked = numbers;
+    return stacked.replace(QStringLiteral("  ·  "), QStringLiteral("\n"));
 }
 
 /// Where the readout box goes in a panel: the bottom-left corner of the plot, right of the

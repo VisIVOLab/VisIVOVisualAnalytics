@@ -8,6 +8,7 @@
 
 #include "SessionDataTree.h"
 
+#include "OverlayTreeRows.h"
 #include "app/ProductRegistry.h"
 
 #include <QAbstractItemModel>
@@ -20,6 +21,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QScrollBar>
+#include <QSignalSpy>
 #include <QTreeView>
 
 #include <functional>
@@ -558,6 +560,45 @@ private slots:
         QVERIFY(m_tree->minimumSizeHint().height() < 200);   // not the rows' height
         m_tree->resize(300, 140);
         QTRY_COMPARE(m_view->height(), 140);
+    }
+
+    void pressingTheCurrentOverlayRowSelectsItAgain()
+    {
+        // The catalogue table can move to another overlay while the tree keeps the old row
+        // current; pressing that row again changes nothing for the model, yet it must still tell
+        // the window which overlay Clear and Export are about.
+        build();
+        visivo::overlays::OverlayTreeView view;
+        for (const char *key : { "cat:1", "cat:2" }) {
+            visivo::overlays::OverlayRow row;
+            row.key = QString::fromLatin1(key);
+            row.text = row.key;
+            view.rows.push_back(row);
+        }
+        m_tree->setOverlays(view);
+        m_view->expandAll();
+        // The tree's rows, depth first: the one whose text is the overlay's.
+        const std::function<QModelIndex(const QModelIndex &, const QString &)> find =
+                [&](const QModelIndex &parent, const QString &text) -> QModelIndex {
+            QAbstractItemModel *m = m_view->model();
+            for (int r = 0; r < m->rowCount(parent); ++r) {
+                const QModelIndex idx = m->index(r, 0, parent);
+                if (idx.data(Qt::DisplayRole).toString().contains(text))
+                    return idx;
+                if (const QModelIndex hit = find(idx, text); hit.isValid())
+                    return hit;
+            }
+            return {};
+        };
+        const auto overlayRow = [&](int i) { return find({}, u"cat:%1"_s.arg(i + 1)); };
+        const QModelIndex first = overlayRow(0);
+        QVERIFY(first.isValid());
+        QTest::mouseClick(m_view->viewport(), Qt::LeftButton, {}, m_view->visualRect(first).center());
+        QCOMPARE(m_view->currentIndex(), first);
+        QSignalSpy spy(m_tree, &SessionDataTree::overlaySelected);
+        QTest::mouseClick(m_view->viewport(), Qt::LeftButton, {}, m_view->visualRect(first).center());
+        QVERIFY(spy.count() >= 1);
+        QCOMPARE(spy.last().at(0).toString(), u"cat:1"_s);
     }
 };
 

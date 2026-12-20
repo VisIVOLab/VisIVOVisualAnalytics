@@ -37,6 +37,17 @@ def _near(layout):
     return Camera(position=(nx / 2, ny / 2, -5.0), viewport_height_px=4000)
 
 
+def test_a_block_wider_than_the_texture_side_is_refused():
+    layout = _layout()
+    camera = _near(layout)
+    # NODE samples and a ghost on each side must fit the GPU's 3-D texture side.
+    assert choose_nodes(layout, camera, budget_voxels=10 ** 9, node_size=NODE, halo=1,
+                        max_side=NODE + 2)
+    with pytest.raises(ValueError, match="texture side"):
+        choose_nodes(layout, camera, budget_voxels=10 ** 9, node_size=NODE, halo=1,
+                     max_side=NODE + 1)
+
+
 def test_with_room_and_a_close_camera_everything_is_full_resolution():
     layout = _layout()
     nodes = choose_nodes(layout, _near(layout), budget_voxels=10 ** 9, node_size=NODE)

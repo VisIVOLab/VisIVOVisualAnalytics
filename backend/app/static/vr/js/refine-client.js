@@ -585,6 +585,10 @@ export class Refiner {
       this.version++;
       this.book.clear();
       this.lastSentA = null;
+      // A new crop or look is a new set to load: the poses asked again for the last one do not
+      // count against it, or a finer set would wait for the head to move.
+      this.refineAsks = 0;
+      this.refineBase = null;
       if (this.incoming) { if (this.incoming.bitmap) this.incoming.bitmap.close(); this.incoming = null; }
       // An inset of the old look is stale too, and a backend that drew none
       // for it may draw one for the new.
