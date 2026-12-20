@@ -437,13 +437,22 @@ def classify_path(path: str | Path, allowed=None) -> dict:
         # A gzipped FITS opens from its decompressed copy (issue #57): classified
         # by what it holds, read through the gzip stream (one header, at its
         # start). Anything else gzipped (a CSV, a VOTable) no opener takes.
-        if _gunzip_head(path).startswith(b"SIMPLE"):
+        inflated = _gunzip_head(path) if head[:2] == b"\x1f\x8b" else b""
+        if inflated.startswith(b"SIMPLE"):
             verdict = _classify_fits(path, head, gzipped=True)
             if verdict["opener"] in ("dataset", "velocity"):
                 verdict["detail"] += (" gzip-compressed: decompressed once into the "
                                       "workspace cache when opened.")
             # A table is read whole by the catalogue opener, which reads gzip.
             return verdict
+        if not inflated:
+            # No gzip magic, or a stream that does not inflate: the bytes are not
+            # compressed data at all (issue #1015), so "decompress it first" would
+            # send the user after something that is not there.
+            what = ("gzip-compressed FITS file" if stem_suffixes.endswith(
+                (".fits.gz", ".fit.gz", ".fts.gz")) else "gzip file")
+            return _result("invalid-gzip", "unsupported", True,
+                           f"{path.name} is not a valid {what}.")
         return _result("compressed", "unsupported", True,
                        "Compressed file. Decompress it first — the backend opens "
                        "FITS (also .fits.gz and .fz), HDF5, catalogues and VBT.")

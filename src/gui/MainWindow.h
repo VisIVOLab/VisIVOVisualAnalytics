@@ -302,6 +302,8 @@ private:
     /// behind a progress window with Cancel (issue #57). False when the open
     /// must stop: cancelled or refused because another file is being
     /// decompressed (said in the status bar), or failed (said in a box).
+    /// A failed open that needs no choice: red text on the status-bar strip, full reason on hover.
+    void reportOpenFailureOnStrip(const QString &path, const QString &reason);
     bool decompressBeforeOpen(const BackendClient &client, const QString &path,
                               OpenRecord *record = nullptr);
     /// Ask the backend for the Data Hub's activity now, once the current open

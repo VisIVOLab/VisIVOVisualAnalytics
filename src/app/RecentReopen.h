@@ -78,6 +78,19 @@ inline bool classifierSaysNotFound(bool valid, const QString &error)
     return !valid && error == QLatin1String("File not found.");
 }
 
+/// What the open strip says when the classifier knows what a file is and no opener takes it
+/// (issue #1015). The backend's reason may already start with the file's name ("x.fits.gz is
+/// not a valid gzip-compressed FITS file."): it is then said as it is, not with the name twice.
+inline QString unsupportedOpenText(const QString &fileName, const QString &detail)
+{
+    const QString reason = detail.simplified();
+    if (reason.isEmpty())
+        return QStringLiteral("Could not open %1.").arg(fileName);
+    if (reason.startsWith(fileName))
+        return reason;
+    return QStringLiteral("Could not open %1: %2").arg(fileName, reason);
+}
+
 /// What the box says. @p where is empty for this machine (the local backend
 /// reads its files here), or the remote backend's name.
 inline QString recentMissingText(const QString &displayName, const QString &path,
