@@ -19,4 +19,5 @@ private slots:
     void unreadableSavedColoursAreIgnored();
     void twoFilesOfTheSameNameAreToldApartByTheirFolder();
     void bandColoursAreRoundedTheSameWhereverTheyAreUsed();
+    void aFileFromTheBackendKeepsItsIdentityAcrossLoads();
 };

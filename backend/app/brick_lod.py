@@ -346,7 +346,8 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
                  node_size: int = 256, target_px: float = 1.0,
                  threshold: float | None = None, max_nodes: int | None = None,
                  halo: int = 0, clip_box: Sequence[float] | None = None,
-                 focus: Focus | None = None, content: Content | None = None) -> list[Node]:
+                 focus: Focus | None = None, content: Content | None = None,
+                 max_side: int | None = None) -> list[Node]:
     """The nodes to draw: non-overlapping, covering what the view can show,
     each as fine as ``target_px`` asks while the total stays within
     ``budget_voxels`` (and ``max_nodes`` blocks, when given).
@@ -374,9 +375,15 @@ def choose_nodes(layout: PyramidLayout, camera: Camera, *, budget_voxels: int,
     are refined one by one, so a block can be refined without its siblings
     (the octree's all-or-none split needed the budget of every sibling). Parts
     and refined children do not overlap: they tile the node's box.
+    ``max_side`` is the GPU's 3-D texture side: a node with its ghosts wider
+    than that cannot be uploaded, and the choice is refused (ValueError), as
+    when the budget is too small, for the caller to show the whole level.
     """
     if node_size % layout.brick:
         raise ValueError("node_size must be a multiple of the pyramid's brick")
+    if max_side is not None and node_size + 2 * halo > max_side:
+        raise ValueError(f"a block of {node_size} voxels with its ghosts is wider than the "
+                         f"3-D texture side {max_side}")
 
     def keep(node: Node) -> bool:
         lo, hi = node_box(layout, node_size, node)

@@ -264,7 +264,8 @@ void vtkWindowCube::loadCatalogueOverlay()
     if (this->catalogueDock)
         this->catalogueDock->setWindowTitle(u"Catalogue"_s);
     // The full path: two files of one name from different folders are not the same catalogue.
-    this->installCatalogueOverlay(parsed, QFileInfo(path).absoluteFilePath());
+    // A file from the backend by its path there, not by its copy in a new temporary folder.
+    this->installCatalogueOverlay(parsed, picked.identity());
 }
 
 bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &parsed,

@@ -116,6 +116,7 @@ PickedTextFile pickTextFileForOverlay(QWidget *host, const QString &backendUrl,
     picked.path = local;
     picked.holder = std::move(folder);
     picked.fromBackend = true;
+    picked.backendPath = remotePath;
     return picked;
 }
 

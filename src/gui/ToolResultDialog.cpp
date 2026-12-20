@@ -485,7 +485,10 @@ void ToolResultDialog::rebuild()
         const QMargins bm = m_bodyLayout->contentsMargins();
         // The content is exactly this tall: a scroll area otherwise sizes it from minimum
         // hints and height-for-width guesses that can disagree (a blank tail to scroll to).
-        const int contentH = column->totalHeightForWidth(availW);
+        // A page of numbers only (the noise report) has no wrapping child, so the layout has no
+        // height for a width (-1): its plain hint is then its height, never a collapsed page.
+        const int contentH = column->hasHeightForWidth() ? column->totalHeightForWidth(availW)
+                                                         : column->sizeHint().height();
         m_content->setFixedHeight(contentH);
         int need = bm.top() + bm.bottom() + contentH + 4;
         if (m_header && m_header->layout())
