@@ -29,6 +29,8 @@
 #include "RemoteFileBrowserDialog.h"
 #include "SedBuilder.h"
 #include "ToolProgressSheet.h"
+#include "ResultPlotRow.h"
+#include "ResultPlotRowModel.h"
 #include "SedWindow.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
@@ -1749,38 +1751,50 @@ void vtkWindowImage::showCatalogueSourceSed(int entryIndex)
         return;
     }
 
-    // A child of this window, so that it goes with it (it used to be left over).
+    // The SED of a source is one tab of the Results row: asking again for the source shows it
+    // (or brings it back from where its Session Data box put it) instead of a second copy.
+    const QString key = visivo::resultrow::productTabKey(u"sed"_s,
+                                                         visivo::SedBuilder::contentKey(sed));
+    if (m_plotRow && (m_plotRow->plotForKey(key) || m_plotRow->isParked(key))) {
+        if (QWidget *open = m_plotRow->plotForKey(key))
+            m_plotRow->raisePlot(open);
+        else
+            m_plotRow->restoreKey(key);
+        return;
+    }
+    this->openSedTab(sed);
+}
+
+void vtkWindowImage::openSedTab(const visivo::SedBuildResult &sed)
+{
+    const QString key = visivo::resultrow::productTabKey(u"sed"_s,
+                                                         visivo::SedBuilder::contentKey(sed));
     auto *window = new SedWindow(sed, this->remoteBackendUrl, this->remoteBackendToken, this);
     // The SED's fits are products of THIS viewer's dataset: the window does not
     // know the dataset key, the window scope or the backend session, and should
     // not have to.
+    QPointer<vtkWindowImage> self(this);
     QObject::connect(window, &SedWindow::fitProduced, this,
-                     [this, label = sed.sourceLabel, win = QPointer<SedWindow>(window)](
+                     [self, key, sed](
                              const QString &productLabel, const QVariantMap &params) {
-        const QString fitId =
-                this->scopedProductId(u"sedfit:%1:%2"_s.arg(label, params.value(u"model"_s).toString()));
-        // The same fit made again in another window replaces the row: the window the row
-        // pointed at goes if no other row uses it (it would be kept, hidden, for nothing).
-        const QPointer<QWidget> previous = ProductRegistry::instance().product(fitId).window;
-        const QString id = this->registerAnalysisProduct(u"sedfit"_s, productLabel, params, fitId);
-        // The row reopens the window with its fits (#861): closing the window hides it
-        // from now on, and removing the last row of its fits deletes it.
-        if (win) {
-            win->setAttribute(Qt::WA_DeleteOnClose, false);
-            win->setProperty("keptByProducts", true);
-            ProductRegistry::instance().attachWindow(id, win);
-            if (previous && previous != win && previous->property("keptByProducts").toBool()) {
-                bool stillUsed = false;
-                for (const AnalysisProduct &other :
-                     ProductRegistry::instance().productsFor(this->filepath))
-                    stillUsed = stillUsed || other.window == previous;
-                if (!stillUsed)
-                    previous->deleteLater();
-            }
-        }
+        if (!self)
+            return;
+        const QString fitId = self->scopedProductId(
+                u"sedfit:%1:%2"_s.arg(sed.sourceLabel, params.value(u"model"_s).toString()));
+        // The rows of the source's fits share the tab: it is the SED with its fits, so its X
+        // puts it away (the rows bring it back) and Remove of the last row deletes it. A tab
+        // that was deleted anyway is built again from the photometry (without the fit curves).
+        self->m_resultTabs.bind(fitId, key, [self, sed]() {
+            if (self)
+                self->openSedTab(sed);
+        });
+        self->registerAnalysisProduct(u"sedfit"_s, productLabel, params, fitId);
     });
-    window->show();
-    window->raise();
+    // Its X puts it away from the start (the photometry and any fits stay): showing the source
+    // again, or a fit's row, brings it back. Removing the last fit row, or closing this window,
+    // deletes it.
+    window->setProperty(ResultPlotRow::kParkOnCloseProperty, true);
+    this->addResultPlot(window, u"SED: %1"_s.arg(sed.sourceLabel), key);
 }
 
 void vtkWindowImage::exportCatalogueOverlay()

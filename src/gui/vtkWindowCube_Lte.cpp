@@ -9,6 +9,7 @@
 
 #include "LteParamBlock.h"
 #include "LteResultView.h"
+#include "ResultPlotRowModel.h"
 #include "MomentMapController.h"
 #include "ProfileWidget.h"
 #include "RegionModel.h"
@@ -113,20 +114,29 @@ void vtkWindowCube::setLteToolOn(bool on)
 
 void vtkWindowCube::showLteResult(const LteRun &run)
 {
-    // One result window, showing the latest run: each run is its own Session Data
-    // row, with no window, so an older row reopens its own record instead.
-    if (!m_lteResultView) {
-        m_lteResultView = LteResultView::createWindow(this);
-        QObject::connect(m_lteResultView, &LteResultView::openMapRequested, this,
-                         [this](const QString &path, const QString &label) {
-                             emit this->openBackendFitsRequested(path, label);
-                         });
-    }
-    m_lteResultView->showRun(run);
-    QWidget *window = m_lteResultView->window();
-    window->show();
-    window->raise();
+    // Each run is its own Session Data row and its own tab: two runs with other assumptions
+    // are two results to compare, not one to overwrite. The run is kept with the row, so the
+    // row reopens the tab after its X deleted it.
+    const QString productId = this->scopedProductId(u"lte%1"_s.arg(++m_lteRuns));
+    m_lteRunRecords.insert(productId, std::make_shared<LteRun>(run));
+    m_resultTabs.bind(productId, visivo::resultrow::productTabKey(u"lte"_s, productId),
+                      [this, productId]() { this->openLteTab(productId); });
     this->registerAnalysisProduct(u"lte"_s, LteResultView::recordedLabel(run),
-                                  LteResultView::recordedParams(run), nullptr,
-                                  this->scopedProductId(u"lte%1"_s.arg(++m_lteRuns)));
+                                  LteResultView::recordedParams(run), nullptr, productId);
+    this->openLteTab(productId);
+}
+
+void vtkWindowCube::openLteTab(const QString &productId)
+{
+    const auto it = m_lteRunRecords.constFind(productId);
+    if (it == m_lteRunRecords.cend())
+        return;
+    auto *view = LteResultView::createTab(this);
+    QObject::connect(view, &LteResultView::openMapRequested, this,
+                     [this](const QString &path, const QString &label) {
+                         emit this->openBackendFitsRequested(path, label);
+                     });
+    view->showRun(**it);
+    this->addResultPlot(view, u"CO LTE"_s,
+                        visivo::resultrow::productTabKey(u"lte"_s, productId));
 }

@@ -160,6 +160,9 @@ std::optional<bool> vtkWindowImage::productShown(const AnalysisProduct &p) const
     // A measurement is carried by its region's row; a layer by the layer list.
     if (p.regionId >= 0 || this->productLayerRow(id) >= 0)
         return std::nullopt;
+    // A result that is a tab of the Results row (LTE, a fit table, ...): the box says whether it is open.
+    if (m_resultTabs.owns(id))
+        return m_resultTabs.shown(id);
     const auto plotOpen = [this](const QString &key) {
         return m_plotRow && m_plotRow->plotForKey(key) != nullptr;
     };
@@ -185,12 +188,15 @@ void vtkWindowImage::setProductShown(const QString &productId, bool shown)
     if (p.productId.isEmpty())
         return;
     if (shown) {
-        if (p.window) {
+        if (m_resultTabs.owns(productId)) {
+            m_resultTabs.show(productId);
+        } else if (p.window) {
             p.window->show();
             p.window->raise();
         } else
             this->openProduct(productId);   // what a double-click does
     } else {
+        m_resultTabs.hide(productId);
         // Put away, not deleted: the curves, the mask and the numbers stay with the
         // product, and Remove is what frees them.
         // A plot is parked, not closed: its zoom and fits come back with it.
@@ -295,6 +301,11 @@ void vtkWindowImage::openProduct(const QString &productId)
 {
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
 
+    // A result that is a tab of the Results row: select it, bring it back, or build it again.
+    if (m_resultTabs.owns(productId)) {
+        m_resultTabs.show(productId);
+        return;
+    }
     // A plot put away with its box comes back as it was (#883).
     if (m_plotRow && (m_plotRow->restoreKey(u"spectrum:"_s + productId)
                       || m_plotRow->restoreKey(u"power-spectrum:"_s + productId)))
@@ -396,9 +407,12 @@ void vtkWindowImage::showSessionRowContextMenu(const QString &viewTag, const QSt
         });
         QObject::connect(menu.addAction(u"Copy File Path"_s), &QAction::triggered, this,
                          [path]() { QGuiApplication::clipboard()->setText(path); });
+    } else if (m_resultTabs.owns(productId)) {
+        // A tab of the Results row (LTE, a fit table, a SED with its fits).
+        QObject::connect(menu.addAction(u"Show"_s), &QAction::triggered, this,
+                         [this, productId]() { m_resultTabs.show(productId); });
     } else if (p.window) {
-        // A result window the row keeps (a SED with its fits).
-        QObject::connect(menu.addAction(u"Show the Window"_s), &QAction::triggered, this,
+        QObject::connect(menu.addAction(u"Show"_s), &QAction::triggered, this,
                          [w = p.window]() {
                              if (w) {
                                  w->show();
@@ -970,22 +984,29 @@ void vtkWindowImage::setLteToolOn(bool on)
 
 void vtkWindowImage::showLteResult(const LteRun &run)
 {
-    // One result window, showing the latest run: each run is its own Session Data
-    // row, with no window, so an older row reopens its own record instead.
-    if (!m_lteResultView) {
-        m_lteResultView = LteResultView::createWindow(this);
-        QObject::connect(m_lteResultView, &LteResultView::openMapRequested, this,
-                         [this](const QString &path, const QString &label) {
-                             emit this->openBackendFitsRequested(path, label);
-                         });
-    }
-    m_lteResultView->showRun(run);
-    QWidget *window = m_lteResultView->window();
-    window->show();
-    window->raise();
-    // Each run is its own row: two runs with other assumptions are two results
-    // to compare, not one to overwrite.
+    // Each run is its own Session Data row and its own tab: two runs with other assumptions
+    // are two results to compare, not one to overwrite. The run is kept with the row, so the
+    // row reopens the tab after its X deleted it.
+    const QString productId = this->scopedProductId(u"lte%1"_s.arg(++m_lteRuns));
+    m_lteRunRecords.insert(productId, std::make_shared<LteRun>(run));
+    m_resultTabs.bind(productId, visivo::resultrow::productTabKey(u"lte"_s, productId),
+                      [this, productId]() { this->openLteTab(productId); });
     this->registerAnalysisProduct(u"lte"_s, LteResultView::recordedLabel(run),
-                                  LteResultView::recordedParams(run),
-                                  this->scopedProductId(u"lte%1"_s.arg(++m_lteRuns)));
+                                  LteResultView::recordedParams(run), productId);
+    this->openLteTab(productId);
+}
+
+void vtkWindowImage::openLteTab(const QString &productId)
+{
+    const auto it = m_lteRunRecords.constFind(productId);
+    if (it == m_lteRunRecords.cend())
+        return;
+    auto *view = LteResultView::createTab(this);
+    QObject::connect(view, &LteResultView::openMapRequested, this,
+                     [this](const QString &path, const QString &label) {
+                         emit this->openBackendFitsRequested(path, label);
+                     });
+    view->showRun(**it);
+    this->addResultPlot(view, u"CO LTE"_s,
+                        visivo::resultrow::productTabKey(u"lte"_s, productId));
 }

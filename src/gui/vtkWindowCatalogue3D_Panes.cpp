@@ -734,6 +734,8 @@ void vtkWindowCatalogue3D::refreshPaneProducts()
         host->refreshPaneProducts();
         return;
     }
+    if (this->m_resultRefreshHeld)
+        return;
     // A peer not yet in a grid has no Session Data of its own to fill.
     if (this->m_ownerScope.isEmpty() || !this->m_pointTable || this->remoteDatasetId.isEmpty()
         || (this->m_madeAsPeer && !this->m_paneHost && !this->m_paneGrid))
@@ -811,6 +813,27 @@ void vtkWindowCatalogue3D::refreshPaneProducts()
     if (this->m_workspaceChrome)
         this->m_workspaceChrome->setSessionProductPaneAssignments(assignments);
 
+    // The results the tools opened in the Results row (#1005): a row each while its tab is
+    // open or put away; a tab closed with its X takes its row with it.
+    for (auto it = this->m_resultRowLabels.begin(); it != this->m_resultRowLabels.end();) {
+        const QString key = this->m_resultTabs.keyOf(it.key());
+        const bool alive = this->m_resultRow
+                && (this->m_resultRow->plotForKey(key) || this->m_resultRow->isParked(key));
+        if (!alive) {
+            this->m_resultTabs.forget(it.key());
+            it = this->m_resultRowLabels.erase(it);
+            continue;
+        }
+        AnalysisProduct p = base();
+        p.productId = it.key();
+        p.kind = u"result"_s;
+        p.renderer = u"particles"_s;   // activating the row shows its tab (onSessionRowActivated)
+        p.label = it.value();
+        registry.registerProduct(p);
+        ids << p.productId;
+        ++it;
+    }
+
     // The SubFind catalogue of this backend session, when one is open: a row that
     // raises its window (the catalogue is its own table, with its own window).
     for (QWidget *top : QApplication::topLevelWidgets()) {
@@ -854,6 +877,11 @@ void vtkWindowCatalogue3D::removePaneProducts(const QStringList &productIds)
     // A quantity row is a pane: closing the pane hands its view back, shrinks the layout
     // and takes the row out of the registry (forgetPane > refreshPaneProducts).
     for (const QString &id : productIds) {
+        // A result of a tool: its tab closes and what it held is freed.
+        if (this->m_resultTabs.owns(id)) {
+            this->releaseResultTab(id);
+            continue;
+        }
         const QString layer = this->layerReferenceOfProduct(id);
         if (!layer.isEmpty() && this->m_layersPanel) {
             this->m_layersPanel->removeReference(layer);
@@ -871,6 +899,11 @@ void vtkWindowCatalogue3D::removePaneProducts(const QStringList &productIds)
 
 void vtkWindowCatalogue3D::onSessionRowActivated(const QString &, const QString &productId)
 {
+    // A result of a tool: its tab is shown.
+    if (this->m_resultTabs.owns(productId)) {
+        this->m_resultTabs.show(productId);
+        return;
+    }
     // A layer row: the layer is shown in the Components card.
     const QString layer = this->layerReferenceOfProduct(productId);
     if (!layer.isEmpty()) {

@@ -1192,6 +1192,10 @@ void vtkWindowCube::setupPathProfile()
     m_pathProfile = new PathProfileTool(/*cube=*/true, this);
     // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
     m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
+    // The profile opens as a tab of the Results row, as in the image window (#1005).
+    m_pathProfile->setPlotHost([this](QWidget *plot, const QString &title, const QString &key) {
+        this->addResultPlot(plot, title, key);
+    });
     m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(
@@ -1756,37 +1760,31 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                 this->selectSpectrumInRow(pid);
             this->refreshPaneChrome();
         }
-        // The shared region plot (the Spectrum view's widget) follows every
-        // region analysis, as it always has. With no pane free the spectrum
-        // would only be a row in Session Data: then, and only then, the plot
-        // is raised as a window of its own; with a pane it is shown there,
-        // and a window on top of the slice would hide the regions being edited.
-        if (show && (pane < 0 || this->probePlotWidget)) {
-            const bool freshWidget = !this->probePlotWidget;
-            if (freshWidget) {
-                this->probePlotWidget = new ProfileWidget(this);
-                this->probePlotWidget->setBackend(this->remoteBackendUrl, this->remoteBackendToken);
-                this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
-                this->probePlotWidget->setupSpectrumPlot(
-                        this->spectralAxisTitle(),
-                        visivo::beam::meanValueAxisLabel(this->intensityAxisLabel()));
-                this->probePlotWidget->applyPlotTheme(this->m_darkPlots);
-                this->pushSpectralAxisContext(this->probePlotWidget);
-                // QPointer is not nulled before destroyed() fires.
-                QObject::connect(this->probePlotWidget, &QObject::destroyed, this,
-                                 [this]() { this->probePlotWidget = nullptr; });
-            } else {
-                this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
-            }
-            this->probePlotWidget->setRegionContext(
-                    label, stats.validCount, stats.totalCount,
-                    u"2D stats: %1  ·  "_s.arg(statsScope) + spectrumScope);
-            this->probePlotWidget->updateSpectrumPlot(spectral, meanValues, plotTitle, /*live=*/false);
+        // The shared region plot (the Spectrum view's widget) follows every region analysis,
+        // as it always has: it exists once a Spectrum pane has used it.
+        const auto fillPlot = [&](ProfileWidget *plot) {
+            plot->setRegionContext(label, stats.validCount, stats.totalCount,
+                                   u"2D stats: %1  ·  "_s.arg(statsScope) + spectrumScope);
+            plot->updateSpectrumPlot(spectral, meanValues, plotTitle, /*live=*/false);
+        };
+        if (show && this->probePlotWidget) {
+            this->probePlotWidget->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
+            fillPlot(this->probePlotWidget);
             this->m_probePlotProductId = pid;
-            if (pane < 0) {
-                this->probePlotWidget->show();
-                this->probePlotWidget->raise();
-            }
+        }
+        // With no Spectra row to take the spectrum (#1005) it is a tab of the Results row, never
+        // a window of its own. A plot of its own: the shared one belongs to the Spectrum pane
+        // and must not be deleted with a tab.
+        if (show && pane < 0) {
+            auto *plot = new ProfileWidget(this);
+            plot->setBackend(this->remoteBackendUrl, this->remoteBackendToken);
+            plot->setUsageMode(ProfileWidget::UsageMode::RegionStatic, plotTitle);
+            plot->setupSpectrumPlot(this->spectralAxisTitle(),
+                                    visivo::beam::meanValueAxisLabel(this->intensityAxisLabel()));
+            plot->applyPlotTheme(this->m_darkPlots);
+            this->pushSpectralAxisContext(plot);
+            fillPlot(plot);
+            this->addResultPlot(plot, u"Region spectrum"_s, u"region-spectrum"_s);
         }
         // A spectrum from the 3-D view's samples (a preview, or a box of the
         // cube that does not hold the whole region) is a first answer: the
@@ -1801,8 +1799,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
                 !show ? u"%1 - spectrum kept in Session Data."_s.arg(statusHead)
                 : (pane >= 0 ? u"%1 - spectrum in the Spectra row, numbers in the Results row."_s
                                        .arg(statusHead)
-                             : u"%1 - spectrum in its own window (no free pane), numbers in the "
-                               u"Results row."_s.arg(statusHead)),
+                             : u"%1 - spectrum and numbers in the Results row."_s.arg(statusHead)),
                 6000);
         return pid;
     }

@@ -22,6 +22,7 @@
 #include "CosmologyToolWidgets.h"
 #include "app/DatasetName.h"
 #include "ToolProgressSheet.h"
+#include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
 #include "app/BackendClient.h"
@@ -382,7 +383,7 @@ void vtkWindowCube::runMomentAngularPower()
             [nBins](BackendClient &client, const QString &datasetId) {
                 return client.requestAngularPower(datasetId, 0, nBins);
             },
-            [self, nBins, momentLabel](const BackendAngularPowerResult &r,
+            [self, nBins, momentLabel, momentId](const BackendAngularPowerResult &r,
                                        const MomentDataset &dataset, const QString &error) {
                 if (!self)
                     return;
@@ -396,8 +397,9 @@ void vtkWindowCube::runMomentAngularPower()
                 const visivo::PowerSlopeOptions options;
                 const visivo::PowerSlopeFit fit =
                         visivo::fitPowerSlope(r.ell, r.power, r.nModes, options, r.clErr);
+                // One id per source map: a second run on it replaces the row and the tab.
                 const QString productId = self->scopedProductId(
-                        u"powerspectrum-%1"_s.arg(++self->m_momentPowerRuns));
+                        visivo::resultrow::powerSpectrumStem(momentId));
                 QVariantMap params;
                 params.insert(u"Map"_s, u"%1, channels %2–%3"_s.arg(momentLabel)
                                                 .arg(dataset.source.channelStart + 1)
@@ -429,6 +431,12 @@ void vtkWindowCube::runMomentAngularPower()
                         cosmo::powerSpectrumRunLabel(fit.valid, fit.slope, finishedAt,
                                                      momentLabel),
                         params, nullptr, productId, QString(), {}, true, replay);
+                self->m_resultTabs.bind(
+                        productId, visivo::resultrow::productTabKey(u"power-spectrum"_s, productId),
+                        [self, productId]() {
+                            if (self)
+                                self->showMomentPowerSpectrum(productId);
+                        });
                 self->showMomentPowerSpectrum(productId);
                 ToolRowText::releasePanelTool(self->m_actMomentPower);   // it has run (#947)
             });
@@ -459,9 +467,9 @@ void vtkWindowCube::showMomentPowerSpectrum(const QString &productId)
         params.insert(u"Fit: minimum modes per bin"_s, o.minModes);
         ProductRegistry::instance().setParams(productId, params);
     });
-    ProductRegistry::instance().attachWindow(productId, window);
-    window->show();
-    window->raise();
+    // One tab per spectrum, in the Results row: a second look replaces it (as in the image window).
+    this->addResultPlot(window, u"Power spectrum"_s,
+                        visivo::resultrow::productTabKey(u"power-spectrum"_s, productId));
     this->refreshProductChecks();
 }
 

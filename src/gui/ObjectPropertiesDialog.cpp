@@ -2,6 +2,7 @@
 
 #include "BlackHoleHistoryDialog.h"
 #include "CatalogueFormat.h"
+#include "ResultPlotRow.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "app/BackendTaskFollow.h"
 #include "app/DatasetName.h"
@@ -317,10 +318,17 @@ void ObjectPropertiesDialog::showEvent(QShowEvent *event)
     QDialog::showEvent(event);
     // Opened once inside the screen it appears on, centred over the catalogue window: the
     // layout's minimum can be taller than a laptop screen.
-    if (!m_placed) {
+    if (!m_placed && !property(ResultPlotRow::kHostedProperty).toBool()) {
         m_placed = true;
         visivo::placeDialogInScreen(this);
     }
+}
+
+void ObjectPropertiesDialog::done(int result)
+{
+    if (property(ResultPlotRow::kHostedProperty).toBool())
+        return;
+    QDialog::done(result);
 }
 
 ObjectPropertiesDialog::~ObjectPropertiesDialog()
@@ -798,6 +806,8 @@ void ObjectPropertiesDialog::openBlackHoleHistory()
     }
     if (m_bhWindow) {
         m_bhWindow->showBlackHole(id);
+        if (m_blackHoleHost)
+            m_blackHoleHost(m_bhWindow);   // the tab comes to the front
         return;
     }
     BlackHoleHistoryDialog::Source source;
@@ -807,7 +817,11 @@ void ObjectPropertiesDialog::openBlackHoleHistory()
     source.snapshot = visivo::datasetFilePath(m_source.snapshotReference);
     auto *window = new BlackHoleHistoryDialog(source, { id }, this);
     m_bhWindow = window;
-    window->show();
+    // A tab of the viewer's Results row when the viewer gave a host (#1005).
+    if (m_blackHoleHost)
+        m_blackHoleHost(window);
+    else
+        window->show();
 }
 
 void ObjectPropertiesDialog::adopt(const QHash<int, QString> &opened)

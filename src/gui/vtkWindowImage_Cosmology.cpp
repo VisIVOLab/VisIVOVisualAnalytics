@@ -20,6 +20,7 @@
 #include "app/BackendClient.h"
 #include "CosmologyReplay.h"
 #include "CosmologyToolWidgets.h"
+#include "ResultPlotRowModel.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
 
@@ -164,8 +165,9 @@ void vtkWindowImage::runAngularPower()
         const visivo::PowerSlopeFit fit =
                 visivo::fitPowerSlope(r.ell, r.power, r.nModes, options, r.clErr);
 
+        // One id for the window's image: a second run replaces the row and the tab.
         const QString productId =
-                self->scopedProductId(u"powerspectrum-%1"_s.arg(++self->m_powerSpectrumRuns));
+                self->scopedProductId(visivo::resultrow::powerSpectrumStem({}));
         QVariantMap params;
         params.insert(u"Bins requested"_s, nBins);
         params.insert(u"Bins returned"_s, r.nBins);

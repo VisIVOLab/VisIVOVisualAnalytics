@@ -14,6 +14,7 @@
 #include "vtkWindowImage.h"
 #include "ui_vtkWindowImage.h"
 
+#include "ResultPlotRowModel.h"
 #include "ImageFitController.h"
 #include "ImageFitMaps.h"
 #include "ToolResultDialog.h"
@@ -133,8 +134,21 @@ void vtkWindowImage::setupImageFit()
                               const QList<ReplayStep> &replay) {
         if (!self)
             return;
+        // The table is a tab of the Results row; the row of Session Data shows, puts away
+        // and reopens it (the controller keeps the run).
+        self->m_resultTabs.bind(productId,
+                                visivo::resultrow::productTabKey(u"imagefit"_s, productId),
+                                [self, productId]() {
+                                    if (self && self->m_imageFit)
+                                        self->m_imageFit->openProduct(productId);
+                                });
         self->registerAnalysisProduct(u"imagefit"_s, label, params, productId, record,
                                       /*layerIndex=*/-1, /*origin=*/{}, replay);
+    };
+    host.hostTable = [self](const QString &productId, QWidget *table, const QString &title) {
+        if (self)
+            self->addResultPlot(table, title,
+                                visivo::resultrow::productTabKey(u"imagefit"_s, productId));
     };
     // The fit has run and its table, maps and row are up: the button is not lit for a block
     // that has nothing left to ask (#947). Last, so nothing the run opened can re-light it.

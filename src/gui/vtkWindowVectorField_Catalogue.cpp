@@ -6,6 +6,7 @@
 
 #include "Catalogue3DParser.h"
 #include "RemoteFileBrowserDialog.h"
+#include "ResultPlotRowModel.h"
 #include "app/BackendClient.h"
 #include "qcustomplot.h"
 
@@ -737,11 +738,10 @@ void vtkWindowVectorField::showBulkFlowProfile()
     }
     QApplication::restoreOverrideCursor();
 
-    // Non-modal plot window (galaxies vs the reconstruction).
-    auto *dlg = new QDialog(this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(u"Bulk flow vs radius - %1"_s.arg(this->m_catalogueName));
+    // A tab of the Results row (galaxies vs the reconstruction).
+    auto *dlg = new QWidget(this);
     auto *lay = new QVBoxLayout(dlg);
+    lay->setContentsMargins(0, 0, 0, 0);
     auto *plot = new QCustomPlot(dlg);
     plot->addGraph();
     plot->graph(0)->setData(radii, galBulk);
@@ -764,8 +764,9 @@ void vtkWindowVectorField::showBulkFlowProfile()
     plot->rescaleAxes();
     plot->replot();
     lay->addWidget(plot);
-    dlg->resize(560, 400);
-    dlg->show();
+    this->addResultPlot(dlg, u"Bulk flow - %1"_s.arg(this->m_catalogueName),
+                        visivo::resultrow::productTabKey(u"bulk-flow"_s,
+                                                         u"catalogue:"_s + this->m_catalogueName));
 }
 
 void vtkWindowVectorField::showFieldBulkFlow()
@@ -795,11 +796,10 @@ void vtkWindowVectorField::showFieldBulkFlow()
     const QVector<double> bulk = bulkFlowVsRadius(this->imageData, vel, radii);
     QApplication::restoreOverrideCursor();
 
-    // Non-modal plot: the reconstruction's own (volume-weighted) bulk flow.
-    auto *dlg = new QDialog(this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(u"Field bulk flow vs radius"_s);
+    // A tab of the Results row: the reconstruction's own (volume-weighted) bulk flow.
+    auto *dlg = new QWidget(this);
     auto *lay = new QVBoxLayout(dlg);
+    lay->setContentsMargins(0, 0, 0, 0);
     auto *plot = new QCustomPlot(dlg);
     plot->addGraph();
     plot->graph(0)->setData(radii, bulk);
@@ -812,8 +812,8 @@ void vtkWindowVectorField::showFieldBulkFlow()
     plot->rescaleAxes();
     plot->replot();
     lay->addWidget(plot);
-    dlg->resize(560, 400);
-    dlg->show();
+    this->addResultPlot(dlg, u"Field bulk flow"_s,
+                        visivo::resultrow::productTabKey(u"bulk-flow"_s, u"field"_s));
 }
 
 void vtkWindowVectorField::setCatalogueShape(const QString &mode)

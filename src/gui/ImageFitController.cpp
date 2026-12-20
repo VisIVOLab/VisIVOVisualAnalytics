@@ -274,13 +274,18 @@ void ImageFitController::showTable(const QString &productId)
     const auto it = m_runs.constFind(productId);
     if (it == m_runs.cend())
         return;
-    if (auto old = m_tables.value(productId))
+    // Hosted in a row, the new table replaces the old one under the same key; a window is closed.
+    if (auto old = m_tables.value(productId); old && !m_host.hostTable)
         old->close();
     auto *window = new ImageFitResultsWindow((*it)->result, (*it)->title, (*it)->provenance,
                                              m_host.parentWidget ? m_host.parentWidget() : nullptr);
     QObject::connect(window, &ImageFitResultsWindow::keepRegionsRequested, this,
                      &ImageFitController::keepRegions);
     m_tables.insert(productId, window);
+    if (m_host.hostTable) {
+        m_host.hostTable(productId, window, (*it)->title);
+        return;
+    }
     window->show();
     window->raise();
 }

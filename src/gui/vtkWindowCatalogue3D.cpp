@@ -857,6 +857,7 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
 
     // ── VTK scene ────────────────────────────────────────────────────────────
     setupRenderer();
+    this->buildResultRow();
     this->setupRemoteRendering();
     laps.lap(u"ctor: renderer + remote setup"_s);
     // A snapshot of several particle types offers them in one picture (#394).

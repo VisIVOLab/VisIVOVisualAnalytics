@@ -619,7 +619,9 @@ Rules that decide availability:
 ### Maps
 
 - *Compute Moment*: see [Moment maps](moment-maps.md).
-- *Channel Maps*: a grid of channels with one colour map and one data range.
+- *Channel Maps*: a grid of channels with one colour map and one data range. The grid is a
+  *Channel maps* tab of the results row under the panes (a click on a panel still enlarges
+  it in a window); its Session Data row shows it again, also after the tab was closed.
   Switch it on; its parameters are in *Inspector ▸ Parameters*. Set *Start
   channel*, *End channel* (default: the current channel and the 63 after it),
   *Stride*, *Columns* (default 8) and the colour map, then *Generate*; the
@@ -637,6 +639,13 @@ Rules that decide availability:
 - *Gaussian Components*: fits elliptical Gaussians to the selected region of
   the 2D slice or of a moment map; see [Gaussian components of a
   region](region-pv-noise.md#gaussian-components-of-a-region).
+- Every plot or table a tool produces opens in that row, one tab per product: the angular
+  power spectrum of a moment map, the *CO Isotopologues (LTE)* results, the channel maps, the
+  profile along a path, the table of a Gaussian-components fit and a region's spectrum when
+  the Spectra row is not available. The power spectrum of a moment map replaces its tab when you
+  run it again; the LTE results, the channel maps and a component fit add a tab per run, so two
+  runs can be compared. The product's row in Session Data shows its tab again (also after its
+  **✕**), and *Remove* closes it.
 - *Pixel Histogram*: the histogram of the displayed channel, a *Pixel histogram* tab of the
   results row under the panes (also in its *Results ▾* menu, with *Region statistics*), the
   image viewer's own widget. Drag the low and high markers to set the slice's colour range

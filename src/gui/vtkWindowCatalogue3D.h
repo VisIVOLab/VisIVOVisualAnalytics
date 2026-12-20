@@ -8,6 +8,7 @@
 #include "CatalogueSelectionState.h"
 #include "LinkedCameraSync.h"
 #include "PaneGrid.h"
+#include "ResultTabs.h"
 #include "ParticlePaneState.h"
 #include "ParticleSplatDefaults.h"
 #include "SharedRows.h"
@@ -649,6 +650,32 @@ private:
     vtkWindowCatalogue3D *activePaneWindow();
     int paneSlotOf(const vtkWindowCatalogue3D *window) const;
     void ensurePaneGrid();
+    // ── Results row (#1005) ─────────────────────────────────────────────────
+    // What a tool of this window produces (the diagnostics plots and tables, the black-hole
+    // history, the object properties) is a tab of one row under the view, the row the cube and
+    // image windows have (ResultPlotRow). A window that is a pane in another's grid uses its
+    // host's row.
+    void buildResultRow();
+    /// Take @p result into a tab named @p title; the same @p key replaces its tab. Without a
+    /// row (a window with no grid) it is a window of its own, as before.
+    void addResultPlot(QWidget *result, const QString &title, const QString &key);
+    /// Show a tool's result in the row: select its tab, bring it back from where its X put
+    /// it away, or add it. Registers its Session Data row so it can be shown again and removed.
+    void showResultTab(const QString &productId, const QString &label, const QString &key,
+                       QWidget *result);
+    /// The black-hole history and the object properties, as tabs of the row.
+    void showBlackHoleTab(QWidget *history);
+    /// Make @p dialog's result a tab of the row (call before it can run).
+    void hostDiagnostics(SimulationDiagnosticsDialog *dialog, CatalogueToolGate::Tool tool);
+    void showObjectPropertiesTab(QWidget *properties);
+    /// A Session Data row of a result is removed: its tab and what it holds are freed.
+    void releaseResultTab(const QString &productId);
+    /// The product id and tab key of a diagnostics tool's result.
+    QString diagnosticsProductId(CatalogueToolGate::Tool tool) const;
+    QPointer<ResultPlotRow> m_resultRow;
+    bool m_resultRefreshHeld{ false };   ///< a tab is being replaced: its row is not pruned half-way
+    ResultTabs m_resultTabs;
+    QHash<QString, QString> m_resultRowLabels;   ///< Session Data label of each result, by product
     /// Add @p peer's view as a new pane (growing the layout 1 -> 2 -> 4). False: no room.
     bool addPaneWindow(vtkWindowCatalogue3D *peer, int slot = -1);
     void mountPane(int slot);

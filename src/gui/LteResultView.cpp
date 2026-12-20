@@ -1,10 +1,8 @@
 #include "LteResultView.h"
 #include "FileSheet.h"
 
-#include "WindowCloseShortcut.h"
 #include "theme/ToolDialogStyle.h"
 
-#include <QDialog>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -70,18 +68,10 @@ LteResultView::LteResultView(QWidget *parent)
             [this](int row) { m_openMapBtn->setEnabled(row >= 0); });
 }
 
-LteResultView *LteResultView::createWindow(QWidget *host)
+LteResultView *LteResultView::createTab(QWidget *host)
 {
-    auto *dlg = new QDialog(host);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(tr("CO Isotopologues (LTE): results"));
-    dlg->setStyleSheet(ToolDialogStyle::inputCss());
-    dlg->resize(760, 620);
-    visivo::installCloseWindowShortcut(dlg);
-    auto *col = new QVBoxLayout(dlg);
-    col->setContentsMargins(16, 14, 16, 14);
-    auto *view = new LteResultView(dlg);
-    col->addWidget(view);
+    auto *view = new LteResultView(host);
+    view->setStyleSheet(ToolDialogStyle::inputCss());
     return view;
 }
 

@@ -29,6 +29,7 @@ void vtkWindowCube::buildResultRow(QSplitter *outer)
     if (m_resultRow || !outer)
         return;
     m_resultRow = new ResultPlotRow(outer, this);
+    m_resultTabs.setRow(m_resultRow);
     // A region's statistics tab measured on an earlier channel is measured again once it is on
     // show; until then it says so.
     QObject::connect(m_resultRow, &ResultPlotRow::currentPlotChanged, this, [this](QWidget *tab) {
