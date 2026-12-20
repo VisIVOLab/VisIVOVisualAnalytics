@@ -42,7 +42,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..brick_lod import Camera, Content, Focus, Node, PyramidLayout, choose_nodes, node_box, node_region
-from ..region_level import finest_box_level
+from ..region_level import box_bytes, finest_box_level
 
 logger = logging.getLogger("visivo.render")
 
@@ -869,7 +869,9 @@ class OutOfCoreCube:
         self._whole_side = max_side
         if STEREO_BLOCKS:
             extent = float(max(self.shape))
-            key = (view.composite, view.clip_box, view.floor, view.top, view.log, view.whole_only)
+            # The eye's resolution too: the blocks are chosen against the pixels a voxel covers.
+            key = (view.composite, view.clip_box, view.floor, view.top, view.log, view.whole_only,
+                   view.camera.viewport_height_px)
             moved = self._stereo_chosen is None or view_moved(
                 self._stereo_chosen, view.camera, STEREO_MOVE_DEG, STEREO_MOVE_FRAC, extent)
             now = time.monotonic()
@@ -933,7 +935,7 @@ class OutOfCoreCube:
                                      node_size=OOC_NODE, threshold=view.floor,
                                      max_nodes=STEREO_MAX_BLOCKS, halo=1,
                                      clip_box=view.clip_box, focus=view.focus,
-                                     content=view.content)
+                                     content=view.content, max_side=max_side)
             except ValueError as exc:
                 logger.warning("[render-session %s] stereo blocks: %s", self.session_id, exc)
                 return [baseline]
@@ -1071,19 +1073,26 @@ class OutOfCoreCube:
         # The peak is the region and two slabs (the one read and its log
         # copy): the level is chosen for what is left of the budget after them,
         # a slab being at least one plane (and its two ghost planes).
-        reserve = min(RAYTRACE_SLAB_BYTES, max(1, int(max_bytes) // 8))
-        for _ in range(8):
-            hit = finest_box_level(want, self.layout.shapes, max(0, int(max_bytes) - 2 * reserve) // 4, 1)
+        base = min(RAYTRACE_SLAB_BYTES, max(1, int(max_bytes) // 8))
+        too_big = (f"no pyramid level's region for the inset fits {max_bytes} bytes "
+                   "(VISIVO_VR_RAYTRACE_BYTES)")
+        first = 0
+        while True:
+            hit = finest_box_level(want, self.layout.shapes, max(0, int(max_bytes) - 2 * base) // 4, 1,
+                                   first_level=first)
             if hit is None:
-                raise ValueError(f"no pyramid level's region for the inset fits {max_bytes} bytes "
-                                 "(VISIVO_VR_RAYTRACE_BYTES)")
+                raise ValueError(too_big)
             floor = 12 * (hit[1][3] - hit[1][2] + 3) * (hit[1][1] - hit[1][0] + 3)   # 3 planes
-            if floor <= reserve:
+            if floor <= base:
+                reserve = base
                 break
-            reserve = floor
-        else:
-            raise ValueError(f"no pyramid level's region for the inset fits {max_bytes} bytes "
-                             "(VISIVO_VR_RAYTRACE_BYTES)")
+            # This level's slabs need more than the base: it stays only if it still fits with
+            # that much set aside. If not, a coarser level is judged on its own planes, from
+            # the base again (a reserve grown for a finer level must not refuse it).
+            if box_bytes(hit[1], 1) <= max(0, int(max_bytes) - 2 * floor):
+                reserve = floor
+                break
+            first = hit[0] + 1
         level, box = hit
         blocks = self.blocks
         look = (None if blocks is None else blocks.log_floor,

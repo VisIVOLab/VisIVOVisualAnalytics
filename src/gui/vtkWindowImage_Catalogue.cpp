@@ -343,11 +343,14 @@ void vtkWindowImage::loadCatalogueOverlay()
                       u"Region); the catalogue overlay takes tables."_s);
         return;
     }
-    const CatalogueOverlayParseResult parsed = CatalogueOverlayUtils::parseFile(path);
+    CatalogueOverlayParseResult parsed = CatalogueOverlayUtils::parseFile(path);
     if (!parsed.valid) {
         QMessageBox::warning(this, u"Catalogue Overlay"_s, parsed.errorMessage);
         return;
     }
+    // Told apart by where the file is, not by its copy in a temporary folder, so loading the
+    // same file again replaces its overlay.
+    parsed.sourcePath = picked.identity();
     this->applyCatalogueOverlayResult(parsed);
 }
 
@@ -2473,7 +2476,12 @@ void vtkWindowImage::overlayVlkbSources()
 {
     // The action is checked while the pick is armed: when this returns without arming it
     // (a refusal, a query still running), the button goes back off.
-    const QScopeGuard unlessArmed([this]() { this->releaseVlkbPickIfNotArmed(); });
+    // (The window can be closed while the warning is up: the guard asks it by pointer.)
+    const QPointer<vtkWindowImage> self(this);
+    const QScopeGuard unlessArmed([self]() {
+        if (self)
+            self->releaseVlkbPickIfNotArmed();
+    });
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
     if (this->catalogueBlockedByFrame(u"VLKB sources"_s))
         return;
@@ -2490,7 +2498,12 @@ void vtkWindowImage::overlayVlkbFilaments()
 {
     // The action is checked while the pick is armed: when this returns without arming it
     // (a refusal, a query still running), the button goes back off.
-    const QScopeGuard unlessArmed([this]() { this->releaseVlkbPickIfNotArmed(); });
+    // (The window can be closed while the warning is up: the guard asks it by pointer.)
+    const QPointer<vtkWindowImage> self(this);
+    const QScopeGuard unlessArmed([self]() {
+        if (self)
+            self->releaseVlkbPickIfNotArmed();
+    });
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
     if (this->catalogueBlockedByFrame(u"VLKB filaments"_s))
         return;
@@ -2506,7 +2519,12 @@ void vtkWindowImage::overlayVlkbBubbles()
 {
     // The action is checked while the pick is armed: when this returns without arming it
     // (a refusal, a query still running), the button goes back off.
-    const QScopeGuard unlessArmed([this]() { this->releaseVlkbPickIfNotArmed(); });
+    // (The window can be closed while the warning is up: the guard asks it by pointer.)
+    const QPointer<vtkWindowImage> self(this);
+    const QScopeGuard unlessArmed([self]() {
+        if (self)
+            self->releaseVlkbPickIfNotArmed();
+    });
     // The legacy had a bubble button, a selector and an importer — and no query
     // for them: generateQuery() had no bubble branch, so the mode ran the
     // compact-source query and drew sources. The query is in the backend now

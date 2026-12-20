@@ -11,6 +11,7 @@
 // folder, so every reader that takes a path (CatalogueOverlayUtils::parseFile,
 // the region import) keeps working unchanged. The folder goes with the result.
 
+#include <QFileInfo>
 #include <QString>
 
 #include <memory>
@@ -28,6 +29,16 @@ struct PickedTextFile
     /// result alive until the file has been read.
     std::shared_ptr<QTemporaryDir> holder;
     bool fromBackend{ false };
+    /// For a file fetched from the backend: its path there. The copy on this computer lives in
+    /// a fresh temporary folder every time, so it says nothing of which file this is.
+    QString backendPath;
+    /// Which file this is, the same on every load of it: the path on the backend, else the
+    /// absolute path here. Two overlays of one file are one overlay (a reload replaces it).
+    QString identity() const
+    {
+        return fromBackend && !backendPath.isEmpty() ? backendPath
+                                                     : QFileInfo(path).absoluteFilePath();
+    }
     explicit operator bool() const { return !path.isEmpty(); }
 };
 

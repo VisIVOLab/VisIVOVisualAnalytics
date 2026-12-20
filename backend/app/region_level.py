@@ -130,7 +130,8 @@ def strided_region(data, level: int, region, ghost: int) -> np.ndarray:
 
 
 def finest_box_level(crop, shapes, budget_voxels: int, ghost: int = 1,
-                     max_side: int | None = None) -> tuple[int, tuple[int, ...]] | None:
+                     max_side: int | None = None,
+                     first_level: int = 0) -> tuple[int, tuple[int, ...]] | None:
     """The finest level whose box for ``crop`` fits ``budget_voxels`` (ghosts
     included) and, with ``max_side``, a 3-D texture side on every axis; with
     that level's inclusive box ``(x0, x1, y0, y1, z0, z1)`` of level voxels.
@@ -141,7 +142,7 @@ def finest_box_level(crop, shapes, budget_voxels: int, ghost: int = 1,
     the levels. Level voxel i covers cube voxels [i 2^l, (i + 1) 2^l), the rule
     the VR page's crop detail uses (``crop-detail.js``, ``planRegion``) and
     ``/v1/cube/region_level_bin`` serves. None when no level fits, or the
-    crop holds no voxel."""
+    crop holds no voxel. ``first_level`` leaves the finer levels out of the search."""
     n0 = (int(shapes[0][2]), int(shapes[0][1]), int(shapes[0][0]))      # x, y, z
     first, last = [], []
     for axis in range(3):
@@ -153,6 +154,8 @@ def finest_box_level(crop, shapes, budget_voxels: int, ghost: int = 1,
         first.append(a)
         last.append(b)
     for level, shape in enumerate(shapes):
+        if level < first_level:
+            continue
         n = (int(shape[2]), int(shape[1]), int(shape[0]))
         box = (first[0] >> level, min(n[0] - 1, last[0] >> level),
                first[1] >> level, min(n[1] - 1, last[1] >> level),

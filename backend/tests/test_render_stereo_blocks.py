@@ -134,8 +134,8 @@ def cube(tmp_path, monkeypatch):
 
 
 def _view(position=(32.0, 24.0, -120.0), direction=(0.0, 0.0, 1.0), clip_box=None,
-          composite=True, floor=None, whole_only=False):
-    camera = Camera(position=position, viewport_height_px=800, view_angle=30.0, direction=direction)
+          composite=True, floor=None, whole_only=False, height=800):
+    camera = Camera(position=position, viewport_height_px=height, view_angle=30.0, direction=direction)
     return _ooc.StereoView(camera, Focus(axis=direction, sigma_deg=15.0), clip_box, floor,
                            composite, whole_only)
 
@@ -241,6 +241,21 @@ def test_a_finer_set_is_chosen_only_when_the_view_is_still_and_has_moved(cube, m
                     _view(position=(32.0, 24.0, -100.0), direction=(0.25, 0.0, 1.0),
                           clip_box=(0.0, 15.0, 0.0, 15.0, 0.0, 15.0)), 2048)
     assert len(calls) == 3
+    ooc.close()
+
+
+def test_the_blocks_are_chosen_again_for_another_eye_resolution_and_within_the_texture_side(cube, monkeypatch):
+    path, _ = cube
+    ooc, blocks, renderer = _stereo(path)
+    calls = []
+    real = _ooc.choose_nodes
+    monkeypatch.setattr(_ooc, "choose_nodes", lambda *a, **k: calls.append(k) or real(*a, **k))
+    _settle_stereo(ooc, renderer, _view(position=(32.0, 24.0, -100.0)))
+    assert len(calls) == 1 and calls[0]["max_side"] == 2048
+    # The same pose through another number of pixels per eye: a voxel covers other pixels, so
+    # the blocks are chosen against them again.
+    ooc.show_stereo(renderer, (400, 300), _view(position=(32.0, 24.0, -100.0), height=1600), 2048)
+    assert len(calls) == 2
     ooc.close()
 
 

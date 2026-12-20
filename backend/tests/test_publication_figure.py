@@ -399,6 +399,33 @@ def test_colour_bar_is_clear_of_the_axes_labels(shape, side, projection):
     assert both.x0 >= -1 and both.y0 >= -1 and both.x1 <= figbox.x1 + 1 and both.y1 <= figbox.y1 + 1, both
 
 
+def test_a_vector_figure_is_measured_without_a_raster_canvas():
+    """Measuring a vector (SVG) figure keeps its canvas and gives the layout a raster one
+    would: no page-sized pixel buffer is attached to it only to place the bars."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.backends.backend_svg import FigureCanvasSVG
+    from matplotlib.figure import Figure
+    from app.publication_figure import _clear_of_labels, _level_with_image
+
+    def laid_out(canvas_class):
+        fig = Figure(figsize=(6, 4), dpi=100)
+        canvas_class(fig)
+        ax = fig.add_subplot(1, 1, 1)
+        ax.set_xlabel("Galactic longitude", fontsize=11)
+        ax.set_ylabel("Galactic latitude", fontsize=11)
+        image = ax.imshow(np.random.default_rng(1).random((100, 400)), origin="lower")
+        bar = fig.colorbar(image, ax=ax, location="left", fraction=0.046, pad=0.16)
+        bar.set_label("Jy/beam", fontsize=11)
+        _level_with_image(ax, [bar.ax], "left")
+        _clear_of_labels(fig, ax, [bar.ax], "left")
+        return fig, bar.ax.get_position().bounds
+
+    raster, want = laid_out(FigureCanvasAgg)
+    vector, got = laid_out(FigureCanvasSVG)
+    assert type(vector.canvas) is FigureCanvasSVG
+    np.testing.assert_allclose(got, want, atol=1e-9)
+
+
 def test_format_of():
     from app.publication_figure import format_of
     assert [format_of(n) for n in ("a.PDF", "a.svg", "a.eps", "a.png", "a", "a.tif")] == [

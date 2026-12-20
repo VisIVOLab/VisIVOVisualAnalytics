@@ -459,7 +459,6 @@ def _fit_bar_title(cbar, fig, size: float, side: str) -> None:
     after any ``_``, ``-`` or ``.``, then inside a word); as a
     last resort the font shrinks, down to a floor. The room is what the figure leaves on
     both sides of the bar's centre, since the title is centred on the bar."""
-    from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
     label = cbar.long_axis.label
     # Fitted again after the bars have moved, so it starts from the title as it was set.
     if not hasattr(label, "_visivo_title"):
@@ -469,8 +468,7 @@ def _fit_bar_title(cbar, fig, size: float, side: str) -> None:
         return
     label.set_text(text)
     label.set_fontsize(size)
-    canvas = fig.canvas if isinstance(fig.canvas, FigureCanvasAgg) else FigureCanvasAgg(fig)
-    renderer = canvas.get_renderer()
+    renderer = _text_renderer(fig)
     horizontal = side in ("top", "bottom")
     bar = cbar.ax.get_window_extent(renderer)
     span = fig.bbox.width if horizontal else fig.bbox.height
@@ -509,9 +507,7 @@ def _bar_titles_overflow(fig, cbars) -> bool:
     there is no room left to bring it back) or the bar itself with its tick labels (a row of
     bars wider than the figure). The renderer is the one the figure is saved with, and the
     check runs on the layout that is saved, so the note and the file cannot disagree."""
-    from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
-    canvas = fig.canvas if isinstance(fig.canvas, FigureCanvasAgg) else FigureCanvasAgg(fig)
-    renderer = canvas.get_renderer()
+    renderer = _text_renderer(fig)
     figure = fig.bbox
     for cbar in cbars:
         # The bar with its ticks and its label, which settles the label's place beside the ticks.
@@ -540,6 +536,16 @@ def _save_kwargs(fig, dpi: int, fmt: str, crop: bool) -> dict[str, Any]:
     return kwargs
 
 
+def _text_renderer(fig):
+    """A renderer to measure text and boxes with. A raster figure has its own (the one it is
+    saved with). A vector figure (SVG, PDF) must not get a page-sized pixel buffer only to be
+    measured: a one-pixel Agg renderer measures the same text at the figure's dpi."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg  # noqa: PLC0415
+    if isinstance(fig.canvas, FigureCanvasAgg):
+        return fig.canvas.get_renderer()
+    return RendererAgg(1, 1, fig.dpi)
+
+
 def _settle_bar_titles(fig, ax, cbars, size: float, side: str) -> None:
     """Fit every bar title, move the bars clear of the labels, and fit again: the room a
     title has is what the figure leaves on both sides of the bar's centre, and bringing
@@ -562,9 +568,7 @@ def _clear_of_labels(fig, ax, bars, side: str, gap_pt: float = 5.0) -> None:
     matplotlib leaves is a fraction of the slot, which a long y label or sexagesimal ticks
     can exceed: the "Galactic latitude" label ran through a bar on the left. The title is
     left out: above a top bar it is placed beyond the bar on purpose."""
-    from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
-    canvas = fig.canvas if isinstance(fig.canvas, FigureCanvasAgg) else FigureCanvasAgg(fig)
-    renderer = canvas.get_renderer()
+    renderer = _text_renderer(fig)
     to_fig = fig.transFigure.inverted()
 
     def extent(artist_ax):

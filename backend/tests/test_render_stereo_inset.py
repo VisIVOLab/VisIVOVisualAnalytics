@@ -884,6 +884,21 @@ def test_the_levels_choice_leaves_room_for_the_two_slabs_of_the_read(pyramid):
     assert pyramid.raytrace_region(box, 8 * region_bytes).level == 0
 
 
+def test_a_flat_region_judges_each_level_on_its_own_slab_reserve(pyramid):
+    """The slab reserve of a finer level is not carried to a coarser one: a one-plane region
+    is as wide as its slab, level 0 does not fit with that reserve, and level 1, whose planes
+    are a quarter of the size, does."""
+    flat = (0, N - 1, 0, N - 1, 5, 5)
+    budget = 70000    # level 0: a slab (54 kB) leaves no room for the region; level 1: 15 kB
+    region = pyramid.raytrace_region(flat, budget)
+    assert region.level == 1
+    assert region.array.nbytes <= budget
+    pyramid.release_raytrace()
+    # Under the coarsest level's region it still says so.
+    with pytest.raises(ValueError, match="VISIVO_VR_RAYTRACE_BYTES"):
+        pyramid.raytrace_region(flat, 64)
+
+
 def test_a_region_read_given_up_drops_the_inset_and_a_failed_one_is_a_reason_not_an_error(pyramid):
     session = _Session(ooc=pyramid)
     session.abortable = True

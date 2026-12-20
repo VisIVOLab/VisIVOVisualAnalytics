@@ -436,7 +436,8 @@ inline QJsonArray catalogueRegions(const std::vector<CataloguePolyline> &polylin
 /// vertices than the backend draws. @p sizes holds the vertex count of every outline of
 /// every overlay. The budget is shared out so that each overlay is drawn: a small one is
 /// kept whole, the larger ones split what is left equally and are thinned evenly (every
-/// n-th outline, not the first ones).
+/// n-th outline, not the first ones). An overlay whose every outline is longer than its
+/// share keeps its smallest outline, so it still appears.
 inline std::vector<std::vector<bool>> thinForBudget(
         const std::vector<std::vector<std::size_t>> &sizes, std::size_t budget)
 {
@@ -471,6 +472,24 @@ inline std::vector<std::vector<bool>> thinForBudget(
             keep[l][p] = credit >= n;
             if (keep[l][p])
                 credit -= n;
+        }
+    }
+    // An overlay whose every outline is longer than its share would be left out of the figure
+    // altogether: its smallest outline stays, so it appears, as long as what is kept in all
+    // the overlays still fits the budget (the backend refuses a figure over it).
+    std::size_t kept = 0;
+    for (std::size_t l = 0; l < layers; ++l)
+        for (std::size_t p = 0; p < sizes[l].size(); ++p)
+            if (keep[l][p])
+                kept += sizes[l][p];
+    for (const std::size_t l : order) {
+        if (allowed[l] == 0 || sizes[l].empty()
+            || std::any_of(keep[l].begin(), keep[l].end(), [](bool k) { return k; }))
+            continue;
+        const auto smallest = std::min_element(sizes[l].begin(), sizes[l].end());
+        if (kept + *smallest <= budget) {
+            keep[l][std::size_t(smallest - sizes[l].begin())] = true;
+            kept += *smallest;
         }
     }
     return keep;

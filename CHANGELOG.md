@@ -13,6 +13,21 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Fixes from the review of recent merges (#1008)
+
+- **Result tabs.** A result of numbers only (the noise report) keeps its height instead of
+  collapsing; reopening a noise result from Session Data and closing it clears the amber box.
+- **Region readout.** When the box is too narrow for any form, the sum and the mean take a line
+  each instead of one clipped line.
+- **Catalogue overlays.** Loading the same backend file again replaces its overlay; pressing the
+  catalogue row that is already current selects it for Clear and Export again. A figure
+  keeps the smallest outline of an overlay whose outlines are all longer than its share.
+- **Out-of-core blocks.** The block choice for stereo looks at the eye's resolution and at the
+  GPU's 3-D texture side; the ray-traced inset's region judges each pyramid level on its own
+  slab reserve; a vector figure export no longer allocates a page-sized raster to place the
+  colour bars.
+- **VR.** A new crop or look starts a new allowance of poses asked again while a finer set loads.
+
 ### MinIP keeps what lies below the threshold; Cinematic lighting acts in Composite only (#1002)
 
 - **MinIP inverts the threshold.** A MinIP ray carries the smallest value along it, so the

@@ -336,6 +336,9 @@ void TestRegionReadout::theNumbersAndTheUnitAreNeverCut()
     const QString tiny = text(10);
     QCOMPARE(tiny.count(unit), 2);
     QVERIFY(!tiny.contains(QStringLiteral("Box")));
+    // ...on a line each, so the box is no wider than its widest number.
+    QCOMPARE(tiny.count(u'\n'), 1);
+    QVERIFY(measure(tiny.section(u'\n', 0, 0)) < measure(text(2000).section(u'\n', 0, 0)));
 }
 
 void TestRegionReadout::aFileNameLosesItsExtension()

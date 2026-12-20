@@ -473,20 +473,11 @@ void NoiseController::showResult(const CubeNoiseEstimateResult &result)
     dlg->applyRecord(record);
 
     // Tear down the noise-region preview overlays (2D rect + 3D box) when
-    // the user closes the result dialog. QObject::destroyed fires after
-    // close() because ToolResultDialog uses WA_DeleteOnClose (a tab of the results row is
-    // deleted when closed too, or replaced by the next estimate); using a
-    // QPointer guards against the cube viewer being destroyed first.
-    {
-        // Tied to the generation this result belongs to: an older result window
-        // closing must not wipe the overlay of a newer estimate.
-        const quint64 generation = m_previewGeneration;
-        QObject::connect(dlg, &QObject::destroyed, this, [this, generation](QObject *gone) {
-            if (gone && gone->property("visivoResultReplaced").toBool())
-                return;   // the same numbers reopened from Session Data: the box stays
-            this->clearPreviewIfCurrent(generation);
-        });
-    }
+    // the user closes the result dialog (a tab of the results row is deleted when closed too,
+    // or replaced by the next estimate).
+    // Tied to the generation this result belongs to: an older result window
+    // closing must not wipe the overlay of a newer estimate.
+    this->watchResultForPreview(dlg, m_previewGeneration);
 
     // The result owns the overlay now, until its window closes or a newer estimate replaces it.
     m_blockDrewPreview = false;
@@ -503,6 +494,27 @@ void NoiseController::showResult(const CubeNoiseEstimateResult &result)
     if (auto *win = qobject_cast<QMainWindow *>(m_parentWindow)) {
         win->statusBar()->showMessage(u"Noise estimation completed."_s, 3000);
     }
+}
+
+void NoiseController::watchResultForPreview(QWidget *dlg, quint64 generation)
+{
+    // QObject::destroyed fires after close() because ToolResultDialog uses WA_DeleteOnClose; the
+    // controller is a QObject, so the connection ends with it.
+    QObject::connect(dlg, &QObject::destroyed, this, [this, generation](QObject *gone) {
+        if (gone && gone->property("visivoResultReplaced").toBool()) {
+            // The same numbers reopened from Session Data: the box stays while they are shown,
+            // and the window that took this one's place clears it when it closes in its turn.
+            const auto successor = qvariant_cast<QPointer<QObject>>(
+                    gone->property("visivoResultSuccessor"));
+            if (auto *next = qobject_cast<QWidget *>(successor.data())) {
+                this->watchResultForPreview(next, generation);
+                if (m_resultGeneration == generation)
+                    m_resultDialog = next;   // closeSettings() restores the box for the open one
+            }
+            return;
+        }
+        this->clearPreviewIfCurrent(generation);
+    });
 }
 
 void NoiseController::clearPreviewIfCurrent(quint64 generation)
