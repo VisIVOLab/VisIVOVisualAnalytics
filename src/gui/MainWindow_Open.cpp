@@ -1066,7 +1066,7 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     if (r.busy) {
         // Not a modal box: its event loop would run inside the first file's
         // wait, and that file could not open until the box was dismissed.
-        // The first file's progress window has been brought to the front.
+        // The first file's progress strip is in this status bar, with its Cancel.
         this->statusBar()->showMessage(r.error, 10000);
         return false;
     }

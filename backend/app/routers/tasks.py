@@ -18,7 +18,7 @@ from ..tasks import TASKS
 from ..product_cache import PRODUCT_CACHE
 from ..fits_dataset import ScientificFitsDataset
 from .products import MomentSaveFitsRequest
-from .spectral import LinewidthRequest, _compute_linewidth
+from .spectral import LinewidthRequest, _compute_linewidth, _header_safe_unit
 from ..compute.abort import ComputationAborted
 import asyncio
 
@@ -110,6 +110,11 @@ async def create_linewidth_task(
                 task_id=task.task_id,
             )
             ticker.cancel()
+            # The units as the binary route's headers spell them, so a client reads the
+            # same string from either.
+            result = {**result,
+                      "fwhm_unit": _header_safe_unit(str(result.get("fwhm_unit", ""))),
+                      "ew_unit": _header_safe_unit(str(result.get("ew_unit", "")))}
             TASKS.update(task.task_id, status="completed", progress=1.0,
                          result={"valid": True, "error": "", **result})
         except (asyncio.CancelledError, ComputationAborted):
@@ -125,6 +130,8 @@ async def create_linewidth_task(
             detail = getattr(exc, "detail", None) or str(exc)
             logger.warning("[linewidth][task] failed task_id=%s error=%s", task.task_id, detail)
             TASKS.update(task.task_id, status="failed", progress=1.0, error=str(detail))
+        finally:
+            TASKS.release_stop_file(task.task_id)
 
     TASKS.update(task.task_id, asyncio_handle=asyncio.create_task(_runner()))
     return TaskCreateResponse(valid=True, error="", task_id=task.task_id, status="running",

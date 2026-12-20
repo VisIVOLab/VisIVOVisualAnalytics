@@ -163,7 +163,7 @@ void vtkWindowCube::runLinewidth()
                         datasetId, req.channelStart, req.channelEnd, req.maskEnabled,
                         req.threshold, req.restFreqHz, req.method.fastPath, control.get());
             },
-            [self, block, runGuard, runId, req, sessionId, datasetId, startedIn](BackendLinewidthResult result) mutable {
+            [self, block, runGuard, runId, req, sessionId, datasetId, startedIn, control](BackendLinewidthResult result) mutable {
                 if (block)
                     block->setBusy(false);
                 if (!self)
@@ -182,7 +182,9 @@ void vtkWindowCube::runLinewidth()
                             level, DiagnosticsCategory::Scientific, u"LinewidthBlock"_s, message,
                             datasetId, sessionId, u"linewidth"_s);
                 };
-                if (result.cancelled) {
+                // Cancel can land after the worker's last check and before this handler:
+                // the user's request wins and the map is not applied.
+                if (result.cancelled || control->aborted()) {
                     // The user stopped it: nothing was cached, nothing to report as an error.
                     end(ToolRun::End::Cancelled, tr("Cancelled: no map was made."));
                     return;

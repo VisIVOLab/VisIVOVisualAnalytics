@@ -121,9 +121,14 @@ bool ToolRun::finish(quint64 run, End end, const QString &note)
     return true;
 }
 
+bool ToolRun::cancellable() const
+{
+    return !(m_control && m_control->currentPhase() == visivo::TaskPhase::Synchronous);
+}
+
 void ToolRun::requestCancel()
 {
-    if (m_state != State::Running || m_cancelling)
+    if (m_state != State::Running || m_cancelling || !cancellable())
         return;
     if (m_control) {
         // The worker sets Cancelling itself when it acts on the request; say it at once.
@@ -262,6 +267,12 @@ ToolRunStrip::ToolRunStrip(QWidget *parent)
             m_run->requestCancel();
     });
 
+    m_expiry.setSingleShot(true);
+    connect(&m_expiry, &QTimer::timeout, this, [this]() {
+        m_expired = true;
+        refresh();
+    });
+
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(4);
@@ -319,7 +330,15 @@ void ToolRunStrip::refresh()
     // The status bar's strip is the fallback of a tool whose block is on screen: it appears
     // only when that block is not (switched off mid-run), and says nothing after the run.
     const bool yields = m_role == Role::Fallback && m_run->hasVisiblePrimaryView();
-    const bool up = !yields && (running || (terminal && m_role == Role::Primary));
+    // The reason of a failed or stopped run is not kept for ever in the status bar.
+    if (!terminal) {
+        m_expiry.stop();
+        m_expired = false;
+    } else if (m_compact && !m_expired && !m_expiry.isActive()) {
+        m_expiry.start(m_lifetimeMs > 0 ? m_lifetimeMs
+                       : m_run->state() == ToolRun::State::Failed ? 20000 : 6000);
+    }
+    const bool up = !yields && (running || (terminal && m_role == Role::Primary && !m_expired));
 
     QString text = m_run->text();
     if (m_compact) {
@@ -341,7 +360,7 @@ void ToolRunStrip::refresh()
     } else if (m_bar->maximum() != 0) {
         m_bar->setRange(0, 0);
     }
-    m_cancel->setVisible(running);
+    m_cancel->setVisible(running && m_run->cancellable());
     m_cancel->setEnabled(!m_run->cancelling());
     if (m_run->cancelling())
         m_cancel->setText(tr("Cancelling…"));

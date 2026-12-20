@@ -608,7 +608,7 @@ Rules that decide availability:
   action with no block, such as an archive query or opening a compressed file, shows it in the
   window's status bar). Nothing blocks the window: you can pan, switch tools or open another
   file meanwhile. A run shorter than a moment shows nothing. *Cancel* stops a backend task
-  (the line-width map, moments, spectral extraction); for a request that cannot be interrupted
+  (the line-width map, moments); for a request that cannot be interrupted
   it stops waiting, discards the answer and says "Stopped: the result was discarded."
 - Tools that need a spectral third axis (line-width map, baseline subtraction,
   stacking, polarimetry, source finding, kinematic model) are hidden when

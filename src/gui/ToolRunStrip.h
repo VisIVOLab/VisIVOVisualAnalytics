@@ -115,6 +115,9 @@ public:
     /// Running and past the show delay: the strips are up.
     bool shown() const { return m_state == State::Running && m_shown; }
     bool cancelling() const { return m_cancelling; }
+    /// False for a task run as one blocking request (an older backend with no task
+    /// route): there is nothing to stop, so no Cancel is offered and the text says why.
+    bool cancellable() const;
     quint64 currentId() const { return m_id; }
     /// The text of the strip's label.
     QString text() const;
@@ -176,6 +179,9 @@ public:
     void replaceWhileShown(QWidget *widget);
     /// One line, for a status bar: the text is elided and the bar is short.
     void setCompact(bool compact);
+    /// How long a compact strip keeps the reason of a failed or stopped run (0: 20 s for a
+    /// failure, 6 s for a stop); for tests.
+    void setNoteLifetimeMs(int ms) { m_lifetimeMs = ms; }
 
     /// A strip in the status bar of @p window, shown while @p run runs: for
     /// work that has no block or dialog of its own (an archive query, opening a
@@ -196,6 +202,12 @@ private:
     QPointer<ToolRun> m_run;
     Role m_role{ Role::Primary };
     bool m_compact{ false };
+    /// A status-bar strip drops the reason of a failed or stopped run after a while, so it
+    /// does not stay there for the rest of the session (a block's strip keeps it until the
+    /// next run, where it is the tool's status).
+    QTimer m_expiry;
+    bool m_expired{ false };
+    int m_lifetimeMs{ 0 };
     QPointer<QWidget> m_replaced;
     QLabel *m_label{ nullptr };
     QProgressBar *m_bar{ nullptr };

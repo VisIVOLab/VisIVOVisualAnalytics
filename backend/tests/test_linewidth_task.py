@@ -152,6 +152,72 @@ async def test_cancelling_the_task_stops_every_chunk(client, auth_headers, disc_
     assert TASKS.peek(task_id).busy() is False
 
 
+async def test_a_failing_chunk_stops_its_siblings_and_is_the_error_reported(
+        client, auth_headers, disc_cube, monkeypatch):
+    """A real error in one chunk touches the stop file for the others, the task reports
+    that error (not an abort), and the stop file is gone once everything has ended."""
+    from app import dependencies
+    from app.tasks import TASKS
+
+    path, _ = disc_cube
+    _no_product_cache(monkeypatch)
+    dataset_id, headers = await _open(client, auth_headers, path)
+    stop_files, calls = [], []
+
+    async def flaky(fn, *args):
+        stop_file = args[-1]
+        stop_files.append(stop_file)
+        calls.append(1)
+        if len(calls) == 1:
+            await asyncio.sleep(0.05)
+            raise ValueError("the fit blew up")
+        while not os.path.exists(stop_file):       # the siblings wait for the stop
+            await asyncio.sleep(0.005)
+        raise ComputationAborted("Aborted by the client.")
+
+    monkeypatch.setattr(dependencies, "_run", flaky)
+    created = await client.post(
+        "/v1/tasks/linewidth",
+        json={"dataset_id": dataset_id, "channel_start": 0, "channel_end": 79},
+        headers=headers)
+    task_id = created.json()["task_id"]
+    task = await _wait_task(client, task_id, headers)
+    assert task["status"] == "failed"
+    assert "the fit blew up" in task["error"]
+    for _ in range(200):
+        if not os.path.exists(stop_files[0]):
+            break
+        await asyncio.sleep(0.01)
+    assert not os.path.exists(stop_files[0])
+    assert TASKS.peek(task_id).busy() is False
+
+
+async def test_a_finished_task_leaves_no_stop_file_and_spells_units_like_the_headers(
+        client, auth_headers, disc_cube, monkeypatch):
+    from app import dependencies
+
+    path, _ = disc_cube
+    _no_product_cache(monkeypatch)
+    dataset_id, headers = await _open(client, auth_headers, path)
+    seen = []
+    real_run = dependencies._run
+
+    async def spy(fn, *args):
+        seen.append(args[-1])
+        return await real_run(fn, *args)
+
+    monkeypatch.setattr(dependencies, "_run", spy)
+    created = await client.post(
+        "/v1/tasks/linewidth",
+        json={"dataset_id": dataset_id, "channel_start": 0, "channel_end": 79},
+        headers=headers)
+    task = await _wait_task(client, created.json()["task_id"], headers)
+    assert task["status"] == "completed", task.get("error")
+    assert seen and not os.path.exists(seen[0])
+    from app.routers.spectral import _header_safe_unit
+    assert task["result"]["fwhm_unit"] == _header_safe_unit(task["result"]["fwhm_unit"])
+
+
 def test_worker_refuses_a_task_cancelled_before_it_began(disc_cube, tmp_path):
     from app.compute import worker_linewidth
 

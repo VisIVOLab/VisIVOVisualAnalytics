@@ -2574,7 +2574,13 @@ void vtkWindowImage::beginVlkbRun(const QString &what)
         ToolRunStrip::inStatusBar(this, this->m_vlkbRun, ToolRunStrip::Role::Primary);
     }
     ToolRunOptions options;
-    options.onCancel = [this]() { this->statusBar()->clearMessage(); };
+    options.onCancel = [this]() {
+        // Let go of the thread's future: its late answer is never delivered, so a new query
+        // can start at once and supersede it.
+        this->m_vlkbCatWatcher.setFuture(QFuture<std::shared_ptr<VlkbCatalogueRaw>>());
+        this->statusBar()->clearMessage();
+        this->refreshDataNeedGates();
+    };
     this->m_vlkbRunId = this->m_vlkbRun->begin(what, options);
 }
 
@@ -2582,12 +2588,7 @@ void vtkWindowImage::beginVlkbRun(const QString &what)
 void vtkWindowImage::runVlkbCatalogueQuery(double glonMin, double glonMax,
                                            double glatMin, double glatMax)
 {
-    if (this->m_vlkbCatWatcher.isRunning()) {
-        // A cancelled query is still finishing in its thread: its answer is dropped
-        // but the next query has to wait for it.
-        this->statusBar()->showMessage(u"The previous VLKB query is still finishing; try again in a moment."_s, 5000);
-        return;
-    }
+    if (this->m_vlkbCatWatcher.isRunning()) return;
     const QString vlkbUrl = vlkbBaseUrl();
     if (this->vlkbCatIsContour()) {
         // Filaments and bubbles are the same shape from two tables. The bubble

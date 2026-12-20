@@ -37,8 +37,8 @@ DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClien
     if (busy) {
         out.proceed = false;
         out.busy = true;
-        out.error = u"Another file is being decompressed. Wait for it to open, or cancel it, "
-                    u"then open %1 again."_s.arg(QFileInfo(path).fileName());
+        out.error = u"Another file is being decompressed (progress and Cancel are in the status bar). "
+                    u"Wait for it to open, or cancel it, then open %1 again."_s.arg(QFileInfo(path).fileName());
         return out;
     }
     busy = true;

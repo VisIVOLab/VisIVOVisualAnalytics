@@ -276,12 +276,8 @@ void AlmaArchiveWindow::setBusyForSearch(bool busy)
 
 void AlmaArchiveWindow::search()
 {
-    if (m_searchWatcher.isRunning()) {
-        // A stopped search is still finishing in its thread.
-        if (!m_searchRun->running())
-            m_status->setText(u"The previous search is still finishing; try again in a moment."_s);
+    if (m_searchWatcher.isRunning())
         return;
-    }
     bool ok = false;
     const alma::SearchRequest request = searchRequest(&ok);
     if (!ok) {
@@ -296,6 +292,9 @@ void AlmaArchiveWindow::search()
     // and drops the answer.
     ToolRunOptions searchOptions;
     searchOptions.onCancel = [this]() {
+        // Let go of the thread's future: its late answer is never delivered, so a new
+        // search can start at once and supersede it.
+        m_searchWatcher.setFuture(QFuture<alma::SearchResult>());
         setBusyForSearch(false);
         m_status->setText(u"Search stopped."_s);
     };

@@ -333,6 +333,20 @@ class TaskRegistry:
             record.updated_at = _now_iso()
             return record
 
+    def release_stop_file(self, task_id: str) -> None:
+        """Remove the task's stop file once its work has ended (at once when none is
+        live): a task that finished or failed has no more use for it, and it would
+        otherwise stay until the record is evicted."""
+        with self._lock:
+            record = self._tasks.get(task_id)
+            if record is None or not record.stop_file:
+                return
+            stop_file, work = record.stop_file, record.work_handle
+        if _live(work):
+            work.add_done_callback(lambda _f, path=stop_file: self._unlink_stop(path))
+        else:
+            self._unlink_stop(stop_file)
+
     def cancel(self, task_id: str) -> bool:
         """Request cancellation of a running task.
 

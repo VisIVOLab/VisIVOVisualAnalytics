@@ -213,6 +213,43 @@ private slots:
         QVERIFY(!fallback->isVisible());
     }
 
+    void aStatusBarStripDropsTheReasonOfAFailedRunAfterAWhile()
+    {
+        Host h;
+        auto *bar = new ToolRunStrip(&h.window);
+        bar->setCompact(true);
+        bar->setNoteLifetimeMs(60);
+        bar->attach(&h.run);
+        ToolRun::Options options;
+        options.delayMs = 0;
+        const quint64 id = h.run.begin(u"Computing"_s, options);
+        h.run.finish(id, ToolRun::End::Failed, u"It failed."_s);
+        QVERIFY(bar->isVisible());
+        QVERIFY(bar->labelText().contains(u"It failed."_s));
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
+        // The block's own strip keeps the reason until the next run.
+        QVERIFY(h.strip->isVisible());
+    }
+
+    void aTaskRunAsOneRequestOffersNoCancel()
+    {
+        Host h;
+        auto control = std::make_shared<visivo::BackendTaskControl>();
+        ToolRun::Options options;
+        options.control = control;
+        options.delayMs = 0;
+        h.run.begin(u"Computing"_s, options);
+        QVERIFY(h.cancelButton()->isVisible());
+        control->setPhase(visivo::TaskPhase::Synchronous);
+        h.run.setPercent(5);   // a redraw
+        QVERIFY(!h.cancelButton()->isVisible());
+        QVERIFY(!h.run.cancellable());
+        QTest::qWait(10);
+        h.run.requestCancel();
+        QVERIFY(!control->aborted());
+        QVERIFY(h.strip->labelText().contains(u"cannot be cancelled"_s));
+    }
+
     void aRunNobodyCollectsAbortsItsTask()
     {
         auto control = std::make_shared<visivo::BackendTaskControl>();
