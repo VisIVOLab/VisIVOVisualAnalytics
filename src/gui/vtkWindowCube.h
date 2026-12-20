@@ -2761,6 +2761,9 @@ protected:
     void runLinewidth();
     void runBaseline();
     void runStack();
+    /// Output: Cube of the Stack block: the cubes combined voxel by voxel into a result cube.
+    void runStackCube(const QStringList &datasetIds, const QStringList &paths,
+                      const QString &method, const QString &weightBy);
     void refreshStackList();
     void showLteResult(const LteRun &run);
     /// The tab of the LTE run recorded as @p productId, built again from the run kept.

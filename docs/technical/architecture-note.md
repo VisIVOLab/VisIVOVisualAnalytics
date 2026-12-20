@@ -121,7 +121,7 @@ The client talks to it exclusively through `BackendClient` (REST/HTTP, bearer-to
 | `cube` | `POST /v1/cube/preview`, `/slice`, `/subvolume`, `/pv`, `/noise`, `/save_subregion` | cube data slices, PV diagram, noise stats; `save_subregion` writes a cropped FITS into the Workspace Exports dir |
 | `products` | `POST /v1/products/moment`, `/isosurface`, `/moment_fits` | synchronous moment / isosurface computation; `moment_fits` persists a 2-D moment FITS into the Workspace Exports dir |
 | `exports` | `GET /v1/exports/list`, `GET /v1/exports/download?filename=…`, `DELETE /v1/exports/{filename}` | Workspace Exports lifecycle: enumerate, stream-download, remove. All operations are path-traversal-safe; absolute paths and `..` segments are refused with HTTP 400 |
-| `tasks` | `POST /v1/tasks/moment`, `/moment_fits`, `/pv`, `/sourcefind`, `/decompress` (and `/volume_render`, `/particle_render` in their own routers); `GET`/`DELETE /v1/tasks/{id}` | async task queue; client polls for completion and cancels with `DELETE` |
+| `tasks` | `POST /v1/tasks/moment`, `/moment_fits`, `/pv`, `/sourcefind`, `/decompress`, `/stack_cube` (and `/volume_render`, `/particle_render` in their own routers); `GET`/`DELETE /v1/tasks/{id}` | async task queue; client polls for completion and cancels with `DELETE` |
 | `image` | `POST /v1/image/full`, `/preview` | 2-D image export/preview |
 | `cosmology` | `POST /v1/cosmology/distance`, `/distance/batch`, `/angular_power/{dataset_id}`, `/skeleton/{dataset_id}`; `GET /v1/cosmology/distances`, `/powerspectrum/{dataset_id}` | redshift → distances (astropy), the cosmology calculator, angular power spectrum, skeleton / voids |
 | `hips` | `POST /v1/hips/open`; `GET /v1/hips/surveys`, `/v1/hips/{id}/allsky`, `/tile/…`; `POST /query_tiles`, `/catalogue_overlay` | the CDS survey registry, HiPS sky survey tiles + source overlay |
@@ -2502,7 +2502,7 @@ mounts its block through `claimToolSettings` (`mountToolBlock` in
 progress sheet of a run goes on the cube window. What a result needs a window
 for stays one (the channel-map mosaic, the noise result).
 
-Window titles are Title Case throughout ("Stack Cubes to a Spectrum", "Color Maps",
+Window titles are Title Case throughout ("Stack Cubes", "Color Maps",
 "Spectral Lines" were the three that were not, and are now).
 
 **Punctuation in user-visible strings: no em-dashes.** Every label, tooltip,

@@ -6,6 +6,8 @@
 #include "TestToolParams.h"
 
 #include "ChannelMapsLayout.h"
+#include "FitsSpectrumTable.h"
+#include "ProfileSaveWording.h"
 #include "CubeToolGate.h"
 #include "MomentParams.h"
 #include "ProvenanceWrap.h"
@@ -582,4 +584,45 @@ void TestToolParams::provenanceWrap_escapesWithoutSplittingEntities()
              QStringLiteral("A&amp;B &lt;x&gt; AAAAAAAAAAAAAAAAAAAA"));
     QVERIFY(!out.contains(u"&\u200B"_s));
     QVERIFY(!out.contains(u"&amp\u200B"_s));
+}
+
+void TestToolParams::spectrumFits_isReadBackWithItsAxisAndUnits()
+{
+    const QVector<double> axis{ -30.5, -29.5, -28.5, -27.5 };
+    const QVector<double> values{ 0.1, std::nan(""), 2.5, -1.0 };
+    const QByteArray file = visivo::buildFitsSpectrumTable(
+            axis, values, u"VRAD (km/s)"_s, u"Intensity (Jy/beam)"_s, u"VisIVO"_s, 12, 7);
+    QVERIFY(visivo::looksLikeFits(file));
+    QCOMPARE(file.size() % 2880, qsizetype(0));
+    QVector<double> a, v;
+    QString x, y, why;
+    QVERIFY2(visivo::readFitsSpectrumTable(file, a, v, &x, &y, &why), qPrintable(why));
+    QCOMPARE(a, axis);
+    QCOMPARE(v.size(), values.size());
+    QCOMPARE(v.at(0), 0.1);
+    QVERIFY(std::isnan(v.at(1)));
+    QCOMPARE(v.at(3), -1.0);
+    QCOMPARE(x, u"VRAD (km/s)"_s);
+    QCOMPARE(y, u"Intensity (Jy/beam)"_s);
+}
+
+void TestToolParams::spectrumFits_aChannelAxisAndMismatchedArrays()
+{
+    const QByteArray file = visivo::buildFitsSpectrumTable(
+            { 0, 1, 2 }, { 1, 2, 3 }, u"Channel"_s, u"Intensity"_s);
+    QVector<double> a, v;
+    QString x, y;
+    QVERIFY(visivo::readFitsSpectrumTable(file, a, v, &x, &y));
+    QCOMPARE(x, u"Channel"_s);
+    QCOMPARE(y, u"Intensity"_s);
+    QVERIFY(visivo::buildFitsSpectrumTable({ 0, 1 }, { 1 }, u"a"_s, u"b"_s).isEmpty());
+}
+
+void TestToolParams::spectrumFits_savedFromASpectrumNotAProfile()
+{
+    const visivo::ProfileSaveWording spectrum = visivo::profileSaveWording(false, 3, 4);
+    QVERIFY(spectrum.fitsButton.contains(u"FITS"_s));
+    QCOMPARE(spectrum.fitsName, u"spectrum_x3_y4.fits"_s);
+    QCOMPARE(spectrum.csvName, u"spectrum_x3_y4.csv"_s);
+    QVERIFY(visivo::profileSaveWording(true).fitsButton.isEmpty());
 }

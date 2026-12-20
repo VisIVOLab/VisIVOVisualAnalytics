@@ -188,6 +188,129 @@ inline QString labelWithUnit(const QString &name, const QString &unit)
 
 }   // namespace fitsspectrum_detail
 
+/// "TYPE (unit)" split into its two parts; the whole text is the name when it carries no unit.
+/// The inverse of units::quantityLabel for the labels this file's writer and reader exchange.
+inline void splitQuantityLabel(const QString &label, QString &name, QString &unit)
+{
+    const qsizetype open = label.lastIndexOf(QStringLiteral(" ("));
+    if (label.endsWith(QLatin1Char(')')) && open > 0) {
+        name = label.left(open);
+        unit = label.mid(open + 2, label.size() - open - 3);
+    } else {
+        name = label;
+        unit.clear();
+    }
+}
+
+namespace fitsspectrum_detail {
+
+/// One 80-byte header card: @p key, @p value (already formatted) and a comment.
+inline QByteArray card(const QString &key, const QString &value, const QString &comment = QString())
+{
+    QString text = key.leftJustified(8) + QStringLiteral("= ") + value;
+    if (!comment.isEmpty())
+        text += QStringLiteral(" / ") + comment;
+    return text.left(kCard).leftJustified(kCard).toLatin1();
+}
+
+inline QString quoted(const QString &text)
+{
+    QString t = text;
+    t.replace(QLatin1Char('\''), QStringLiteral("''"));
+    t = QString::fromLatin1(t.toLatin1());   // FITS strings are ASCII
+    return QStringLiteral("'") + t.leftJustified(8) + QStringLiteral("'");
+}
+
+inline QByteArray endCard()
+{
+    return QByteArray("END").leftJustified(kCard, ' ');
+}
+
+inline QByteArray padded(QByteArray bytes, char fill)
+{
+    const qint64 whole = roundUpToBlock(bytes.size());
+    bytes.append(QByteArray(whole - bytes.size(), fill));
+    return bytes;
+}
+
+}   // namespace fitsspectrum_detail
+
+/// A spectrum as the same FITS binary table the backend's spectrum_table route writes
+/// (CHANNEL, SPECTRAL, VALUE; SPECTYPE and the units named from the labels), so the app reads
+/// back what it saves and so does astropy. @p xLabel is "TYPE (unit)" and @p yLabel is
+/// "Intensity (unit)"; a row is one channel. Empty when the two arrays differ in length.
+inline QByteArray buildFitsSpectrumTable(const QVector<double> &axis, const QVector<double> &values,
+                                         const QString &xLabel, const QString &yLabel,
+                                         const QString &origin = QString(), int px = -1,
+                                         int py = -1)
+{
+    using namespace fitsspectrum_detail;
+    if (axis.size() != values.size() || axis.isEmpty())
+        return QByteArray();
+    QString xType, xUnit, yType, yUnit;
+    splitQuantityLabel(xLabel, xType, xUnit);
+    splitQuantityLabel(yLabel, yType, yUnit);
+    const qint64 rows = axis.size();
+    constexpr qint64 rowBytes = 4 + 8 + 8;
+
+    QByteArray primary;
+    primary += card(QStringLiteral("SIMPLE"), QStringLiteral("T").rightJustified(20));
+    primary += card(QStringLiteral("BITPIX"), QStringLiteral("8").rightJustified(20));
+    primary += card(QStringLiteral("NAXIS"), QStringLiteral("0").rightJustified(20));
+    primary += card(QStringLiteral("EXTEND"), QStringLiteral("T").rightJustified(20));
+    primary += endCard();
+
+    const auto integer = [](qint64 v) { return QString::number(v).rightJustified(20); };
+    QByteArray head;
+    head += card(QStringLiteral("XTENSION"), quoted(QStringLiteral("BINTABLE")));
+    head += card(QStringLiteral("BITPIX"), integer(8));
+    head += card(QStringLiteral("NAXIS"), integer(2));
+    head += card(QStringLiteral("NAXIS1"), integer(rowBytes));
+    head += card(QStringLiteral("NAXIS2"), integer(rows));
+    head += card(QStringLiteral("PCOUNT"), integer(0));
+    head += card(QStringLiteral("GCOUNT"), integer(1));
+    head += card(QStringLiteral("TFIELDS"), integer(3));
+    head += card(QStringLiteral("TTYPE1"), quoted(QStringLiteral("CHANNEL")));
+    head += card(QStringLiteral("TFORM1"), quoted(QStringLiteral("J")));
+    head += card(QStringLiteral("TTYPE2"), quoted(QStringLiteral("SPECTRAL")));
+    head += card(QStringLiteral("TFORM2"), quoted(QStringLiteral("D")));
+    if (!xUnit.isEmpty())
+        head += card(QStringLiteral("TUNIT2"), quoted(xUnit));
+    head += card(QStringLiteral("TTYPE3"), quoted(QStringLiteral("VALUE")));
+    head += card(QStringLiteral("TFORM3"), quoted(QStringLiteral("D")));
+    if (!yUnit.isEmpty())
+        head += card(QStringLiteral("TUNIT3"), quoted(yUnit));
+    head += card(QStringLiteral("EXTNAME"), quoted(QStringLiteral("SPECTRUM")));
+    if (!xType.isEmpty())
+        head += card(QStringLiteral("SPECTYPE"), quoted(xType));
+    // The reader names the y axis "Intensity (...)"; the writer's own label rides as a comment.
+    if (!yType.isEmpty() && yType != QStringLiteral("Intensity"))
+        head += card(QStringLiteral("YLABEL"), quoted(yType));
+    if (px >= 0 && py >= 0) {
+        head += card(QStringLiteral("XPIX"), integer(px));
+        head += card(QStringLiteral("YPIX"), integer(py));
+    }
+    if (!origin.isEmpty())
+        head += card(QStringLiteral("ORIGIN"), quoted(origin));
+    head += endCard();
+
+    QByteArray data;
+    data.reserve(static_cast<qsizetype>(rows * rowBytes));
+    for (qint64 i = 0; i < rows; ++i) {
+        char cell[rowBytes];
+        qToBigEndian<qint32>(static_cast<qint32>(i), cell);
+        const double a = axis.at(i);
+        const double v = values.at(i);
+        quint64 bits;
+        std::memcpy(&bits, &a, sizeof bits);
+        qToBigEndian<quint64>(bits, cell + 4);
+        std::memcpy(&bits, &v, sizeof bits);
+        qToBigEndian<quint64>(bits, cell + 12);
+        data.append(cell, rowBytes);
+    }
+    return padded(primary, ' ') + padded(head, ' ') + padded(data, '\0');
+}
+
 /// Whether @p bytes are a FITS file (a primary header starts them).
 inline bool looksLikeFits(const QByteArray &bytes)
 {

@@ -48,7 +48,7 @@ namespace {
 // The captions of the Parameters tab: the tool's own name.
 const QString kLinewidthTool = u"Line-Width Map"_s;
 const QString kBaselineTool = u"Baseline Subtraction"_s;
-const QString kStackTool = u"Stack Cubes to a Spectrum"_s;
+const QString kStackTool = u"Stack Cubes"_s;
 
 /// The sheet for a run, not modal: the block lives in the viewer's Inspector,
 /// and a modal sheet there would freeze the views and the tool's own switch.
@@ -553,7 +553,16 @@ void vtkWindowCube::runStack()
 
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString sessionId = this->remoteSessionId;
-    const StackBlock::Request req = *request;
+    // The window's own cube goes first: the backend labels the stacked spectrum with the first
+    // cube's spectral axis and unit, and that one overlays the probe spectra of this window.
+    const QStringList sent = visivo::spectral::stackSendOrder(request->datasetIds, this->remoteDatasetId);
+    StackBlock::Request req = *request;
+    req.datasetIds = sent;
+
+    if (req.output == visivo::spectral::StackOutput::Cube) {
+        this->runStackCube(req.datasetIds, req.paths, req.method, req.weightBy);
+        return;
+    }
 
     // The tool session this run began in; 0 off, so a run ending after an off/on does not
     // close the block the user opened since (#969).
@@ -568,7 +577,7 @@ void vtkWindowCube::runStack()
             [url, token, sessionId, req]() {
                 BackendClient client(url, token);
                 client.setSessionId(sessionId);
-                return client.fetchStackBinary(req.datasetIds, req.method, {}, req.weightBy);
+                return client.fetchStack(req.datasetIds, req.method, {}, req.weightBy);
             },
             [self, block, sheet, req, startedIn](BackendStackResult result) mutable {
                 visivo::closeToolProgressSheet(sheet);
@@ -593,14 +602,31 @@ void vtkWindowCube::runStack()
                     return;
                 }
                 const float *ptr = reinterpret_cast<const float *>(data.constData());
-                // #5: the stacked spectrum is a first-class SPEC pane product. The
-                // inputs are different cubes with no shared spectral WCS, so x is the
-                // channel index.
-                QVector<double> values(nPts), channels(nPts);
-                for (int i = 0; i < nPts; ++i) {
-                    values[i] = static_cast<double>(ptr[i]);
-                    channels[i] = static_cast<double>(i);
+                // #5: the stacked spectrum is a first-class SPEC pane product. It is drawn on the
+                // spectral axis and brightness unit of the reference (first) cube, as a probe
+                // spectrum of it is, so it overlays one (#1007).
+                visivo::spectral::StackAxisSources src;
+                src.windowIsReference = !req.datasetIds.isEmpty()
+                        && req.datasetIds.first() == self->remoteDatasetId;
+                if (src.windowIsReference) {
+                    src.windowKey.resize(nPts);
+                    for (int i = 0; i < nPts; ++i) {
+                        bool ok = false;
+                        const double v = self->spectralAxisValue(i, &ok);
+                        src.windowKey[i] = ok ? v : static_cast<double>(i);
+                    }
+                    src.windowXTitle = self->spectralAxisTitle();
+                    src.windowYLabel = self->intensityAxisLabel();
+                    src.windowScale = BackendClient::displayValueScale(self->remoteDatasetId);
                 }
+                src.axis = result.spectralAxis;
+                src.axisUnit = result.spectralUnit;
+                src.axisType = result.spectralType;
+                src.bunit = result.bunit;
+                const visivo::spectral::StackAxis axis = visivo::spectral::stackAxis(src, nPts);
+                QVector<double> values(nPts);
+                for (int i = 0; i < nPts; ++i)
+                    values[i] = static_cast<double>(ptr[i]) * axis.valueScale;
                 const QString label = u"Stacked (%1, N=%2)"_s.arg(req.method).arg(result.nCubes);
                 // The recipe: method, weighting, source cubes, channel count.
                 // Weighting only applies to the weighted mean.
@@ -614,7 +640,7 @@ void vtkWindowCube::runStack()
                 // Each stack is a DISTINCT product (to compare two stacks), so the
                 // stable key carries an incrementing suffix.
                 self->addSpectrumProduct(u"stack"_s, u"stack%1"_s.arg(++self->m_stackCount),
-                                         label, channels, values, u"Channel"_s, u"Flux"_s, meta);
+                                         label, axis.key, values, axis.xLabel, axis.yLabel, meta);
                 const QString done = tr("Done: %1").arg(label);
                 if (block)
                     block->setStatus(done);
@@ -623,5 +649,150 @@ void vtkWindowCube::runStack()
                                        self->ui->actionStackCubes->isChecked()
                                                ? self->m_stackSession
                                                : 0);   // it has run (#969)
+            });
+}
+
+void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringList &paths,
+                                 const QString &method, const QString &weightBy)
+{
+    QPointer<StackBlock> block = m_stackBlock;
+    if (!block)
+        return;
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString sessionId = this->remoteSessionId;
+
+    // The same cubes combined the same way are the same row: its id comes from the run's
+    // parameters (the files, so a cube opened again is the same cube), so a repeated run
+    // updates the row and its file (the backend finds its own file by the same key) instead
+    // of adding a twin. Another set or method is another row, with the next number.
+    QStringList identity;
+    for (qsizetype i = 0; i < datasetIds.size(); ++i) {
+        const QString path = i < paths.size() ? paths.at(i) : QString();
+        const QString canonical = path.isEmpty() ? QString() : QFileInfo(path).canonicalFilePath();
+        identity << (!canonical.isEmpty() ? canonical : !path.isEmpty() ? path : datasetIds.at(i));
+    }
+    identity.sort();
+    QStringList runParts{ method };
+    if (method == u"weighted_mean"_s)
+        runParts << weightBy;
+    runParts += identity;
+    const QString rowId = this->scopedProductId(u"stackcube-"_s + visivo::spectral::runKey(runParts));
+    const QString source = visivo::datasetDisplayName(this->filepath);
+    const QString baseLabel = u"Stacked cube"_s;
+    const AnalysisProduct previous = ProductRegistry::instance().product(rowId);
+    const QString label = previous.label.isEmpty()
+            ? visivo::spectral::numberedProductLabel(baseLabel, 0, source)
+            : previous.label;
+    // A repeated run keeps what the row had (its file, its dataset) while it runs, so a run
+    // that fails leaves the cube of the run before as the row's.
+    const QVariantMap previousParams = previous.params;
+    QVariantMap runningParams = previousParams;
+    runningParams.insert(u"Status"_s, u"running…"_s);
+    const QString stackId = this->registerAnalysisProduct(
+            u"stackcube"_s, label, runningParams, nullptr, rowId);
+
+    const quint64 startedIn = ui->actionStackCubes->isChecked() ? m_stackSession : 0;
+    m_stackRunning = true;
+    block->setBusy(true);
+    block->setStatus(tr("Combining the cubes…"));
+    // A task: the sheet offers Cancel, which stops the backend between two slabs of channels.
+    auto control = std::make_shared<visivo::BackendTaskControl>();
+    QPointer<QProgressDialog> sheet = visivo::showTaskProgressSheet(
+            this, u"Combining the cubes"_s, control);
+    if (sheet)
+        sheet->setWindowModality(Qt::NonModal);
+
+    QPointer<vtkWindowCube> self(this);
+    visivo::runToolInBackground<BackendStackCubeResult>(
+            [url, token, sessionId, datasetIds, method, weightBy, control]() {
+                BackendClient client(url, token);
+                client.setSessionId(sessionId);
+                return client.stackCubeFollowingTask(datasetIds, method, {}, weightBy,
+                                                     control.get());
+            },
+            [self, block, sheet, stackId, label, source, previousParams, url, token, sessionId,
+             datasetIds, method, weightBy, startedIn](BackendStackCubeResult result) mutable {
+                visivo::closeToolProgressSheet(sheet);
+                if (block)
+                    block->setBusy(false);
+                if (!self) {
+                    // The window closed while the run went on: the cube the backend registered
+                    // for it has no owner left (#683).
+                    visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    return;
+                }
+                self->m_stackRunning = false;
+                // The row was removed while the run went on: the cube has no owner.
+                if (result.valid
+                    && ProductRegistry::instance().product(stackId).productId.isEmpty()) {
+                    visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    if (block)
+                        block->setStatus(tr("The stacked-cube row was removed; its cube was released."));
+                    return;
+                }
+                if (!result.valid) {
+                    // The row goes back to what it was before the run.
+                    ProductRegistry::instance().setParams(
+                            stackId, previousParams.isEmpty()
+                                             ? QVariantMap{ { u"Status"_s, result.cancelled
+                                                                              ? u"cancelled"_s
+                                                                              : u"failed"_s } }
+                                             : previousParams);
+                    ProductRegistry::instance().setStatus(
+                            stackId, result.cancelled ? u"cancelled"_s : u"failed"_s);
+                    const QString message = result.cancelled
+                            ? tr("Cancelled: no cube was written.")
+                            : result.error.isEmpty() ? u"Backend returned an error with no detail."_s
+                                                     : result.error;
+                    if (block)
+                        block->setStatus(message, /*error=*/!result.cancelled);
+                    self->statusBar()->showMessage(message, 8000);
+                    if (!result.cancelled)
+                        DiagnosticsManager::instance()->publish(
+                                DiagnosticsLevel::Error, DiagnosticsCategory::Scientific,
+                                u"StackBlock"_s, message, {}, sessionId, u"stack_cube"_s);
+                    return;
+                }
+                QString summary = u"Cube stack complete.\n\n"
+                                  u"Method: %1\n"
+                                  u"Cubes: %2\n"
+                                  u"New dataset ID: %3\n"
+                                  u"Output path: %4\n"
+                                  u"Dimensions: %5 × %6 × %7 (W×H×D)\n\n"
+                                  u"The cube is saved in Workspace Exports (Data Hub) and listed in "
+                                  u"Session Data, where Open, Enter or the right-click menu opens "
+                                  u"it in a new cube window."_s
+                                          .arg(result.method)
+                                          .arg(result.nCubes)
+                                          .arg(result.newDatasetId, result.outputPath)
+                                          .arg(result.width).arg(result.height).arg(result.depth);
+                QVariantMap recipe;
+                recipe.insert(u"Summary"_s, summary);
+                recipe.insert(u"Method"_s, result.method);
+                if (method == u"weighted_mean"_s) {
+                    QStringList w;
+                    for (double v : std::as_const(result.weights))
+                        w << QString::number(v, 'g', 6);
+                    recipe.insert(u"Weights"_s, w.join(u", "_s));
+                    recipe.insert(u"Weighting"_s, weightBy);
+                }
+                recipe.insert(u"Cubes"_s, QString::number(result.nCubes));
+                recipe.insert(u"Datasets"_s, datasetIds.join(u", "_s));
+                const QString rowLabel = visivo::spectral::numberedProductLabel(
+                        u"Stacked cube"_s, visivo::spectral::exportNumber(result.outputPath), source);
+                const QString resultRow = self->recordResultCube(
+                        u"stackcube"_s, rowLabel, result.outputPath, result.newDatasetId, recipe,
+                        stackId);
+                const QString shortMsg = u"Done, saved as %1 in Workspace Exports"_s.arg(
+                        QFileInfo(result.outputPath).fileName());
+                if (block)
+                    block->setStatus(shortMsg);
+                ToolRowText::finishRun(
+                        self->ui->actionStackCubes, /*succeeded=*/true, startedIn,
+                        self->ui->actionStackCubes->isChecked() ? self->m_stackSession : 0);
+                self->announceResultCube(
+                        u"Cubes combined: “%1” saved in Workspace Exports as %2."_s.arg(
+                                rowLabel, QFileInfo(result.outputPath).fileName()),
+                        resultRow);
             });
 }

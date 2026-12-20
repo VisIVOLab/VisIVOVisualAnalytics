@@ -145,18 +145,38 @@ that of the converted axis (it varies slightly across a frequency axis).
 
 ## Stacking
 
-Each cube is averaged over its pixels into a mean spectrum; the N spectra are
-then combined per channel. *Median* is the median across cubes of those
-spatially averaged spectra, not a per-pixel median. With *Weight by: RMS* each
-cube is weighted by 1/σ², σ being the RMS of its mean spectrum; with *Peak* by
-the largest absolute value of that spectrum. In a weighted mean each channel is
-divided only by the weights of cubes with finite data there. Explicit per-cube
-weights are accepted only through `POST /v1/spectral/stack`.
+Two outputs, from the same cubes and the same method and weights.
+
+**Spectrum.** Each cube is averaged over its pixels (in slabs of channels, so a
+cube larger than memory is read in pieces), and the N spectra are then combined
+per channel. *Median* is the median across cubes of those spatially averaged
+spectra, not a per-pixel median. With *Weight by: RMS* each cube is weighted by
+1/σ², σ being the RMS of its mean spectrum; with *Peak* by the largest absolute
+value of that spectrum. In a weighted mean each channel is divided only by the
+weights of cubes with finite data there. Explicit per-cube weights are accepted
+only through the API. The response carries the first cube's spectral axis (in
+the unit written in its `CUNIT3`, not wcslib's normalised m/s), its unit and
+type, and its `BUNIT`, so the client labels and overlays the spectrum like a
+probe spectrum; a cube with no spectral axis gives channel numbers.
+
+**Cube.** `POST /v1/tasks/stack_cube` combines every voxel across the cubes,
+with the same method and weights (the weights are those of the mean spectra,
+so a weighted cube stack is weighted like the spectrum). It reads one slab of
+channels from every cube at a time (`VISIVO_STACK_SLAB_MB`, default 192 MB
+for all cubes together) and writes the same slab into a memory-mapped float32
+file, so memory is bounded by the slab, not the cube. The task polls like the
+other tasks and aborts between two slabs. Before it starts, the cubes must
+match: the same shape, and WCS on the same grid: `CTYPE` and `CUNIT` of every
+axis, `CRPIX` (within 10⁻³ pixel), `CRVAL` (within 10⁻³ of a pixel step), the
+CD or CDELT×PC matrix (relative 10⁻⁶) and `RESTFRQ`. Otherwise the create
+answers 422 with the first difference, naming the cube. The output keeps the
+first cube's header (reference cube: the window's, then the order sent), with
+the scaling and blank keywords removed and `VSSTKKEY`/`HISTORY` added.
 
 The cubes are not reprojected. Bring them onto a common grid first: VisIVO
 Visual Analytics has no cube reprojection (the mosaic collapses cubes to their
 first plane); use `POST /v1/astrometry/reproject/{dataset_id}` per plane, or
-CASA `imregrid` or Python `reproject`. In the stack dialog a cube registered
+CASA `imregrid` or Python `reproject`. In the stack block a cube registered
 more than once (a baseline output opened again) is listed once.
 
 See [Spectral API](../backend-api/spectral.md).

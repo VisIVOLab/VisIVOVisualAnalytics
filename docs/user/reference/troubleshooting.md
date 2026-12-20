@@ -210,7 +210,7 @@ until it ends. Moment maps, the moment FITS export, PV diagrams and SoFiA-2 can
 be cancelled with *Cancel*; quitting the application asks once and cancels
 them.
 
-### "Stack Cubes to a Spectrum" lists only one cube
+### "Stack Cubes" lists only one cube
 
 Open the other cubes first, then press *Refresh list* in the block. Cubes of a
 different shape are disabled (hover a row for its shape), and the same file

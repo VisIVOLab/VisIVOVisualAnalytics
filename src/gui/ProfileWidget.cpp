@@ -1,5 +1,6 @@
 #include "ProfileWidget.h"
 #include "ProfileSaveWording.h"
+#include "FitsSpectrumTable.h"
 #include "SpectrumStatsText.h"
 #include "ui_ProfileWidget.h"
 
@@ -84,7 +85,7 @@ QString tLive()       { return QStringLiteral("#5DA87A"); }   // live badge
 /// setupUi), and the plot rows are given stretch=1 so the footer stays compact.
 static void buildSaveFooter(QWidget *widget, QPushButton *&btn1Out,
                             QPushButton *&btn2Out, QPushButton *&btnCsvOut,
-                            QFrame *&footerOut)
+                            QPushButton *&btnFitsOut, QFrame *&footerOut)
 {
     auto *footer = new QFrame(widget);
     footerOut = footer;
@@ -102,12 +103,15 @@ static void buildSaveFooter(QWidget *widget, QPushButton *&btn1Out,
     btn1Out   = new QPushButton(u"Save plot 1 as PNG…"_s);
     btn2Out   = new QPushButton(u"Save plot 2 as PNG…"_s);
     btnCsvOut = new QPushButton(u"Save spectrum as CSV…"_s);
+    btnFitsOut = new QPushButton(visivo::profileSaveWording(false).fitsButton);
     buttonBox->addButton(btn1Out,   QDialogButtonBox::ActionRole);
     buttonBox->addButton(btn2Out,   QDialogButtonBox::ActionRole);
+    buttonBox->addButton(btnFitsOut, QDialogButtonBox::ActionRole);
     buttonBox->addButton(btnCsvOut, QDialogButtonBox::ActionRole);
     // Hidden by default; setupSpectrumPlot() shows it. Image-profile mode
     // doesn't have a single spectrum to export.
     btnCsvOut->hide();
+    btnFitsOut->hide();
     footerLayout->addWidget(buttonBox);
 
     // Attach to the outer VBoxLayout installed by setupUi.
@@ -134,10 +138,11 @@ ProfileWidget::ProfileWidget(vtkInteractorStyleProfile *style, vtkImageData *dat
     this->setWindowFlag(Qt::Window);
     this->setStyleSheet(u"ProfileWidget { background: %1; }"_s.arg(tBg()));
 
-    buildSaveFooter(this, m_btnSavePlot1, m_btnSavePlot2, m_btnSaveCsv, m_specFooter);
+    buildSaveFooter(this, m_btnSavePlot1, m_btnSavePlot2, m_btnSaveCsv, m_btnSaveFits, m_specFooter);
     QObject::connect(m_btnSavePlot1, &QPushButton::clicked, this, &ProfileWidget::savePlot1Png);
     QObject::connect(m_btnSavePlot2, &QPushButton::clicked, this, &ProfileWidget::savePlot2Png);
     QObject::connect(m_btnSaveCsv,   &QPushButton::clicked, this, &ProfileWidget::saveSpectrumCsv);
+    QObject::connect(m_btnSaveFits,  &QPushButton::clicked, this, &ProfileWidget::saveSpectrumFits);
 
     // The .ui-defined "Live Update" checkbox is hidden in every mode: the
     // freeze state is now driven by the cube viewer (click on slice to
@@ -173,10 +178,11 @@ ProfileWidget::ProfileWidget(QWidget *parent)
     this->setWindowFlag(Qt::Window);
     this->setStyleSheet(u"ProfileWidget { background: %1; }"_s.arg(tBg()));
 
-    buildSaveFooter(this, m_btnSavePlot1, m_btnSavePlot2, m_btnSaveCsv, m_specFooter);
+    buildSaveFooter(this, m_btnSavePlot1, m_btnSavePlot2, m_btnSaveCsv, m_btnSaveFits, m_specFooter);
     QObject::connect(m_btnSavePlot1, &QPushButton::clicked, this, &ProfileWidget::savePlot1Png);
     QObject::connect(m_btnSavePlot2, &QPushButton::clicked, this, &ProfileWidget::savePlot2Png);
     QObject::connect(m_btnSaveCsv,   &QPushButton::clicked, this, &ProfileWidget::saveSpectrumCsv);
+    QObject::connect(m_btnSaveFits,  &QPushButton::clicked, this, &ProfileWidget::saveSpectrumFits);
 
     // See note in the other constructor.
     ui->checkLive->hide();
@@ -333,6 +339,8 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     this->setSavesProfile(false);   // setSpatialProfileTitle() says otherwise, after this
     if (m_btnSaveCsv)
         m_btnSaveCsv->show();
+    if (m_btnSaveFits)
+        m_btnSaveFits->show();
     // Remember the axis labels for the CSV header (so columns aren't just
     // "x" / "y" — they say e.g. "velocity (m/s)" / "intensity (K)").
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
@@ -785,6 +793,7 @@ void ProfileWidget::fillMoreMenu(QMenu *menu)
     addButton(m_btnClearPins);
     menu->addSeparator();
     addButton(m_btnSaveCsv);
+    addButton(m_btnSaveFits);
     addButton(m_btnSavePlot1);
 }
 
@@ -978,6 +987,11 @@ void ProfileWidget::setSavesProfile(bool profile)
         m_btnSavePlot1->setText(w.pngButton);
     if (m_btnSaveCsv)
         m_btnSaveCsv->setText(w.csvButton);
+    // Only a spectrum has the 1-D FITS table; a profile along a path has no spectral axis.
+    if (m_btnSaveFits) {
+        m_btnSaveFits->setText(w.fitsButton);
+        m_btnSaveFits->setVisible(!profile && m_btnSaveCsv && !m_btnSaveCsv->isHidden());
+    }
 }
 
 void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &yLabel)
@@ -2637,10 +2651,16 @@ void ProfileWidget::showAndRaiseFirstTime()
 
 void ProfileWidget::saveSpectrumCsv()
 {
-    this->runGated([this]() { this->saveSpectrumCsvBody(); });
+    this->runGated([this]() { this->saveSpectrumBody(/*fits=*/false); });
 }
 
-QString ProfileWidget::chooseCsvPath(const QString &title, const QString &suggestedName)
+void ProfileWidget::saveSpectrumFits()
+{
+    this->runGated([this]() { this->saveSpectrumBody(/*fits=*/true); });
+}
+
+QString ProfileWidget::chooseCsvPath(const QString &title, const QString &suggestedName,
+                                     bool fits)
 {
     QPointer<ProfileWidget> alive(this);
     m_dialogInProgress = true;
@@ -2652,8 +2672,9 @@ QString ProfileWidget::chooseCsvPath(const QString &title, const QString &sugges
     // A full default path makes the picker land where the user actually
     // expects to save data files, and remembers the directory afterwards.
     // The folder last used for CSV files comes first (#877).
+    const QString folderKey = fits ? u"fits"_s : u"csv"_s;
     const QString defaultDir = visivo::filesheet::startingPath(
-            QString(), visivo::filesheet::lastFolder(u"csv"_s), QString(),
+            QString(), visivo::filesheet::lastFolder(folderKey), QString(),
             QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
 
     // Construct the file dialog explicitly so we can make it *application
@@ -2673,10 +2694,13 @@ QString ProfileWidget::chooseCsvPath(const QString &title, const QString &sugges
     QFileDialog dlg(nullptr, title);
     dlg.setAcceptMode(QFileDialog::AcceptSave);
     dlg.setFileMode(QFileDialog::AnyFile);
-    dlg.setDefaultSuffix(u"csv"_s);
-    dlg.setNameFilters({ u"CSV files (*.csv)"_s,
-                         u"Text files (*.txt)"_s,
-                         u"All files (*)"_s });
+    dlg.setDefaultSuffix(fits ? u"fits"_s : u"csv"_s);
+    if (fits)
+        dlg.setNameFilters({ u"FITS files (*.fits *.fit)"_s, u"All files (*)"_s });
+    else
+        dlg.setNameFilters({ u"CSV files (*.csv)"_s,
+                             u"Text files (*.txt)"_s,
+                             u"All files (*)"_s });
     dlg.setDirectory(defaultDir);
     dlg.selectFile(suggestedName);
     dlg.setWindowModality(Qt::ApplicationModal);
@@ -2684,15 +2708,16 @@ QString ProfileWidget::chooseCsvPath(const QString &title, const QString &sugges
     if (!alive || rc != QDialog::Accepted)
         return QString();
     QString chosen = visivo::chosenWithoutDoubledExtension(
-            this, title, dlg.selectedFiles().value(0), dlg.nameFilters().join(u";;"_s), u"csv"_s);
+            this, title, dlg.selectedFiles().value(0), dlg.nameFilters().join(u";;"_s),
+            fits ? u"fits"_s : u"csv"_s);
     if (chosen.isEmpty())
         return QString();
     // The native macOS picker doesn't always append the filter extension if
     // the user typed a name without one. Add .csv defensively when there is
     // no extension at all (don't override the user's explicit .txt etc.).
     if (!chosen.isEmpty() && QFileInfo(chosen).suffix().isEmpty())
-        chosen += u".csv"_s;
-    visivo::filesheet::rememberFolder(u"csv"_s, chosen);
+        chosen += fits ? u".fits"_s : u".csv"_s;
+    visivo::filesheet::rememberFolder(folderKey, chosen);
     return chosen;
 }
 
@@ -2713,7 +2738,19 @@ bool ProfileWidget::saveFitTable(const QString &csv, const QString &suggestedNam
     return true;
 }
 
-void ProfileWidget::saveSpectrumCsvBody()
+void ProfileWidget::saveSpectrumBody(bool fits)
+{
+    // Snapshot the cached data first thing: the user can keep hovering
+    // over the slice while the file picker is open, which mutates the
+    // m_lastSpectrum* members through the live-probe path. Without this
+    // snapshot the file would race against the latest hover spectrum.
+    this->saveCurveAs(fits, m_lastSpectrumKey, m_lastSpectrumValues, m_lastSpectrumXLabel,
+                      m_lastSpectrumYLabel, m_pixelX, m_pixelY, m_wcsLabel);
+}
+
+void ProfileWidget::saveCurveAs(bool fits, const QVector<double> &key,
+                                const QVector<double> &values, const QString &xLbl,
+                                const QString &yLbl, int px, int py, const QString &wcsLabel)
 {
     // QPointer-aware: macOS native sheets run a nested event loop; if
     // anything deletes this widget mid-dialog (cube viewer disposing the
@@ -2724,30 +2761,34 @@ void ProfileWidget::saveSpectrumCsvBody()
     QPointer<ProfileWidget> alive(this);
     m_dialogInProgress = true;
     auto _guard = qScopeGuard([&alive]() { if (alive) alive->m_dialogInProgress = false; });
-
-    // Snapshot the cached data first thing: the user can keep hovering
-    // over the slice while the file picker is open, which mutates the
-    // m_lastSpectrum* members through the live-probe path. Without this
-    // snapshot the CSV would race against the latest hover spectrum.
-    const QVector<double> key       = m_lastSpectrumKey;
-    const QVector<double> values    = m_lastSpectrumValues;
-    const QString         xLbl      = m_lastSpectrumXLabel;
-    const QString         yLbl      = m_lastSpectrumYLabel;
-    const QString         fileLabel = m_fileLabel;
-    const QString         wcsLabel  = m_wcsLabel;
-    const int             px        = m_pixelX;
-    const int             py        = m_pixelY;
+    const QString fileLabel = m_fileLabel;
 
     const visivo::ProfileSaveWording wording = visivo::profileSaveWording(m_spatialProfile, px, py);
-    const QString csvTitle = wording.csvTitle;
+    const QString csvTitle = fits ? wording.fitsTitle : wording.csvTitle;
     if (key.isEmpty() || values.isEmpty() || key.size() != values.size()) {
         QMessageBox::information(this, csvTitle, wording.noDataText);
         return;
     }
 
-    const QString chosen = this->chooseCsvPath(csvTitle, wording.csvName);
+    const QString chosen = this->chooseCsvPath(csvTitle, fits ? wording.fitsName : wording.csvName,
+                                               fits);
     if (!alive || chosen.isEmpty())
         return;   // widget destroyed during the dialog, or the user cancelled (not an error)
+
+    if (fits) {
+        // The table the backend's spectrum_table route writes: the app reads it back, and so
+        // does astropy.
+        const QByteArray bytes = visivo::buildFitsSpectrumTable(
+                key, values, xLbl, yLbl, u"VisIVO Visual Analytics"_s, px, py);
+        QFile fitsOut(chosen);
+        if (bytes.isEmpty() || !fitsOut.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || fitsOut.write(bytes) != bytes.size()) {
+            QMessageBox::warning(this, csvTitle,
+                                 u"Could not write the file:\n%1\n\n%2"_s
+                                         .arg(chosen, fitsOut.errorString()));
+        }
+        return;
+    }
 
     QFile out(chosen);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {

@@ -947,6 +947,24 @@ void vtkWindowCube::showRowCurveMenu(int plot, const QPoint &globalPos, const QS
                            : u"Take it out of the row. It stays in Session Data."_s);
     QObject::connect(close, &QAction::triggered, this,
                      [this, productId]() { this->removeSpectrumFromRow(productId); });
+    // Save the curve under the cursor, whichever it is (a stack included): the plot's own
+    // Save dialogs and file forms, fed with this product's arrays.
+    menu.addSeparator();
+    const auto addSave = [&](bool fits) {
+        QAction *save = menu.addAction(fits ? u"Save as FITS (1-D)…"_s : u"Save as CSV…"_s);
+        QPointer<ProfileWidget> plotView = m_rowPlots[plot].view;
+        QObject::connect(save, &QAction::triggered, this, [this, plotView, productId, fits]() {
+            const auto it = m_products1d.constFind(productId);
+            if (!plotView || it == m_products1d.constEnd())
+                return;
+            // A copy: the dialog runs a nested event loop in which the row can change.
+            const Spectrum1D curve = *it;
+            plotView->saveCurveAs(fits, curve.key, curve.values, curve.xLabel, curve.yLabel,
+                                  curve.pixelX, curve.pixelY, curve.position);
+        });
+    };
+    addSave(true);
+    addSave(false);
     // A kept spectrum can also go from the session, as from the Session Data row: its client
     // arrays and what the backend holds for it are released. A live one belongs to its tool.
     if (!live)

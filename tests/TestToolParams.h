@@ -43,6 +43,9 @@ private slots:
     void resultCube_sameParametersSameKey();
     void resultCube_pickerNamesADerivedCubeLikeItsRow();
     void spectralTools_goWithTheSpectralAxis();
+    void spectrumFits_isReadBackWithItsAxisAndUnits();
+    void spectrumFits_aChannelAxisAndMismatchedArrays();
+    void spectrumFits_savedFromASpectrumNotAProfile();
 
     void provenanceWrap_breaksAfterSeparators();
     void provenanceWrap_breaksAWordWithNone();
