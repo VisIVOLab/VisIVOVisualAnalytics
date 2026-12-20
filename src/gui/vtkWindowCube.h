@@ -837,8 +837,16 @@ private:
         /// dataset pixel and WCS position; -1 / empty for a region or a stack.
         int pixelX{ -1 }, pixelY{ -1 };
         QString position;
+        /// What the CSV's "dataset:" line says it comes from, when that is not this window's
+        /// cube (a stack: itself and the cubes it combines).
+        QString source;
     };
     QHash<QString, Spectrum1D> m_products1d;
+    /// Save a 1-D spectrum product as a FITS table or a CSV (the shared SpectrumSave path),
+    /// from the plot's menu, the spectrum row's or Session Data's.
+    void saveSpectrumProductAs(const QString &productId, bool fits);
+    /// "Save as FITS (1-D)…" and "Save as CSV…" for a 1-D spectrum product, when it is one.
+    void appendSpectrumSaveActions(QMenu &menu, const QString &productId);
     std::array<class ProfileWidget *, 4> m_paneSpectra{ nullptr, nullptr, nullptr, nullptr };
     class ProfileWidget *ensureSlotSpectrumView(int slot, const QString &xLabel,
                                                 const QString &yLabel);   ///< per-slot spectrum view

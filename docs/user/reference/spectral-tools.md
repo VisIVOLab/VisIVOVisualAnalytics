@@ -223,7 +223,8 @@ spectra are combined channel by channel into one 1-D spectrum, *Stacked (method,
 N=…)*, in the spectrum row. It is drawn on the spectral axis and brightness unit
 of the first cube (the window's own when it is one of them: km/s and Jy/beam, say),
 so it overlays a probe spectrum of that cube. Right-click it (or use the plot's
-*⋯* menu) for *Save as FITS (1-D)…* and *Save as CSV…*. The spectra are
+*⋯* menu, or its row in Session Data) for *Save as FITS (1-D)…* and *Save as CSV…*; the
+CSV's `dataset:` line names the stack and its cubes. The spectra are
 combined as they are: the cubes need the same shape and the same brightness unit.
 Cubes in different units (Jy/beam and K) are refused with the reason. If their spectral
 axes differ (another reference value, step, axis type or rest frequency) the cubes are
@@ -241,7 +242,7 @@ file's HISTORY and in the row's Provenance. The cube is written to Workspace Exp
 `<first cube>_stack_<method><N>_<n>.fits` and listed in Session Data as
 *Stacked cube n (source)*, where *Open*, *Enter* or the right-click menu opens
 it in a new cube window. Running the same cubes with the same method again
-updates that row and file instead of adding a twin.
+updates that row and file instead of adding a twin. A refused or cancelled run leaves no row.
 
 Combine overlapping observations of different grids with *Combine ▸ Mosaic
 (noise-weighted)…* in the Data Hub, which gives a 2-D mosaic.

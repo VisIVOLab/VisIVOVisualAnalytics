@@ -173,7 +173,11 @@ answers 422 with the first difference, naming the cube. The output keeps the
 first cube's header (reference cube: the window's, then the order sent), with
 the scaling and blank keywords removed and `VSSTKKEY`/`HISTORY` added.
 
-**Units, beams, axes.** The cubes' `BUNIT` must be the same quantity (spelling is
+**Units, beams, axes.** The grids are compared on the dataset's sanitized header (celestial axes in degrees) and, on
+every axis, through astropy units read case-insensitively: `deg`, `degree`, `DEGREE`, `m/s`,
+`M/S` and `km/s` are the same unit when they are, and the reference value and the increments
+are compared after converting to the first cube's unit (a baseline-subtracted cube is on the
+grid of its source). The cubes' `BUNIT` must be the same quantity (spelling is
 normalised: `Jy/beam` = `Jy / beam`); a cube with none is not compared. Different
 units are refused for both outputs (422, `StackRefused`). A beam (`BMAJ`, `BMIN`, `BPA`)
 that differs by more than 1 % (1° for the angle) is a note: in the response (`note`) and,

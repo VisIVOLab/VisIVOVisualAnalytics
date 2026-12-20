@@ -1,6 +1,6 @@
 #include "ProfileWidget.h"
 #include "ProfileSaveWording.h"
-#include "FitsSpectrumTable.h"
+#include "SpectrumSave.h"
 #include "SpectrumStatsText.h"
 #include "ui_ProfileWidget.h"
 
@@ -2663,63 +2663,13 @@ void ProfileWidget::saveSpectrumFits()
 QString ProfileWidget::chooseCsvPath(const QString &title, const QString &suggestedName,
                                      bool fits)
 {
+    // The picker is the shared one (SpectrumSave.cpp); this keeps the live probe from changing
+    // this widget's labels while it is up.
     QPointer<ProfileWidget> alive(this);
     m_dialogInProgress = true;
     auto _guard = qScopeGuard([&alive]() { if (alive) alive->m_dialogInProgress = false; });
-
-    // Build a proper default path: <Documents>/<name>.
-    // On macOS passing only a bare filename makes the native file picker
-    // open at $HOME and behave oddly (the user reported "fa cose strane").
-    // A full default path makes the picker land where the user actually
-    // expects to save data files, and remembers the directory afterwards.
-    // The folder last used for CSV files comes first (#877).
-    const QString folderKey = fits ? u"fits"_s : u"csv"_s;
-    const QString defaultDir = visivo::filesheet::startingPath(
-            QString(), visivo::filesheet::lastFolder(folderKey), QString(),
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-
-    // Construct the file dialog explicitly so we can make it *application
-    // modal* — the static convenience getSaveFileName() returns a window-
-    // modal dialog (a sheet on macOS), which blocks input to ProfileWidget
-    // only. The underlying cube viewer keeps firing live probe updates as
-    // the mouse passes over the slice, each of which mutates this widget's
-    // labels / plot — and that mutation is enough to dismiss the macOS
-    // sheet by itself. Application-modal stops cube hover from reaching
-    // here while the picker is up.
-    // Native standalone (parent=nullptr) Save dialog. Make ourselves the
-    // key window first so macOS restores focus to us on close — see
-    // runAppModalSaveDialog() for the full rationale.
-    this->raise();
-    this->activateWindow();
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
-    QFileDialog dlg(nullptr, title);
-    dlg.setAcceptMode(QFileDialog::AcceptSave);
-    dlg.setFileMode(QFileDialog::AnyFile);
-    dlg.setDefaultSuffix(fits ? u"fits"_s : u"csv"_s);
-    if (fits)
-        dlg.setNameFilters({ u"FITS files (*.fits *.fit)"_s, u"All files (*)"_s });
-    else
-        dlg.setNameFilters({ u"CSV files (*.csv)"_s,
-                             u"Text files (*.txt)"_s,
-                             u"All files (*)"_s });
-    dlg.setDirectory(defaultDir);
-    dlg.selectFile(suggestedName);
-    dlg.setWindowModality(Qt::ApplicationModal);
-    const int rc = dlg.exec();
-    if (!alive || rc != QDialog::Accepted)
-        return QString();
-    QString chosen = visivo::chosenWithoutDoubledExtension(
-            this, title, dlg.selectedFiles().value(0), dlg.nameFilters().join(u";;"_s),
-            fits ? u"fits"_s : u"csv"_s);
-    if (chosen.isEmpty())
-        return QString();
-    // The native macOS picker doesn't always append the filter extension if
-    // the user typed a name without one. Add .csv defensively when there is
-    // no extension at all (don't override the user's explicit .txt etc.).
-    if (!chosen.isEmpty() && QFileInfo(chosen).suffix().isEmpty())
-        chosen += fits ? u".fits"_s : u".csv"_s;
-    visivo::filesheet::rememberFolder(folderKey, chosen);
-    return chosen;
+    const QString chosen = visivo::spectrumsave::choosePath(this, title, suggestedName, fits);
+    return alive ? chosen : QString();
 }
 
 bool ProfileWidget::saveFitTable(const QString &csv, const QString &suggestedName)
@@ -2741,101 +2691,32 @@ bool ProfileWidget::saveFitTable(const QString &csv, const QString &suggestedNam
 
 void ProfileWidget::saveSpectrumBody(bool fits)
 {
-    // Snapshot the cached data first thing: the user can keep hovering
-    // over the slice while the file picker is open, which mutates the
-    // m_lastSpectrum* members through the live-probe path. Without this
-    // snapshot the file would race against the latest hover spectrum.
+    // Snapshot the cached data first thing: the user can keep hovering over the slice while
+    // the file picker is open, which replaces the m_lastSpectrum* members through the
+    // live-probe path, and the file must hold what was on show when the user asked.
     this->saveCurveAs(fits, m_lastSpectrumKey, m_lastSpectrumValues, m_lastSpectrumXLabel,
-                      m_lastSpectrumYLabel, m_pixelX, m_pixelY, m_wcsLabel);
+                      m_lastSpectrumYLabel, m_pixelX, m_pixelY, m_wcsLabel, m_fileLabel);
 }
 
 void ProfileWidget::saveCurveAs(bool fits, QVector<double> key, QVector<double> values,
-                                QString xLbl, QString yLbl, int px, int py, QString wcsLabel)
+                                QString xLbl, QString yLbl, int px, int py, QString wcsLabel,
+                                QString datasetLabel)
 {
-    // QPointer-aware: macOS native sheets run a nested event loop; if
-    // anything deletes this widget mid-dialog (cube viewer disposing the
-    // spectrum window, app shutdown, …) `this` becomes invalid when exec()
-    // returns. The scope guard only clears m_dialogInProgress when we're
-    // still alive — and it runs on every return path so the flag is never
-    // left stuck "true" on early returns.
+    // QPointer-aware: macOS native sheets run a nested event loop; the guard clears the flag
+    // on every return path, and only when this widget is still alive.
     QPointer<ProfileWidget> alive(this);
     m_dialogInProgress = true;
     auto _guard = qScopeGuard([&alive]() { if (alive) alive->m_dialogInProgress = false; });
-    const QString fileLabel = m_fileLabel;
-
-    const visivo::ProfileSaveWording wording = visivo::profileSaveWording(m_spatialProfile, px, py);
-    const QString csvTitle = fits ? wording.fitsTitle : wording.csvTitle;
-    if (key.isEmpty() || values.isEmpty() || key.size() != values.size()) {
-        QMessageBox::information(this, csvTitle, wording.noDataText);
-        return;
-    }
-
-    const QString chosen = this->chooseCsvPath(csvTitle, fits ? wording.fitsName : wording.csvName,
-                                               fits);
-    if (!alive || chosen.isEmpty())
-        return;   // widget destroyed during the dialog, or the user cancelled (not an error)
-
-    if (fits) {
-        // The table the backend's spectrum_table route writes: the app reads it back, and so
-        // does astropy.
-        const QByteArray bytes = visivo::buildFitsSpectrumTable(
-                key, values, xLbl, yLbl, u"VisIVO Visual Analytics"_s, px, py);
-        if (bytes.isEmpty()) {
-            QMessageBox::warning(this, csvTitle,
-                                 u"The spectrum could not be written as a FITS table: its "
-                                 u"axis and its values differ in length, or there is nothing "
-                                 u"in them."_s);
-            return;
-        }
-        QFile fitsOut(chosen);
-        if (!fitsOut.open(QIODevice::WriteOnly | QIODevice::Truncate)
-            || fitsOut.write(bytes) != bytes.size()) {
-            QMessageBox::warning(this, csvTitle,
-                                 u"Could not write the file:\n%1\n\n%2"_s
-                                         .arg(chosen, fitsOut.errorString()));
-        }
-        return;
-    }
-
-    QFile out(chosen);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
-        QMessageBox::warning(this, csvTitle,
-                             u"Could not open file for writing:\n%1\n\n%2"_s
-                                     .arg(chosen, out.errorString()));
-        return;
-    }
-
-    QTextStream w(&out);
-    // Provenance preamble using '#' so the file stays readable as a plain
-    // 2-column CSV in pandas / astropy / TOPCAT (those tools skip lines
-    // starting with '#' by convention).
-    w << u"# VisIVO spectrum export\n"_s;
-    if (!fileLabel.isEmpty()) w << u"# dataset: "_s << fileLabel << u"\n"_s;
-    if (px >= 0 && py >= 0)   // a line of sight; a region or a stack has none
-        w << u"# pixel:   ("_s << px << u", "_s << py << u")\n"_s;
-    if (!wcsLabel.isEmpty())  w << u"# wcs:     "_s << wcsLabel  << u"\n"_s;
-    w << u"# samples: "_s << key.size() << u"\n"_s;
-    // Header row + data. Sanitise label commas so the column count stays
-    // exactly 2 (axis labels often contain units like "km/s" which are
-    // safe, but a defensive replace future-proofs us).
-    auto sanitiseLabel = [](const QString &s) {
-        QString out = s;
-        out.replace(u',', u';');
-        return out;
-    };
-    w << sanitiseLabel(xLbl) << u","_s << sanitiseLabel(yLbl) << u"\n"_s;
-    // Force C locale for numeric formatting so the decimal separator is
-    // always '.' regardless of the user's regional settings — otherwise
-    // an Italian (or other "," decimal) locale would emit "0,123" which
-    // turns the file into a 3-column CSV that pandas / astropy can't read.
-    const QLocale cLocale = QLocale::c();
-    for (int i = 0; i < key.size(); ++i) {
-        w << cLocale.toString(key[i],    'g', 12)
-          << u","_s
-          << cLocale.toString(values[i], 'g', 12)
-          << u"\n"_s;
-    }
-    // _focusGuard restores spectrum-window focus on scope exit.
+    visivo::spectrumsave::Curve curve;
+    curve.key = std::move(key);
+    curve.values = std::move(values);
+    curve.xLabel = std::move(xLbl);
+    curve.yLabel = std::move(yLbl);
+    curve.px = px;
+    curve.py = py;
+    curve.wcsLabel = std::move(wcsLabel);
+    curve.datasetLabel = datasetLabel.isEmpty() ? m_fileLabel : std::move(datasetLabel);
+    visivo::spectrumsave::saveCurve(this, fits, curve, m_spatialProfile);
 }
 
 // ── Line identification overlay ──────────────────────────────────────────────

@@ -915,7 +915,7 @@ whatever the layout.
   Regions*.
 - Right-click a curve (or a tab) for *Close*, which takes the spectrum out of
   the row and leaves it in Session Data, *Save as FITS (1-D)…* and *Save as CSV…*
-  (the same files as the plot's save buttons, for that spectrum whichever it is,
+  (also in the spectrum's right-click menu in Session Data; the same files as the plot's save buttons, for that spectrum whichever it is,
   a stack included), and *Remove from Session*, which also
   frees its arrays and what the backend holds for it. *Delete* (or *Backspace*)
   with the row selected does the same for the selected plot's main curve: a kept

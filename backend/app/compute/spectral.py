@@ -1008,7 +1008,7 @@ def worker_stack(
             spectra.append(_cube_mean_spectrum(cube))
             if not axis_info:
                 axis_info = _reference_axis_of(p, ds, cube.shape[0])
-            headers.append(cube_header(ds.header, ds.axis_sizes))
+            headers.append(cube_header(ds.sanitized_header, ds.axis_sizes))
             raw_headers.append(ds.header)
             units.append(_bunit_of(ds))
         finally:
@@ -1153,9 +1153,12 @@ def stack_grid_mismatch(headers: list, names: list[str],
             if ct_a != ct_b:
                 return (f"{name} is not on the grid of {names[0]}: the {label} is "
                         f"{ct_b or 'untyped'}, not {ct_a or 'untyped'}.")
-            un_a = str(ref.get(f"CUNIT{axis}", "")).strip().lower()
-            un_b = str(h.get(f"CUNIT{axis}", "")).strip().lower()
-            if un_a != un_b:
+            un_a = str(ref.get(f"CUNIT{axis}", "")).strip()
+            un_b = str(h.get(f"CUNIT{axis}", "")).strip()
+            # The same unit under another spelling is the same grid, its numbers in the
+            # first cube's unit (m/s against km/s, deg against degree).
+            factor, _ = _axis_unit_factor(ct_a, un_a, un_b)
+            if factor is None:
                 return (f"{name} is not on the grid of {names[0]}: the {label} is in "
                         f"'{un_b or 'no unit'}', not '{un_a or 'no unit'}'.")
             pix = max((abs(v) for v in ref_m[axis - 1]), default=0.0) or 1.0
@@ -1164,13 +1167,14 @@ def stack_grid_mismatch(headers: list, names: list[str],
                 return (f"{name} is not on the grid of {names[0]}: the reference pixel of the "
                         f"{label} is {float(h.get(f'CRPIX{axis}', 0.0)):g}, not "
                         f"{float(ref.get(f'CRPIX{axis}', 0.0)):g}.")
-            d_crval = abs(float(h.get(f"CRVAL{axis}", 0.0)) - float(ref.get(f"CRVAL{axis}", 0.0)))
+            crval_b = float(h.get(f"CRVAL{axis}", 0.0)) * factor
+            d_crval = abs(crval_b - float(ref.get(f"CRVAL{axis}", 0.0)))
             if d_crval > _GRID_TOL_CRVAL_PIX * pix:
                 return (f"{name} is not on the grid of {names[0]}: the reference value of the "
-                        f"{label} is {float(h.get(f'CRVAL{axis}', 0.0)):.10g}, not "
+                        f"{label} is {crval_b:.10g}, not "
                         f"{float(ref.get(f'CRVAL{axis}', 0.0)):.10g}.")
             for j in range(3):
-                a, b = ref_m[axis - 1][j], h_m[axis - 1][j]
+                a, b = ref_m[axis - 1][j], h_m[axis - 1][j] * factor
                 if abs(a - b) > _GRID_TOL_DELT * max(abs(a), abs(b), 1e-300):
                     return (f"{name} is not on the grid of {names[0]}: the increment of the "
                             f"{label} is {b:.10g}, not {a:.10g}.")
@@ -1189,19 +1193,55 @@ class StackRefused(ValueError):
     reason, not a failed computation."""
 
 
-def _unit_key(text: str) -> str:
-    """A brightness unit in a form two spellings of one unit share ("Jy/beam" = "JY/BEAM")."""
+def _parse_unit(text: str, lenient: bool = False):
+    """An astropy unit for a FITS unit string, or None when astropy cannot read it. ``lenient``
+    also tries the lower-cased text, for the unit of an axis (FITS writers say DEGREE, M/S)."""
     raw = (text or "").strip()
     if not raw:
-        return ""
-    try:
-        import astropy.units as u  # noqa: PLC0415
-        unit = u.Unit(raw, parse_strict="silent")
+        return None
+    import astropy.units as u  # noqa: PLC0415
+    for candidate in ((raw, raw.lower()) if lenient else (raw,)):
+        try:
+            unit = u.Unit(candidate, parse_strict="silent")
+        except Exception:  # noqa: BLE001
+            continue
         if not isinstance(unit, u.UnrecognizedUnit):
-            return unit.to_string()
-    except Exception:  # noqa: BLE001 - a unit astropy cannot read compares as text
-        pass
-    return raw.lower().replace(" ", "")
+            return unit
+    return None
+
+
+def _unit_key(text: str) -> str:
+    """A brightness unit in a form two spellings of one unit share ("Jy/beam" = "Jy / beam")."""
+    raw = (text or "").strip()
+    unit = _parse_unit(raw)
+    return unit.to_string() if unit is not None else raw.lower().replace(" ", "")
+
+
+_CELESTIAL_PREFIXES = ("RA--", "DEC-", "GLON", "GLAT", "ELON", "ELAT", "HLON", "HLAT",
+                       "SLON", "SLAT", "TLON", "TLAT")
+
+
+def _axis_unit_factor(ctype: str, unit_a: str, unit_b: str) -> tuple[float | None, str]:
+    """How many units of ``unit_a`` one unit of ``unit_b`` is, on an axis of type ``ctype``,
+    or (None, reason) when they are not the same quantity. The spellings are read as astropy
+    reads units, case aside (deg, degree, DEGREE; m/s, M/S, km/s), and an empty unit on a
+    celestial axis is degrees, as FITS says. Units astropy cannot read are the same only when
+    they are the same text."""
+    import astropy.units as u  # noqa: PLC0415
+    celestial = ctype.strip().upper().startswith(_CELESTIAL_PREFIXES)
+
+    def read(raw: str):
+        unit = _parse_unit(raw, lenient=True)
+        return u.deg if unit is None and celestial and not raw.strip() else unit
+
+    ua, ub = read(unit_a), read(unit_b)
+    if ua is None or ub is None:
+        same = unit_a.strip().lower() == unit_b.strip().lower()
+        return (1.0, "") if same else (None, "")
+    try:
+        return float(ub.to(ua, 1.0)), ""
+    except u.UnitConversionError:
+        return None, ""
 
 
 def stack_unit_check(units: list[str], names: list[str]) -> None:
@@ -1250,7 +1290,10 @@ def stack_run_cube_info(path: str) -> dict[str, Any]:
         shape = tuple(int(v) for v in ds.squeeze_to_3d(raw).shape)
     finally:
         hdul.close()
-    return {"header": cube_header(ds.header, ds.axis_sizes), "shape": shape, "dataset": ds}
+    # The sanitized header: celestial axes already in degrees (a cube that writes DEGREE or
+    # arcsec is the same grid as one that writes deg).
+    return {"header": cube_header(ds.sanitized_header, ds.axis_sizes), "shape": shape,
+            "dataset": ds}
 
 
 def check_stack_cubes(paths: list[str]) -> list[str]:

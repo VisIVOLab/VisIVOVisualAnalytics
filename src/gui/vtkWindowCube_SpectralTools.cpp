@@ -369,13 +369,14 @@ void vtkWindowCube::runBaseline()
                     if (block)
                         block->setStatus(message, /*error=*/true);
                     self->statusBar()->showMessage(message, 8000);
-                    // The row goes back to what it was before the run: the earlier cube of a
-                    // repeated run, or just the word "failed" for a first run.
-                    ProductRegistry::instance().setParams(
-                            baselineId, previousParams.isEmpty()
-                                                ? QVariantMap{ { u"Status"_s, u"failed"_s } }
-                                                : previousParams);
-                    ProductRegistry::instance().setStatus(baselineId, u"failed"_s);
+                    // A failed run leaves no row of its own; a repeat of an earlier run keeps
+                    // that run's row (its cube still opens), as it was.
+                    if (previousParams.isEmpty()) {
+                        ProductRegistry::instance().removeProduct(baselineId);
+                    } else {
+                        ProductRegistry::instance().setParams(baselineId, previousParams);
+                        ProductRegistry::instance().setStatus(baselineId, u"ready"_s);
+                    }
                     DiagnosticsManager::instance()->publish(
                             DiagnosticsLevel::Error, DiagnosticsCategory::Scientific,
                             u"BaselineBlock"_s, message, datasetId, sessionId, u"baseline"_s);
@@ -646,6 +647,15 @@ void vtkWindowCube::runStack()
                 meta.insert(u"Cubes"_s, QString::number(result.nCubes));
                 meta.insert(u"Datasets"_s, req.datasetIds.join(u", "_s));
                 meta.insert(u"Channels"_s, QString::number(nPts));
+                // What the saved files say it is: the stack and the cubes it combines, not the
+                // window's cube alone (the CSV's "dataset:" line).
+                QStringList cubeNames;
+                for (const QString &path : std::as_const(req.paths))
+                    cubeNames << (path.isEmpty() ? QString() : QFileInfo(path).fileName());
+                cubeNames.removeAll(QString());
+                meta.insert(u"Source"_s, cubeNames.isEmpty()
+                                                 ? label
+                                                 : u"%1 of %2"_s.arg(label, cubeNames.join(u", "_s)));
                 if (!result.note.isEmpty())
                     meta.insert(u"Note"_s, result.note);
                 // Each stack is a DISTINCT product (to compare two stacks), so the
@@ -745,15 +755,14 @@ void vtkWindowCube::runStackCube(const QStringList &datasetIds, const QStringLis
                     return;
                 }
                 if (!result.valid) {
-                    // The row goes back to what it was before the run.
-                    ProductRegistry::instance().setParams(
-                            stackId, previousParams.isEmpty()
-                                             ? QVariantMap{ { u"Status"_s, result.cancelled
-                                                                              ? u"cancelled"_s
-                                                                              : u"failed"_s } }
-                                             : previousParams);
-                    ProductRegistry::instance().setStatus(
-                            stackId, result.cancelled ? u"cancelled"_s : u"failed"_s);
+                    // A refused, cancelled or failed run leaves no row of its own; a repeat
+                    // of an earlier run keeps that run's row, as it was.
+                    if (previousParams.isEmpty()) {
+                        ProductRegistry::instance().removeProduct(stackId);
+                    } else {
+                        ProductRegistry::instance().setParams(stackId, previousParams);
+                        ProductRegistry::instance().setStatus(stackId, u"ready"_s);
+                    }
                     const QString message = result.cancelled
                             ? tr("Cancelled: no cube was written.")
                             : result.error.isEmpty() ? u"Backend returned an error with no detail."_s

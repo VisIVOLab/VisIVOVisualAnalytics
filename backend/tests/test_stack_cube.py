@@ -149,7 +149,8 @@ def test_weights_of_the_wrong_length_are_refused(cubes, tmp_path):
     ({"CRVAL2": 2.5}, "reference value of the second spatial axis"),
     ({"CDELT1": -0.002}, "increment of the first spatial axis"),
     ({"CTYPE3": "FREQ"}, "spectral axis is FREQ"),
-    ({"CUNIT3": "m/s"}, "in 'm/s'"),
+    ({"CUNIT3": "Hz"}, "in 'Hz'"),
+    ({"CUNIT3": "m/s"}, "reference value of the spectral axis"),   # 1000 m/s is not 1000 km/s
 ])
 def test_a_grid_that_differs_is_refused_with_the_reason(tmp_path, cards, fragment):
     data = np.ones((NZ, NY, NX), np.float32)
@@ -408,3 +409,39 @@ async def test_the_stack_routes_answer_422_for_cubes_in_different_units(
         assert resp.status_code == 422
         assert "different brightness units" in resp.json()["detail"]
     assert not [p for p in _isolated_exports.iterdir() if p.is_file()]
+
+
+# ── The same grid under another spelling of its units ────────────────────────
+
+@pytest.mark.parametrize("spatial,spectral", [("DEGREE", "M/S"), ("degree", "m/s"),
+                                              ("DEG", "km/s"), ("arcsec", "m s-1")])
+def test_a_baseline_output_is_on_the_grid_of_its_source(tmp_path, spatial, spectral):
+    """A cube and the baseline-subtracted cube made from it are one grid, whatever spelling
+    the source gave its units: the writer repairs or rewrites some of them."""
+    from app.compute import worker_baseline
+    spatial_scale = 3600.0 if spatial == "arcsec" else 1.0
+    spec_scale = 1000.0 if spectral in ("M/S", "m/s", "m s-1") else 1.0
+    rng = np.random.default_rng(3)
+    source = _cube(
+        tmp_path / "src.fits", rng.standard_normal((NZ, NY, NX)),
+        CUNIT1=spatial, CUNIT2=spatial, CUNIT3=spectral,
+        CRVAL1=150.0 * spatial_scale, CDELT1=-0.001 * spatial_scale,
+        CRVAL2=2.0 * spatial_scale, CDELT2=0.001 * spatial_scale,
+        CRVAL3=1000.0 * spec_scale, CDELT3=5.0 * spec_scale)
+    out = str(tmp_path / "base.fits")
+    worker_baseline(source, out, 0, NZ - 1, 1, [[0, 2], [NZ - 3, NZ - 1]])
+    check_stack_cubes([source, out])
+    check_stack_cubes([out, source])
+    worker_stack([source, out], "mean", None)   # the spectrum too, on its axis
+
+
+def test_one_grid_in_two_unit_systems_is_one_grid_but_another_step_is_not(tmp_path):
+    data = np.ones((NZ, NY, NX), np.float32)
+    km = _cube(tmp_path / "km.fits", data)                      # 1000 km/s, 5 km/s
+    ms = _cube(tmp_path / "ms.fits", data, CUNIT3="m/s", CRVAL3=1.0e6, CDELT3=5.0e3)
+    check_stack_cubes([km, ms])
+    wrong = _cube(tmp_path / "wrong.fits", data, CUNIT3="m/s", CRVAL3=1.0e6, CDELT3=5.0)
+    with pytest.raises(ValueError, match="increment of the spectral axis"):
+        check_stack_cubes([km, wrong])
+    degrees = _cube(tmp_path / "deg.fits", data, CUNIT1="degree", CUNIT2="DEG")
+    check_stack_cubes([km, degrees])

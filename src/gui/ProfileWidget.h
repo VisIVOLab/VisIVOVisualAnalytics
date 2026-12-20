@@ -254,7 +254,8 @@ public:
     /// By value: the dialog runs a nested event loop in which the live probe replaces the
     /// plot's own arrays, and the file must hold what was on show when the user asked.
     void saveCurveAs(bool fits, QVector<double> key, QVector<double> values, QString xLabel,
-                     QString yLabel, int px = -1, int py = -1, QString wcsLabel = QString());
+                     QString yLabel, int px = -1, int py = -1, QString wcsLabel = QString(),
+                     QString datasetLabel = QString());
     void saveSpectrumCsvNow();                     ///< export the raw spectrum as CSV
     /// What an export (CSV, PNG) must wait for: called with the export to run,
     /// it calls it when ready, now or later, or never to cancel it. The live

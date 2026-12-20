@@ -11924,6 +11924,7 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
                 this->selectSpectrumInRow(id);
         });
         showIn->addSeparator();
+        this->appendSpectrumSaveActions(menu, target.productId);
     }
     // One entry per VISIBLE pane (numbered), marking where it already shows.
     for (int i = 0; i < 4; ++i) {
@@ -12972,6 +12973,7 @@ QString vtkWindowCube::addSpectrumProduct(const QString &kind, const QString &st
     s.xLabel = xLabel;
     s.yLabel = yLabel;
     s.label = label;
+    s.source = params.value(u"Source"_s).toString();
     m_products1d.insert(productId, s);   // replaces on recompute
     this->registerAnalysisProduct(kind, label, params, this, productId, u"spectrum1d"_s);
 
@@ -13388,7 +13390,8 @@ void vtkWindowCube::updateLiveSpectrumPane(const QVector<double> &key,
             if (labelsChanged)
                 m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
             m_paneSpectra[i]->updateSpectrumPlot(key, values, u"Spectrum at the probe (live)"_s, /*live=*/true);
-            m_paneSpectra[i]->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
+            m_paneSpectra[i]->setSpectrumContext(s.source.isEmpty() ? this->filepath : s.source, s.pixelX,
+                                                 s.pixelY, s.position);
         }
     this->refreshSpectrumRowCurve(m_spectrumLiveId);   // …and the row, when it draws it
     Q_UNUSED(pixelLabel);   // the pane header owns the pixel line (updateLiveSpectrumHeader)
@@ -13792,7 +13795,8 @@ void vtkWindowCube::loadSpectrumView(ProfileWidget *sp, const QString &productId
     sp->setSpectrumMeta(s.label.isEmpty() ? QString() : s.label);
     // What the CSV export writes as provenance: the dataset, and the line of
     // sight when there is one (a region or a stack has none).
-    sp->setSpectrumContext(this->filepath, s.pixelX, s.pixelY, s.position);
+    sp->setSpectrumContext(s.source.isEmpty() ? this->filepath : s.source, s.pixelX, s.pixelY,
+                           s.position);
     // Call unconditionally: an EMPTY live product clears the plot (so a slot reused from a
     // previous spectrum doesn't show stale data until the first hover).
     sp->updateSpectrumPlot(s.key, s.values, s.label, /*live=*/false);

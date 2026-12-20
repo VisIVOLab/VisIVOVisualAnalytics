@@ -24,6 +24,7 @@
 // The pure rules (height, grouping, tokens) are in SpectrumRowModel.h and unit-tested.
 
 #include "vtkWindowCube.h"
+#include "SpectrumSave.h"
 #include "ui_vtkWindowCube.h"
 
 #include "ProfileWidget.h"
@@ -815,7 +816,8 @@ void vtkWindowCube::refreshSpectrumRowCurve(const QString &id)
             p.view->setSpectrumAxisLabels(it->xLabel, it->yLabel);
             // The pixel first: another line of sight starts from the full range, the same one
             // keeps the user's zoom while its curve is replaced.
-            p.view->setSpectrumContext(this->filepath, it->pixelX, it->pixelY, it->position);
+            p.view->setSpectrumContext(it->source.isEmpty() ? this->filepath : it->source, it->pixelX,
+                                       it->pixelY, it->position);
             p.view->updateSpectrumPlot(it->key, it->values, it->label, /*live=*/true);
         }
         this->applyRowOverlays(p);
@@ -955,24 +957,8 @@ void vtkWindowCube::showRowCurveMenu(int plot, const QPoint &globalPos, const QS
                            : u"Take it out of the row. It stays in Session Data."_s);
     QObject::connect(close, &QAction::triggered, this,
                      [this, productId]() { this->removeSpectrumFromRow(productId); });
-    // Save the curve under the cursor, whichever it is (a stack included): the plot's own
-    // Save dialogs and file forms, fed with this product's arrays.
-    menu.addSeparator();
-    const auto addSave = [&](bool fits) {
-        QAction *save = menu.addAction(fits ? u"Save as FITS (1-D)…"_s : u"Save as CSV…"_s);
-        QPointer<ProfileWidget> plotView = m_rowPlots[plot].view;
-        QObject::connect(save, &QAction::triggered, this, [this, plotView, productId, fits]() {
-            const auto it = m_products1d.constFind(productId);
-            if (!plotView || it == m_products1d.constEnd())
-                return;
-            // A copy: the dialog runs a nested event loop in which the row can change.
-            const Spectrum1D curve = *it;
-            plotView->saveCurveAs(fits, curve.key, curve.values, curve.xLabel, curve.yLabel,
-                                  curve.pixelX, curve.pixelY, curve.position);
-        });
-    };
-    addSave(true);
-    addSave(false);
+    // Save the curve under the cursor, whichever it is (a stack included).
+    this->appendSpectrumSaveActions(menu, productId);
     // A kept spectrum can also go from the session, as from the Session Data row: its client
     // arrays and what the backend holds for it are released. A live one belongs to its tool.
     if (!live)
@@ -1164,4 +1150,33 @@ void vtkWindowCube::applySpectrumRowState(const sr::State &state)
         this->applyRowHeight();
         this->rebuildSpectrumRow();
     }
+}
+
+void vtkWindowCube::appendSpectrumSaveActions(QMenu &menu, const QString &productId)
+{
+    if (!m_products1d.contains(productId))
+        return;
+    menu.addSeparator();
+    for (const bool fits : { true, false }) {
+        QAction *save = menu.addAction(fits ? u"Save as FITS (1-D)…"_s : u"Save as CSV…"_s);
+        QObject::connect(save, &QAction::triggered, this,
+                         [this, productId, fits]() { this->saveSpectrumProductAs(productId, fits); });
+    }
+}
+
+void vtkWindowCube::saveSpectrumProductAs(const QString &productId, bool fits)
+{
+    const auto it = m_products1d.constFind(productId);
+    if (it == m_products1d.constEnd())
+        return;
+    visivo::spectrumsave::Curve curve;   // a copy: the dialog runs a nested event loop
+    curve.key = it->key;
+    curve.values = it->values;
+    curve.xLabel = it->xLabel;
+    curve.yLabel = it->yLabel;
+    curve.px = it->pixelX;
+    curve.py = it->pixelY;
+    curve.wcsLabel = it->position;
+    curve.datasetLabel = it->source.isEmpty() ? this->filepath : it->source;
+    visivo::spectrumsave::saveCurve(this, fits, curve);
 }
