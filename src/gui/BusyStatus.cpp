@@ -84,8 +84,13 @@ public:
 
     void pause()
     {
+        // The line "Opening x…" belongs to the indicator that is going down: left up, it
+        // would say "Opening" over the progress strip of a decompression that comes first.
+        const QString ours = m_tracker.showing() ? m_tracker.busyText() : QString();
         m_tracker.pause();
         sync();
+        if (!ours.isEmpty() && m_window && m_window->statusBar()->currentMessage() == ours)
+            m_window->statusBar()->clearMessage();
     }
     void resume()
     {

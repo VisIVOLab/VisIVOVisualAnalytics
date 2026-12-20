@@ -13,6 +13,15 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Open strip labels and hover (#1013)
+
+- **Decompressing, then Opening.** While a `.fits.gz` is decompressed the status bar no longer keeps
+  the line "Opening <file>…" over the progress strip: the strip says "Decompressing <file>…" (with the
+  bytes read as a percentage), and "Opening <file>…" comes back for the open request itself.
+- **Full reason on hover.** The text of a failed or stopped run in a status-bar strip is cut to a
+  third of the window; hovering it, or the strip around it, shows the whole reason, broken into
+  lines so its end is readable, for every tool that uses the strip.
+
 ### Inline progress with Cancel (#1011)
 
 - **No modal "Working" sheet.** A tool that takes more than a moment shows a progress bar, the time

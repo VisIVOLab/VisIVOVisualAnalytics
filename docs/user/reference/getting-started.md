@@ -131,7 +131,7 @@ Notes on what opens:
   beside it.
 - Compressed FITS (`.fits.gz`, fpack `.fz`) open directly. The first open
   decompresses the file once into the backend's cache, behind a progress strip in the status bar
-  with *Cancel*; later opens are as fast as a plain file. The backend needs the
+  (*Decompressing name…*, with the percentage read) and *Cancel*; later opens are as fast as a plain file. The backend needs the
   full uncompressed size on its disk. fpack's default float quantisation is
   lossy: values differ from the original by a fraction of the noise.
 - A CASA image (the folder CASA writes, usually `name.image`, with `table.dat`
@@ -155,7 +155,8 @@ Notes on what opens:
   installed; HDF5 (IDIA schema) images are not covered. The backend needs the
   converted size on its disk.
 - While a file opens, the status bar shows *Opening name…* and then *Opened
-  name.* or *Could not open name.*
+  name.* or *Could not open name.* The reason of a failure is cut to a third of the window;
+  hover it for the whole text.
 
 ### Opening from the desktop or the command line
 

@@ -196,6 +196,8 @@ public:
 
     /// The label's text now (what a user reads); for tests.
     QString labelText() const;
+    /// The tooltip of the visible label (the full text in a compact strip); for tests.
+    QString labelToolTip() const;
 
 private:
     void refresh();

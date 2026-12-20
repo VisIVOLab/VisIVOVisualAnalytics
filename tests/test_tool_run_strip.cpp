@@ -9,6 +9,8 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QMainWindow>
+#include <QStatusBar>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QTest>
@@ -229,6 +231,41 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
         // The block's own strip keeps the reason until the next run.
         QVERIFY(h.strip->isVisible());
+    }
+
+    void aFailedRunInTheStatusBarKeepsItsFullReasonInTheTooltipOfTheVisibleText()
+    {
+        QMainWindow window;
+        window.resize(900, 300);
+        ToolRun run;
+        ToolRunStrip *strip = ToolRunStrip::inStatusBar(&window, &run);
+        window.show();
+        const QString reason =
+                u"Could not open m81_cube.fits.gz: The backend could not open this dataset. "
+                u"The file is truncated at byte 1048576 of 4194304; download it again. Supported "
+                u"formats: FITS (image, cube), HDF5, Gadget, VOTable and simulation data."_s;
+        ToolRun::Options options;
+        options.delayMs = 0;
+        run.finish(run.begin(u"Opening m81_cube.fits.gz"_s, options), ToolRun::End::Failed, reason);
+        QVERIFY(strip->isVisible());
+        // The text on screen is cut to a third of the window...
+        QVERIFY(strip->labelText().size() < reason.size());
+        QVERIFY(strip->labelText().endsWith(u"…"_s));
+        // ...and the whole reason is the tooltip, of the label that shows it and of the strip.
+        // Broken into lines (Qt does not wrap a plain tooltip), with nothing lost.
+        QString tip = strip->labelToolTip();
+        QVERIFY(tip.contains(u'\n'));
+        QCOMPARE(tip.remove(u'\n'), reason);
+        QCOMPARE(strip->toolTip().remove(u'\n'), reason);
+        QLabel *label = strip->findChild<QLabel *>();
+        QVERIFY(label && label->isVisible());
+        QCOMPARE(label->toolTip(), strip->labelToolTip());
+        // A stop keeps its sentence the same way; a new run clears the old tip.
+        run.finish(run.begin(u"Opening b"_s, options), ToolRun::End::Cancelled,
+                   u"Opening b cancelled."_s);
+        QCOMPARE(strip->labelToolTip(), u"Opening b cancelled."_s);
+        run.reset();
+        QVERIFY(strip->labelToolTip().isEmpty());
     }
 
     void aTaskRunAsOneRequestOffersNoCancel()

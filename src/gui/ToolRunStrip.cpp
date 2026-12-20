@@ -1,5 +1,6 @@
 #include "ToolRunStrip.h"
 
+#include "app/ToolTipText.h"
 #include "theme/VisivoTheme.h"
 
 #include <QCoreApplication>
@@ -253,7 +254,11 @@ bool ToolRun::hasVisiblePrimaryView() const
 ToolRunStrip::ToolRunStrip(QWidget *parent)
     : QWidget(parent)
 {
+    // A status-bar strip is read while another window or a dialog may be active: its
+    // reason must show on hover all the same.
+    setAttribute(Qt::WA_AlwaysShowToolTips);
     m_label = new QLabel(this);
+    m_label->setAttribute(Qt::WA_AlwaysShowToolTips);
     m_label->setWordWrap(true);
     m_label->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     m_bar = new QProgressBar(this);
@@ -318,6 +323,11 @@ QString ToolRunStrip::labelText() const
     return m_label->text();
 }
 
+QString ToolRunStrip::labelToolTip() const
+{
+    return m_label->toolTip();
+}
+
 void ToolRunStrip::refresh()
 {
     if (!m_run) {
@@ -343,10 +353,17 @@ void ToolRunStrip::refresh()
     QString text = m_run->text();
     if (m_compact) {
         text.replace(u'\n', u' ');
-        // Elided to what the status bar leaves it; the full text is the tooltip.
+        // Elided to what the status bar leaves it; the full text is the tooltip. Qt never
+        // wraps a plain-text tooltip, so a long reason is broken into lines first or its
+        // end would run off the screen. The tooltip sits on the label (the visible text)
+        // and on the strip (the gaps round it), so the hover finds it wherever it lands.
         const int room = std::max(80, parentWidget() ? parentWidget()->width() / 3 : 240);
         m_label->setText(QFontMetrics(m_label->font()).elidedText(text, Qt::ElideRight, room));
-        m_label->setToolTip(text);
+        const QString tip = visivo::wrappedToolTip(text);
+        if (m_label->toolTip() != tip) {   // not rewritten on every tick: a shown tip would flicker
+            m_label->setToolTip(tip);
+            setToolTip(tip);
+        }
     } else {
         m_label->setText(text);
     }

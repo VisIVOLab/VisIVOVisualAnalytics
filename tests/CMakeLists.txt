@@ -610,6 +610,18 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOToolRunStrip PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+    # A paused busy indicator leaves no line of its own in the status bar (#1013).
+    add_executable(VisIVOBusyStatusPauseTest
+        test_busy_status_pause.cpp
+        ${VISIVO_ROOT}/src/gui/BusyStatus.cpp
+    )
+    set_target_properties(VisIVOBusyStatusPauseTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOBusyStatusPauseTest PRIVATE ${VISIVO_ROOT}/src/gui)
+    target_link_libraries(VisIVOBusyStatusPauseTest PRIVATE Qt::Widgets Qt::Test)
+    add_test(NAME VisIVOBusyStatusPause COMMAND VisIVOBusyStatusPauseTest)
+    set_tests_properties(VisIVOBusyStatusPause PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
     # A failed backend task shows its error in front.
     add_executable(VisIVOTaskFailureBoxTest
         test_task_failure_box.cpp
