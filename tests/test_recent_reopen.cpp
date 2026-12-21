@@ -101,7 +101,7 @@ void TestRecentReopen::theMessageSaysWhere()
                                                    QStringLiteral("/data/hcg44.fits"), QString());
     QVERIFY(here.contains(QStringLiteral("Could not open hcg44.fits: there is no file at")));
     QVERIFY(here.contains(QStringLiteral("/data/hcg44.fits")));
-    QVERIFY(here.contains(QStringLiteral("Remove on its row in Recent Datasets")));
+    QVERIFY(here.contains(QStringLiteral("the ✕ on its row in Recent Datasets")));
     QVERIFY(!here.contains(QLatin1Char('\n')));
     QVERIFY(!here.contains(QStringLiteral("Unsupported")));
     const QString there = visivo::recentMissingText(QStringLiteral("cube.fits"),

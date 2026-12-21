@@ -17,13 +17,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 - **No modal box for a failed open that has nothing to choose.** File not found (also a Recent
   entry whose file has gone), a simulation snapshot still being written, an HDF5 hyperslab or
-  dataset the file cannot give, a folder that cannot be searched, a backend that is not reachable,
+  dataset the file cannot give, a folder that cannot be searched, a backend that is not reachable (on the open-by-path routes),
   a dataset no viewer can show, and a Recent entry that belongs to another backend: each says its
   reason on the status-bar strip (red, full text on hover, *Dismiss*), as an unsupported file has
   since #1015. The texts are shared helpers in `app/RecentReopen.h`, unit-tested.
 - **Recent entries are no longer offered for removal in a box.** The file may be on a drive that is
-  not mounted; the strip points to the entry's own Remove in Recent Datasets, which is where a
-  removal already lives.
+  not mounted; the strip points to the ✕ on the entry's row in Recent Datasets, where a removal already
+  lives.
 - **Dialogs that stay, because the user chooses:** the HDF5 dataset / particle-type picker and its
   hyperslab prompt, the PLUTO companion files, the viewer choice for an ambiguous file, the VBT
   byte-order question, and "Open on <cluster>" for a cluster entry.

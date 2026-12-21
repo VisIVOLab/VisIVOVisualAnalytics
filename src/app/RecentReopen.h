@@ -117,7 +117,7 @@ inline QString unreadableOpenText(const QString &displayName, const QString &pat
 inline QString recentMissingText(const QString &displayName, const QString &path,
                                  const QString &where)
 {
-    const QString forget = QStringLiteral(" To forget the entry, use Remove on its row in "
+    const QString forget = QStringLiteral(" To forget the entry, use the ✕ on its row in "
                                           "Recent Datasets.");
     if (where.isEmpty())
         return QStringLiteral("Could not open %1: there is no file at %2. It may have been "

@@ -507,11 +507,11 @@ void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
         // Its path means nothing on this backend; reopenOnItsBackend() would reopen the
         // particles, not the diagram.
         const Settings::SessionBackend *session = Settings::sessionBackend();
-        QMessageBox::information(
-                this, title,
-                u"%1 was opened on %2, and this window runs on %3. Use ρ–T from a VisIVO "
+        reportOpenFailureOnStrip(
+                dataset.id,
+                u"%1: %2 was opened on %3, and this window runs on %4. Use ρ–T from a VisIVO "
                 u"window on that backend."_s.arg(
-                        dataset.displayName,
+                        title, dataset.displayName,
                         dataset.backend.isEmpty() ? u"the local backend"_s : dataset.backend,
                         session ? session->name : u"the local backend"_s));
         return;
@@ -914,6 +914,11 @@ void MainWindow::openDatasetPath(const QString &path)
         // A failed open like any other: listed in the Data Hub's "Last 5 jobs",
         // also when a later launch handed the path over (#150).
         this->recordOpenRefusedHere(path);
+        // A Finder or second-instance hand-over: the window may be behind others, and the strip
+        // is in its status bar.
+        this->show();
+        this->raise();
+        this->activateWindow();
         reportOpenFailureOnStrip(path, u"Could not open %1: it is not a readable file."_s.arg(path));
         return;
     }
