@@ -5,7 +5,8 @@
 // that path to the open route got the backend's "Unsupported file type…" (its
 // supported-type check also fails for a file that is not there), which sent
 // the user looking for a format problem. The reopen now asks first whether the
-// file is still there, and when it is not says so and offers to forget it.
+// file is still there, and when it is not says so on the open strip (#1021).
+// The texts of the other open failures that have no choice in them live here too.
 
 #include "DatasetName.h"
 
@@ -78,10 +79,12 @@ inline bool classifierSaysNotFound(bool valid, const QString &error)
     return !valid && error == QLatin1String("File not found.");
 }
 
-/// What the open strip says when the classifier knows what a file is and no opener takes it
-/// (issue #1015). The backend's reason may already start with the file's name ("x.fits.gz is
-/// not a valid gzip-compressed FITS file."): it is then said as it is, not with the name twice.
-inline QString unsupportedOpenText(const QString &fileName, const QString &detail)
+/// What the open strip says when an open ends without a viewer: the classifier knows what the
+/// file is and nothing opens it, a snapshot is still being written, an HDF5 hyperslab does not
+/// fit (issues #1015, #1021). The backend's reason may already start with the file's name
+/// ("x.fits.gz is not a valid gzip-compressed FITS file."): it is then said as it is, not with
+/// the name twice. One line: the strip shows it elided, the hover has all of it.
+inline QString openFailureText(const QString &fileName, const QString &detail)
 {
     const QString reason = detail.simplified();
     if (reason.isEmpty())
@@ -91,18 +94,38 @@ inline QString unsupportedOpenText(const QString &fileName, const QString &detai
     return QStringLiteral("Could not open %1: %2").arg(fileName, reason);
 }
 
-/// What the box says. @p where is empty for this machine (the local backend
-/// reads its files here), or the remote backend's name.
+/// A file the backend does not find, or may not read (it answers both alike). @p where is the
+/// remote backend's name, empty for the local one.
+inline QString notFoundOpenText(const QString &path, const QString &where)
+{
+    return QStringLiteral("Could not open %1: not found on %2, or outside the folders it may "
+                          "read.")
+            .arg(path, where.isEmpty() ? QStringLiteral("the backend") : where);
+}
+
+/// A folder on the way to the file cannot be searched (permissions): not "deleted".
+inline QString unreadableOpenText(const QString &displayName, const QString &path)
+{
+    return QStringLiteral("Could not open %1: a folder on the way to %2 cannot be opened "
+                          "(permissions).")
+            .arg(displayName, path);
+}
+
+/// What the open strip says for a Recent entry whose file has gone. @p where is empty for this
+/// machine (the local backend reads its files here), or the remote backend's name. The entry is
+/// forgotten from its own row in Recent Datasets, which the text points to.
 inline QString recentMissingText(const QString &displayName, const QString &path,
                                  const QString &where)
 {
+    const QString forget = QStringLiteral(" To forget the entry, use the ✕ on its row in "
+                                          "Recent Datasets.");
     if (where.isEmpty())
-        return QStringLiteral("“%1” was not found: there is no file at\n%2\n\n"
-                              "It may have been moved, renamed or deleted.")
-                .arg(displayName, path);
-    return QStringLiteral("“%1” was not found on %2: there is no file at\n%3\n"
-                          "or it lies outside the folders that backend may read.")
-            .arg(displayName, where, path);
+        return QStringLiteral("Could not open %1: there is no file at %2. It may have been "
+                              "moved, renamed or deleted.%3")
+                .arg(displayName, path, forget);
+    return QStringLiteral("Could not open %1: not found on %2 at %3, or outside the folders "
+                          "that backend may read.%4")
+            .arg(displayName, where, path, forget);
 }
 
 }   // namespace visivo

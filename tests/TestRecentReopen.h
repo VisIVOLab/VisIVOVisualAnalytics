@@ -18,5 +18,6 @@ private slots:
     void onlyTheClassifiersNotFoundIsMissing();
     void anUnsupportedOpenIsSaidOnceWithItsReason();
     void theMessageSaysWhere();
+    void everyOpenFailureOnTheStripIsOneLineWithItsReason();
     void removingAnEntryRemovesOnlyThatOne();
 };

@@ -85,13 +85,13 @@ void TestRecentReopen::onlyTheClassifiersNotFoundIsMissing()
 void TestRecentReopen::anUnsupportedOpenIsSaidOnceWithItsReason()
 {
     // The reason names the file already: not "Could not open x: x is not ...".
-    QCOMPARE(visivo::unsupportedOpenText(QStringLiteral("x.fits.gz"),
+    QCOMPARE(visivo::openFailureText(QStringLiteral("x.fits.gz"),
                                          QStringLiteral("x.fits.gz is not a valid gzip-compressed FITS file.")),
              QStringLiteral("x.fits.gz is not a valid gzip-compressed FITS file."));
-    QCOMPARE(visivo::unsupportedOpenText(QStringLiteral("t.csv.gz"),
+    QCOMPARE(visivo::openFailureText(QStringLiteral("t.csv.gz"),
                                          QStringLiteral("Compressed file.\n  Decompress it first.")),
              QStringLiteral("Could not open t.csv.gz: Compressed file. Decompress it first."));
-    QCOMPARE(visivo::unsupportedOpenText(QStringLiteral("a.bin"), QString()),
+    QCOMPARE(visivo::openFailureText(QStringLiteral("a.bin"), QString()),
              QStringLiteral("Could not open a.bin."));
 }
 
@@ -99,13 +99,39 @@ void TestRecentReopen::theMessageSaysWhere()
 {
     const QString here = visivo::recentMissingText(QStringLiteral("hcg44.fits"),
                                                    QStringLiteral("/data/hcg44.fits"), QString());
-    QVERIFY(here.contains(QStringLiteral("“hcg44.fits” was not found")));
+    QVERIFY(here.contains(QStringLiteral("Could not open hcg44.fits: there is no file at")));
     QVERIFY(here.contains(QStringLiteral("/data/hcg44.fits")));
+    QVERIFY(here.contains(QStringLiteral("the ✕ on its row in Recent Datasets")));
+    QVERIFY(!here.contains(QLatin1Char('\n')));
     QVERIFY(!here.contains(QStringLiteral("Unsupported")));
     const QString there = visivo::recentMissingText(QStringLiteral("cube.fits"),
                                                     QStringLiteral("/scratch/cube.fits"),
                                                     QStringLiteral("pleiadi-gpu"));
     QVERIFY(there.contains(QStringLiteral("not found on pleiadi-gpu")));
+}
+
+void TestRecentReopen::everyOpenFailureOnTheStripIsOneLineWithItsReason()
+{
+    // File not found, from the classifier: local and remote backend.
+    QCOMPARE(visivo::notFoundOpenText(QStringLiteral("/d/a.fits"), QString()),
+             QStringLiteral("Could not open /d/a.fits: not found on the backend, or outside the "
+                            "folders it may read."));
+    QVERIFY(visivo::notFoundOpenText(QStringLiteral("/d/a.fits"), QStringLiteral("pleiadi"))
+                    .contains(QStringLiteral("not found on pleiadi,")));
+    // A snapshot still being written, and a hyperslab the file cannot give: the backend's own words.
+    QCOMPARE(visivo::openFailureText(QStringLiteral("snap_010"),
+                                     QStringLiteral("The snapshot is being written (the run has not\n"
+                                                    "closed it); open it again later.")),
+             QStringLiteral("Could not open snap_010: The snapshot is being written (the run "
+                            "has not closed it); open it again later."));
+    QCOMPARE(visivo::openFailureText(QStringLiteral("run.h5"),
+                                     QStringLiteral("Hyperslab 0:99 is outside axis 0 (size 64).")),
+             QStringLiteral("Could not open run.h5: Hyperslab 0:99 is outside axis 0 (size 64)."));
+    // A folder we may not search.
+    const QString unreadable = visivo::unreadableOpenText(QStringLiteral("cube.fits"),
+                                                         QStringLiteral("/root/x/cube.fits"));
+    QVERIFY(unreadable.contains(QStringLiteral("permissions")));
+    QVERIFY(!unreadable.contains(QLatin1Char('\n')));
 }
 
 void TestRecentReopen::removingAnEntryRemovesOnlyThatOne()

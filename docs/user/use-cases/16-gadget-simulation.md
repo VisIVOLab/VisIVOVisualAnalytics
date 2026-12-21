@@ -203,9 +203,9 @@ the cluster. Two things help there.
 11. A snapshot that is still being written is told apart from a finished one.
     The files of `DemoData/Gadget/box_128/snap_091` are
     eight; with only the first six copied into a folder, as a run writes them
-    one by one, opening `snap_091.0` gives:
+    one by one, opening `snap_091.0` says, on the status-bar strip:
 
-    > The snapshot is still being written (6 of 8 files written; missing
+    > Could not open snap_091.0: The snapshot is still being written (6 of 8 files written; missing
     > snap_091.6, snap_091.7) — try again when the run has finished writing
     > it.
 
