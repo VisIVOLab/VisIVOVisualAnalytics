@@ -115,12 +115,14 @@ def build_request_body(items: list[dict]) -> list[dict]:
         identifier = str(item.get("id", "")).strip()
         if not identifier:
             raise McutoutError(f"dataset {index + 1} has no identifier")
-        body.append({
-            "id": identifier,
-            "possys": (item.get("possys") or "GALACTIC").strip().upper(),
-            "pos": parse_pos(item.get("pos", "")),
-            "src-id": item.get("src-id", "").strip(),
-        })
+        body.append(
+            {
+                "id": identifier,
+                "possys": (item.get("possys") or "GALACTIC").strip().upper(),
+                "pos": parse_pos(item.get("pos", "")),
+                "src-id": (item.get("src-id") or "").strip(),
+            }
+        )
     return body
 
 
