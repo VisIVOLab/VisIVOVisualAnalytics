@@ -193,8 +193,7 @@ is a UWS job. Five routes drive it, and the protocol lives in
 
 #### `POST /v1/vlkb/mcutout/submit`
 ```json
-{ "items": [{ "id": "ivo://…", "pos": "CIRCLE 40 0 0.3", "possys": "GALACTIC" }],
-  "service_url": "", "vlkb_bearer": "" }
+{ "items": [{ "id": "ivo://…", "pos": "CIRCLE 40 0 0.3", "possys": "GALACTIC", "src-id": "SRC1" }], "service_url": "", "vlkb_bearer": "" }
 ```
 `pos` is the same POS string the single-cutout path sends, so a batch covers
 exactly the region the user was shown; it is parsed server-side into the
