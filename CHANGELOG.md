@@ -22,7 +22,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   viewer.
 - **Catalogue table (cube and image window).** The chosen source's row is tinted cyan and bold in
   the table, as the cyan marker is on the picture, whoever made the choice (picture click, table,
-  Cmd-click, clear). Both windows use the same table model call (`setChosenEntry`).
+  Cmd-click, clear). The table tints exactly the sources ringed on the picture (the chosen one and
+  the ones picked with Cmd-click). A plain click on a source, a table row or empty sky replaces or
+  clears the set, also when it hits the source already chosen; the add key is read from the click
+  event (a stale application-wide Cmd state turned every click into an add). Cmd-click on a table
+  row off and on again chooses its source again in the image window.
 - **Publication figure.** A text annotation near the picture's edge is shown whole in the preview and
   in the export (it was cut at the axes box: "EDI"); a cropped export counts it in its box.
 

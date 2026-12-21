@@ -8,6 +8,7 @@
 
 #include "CatalogueOverlayUtils.h"
 
+#include <QGuiApplication>
 #include <QHash>
 #include <QSet>
 #include <QString>
@@ -166,6 +167,50 @@ inline int distinctSources(const std::vector<CatalogueOverlayEntry> &entries)
         }
     }
     return n;
+}
+
+/// Whether the add key (Cmd on macOS, Ctrl elsewhere) went with the click being answered. The
+/// interactor's key state comes with the click event itself; the application-wide state is only
+/// the last one Qt saw, which a window that lost the focus while Cmd was down leaves stale and
+/// turns every later click into an add (#1019). Without an interactor the application's is used.
+template<class Interactor>
+inline bool addKeyHeld(Interactor *interactor)
+{
+    return interactor ? interactor->GetControlKey() != 0
+                      : QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+}
+
+/// The sources chosen together after a click on the picture. @p picked is the set held so far
+/// (the ones picked with Cmd-click), @p selected the single source chosen now (-1 for none),
+/// @p clicked the source under the pointer (-1 on empty sky) and @p add whether the add key
+/// (Cmd, Ctrl elsewhere) was held. A plain click chooses that one source and drops the rest; a
+/// plain click on empty sky clears them; with the add key the clicked source is added or, if it
+/// was in, taken out, and a miss leaves the set as it is. The source chosen before the first
+/// Cmd-click is the first of the set. The image and the cube window share this rule (#1019).
+inline QSet<int> sourcesAfterClick(const QSet<int> &picked, int selected, int clicked, bool add)
+{
+    if (!add)
+        return clicked >= 0 ? QSet<int>{ clicked } : QSet<int>{};
+    QSet<int> set = picked;
+    if (set.isEmpty() && selected >= 0)
+        set.insert(selected);
+    if (clicked < 0)
+        return set;
+    if (set.contains(clicked))
+        set.remove(clicked);
+    else
+        set.insert(clicked);
+    return set;
+}
+
+/// The sources a catalogue table tints: the ones ringed on the picture, i.e. the picked set and
+/// the source chosen now (-1 for none).
+inline QSet<int> tintedSources(const QSet<int> &picked, int selected)
+{
+    QSet<int> set = picked;
+    if (selected >= 0)
+        set.insert(selected);
+    return set;
 }
 
 /// The source a catalogue table's selection stands for: the source already chosen while its row

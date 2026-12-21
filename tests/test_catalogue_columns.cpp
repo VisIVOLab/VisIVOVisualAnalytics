@@ -379,21 +379,50 @@ void TestCatalogueColumns::tableFollowsShowOnlyAndShowAll()
 
 void TestCatalogueColumns::tableTintsTheChosenSourcesRow()
 {
-    const std::vector<CatalogueOverlayEntry> entries{ marker(u"A"_s, 1, 2), marker(u"B"_s, 3, 4) };
+    const std::vector<CatalogueOverlayEntry> entries{ marker(u"A"_s, 1, 2), marker(u"B"_s, 3, 4),
+                                                      marker(u"C"_s, 5, 6) };
     CatalogueTableModel model;
     model.setEntries(&entries);
     QVERIFY(!model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
     QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
-    model.setChosenEntry(1);
+    model.setChosenEntries({ 1 });
     QCOMPARE(changed.count(), 1);
     QVERIFY(model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
     QVERIFY(model.data(model.index(1, 3), Qt::BackgroundRole).isValid());   // the whole row
     QVERIFY(model.data(model.index(1, 0), Qt::FontRole).value<QFont>().bold());
     QVERIFY(!model.data(model.index(0, 0), Qt::BackgroundRole).isValid());
-    // Another source, then none: the old row is let go.
-    model.setChosenEntry(0);
-    QVERIFY(!model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
-    model.setChosenEntry(-1);
+    // Several together, then another one alone: the others are let go.
+    model.setChosenEntries({ 0, 1 });
+    QVERIFY(model.data(model.index(0, 0), Qt::BackgroundRole).isValid());
+    model.setChosenEntries({ 2 });
     QVERIFY(!model.data(model.index(0, 0), Qt::BackgroundRole).isValid());
-    QVERIFY(!model.data(model.index(0, 0), Qt::FontRole).isValid());
+    QVERIFY(!model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
+    QVERIFY(model.data(model.index(2, 0), Qt::BackgroundRole).isValid());
+    model.setChosenEntries({});
+    QVERIFY(!model.data(model.index(2, 0), Qt::BackgroundRole).isValid());
+    QVERIFY(!model.data(model.index(2, 0), Qt::FontRole).isValid());
+}
+
+void TestCatalogueColumns::clickRuleChoosesReplacesAddsAndClears()
+{
+    using visivo::overlays::sourcesAfterClick;
+    using visivo::overlays::tintedSources;
+    using Set = QSet<int>;
+    // A plain click chooses that one source and drops the ones picked before.
+    QCOMPARE(sourcesAfterClick({ 2, 5 }, 5, 3, false), Set({ 3 }));
+    QCOMPARE(sourcesAfterClick({}, -1, 3, false), Set({ 3 }));
+    // A plain click on empty sky clears.
+    QCOMPARE(sourcesAfterClick({ 2, 5 }, 5, -1, false), Set());
+    // Cmd-click: the source chosen before is the first of the set, then adds and removes.
+    QCOMPARE(sourcesAfterClick({}, 2, 5, true), Set({ 2, 5 }));
+    QCOMPARE(sourcesAfterClick({ 2, 5 }, 5, 5, true), Set({ 2 }));
+    QCOMPARE(sourcesAfterClick({ 2 }, 2, 2, true), Set());
+    QCOMPARE(sourcesAfterClick({}, -1, 4, true), Set({ 4 }));
+    // Cmd-click on empty sky leaves the set as it is.
+    QCOMPARE(sourcesAfterClick({ 2, 5 }, 5, -1, true), Set({ 2, 5 }));
+    QCOMPARE(sourcesAfterClick({}, 2, -1, true), Set({ 2 }));
+    // The table tints the chosen source and the ones picked together.
+    QCOMPARE(tintedSources({ 2, 5 }, 5), Set({ 2, 5 }));
+    QCOMPARE(tintedSources({}, 3), Set({ 3 }));
+    QCOMPARE(tintedSources({}, -1), Set());
 }

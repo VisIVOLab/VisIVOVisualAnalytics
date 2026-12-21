@@ -156,17 +156,17 @@ void CatalogueTableModel::hiddenEntriesChanged()
     }
 }
 
-void CatalogueTableModel::setChosenEntry(int entry)
+void CatalogueTableModel::setChosenEntries(const QSet<int> &entries)
 {
-    if (entry == m_chosen)
+    if (entries == m_chosen)
         return;
-    const int before = m_chosen;
-    m_chosen = entry;
-    if (!entries || columnCount() == 0)
+    const QSet<int> changed = (m_chosen - entries) + (entries - m_chosen);
+    m_chosen = entries;
+    if (!this->entries || columnCount() == 0)
         return;
     const int last = columnCount() - 1;
-    for (const int e : { before, entry }) {
-        const QModelIndex row = e >= 0 ? indexForEntry(e) : QModelIndex();
+    for (const int e : changed) {
+        const QModelIndex row = indexForEntry(e);
         if (row.isValid())
             emit dataChanged(row, row.siblingAtColumn(last), { Qt::BackgroundRole, Qt::FontRole });
     }
@@ -233,7 +233,7 @@ QVariant CatalogueTableModel::data(const QModelIndex &index, int role) const
     const bool hidden = m_hidden && m_hidden->contains(entryIndex);
     if (role == Qt::ForegroundRole)
         return hidden ? QVariant(QBrush(QColor(128, 128, 128))) : QVariant();
-    const bool chosen = entryIndex == m_chosen;
+    const bool chosen = m_chosen.contains(entryIndex);
     if (role == Qt::BackgroundRole)
         return chosen ? QVariant(QBrush(QColor(0, 200, 230, 80))) : QVariant();
     if (role == Qt::FontRole) {

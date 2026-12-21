@@ -36,4 +36,5 @@ private slots:
     void cmdClickPicksSeveralOnlyWithoutAToolArmed();
     void tableFollowsShowOnlyAndShowAll();
     void tableTintsTheChosenSourcesRow();
+    void clickRuleChoosesReplacesAddsAndClears();
 };

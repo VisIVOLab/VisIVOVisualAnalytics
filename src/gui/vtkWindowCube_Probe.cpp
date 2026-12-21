@@ -226,14 +226,13 @@ void vtkWindowCube::toggleProbeFreeze()
 
     // Cmd-click picks several sources (#974) only with no pointer tool armed: with one armed the
     // modified click is the tool's, as the plain one is.
-    const bool cmdWithTool = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)
-            && this->m_pointerGroup && this->m_pointerGroup->checkedAction();
+    const bool addKey = this->catalogueAddKeyHeld();
+    const bool cmdWithTool = addKey && this->m_pointerGroup && this->m_pointerGroup->checkedAction();
     if (this->catalogueOverlayLoaded && !this->pvModeActive && this->regionMode == RegionMode::None
         && !cmdWithTool) {
         this->refreshCatalogueOverlayInteraction(position[0], position[1], true);
         // A Cmd-click is only ever a pick (a miss included): never the probe's pin (#974).
-        const bool cmdPick = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
-        if (this->selectedCatalogueSourceIndex >= 0 || cmdPick) {
+        if (this->selectedCatalogueSourceIndex >= 0 || addKey) {
             this->sliceWin->Render();
             this->momentWin->Render();
             return;

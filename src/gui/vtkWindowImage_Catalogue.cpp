@@ -965,14 +965,9 @@ void vtkWindowImage::toggleMarkedCatalogueSource(CatalogueOverlayLayer &layer, i
         return;
     // One set of picked sources at a time, in whichever overlay it is.
     this->clearMarkedCatalogueSources(&layer);
-    // The source that was selected is the first of the set.
-    if (layer.marked.isEmpty() && layer.selected >= 0)
-        layer.marked.insert(layer.selected);
-    const bool added = !layer.marked.contains(index);
-    if (added)
-        layer.marked.insert(index);
-    else
-        layer.marked.remove(index);
+    // The source that was selected is the first of the set (the rule of the cube window too).
+    layer.marked = visivo::overlays::sourcesAfterClick(layer.marked, layer.selected, index, true);
+    const bool added = layer.marked.contains(index);
     // The table follows (selected + marked), and the rings are drawn for all of them.
     this->selectCatalogueSource(&layer, added ? index : -1);
     this->rebuildCatalogueHighlightOverlay(layer, layer.selectionPoints, layer.selectionCells,
@@ -1234,7 +1229,9 @@ void vtkWindowImage::refreshCatalogueOverlayInteraction(int displayX, int displa
         qDebug().noquote() << QStringLiteral("[catalogue:image] select index=%1").arg(pick.index);
         // Cmd-click (Ctrl elsewhere) adds the source to the ones picked together (#950). One
         // that misses every source leaves the picked set as it is.
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
+        auto *iren = ui && ui->vtk && ui->vtk->renderWindow() ? ui->vtk->renderWindow()->GetInteractor()
+                                                               : nullptr;
+        if (visivo::overlays::addKeyHeld(iren)) {
             if (pick.layer)
                 this->toggleMarkedCatalogueSource(*pick.layer, pick.index);
         } else {
@@ -1525,15 +1522,22 @@ void vtkWindowImage::ensureCatalogueDock()
         // The table shows this overlay: no other overlay keeps rings of its own.
         this->clearMarkedCatalogueSources(active);
         active->marked = this->tableSelectedCatalogueEntries();
-        // A Cmd-click that takes the current row out of the selection leaves no source selected.
-        if (active->selected >= 0 && !active->marked.contains(active->selected)) {
+        // A Cmd-click that takes the current row out of the selection leaves no source selected,
+        // and one that puts it back (no currentRowChanged for that) chooses it again.
+        const int wanted = visivo::overlays::sourceForTableSelection(
+                active->selected,
+                this->catalogueTableModel->entryIndexFor(
+                        this->catalogueTableView->selectionModel()->currentIndex()),
+                active->marked);
+        if (wanted != active->selected) {
             const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
-            this->selectCatalogueSource(active, -1);
+            this->selectCatalogueSource(active, wanted);
         }
         this->rebuildCatalogueHighlightOverlay(*active, active->selectionPoints, active->selectionCells,
                                                active->selectionData, active->selected);
         active->selectionActor->SetVisibility(
                 active->selected >= 0 || !active->marked.isEmpty() ? 1 : 0);
+        this->syncChosenCatalogueRows();
         this->vtkRender();
     });
     QObject::connect(this->catalogueTableView, &QTableView::doubleClicked, this,
@@ -2027,6 +2031,16 @@ void vtkWindowImage::selectMarkedCatalogueRows()
     }
 }
 
+void vtkWindowImage::syncChosenCatalogueRows()
+{
+    if (!this->catalogueTableModel)
+        return;
+    // Exactly the sources ringed on the image: the one chosen and the ones picked together.
+    const CatalogueOverlayLayer *active = this->activeCatalogue();
+    this->catalogueTableModel->setChosenEntries(
+            active ? visivo::overlays::tintedSources(active->marked, active->selected) : QSet<int>{});
+}
+
 void vtkWindowImage::syncCatalogueTableSelection(int index)
 {
     if (!this->catalogueTableView || !this->catalogueTableView->selectionModel()
@@ -2034,9 +2048,9 @@ void vtkWindowImage::syncCatalogueTableSelection(int index)
         return;
     }
 
-    // The chosen row is tinted whoever chose it (image, table, Cmd-click, clear), as in the
+    // The chosen rows are tinted whoever chose them (image, table, Cmd-click, clear), as in the
     // cube window: this runs for every change of the choice and on every table refresh.
-    this->catalogueTableModel->setChosenEntry(index);
+    this->syncChosenCatalogueRows();
     // A click in the table is already what the table shows: redoing it as a single selection
     // would drop the rows picked together with Cmd or Shift.
     if (this->m_catalogueSelectionFromTable)
