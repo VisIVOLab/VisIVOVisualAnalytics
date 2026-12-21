@@ -28,6 +28,39 @@ inline QRect fitInside(const QRect &wanted, const QRect &available)
     return QRect(x, y, width, height);
 }
 
+/// Largest size a viewer window opens at when nothing is saved, and the share of the
+/// screen's available area it may take: an ultrawide is not filled edge to edge (#1019).
+inline constexpr int kViewerDefaultWidth = 1600;
+inline constexpr int kViewerDefaultHeight = 1000;
+inline constexpr double kViewerDefaultShare = 0.8;
+/// A saved frame smaller than this is not a window the user meant to keep.
+inline constexpr int kViewerSavedMinWidth = 400;
+inline constexpr int kViewerSavedMinHeight = 300;
+
+/// The frame a new viewer window opens with. The @p saved frame (where the user left
+/// the last window of this kind) comes back when it lies wholly inside @p available;
+/// otherwise the default is the smaller of 1600x1000 and 80% of @p available, never
+/// below @p minimum (itself cut to the screen), centred in it. An empty @p available
+/// (no screen known) returns @p saved, or an empty rect.
+inline QRect viewerOpeningFrame(const QRect &saved, const QRect &available,
+                                const QSize &minimum = QSize())
+{
+    if (available.isEmpty())
+        return saved;
+    if (saved.width() >= kViewerSavedMinWidth && saved.height() >= kViewerSavedMinHeight
+        && available.contains(saved))
+        return saved;
+    const QSize room(std::min(minimum.width(), available.width()),
+                     std::min(minimum.height(), available.height()));
+    const int width = std::max(room.width(),
+            std::min(kViewerDefaultWidth, int(available.width() * kViewerDefaultShare)));
+    const int height = std::max(room.height(),
+            std::min(kViewerDefaultHeight, int(available.height() * kViewerDefaultShare)));
+    QRect frame(0, 0, width, height);
+    frame.moveCenter(available.center());
+    return fitInside(frame, available);
+}
+
 /// The smallest size a window may have on a screen: its own minimum, or the
 /// screen's room when the minimum is larger (a window that cannot shrink to the
 /// screen is the one that ends up off it).

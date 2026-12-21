@@ -643,7 +643,7 @@ void MainWindow::doSkavaSourceFind(const QString &obsId, const SkavaDatalinkResp
                                                                           o.backendToken, QStringList(),
                                                                           Catalogue3DLabel(), this);
                                      win->setAttribute(Qt::WA_DeleteOnClose);
-                                     visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+                                     visivo::showViewerOn(win, visivo::screenForNewWindow(this));
                                      win->raise();
                                      win->activateWindow();
                                  });

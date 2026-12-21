@@ -156,6 +156,22 @@ void CatalogueTableModel::hiddenEntriesChanged()
     }
 }
 
+void CatalogueTableModel::setChosenEntries(const QSet<int> &entries)
+{
+    if (entries == m_chosen)
+        return;
+    const QSet<int> changed = (m_chosen - entries) + (entries - m_chosen);
+    m_chosen = entries;
+    if (!this->entries || columnCount() == 0)
+        return;
+    const int last = columnCount() - 1;
+    for (const int e : changed) {
+        const QModelIndex row = indexForEntry(e);
+        if (row.isValid())
+            emit dataChanged(row, row.siblingAtColumn(last), { Qt::BackgroundRole, Qt::FontRole });
+    }
+}
+
 void CatalogueTableModel::setEntries(const std::vector<CatalogueOverlayEntry> *newEntries)
 {
     beginResetModel();
@@ -217,12 +233,16 @@ QVariant CatalogueTableModel::data(const QModelIndex &index, int role) const
     const bool hidden = m_hidden && m_hidden->contains(entryIndex);
     if (role == Qt::ForegroundRole)
         return hidden ? QVariant(QBrush(QColor(128, 128, 128))) : QVariant();
+    const bool chosen = m_chosen.contains(entryIndex);
+    if (role == Qt::BackgroundRole)
+        return chosen ? QVariant(QBrush(QColor(0, 200, 230, 80))) : QVariant();
     if (role == Qt::FontRole) {
-        if (!hidden)
+        if (!hidden && !chosen)
             return {};
-        QFont italic;
-        italic.setItalic(true);
-        return italic;
+        QFont font;
+        font.setItalic(hidden);
+        font.setBold(chosen);
+        return font;
     }
     if (index.column() >= fixedColumns()) {
         // A field of the catalogue itself: looked up by name, because not every

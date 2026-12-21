@@ -359,6 +359,9 @@ private slots:
     void beginImageInteraction();
     void endImageInteraction();
     void syncCatalogueTableSelection(int index);
+    /// Tints in the table the rows of the sources ringed on the image (the chosen one and the
+    /// ones picked together).
+    void syncChosenCatalogueRows();
 
 signals:
     /// Asks the host to render a publication figure / measure image quality for

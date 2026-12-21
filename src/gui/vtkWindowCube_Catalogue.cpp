@@ -731,7 +731,7 @@ void vtkWindowCube::refreshCatalogueOverlayInteraction(int displayX, int display
         // source leaves the picked set as it is.
         const bool toolArmed = this->m_pointerGroup && this->m_pointerGroup->checkedAction();
         if (visivo::overlays::picksSeveralSources(
-                    QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier), toolArmed)) {
+                    this->catalogueAddKeyHeld(), toolArmed)) {
             if (hoveredIndex >= 0)
                 this->toggleCataloguePicked(hoveredIndex);
         } else {
@@ -950,6 +950,7 @@ void vtkWindowCube::ensureCatalogueDock()
             this->sliceWin->Render();
             this->momentWin->Render();
         }
+        this->syncChosenCatalogueRows();
         const QSet<int> selected = this->tableSelectedCatalogueEntries();
         const int wanted = visivo::overlays::sourceForTableSelection(
                 this->selectedCatalogueSourceIndex,
@@ -1119,6 +1120,7 @@ void vtkWindowCube::refreshCatalogueTable()
         this->catalogueTableModel->setEntries(&this->catalogueOverlayEntries);
         this->catalogueTableModel->setHiddenEntries(&this->catalogueOverlayHidden);
     }
+    this->syncChosenCatalogueRows();
     this->refreshCatalogueLayerLabel();
     if (this->catalogueDock) {
         this->catalogueDock->setVisible(!this->catalogueOverlayEntries.empty());
@@ -1133,21 +1135,51 @@ void vtkWindowCube::refreshCatalogueTable()
     this->syncCatalogueTableSelection(this->selectedCatalogueSourceIndex);
 }
 
+bool vtkWindowCube::catalogueAddKeyHeld() const
+{
+    auto *window = this->active2dWin();
+    return visivo::overlays::addKeyHeld(window ? window->GetInteractor() : nullptr);
+}
+
+void vtkWindowCube::syncChosenCatalogueRows()
+{
+    if (!this->catalogueTableModel)
+        return;
+    // Exactly the sources ringed on the slice: the one chosen and the ones picked together.
+    this->catalogueTableModel->setChosenEntries(
+            visivo::overlays::tintedSources(this->m_cataloguePicked, this->selectedCatalogueSourceIndex));
+}
+
 void vtkWindowCube::setSelectedCatalogueSourceIndex(int index)
 {
     if (index < 0 || static_cast<std::size_t>(index) >= this->catalogueOverlayEntries.size()) {
         index = -1;
     }
+    // A plain selection is one source: the ones picked together are let go (#974), also when it
+    // is the source already chosen (plain click on it) or none (plain click on empty sky).
+    const bool plain = !this->m_catalogueSelectionFromTable && !this->m_catalogueCmdPick;
+    const bool lettingGo = plain && !this->m_cataloguePicked.isEmpty();
+    if (lettingGo)
+        this->m_cataloguePicked.clear();
     if (this->selectedCatalogueSourceIndex == index) {
+        if (lettingGo) {
+            this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
+                                                   this->catalogueSelectionOverlayCells,
+                                                   this->catalogueSelectionOverlayData,
+                                                   this->selectedCatalogueSourceIndex, this->m_cataloguePicked);
+            this->sliceCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+            this->momentCatalogueSelectionOverlayActor->SetVisibility(this->catalogueSelectionDrawn() ? 1 : 0);
+            this->sliceWin->Render();
+            this->momentWin->Render();
+        }
+        this->syncChosenCatalogueRows();
         this->updateCatalogueInfoPanel();
         emit this->catalogueSourceSelectionChanged(index);
         return;
     }
 
     this->selectedCatalogueSourceIndex = index;
-    // A plain selection is one source: the ones picked together are let go (#974).
-    if (!this->m_catalogueSelectionFromTable && !this->m_catalogueCmdPick)
-        this->m_cataloguePicked.clear();
+    this->syncChosenCatalogueRows();
     this->rebuildCatalogueHighlightOverlay(this->catalogueSelectionOverlayPoints,
                                            this->catalogueSelectionOverlayCells,
                                            this->catalogueSelectionOverlayData,
@@ -1179,6 +1211,7 @@ void vtkWindowCube::toggleCataloguePicked(int index)
         const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
         this->setSelectedCatalogueSourceIndex(index);
     }
+    this->syncChosenCatalogueRows();
     const int n = this->tableSelectedCatalogueEntries().size();
     this->statusBar()->showMessage(
             n > 1 ? u"%1 sources picked: right-click in the Catalogue table to keep or hide them."_s.arg(n)

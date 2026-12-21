@@ -35,4 +35,6 @@ private slots:
     void aHiddenSourceHasNoRing();
     void cmdClickPicksSeveralOnlyWithoutAToolArmed();
     void tableFollowsShowOnlyAndShowAll();
+    void tableTintsTheChosenSourcesRow();
+    void clickRuleChoosesReplacesAddsAndClears();
 };

@@ -31,6 +31,12 @@ public:
     /// set changes.
     void setHiddenEntries(const QSet<int> *hidden);
     void hiddenEntriesChanged();
+    /// The sources the window has chosen (empty for none): the one picked by a plain click and
+    /// the ones picked together with Cmd-click, exactly the sources ringed on the picture. Their
+    /// rows are drawn with a cyan tint and bold text, whether or not the table has the focus
+    /// (#1019). The selection of the view stays what Show only / Hide selected act on.
+    void setChosenEntries(const QSet<int> &entries);
+    const QSet<int> &chosenEntries() const { return m_chosen; }
     /// False when no source has a size: the Size and Angle columns are then not there
     /// (a point catalogue, a cross-match).
     bool hasSizeColumns() const { return m_hasSizes; }
@@ -89,6 +95,7 @@ private:
     QString m_frameLabel;
     QStringList m_extraFields;
     const QSet<int> *m_hidden{ nullptr };
+    QSet<int> m_chosen;
     bool m_hasSizes{ true };
 };
 

@@ -260,9 +260,11 @@ def draw_regions(ax, regions: list[dict[str, Any]], *, default_color: str = DEFA
                                fontsize=label_font_size(props) or font_size,
                                ha="left", va="bottom", **look)
                 if "halo" in props:
-                    # A note is inside the picture: cut at its edge, and out of the layout so
-                    # a long one never moves the axes or the colour bars.
-                    note.set_clip_on(True)
+                    # A note near the picture's edge is shown whole, never cut at the axes
+                    # (a word became "EDI", #1019); it stays out of the layout so a long one
+                    # never moves the axes or the colour bars. A cropped save counts it
+                    # itself (publication_figure._save_kwargs).
+                    note.set_clip_on(False)
                     note.set_in_layout(False)
                     scale = _screen_scale(props)
                     # The size is in screen pixels only when the window sent it with its zoom.

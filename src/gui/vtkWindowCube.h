@@ -600,6 +600,11 @@ private slots:
     void setPvModeActive(bool active);
     void setProbeModeActive(bool active);
     void syncCatalogueTableSelection(int index);
+    /// Tints in the table the rows of the sources ringed on the slice (the chosen one and the
+    /// ones picked together).
+    void syncChosenCatalogueRows();
+    /// Whether the add key went with the click being answered (the interactor's own state).
+    bool catalogueAddKeyHeld() const;
 
 signals:
     void catalogueSourceSelectionChanged(int index);

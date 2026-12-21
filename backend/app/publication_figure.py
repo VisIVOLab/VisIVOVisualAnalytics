@@ -534,8 +534,11 @@ def _save_kwargs(fig, dpi: int, fmt: str, crop: bool) -> dict[str, Any]:
     kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}
     if crop:
         kwargs["bbox_inches"] = "tight"
-        kwargs["bbox_extra_artists"] = [*fig.get_default_bbox_extra_artists(),
-                                        *getattr(fig, "_visivo_bar_titles", [])]
+        # Notes are kept out of the layout (so they never move the axes), which also keeps
+        # them out of the default list: a note past the picture's edge is named here (#1019).
+        notes = [t for ax in fig.axes for t in ax.texts if t.get_visible()]
+        extras = [*fig.get_default_bbox_extra_artists(), *getattr(fig, "_visivo_bar_titles", [])]
+        kwargs["bbox_extra_artists"] = [*extras, *(t for t in notes if t not in extras)]
     return kwargs
 
 
