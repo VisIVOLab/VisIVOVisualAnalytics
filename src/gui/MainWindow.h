@@ -342,8 +342,9 @@ private:
     /// a window on its cluster, or say where it is.
     void reopenOnItsBackend(const RecentDataset &dataset);
     /// The entry's file is gone (on this machine, or on the remote backend
-    /// @p where names): say so, list it as a failed open, offer to forget it.
-    void offerToForgetMissingRecent(const RecentDataset &dataset, const QString &where);
+    /// @p where names): say so on the open strip and list it as a failed open. The entry
+    /// is forgotten from its own row in the Data Hub, which the text points to.
+    void reportMissingRecent(const RecentDataset &dataset, const QString &where);
     /// The new viewer (it may hold no rows when the open failed: see
     /// vtkWindowCatalogue3D::hasLoadedRows()).
     /// @p displayName (optional): the name to show instead of the file's (a

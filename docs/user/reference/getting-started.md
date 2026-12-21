@@ -115,7 +115,8 @@ In the *Data Hub*:
   `.head`, the groups of an HDF5 file.
 - *Recent Datasets*: what you opened, newest first. Click to reopen, ✕ to
   remove the entry (the file is not touched). A file that has moved is reported
-  as not found, with an offer to remove the entry.
+  as not found on the status-bar strip (red, full text on hover); remove the
+  entry with its ✕ or right-click.
 - *Last 5 jobs*: the backend's latest work (opens, moments, PV diagrams,
   exports) with its duration. A failed open is listed too.
 - *Archives*: *HiPS Viewer* opens the [HiPS viewer](catalogues-hips.md);

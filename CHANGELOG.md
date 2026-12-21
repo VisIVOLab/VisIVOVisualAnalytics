@@ -13,6 +13,21 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Open failures without a choice on the strip (#1021)
+
+- **No modal box for a failed open that has nothing to choose.** File not found (also a Recent
+  entry whose file has gone), a simulation snapshot still being written, an HDF5 hyperslab or
+  dataset the file cannot give, a folder that cannot be searched, a backend that is not reachable,
+  a dataset no viewer can show, and a Recent entry that belongs to another backend: each says its
+  reason on the status-bar strip (red, full text on hover, *Dismiss*), as an unsupported file has
+  since #1015. The texts are shared helpers in `app/RecentReopen.h`, unit-tested.
+- **Recent entries are no longer offered for removal in a box.** The file may be on a drive that is
+  not mounted; the strip points to the entry's own Remove in Recent Datasets, which is where a
+  removal already lives.
+- **Dialogs that stay, because the user chooses:** the HDF5 dataset / particle-type picker and its
+  hyperslab prompt, the PLUTO companion files, the viewer choice for an ambiguous file, the VBT
+  byte-order question, and "Open on <cluster>" for a cluster entry.
+
 ### Three small UI gaps (#1019)
 
 - **Window size on open.** A viewer window (image, cube, catalogue, VBT) no longer opens as large as

@@ -304,10 +304,11 @@ void MainWindow::reopenOnItsBackend(const RecentDataset &dataset)
     const Settings::SessionBackend *session = Settings::sessionBackend();
     const QString here = session ? session->name : u"the local backend"_s;
     if (dataset.backend.isEmpty()) {
-        QMessageBox::information(
-                this, u"Reopen %1"_s.arg(dataset.displayName),
-                u"%1 was opened on the local backend, and this window runs on %2. Reopen it "
-                u"from a VisIVO window on your local backend."_s.arg(dataset.displayName, here));
+        reportOpenFailureOnStrip(
+                dataset.id,
+                u"Could not reopen %1: it was opened on the local backend, and this window runs "
+                u"on %2. Reopen it from a VisIVO window on your local backend."_s.arg(
+                        dataset.displayName, here));
         return;
     }
     if (dataset.backendIsCluster) {
@@ -331,20 +332,23 @@ void MainWindow::reopenOnItsBackend(const RecentDataset &dataset)
             QString error;
             if (!ClusterProfileDialog::openWindowOn(
                         dataset.backend, { u"--reopen-recent"_s, dataset.id }, &error))
-                QMessageBox::critical(this, u"Reopen %1"_s.arg(dataset.displayName), error);
+                reportOpenFailureOnStrip(
+                        dataset.id,
+                        u"Could not reopen %1: %2"_s.arg(dataset.displayName, error.simplified()));
             return;
         }
-        QMessageBox::information(
-                this, u"Reopen %1"_s.arg(dataset.displayName),
-                u"%1 was opened on the cluster %2, and there is no cluster profile with that "
-                u"name any more. Create it again from the Data Hub: Connect to a cluster…"_s
-                        .arg(dataset.displayName, dataset.backend));
+        reportOpenFailureOnStrip(
+                dataset.id,
+                u"Could not reopen %1: it was opened on the cluster %2, and there is no cluster "
+                u"profile with that name any more. Create it again from the Data Hub: Connect "
+                u"to a cluster…"_s.arg(dataset.displayName, dataset.backend));
         return;
     }
-    QMessageBox::information(
-            this, u"Reopen %1"_s.arg(dataset.displayName),
-            u"%1 was opened on the backend %2, and this window runs on %3. Start VisIVO on %2 "
-            u"(--backend) to reopen it."_s.arg(dataset.displayName, dataset.backend, here));
+    reportOpenFailureOnStrip(
+            dataset.id,
+            u"Could not reopen %1: it was opened on the backend %2, and this window runs on %3. "
+            u"Start VisIVO on %2 (--backend) to reopen it."_s.arg(dataset.displayName,
+                                                                 dataset.backend, here));
 }
 
 void MainWindow::reopenDataset(const RecentDataset &datasetRef)
@@ -400,11 +404,12 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
                 },
                 [this, obsId, name](const SkavaDatalinkResponse &datalink) {
                     if (!datalink.valid) {
-                        QMessageBox::warning(
-                                this, u"Reopen from SKAVA"_s,
-                                u"Could not reopen '%1':\n\nSKAVA query failed: %2"_s
-                                        .arg(name, datalink.error.isEmpty() ? u"unknown error"_s
-                                                                            : datalink.error));
+                        reportOpenFailureOnStrip(
+                                obsId,
+                                u"Could not reopen %1: SKAVA query failed: %2"_s.arg(
+                                        name, datalink.error.isEmpty()
+                                                      ? u"unknown error"_s
+                                                      : datalink.error.simplified()));
                         return;
                     }
                     doOpenSkavaDataset(obsId, datalink);
@@ -437,12 +442,8 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
                 // "deleted", and not worth an open that cannot read it.
                 this->recordOpenRefusedHere(dataset.id);
                 busy.finish(visivo::BusyOutcome::Failed, u"it cannot be read"_s);
-                QMessageBox box(QMessageBox::Warning, u"Cannot read file"_s,
-                                u"“%1” cannot be read: a folder on the way to\n%2\n"
-                                u"cannot be opened (permissions)."_s.arg(dataset.displayName, file),
-                                QMessageBox::Ok, this);
-                box.setTextFormat(Qt::PlainText);
-                box.exec();
+                reportOpenFailureOnStrip(dataset.id,
+                                         visivo::unreadableOpenText(dataset.displayName, file));
                 return;
             }
             missing = state == visivo::LocalFileState::Missing;
@@ -454,7 +455,7 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
         }
         if (missing) {
             busy.finish(visivo::BusyOutcome::Failed, u"the file is no longer there"_s);
-            this->offerToForgetMissingRecent(dataset, remote ? remote->name : QString());
+            this->reportMissingRecent(dataset, remote ? remote->name : QString());
             return;
         }
     }
@@ -490,10 +491,9 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
         busy.finish(visivo::BusyOutcome::Done);
     } else {
         busy.finish(visivo::BusyOutcome::Failed);
-        QMessageBox::information(
-                this, u"Cannot reopen"_s,
-                QStringLiteral("Reopening '%1' (type: %2) is not yet supported.")
-                        .arg(dataset.displayName, dataset.type));
+        reportOpenFailureOnStrip(
+                dataset.id, u"Could not reopen %1: reopening a %2 is not yet supported."_s.arg(
+                                    dataset.displayName, dataset.type));
     }
 }
 
@@ -564,27 +564,15 @@ void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
             });
 }
 
-void MainWindow::offerToForgetMissingRecent(const RecentDataset &dataset, const QString &where)
+void MainWindow::reportMissingRecent(const RecentDataset &dataset, const QString &where)
 {
     // A failed open like any other, refused before any route: listed in the
-    // Data Hub's "Last 5 jobs", before the box, whose reading time is not the
-    // open's.
+    // Data Hub's "Last 5 jobs", and said on the open strip (#1021). The entry stays until the
+    // user removes it from its row in Recent Datasets: a gone file may be on a drive that is
+    // not mounted yet, and a removal is not undone.
     this->recordOpenRefusedHere(dataset.id);
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::Warning);
-    box.setWindowTitle(u"File not found"_s);
-    box.setTextFormat(Qt::PlainText);
-    box.setText(visivo::recentMissingText(dataset.displayName, dataset.id, where));
-    box.setInformativeText(u"Remove it from Recent Datasets?"_s);
-    auto *forget = box.addButton(u"Remove from Recent Datasets"_s, QMessageBox::DestructiveRole);
-    // Keep by default: removing is not undone, and Return should not do it.
-    box.setDefaultButton(box.addButton(u"Keep"_s, QMessageBox::RejectRole));
-    box.exec();
-    if (box.clickedButton() != forget || !this->recentMgr)
-        return;
-    // Only the entry clicked: the same path recorded on another backend is
-    // another file, and an old entry of unknown backend is one entry too.
-    this->recentMgr->removeEntry(dataset);
+    reportOpenFailureOnStrip(dataset.id,
+                             visivo::recentMissingText(dataset.displayName, dataset.id, where));
 }
 
 
@@ -926,8 +914,7 @@ void MainWindow::openDatasetPath(const QString &path)
         // A failed open like any other: listed in the Data Hub's "Last 5 jobs",
         // also when a later launch handed the path over (#150).
         this->recordOpenRefusedHere(path);
-        QMessageBox::warning(this, u"Cannot open file"_s,
-                             u"“%1” is not a readable file."_s.arg(path));
+        reportOpenFailureOnStrip(path, u"Could not open %1: it is not a readable file."_s.arg(path));
         return;
     }
     this->show();
@@ -1145,10 +1132,10 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
     const auto health = client.health();
     if (!health.ok) {
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a dataset: the backend is not reachable.\n\n"
-                u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                path, u"Could not open %1: the backend is not reachable (%2)."_s.arg(
+                              QFileInfo(path).fileName(),
+                              health.error.isEmpty() ? u"no response"_s : health.error.simplified()));
         return false;
     }
 
@@ -1324,7 +1311,10 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
     if (!opened.notDisplayableReason.isEmpty()) {
         QString closeError;
         client.closeDataset(opened.datasetId, closeError);
-        QMessageBox::warning(this, QFileInfo(openedPath).fileName(), opened.notDisplayableReason);
+        noteOpenEnded(record, u"failed"_s);
+        reportOpenFailureOnStrip(openedPath,
+                                 visivo::openFailureText(QFileInfo(openedPath).fileName(),
+                                                         opened.notDisplayableReason));
         return;
     }
     if (!opened.fieldName.isEmpty()) {
@@ -1495,10 +1485,11 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         win = cubeWin;
     } else {
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::information(
-                this, u"Unsupported dataset"_s,
-                u"The backend reported an unsupported dataset kind: '%1'.\n\n"
-                u"Only FITS images and spectral cubes are supported."_s.arg(opened.kind));
+        reportOpenFailureOnStrip(
+                openedPath,
+                u"Could not open %1: the backend reported an unsupported dataset kind '%2'. Only "
+                u"FITS images and spectral cubes are supported."_s.arg(
+                        QFileInfo(openedPath).fileName(), opened.kind));
         return;
     }
 
@@ -1990,10 +1981,10 @@ void MainWindow::dispatchOpenForPath(const QString &path)
     const auto health = client.health();
     if (!health.ok) {
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a file: the backend is not reachable.\n\n"
-                u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                path, u"Could not open %1: the backend is not reachable (%2)."_s.arg(
+                              QFileInfo(path).fileName(),
+                              health.error.isEmpty() ? u"no response"_s : health.error.simplified()));
         return;
     }
     BackendClassifyResult verdict = client.classifyFile(path);
@@ -2013,12 +2004,8 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         // viewer can open it, so the choice of one is not offered.
         const Settings::SessionBackend *remote = Settings::sessionBackend();
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox box(QMessageBox::Warning, u"Cannot open file"_s,
-                        u"“%1” was not found on %2, or lies outside the folders it "
-                        u"may read."_s.arg(path, remote ? remote->name : u"the backend"_s),
-                        QMessageBox::Ok, this);
-        box.setTextFormat(Qt::PlainText);
-        box.exec();
+        reportOpenFailureOnStrip(path,
+                                 visivo::notFoundOpenText(path, remote ? remote->name : QString()));
         return;
     }
 
@@ -2026,10 +2013,8 @@ void MainWindow::dispatchOpenForPath(const QString &path)
     // viewers that would fail the same way.
     if (!verdict.valid && visivo::snapshot::isBeingWrittenMessage(verdict.error)) {
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox box(QMessageBox::Information, u"Snapshot still being written"_s,
-                        verdict.error, QMessageBox::Ok, this);
-        box.setTextFormat(Qt::PlainText);
-        box.exec();
+        reportOpenFailureOnStrip(
+                path, visivo::openFailureText(QFileInfo(path).fileName(), verdict.error));
         return;
     }
 
@@ -2109,10 +2094,8 @@ void MainWindow::dispatchOpenForPath(const QString &path)
                 // A hyperslab the file cannot give, or a dataset it no longer has:
                 // say so, rather than offer a viewer for it.
                 noteOpenEnded(record, u"failed"_s);
-                QMessageBox box(QMessageBox::Warning, u"Cannot open this dataset"_s,
-                                chosenDataset.error, QMessageBox::Ok, this);
-                box.setTextFormat(Qt::PlainText);
-                box.exec();
+                reportOpenFailureOnStrip(
+                        path, visivo::openFailureText(picked, chosenDataset.error));
                 return;
             }
             hdf5Opener = chosenDataset.opener;
@@ -2182,7 +2165,7 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         // move the failure one dialog later, and there is nothing to choose: the strip says it
         // (full reason on hover), as for every other failed open (#1015).
         noteOpenEnded(record, u"failed"_s);
-        reportOpenFailureOnStrip(path, visivo::unsupportedOpenText(
+        reportOpenFailureOnStrip(path, visivo::openFailureText(
                                                QFileInfo(path).fileName(), verdict.detail));
         return;
     }
