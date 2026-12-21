@@ -20,8 +20,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   the screen, else at most 1600 x 1000 (or 80% of the screen, whichever is smaller) centred on the
   Data Hub's screen. One shared helper (`showViewerOn`, rule in `app/WindowGeometry.h`) serves every
   viewer.
-- **Cube catalogue table.** The chosen source's row is tinted cyan and bold in the table, as the
-  cyan marker is on the slice, whoever made the choice (slice click, table, Cmd-click, clear).
+- **Catalogue table (cube and image window).** The chosen source's row is tinted cyan and bold in
+  the table, as the cyan marker is on the picture, whoever made the choice (picture click, table,
+  Cmd-click, clear). Both windows use the same table model call (`setChosenEntry`).
 - **Publication figure.** A text annotation near the picture's edge is shown whole in the preview and
   in the export (it was cut at the axes box: "EDI"); a cropped export counts it in its box.
 

@@ -2034,6 +2034,9 @@ void vtkWindowImage::syncCatalogueTableSelection(int index)
         return;
     }
 
+    // The chosen row is tinted whoever chose it (image, table, Cmd-click, clear), as in the
+    // cube window: this runs for every change of the choice and on every table refresh.
+    this->catalogueTableModel->setChosenEntry(index);
     // A click in the table is already what the table shows: redoing it as a single selection
     // would drop the rows picked together with Cmd or Shift.
     if (this->m_catalogueSelectionFromTable)
