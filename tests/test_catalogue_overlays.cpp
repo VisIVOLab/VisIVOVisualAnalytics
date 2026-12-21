@@ -150,3 +150,19 @@ void TestCatalogueOverlays::aFileFromTheBackendKeepsItsIdentityAcrossLoads()
     second.backendPath = u"/data/other/cat.csv"_s;
     QVERIFY(first.identity() != second.identity());
 }
+
+void TestCatalogueOverlays::theChosenSourceFollowsTheTableSelection()
+{
+    // A source that is still selected stays the chosen one.
+    QCOMPARE(vo::sourceForTableSelection(4, 4, { 4 }), 4);
+    QCOMPARE(vo::sourceForTableSelection(4, 7, { 4, 7 }), 4);
+    // Cmd-click the current row off: nothing is chosen.
+    QCOMPARE(vo::sourceForTableSelection(4, 4, {}), -1);
+    // ... and on again: the current row did not change, so no currentRowChanged fired, but the
+    // selection did and the current row is chosen back.
+    QCOMPARE(vo::sourceForTableSelection(-1, 4, { 4 }), 4);
+    // Other rows selected, the current one not: no source is chosen.
+    QCOMPARE(vo::sourceForTableSelection(-1, 4, { 5, 6 }), -1);
+    // No current row at all.
+    QCOMPARE(vo::sourceForTableSelection(-1, -1, { 2 }), -1);
+}

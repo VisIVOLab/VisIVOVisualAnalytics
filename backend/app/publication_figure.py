@@ -528,11 +528,14 @@ def _save_kwargs(fig, dpi: int, fmt: str, crop: bool) -> dict[str, Any]:
     """How the figure is saved. With Crop the canvas is the tight box of what is drawn, and
     matplotlib trims a vertical title to the length of its bar when it counts the layout, so a
     title longer than its bar would be cut at both ends: the titles are named as extra artists,
-    which are counted whole."""
+    which are counted whole. Naming extra artists replaces matplotlib's own list (every visible
+    child of the figure), so that list is kept and the titles are added to it: otherwise the
+    crop ignores imported text and region labels and cuts them (#1016)."""
     kwargs: dict[str, Any] = {"dpi": dpi, "format": fmt}
     if crop:
         kwargs["bbox_inches"] = "tight"
-        kwargs["bbox_extra_artists"] = list(getattr(fig, "_visivo_bar_titles", []))
+        kwargs["bbox_extra_artists"] = [*fig.get_default_bbox_extra_artists(),
+                                        *getattr(fig, "_visivo_bar_titles", [])]
     return kwargs
 
 

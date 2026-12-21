@@ -880,6 +880,16 @@ inline Hit hitTest(const Region &r, const Vec2 &p, double tolerance, double knob
     return {};
 }
 
+/// How far `p` is from what `hit` grabbed: the handle itself, or the region's outline. A handle
+/// is picked within a tolerance, so it is not at distance 0; a ruler that is closer to the
+/// pointer than the handle must still win the pick (#1016).
+inline double hitDistance(const Region &r, const Hit &hit, const Vec2 &p)
+{
+    if (hit.kind == Hit::OnHandle)
+        return std::hypot(p[0] - hit.handle.pos[0], p[1] - hit.handle.pos[1]);
+    return distanceToOutline(r, p);
+}
+
 inline Region moved(Region r, double dx, double dy)
 {
     r.center = { r.center[0] + dx, r.center[1] + dy };

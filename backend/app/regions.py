@@ -525,6 +525,20 @@ def line_style(props: dict[str, Any]) -> str:
     return "dotted" if first is not None and 0 < first <= 3 else "dashed"
 
 
+def dash_lengths(style: str, width: float) -> tuple[float, float]:
+    """Visible dash and gap of a region's line style (#583), in pixels, for a
+    line ``width`` wide; (0, 0) when solid. VTK's OpenGL backend has no line
+    stipple, so the outline is cut into dashes. Same numbers as the desktop's
+    dashLengths (RegionModel.h), so the plane looks like the local one, and the
+    publication figure's arrows (figure_overlays) as they are in the window."""
+    w = max(width, 1.0)
+    if style == "dashed":
+        return max(6.0, 4.0 * w), max(4.0, 2.5 * w)
+    if style == "dotted":
+        return max(2.0, w), max(3.0, 2.0 * w)
+    return 0.0, 0.0
+
+
 def label_font_size(props: dict[str, Any]) -> int | None:
     """The label size in points: ``fontsize`` (CRTF, the desktop) or the second
     word of a ds9 ``font`` ("helvetica 10 normal roman")."""

@@ -64,4 +64,5 @@ private slots:
     void dashesCutAnOutlineIntoPieces();
     // Vertex table (#883)
     void anAddedVertexSitsHalfwayAlongTheEdge();
+    void aHandleIsAsFarAsTheKnobNotAtZero();
 };

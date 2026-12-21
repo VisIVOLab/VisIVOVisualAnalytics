@@ -8,6 +8,7 @@
 #include "RegionCubeSampling.h"
 #include "RegionFullRes.h"
 #include "RegionImportResult.h"
+#include "PickTarget.h"
 #include "RegionModel.h"
 #include "RegionPanePlacement.h"
 #include "RegionPlaneDrawing.h"
@@ -1548,4 +1549,29 @@ void TestRegionModel::anAddedVertexSitsHalfwayAlongTheEdge()
     v = insertedVertex(sky, 0, true, FrameChoice::IcrsDegrees);
     QVERIFY(std::abs(v[0].toDouble() - 0.0) < 1e-6 || std::abs(v[0].toDouble() - 360.0) < 1e-6);
     QCOMPARE(v[1].toDouble(), 15.0);
+}
+
+void TestRegionModel::aHandleIsAsFarAsTheKnobNotAtZero()
+{
+    // A click near a corner handle grabs the handle, but a ruler that is closer to the pointer
+    // must win the pick (#1016); the handle used to count as distance 0 and always won.
+    RegionList list;
+    const int id = list.add(box(20, 20, 20, 20));
+    list.select(id);
+    Hit hit;
+    const Vec2 click{ 30.3, 30.4 };   // 0.5 from the corner at (30, 30)
+    QCOMPARE(list.regionAt(click, 1.0, 5.0, &hit), id);
+    QCOMPARE(hit.kind, Hit::OnHandle);
+    const double d = hitDistance(*list.find(id), hit, click);
+    QCOMPARE(d, std::hypot(click[0] - hit.handle.pos[0], click[1] - hit.handle.pos[1]));
+    QVERIFY(d > 0.0);
+    namespace vp = visivo::pick;
+    QVERIFY(vp::pickTarget({ { vp::Target::Measurement, 2, 0.1 }, { vp::Target::Region, id, d } }).kind
+            == vp::Target::Measurement);
+    // A click on the body keeps the distance to the outline.
+    Hit body;
+    const Vec2 inside{ 20, 20 };
+    QCOMPARE(list.regionAt(inside, 1.0, 5.0, &body), id);
+    QCOMPARE(body.kind, Hit::Body);
+    QCOMPARE(hitDistance(*list.find(id), body, inside), distanceToOutline(*list.find(id), inside));
 }

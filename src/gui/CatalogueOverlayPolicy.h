@@ -168,6 +168,20 @@ inline int distinctSources(const std::vector<CatalogueOverlayEntry> &entries)
     return n;
 }
 
+/// The source a catalogue table's selection stands for: the source already chosen while its row
+/// is still selected, else the current row when it is selected, else none (-1). Cmd-click the
+/// current row off and on again fires no currentRowChanged, so the choice is drawn from the
+/// selection and not only from that signal (#1016). @p current is the entry of the table's
+/// current row (-1 when none); @p selected the entries of the selected rows.
+inline int sourceForTableSelection(int chosen, int current, const QSet<int> &selected)
+{
+    if (chosen >= 0 && selected.contains(chosen))
+        return chosen;
+    if (current >= 0 && selected.contains(current))
+        return current;
+    return -1;
+}
+
 /// How many sources are not drawn when @p hidden says, per entry, whether it is (by the user
 /// or by a band switched off): a source is hidden when all its entries are. The same count
 /// the export and the figure agree with.

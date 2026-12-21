@@ -47,6 +47,7 @@ private slots:
     void spectrumFits_isReadBackWithItsAxisAndUnits();
     void spectrumFits_aChannelAxisAndMismatchedArrays();
     void spectrumFits_savedFromASpectrumNotAProfile();
+    void profileWording_neverSaysSpectrum();
 
     void provenanceWrap_breaksAfterSeparators();
     void provenanceWrap_breaksAWordWithNone();

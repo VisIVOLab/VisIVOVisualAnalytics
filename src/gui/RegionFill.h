@@ -69,6 +69,26 @@ inline bool segmentsTouch(const P2 &a, const P2 &b, const P2 &c, const P2 &d)
             || (d3 == 0 && onSeg(c, d, a)) || (d4 == 0 && onSeg(c, d, b));
 }
 
+/// Whether the closed loop crosses or touches itself: two of its edges that do not share a
+/// vertex meet. Ear clipping assumes a simple polygon; a bow-tie or a loop that is pinched
+/// at a vertex is shaded outside its own outline, so such a loop gets no fill (#1016).
+inline bool selfIntersects(const std::vector<P2> &loop)
+{
+    const std::size_t n = loop.size();
+    if (n < 4)
+        return false;   // a triangle cannot cross itself
+    for (std::size_t i = 0; i < n; ++i) {
+        const P2 &a = loop[i], &b = loop[(i + 1) % n];
+        for (std::size_t j = i + 2; j < n; ++j) {
+            if (i == 0 && j == n - 1)
+                continue;   // the closing edge is next to the first one
+            if (segmentsTouch(a, b, loop[j], loop[(j + 1) % n]))
+                return true;
+        }
+    }
+    return false;
+}
+
 /// Whether `hole` lies inside `outer`: every vertex in it and no edge of one
 /// crossing an edge of the other. A hole that fails this cannot be bridged.
 inline bool holeInside(const std::vector<P2> &outer, const std::vector<P2> &hole)
@@ -120,7 +140,8 @@ struct FillMesh
 /// `loops[1]` (when present and not empty) a hole inside it; either may run in
 /// either direction and may repeat its first vertex at the end. A concave outline is
 /// followed exactly: no triangle leaves it. A loop of fewer than three distinct
-/// vertices, or a degenerate one, gives no triangles.
+/// vertices, a degenerate one, or one that crosses itself gives no triangles (the outline is
+/// drawn without a fill); a hole that crosses itself is left out.
 inline FillMesh triangulateFill(const std::vector<std::vector<std::array<double, 2>>> &loops)
 {
     using namespace fill_detail;
@@ -132,12 +153,14 @@ inline FillMesh triangulateFill(const std::vector<std::vector<std::array<double,
         return mesh;
     if (signedArea(outer) < 0.0)
         std::reverse(outer.begin(), outer.end());
+    if (selfIntersects(outer))
+        return mesh;
     std::vector<P2> hole;
     if (loops.size() > 1) {
         hole = cleaned(loops[1]);
         if (hole.size() < 3 || signedArea(hole) == 0.0)
             hole.clear();
-        else if (!holeInside(outer, hole))
+        else if (selfIntersects(hole) || !holeInside(outer, hole))
             hole.clear();   // not a hole of this outline: fill the outline alone
         else if (signedArea(hole) > 0.0)
             std::reverse(hole.begin(), hole.end());   // a hole runs the other way round

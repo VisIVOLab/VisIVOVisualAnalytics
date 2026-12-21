@@ -950,11 +950,17 @@ void vtkWindowCube::ensureCatalogueDock()
             this->sliceWin->Render();
             this->momentWin->Render();
         }
-        if (this->selectedCatalogueSourceIndex < 0)
-            return;
-        if (!this->tableSelectedCatalogueEntries().contains(this->selectedCatalogueSourceIndex)) {
+        const QSet<int> selected = this->tableSelectedCatalogueEntries();
+        const int wanted = visivo::overlays::sourceForTableSelection(
+                this->selectedCatalogueSourceIndex,
+                this->catalogueTableModel->entryIndexFor(
+                        this->catalogueTableView->selectionModel()->currentIndex()),
+                selected);
+        if (wanted != this->selectedCatalogueSourceIndex) {
+            // Cmd-click the current row off and on again fires no currentRowChanged, so the
+            // chosen source is also taken from here (#1016).
             const QScopedValueRollback<bool> fromTable(this->m_catalogueSelectionFromTable, true);
-            this->setSelectedCatalogueSourceIndex(-1);
+            this->setSelectedCatalogueSourceIndex(wanted);
         }
     });
     QObject::connect(this->catalogueTableView, &QTreeView::doubleClicked, this,
@@ -987,7 +993,10 @@ void vtkWindowCube::ensureCatalogueDock()
         // catalogue stands for its bands too.
         const int picked = visivo::overlays::distinctSources(this->catalogueOverlayEntries, chosen);
         chosen = this->catalogueTableModel->withChildren(chosen);
-        QMenu menu(this->catalogueTableView);
+        // On the heap and parented to nothing: menu.exec() runs an event loop, and a window
+        // closed meanwhile would delete a stack menu through its parent (#1016).
+        const std::unique_ptr<QMenu> menuOwner(new QMenu);
+        QMenu &menu = *menuOwner;
         // Hide, do not delete: the sources stay in the table, greyed, and in the session.
         QAction *only = menu.addAction(u"Show only selected (%1)"_s.arg(picked));
         QAction *hide = menu.addAction(u"Hide selected (%1)"_s.arg(picked));
@@ -1002,8 +1011,9 @@ void vtkWindowCube::ensureCatalogueDock()
         // What the menu acts on is kept as it was when it opened: a catalogue read again while
         // it is open replaces the entries, and the indices are of the old ones.
         const std::vector<CatalogueOverlayEntry> entriesAtOpen = this->catalogueOverlayEntries;
+        QPointer<vtkWindowCube> self(this);
         QAction *chosenAction = menu.exec(this->catalogueTableView->viewport()->mapToGlobal(pos));
-        if (!chosenAction)
+        if (!self || !chosenAction)
             return;
         chosen = visivo::overlays::carryHiddenEntries(entriesAtOpen, chosen,
                                                       this->catalogueOverlayEntries);

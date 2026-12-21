@@ -220,6 +220,7 @@ void ProfileWidget::applyUsageModeUi(const QString &windowTitle)
 
 void ProfileWidget::setupImagePlots()
 {
+    this->setSavesProfile(true);   // the X and Y profiles of an image are profiles, not spectra
     this->applyUsageModeUi();
     if (!this->interactor || !this->astro) {
         return;
@@ -261,6 +262,7 @@ void ProfileWidget::setValueAxisLabel(const QString &label)
 
 void ProfileWidget::setupImagePlots(const QString &xLabel, const QString &yLabel)
 {
+    this->setSavesProfile(true);   // the X and Y profiles of an image are profiles, not spectra
     this->applyUsageModeUi();
     ui->plot1->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     ui->plot2->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

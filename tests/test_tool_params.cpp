@@ -645,3 +645,15 @@ void TestToolParams::spectrumFits_savedFromASpectrumNotAProfile()
     QCOMPARE(spectrum.csvName, u"spectrum_x3_y4.csv"_s);
     QVERIFY(visivo::profileSaveWording(true).fitsButton.isEmpty());
 }
+
+void TestToolParams::profileWording_neverSaysSpectrum()
+{
+    // The X and Y profiles of an image and a profile along a path share this wording (#1016):
+    // none of what they save may be called a spectrum.
+    const visivo::ProfileSaveWording p = visivo::profileSaveWording(true);
+    for (const QString &text : { p.pngButton, p.csvButton, p.pngTitle, p.csvTitle, p.pngName, p.csvName,
+                                 p.noDataText })
+        QVERIFY2(!text.contains(u"spectrum"_s, Qt::CaseInsensitive), qPrintable(text));
+    QVERIFY(p.pngButton.contains(u"profile"_s));
+    QVERIFY(p.csvButton.contains(u"profile"_s));
+}
