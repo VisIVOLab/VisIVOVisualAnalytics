@@ -210,6 +210,8 @@ protected:
 
 private:
     void refresh();
+    /// What refresh() puts on screen: the one predicate for showing and for hiding again.
+    bool wantsToShow() const;
     QPointer<ToolRun> m_run;
     Role m_role{ Role::Primary };
     bool m_compact{ false };

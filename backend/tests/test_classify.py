@@ -183,6 +183,12 @@ def test_a_header_without_its_data_file_says_so(tmp_path):
     assert "Unsupported" not in verdict["detail"]
 
 
+def test_a_fits_named_dot_head_is_not_a_missing_vbt_data_file(tmp_path):
+    path = tmp_path / "image.head"
+    fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32)).writeto(path)
+    assert "data file" not in classify_path(path)["detail"]
+
+
 def test_a_header_opens_as_itself(tmp_path):
     (tmp_path / "points.bin").write_bytes(b"\x00" * 64)
     path = tmp_path / "points.bin.head"

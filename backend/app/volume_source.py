@@ -214,8 +214,16 @@ def vbt_missing_data(path: str | Path) -> str | None:
     if not text.endswith(".head"):
         return None
     data = Path(text[: -len(".head")])
-    if data.exists():
-        return None
+    try:
+        if data.exists():
+            return None
+        # A FITS file that happens to be named ``*.head`` has no data file beside it: it opens
+        # as FITS, whatever its name says.
+        with open(text, "rb") as fh:
+            if fh.read(6) == b"SIMPLE":
+                return None
+    except OSError:
+        return None   # unreadable: the opener says why, not a guess about a missing file
     return f"The data file {data.name} next to the header is missing."
 
 

@@ -375,6 +375,41 @@ private slots:
         QVERIFY(strip->labelText().contains(u"Second."_s));
     }
 
+    void aStripShownByAnotherHidesAgainWhenItsRunHasNothingToSay()
+    {
+        // The same predicate as refresh(): a fallback view while the block's own is on screen,
+        // and a stop whose remark has gone, are shown by someone else and hide again.
+        QMainWindow window;
+        window.resize(900, 300);
+        window.show();
+        ToolRun::Options options;
+        options.delayMs = 0;
+
+        ToolRun blockRun;
+        auto *block = new ToolRunStrip(&window);   // the tool's own block: a primary view
+        block->attach(&blockRun);
+        window.setCentralWidget(block);
+        ToolRunStrip *fallback = ToolRunStrip::inStatusBar(&window, &blockRun,
+                                                           ToolRunStrip::Role::Fallback);
+        blockRun.finish(blockRun.begin(u"Computing"_s, options), ToolRun::End::Failed, u"No."_s);
+        QVERIFY(block->isVisible());
+        QVERIFY(!fallback->isVisible());   // yields to the block
+        fallback->show();
+        QTest::qWait(30);
+        QVERIFY(!fallback->isVisible());
+
+        ToolRun stopRun;
+        ToolRunStrip *bar = ToolRunStrip::inStatusBar(&window, &stopRun);
+        bar->setNoteLifetimeMs(40);
+        stopRun.finish(stopRun.begin(u"Opening"_s, options), ToolRun::End::Cancelled, u"Stopped."_s);
+        QVERIFY(bar->isVisible());
+        QTest::qWait(300);                  // the remark has expired
+        QVERIFY(!bar->isVisible());
+        bar->show();
+        QTest::qWait(30);
+        QVERIFY(!bar->isVisible());
+    }
+
     void hoveringTheRedTextOfAFailedRunShowsTheWholeReason()
     {
         // The window as the application builds it: a badge, the message room, a strip.

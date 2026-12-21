@@ -147,3 +147,15 @@ async def test_a_vbt_header_without_its_data_file_says_so(client: AsyncClient, a
     body = resp.json()
     assert not body["valid"]
     assert body["error"] == "The data file sim.bin next to the header is missing."
+
+
+@pytest.mark.asyncio
+async def test_a_fits_file_named_dot_head_is_not_said_to_miss_a_data_file(
+        client: AsyncClient, auth_headers, tmp_path):
+    """``.head`` is a name the open route never took for FITS: it stays "unsupported" as before,
+    and is not told it lacks a ``.bin`` (it has no ``.bin`` to lack)."""
+    path = tmp_path / "image.head"
+    fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32)).writeto(path)
+    resp = await client.post("/v1/datasets/open", json={"path": str(path)}, headers=auth_headers)
+    body = resp.json()
+    assert not body["valid"] and body["error"].startswith("Unsupported file type")
