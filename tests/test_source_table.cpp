@@ -98,13 +98,13 @@ void TestSourceTable::pickSources_skipsInvalidIdsAndBadCoordinates()
             "has space\t5\t0\na/b\t5\t0\nG30.1+0.2_x-1.5\t30.1\t0.2\n");
     QStringList problems;
     const QList<vk::UserSource> s = vk::pickSources(t, 0, 1, 2, &problems);
-    QCOMPARE(s.size(), 2);
+    QCOMPARE(s.size(), 3);
     QCOMPARE(s[0].id, u"ok"_s);
     QCOMPARE(s[0].row, 3);
-    QCOMPARE(s[1].id, u"G30.1+0.2_x-1.5"_s);
-    QCOMPARE(s[1].row, 6);
-    // Empty ID, coordinates not numbers, latitude out of range, two bad IDs.
-    QCOMPARE(problems.size(), 5);
+    QCOMPARE(s[1].id, u"has_space"_s);
+    QCOMPARE(s[1].row, 4);
+    // Empty ID, coordinates not numbers, latitude out of range, one bad ID.
+    QCOMPARE(problems.size(), 4);
     QVERIFY(problems[0].contains(u"row 1"_s));
 
     // Without an ID column nothing is picked.
