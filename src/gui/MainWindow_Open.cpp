@@ -1088,6 +1088,21 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
     return false;
 }
 
+void MainWindow::reportOpenFailureOnStrip(const QString &path, const QString &reason)
+{
+    // A decompression or open in flight keeps the strip; the failure is then said in the status bar.
+    if (!m_openRun) {
+        m_openRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_openRun);
+    }
+    if (m_openRun->running()) {
+        this->statusBar()->showMessage(reason, 15000);
+        return;
+    }
+    m_openRun->finish(m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
+                      ToolRun::End::Failed, reason);
+}
+
 bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
 {
     // A variable of an output a cube window already lists (#798) is shown in a pane of that
@@ -2162,14 +2177,12 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         return;
     }
     if (opener == u"unsupported"_s) {
-        // We know what it is and nothing here opens it. Offering the three
-        // viewers would only move the failure one dialog later.
+        // We know what it is and nothing here opens it. Offering the three viewers would only
+        // move the failure one dialog later, and there is nothing to choose: the strip says it
+        // (full reason on hover), as for every other failed open (#1015).
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox box(QMessageBox::Information, u"Cannot open this file"_s,
-                        u"%1\n\n%2"_s.arg(QFileInfo(path).fileName(), verdict.detail),
-                        QMessageBox::Ok, this);
-        box.setTextFormat(Qt::PlainText);
-        box.exec();
+        reportOpenFailureOnStrip(path, visivo::unsupportedOpenText(
+                                               QFileInfo(path).fileName(), verdict.detail));
         return;
     }
 

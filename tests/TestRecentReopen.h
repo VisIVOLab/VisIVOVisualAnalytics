@@ -16,6 +16,7 @@ private slots:
     void aFieldIsLookedForAsItsDataFile();
     void aFileBehindAClosedFolderIsNotCalledMissing();
     void onlyTheClassifiersNotFoundIsMissing();
+    void anUnsupportedOpenIsSaidOnceWithItsReason();
     void theMessageSaysWhere();
     void removingAnEntryRemovesOnlyThatOne();
 };

@@ -13,6 +13,14 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Garbage `.fits.gz` on the open strip (#1015)
+
+- **A file that is not what its name says is reported on the status-bar strip.** A `x.fits.gz`
+  that is not gzip no longer raises a modal box: the strip shows, in red, "x.fits.gz is not a valid
+  gzip-compressed FITS file." with *Dismiss*. The backend's classifier tells the two cases apart: a
+  real gzip of something other than FITS still says to decompress it, a file with no gzip stream
+  no longer does.
+
 ### Open strip labels and hover (#1013)
 
 - **Decompressing, then Opening.** While a compressed file is decompressed the strip says

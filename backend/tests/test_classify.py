@@ -137,6 +137,19 @@ def test_a_gzipped_file_that_is_not_fits_is_still_refused(tmp_path):
     assert "decompress" in verdict["detail"].lower()
 
 
+@pytest.mark.parametrize("payload", [b"this is not gzip at all\n" * 20,
+                                     b"\x1f\x8b\x08\x00" + b"junk" * 40])  # magic, no stream
+def test_a_garbage_fits_gz_says_it_is_invalid_and_not_to_decompress(tmp_path, payload):
+    """Issue #1015: a `.fits.gz` that is no gzip (or whose stream is cut) is named
+    as such; "decompress it first" would send the user after nothing."""
+    path = tmp_path / "x.fits.gz"
+    path.write_bytes(payload)
+    verdict = classify_path(path)
+    assert verdict["opener"] == "unsupported"
+    assert verdict["detail"] == "x.fits.gz is not a valid gzip-compressed FITS file."
+    assert "decompress it" not in verdict["detail"].lower()
+
+
 # ── VBT ──────────────────────────────────────────────────────────────────────
 
 def test_vbt_points_go_to_the_catalogue_viewer(tmp_path):
