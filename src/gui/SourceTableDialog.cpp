@@ -224,7 +224,6 @@ void SourceTableDialog::buildUi()
     m_sourcesTable = new QTableWidget;
     m_sourcesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_sourcesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    // m_sourcesTable->verticalHeader()->setVisible(false);
     m_sourcesTable->horizontalHeader()->setStretchLastSection(true);
     sourcesLayout->addWidget(withTickButtons(m_sourcesTable, u"Sources to query"_s), 1);
     m_tabs->addTab(sources, u"Sources"_s);

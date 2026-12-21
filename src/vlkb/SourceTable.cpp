@@ -160,7 +160,7 @@ QList<UserSource> pickSources(const SourceTable &table, int idColumn, int lonCol
     const QRegularExpression re(R"(^[a-zA-Z0-9+._-]+$)");
     for (int r = 0; r < table.rows.size(); ++r) {
         const QStringList &cells = table.rows[r];
-        const QString id = cells.value(idColumn);
+        const QString id = cells.value(idColumn).replace(' ', '_');
         if (!re.match(id).hasMatch()) {
             if (problems)
                 *problems << u"row %1: '%2' is not a valid Source ID"_s.arg(r + 1).arg(id);
