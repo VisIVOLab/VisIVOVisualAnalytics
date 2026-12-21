@@ -84,14 +84,27 @@ inline bool classifierSaysNotFound(bool valid, const QString &error)
 /// fit (issues #1015, #1021). The backend's reason may already start with the file's name
 /// ("x.fits.gz is not a valid gzip-compressed FITS file."): it is then said as it is, not with
 /// the name twice. One line: the strip shows it elided, the hover has all of it.
-inline QString openFailureText(const QString &fileName, const QString &detail)
+inline QString openFailureText(const QString &fileNameIn, const QString &detail)
 {
+    // An empty name would match every reason below ("starts with nothing").
+    const QString fileName = fileNameIn.isEmpty() ? QStringLiteral("the file") : fileNameIn;
     const QString reason = detail.simplified();
     if (reason.isEmpty())
         return QStringLiteral("Could not open %1.").arg(fileName);
     if (reason.startsWith(fileName))
         return reason;
     return QStringLiteral("Could not open %1: %2").arg(fileName, reason);
+}
+
+/// The backend does not answer the health check: what the open strip says. @p doing is what
+/// was asked ("open a catalogue", "open x.fits"), @p error the check's reason (empty: no answer).
+/// One line, with the way out, which the boxes it replaces gave in a second paragraph (#1023).
+inline QString backendUnreachableText(const QString &doing, const QString &error)
+{
+    const QString reason = error.simplified();
+    return QStringLiteral("Could not %1: the backend is not reachable (%2). Start a local "
+                          "backend or set a remote one in Settings, then try again.")
+            .arg(doing, reason.isEmpty() ? QStringLiteral("no response") : reason);
 }
 
 /// A file the backend does not find, or may not read (it answers both alike). @p where is the

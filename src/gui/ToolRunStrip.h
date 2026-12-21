@@ -202,8 +202,16 @@ public:
     /// The tooltip of the visible label (the full text in a compact strip); for tests.
     QString labelToolTip() const;
 
+protected:
+    /// Something else may show the strip (the status bar brings back what it folded away for a
+    /// message): it then hides again when its run has nothing to say, so a failure put away
+    /// meanwhile does not come back as an empty strip.
+    void showEvent(QShowEvent *event) override;
+
 private:
     void refresh();
+    /// What refresh() puts on screen: the one predicate for showing and for hiding again.
+    bool wantsToShow() const;
     QPointer<ToolRun> m_run;
     Role m_role{ Role::Primary };
     bool m_compact{ false };

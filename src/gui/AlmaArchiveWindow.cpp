@@ -552,8 +552,7 @@ void AlmaArchiveWindow::openSelected()
     // The size is shown before anything is fetched, and a large one is asked about.
     switch (alma::sizeGuard(product.sizeBytes, m_products.freeBytes, cutting)) {
     case alma::SizeGuard::Refuse:
-        QMessageBox::warning(this, windowTitle(),
-                             alma::sizeRefusal(product, m_products.freeBytes));
+        showFailure(alma::sizeRefusal(product, m_products.freeBytes));
         return;
     case alma::SizeGuard::Confirm: {
         QMessageBox box(QMessageBox::Question, windowTitle(),
@@ -616,7 +615,13 @@ void AlmaArchiveWindow::onFetchFinished()
                        cancelledRun ? ToolRun::End::Cancelled
                        : (outcome.result.valid && !outcome.result.path.isEmpty()) ? ToolRun::End::Done
                                                                                     : ToolRun::End::Failed,
-                       cancelledRun ? u"Cancelled: nothing was kept."_s : QString());
+                       cancelledRun ? u"Cancelled: nothing was kept."_s
+                       : (outcome.result.valid && !outcome.result.path.isEmpty())
+                               ? QString()
+                               // The archive's own words, on the strip beside the button (#1023).
+                               : (outcome.result.error.isEmpty()
+                                          ? u"The product could not be fetched."_s
+                                          : outcome.result.error.simplified()));
     m_fetching = false;
     updateOpenState();
     if (outcome.cancelled || abortedHere) {
@@ -626,12 +631,6 @@ void AlmaArchiveWindow::onFetchFinished()
     const alma::FetchResult &r = outcome.result;
     if (!r.valid || r.path.isEmpty()) {
         m_status->setText(r.error.isEmpty() ? u"The product could not be fetched."_s : r.error);
-        // The archive's own words, as plain text: they are a remote service's.
-        QMessageBox box(QMessageBox::Critical, windowTitle(),
-                        r.error.isEmpty() ? u"The product could not be fetched."_s : r.error,
-                        QMessageBox::Ok, this);
-        box.setTextFormat(Qt::PlainText);
-        box.exec();
         return;
     }
     m_status->setText(r.cached
@@ -641,4 +640,13 @@ void AlmaArchiveWindow::onFetchFinished()
                                         .arg(r.seconds, 0, 'f', 1)
                                         .arg(r.cutout ? u" (a cutout)"_s : QString()));
     emit productReady(r.path, r.name);
+}
+
+void AlmaArchiveWindow::showFailure(const QString &text)
+{
+    // A fetch in flight owns the strip; its own end will say what happened to it.
+    if (m_fetchRun->running())
+        return;
+    m_fetchRun->finish(m_fetchRun->begin(u"Fetching"_s), ToolRun::End::Failed, text.simplified());
+    m_status->setText(text.simplified());
 }

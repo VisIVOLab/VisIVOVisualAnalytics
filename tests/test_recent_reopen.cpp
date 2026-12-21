@@ -93,6 +93,9 @@ void TestRecentReopen::anUnsupportedOpenIsSaidOnceWithItsReason()
              QStringLiteral("Could not open t.csv.gz: Compressed file. Decompress it first."));
     QCOMPARE(visivo::openFailureText(QStringLiteral("a.bin"), QString()),
              QStringLiteral("Could not open a.bin."));
+    // No name to give: it is said as "the file", not dropped.
+    QCOMPARE(visivo::openFailureText(QString(), QStringLiteral("Bad header.")),
+             QStringLiteral("Could not open the file: Bad header."));
 }
 
 void TestRecentReopen::theMessageSaysWhere()
@@ -127,6 +130,15 @@ void TestRecentReopen::everyOpenFailureOnTheStripIsOneLineWithItsReason()
     QCOMPARE(visivo::openFailureText(QStringLiteral("run.h5"),
                                      QStringLiteral("Hyperslab 0:99 is outside axis 0 (size 64).")),
              QStringLiteral("Could not open run.h5: Hyperslab 0:99 is outside axis 0 (size 64)."));
+    // The backend does not answer: what was asked, why, and the way out, in one line.
+    const QString down = visivo::backendUnreachableText(QStringLiteral("open a catalogue"),
+                                                        QStringLiteral("Connection refused\n(port 8765)"));
+    QVERIFY(down.startsWith(QStringLiteral("Could not open a catalogue: the backend is not "
+                                           "reachable (Connection refused (port 8765)).")));
+    QVERIFY(down.contains(QStringLiteral("Settings")));
+    QVERIFY(!down.contains(QLatin1Char('\n')));
+    QVERIFY(visivo::backendUnreachableText(QStringLiteral("open x"), QString())
+                    .contains(QStringLiteral("(no response)")));
     // A folder we may not search.
     const QString unreadable = visivo::unreadableOpenText(QStringLiteral("cube.fits"),
                                                          QStringLiteral("/root/x/cube.fits"));

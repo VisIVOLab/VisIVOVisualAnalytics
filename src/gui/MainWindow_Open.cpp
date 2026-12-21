@@ -529,9 +529,8 @@ void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
             },
             [this, dataset, title, url, token](const BackendCatalogueInfo &info) {
                 if (!info.valid) {
-                    QMessageBox::warning(this, title,
-                                         u"%1 could not be opened: %2"_s.arg(
-                                                 dataset.displayName, info.error));
+                    reportOpenFailureOnStrip(
+                            dataset.id, visivo::openFailureText(dataset.displayName, info.error));
                     return;
                 }
                 const visivo::profiles::GasPhasePreset preset =
@@ -540,7 +539,8 @@ void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
                     // Registered for the diagram only: nobody holds it, so it goes now.
                     SimulationDiagnosticsDialog::closeDatasetInBackground(
                             url, token, info.sessionId, info.datasetId);
-                    QMessageBox::information(this, title, preset.unavailableReason);
+                    reportOpenFailureOnStrip(
+                            dataset.id, u"%1: %2"_s.arg(title, preset.unavailableReason.simplified()));
                     return;
                 }
                 QStringList numeric;
@@ -591,13 +591,8 @@ void MainWindow::openData()
     BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a dataset: the backend is not reachable.\n\n"
-                u"Start a local backend or configure a remote backend URL in Settings, "
-                u"then try again.\n\nError: %1"_s.arg(health.error.isEmpty()
-                                                              ? u"No response"_s
-                                                              : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open a dataset"_s, health.error));
         return;
     }
 
@@ -760,12 +755,21 @@ void MainWindow::openSkavaWithoutRoute(const QString &obsId,
             break;
         }
     }
+    if (fix == Fix::None) {
+        // Nothing to register or enter: the user has no choice, so it is said on the strip (#1023).
+        reportOpenFailureOnStrip(
+                obsId, u"Could not open %1: it is stored on an SRC node and can only be opened by "
+                       u"the VisIVO backend running there. No registered backend can open it.%2"_s
+                               .arg(obsId, reasons.isEmpty() ? QString()
+                                                             : u" "_s + reasons.join(u"; "_s).simplified()));
+        return;
+    }
     QMessageBox box(this);
     box.setIcon(QMessageBox::Information);
     box.setWindowTitle(u"Open from SKAVA"_s);
     box.setText(u"“%1” is stored on an SRC node and can only be opened by the VisIVO "
                 u"backend running there."_s.arg(obsId));
-    QString detail = u"No registered backend can open it."_s;
+    QString detail;
     if (fix == Fix::Register)
         detail = u"SKAVA advertises a backend for node %1 at %2, which is not registered in "
                  u"Settings ▸ Backends."_s.arg(offer->nodeCode, offer->endpoint);
@@ -773,13 +777,12 @@ void MainWindow::openSkavaWithoutRoute(const QString &obsId,
         detail = u"The backend of node %1 (registered as “%2”) requires a token, and none is "
                  u"set."_s.arg(offer->nodeCode, node.name.isEmpty() ? node.id : node.name);
     box.setInformativeText(detail + why);
-    QPushButton *fixBtn = nullptr;
-    if (fix != Fix::None)
-        fixBtn = box.addButton(fix == Fix::Register ? u"Register backend…"_s : u"Enter backend token…"_s,
-                               QMessageBox::AcceptRole);
+    QPushButton *fixBtn = box.addButton(
+            fix == Fix::Register ? u"Register backend…"_s : u"Enter backend token…"_s,
+            QMessageBox::AcceptRole);
     box.addButton(QMessageBox::Close);
     box.exec();
-    if (fix == Fix::None || box.clickedButton() != fixBtn)
+    if (box.clickedButton() != fixBtn)
         return;
     if (offer->requiresAuth) {
         bool ok = false;
@@ -802,9 +805,11 @@ void MainWindow::openBackendProductFits(const QString &backendUrl, const QString
     BackendClient client(backendUrl, backendToken);
     const auto opened = client.openDataset(path);
     if (!opened.valid) {
-        QMessageBox::critical(
-                this, u"Could not open product"_s,
-                opened.error.isEmpty() ? u"Backend returned no error detail."_s : opened.error);
+        reportOpenFailureOnStrip(
+                path, visivo::openFailureText(
+                              displayName.isEmpty() ? QFileInfo(path).fileName() : displayName,
+                              opened.error.isEmpty() ? u"the backend returned no error detail."_s
+                                                     : opened.error));
         return;
     }
     openViewerFromOpenedDataset(path, opened, client);
@@ -855,8 +860,9 @@ void MainWindow::doOpenDataFromUrl(const QString &url, const QString &obsId,
                                      const QString &remoteBearerToken)
 {
     if (url.trimmed().isEmpty()) {
-        QMessageBox::warning(this, u"SKAVA"_s,
-                u"No access URL was returned by SKAVA for this dataset."_s);
+        reportOpenFailureOnStrip(
+                obsId, u"Could not open %1: SKAVA returned no access URL for this dataset."_s.arg(
+                               obsId.isEmpty() ? u"the dataset"_s : obsId));
         return;
     }
     this->setActiveBackendBadge(this->settings->getLocalBackend());
@@ -878,16 +884,19 @@ void MainWindow::doOpenDataFromUrl(const QString &url, const QString &obsId,
             },
             [this, backendUrl, backendToken, url, obsId](const Outcome &o) {
                 if (!o.reachable) {
-                    QMessageBox::critical(this, u"Backend unavailable"_s,
-                            u"Cannot download the SKAVA dataset: the VisIVO backend is "
-                            u"not reachable.\n\nError: %1"_s.arg(
-                                    o.healthError.isEmpty() ? u"No response"_s : o.healthError));
+                    reportOpenFailureOnStrip(
+                            obsId, visivo::backendUnreachableText(
+                                           u"download %1"_s.arg(obsId.isEmpty() ? u"the SKAVA dataset"_s
+                                                                                : obsId),
+                                           o.healthError));
                     return;
                 }
                 if (!o.opened.valid) {
-                    QMessageBox::critical(this, u"Open from SKAVA"_s,
-                            u"Could not open the dataset:\n\n%1"_s.arg(
-                                    o.opened.error.isEmpty() ? u"unknown error"_s : o.opened.error));
+                    reportOpenFailureOnStrip(
+                            obsId, visivo::openFailureText(
+                                           obsId.isEmpty() ? u"the SKAVA dataset"_s : obsId,
+                                           o.opened.error.isEmpty() ? u"unknown error"_s
+                                                                    : o.opened.error));
                     return;
                 }
                 // Display name: the obs_id, so titles and Recent Datasets read well.
@@ -1091,7 +1100,8 @@ void MainWindow::reportOpenFailureOnStrip(const QString &path, const QString &re
         this->statusBar()->showMessage(reason, 15000);
         return;
     }
-    m_openRun->finish(m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
+    m_openRun->finish(m_openRun->begin(path.isEmpty() ? u"Opening"_s
+                                                      : u"Opening %1"_s.arg(QFileInfo(path).fileName())),
                       ToolRun::End::Failed, reason);
 }
 
@@ -1138,9 +1148,8 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
     if (!health.ok) {
         noteOpenEnded(record, u"failed"_s);
         reportOpenFailureOnStrip(
-                path, u"Could not open %1: the backend is not reachable (%2)."_s.arg(
-                              QFileInfo(path).fileName(),
-                              health.error.isEmpty() ? u"no response"_s : health.error.simplified()));
+                path, visivo::backendUnreachableText(u"open %1"_s.arg(QFileInfo(path).fileName()),
+                                                     health.error));
         return false;
     }
 
@@ -1569,10 +1578,8 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
     BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open VLKB dataset: the backend is not reachable.\n\nError: %1"_s.arg(
-                        health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open VLKB dataset"_s, health.error));
         return nullptr;
     }
 
@@ -1580,9 +1587,12 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
         return nullptr;
     const auto opened = client.openDataset(backendPath, /*alreadyDecompressed=*/true);
     if (!opened.valid) {
-        QMessageBox::critical(
-                this, u"Could not open VLKB dataset"_s,
-                (opened.error.isEmpty() ? u"Backend returned no error detail."_s : opened.error));
+        reportOpenFailureOnStrip(
+                backendPath, visivo::openFailureText(
+                                     displayName.isEmpty() ? QFileInfo(backendPath).fileName()
+                                                           : displayName,
+                                     opened.error.isEmpty() ? u"the backend returned no error detail."_s
+                                                            : opened.error));
         return nullptr;
     }
 
@@ -1696,13 +1706,8 @@ void MainWindow::openCatalogue3D()
     BackendClient client(settings->getBackendUrl(), settings->getBackendToken());
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a catalogue: the backend is not reachable.\n\n"
-                u"Start a local backend or configure a remote backend URL in Settings, "
-                u"then try again.\n\nError: %1"_s.arg(health.error.isEmpty()
-                                                              ? u"No response"_s
-                                                              : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open a catalogue"_s, health.error));
         return;
     }
 
@@ -1786,13 +1791,8 @@ void MainWindow::openAnything()
     BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a file: the backend is not reachable.\n\n"
-                u"Start a local backend or configure a remote backend URL in Settings, "
-                u"then try again.\n\nError: %1"_s.arg(health.error.isEmpty()
-                                                              ? u"No response"_s
-                                                              : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open a file"_s, health.error));
         return;
     }
 
@@ -1821,10 +1821,8 @@ void MainWindow::openSelection(const QStringList &paths)
     // Said once here: each open below would otherwise say it for itself.
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open the files: the backend is not reachable.\n\n"
-                u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open the files"_s, health.error));
         return;
     }
     // What each file is, as the backend answers for a file picked alone: only a
@@ -1987,9 +1985,8 @@ void MainWindow::dispatchOpenForPath(const QString &path)
     if (!health.ok) {
         noteOpenEnded(record, u"failed"_s);
         reportOpenFailureOnStrip(
-                path, u"Could not open %1: the backend is not reachable (%2)."_s.arg(
-                              QFileInfo(path).fileName(),
-                              health.error.isEmpty() ? u"no response"_s : health.error.simplified()));
+                path, visivo::backendUnreachableText(u"open %1"_s.arg(QFileInfo(path).fileName()),
+                                                     health.error));
         return;
     }
     BackendClassifyResult verdict = client.classifyFile(path);
@@ -2228,13 +2225,8 @@ void MainWindow::openVbt()
     BackendClient client(backendUrl, backendToken);
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a VBT dataset: the backend is not reachable.\n\n"
-                u"Start a local backend or configure a remote backend URL in Settings, "
-                u"then try again.\n\nError: %1"_s.arg(health.error.isEmpty()
-                                                              ? u"No response"_s
-                                                              : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open a VBT dataset"_s, health.error));
         return;
     }
 
@@ -2323,12 +2315,10 @@ void MainWindow::openAlmaArchive()
                          if (!visivo::alma::sameBackend(window->backendUrl(), window->backendToken(),
                                                         this->settings->getBackendUrl(),
                                                         this->settings->getBackendToken())) {
-                             QMessageBox box(QMessageBox::Warning, u"ALMA Science Archive"_s,
-                                             visivo::alma::backendChangedText(
-                                                     name, window->backendUrl()),
-                                             QMessageBox::Ok, window);
-                             box.setTextFormat(Qt::PlainText);
-                             box.exec();
+                             // Said on the strip of the window that fetched it, where
+                             // the user is looking (#1023).
+                             window->showFailure(visivo::alma::backendChangedText(
+                                     name, window->backendUrl()));
                              return;
                          }
                          // The unified open decides whether it is an image or a
@@ -2349,10 +2339,8 @@ void MainWindow::openArepoSnapshot()
     BackendClient client(backendUrl, backendToken);
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open an AREPO snapshot: the backend is not reachable.\n\nError: %1"_s
-                        .arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open an AREPO snapshot"_s, health.error));
         return;
     }
 
@@ -2384,10 +2372,8 @@ void MainWindow::openPlutoCartesianView()
     BackendClient client(backendUrl, backendToken);
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot make the Cartesian view: the backend is not reachable.\n\nError: %1"_s
-                        .arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"make the Cartesian view"_s, health.error));
         return;
     }
 
@@ -2422,10 +2408,8 @@ void MainWindow::openAmrUniformView()
     BackendClient client(backendUrl, backendToken);
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot make the uniform cube: the backend is not reachable.\n\nError: %1"_s
-                        .arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"make the uniform cube"_s, health.error));
         return;
     }
 
@@ -2472,9 +2456,9 @@ void MainWindow::openLocalCopy(const QString &localPath)
     process.setProcessEnvironment(
             LaunchOptions::localBackendEnvironment(QProcessEnvironment::systemEnvironment()));
     if (!process.startDetached()) {
-        QMessageBox::warning(this, u"Open the copy"_s,
-                             u"The copy is at %1, but a window of the local backend could not "
-                             u"be started to open it."_s.arg(QDir::toNativeSeparators(localPath)));
+        reportOpenFailureOnStrip(
+                localPath, u"The copy is at %1, but a window of the local backend could not be "
+                           u"started to open it."_s.arg(QDir::toNativeSeparators(localPath)));
         return;
     }
     this->statusBar()->showMessage(
@@ -2508,10 +2492,8 @@ void MainWindow::openVelocityField()
     BackendClient client(backendUrl, backendToken);
     const auto health = client.health();
     if (!health.ok) {
-        QMessageBox::critical(
-                this, u"Backend unavailable"_s,
-                u"Cannot open a velocity field: the backend is not reachable.\n\nError: %1"_s
-                        .arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        reportOpenFailureOnStrip(
+                QString(), visivo::backendUnreachableText(u"open a velocity field"_s, health.error));
         return;
     }
 
@@ -2555,19 +2537,22 @@ void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record,
     const BackendVelocityOpenResult opened = client.openVelocityField(path);
     if (!opened.valid) {
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::warning(this, u"Velocity Field"_s,
-                             u"Open failed: %1"_s.arg(opened.error.isEmpty() ? u"unknown error"_s
-                                                                             : opened.error));
+        reportOpenFailureOnStrip(
+                path, visivo::openFailureText(QFileInfo(path).fileName(),
+                                              opened.error.isEmpty() ? u"unknown error"_s
+                                                                     : opened.error));
         return;
     }
     client.setSessionId(opened.sessionId);
     const BackendVelocityGridResult grid = client.fetchVelocityGrid(opened.datasetId);
     if (!grid.valid) {
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox::warning(this, u"Velocity Field"_s,
-                             u"Grid fetch failed: %1"_s.arg(grid.error.isEmpty()
-                                                                    ? u"unknown error"_s
-                                                                    : grid.error));
+        reportOpenFailureOnStrip(
+                path, visivo::openFailureText(
+                              QFileInfo(path).fileName(),
+                              u"the velocity grid could not be read (%1)."_s.arg(
+                                      grid.error.isEmpty() ? u"unknown error"_s
+                                                           : grid.error.simplified())));
         return;
     }
 
@@ -2626,7 +2611,7 @@ void MainWindow::doOpenVbtPath(const QString &headerPath, bool userStarted)
     auto *watcher = new QFutureWatcher<VbtOpenTaskResult>(this);
     QObject::connect(
             watcher, &QFutureWatcher<VbtOpenTaskResult>::finished, this,
-            [this, watcher, headerPath, busy]() {
+            [this, watcher, headerPath, busy, vbtName]() {
                 watcher->deleteLater();
 
                 if (ui->actionOpenVbt) {
@@ -2636,7 +2621,8 @@ void MainWindow::doOpenVbtPath(const QString &headerPath, bool userStarted)
                 const auto result = watcher->result();
                 if (!result.valid) {
                     busy->finish(visivo::BusyOutcome::Failed);
-                    QMessageBox::critical(this, u"Could not open VBT"_s, result.error);
+                    reportOpenFailureOnStrip(
+                            headerPath, visivo::openFailureText(vbtName, result.error));
                     return;
                 }
                 // Values that look like the other byte order than the header

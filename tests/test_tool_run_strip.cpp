@@ -299,6 +299,117 @@ private slots:
         QVERIFY(strip->labelToolTip().isEmpty());
     }
 
+    void dismissingAFailureWorksWhateverTheStatusBarSaidMeanwhile()
+    {
+        // The window as the application builds it, with status messages coming and going and a
+        // second strip beside the first (the window has one per kind of work).
+        QMainWindow window;
+        window.resize(900, 300);
+        window.statusBar()->addPermanentWidget(new QLabel(u"Local backend    "_s, &window));
+        visivo::StatusMessageRoom::attach(window.statusBar());
+        ToolRun other;
+        ToolRunStrip::inStatusBar(&window, &other);
+        ToolRun run;
+        ToolRunStrip *strip = ToolRunStrip::inStatusBar(&window, &run);
+        window.show();
+        ToolRun::Options options;
+        options.delayMs = 0;
+        run.finish(run.begin(u"Opening v.fits"_s, options), ToolRun::End::Failed,
+                   u"Could not open v.fits: not a velocity field."_s);
+        QVERIFY(strip->isVisible());
+        // A message comes and goes while the failure is up (folding and restoring the bar).
+        window.statusBar()->showMessage(u"Opening something else…"_s, 0);
+        QTest::qWait(30);
+        window.statusBar()->clearMessage();
+        QTest::qWait(30);
+        QVERIFY(strip->isVisible());
+        QPushButton *dismiss = nullptr;
+        for (QPushButton *b : strip->findChildren<QPushButton *>())
+            dismiss = b;
+        QVERIFY(dismiss && dismiss->isVisible());
+        // Pressed and released over the button itself (QTest sends to the widget it is given,
+        // so a window-level click would not reach it).
+        QTest::mouseClick(dismiss, Qt::LeftButton);
+        QCOMPARE(run.state(), ToolRun::State::Idle);
+        QVERIFY(!strip->isVisible());
+        // And it stays gone when a later message folds and restores the bar.
+        window.statusBar()->showMessage(u"Velocity field opened"_s, 0);
+        QTest::qWait(30);
+        window.statusBar()->clearMessage();
+        QTest::qWait(30);
+        QVERIFY(!strip->isVisible());
+    }
+
+    void aStripFoldedAwayForAMessageDoesNotComeBackEmptyOrStale()
+    {
+        // A narrow bar: a long message folds the strip away, and what the run says meanwhile
+        // (dismissed from elsewhere, or a newer failure) is what is on screen afterwards.
+        QMainWindow window;
+        window.resize(420, 200);
+        window.statusBar()->addPermanentWidget(new QLabel(u"Local backend    "_s, &window));
+        visivo::StatusMessageRoom::attach(window.statusBar());
+        ToolRun run;
+        ToolRunStrip *strip = ToolRunStrip::inStatusBar(&window, &run);
+        window.show();
+        ToolRun::Options options;
+        options.delayMs = 0;
+        run.finish(run.begin(u"Opening v.fits"_s, options), ToolRun::End::Failed,
+                   u"Could not open v.fits: not a velocity field."_s);
+        QVERIFY(strip->isVisible());
+        window.statusBar()->showMessage(
+                u"Could not open something else at all, with a long reason to read"_s, 0);
+        QTest::qWait(30);
+        QVERIFY(!strip->isVisible());   // folded away for the message
+        run.reset();                     // the failure is put away meanwhile
+        window.statusBar()->clearMessage();
+        QTest::qWait(30);
+        QVERIFY(!strip->isVisible());   // nothing to say: it stays away
+        // And a failure that arrives while it is folded shows when the message goes.
+        window.statusBar()->showMessage(
+                u"Could not open something else at all, with a long reason to read"_s, 0);
+        QTest::qWait(30);
+        run.finish(run.begin(u"Opening w.fits"_s, options), ToolRun::End::Failed, u"Second."_s);
+        window.statusBar()->clearMessage();
+        QTest::qWait(30);
+        QVERIFY(strip->isVisible());
+        QVERIFY(strip->labelText().contains(u"Second."_s));
+    }
+
+    void aStripShownByAnotherHidesAgainWhenItsRunHasNothingToSay()
+    {
+        // The same predicate as refresh(): a fallback view while the block's own is on screen,
+        // and a stop whose remark has gone, are shown by someone else and hide again.
+        QMainWindow window;
+        window.resize(900, 300);
+        window.show();
+        ToolRun::Options options;
+        options.delayMs = 0;
+
+        ToolRun blockRun;
+        auto *block = new ToolRunStrip(&window);   // the tool's own block: a primary view
+        block->attach(&blockRun);
+        window.setCentralWidget(block);
+        ToolRunStrip *fallback = ToolRunStrip::inStatusBar(&window, &blockRun,
+                                                           ToolRunStrip::Role::Fallback);
+        blockRun.finish(blockRun.begin(u"Computing"_s, options), ToolRun::End::Failed, u"No."_s);
+        QVERIFY(block->isVisible());
+        QVERIFY(!fallback->isVisible());   // yields to the block
+        fallback->show();
+        QTest::qWait(30);
+        QVERIFY(!fallback->isVisible());
+
+        ToolRun stopRun;
+        ToolRunStrip *bar = ToolRunStrip::inStatusBar(&window, &stopRun);
+        bar->setNoteLifetimeMs(40);
+        stopRun.finish(stopRun.begin(u"Opening"_s, options), ToolRun::End::Cancelled, u"Stopped."_s);
+        QVERIFY(bar->isVisible());
+        QTest::qWait(300);                  // the remark has expired
+        QVERIFY(!bar->isVisible());
+        bar->show();
+        QTest::qWait(30);
+        QVERIFY(!bar->isVisible());
+    }
+
     void hoveringTheRedTextOfAFailedRunShowsTheWholeReason()
     {
         // The window as the application builds it: a badge, the message room, a strip.

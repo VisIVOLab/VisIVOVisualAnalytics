@@ -48,6 +48,10 @@ public:
     QString backendUrl() const { return m_backendUrl; }
     QString backendToken() const { return m_backendToken; }
 
+    /// A failure with nothing to choose, said on this window's own strip (red, full text on
+    /// hover), as the product fetch says its own.
+    void showFailure(const QString &text);
+
 signals:
     /// A product is on the backend at @p backendPath, ready to open.
     void productReady(const QString &backendPath, const QString &displayName);

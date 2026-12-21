@@ -9,8 +9,10 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QStatusBar>
 #include <QVBoxLayout>
 
@@ -346,6 +348,32 @@ QString ToolRunStrip::labelToolTip() const
     return m_label->toolTip();
 }
 
+bool ToolRunStrip::wantsToShow() const
+{
+    if (!m_run)
+        return false;
+    const bool running = m_run->shown();
+    const bool terminal = m_run->state() == ToolRun::State::Failed
+            || m_run->state() == ToolRun::State::Cancelled;
+    // The status bar's strip is the fallback of a tool whose block is on screen: it appears
+    // only when that block is not (switched off mid-run), and says nothing after the run.
+    const bool yields = m_role == Role::Fallback && m_run->hasVisiblePrimaryView();
+    return !yields && (running || (terminal && m_role == Role::Primary && !m_expired));
+}
+
+void ToolRunStrip::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // Only ever put away, never brought up: the strip is shown by refresh() when the run has
+    // something to say, and a show from outside must not undo a fold. Queued: hiding inside the
+    // show that is being delivered would fight the caller's.
+    QPointer<ToolRunStrip> self(this);
+    QMetaObject::invokeMethod(this, [self]() {
+        if (self && !self->wantsToShow())
+            self->hide();
+    }, Qt::QueuedConnection);
+}
+
 void ToolRunStrip::refresh()
 {
     if (!m_run) {
@@ -355,9 +383,6 @@ void ToolRunStrip::refresh()
     const bool running = m_run->shown();
     const bool terminal = m_run->state() == ToolRun::State::Failed
             || m_run->state() == ToolRun::State::Cancelled;
-    // The status bar's strip is the fallback of a tool whose block is on screen: it appears
-    // only when that block is not (switched off mid-run), and says nothing after the run.
-    const bool yields = m_role == Role::Fallback && m_run->hasVisiblePrimaryView();
     // The reason of a failed or stopped run is not kept for ever in the status bar.
     if (!terminal) {
         m_expiry.stop();
@@ -368,7 +393,7 @@ void ToolRunStrip::refresh()
         // reason is what the user has to read, and a timer took it away before it was read.
         m_expiry.start(m_lifetimeMs > 0 ? m_lifetimeMs : 6000);
     }
-    const bool up = !yields && (running || (terminal && m_role == Role::Primary && !m_expired));
+    const bool up = wantsToShow();
 
     QString text = m_run->text();
     if (m_compact) {

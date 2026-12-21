@@ -154,6 +154,7 @@ def test_a_garbage_fits_gz_says_it_is_invalid_and_not_to_decompress(tmp_path, pa
 
 def test_vbt_points_go_to_the_catalogue_viewer(tmp_path):
     """A table of points is a cartesian catalogue (issue #83)."""
+    (tmp_path / "points.bin").write_bytes(b"\x00" * 64)
     path = tmp_path / "points.bin.head"
     path.write_text("float\n3\n100\nX Y Z\n")
     verdict = classify_path(path)
@@ -172,7 +173,24 @@ def test_vbt_binary_opens_through_its_sidecar(tmp_path):
     assert verdict["open_path"] == str(header)
 
 
+def test_a_header_without_its_data_file_says_so(tmp_path):
+    """Not "unsupported file type": the header is fine, the .bin beside it is gone."""
+    path = tmp_path / "points.bin.head"
+    path.write_text("float\n3\n100\nX Y Z\n")
+    verdict = classify_path(path)
+    assert (verdict["kind"], verdict["opener"]) == ("vbt", "unsupported")
+    assert verdict["detail"] == "The data file points.bin next to the header is missing."
+    assert "Unsupported" not in verdict["detail"]
+
+
+def test_a_fits_named_dot_head_is_not_a_missing_vbt_data_file(tmp_path):
+    path = tmp_path / "image.head"
+    fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32)).writeto(path)
+    assert "data file" not in classify_path(path)["detail"]
+
+
 def test_a_header_opens_as_itself(tmp_path):
+    (tmp_path / "points.bin").write_bytes(b"\x00" * 64)
     path = tmp_path / "points.bin.head"
     path.write_text("float\n3\n100\nX Y Z\n")
     assert classify_path(path)["open_path"] == ""
