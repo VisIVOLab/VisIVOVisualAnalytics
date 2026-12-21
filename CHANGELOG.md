@@ -28,6 +28,27 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **Publication figure.** With Crop, imported text and region labels stay inside the crop (the bar
   titles were the only extra artists counted). A dashed arrow's dashes have the window's lengths
   at any zoom, with its minimum for thin lines.
+### Garbage `.fits.gz` on the open strip (#1015)
+
+- **A file that is not what its name says is reported on the status-bar strip.** A `x.fits.gz`
+  that is not gzip no longer raises a modal box: the strip shows, in red, "x.fits.gz is not a valid
+  gzip-compressed FITS file." with *Dismiss*. The backend's classifier tells the two cases apart: a
+  real gzip of something other than FITS still says to decompress it, a file with no gzip stream
+  no longer does.
+
+### Open strip labels and hover (#1013)
+
+- **Decompressing, then Opening.** While a compressed file is decompressed the strip says
+  "Decompressing <file>…" with the bytes read as a percentage, and the status bar no longer keeps
+  "Opening <file>…" over it; "Opening <file>…" comes back for the open request itself. The backend
+  recognises a compressed FITS by its content, so a file such as `cube.gz.fits` (an fpack file) is
+  now asked about too: before, only names ending `.fits.gz` or `.fz` reached the decompression
+  task, and the others were decompressed inside the open request, with no progress.
+- **Failures stay readable.** The reason of a failed open or tool run stays in the status bar until
+  the next run or its *Dismiss* button (it went after 20 s), and hovering the text, or the strip
+  around it, shows the whole reason broken into lines. A stop's note still goes after 6 s. The
+  status-bar strip is one line (text, bar, a small *Cancel* or *Dismiss*), so the bar keeps its height,
+  and a new open clears the failure an earlier decompression left.
 
 ### Inline progress with Cancel (#1011)
 

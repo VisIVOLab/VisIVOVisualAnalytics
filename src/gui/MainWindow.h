@@ -298,6 +298,8 @@ private:
     /// @p record: the open this continues (dispatchOpenForPath), or null
     /// for an open of its own, which then records itself.
     bool doOpenDataPath(const QString &path, OpenRecord *record = nullptr);
+    /// A failed open that needs no choice: red text on the status-bar strip, full reason on hover.
+    void reportOpenFailureOnStrip(const QString &path, const QString &reason);
     /// A compressed FITS (.fits.gz, .fz) is decompressed on the backend first,
     /// behind a progress window with Cancel (issue #57). False when the open
     /// must stop: cancelled or refused because another file is being

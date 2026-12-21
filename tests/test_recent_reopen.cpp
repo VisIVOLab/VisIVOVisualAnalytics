@@ -82,6 +82,19 @@ void TestRecentReopen::onlyTheClassifiersNotFoundIsMissing()
     QVERIFY(!visivo::classifierSaysNotFound(true, QStringLiteral("File not found.")));
 }
 
+void TestRecentReopen::anUnsupportedOpenIsSaidOnceWithItsReason()
+{
+    // The reason names the file already: not "Could not open x: x is not ...".
+    QCOMPARE(visivo::unsupportedOpenText(QStringLiteral("x.fits.gz"),
+                                         QStringLiteral("x.fits.gz is not a valid gzip-compressed FITS file.")),
+             QStringLiteral("x.fits.gz is not a valid gzip-compressed FITS file."));
+    QCOMPARE(visivo::unsupportedOpenText(QStringLiteral("t.csv.gz"),
+                                         QStringLiteral("Compressed file.\n  Decompress it first.")),
+             QStringLiteral("Could not open t.csv.gz: Compressed file. Decompress it first."));
+    QCOMPARE(visivo::unsupportedOpenText(QStringLiteral("a.bin"), QString()),
+             QStringLiteral("Could not open a.bin."));
+}
+
 void TestRecentReopen::theMessageSaysWhere()
 {
     const QString here = visivo::recentMissingText(QStringLiteral("hcg44.fits"),

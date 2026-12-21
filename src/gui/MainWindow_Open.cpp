@@ -1032,20 +1032,28 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
         if (hub)
             QTimer::singleShot(0, hub, &DataHubWidget::refreshStatus);
     };
-    // A compressed file is decompressed by a backend task, which the backend
-    // lists as "decompress": the open has reached it.
-    if (BackendClient::isCompressedFitsName(path))
-        noteOpenReachedBackend(record);
-    // Its own progress window (with Cancel) says what happens meanwhile.
+    // Its own progress strip (with Cancel) says what happens meanwhile: the busy indicator's
+    // "Opening…" steps aside from the moment the backend has a decompress task.
     std::optional<visivo::BusyPause> ownProgress;
     if (BackendClient::isCompressedFitsName(path))
-        ownProgress.emplace();
+        noteOpenReachedBackend(record);
     if (!m_decompressRun) {
         m_decompressRun = new ToolRun(this);
         ToolRunStrip::inStatusBar(this, m_decompressRun);
     }
+    // A new open starts from a clean strip: the reason an earlier decompression failed with
+    // would otherwise stay on it (a plain open, or a cached copy, never begins a run here).
+    // A run still in flight is left alone.
+    m_decompressRun->reset();
+    const auto taskStarted = [&]() {
+        // A compressed file is decompressed by a backend task, which the backend lists as
+        // "decompress": the open has reached it.
+        noteOpenReachedBackend(record);
+        ownProgress.emplace();
+        refreshHub();
+    };
     const visivo::DecompressBeforeOpenResult r = visivo::decompressBeforeOpen(
-            m_decompressRun, client, path, this->openRequestedAt(path), refreshHub);
+            m_decompressRun, client, path, this->openRequestedAt(path), taskStarted);
     ownProgress.reset();
     if (r.proceed)
         return true;
@@ -1078,6 +1086,21 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
                 m_decompressRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
                 ToolRun::End::Failed, r.error);
     return false;
+}
+
+void MainWindow::reportOpenFailureOnStrip(const QString &path, const QString &reason)
+{
+    // A decompression or open in flight keeps the strip; the failure is then said in the status bar.
+    if (!m_openRun) {
+        m_openRun = new ToolRun(this);
+        ToolRunStrip::inStatusBar(this, m_openRun);
+    }
+    if (m_openRun->running()) {
+        this->statusBar()->showMessage(reason, 15000);
+        return;
+    }
+    m_openRun->finish(m_openRun->begin(u"Opening %1"_s.arg(QFileInfo(path).fileName())),
+                      ToolRun::End::Failed, reason);
 }
 
 bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
@@ -2154,14 +2177,12 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         return;
     }
     if (opener == u"unsupported"_s) {
-        // We know what it is and nothing here opens it. Offering the three
-        // viewers would only move the failure one dialog later.
+        // We know what it is and nothing here opens it. Offering the three viewers would only
+        // move the failure one dialog later, and there is nothing to choose: the strip says it
+        // (full reason on hover), as for every other failed open (#1015).
         noteOpenEnded(record, u"failed"_s);
-        QMessageBox box(QMessageBox::Information, u"Cannot open this file"_s,
-                        u"%1\n\n%2"_s.arg(QFileInfo(path).fileName(), verdict.detail),
-                        QMessageBox::Ok, this);
-        box.setTextFormat(Qt::PlainText);
-        box.exec();
+        reportOpenFailureOnStrip(path, visivo::unsupportedOpenText(
+                                               QFileInfo(path).fileName(), verdict.detail));
         return;
     }
 

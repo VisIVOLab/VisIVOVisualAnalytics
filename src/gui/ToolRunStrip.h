@@ -30,7 +30,9 @@
 //
 // The strip shows after kShowDelayMs, so a run that is fast shows nothing.
 // A run that fails or is cancelled leaves a line of text in the strip until
-// the next run (the #996 rule: a tool closes on success, stays on failure).
+// the next run (the #996 rule: a tool closes on success, stays on failure). In
+// the status bar a stop's note goes after 6 s, and a failure stays with a
+// Dismiss button, since its reason is what the user must read.
 
 #include "app/BackendTaskFollow.h"
 
@@ -46,6 +48,7 @@
 #include <functional>
 #include <memory>
 
+class QBoxLayout;
 class QLabel;
 class QMainWindow;
 class QProgressBar;
@@ -179,8 +182,8 @@ public:
     void replaceWhileShown(QWidget *widget);
     /// One line, for a status bar: the text is elided and the bar is short.
     void setCompact(bool compact);
-    /// How long a compact strip keeps the reason of a failed or stopped run (0: 20 s for a
-    /// failure, 6 s for a stop); for tests.
+    /// How long a compact strip keeps the note of a stopped run (0: 6 s); for tests. The
+    /// reason of a failure is kept until the next run or the strip's Dismiss.
     void setNoteLifetimeMs(int ms) { m_lifetimeMs = ms; }
 
     /// A strip in the status bar of @p window, shown while @p run runs: for
@@ -196,19 +199,21 @@ public:
 
     /// The label's text now (what a user reads); for tests.
     QString labelText() const;
+    /// The tooltip of the visible label (the full text in a compact strip); for tests.
+    QString labelToolTip() const;
 
 private:
     void refresh();
     QPointer<ToolRun> m_run;
     Role m_role{ Role::Primary };
     bool m_compact{ false };
-    /// A status-bar strip drops the reason of a failed or stopped run after a while, so it
-    /// does not stay there for the rest of the session (a block's strip keeps it until the
-    /// next run, where it is the tool's status).
+    /// A status-bar strip drops the note of a stopped run after a while; a failure stays
+    /// until the next run or Dismiss (a block's strip keeps both until the next run).
     QTimer m_expiry;
     bool m_expired{ false };
     int m_lifetimeMs{ 0 };
     QPointer<QWidget> m_replaced;
+    QBoxLayout *m_column{ nullptr };   ///< top to bottom in a block, one line in the status bar
     QLabel *m_label{ nullptr };
     QProgressBar *m_bar{ nullptr };
     QPushButton *m_cancel{ nullptr };

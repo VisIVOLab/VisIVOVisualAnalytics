@@ -1,9 +1,11 @@
 #include "ToolRunStrip.h"
 
+#include "app/ToolTipText.h"
 #include "theme/VisivoTheme.h"
 
 #include <QCoreApplication>
 #include <QFontMetrics>
+#include <QBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
@@ -253,6 +255,9 @@ bool ToolRun::hasVisiblePrimaryView() const
 ToolRunStrip::ToolRunStrip(QWidget *parent)
     : QWidget(parent)
 {
+    // No Qt::WA_AlwaysShowToolTips: Qt reads it on the top-level window only, so on a child it
+    // does nothing, and setting it on the whole window is a change this strip should not make.
+    // The tooltips show while the window is the active one, as every tooltip here does.
     m_label = new QLabel(this);
     m_label->setWordWrap(true);
     m_label->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
@@ -263,8 +268,13 @@ ToolRunStrip::ToolRunStrip(QWidget *parent)
     m_cancel = VisivoTheme::makeSecondaryButton(tr("Cancel"), this);
     m_cancel->setAutoDefault(false);
     connect(m_cancel, &QPushButton::clicked, this, [this]() {
-        if (m_run)
+        if (!m_run)
+            return;
+        // The same button takes a finished run's reason off the status bar.
+        if (m_run->running())
             m_run->requestCancel();
+        else
+            m_run->reset();
     });
 
     m_expiry.setSingleShot(true);
@@ -273,7 +283,8 @@ ToolRunStrip::ToolRunStrip(QWidget *parent)
         refresh();
     });
 
-    auto *column = new QVBoxLayout(this);
+    m_column = new QBoxLayout(QBoxLayout::TopToBottom, this);
+    auto *column = m_column;
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(4);
     column->addWidget(m_label);
@@ -290,8 +301,20 @@ void ToolRunStrip::setCompact(bool compact)
 {
     m_compact = compact;
     m_label->setWordWrap(!compact);
-    if (compact)
+    if (compact) {
         m_bar->setFixedWidth(110);
+        // One line, so the status bar keeps its height whatever the strip shows: the text,
+        // the bar and the button side by side, the button as small as the text beside it.
+        m_column->setDirection(QBoxLayout::LeftToRight);
+        m_column->setSpacing(6);
+        m_cancel->setStyleSheet(m_cancel->styleSheet()
+                                + u"QPushButton { padding: 0px 10px; font-size: 10px; "
+                                  "border-radius: 4px; }"_s);
+        m_cancel->setFixedHeight(18);   // the label's 10 px text and a margin
+    } else {
+        m_column->setDirection(QBoxLayout::TopToBottom);
+        m_column->setSpacing(4);
+    }
     refresh();
 }
 
@@ -318,6 +341,11 @@ QString ToolRunStrip::labelText() const
     return m_label->text();
 }
 
+QString ToolRunStrip::labelToolTip() const
+{
+    return m_label->toolTip();
+}
+
 void ToolRunStrip::refresh()
 {
     if (!m_run) {
@@ -334,19 +362,28 @@ void ToolRunStrip::refresh()
     if (!terminal) {
         m_expiry.stop();
         m_expired = false;
-    } else if (m_compact && !m_expired && !m_expiry.isActive()) {
-        m_expiry.start(m_lifetimeMs > 0 ? m_lifetimeMs
-                       : m_run->state() == ToolRun::State::Failed ? 20000 : 6000);
+    } else if (m_compact && !m_expired && !m_expiry.isActive()
+               && m_run->state() == ToolRun::State::Cancelled) {
+        // A stop is a passing remark. A failure stays until the next run or Dismiss: its
+        // reason is what the user has to read, and a timer took it away before it was read.
+        m_expiry.start(m_lifetimeMs > 0 ? m_lifetimeMs : 6000);
     }
     const bool up = !yields && (running || (terminal && m_role == Role::Primary && !m_expired));
 
     QString text = m_run->text();
     if (m_compact) {
         text.replace(u'\n', u' ');
-        // Elided to what the status bar leaves it; the full text is the tooltip.
+        // Elided to what the status bar leaves it; the full text is the tooltip. Qt never
+        // wraps a plain-text tooltip, so a long reason is broken into lines first or its
+        // end would run off the screen. The tooltip sits on the label (the visible text)
+        // and on the strip (the gaps round it), so the hover finds it wherever it lands.
         const int room = std::max(80, parentWidget() ? parentWidget()->width() / 3 : 240);
         m_label->setText(QFontMetrics(m_label->font()).elidedText(text, Qt::ElideRight, room));
-        m_label->setToolTip(text);
+        const QString tip = visivo::wrappedToolTip(text);
+        if (m_label->toolTip() != tip) {   // not rewritten on every tick: a shown tip would flicker
+            m_label->setToolTip(tip);
+            setToolTip(tip);
+        }
     } else {
         m_label->setText(text);
     }
@@ -360,12 +397,20 @@ void ToolRunStrip::refresh()
     } else if (m_bar->maximum() != 0) {
         m_bar->setRange(0, 0);
     }
-    m_cancel->setVisible(running && m_run->cancellable());
+    // A status-bar strip that keeps the reason of a failure offers to put it away.
+    const bool dismissable = up && terminal && m_compact;
+    m_cancel->setVisible((running && m_run->cancellable()) || dismissable);
     m_cancel->setEnabled(!m_run->cancelling());
-    if (m_run->cancelling())
+    if (dismissable) {
+        m_cancel->setText(tr("Dismiss"));
+        m_cancel->setToolTip(tr("Dismiss this message"));
+    } else if (m_run->cancelling()) {
         m_cancel->setText(tr("Cancelling…"));
-    else
+        m_cancel->setToolTip({});
+    } else {
         m_cancel->setText(tr("Cancel"));
+        m_cancel->setToolTip(tr("Stop this run"));
+    }
     m_label->setStyleSheet(m_run->state() == ToolRun::State::Failed
                                    ? u"QLabel { color: #d9534f; font-size: 10px; }"_s
                                    : VisivoTheme::infoKeyStyleSheet());

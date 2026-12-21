@@ -1146,7 +1146,7 @@ BackendOpenDatasetResult BackendClient::openDataset(const QString &path, bool al
     // A compressed FITS is decompressed first, as a task: a large .fits.gz
     // takes minutes, far beyond the open request's timeout. The open that
     // follows finds the decompressed copy in the backend's cache (issue #57).
-    if (!alreadyDecompressed && isCompressedFitsName(path)) {
+    if (!alreadyDecompressed && mayBeCompressedFits(path)) {
         const QString refusal = decompressForOpen(path);
         if (!refusal.isEmpty()) {
             result.error = refusal;

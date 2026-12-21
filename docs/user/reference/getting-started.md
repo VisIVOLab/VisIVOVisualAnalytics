@@ -129,9 +129,10 @@ Notes on what opens:
 - An image or cube in an extension HDU (ESO phase-3, APEX) opens from the
   first extension that holds data; the header viewer shows the primary cards
   beside it.
-- Compressed FITS (`.fits.gz`, fpack `.fz`) open directly. The first open
+- Compressed FITS (`.fits.gz`, fpack `.fz`, whatever the file is called: the backend reads the
+  content) open directly. The first open
   decompresses the file once into the backend's cache, behind a progress strip in the status bar
-  with *Cancel*; later opens are as fast as a plain file. The backend needs the
+  (*Decompressing name…*, with the percentage read) and *Cancel*; later opens are as fast as a plain file. The backend needs the
   full uncompressed size on its disk. fpack's default float quantisation is
   lossy: values differ from the original by a fraction of the noise.
 - A CASA image (the folder CASA writes, usually `name.image`, with `table.dat`
@@ -155,7 +156,8 @@ Notes on what opens:
   installed; HDF5 (IDIA schema) images are not covered. The backend needs the
   converted size on its disk.
 - While a file opens, the status bar shows *Opening name…* and then *Opened
-  name.* or *Could not open name.*
+  name.* or *Could not open name.* The reason of a failure stays in the status bar, cut to a
+  third of the window, until the next run or *Dismiss*; hover it for the whole text.
 
 ### Opening from the desktop or the command line
 

@@ -26,7 +26,10 @@ DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClien
                                                 const std::function<void()> &onTaskStarted)
 {
     DecompressBeforeOpenResult out;
-    if (!BackendClient::isCompressedFitsName(path))
+    // Asked of the backend for any FITS name, not only the ones that say "compressed": it
+    // decides by content, and a compressed file under another name (cube.gz.fits) would
+    // otherwise be decompressed inside the open request, with no "Decompressing" and no bar.
+    if (!BackendClient::mayBeCompressedFits(path))
         return out;
 
     // One at a time. The strip is not modal (below), so File ▸ Open stays
@@ -35,6 +38,10 @@ DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClien
     // Taken before the create request, which waits in an event loop too.
     static bool busy = false;
     if (busy) {
+        // An ordinary-looking name is not worth a refusal: the backend decompresses inside the
+        // open, as before this check existed.
+        if (!BackendClient::isCompressedFitsName(path))
+            return out;
         out.proceed = false;
         out.busy = true;
         out.error = u"Another file is being decompressed (progress and Cancel are in the status bar). "
@@ -50,6 +57,10 @@ DecompressBeforeOpenResult decompressBeforeOpen(ToolRun *run, const BackendClien
     if (isMissingTaskRoute(created) || BackendClient::decompressionAlreadyDone(created))
         return out;
     if (!created.valid || created.taskId.isEmpty()) {
+        // A name that did not say "compressed" was only asked about: whatever went wrong with
+        // the question, the open that follows is what it always was and says its own reason.
+        if (!BackendClient::isCompressedFitsName(path))
+            return out;
         out.proceed = false;
         out.error = created.error.isEmpty()
                 ? u"The backend did not start decompressing %1."_s.arg(QFileInfo(path).fileName())
