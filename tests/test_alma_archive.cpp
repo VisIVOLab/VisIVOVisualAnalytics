@@ -323,6 +323,7 @@ void TestAlmaArchive::aFetchedPathBelongsToTheBackendThatFetchedIt()
     const QString text = alma::backendChangedText(u"x.fits"_s, u"http://cluster.example"_s);
     QVERIFY(text.contains(u"x.fits"_s) && text.contains(u"http://cluster.example"_s));
     QVERIFY(text.contains(u"no longer the active backend"_s));
+    QVERIFY(!text.contains(u'\n'));   // one line: it goes on the window's strip (#1023)
 }
 
 void TestAlmaArchive::theWordsSayWhatIsNotKnown()

@@ -416,7 +416,7 @@ inline QString backendChangedText(const QString &name, const QString &fetchedOn)
 {
     return QStringLiteral("%1 was fetched by the backend at %2, which is no longer the active "
                           "backend, so it is not opened (the same path on the active one may "
-                          "be a different file).\n\nSwitch back to that backend and fetch it "
+                          "be a different file). Switch back to that backend and fetch it "
                           "again, or open the ALMA window anew on the active one.")
             .arg(name, fetchedOn);
 }

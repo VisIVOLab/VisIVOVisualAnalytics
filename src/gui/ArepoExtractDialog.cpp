@@ -7,6 +7,7 @@
 
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -183,8 +184,17 @@ void ArepoExtractDialog::onInspectFinished()
     setBusy(false);
     const BackendArepoInspectResult result = m_inspectWatcher.result();
     if (!result.valid) {
-        QMessageBox::warning(this, u"AREPO snapshot"_s, result.error);
-        reject();
+        // Said on the dialog's strip (red, full text on hover), not in a box that then closes the
+        // dialog: nothing can be extracted from a snapshot that cannot be read, so the Extract
+        // button stays off and the reason stays in view (#1023).
+        // The flag also gates the plan's refresh, which would switch Extract on again.
+        m_ytAvailable = false;
+        m_extractButton->setEnabled(false);
+        m_run->finish(m_run->begin(u"Reading the snapshot"_s), ToolRun::End::Failed,
+                      u"Could not read %1: %2"_s.arg(
+                              QFileInfo(m_path).fileName(),
+                              result.error.isEmpty() ? u"no detail from the backend"_s
+                                                     : result.error.simplified()));
         return;
     }
     applyInspection(result);
@@ -370,8 +380,9 @@ void ArepoExtractDialog::onExtractFinished(quint64 runId, const BackendArepoExtr
         return;   // the user stopped waiting (Cancel): the answer is not wanted
     setBusy(false);
     if (!result.valid) {
-        m_run->finish(runId, ToolRun::End::Failed);
-        QMessageBox::warning(this, u"AREPO snapshot"_s, result.error);
+        m_run->finish(runId, ToolRun::End::Failed,
+                      result.error.isEmpty() ? u"The extraction failed."_s
+                                             : result.error.simplified());
         return;
     }
     m_run->finish(runId, ToolRun::End::Done);

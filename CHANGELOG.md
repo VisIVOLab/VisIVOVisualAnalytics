@@ -13,6 +13,27 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### More failures on the strip instead of a box (#1023)
+
+- **"Backend not reachable" no longer opens a box.** Opening a catalogue, a VBT, a velocity field,
+  an AREPO snapshot, a PLUTO or AMR view, several files, a VLKB cutout or a SKAVA download now says
+  it on the status-bar strip (red, full text on hover, *Dismiss*), with the way out (start a local
+  backend or set a remote one in Settings). The text is one shared helper in `app/RecentReopen.h`,
+  also used by the open-by-path routes of #1021, unit-tested.
+- **Open failures of the same kind follow:** a VBT, velocity field, VLKB image or SKAVA dataset the
+  backend cannot open, a SKAVA dataset with no usable access URL or no backend on its node, a product
+  a task wrote, the gas phase diagram of a dataset, and the copy that could not be opened in a window
+  of the local backend.
+- **In the window that started it.** The ALMA archive window says a refused or failed fetch (also
+  "fetched on another backend than the active one") on its own strip beside the *Fetch and open*
+  button; the AREPO extraction dialog says a snapshot it cannot read or an extraction that failed on
+  its strip, and stays open instead of closing behind a box.
+- **Dialogs that stay, because the user chooses:** the ALMA large-file question, the AREPO "Open
+  the cubes now?", the SKAVA offer to register a backend or enter its token, the byte-order question
+  of a VBT, "Open on <cluster>", the viewer choice for an ambiguous file. The VLKB query and cutout
+  service errors, the SAMP connection and the Source Finding "open a cube first" are not open
+  failures and are unchanged.
+
 ### Open failures without a choice on the strip (#1021)
 
 - **No modal box for a failed open that has nothing to choose.** File not found (also a Recent
