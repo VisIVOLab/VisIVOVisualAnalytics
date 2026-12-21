@@ -78,3 +78,47 @@ void TestWindowGeometry::swapKeyboard_followsTheOldWindowAndTheApplication()
     QVERIFY(!takesKeyboard(false, false, true));
 }
 
+
+void TestWindowGeometry::viewerOpening_ultrawideIsNotFilled()
+{
+    // The report of #1019: 3440x1410 available, nothing saved.
+    const QRect screen(0, 25, 3440, 1410);
+    const QRect frame = visivo::windowgeom::viewerOpeningFrame(QRect(), screen);
+    QCOMPARE(frame.size(), QSize(1600, 1000));
+    QCOMPARE(frame.center(), screen.center());
+    QVERIFY(screen.contains(frame));
+}
+
+void TestWindowGeometry::viewerOpening_savedFrameThatFitsComesBack()
+{
+    const QRect screen(0, 25, 3440, 1410);
+    const QRect saved(300, 200, 1200, 800);
+    QCOMPARE(visivo::windowgeom::viewerOpeningFrame(saved, screen), saved);
+}
+
+void TestWindowGeometry::viewerOpening_savedFrameOffTheScreenIsDropped()
+{
+    const QRect screen(0, 25, 1920, 1055);
+    // Saved on a larger screen: partly outside this one.
+    const QRect offScreen(1500, 200, 1200, 800);
+    const QRect frame = visivo::windowgeom::viewerOpeningFrame(offScreen, screen);
+    QVERIFY(screen.contains(frame));
+    QCOMPARE(frame.center(), screen.center());
+    // A sliver is not a window the user meant to keep.
+    const QRect sliver(10, 40, 50, 50);
+    QVERIFY(visivo::windowgeom::viewerOpeningFrame(sliver, screen) != sliver);
+}
+
+void TestWindowGeometry::viewerOpening_smallScreenTakesEightyPercentAndMinimumWins()
+{
+    const QRect laptop(0, 25, 1440, 875);
+    QCOMPARE(visivo::windowgeom::viewerOpeningFrame(QRect(), laptop).size(), QSize(1152, 700));
+    // A window that cannot shrink below 1300x800 gets that, and still lies on the screen.
+    const QRect frame = visivo::windowgeom::viewerOpeningFrame(QRect(), laptop, QSize(1300, 800));
+    QCOMPARE(frame.size(), QSize(1300, 800));
+    QVERIFY(laptop.contains(frame));
+    // A minimum larger than the screen is cut to it.
+    QCOMPARE(visivo::windowgeom::viewerOpeningFrame(QRect(), laptop, QSize(3000, 3000)).size(), laptop.size());
+    // No screen known: the saved frame as it is.
+    QCOMPARE(visivo::windowgeom::viewerOpeningFrame(QRect(5, 5, 600, 500), QRect()), QRect(5, 5, 600, 500));
+}

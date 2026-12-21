@@ -31,6 +31,12 @@ public:
     /// set changes.
     void setHiddenEntries(const QSet<int> *hidden);
     void hiddenEntriesChanged();
+    /// The source the window has chosen (-1 for none): its row is drawn with a cyan tint and
+    /// bold text, whether or not the table has the keyboard focus, so the choice made on the
+    /// image reads in the table as the cyan marker does on the image (#1019). The selection
+    /// of the view stays what Show only / Hide selected act on.
+    void setChosenEntry(int entry);
+    int chosenEntry() const { return m_chosen; }
     /// False when no source has a size: the Size and Angle columns are then not there
     /// (a point catalogue, a cross-match).
     bool hasSizeColumns() const { return m_hasSizes; }
@@ -89,6 +95,7 @@ private:
     QString m_frameLabel;
     QStringList m_extraFields;
     const QSet<int> *m_hidden{ nullptr };
+    int m_chosen{ -1 };
     bool m_hasSizes{ true };
 };
 

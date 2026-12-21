@@ -2,16 +2,18 @@
 #define WINDOWPLACEMENT_H
 
 // WindowPlacement.h
-// Shows a viewer window maximised on the screen it was asked for from, and keeps
-// it inside that screen whatever its content asks for (issue #637). The rule is
-// app/WindowGeometry.h; this is its application to a widget.
+// Shows a viewer window at a bounded size on the screen it was asked for from, and
+// keeps it inside that screen whatever its content asks for (issues #637, #1019).
+// The rules are in app/WindowGeometry.h; this is their application to a widget.
 
 #include "app/WindowGeometry.h"
 
 #include <QApplication>
+#include <QEvent>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QScreen>
+#include <QSettings>
 #include <QTimer>
 #include <QWidget>
 
@@ -93,14 +95,77 @@ inline void placeDialogInScreen(QWidget *dialog)
     dialog->setGeometry(windowgeom::dialogRect(dialog->size(), available, around));
 }
 
-/// Show @p win maximised on @p screen, its normal geometry on that screen, and
-/// pulled back inside it if the system leaves it partly outside.
-inline void showMaximisedOn(QWidget *win, QScreen *screen)
+/// Remembers where the user leaves a viewer window, per kind of window, so the next one
+/// of that kind opens there. Parented to the window; it acts when the window closes.
+class ViewerFrameKeeper : public QObject
+{
+public:
+    ViewerFrameKeeper(QWidget *win, const QString &key) : QObject(win), m_key(key) {}
+
+    static QString settingsKey(const QWidget *win)
+    {
+        return QStringLiteral("ViewerWindows/") + QString::fromLatin1(win->metaObject()->className())
+               + QStringLiteral("/frame");
+    }
+
+    static QRect saved(const QWidget *win)
+    {
+        return QSettings().value(settingsKey(win)).toRect();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Close) {
+            if (auto *win = qobject_cast<QWidget *>(watched); win && !win->isFullScreen()) {
+                // The normal frame, so a window closed zoomed comes back un-zoomed.
+                const QRect frame = win->normalGeometry();
+                if (frame.isValid())
+                    QSettings().setValue(m_key, frame);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QString m_key;
+};
+
+/// Have the frame of @p win remembered when it closes (once: a second call changes nothing).
+/// A window that takes the place of another (WindowSwap) is not shown through showViewerOn
+/// and asks for this itself.
+inline void rememberViewerFrame(QWidget *win)
+{
+    const QString name = QStringLiteral("viewerFrameKeeper");
+    if (!win || win->findChild<QObject *>(name, Qt::FindDirectChildrenOnly))
+        return;
+    auto *keeper = new ViewerFrameKeeper(win, ViewerFrameKeeper::settingsKey(win));
+    keeper->setObjectName(name);
+    win->installEventFilter(keeper);
+}
+
+/// Show a viewer window on @p screen: where the last window of its kind was left when
+/// that frame fits the screen, else at a bounded default size centred on it (not the
+/// whole screen: #1019). It is pulled back inside the screen if the system leaves it
+/// partly outside, and its frame is remembered when it closes.
+inline void showViewerOn(QWidget *win, QScreen *screen)
 {
     if (!win)
         return;
-    const QRect available = placeInside(win, screen);
-    win->showMaximized();
+    const QRect available = screen ? screen->availableGeometry() : QRect();
+    if (available.isEmpty()) {
+        win->show();
+        return;
+    }
+    // What the window needs is its explicit minimum or what its layout asks for.
+    const QSize need = win->minimumSize().expandedTo(win->minimumSizeHint());
+    const QSize room = windowgeom::minimumOn(need, available);
+    if (room != need)
+        win->setMinimumSize(room);
+    win->setScreen(screen);
+    win->setGeometry(windowgeom::viewerOpeningFrame(ViewerFrameKeeper::saved(win), available, room));
+    rememberViewerFrame(win);
+    win->show();
     pullBackInside(win, available);
 }
 

@@ -376,3 +376,24 @@ void TestCatalogueColumns::tableFollowsShowOnlyAndShowAll()
     QCOMPARE(model.data(model.index(0, 0)).toString(), u"A"_s);
     QVERIFY(!model.data(model.index(2, 0), Qt::ForegroundRole).isValid());
 }
+
+void TestCatalogueColumns::tableTintsTheChosenSourcesRow()
+{
+    const std::vector<CatalogueOverlayEntry> entries{ marker(u"A"_s, 1, 2), marker(u"B"_s, 3, 4) };
+    CatalogueTableModel model;
+    model.setEntries(&entries);
+    QVERIFY(!model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    model.setChosenEntry(1);
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
+    QVERIFY(model.data(model.index(1, 3), Qt::BackgroundRole).isValid());   // the whole row
+    QVERIFY(model.data(model.index(1, 0), Qt::FontRole).value<QFont>().bold());
+    QVERIFY(!model.data(model.index(0, 0), Qt::BackgroundRole).isValid());
+    // Another source, then none: the old row is let go.
+    model.setChosenEntry(0);
+    QVERIFY(!model.data(model.index(1, 0), Qt::BackgroundRole).isValid());
+    model.setChosenEntry(-1);
+    QVERIFY(!model.data(model.index(0, 0), Qt::BackgroundRole).isValid());
+    QVERIFY(!model.data(model.index(0, 0), Qt::FontRole).isValid());
+}

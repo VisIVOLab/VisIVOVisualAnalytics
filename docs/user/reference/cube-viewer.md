@@ -4,6 +4,9 @@ The cube viewer shows a 3-D FITS cube, usually two sky axes and one spectral
 axis (frequency, optical or radio velocity), as a volume and as 2-D channels,
 and holds the tools that work on it. It opens by itself when you open a file
 the backend recognises as a cube (*File ▸ Open…*, or *Open…* in the Data Hub).
+A viewer window opens at most 1600 × 1000 points (80 % of the screen when that is smaller),
+centred on the screen of the Data Hub, or where you last left a window of its kind when that
+place is still on the screen; zoom or resize it as you like.
 
 For a walk-through, see [First steps](../use-cases/01-first-steps.md); for
 moments and PV diagrams, [Moment maps and PV diagrams](../use-cases/03-moments-and-pv.md);
@@ -715,6 +718,9 @@ the same sky grid and on the 3-D cutting plane. See
 *Clear Catalogue Overlay*: sources from a CSV/TSV table drawn on the slice and
 on moment maps. Needs a celestial WCS. A `.reg` or `.crtf` file chosen here is
 read as regions. See [Catalogues and HiPS](catalogues-hips.md).
+
+The source you click on the slice is cyan there and its row in the Catalogue table is tinted cyan
+and bold, however the table was last used; the choice follows a Cmd-click and a click on empty sky.
 
 To keep only some sources on the slice, pick rows of the Catalogue table (Cmd-click, Ctrl on
 Linux and Windows, or Shift-click) and right-click for *Show only selected (N)*, *Hide selected

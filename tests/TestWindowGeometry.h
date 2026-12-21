@@ -16,6 +16,10 @@ private slots:
     void aWindowOutsideTheScreenIsMovedIn();
     void noScreenLeavesTheWindowAlone();
     void aMinimumLargerThanTheScreenIsLoweredToIt();
+    void viewerOpening_ultrawideIsNotFilled();
+    void viewerOpening_savedFrameThatFitsComesBack();
+    void viewerOpening_savedFrameOffTheScreenIsDropped();
+    void viewerOpening_smallScreenTakesEightyPercentAndMinimumWins();
     void swapFrame_zoomedOrFullScreenWindowTakesTheNormalFrame();
     void swapKeyboard_followsTheOldWindowAndTheApplication();
 };

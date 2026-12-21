@@ -1118,6 +1118,7 @@ void vtkWindowCube::refreshCatalogueTable()
         this->catalogueTableModel->setExtraFields(this->catalogueOverlayExtraFields);
         this->catalogueTableModel->setEntries(&this->catalogueOverlayEntries);
         this->catalogueTableModel->setHiddenEntries(&this->catalogueOverlayHidden);
+        this->catalogueTableModel->setChosenEntry(this->selectedCatalogueSourceIndex);
     }
     this->refreshCatalogueLayerLabel();
     if (this->catalogueDock) {
@@ -1145,6 +1146,9 @@ void vtkWindowCube::setSelectedCatalogueSourceIndex(int index)
     }
 
     this->selectedCatalogueSourceIndex = index;
+    // The chosen row is tinted in the table, whoever made the choice (slice, table, Cmd-click, clear).
+    if (this->catalogueTableModel)
+        this->catalogueTableModel->setChosenEntry(index);
     // A plain selection is one source: the ones picked together are let go (#974).
     if (!this->m_catalogueSelectionFromTable && !this->m_catalogueCmdPick)
         this->m_cataloguePicked.clear();

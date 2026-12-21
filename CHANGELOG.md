@@ -13,6 +13,18 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
+### Three small UI gaps (#1019)
+
+- **Window size on open.** A viewer window (image, cube, catalogue, VBT) no longer opens as large as
+  the whole screen: it opens where the last window of its kind was left when that place is still on
+  the screen, else at most 1600 x 1000 (or 80% of the screen, whichever is smaller) centred on the
+  Data Hub's screen. One shared helper (`showViewerOn`, rule in `app/WindowGeometry.h`) serves every
+  viewer.
+- **Cube catalogue table.** The chosen source's row is tinted cyan and bold in the table, as the
+  cyan marker is on the slice, whoever made the choice (slice click, table, Cmd-click, clear).
+- **Publication figure.** A text annotation near the picture's edge is shown whole in the preview and
+  in the export (it was cut at the axes box: "EDI"); a cropped export counts it in its box.
+
 ### Fixes from the review of merges #955-#973 (#1016)
 
 - **Catalogue table (cube).** The right-click menu is owned by nothing but the handler, so a window

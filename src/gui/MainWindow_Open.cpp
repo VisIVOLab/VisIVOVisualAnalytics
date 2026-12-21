@@ -1533,9 +1533,10 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         // The old output's dataset is not closed here: the old window holds it
         // and lets go when it is destroyed, which closes it unless another
         // window or dialog still uses it (DatasetHolds, #683).
+        visivo::rememberViewerFrame(stepped);
         stepped->takeSeriesPlace(replacing);
     } else {
-        visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+        visivo::showViewerOn(win, visivo::screenForNewWindow(this));
         win->raise();
         win->activateWindow();
     }
@@ -1630,7 +1631,7 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
     if (this->recentMgr)
         this->recentMgr->record(backendPath, displayName, u"image"_s);
 
-    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+    visivo::showViewerOn(win, visivo::screenForNewWindow(this));
     win->raise();
     win->activateWindow();
     return win;
@@ -1757,7 +1758,7 @@ vtkWindowCatalogue3D *MainWindow::doOpenCataloguePath(const QString &filepath,
     // A row the user picks is highlighted in the SAMP tools that hold the table.
     QObject::connect(win, &vtkWindowCatalogue3D::sampRowActivated,
                      this, &MainWindow::sendSampRowHighlight);
-    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+    visivo::showViewerOn(win, visivo::screenForNewWindow(this));
     win->raise();
     win->activateWindow();
 
@@ -2681,7 +2682,7 @@ void MainWindow::doOpenVbtPath(const QString &headerPath, bool userStarted)
                                      });
                     win = vbtWin;
                 }
-                visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+                visivo::showViewerOn(win, visivo::screenForNewWindow(this));
                 win->raise();
                 win->activateWindow();
                 busy->finish(visivo::BusyOutcome::Done);

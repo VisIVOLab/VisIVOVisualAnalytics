@@ -1502,7 +1502,7 @@ def test_a_note_without_the_zoom_keeps_its_size_in_points():
     assert ax.texts[0].get_fontsize() == 17
 
 
-def test_a_note_is_clipped_and_does_not_move_the_layout():
+def test_a_note_is_not_clipped_and_does_not_move_the_layout():
     from app.figure_overlays import draw_regions
     from matplotlib.backends.backend_agg import FigureCanvasAgg
 
@@ -1511,7 +1511,7 @@ def test_a_note_is_clipped_and_does_not_move_the_layout():
     before = ax.get_tightbbox(renderer).bounds
     draw_regions(ax, [{**_text_region(fontsize=200, halo=True), "center": [49.0, 49.0]},
                       _vector_region(color="#ffffff", head_size=8.0)])
-    assert ax.texts[0].get_clip_on() and not ax.texts[0].get_in_layout()
+    assert not ax.texts[0].get_clip_on() and not ax.texts[0].get_in_layout()
     assert ax.get_tightbbox(renderer).bounds == pytest.approx(before)
 
 
@@ -1684,6 +1684,56 @@ def test_a_cropped_figure_holds_region_labels_and_imported_text():
         box = text.get_window_extent(renderer).transformed(fig.dpi_scale_trans.inverted())
         assert crop.x0 <= box.x0 + 1e-6 and crop.x1 >= box.x1 - 1e-6
         assert crop.y0 <= box.y0 + 1e-6 and crop.y1 >= box.y1 - 1e-6
+
+
+def _note_figure(x_pix: float):
+    """A 4 x 3 in figure whose picture is 50 x 50 px, with a styled text note at @p x_pix."""
+    from matplotlib.figure import Figure
+
+    from app.figure_overlays import draw_regions
+
+    fig = Figure(figsize=(4.0, 3.0), dpi=100)
+    ax = fig.add_axes([0.1, 0.1, 0.5, 0.8])
+    ax.imshow(np.zeros((50, 50)), cmap="gray")
+    region = {"shape": "text", "frame": "image", "unit": "pix", "center": [x_pix, 25.0],
+              "text": "EDITED NEAR THE EDGE",
+              "props": {"color": "#ff0000", "fontsize": 14, "halo": False}}
+    draw_regions(ax, [region])
+    return fig, ax
+
+
+def _red_columns(fig, **kwargs) -> tuple[int, np.ndarray]:
+    """Width of the saved image and the x pixels where red text is drawn."""
+    import matplotlib.image as mpimg
+
+    from app.publication_figure import _save_kwargs
+
+    buf = io.BytesIO()
+    fig.savefig(buf, **_save_kwargs(fig, 100, "png", kwargs.get("crop", False)))
+    picture = mpimg.imread(io.BytesIO(buf.getvalue()), format="png")[..., :3]
+    red = (picture[..., 0] > 0.8) & (picture[..., 1] < 0.3) & (picture[..., 2] < 0.3)
+    return picture.shape[1], np.flatnonzero(red.any(axis=0))
+
+
+def test_a_text_annotation_near_the_edge_is_not_cut_at_the_axes():
+    # A note that starts inside the picture and runs past its right edge was cut at the axes
+    # box ("EDI" for a longer word, #1019): its letters reach the figure beyond the box.
+    fig, ax = _note_figure(40.0)
+    assert not ax.texts[0].get_clip_on()
+    _, columns = _red_columns(fig)
+    axes_right = int(ax.get_window_extent().x1)
+    assert columns.size and columns.max() > axes_right + 5
+
+
+def test_a_text_annotation_past_the_figure_is_inside_a_cropped_export():
+    # With Crop the canvas is the tight box of what is drawn: a note out of the layout is named
+    # as an extra artist, so the crop grows to hold it whole (the last letter is not cut).
+    fig, _ = _note_figure(48.0)
+    width, columns = _red_columns(fig, crop=True)
+    plain_width, plain = _red_columns(fig, crop=False)
+    assert width > 0 and columns.max() < width - 1
+    # The same letters are drawn in the uncropped figure, which is cut at its own edge.
+    assert plain.max() >= plain_width - 2
 
 
 def test_an_arrow_dashed_in_the_window_keeps_its_screen_lengths_at_any_zoom():
