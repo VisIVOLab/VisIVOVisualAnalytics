@@ -9,8 +9,10 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QStatusBar>
 #include <QVBoxLayout>
 
@@ -344,6 +346,21 @@ QString ToolRunStrip::labelText() const
 QString ToolRunStrip::labelToolTip() const
 {
     return m_label->toolTip();
+}
+
+void ToolRunStrip::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // Only ever put away, never brought up: the strip is shown by refresh() when the run has
+    // something to say, and a show from outside must not undo a fold. Queued: hiding inside the
+    // show that is being delivered would fight the caller's.
+    QPointer<ToolRunStrip> self(this);
+    QMetaObject::invokeMethod(this, [self]() {
+        if (self && self->m_run && !self->m_run->running()
+            && self->m_run->state() != ToolRun::State::Failed
+            && self->m_run->state() != ToolRun::State::Cancelled)
+            self->hide();
+    }, Qt::QueuedConnection);
 }
 
 void ToolRunStrip::refresh()

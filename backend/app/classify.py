@@ -355,6 +355,11 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     # A volume opens as a cube, read in place, as a FITS cube is (issue #83);
     # a table of points in the 3-D catalogue viewer.
     if suffix == ".head" or stem_suffixes.endswith(".bin.head"):
+        from .volume_source import vbt_missing_data  # noqa: PLC0415
+        missing = vbt_missing_data(path)
+        if missing:
+            # A header alone is not a table: say what is missing, not "unsupported type".
+            return _result("vbt", "unsupported", True, missing)
         return _classify_vbt(path, "VisIVO Binary Table header.")
     if suffix == ".bin" and path.with_suffix(".bin.head").exists():
         # The opener parses the header, not the binary: hand it the sidecar.

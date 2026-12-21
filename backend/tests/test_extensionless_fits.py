@@ -136,3 +136,14 @@ async def test_an_extensionless_file_that_is_not_fits_stays_unsupported(
     resp = await client.post("/v1/datasets/open", json={"path": str(path)}, headers=auth_headers)
     body = resp.json()
     assert not body["valid"] and body["error"].startswith("Unsupported file type")
+
+
+@pytest.mark.asyncio
+async def test_a_vbt_header_without_its_data_file_says_so(client: AsyncClient, auth_headers, tmp_path):
+    """Not "Unsupported file type": the header is fine and its .bin is gone."""
+    head = tmp_path / "sim.bin.head"
+    head.write_text("float\n1\n8 2 2 2 1 1 1\nlittle\nrho\n")
+    resp = await client.post("/v1/datasets/open", json={"path": str(head)}, headers=auth_headers)
+    body = resp.json()
+    assert not body["valid"]
+    assert body["error"] == "The data file sim.bin next to the header is missing."

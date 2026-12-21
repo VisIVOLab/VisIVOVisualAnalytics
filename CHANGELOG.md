@@ -28,6 +28,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   "fetched on another backend than the active one") on its own strip beside the *Fetch and open*
   button; the AREPO extraction dialog says a snapshot it cannot read or an extraction that failed on
   its strip, and stays open instead of closing behind a box.
+- **A VBT header whose data file is gone says so.** `x.bin.head` without `x.bin` now reports "The
+  data file x.bin next to the header is missing." (classifier and open route), not "Unsupported file
+  type".
+- **A failure put away stays away.** A status-bar strip folded away for a long message no longer
+  comes back empty when the message goes if its failure was dismissed meanwhile.
 - **Dialogs that stay, because the user chooses:** the ALMA large-file question, the AREPO "Open
   the cubes now?", the SKAVA offer to register a backend or enter its token, the byte-order question
   of a VBT, "Open on <cluster>", the viewer choice for an ambiguous file. The VLKB query and cutout

@@ -205,6 +205,20 @@ def is_vbt(path: str | Path) -> bool:
         return False
 
 
+def vbt_missing_data(path: str | Path) -> str | None:
+    """What to say when ``path`` is a VBT header (``x.bin.head``) and the data
+    file beside it (``x.bin``) is not there; None for anything else. Without
+    the data file nothing recognises the pair, and the generic "unsupported
+    file type" would send the user looking for a format problem."""
+    text = str(split_order(path)[0])
+    if not text.endswith(".head"):
+        return None
+    data = Path(text[: -len(".head")])
+    if data.exists():
+        return None
+    return f"The data file {data.name} next to the header is missing."
+
+
 def vbt_volume_header(path: str | Path, order: str | None = None) -> dict:
     header = parse_vbt_header(vbt_head(path), order)
     if header["kind"] != "volume":

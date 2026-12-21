@@ -305,6 +305,12 @@ async def open_dataset(
             why = await asyncio.to_thread(why_not_pluto, str(path), None, _within_data_roots)
             if why:
                 return OpenDatasetResponse(valid=False, error=f"PLUTO output: {why}")
+    if vbt is None and pluto is None:
+        # A VBT header whose data file is missing: say so, not "unsupported file type".
+        from ..volume_source import vbt_missing_data  # noqa: PLC0415
+        missing = vbt_missing_data(path)
+        if missing:
+            return OpenDatasetResponse(valid=False, error=missing)
     if vbt is None and pluto is None and (field is not None
                                           or not _is_supported_dataset(path)):
         return OpenDatasetResponse(
