@@ -41,6 +41,7 @@ inline bool sendToScrollArea(const QWheelEvent *e, QWidget *from)
     const QPointF local = viewport->mapFromGlobal(e->globalPosition());
     QWheelEvent copy(local, e->globalPosition(), e->pixelDelta(), e->angleDelta(), e->buttons(),
                      e->modifiers(), e->phase(), e->inverted(), e->source(), e->pointingDevice());
+    copy.setTimestamp(e->timestamp());
     QCoreApplication::sendEvent(viewport, &copy);
     return true;
 }

@@ -2593,6 +2593,8 @@ void ProfileWidget::applyPlotTheme(bool dark)
     applyToPlot(ui->plot1);
     applyToPlot(ui->plot2);
     this->restyleFit();   // the fit total follows the plot's ink
+    if (ui->plot1)
+        ui->plot1->replot();   // applyToPlot replotted before the fit's pens changed
 }
 
 // Helper: run a native (macOS Finder, Windows Explorer, etc.) Save dialog

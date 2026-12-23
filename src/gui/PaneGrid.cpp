@@ -462,8 +462,8 @@ bool PaneGrid::dock(int slot)
 
 bool PaneGrid::detachRow()
 {
-    if (!m_state.canDetachRow() || !m_row.frame || !m_rowOuter)
-        return false;
+    if (!m_state.canDetachRow() || !m_row.frame || !m_rowOuter || m_row.frame->isHidden())
+        return false;   // a shut row has nothing to pop out
     // The row is never one of the slots: its container is the outer splitter alone.
     if (!detachFrame(m_row, m_rowOuter, nullptr, m_rowTitle, m_rowTitle, u"detachedRow"_s,
                      [this]() { dockRow(); }))
