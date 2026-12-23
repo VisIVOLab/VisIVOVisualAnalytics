@@ -555,6 +555,11 @@ it has shown for its variable and scale.)
   range across channels instead of stretching each channel to its own range.
   *Cube range* sets the range to the whole loaded cube. Choosing any range
   yourself turns the option on; *Reset* returns to per-channel ranges.
+- Left-dragging on the 2-D Slice changes its colour range, as in the image
+  viewer and the product panes: horizontally the width of the range,
+  vertically its centre. The colour bar and the *Clip* fields follow, and the
+  range stays across channels until *Reset*. With *Extract Spectrum* or a
+  drawing tool armed, the drag belongs to the tool.
 
 ## Tools
 

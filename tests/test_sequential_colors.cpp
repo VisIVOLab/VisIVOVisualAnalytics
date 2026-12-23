@@ -4,6 +4,8 @@
 #include "SequentialColorTables.h"
 #include "WindowLevelDrag.h"
 
+#include <QDir>
+#include <QFile>
 #include <QtTest>
 
 #include <cmath>
@@ -122,6 +124,23 @@ void TestSequentialColors::shiftPansOnlyWithoutAToolArmed()
     QVERIFY(!shiftPansPress(false, false, false));   // a plain press sets the colour range
     QVERIFY(!shiftPansPress(true, true, false));     // ctrl+shift is not a pan
     QVERIFY(!shiftPansPress(true, false, true));     // the armed tool owns the press
+}
+
+// A plain vtkInteractorStyleImage windows the image property, which the colour bar and the Clip
+// fields never show (#1034). The test binary has no VTK, so the cube's sources are read.
+void TestSequentialColors::theCubeWindowInstallsNoPlainImageStyle()
+{
+    const QDir gui(QStringLiteral(VISIVO_REPO_ROOT "/src/gui"));
+    const QStringList files = gui.entryList({ QStringLiteral("vtkWindowCube*.cpp") }, QDir::Files);
+    QVERIFY(!files.isEmpty());
+    for (const QString &name : files) {
+        QFile file(gui.filePath(name));
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(name));
+        const QByteArray text = file.readAll();
+        QVERIFY2(!text.contains("vtkNew<vtkInteractorStyleImage>")
+                         && !text.contains("vtkSmartPointer<vtkInteractorStyleImage>::New"),
+                 qPrintable(name));
+    }
 }
 
 void TestSequentialColors::aVerticalDragMovesTheLevelAndKeepsTheWindow()

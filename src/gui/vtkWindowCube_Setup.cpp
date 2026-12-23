@@ -1315,8 +1315,8 @@ void vtkWindowCube::setupSliceRenderer()
     ui->vtkImage->setRenderWindow(this->sliceWin);
     ui->vtkImage->setEnableTouchEventProcessing(false);
 
-    vtkNew<vtkInteractorStyleImage> style;
-    this->sliceWin->GetInteractor()->SetInteractorStyle(style);
+    this->sliceWin->GetInteractor()->SetInteractorStyle(
+            this->makeImageInteractorStyle(this->sliceWin->GetInteractor()));
     this->sliceWin->GetInteractor()->AddObserver(vtkCommand::MouseMoveEvent, this,
                                                  &vtkWindowCube::mouseCallback);
     this->sliceWin->GetInteractor()->AddObserver(vtkCommand::LeftButtonPressEvent, this,
@@ -1650,8 +1650,7 @@ void vtkWindowCube::setupMomentRenderer()
     iren->AddObserver(vtkCommand::LeftButtonDoubleClickEvent, this, &vtkWindowCube::finalizePvInteraction);
     iren->AddObserver(vtkCommand::LeftButtonDoubleClickEvent, this, &vtkWindowCube::finalizePvInteraction);
 
-    vtkNew<vtkInteractorStyleImage> style;
-    iren->SetInteractorStyle(style);
+    iren->SetInteractorStyle(this->makeImageInteractorStyle(iren));
 
     if (!vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0))) {
         this->momentDisplaySource->SetOutput(createPlaceholderImageData());
