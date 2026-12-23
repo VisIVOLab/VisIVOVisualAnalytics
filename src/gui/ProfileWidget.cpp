@@ -1453,14 +1453,12 @@ void ProfileWidget::clearFitOverlay()
 
 QColor ProfileWidget::fitTotalColour() const
 {
-    // From the canvas actually painted, not the theme flag: the spectrum plot can be light
-    // while the app theme reads dark, and white ink on it was invisible.
+    // The plot's own ink decides, not the theme flag: an embedded plot may never have had a
+    // theme applied (no axis-rect brush, the flag still at its default), and white ink on its
+    // light canvas was invisible. Light tick labels mean a dark canvas.
     bool darkPlot = m_darkTheme;
-    if (ui->plot1 && ui->plot1->axisRect()) {
-        const QColor bg = ui->plot1->axisRect()->backgroundBrush().color();
-        if (bg.isValid() && ui->plot1->axisRect()->backgroundBrush().style() != Qt::NoBrush)
-            darkPlot = bg.lightnessF() < 0.5;
-    }
+    if (ui->plot1 && ui->plot1->xAxis)
+        darkPlot = ui->plot1->xAxis->tickLabelColor().lightnessF() > 0.5;
     const auto c = visivo::spectrumrow::fitTotalRgb(darkPlot);
     return QColor(c[0], c[1], c[2]);
 }
