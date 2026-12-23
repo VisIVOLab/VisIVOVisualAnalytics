@@ -79,6 +79,11 @@ void vtkWindowCube::setupLineFitTool()
     });
     QObject::connect(m_lineFitSettings, &LineFitSettings::saveRequested, this,
                      &vtkWindowCube::saveLineFitTable);
+    QObject::connect(m_lineFitSettings, &LineFitSettings::showResidualChanged, this,
+                     [this](bool on) {
+        if (m_lineFitTarget)
+            m_lineFitTarget->setResidualShown(on);
+    });
     QObject::connect(m_lineFitSettings, &LineFitSettings::pickRequested, this,
                      [this](int index, bool on) {
         if (!m_lineFitTarget)
@@ -104,6 +109,8 @@ void vtkWindowCube::refreshLineFitTarget()
             QObject::disconnect(c);
         m_lineFitConnections.clear();
         m_lineFitTarget = target;
+        if (target)   // the choice of the fit block holds for whichever pane is fitted
+            target->setResidualShown(m_lineFitSettings->showResidual());
         m_lineFitSettings->setPicking(-1);
         m_lineFitSettings->clearResult();
         if (target) {

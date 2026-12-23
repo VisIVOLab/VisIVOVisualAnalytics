@@ -45,6 +45,8 @@ public:
     void setAvailable(bool available, const QString &reason = {});
     void setBusy(bool busy);
     void setHasFit(bool hasFit);
+    /// The "Show residual" check box: the strip under the profile (kept between sessions).
+    bool showResidual() const;
 
     /// A range dragged out on the profile for component @p index (0-based).
     void setRange(int index, double lo, double hi);
@@ -61,6 +63,8 @@ signals:
     void fitRequested();
     void clearRequested();
     void saveRequested();
+    /// "Show residual" was ticked or cleared.
+    void showResidualChanged(bool shown);
     /// The user asked to drag a range for component @p index (on) or let go (off).
     void pickRequested(int index, bool on);
 
@@ -94,6 +98,7 @@ private:
     QPointer<QPushButton> m_fit;
     QPointer<QPushButton> m_clear;
     QPointer<QPushButton> m_save;
+    QPointer<QCheckBox> m_showResidual;
     QPointer<QLabel> m_summary;
     QPointer<QLabel> m_warning;
     QPointer<QTableWidget> m_table;

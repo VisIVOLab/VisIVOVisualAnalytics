@@ -11,6 +11,7 @@
 #include "app/SelectionStatistics.h"
 #include "app/TaskQuitDrain.h"
 
+#include "WheelToScrollArea.h"
 #include "qcustomplot.h"
 #include "ResultPlotRow.h"
 #include "theme/VisivoTheme.h"
@@ -107,6 +108,7 @@ QCustomPlot *newPlot(QWidget *parent)
 {
     auto *plot = new QCustomPlot(parent);
     plot->setMinimumHeight(300);
+    visivo::wheel::forwardWheelToScrollArea(plot);   // the page scrolls under the pointer (#1027)
     return plot;
 }
 

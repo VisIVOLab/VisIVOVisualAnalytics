@@ -186,8 +186,15 @@ void PaneGrid::buildRow(QSplitter *outer)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
 
-    const HeaderParts parts = makeHeader(frame, /*withDetach=*/false);
+    const HeaderParts parts = makeHeader(frame, /*withDetach=*/true);
     QObject::connect(parts.maxBtn, &QToolButton::clicked, this, [this]() { emit rowMaximiseToggled(); });
+    // The same pop-out as a pane's (#1025): to a window, and back with the same button.
+    QObject::connect(parts.detachBtn, &QToolButton::clicked, this, [this]() {
+        if (rowDetached())
+            dockRow();
+        else
+            detachRow();
+    });
     // A row is shut with its own button: it has no slot to be emptied from.
     auto *close = new QToolButton(parts.header);
     close->setText(u"✕"_s);
@@ -215,7 +222,9 @@ void PaneGrid::buildRow(QSplitter *outer)
     m_row.viewHostLayout = vhl;
     m_row.controls = parts.controls;
     m_row.maxBtn = parts.maxBtn;
+    m_row.detachBtn = parts.detachBtn;
     m_rowClose = close;
+    m_rowOuter = outer;
 
     outer->addWidget(frame);
     // The row does not stretch with the window (the panes take the difference); the window
@@ -230,8 +239,12 @@ void PaneGrid::setRowVisible(bool visible)
 {
     if (!m_row.frame)
         return;
-    if (!visible && m_rowMaximised)
-        setRowMaximised(false);
+    if (!visible) {
+        // A row that is shut is shut where it belongs: out of its window first.
+        dockRow();
+        if (m_state.rowMaximised)
+            setRowMaximised(false);
+    }
     m_row.frame->setVisible(visible);
 }
 
@@ -242,9 +255,9 @@ void PaneGrid::styleRow(bool active)
 
 void PaneGrid::setRowMaximised(bool on)
 {
-    if (!m_row.frame || on == m_rowMaximised)
+    if (!m_row.frame || on == m_state.rowMaximised || (on && !m_state.canMaximiseRow()))
         return;
-    m_rowMaximised = on;
+    m_state.rowMaximised = on;
     if (m_main)
         m_main->setVisible(!on);
     if (m_row.maxBtn) {
@@ -265,7 +278,7 @@ void PaneGrid::addHeaderWidget(int slot, QWidget *w)
     h->insertWidget(at >= 0 ? at : h->count(), w);
 }
 
-QWidget *PaneGrid::makeDetachPlaceholder(int slot)
+QWidget *PaneGrid::makeDetachPlaceholder(const QString &titleText, std::function<void()> bringBack)
 {
     // Occupies the grid slot while the pane lives in its own window — SAME chrome as a pane
     // (paneFrame border + dark body + a header bar with the title) so it reads as the
@@ -290,7 +303,7 @@ QWidget *PaneGrid::makeDetachPlaceholder(int slot)
     auto *dot = new QLabel(u"○"_s, hdr);
     dot->setStyleSheet(u"font-size:9px; color:#3A4247;"_s);
     h->addWidget(dot);
-    auto *title = new QLabel(QStringLiteral("Pane %1 · detached").arg(slot + 1), hdr);
+    auto *title = new QLabel(titleText + u" · detached"_s, hdr);
     title->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;"
                                         "font-weight:700;").arg(fg));
     h->addWidget(title);
@@ -310,7 +323,7 @@ QWidget *PaneGrid::makeDetachPlaceholder(int slot)
     row->addStretch(1);
     auto *btn = new QPushButton(u"Bring back"_s, body);
     btn->setCursor(Qt::PointingHandCursor);
-    QObject::connect(btn, &QPushButton::clicked, this, [this, slot]() { dock(slot); });
+    QObject::connect(btn, &QPushButton::clicked, this, [bringBack]() { bringBack(); });
     row->addWidget(btn);
     row->addStretch(1);
     bv->addSpacing(8);
@@ -320,64 +333,116 @@ QWidget *PaneGrid::makeDetachPlaceholder(int slot)
     return ph;
 }
 
-bool PaneGrid::detach(int slot)
+bool PaneGrid::detachFrame(Slot &s, QSplitter *col, QSplitter *also, const QString &placeholderTitle,
+                           const QString &windowTitle, const QString &objectName,
+                           std::function<void()> bringBack)
 {
-    // Refused while out already, and while maximised: maximise + detach don't compose.
-    if (!m_state.canDetach(slot) || !m_slots[slot].frame)
+    if (!s.frame || !col)
         return false;
-    QSplitter *col = columnOf(slot);
-    if (!col)
-        return false;
-    const int idx = col->indexOf(m_slots[slot].frame);
+    const int idx = col->indexOf(s.frame);
     if (idx < 0)
         return false;
 
     // Snapshot BOTH splitters' pixel sizes — QSplitter re-negotiates when a widget is
     // swapped, so re-apply them right after the swap.
     const QList<int> colSizes = col->sizes();
-    const QList<int> mainSizes = m_main ? m_main->sizes() : QList<int>{};
+    const QList<int> alsoSizes = also ? also->sizes() : QList<int>{};
 
     // The placeholder must occupy EXACTLY the frame's cell: same sizePolicy + minimumSize +
     // stretch so the splitter gives it the frame's extent, nothing more.
-    QWidget *ph = makeDetachPlaceholder(slot);
-    ph->setSizePolicy(m_slots[slot].frame->sizePolicy());
-    ph->setMinimumSize(m_slots[slot].frame->minimumSize());
-    ph->setMaximumSize(m_slots[slot].frame->maximumSize());
-    m_slots[slot].placeholder = ph;
-    QWidget *taken = col->replaceWidget(idx, ph);   // == m_slots[slot].frame
-    col->setStretchFactor(idx, 1);
+    QWidget *ph = makeDetachPlaceholder(placeholderTitle, std::move(bringBack));
+    ph->setSizePolicy(s.frame->sizePolicy());
+    ph->setMinimumSize(s.frame->minimumSize());
+    ph->setMaximumSize(s.frame->maximumSize());
+    s.placeholder = ph;
+    const int stretch = (&s == &m_row) ? 0 : 1;   // the row does not stretch, the panes do
+    QWidget *taken = col->replaceWidget(idx, ph);   // == s.frame
+    col->setStretchFactor(idx, stretch);
+    col->setCollapsible(idx, false);
     if (col->count() == colSizes.size())
         col->setSizes(colSizes);
-    if (m_main && !mainSizes.isEmpty() && m_main->count() == mainSizes.size())
-        m_main->setSizes(mainSizes);
+    if (also && !alsoSizes.isEmpty() && also->count() == alsoSizes.size())
+        also->setSizes(alsoSizes);
 
     // The frame (header + view, WITH its active border) moves to a bare top-level window —
     // no toolbar, no menu; the docks stay in the main window. A child of the owner window
     // (Qt::Window), so it is destroyed with it (no orphan on close).
     auto *win = new QWidget(m_window, Qt::Window);
-    win->setObjectName(u"detachedPane"_s);
-    win->setWindowTitle(m_title ? m_title(slot) : QStringLiteral("Pane %1").arg(slot + 1));
+    win->setObjectName(objectName);
+    win->setWindowTitle(windowTitle);
     win->setAttribute(Qt::WA_DeleteOnClose, false);
     auto *wl = new QVBoxLayout(win);
     wl->setContentsMargins(0, 0, 0, 0);
     if (taken)
         wl->addWidget(taken);
-    if (m_slots[slot].frame)
-        m_slots[slot].frame->show();
-    m_slots[slot].detachedWindow = win;
-    m_state.detach(slot);
+    if (s.frame)
+        s.frame->show();
+    s.detachedWindow = win;
     win->installEventFilter(this);   // Close → dock
     win->resize(640, 560);
-    // Reopen where the user last left this slot's window (session memory).
-    if (!m_slots[slot].detachedGeometry.isEmpty())
-        win->restoreGeometry(m_slots[slot].detachedGeometry);
+    // Reopen where the user last left this window (session memory).
+    if (!s.detachedGeometry.isEmpty())
+        win->restoreGeometry(s.detachedGeometry);
     win->show();
     win->raise();
 
-    if (m_slots[slot].detachBtn) {
-        m_slots[slot].detachBtn->setText(u"⤵"_s);
-        m_slots[slot].detachBtn->setToolTip(u"Dock back into the grid"_s);
+    if (s.detachBtn) {
+        s.detachBtn->setText(u"⤵"_s);
+        s.detachBtn->setToolTip(u"Dock back into the grid"_s);
     }
+    return true;
+}
+
+void PaneGrid::dockFrame(Slot &s, QSplitter *col, QSplitter *also)
+{
+    // Snapshot both splitters' sizes so the dock is pixel-identical to before the detach.
+    const QList<int> colSizes = col->sizes();
+    const QList<int> alsoSizes = also ? also->sizes() : QList<int>{};
+    const int idx = s.placeholder ? col->indexOf(s.placeholder) : -1;
+    if (s.frame && idx >= 0) {
+        const int stretch = (&s == &m_row) ? 0 : 1;   // the row does not stretch, the panes do
+        QWidget *oldPh = col->replaceWidget(idx, s.frame);
+        col->setStretchFactor(idx, stretch);
+        col->setCollapsible(idx, false);
+        if (oldPh)
+            oldPh->deleteLater();
+        s.placeholder = nullptr;
+    } else if (s.frame) {
+        col->addWidget(s.frame);   // fallback: append
+        if (s.placeholder) {
+            s.placeholder->setParent(nullptr);
+            s.placeholder->deleteLater();
+            s.placeholder = nullptr;
+        }
+    }
+    if (col->count() == colSizes.size())
+        col->setSizes(colSizes);
+    if (also && !alsoSizes.isEmpty() && also->count() == alsoSizes.size())
+        also->setSizes(alsoSizes);
+    QWidget *win = s.detachedWindow;
+    s.detachedWindow = nullptr;   // null BEFORE deleting → dock is idempotent
+    if (win) {
+        s.detachedGeometry = win->saveGeometry();   // remember for a re-detach
+        win->removeEventFilter(this);
+        win->hide();
+        win->deleteLater();
+    }
+    if (s.detachBtn) {
+        s.detachBtn->setText(u"⤴"_s);
+        s.detachBtn->setToolTip(u"Pop out to a window"_s);
+    }
+}
+
+bool PaneGrid::detach(int slot)
+{
+    // Refused while out already, and while maximised: maximise + detach don't compose.
+    if (!m_state.canDetach(slot) || !m_slots[slot].frame)
+        return false;
+    const QString name = m_title ? m_title(slot) : QStringLiteral("Pane %1").arg(slot + 1);
+    if (!detachFrame(m_slots[slot], columnOf(slot), m_main, QStringLiteral("Pane %1").arg(slot + 1), name,
+                     u"detachedPane"_s, [this, slot]() { dock(slot); }))
+        return false;
+    m_state.detach(slot);
     emit paneDetached(slot);
     return true;
 }
@@ -389,43 +454,37 @@ bool PaneGrid::dock(int slot)
     QSplitter *col = columnOf(slot);
     if (!col)
         return false;
-
-    // Snapshot both splitters' sizes so the dock is pixel-identical to before the detach.
-    const QList<int> colSizes = col->sizes();
-    const QList<int> mainSizes = m_main ? m_main->sizes() : QList<int>{};
-    const int idx = m_slots[slot].placeholder ? col->indexOf(m_slots[slot].placeholder) : -1;
-    if (m_slots[slot].frame && idx >= 0) {
-        QWidget *oldPh = col->replaceWidget(idx, m_slots[slot].frame);
-        col->setStretchFactor(idx, 1);
-        if (oldPh)
-            oldPh->deleteLater();
-        m_slots[slot].placeholder = nullptr;
-    } else if (m_slots[slot].frame) {
-        col->addWidget(m_slots[slot].frame);   // fallback: append
-        if (m_slots[slot].placeholder) {
-            m_slots[slot].placeholder->setParent(nullptr);
-            m_slots[slot].placeholder->deleteLater();
-            m_slots[slot].placeholder = nullptr;
-        }
-    }
-    if (col->count() == colSizes.size())
-        col->setSizes(colSizes);
-    if (m_main && !mainSizes.isEmpty() && m_main->count() == mainSizes.size())
-        m_main->setSizes(mainSizes);
-    QWidget *win = m_slots[slot].detachedWindow;
-    m_slots[slot].detachedWindow = nullptr;   // null BEFORE deleting → dock is idempotent
+    dockFrame(m_slots[slot], col, m_main);
     m_state.dock(slot);
-    if (win) {
-        m_slots[slot].detachedGeometry = win->saveGeometry();   // remember for a re-detach
-        win->removeEventFilter(this);
-        win->hide();
-        win->deleteLater();
-    }
-    if (m_slots[slot].detachBtn) {
-        m_slots[slot].detachBtn->setText(u"⤴"_s);
-        m_slots[slot].detachBtn->setToolTip(u"Pop out to a window"_s);
-    }
     emit paneDocked(slot);
+    return true;
+}
+
+bool PaneGrid::detachRow()
+{
+    if (!m_state.canDetachRow() || !m_row.frame || !m_rowOuter)
+        return false;
+    // The row is never one of the slots: its container is the outer splitter alone.
+    if (!detachFrame(m_row, m_rowOuter, nullptr, m_rowTitle, m_rowTitle, u"detachedRow"_s,
+                     [this]() { dockRow(); }))
+        return false;
+    m_state.detachRow();
+    // Maximising a row that is in a window has nothing to fill.
+    if (m_row.maxBtn)
+        m_row.maxBtn->setEnabled(false);
+    emit rowDetachedChanged(true);
+    return true;
+}
+
+bool PaneGrid::dockRow()
+{
+    if (!m_state.rowDetached || !m_rowOuter)
+        return false;
+    dockFrame(m_row, m_rowOuter, nullptr);
+    m_state.dockRow();
+    if (m_row.maxBtn)
+        m_row.maxBtn->setEnabled(true);
+    emit rowDetachedChanged(false);
     return true;
 }
 
@@ -575,6 +634,10 @@ bool PaneGrid::eventFilter(QObject *watched, QEvent *event)
                 return true;   // handled: the frame was reparented out first
             }
     }
+    if (et == QEvent::Close && m_row.detachedWindow && watched == m_row.detachedWindow) {
+        dockRow();
+        return true;
+    }
     if (et == QEvent::MouseButtonPress && m_row.header && watched == m_row.header) {
         emit rowPressed();
         return QObject::eventFilter(watched, event);
@@ -588,6 +651,13 @@ bool PaneGrid::eventFilter(QObject *watched, QEvent *event)
     }
     // Double-click a pane header toggles pop-out.
     if (et == QEvent::MouseButtonDblClick) {
+        if (m_row.header && watched == m_row.header) {
+            if (rowDetached())
+                dockRow();
+            else
+                detachRow();
+            return true;
+        }
         for (int i = 0; i < visivo::panes::kSlots; ++i)
             if (m_slots[i].header && watched == m_slots[i].header) {
                 if (isDetached(i))

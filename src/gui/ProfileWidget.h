@@ -232,6 +232,10 @@ public:
     // lets the user drag a range out for one component.
     void requestMultiLineFit(const visivo::linefit::MultiFitSpec &spec);
     bool hasMultiFit() const { return m_multiFit.valid; }
+    /// Whether the residual strip is drawn under a many-component fit (a check box of the fit
+    /// block). Off takes the strip out of the layout and the plot gets the room back (#1026).
+    void setResidualShown(bool shown);
+    bool residualShown() const { return m_residualShown; }
     bool fitInProgress() const { return m_fitInProgress; }
     const visivo::linefit::MultiFitResult &multiFit() const { return m_multiFit; }
     const visivo::linefit::MultiFitSpec &multiFitSpec() const { return m_multiFitSpec; }
@@ -388,6 +392,13 @@ private:
     QPointer<QCPLayoutGrid> m_legendSide;   ///< the layout that holds the legend beside the plot
     void applyShortPlotStyle();
     void setLegendShown(bool shown);        ///< show/hide the legend, where it belongs
+    /// The legend as the curves on the plot need it: shown for kept spectra, the host's
+    /// overlay curves and a fit (#1026), with the live curve named when it has company.
+    void syncLegend();
+    QColor fitTotalColour() const;          ///< the fit's total: a colour no kept spectrum takes
+    void restyleFit();                      ///< recolour the fit after a theme switch
+    void buildResidualStrip();              ///< the residual under the profile, from m_multiFit
+    void removeResidualStrip();
     void placeLegend(bool beside);
     void applyAxisTitles();
     void rescaleToData();   ///< rescaleAxes() of the spectrum, keeping the user's zoom when asked to
@@ -486,7 +497,9 @@ private:
     visivo::linefit::FitWindow m_multiFitWindow;
     QVector<QCPGraph *> m_multiGraphs;           ///< components, then their sum
     QCPGraph *m_residualGraph{ nullptr };
-    QCPAxisRect *m_residualRect{ nullptr };      ///< the residual strip (owned by the plot's layout)
+    QCPAxisRect *m_residualRect{ nullptr };      ///< the residual strip (the plot's layout owns it while shown)
+    bool m_residualShown{ true };
+    bool m_fitLabelWarns{ false };               ///< the quick fit's label is the warning's red
     QCPMarginGroup *m_residualGroup{ nullptr };
     // Dragging a range for a component.
     int m_pickComponent{ -1 };

@@ -195,6 +195,29 @@ struct GridState
     }
     void maximise() { maximised = true; }
     void restore() { maximised = false; }
+
+    // The spectrum row under the grid follows the same rules as a pane (#1025): it can be
+    // popped out and docked back, and pop-out and maximise do not compose, for the row too.
+    bool rowDetached{ false };
+    bool rowMaximised{ false };
+    bool canDetachRow() const { return !rowDetached && !rowMaximised; }
+    bool canMaximiseRow() const { return !rowDetached; }
+    /// True when the row went out (false: refused, nothing changed).
+    bool detachRow()
+    {
+        if (!canDetachRow())
+            return false;
+        rowDetached = true;
+        return true;
+    }
+    /// True when the row was out and is back (false: it was not out).
+    bool dockRow()
+    {
+        if (!rowDetached)
+            return false;
+        rowDetached = false;
+        return true;
+    }
     int detachedCount() const
     {
         int n = 0;

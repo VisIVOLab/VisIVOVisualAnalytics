@@ -129,7 +129,7 @@ public:
 
     /// Build the row's frame, header and view host into @p outer (hidden). Once.
     void buildRow(QSplitter *outer);
-    /// The row's chrome, as a slot's (no pop-out: detachBtn stays null).
+    /// The row's chrome, as a slot's (pop-out button included, #1025).
     const Slot &row() const { return m_row; }
     QToolButton *rowCloseButton() const { return m_rowClose; }
     void setRowVisible(bool visible);
@@ -139,7 +139,16 @@ public:
     /// Fill the workspace with the row (the grid above it is hidden) or give it back; the
     /// button turns into "restore". Pure visibility, like showOnly.
     void setRowMaximised(bool on);
-    bool rowMaximised() const { return m_rowMaximised; }
+    bool rowMaximised() const { return m_state.rowMaximised; }
+    /// Pop the row out to a window of its own, like a pane (#1025): a placeholder keeps its
+    /// place under the grid, the row's own ⤵, the placeholder's Bring back or closing the
+    /// window dock it back. False when it is out already, maximised or not built.
+    bool detachRow();
+    /// Put a popped-out row back where it was. Idempotent.
+    bool dockRow();
+    bool rowDetached() const { return m_state.rowDetached; }
+    /// The name of the row's pop-out window and placeholder; "Spectra" by default.
+    void setRowTitle(const QString &title) { m_rowTitle = title; }
 
     /// Pixel-equal halves for a fresh 2- or 4-pane arrangement.
     void equaliseSplits(int panes, bool stacked);
@@ -166,12 +175,24 @@ signals:
     void rowMaximiseToggled();
     /// The row's close button.
     void rowCloseRequested();
+    /// The row went out into a window / came back.
+    void rowDetachedChanged(bool detached);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    QWidget *makeDetachPlaceholder(int slot);
+    /// A pop-out's stand-in in the layout: the pane's chrome with @p title and a Bring back
+    /// button that calls @p bringBack.
+    QWidget *makeDetachPlaceholder(const QString &title, std::function<void()> bringBack);
+    /// The pop-out of a slot or of the row: swap @p s.frame for a placeholder in @p container
+    /// and move it into a window of its own. @p also is a second splitter whose sizes are
+    /// kept (the grid's main splitter), or null. False when the frame is not in @p container.
+    bool detachFrame(Slot &s, QSplitter *container, QSplitter *also, const QString &placeholderTitle,
+                     const QString &windowTitle, const QString &objectName,
+                     std::function<void()> bringBack);
+    /// The reverse: the frame back into the placeholder's place, the window gone.
+    void dockFrame(Slot &s, QSplitter *container, QSplitter *also);
 
     QPointer<QSplitter> m_main;
     QPointer<QWidget> m_window;
@@ -180,7 +201,8 @@ private:
     std::array<Slot, visivo::panes::kSlots> m_slots;
     Slot m_row;                          ///< the spectrum row's chrome
     QPointer<QToolButton> m_rowClose;
-    bool m_rowMaximised{ false };
+    QPointer<QSplitter> m_rowOuter;   ///< the splitter the row's frame sits in
+    QString m_rowTitle{ QStringLiteral("Spectra") };
     std::function<QString(int)> m_title;
     visivo::panes::GridState m_state;
     bool m_pressActivates{ false };

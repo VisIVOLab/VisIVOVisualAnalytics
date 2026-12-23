@@ -27,6 +27,18 @@ QVector<double> velocityAxis()
 
 }   // namespace
 
+void TestMolecularLineClient::theFitIsNamedInTheLegend()
+{
+    // The legend lists the fit by line and type, with no numbers (#1026).
+    QCOMPARE(linefit::fitLineLegendName(1, QStringLiteral("gaussian")), QStringLiteral("Fit: line 1 (Gaussian)"));
+    QCOMPARE(linefit::fitLineLegendName(2, QStringLiteral("lorentzian")),
+             QStringLiteral("Fit: line 2 (Lorentzian)"));
+    QCOMPARE(linefit::fitLineLegendName(3, QString()), QStringLiteral("Fit: line 3 (Gaussian)"));
+    QCOMPARE(linefit::fitTotalLegendName(), QStringLiteral("Fit: total"));
+    // The Parameters block says the same of the type.
+    QCOMPARE(linefit::componentTypeLabel(QStringLiteral("lorentzian")), QStringLiteral("Lorentzian"));
+}
+
 void TestMolecularLineClient::aZoomedPlotSendsItsRangeAsTheFitWindow()
 {
     // The C18O case of issue #416: zoomed on the 84 km/s line, away from the

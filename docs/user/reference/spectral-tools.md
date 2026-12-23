@@ -50,8 +50,8 @@ for a published identification load a CDMS, JPL or Splatalogue export.
 ## Gaussian line fit
 
 *Fit Gaussian* on the plot fits one Gaussian plus a linear baseline
-to the displayed spectrum on the backend and draws the model as an orange
-dashed curve. The stats bar shows peak, centre and FWHM with 1σ errors, the
+to the displayed spectrum on the backend and draws the model as a dashed
+curve in the plot's ink, named *Fit: line 1 (Gaussian)* in the legend. The stats bar shows peak, centre and FWHM with 1σ errors, the
 integral and the residual rms. *Clear Fit* removes it.
 
 - The *Fit* menu beside the button chooses the channels: *Fit visible
@@ -93,8 +93,12 @@ in the range menu beside *Fit Gaussian* on the plot.
   typed centres and widths are values on the axis they were given on, so
   they are cleared when the profile's axis changes.
 - On the profile the lines (dotted, each in its own colour) and their sum
-  (orange, dashed) are drawn over the data, and the residual is a strip
-  under it on the same x axis. *Clear fit* removes them.
+  (dashed, in the plot's ink: white on a dark plot, dark on a light one, a
+  colour no kept spectrum takes) are drawn over the data, and the residual is
+  a strip under it on the same x axis. The legend names them: *Fit: line 1
+  (Gaussian)*, *Fit: line 2 …* and *Fit: total*; the numbers stay in the table.
+  *Show residual* (on by default, remembered) hides the strip, and the profile
+  takes its room back. *Clear fit* removes everything.
 - The table in the Parameters panel has a block per line (its name, then
   the centre, FWHM, peak and integrated flux, each as value ± 1σ error), in the units of the profile (the
   flux in intensity unit times axis unit). A held value is marked *(fixed)*;

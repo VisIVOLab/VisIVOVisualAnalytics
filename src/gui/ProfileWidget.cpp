@@ -1435,12 +1435,62 @@ void ProfileWidget::clearFitOverlay()
     // spectrum's stats.
     if (m_specStatsLabel) m_specStatsLabel->setToolTip(QString());
     if (!ui->plot1) return;
+    const bool hadFitCurves = m_fitGraph || !m_multiGraphs.isEmpty();
     if (m_fitGraph) { ui->plot1->removeGraph(m_fitGraph); m_fitGraph = nullptr; }
     if (m_fitLabel) { ui->plot1->removeItem(m_fitLabel);  m_fitLabel = nullptr; }
     // The many-component fit (issue #492): its curves, then the residual strip.
     for (QCPGraph *g : std::as_const(m_multiGraphs))
         ui->plot1->removeGraph(g);
     m_multiGraphs.clear();
+    this->removeResidualStrip();
+    m_fitLabelWarns = false;
+    m_multiFit = visivo::linefit::MultiFitResult();
+    // The fit's entries leave the legend with it, and the legend with them when nothing else
+    // needs it.
+    if (hadFitCurves)
+        this->syncLegend();
+}
+
+QColor ProfileWidget::fitTotalColour() const
+{
+    const auto c = visivo::spectrumrow::fitTotalRgb(m_darkTheme);
+    return QColor(c[0], c[1], c[2]);
+}
+
+void ProfileWidget::syncLegend()
+{
+    const bool havePins = !m_pinnedGraphs.isEmpty();
+    const bool haveOverlay = !m_overlayGraphs.isEmpty();
+    // A fit is an overlay too: its curves are named in the legend (#1026).
+    const bool haveFit = m_fitGraph || !m_multiGraphs.isEmpty();
+    if (ui->plot1->graphCount() > 0)
+        ui->plot1->graph(0)->setName(haveOverlay ? m_overlayPrimaryName
+                                     : havePins  ? u"Current"_s
+                                     : haveFit   ? u"Spectrum"_s
+                                                 : QString());
+    this->setLegendShown(havePins || haveOverlay || haveFit);
+    if (ui->plot1->legend->visible())
+        applyPinnedLegendTheme();
+}
+
+void ProfileWidget::setResidualShown(bool shown)
+{
+    m_residualShown = shown;
+    if (!ui->plot1)
+        return;
+    // The strip is built or taken down, not hidden: a hidden layout element keeps its row,
+    // and the plot would keep the room (#1026).
+    if (shown && !m_residualRect && m_multiFit.valid)
+        this->buildResidualStrip();
+    else if (!shown && m_residualRect)
+        this->removeResidualStrip();
+    else
+        return;
+    ui->plot1->replot();
+}
+
+void ProfileWidget::removeResidualStrip()
+{
     if (m_residualGraph) { ui->plot1->removeGraph(m_residualGraph); m_residualGraph = nullptr; }
     if (m_residualRect) {
         // remove() deletes the element; simplify() gives its row back.
@@ -1450,7 +1500,78 @@ void ProfileWidget::clearFitOverlay()
     }
     delete m_residualGroup;
     m_residualGroup = nullptr;
-    m_multiFit = visivo::linefit::MultiFitResult();
+}
+
+void ProfileWidget::buildResidualStrip()
+{
+    if (!ui->plot1 || m_residualRect || !m_multiFit.valid)
+        return;
+    // The residual in a strip of its own under the profile, on the same x axis:
+    // on the profile's y axis it would be a line of noise near zero.
+    auto *rect = new QCPAxisRect(ui->plot1);
+    // Below whatever rows the layout has (a title may sit above the axis rect).
+    const int stripRow = ui->plot1->plotLayout()->rowCount();
+    ui->plot1->plotLayout()->addElement(stripRow, 0, rect);
+    ui->plot1->plotLayout()->setRowStretchFactor(stripRow, 0.3);
+    auto *group = new QCPMarginGroup(ui->plot1);
+    ui->plot1->axisRect()->setMarginGroup(QCP::msLeft | QCP::msRight, group);
+    rect->setMarginGroup(QCP::msLeft | QCP::msRight, group);
+    QCPAxis *rx = rect->axis(QCPAxis::atBottom);
+    QCPAxis *ry = rect->axis(QCPAxis::atLeft);
+    for (QCPAxis *a : { rx, ry }) {
+        QCPAxis *model = (a == rx) ? ui->plot1->xAxis : ui->plot1->yAxis;
+        a->setBasePen(model->basePen());
+        a->setTickPen(model->tickPen());
+        a->setSubTickPen(model->subTickPen());
+        a->setTickLabelColor(model->tickLabelColor());
+        a->setLabelColor(model->labelColor());
+        a->grid()->setPen(model->grid()->pen());
+    }
+    ry->setLabel(u"Residual"_s);
+    rx->setRange(ui->plot1->xAxis->range());
+    // The two x axes are one: zooming or dragging either moves both.
+    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
+    QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged), rx,
+                     [rx](const QCPRange &r) { rx->setRange(r); });
+    QPointer<QCustomPlot> plot(ui->plot1);
+    QObject::connect(rx, static_cast<RangeSignal>(&QCPAxis::rangeChanged), rx,
+                     [plot](const QCPRange &r) {
+                         if (plot && plot->xAxis->range() != r) {
+                             plot->xAxis->setRange(r);
+                             plot->replot();
+                         }
+                     });
+    rect->setRangeDrag(Qt::Horizontal);
+    rect->setRangeZoom(Qt::Horizontal);
+    rect->setRangeDragAxes(rx, ry);
+    rect->setRangeZoomAxes(rx, ry);
+    QCPGraph *res = ui->plot1->addGraph(rx, ry);
+    res->setPen(QPen(QColor(150, 150, 150), 1.0));
+    res->setData(m_multiFit.residualX, m_multiFit.residual);
+    res->removeFromLegend();
+    res->rescaleValueAxis();
+    m_residualRect = rect;
+    m_residualGraph = res;
+    m_residualGroup = group;
+    this->restyleFit();   // the zero line's colour
+}
+
+void ProfileWidget::restyleFit()
+{
+    if (!ui->plot1)
+        return;
+    const QColor total = fitTotalColour();
+    if (m_fitGraph)
+        m_fitGraph->setPen(QPen(total, 1.6, Qt::DashLine));
+    if (!m_multiGraphs.isEmpty())
+        m_multiGraphs.last()->setPen(QPen(total, 1.8, Qt::DashLine));
+    if (m_residualRect) {
+        QColor zero = total;
+        zero.setAlpha(150);
+        m_residualRect->axis(QCPAxis::atLeft)->grid()->setZeroLinePen(QPen(zero, 1.0, Qt::DashLine));
+    }
+    if (m_fitLabel && !m_fitLabelWarns)
+        m_fitLabel->setColor(total);
 }
 
 void ProfileWidget::populateFitRangeCombo(QComboBox *combo)
@@ -1659,9 +1780,11 @@ void ProfileWidget::overlayLineFit(const BackendLineFitResult &fit, const QStrin
         fy[i] = fit.baselineIntercept + fit.baselineSlope * x + g;
     }
     m_fitGraph = ui->plot1->addGraph();
-    m_fitGraph->setPen(QPen(QColor(255, 140, 0), 1.6, Qt::DashLine));
+    m_fitGraph->setPen(QPen(fitTotalColour(), 1.6, Qt::DashLine));
     m_fitGraph->setData(fx, fy);
-    m_fitGraph->removeFromLegend();
+    // The curve is the Gaussian on its baseline: named in the legend like a multi-fit line.
+    m_fitGraph->setName(visivo::linefit::fitLineLegendName(1, u"gaussian"_s));
+    this->syncLegend();
 
     // Show the 1-sigma uncertainties the backend computes. Without them a fitted
     // FWHM reads as exact, which it never is; a negative value means the backend
@@ -1713,13 +1836,14 @@ void ProfileWidget::overlayLineFit(const BackendLineFitResult &fit, const QStrin
     m_fitLabel->setPositionAlignment(Qt::AlignTop | Qt::AlignRight);
     m_fitLabel->position->setType(QCPItemPosition::ptAxisRectRatio);
     m_fitLabel->position->setCoords(0.98, 0.04);
-    m_fitLabel->setColor(QColor(255, 140, 0));
+    m_fitLabel->setColor(fitTotalColour());
     m_fitLabel->setTextAlignment(Qt::AlignRight);
     m_fitLabel->setText(u"FWHM %1\ncentre %2"_s
                                 .arg(pm(fit.fwhm, fit.fwhmErr, 4))
                                 .arg(pm(fit.center, fit.centerErr, 6)));
     if (!warning.isEmpty()) {
         m_fitLabel->setColor(QColor(230, 70, 60));
+        m_fitLabelWarns = true;
         m_fitLabel->setText(u"⚠ check the fit (peak %1)\n"_s.arg(fit.peak, 0, 'g', 3)
                             + m_fitLabel->text());
     }
@@ -1810,63 +1934,19 @@ void ProfileWidget::overlayMultiFit(const visivo::linefit::MultiFitResult &fit,
         QCPGraph *g = ui->plot1->addGraph();
         g->setPen(QPen(pinColour(i + 1), 1.3, Qt::DotLine));
         g->setData(fit.curveX, y);
-        g->removeFromLegend();
+        g->setName(visivo::linefit::fitLineLegendName(i + 1, fit.components.at(i).type));
         m_multiGraphs.append(g);
     }
     QCPGraph *sum = ui->plot1->addGraph();
-    sum->setPen(QPen(QColor(255, 140, 0), 1.8, Qt::DashLine));
+    sum->setPen(QPen(fitTotalColour(), 1.8, Qt::DashLine));   // the last of m_multiGraphs: restyleFit
     sum->setData(fit.curveX, fit.curveTotal);
-    sum->removeFromLegend();
+    sum->setName(visivo::linefit::fitTotalLegendName());
     m_multiGraphs.append(sum);
+    this->syncLegend();
 
-    // The residual in a strip of its own under the profile, on the same x axis:
-    // on the profile's y axis it would be a line of noise near zero.
-    auto *rect = new QCPAxisRect(ui->plot1);
-    // Below whatever rows the layout has (a title may sit above the axis rect).
-    const int stripRow = ui->plot1->plotLayout()->rowCount();
-    ui->plot1->plotLayout()->addElement(stripRow, 0, rect);
-    ui->plot1->plotLayout()->setRowStretchFactor(stripRow, 0.3);
-    auto *group = new QCPMarginGroup(ui->plot1);
-    ui->plot1->axisRect()->setMarginGroup(QCP::msLeft | QCP::msRight, group);
-    rect->setMarginGroup(QCP::msLeft | QCP::msRight, group);
-    QCPAxis *rx = rect->axis(QCPAxis::atBottom);
-    QCPAxis *ry = rect->axis(QCPAxis::atLeft);
-    for (QCPAxis *a : { rx, ry }) {
-        QCPAxis *model = (a == rx) ? ui->plot1->xAxis : ui->plot1->yAxis;
-        a->setBasePen(model->basePen());
-        a->setTickPen(model->tickPen());
-        a->setSubTickPen(model->subTickPen());
-        a->setTickLabelColor(model->tickLabelColor());
-        a->setLabelColor(model->labelColor());
-        a->grid()->setPen(model->grid()->pen());
-    }
-    ry->setLabel(u"Residual"_s);
-    rx->setRange(ui->plot1->xAxis->range());
-    // The two x axes are one: zooming or dragging either moves both.
-    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
-    QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged), rx,
-                     [rx](const QCPRange &r) { rx->setRange(r); });
-    QPointer<QCustomPlot> plot(ui->plot1);
-    QObject::connect(rx, static_cast<RangeSignal>(&QCPAxis::rangeChanged), rx,
-                     [plot](const QCPRange &r) {
-                         if (plot && plot->xAxis->range() != r) {
-                             plot->xAxis->setRange(r);
-                             plot->replot();
-                         }
-                     });
-    rect->setRangeDrag(Qt::Horizontal);
-    rect->setRangeZoom(Qt::Horizontal);
-    rect->setRangeDragAxes(rx, ry);
-    rect->setRangeZoomAxes(rx, ry);
-    QCPGraph *res = ui->plot1->addGraph(rx, ry);
-    res->setPen(QPen(QColor(150, 150, 150), 1.0));
-    res->setData(fit.residualX, fit.residual);
-    res->removeFromLegend();
-    ry->grid()->setZeroLinePen(QPen(QColor(255, 140, 0, 150), 1.0, Qt::DashLine));
-    res->rescaleValueAxis();
-    m_residualRect = rect;
-    m_residualGraph = res;
-    m_residualGroup = group;
+    // The user's choice (a check box in the fit block): a strip that is not wanted is not built.
+    if (m_residualShown)
+        this->buildResidualStrip();
 
     // The summary line, like the quick fit's: where the numbers are, and what to doubt.
     QString summary = visivo::linefit::fitSummary(fit);
@@ -2154,18 +2234,10 @@ void ProfileWidget::updateSpectrumPlotSeries(const QVector<double> &key,
 
 QColor ProfileWidget::pinColour(int index)
 {
-    static const QColor palette[] = {
-        QColor(255, 158,  32),   // orange
-        QColor( 53, 196, 106),   // green
-        QColor(226,  86, 200),   // magenta
-        QColor(229, 208,  32),   // yellow
-        QColor( 64, 208, 208),   // cyan
-        QColor(229,  80,  60),   // red
-        QColor(150, 130, 255),   // violet
-        QColor(120, 200, 120),   // lime
-    };
-    const int n = static_cast<int>(sizeof(palette) / sizeof(palette[0]));
-    return palette[((index % n) + n) % n];
+    const auto &palette = visivo::spectrumrow::kPinPalette;
+    const int n = static_cast<int>(palette.size());
+    const auto &c = palette[static_cast<size_t>(((index % n) + n) % n)];
+    return QColor(c[0], c[1], c[2]);
 }
 
 void ProfileWidget::applyPinnedLegendTheme()
@@ -2232,10 +2304,7 @@ void ProfileWidget::setOverlaySpectra(const QVector<OverlayCurve> &curves,
     live0->setPen(QPen(haveOverlay && primaryColour.isValid() ? primaryColour
                                                                : QColor(0, 170, 255),
                        1.5));
-    live0->setName(haveOverlay ? primaryName
-                               : m_pinnedGraphs.isEmpty() ? QString() : u"Current"_s);
-    this->setLegendShown(haveOverlay || !m_pinnedGraphs.isEmpty());
-    if (ui->plot1->legend->visible()) applyPinnedLegendTheme();
+    this->syncLegend();
     this->rescaleToData();
     ui->plot1->replot();
 }
@@ -2247,11 +2316,8 @@ void ProfileWidget::clearPinnedSpectra()
         ui->plot1->removeGraph(g);
     }
     m_pinnedGraphs.clear();
-    // The host's overlay curves are not pins: their legend stays.
-    const bool haveOverlay = !m_overlayGraphs.isEmpty();
-    this->setLegendShown(haveOverlay);
-    if (ui->plot1->graphCount() > 0)
-        ui->plot1->graph(0)->setName(haveOverlay ? m_overlayPrimaryName : QString());
+    // The host's overlay curves and the fit are not pins: their legend stays.
+    this->syncLegend();
     ui->plot1->replot();
     refreshPinButtons();
 }
@@ -2526,6 +2592,7 @@ void ProfileWidget::applyPlotTheme(bool dark)
     };
     applyToPlot(ui->plot1);
     applyToPlot(ui->plot2);
+    this->restyleFit();   // the fit total follows the plot's ink
 }
 
 // Helper: run a native (macOS Finder, Windows Explorer, etc.) Save dialog

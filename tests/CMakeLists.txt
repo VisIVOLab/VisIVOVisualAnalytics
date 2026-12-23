@@ -854,6 +854,25 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOPaneFrameGeometry PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # The spectrum row pops out into a window of its own like a pane (issue #1025): the
+        # placeholder in its place, the button, the window's close and a shut row docking it.
+        add_executable(VisIVOPaneRowDetachTest
+            test_pane_row_detach.cpp
+            ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOPaneRowDetachTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOPaneRowDetachTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOPaneRowDetachTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOPaneRowDetach COMMAND VisIVOPaneRowDetachTest)
+        set_tests_properties(VisIVOPaneRowDetach PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # The row of result plots under the image of an image window (issue #862): tabs,
         # pop-out and dock, and the plot freed when its tab closes. PaneGrid supplies the chrome.
         add_executable(VisIVOResultPlotRowTest
@@ -1312,6 +1331,26 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
     add_test(NAME VisIVOColourBarLook COMMAND VisIVOColourBarLookTest)
     set_tests_properties(VisIVOColourBarLook PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# ── Wheel over a plot in a scroll area (issue #1027) ──────────────────────────
+# A plot takes every wheel event, so a scrolled grid of plots did not scroll under the
+# pointer. A process of its own: it needs QtWidgets and QCustomPlot.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport)
+    add_executable(VisIVOWheelToScrollAreaTest
+        test_wheel_to_scroll_area.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOWheelToScrollAreaTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOWheelToScrollAreaTest PRIVATE
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/qcustomplot
+    )
+    target_link_libraries(VisIVOWheelToScrollAreaTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Test)
+    add_test(NAME VisIVOWheelToScrollArea COMMAND VisIVOWheelToScrollAreaTest)
+    set_tests_properties(VisIVOWheelToScrollArea PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endif()
 
 # ── The pixel histogram's sample (issue #983) ────────────────────────────────

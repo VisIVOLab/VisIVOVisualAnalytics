@@ -60,6 +60,7 @@ private slots:
     void grid_dockIsIdempotent();
     void grid_invalidSlotsAreRefused();
     void grid_panesPopOutIndependently();
+    void grid_rowPopsOutLikeAPane();
 
     void pauseStream_onlyAHiddenPaneOfAVisibleGrid();
 
