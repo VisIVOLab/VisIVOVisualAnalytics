@@ -15,6 +15,7 @@ private slots:
     void aPlotShowingEverythingSendsNoWindow();
     void aWindowOutsideTheDataLeavesNoChannelsToFit();
     void theFitWarningIsParsed();
+    void theFitIsNamedInTheLegend();
     void aNegativePeakOnAnEmissionSpectrumIsFlagged();
     void aNegativePeakOnAnAbsorptionSpectrumIsNot();
     void theBeamRequestCarriesArcsecAndClear();

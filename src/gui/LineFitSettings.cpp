@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QEvent>
 #include <QResizeEvent>
+#include <QSettings>
 #include <QSpinBox>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -232,6 +233,13 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     buttons->addWidget(m_save, 1, 1);
     layout->addLayout(buttons);
 
+    // The residual strip under the profile: on by default, and the choice stays (#1026).
+    m_showResidual = new QCheckBox(u"Show residual"_s, this);
+    m_showResidual->setToolTip(u"The data minus the fit, in a strip under the profile. Clear it "
+                               u"and the profile takes the room back."_s);
+    m_showResidual->setChecked(QSettings().value(u"lineFit/showResidual"_s, true).toBool());
+    layout->addWidget(m_showResidual);
+
     m_summary = new QLabel(this);
     m_summary->setWordWrap(true);
     m_summary->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -272,8 +280,17 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     QObject::connect(m_fit, &QPushButton::clicked, this, &LineFitSettings::fitRequested);
     QObject::connect(m_clear, &QPushButton::clicked, this, &LineFitSettings::clearRequested);
     QObject::connect(m_save, &QPushButton::clicked, this, &LineFitSettings::saveRequested);
+    QObject::connect(m_showResidual, &QCheckBox::toggled, this, [this](bool on) {
+        QSettings().setValue(u"lineFit/showResidual"_s, on);
+        emit showResidualChanged(on);
+    });
     refreshRows();
     refreshButtons();
+}
+
+bool LineFitSettings::showResidual() const
+{
+    return !m_showResidual || m_showResidual->isChecked();
 }
 
 double LineFitSettings::typed(const QLineEdit *edit, bool *ok)
@@ -484,8 +501,7 @@ void LineFitSettings::setResult(const lf::MultiFitResult &r)
         const lf::ComponentResult &c = r.components.at(i);
         const int top = i * kRowsPerLine;
         m_table->setSpan(top, 0, 1, 2);
-        cell(top, 0, u"Line %1, %2"_s.arg(i + 1).arg(c.type == u"lorentzian"_s ? u"Lorentzian"_s
-                                                                             : u"Gaussian"_s),
+        cell(top, 0, u"Line %1, %2"_s.arg(i + 1).arg(lf::componentTypeLabel(c.type)),
              /*bold=*/true);
         cell(top + 1, 0, withUnit(u"Centre"_s, xu));
         cell(top + 1, 1, lf::valueWithError(c.center, c.centerErr, c.fixedCenter));

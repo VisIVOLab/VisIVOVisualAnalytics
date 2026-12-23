@@ -880,6 +880,28 @@ void TestPaneLayout::grid_invalidSlotsAreRefused()
     QCOMPARE(g.detachedCount(), 0);
 }
 
+void TestPaneLayout::grid_rowPopsOutLikeAPane()
+{
+    // The spectrum row follows the panes' rules (#1025).
+    GridState g;
+    QVERIFY(g.canDetachRow());
+    QVERIFY(g.detachRow());
+    QVERIFY(g.rowDetached);
+    QVERIFY(!g.detachRow());   // out already
+    QVERIFY(!g.canMaximiseRow());   // maximise and pop-out do not compose
+    QVERIFY(g.dockRow());
+    QVERIFY(!g.dockRow());   // a stray close event docks nothing
+    QVERIFY(g.canMaximiseRow());
+    g.rowMaximised = true;
+    QVERIFY(!g.canDetachRow());
+    QVERIFY(!g.detachRow());
+    g.rowMaximised = false;
+    QVERIFY(g.detachRow());
+    // The row is not one of the pane slots: they are untouched.
+    QCOMPARE(g.detachedCount(), 0);
+    QVERIFY(g.detach(0));
+}
+
 void TestPaneLayout::grid_panesPopOutIndependently()
 {
     GridState g;

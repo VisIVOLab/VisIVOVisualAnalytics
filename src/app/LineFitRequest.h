@@ -507,6 +507,23 @@ inline QString valueWithError(double value, double err, bool fixed)
             .arg(QString::number(value, 'g', digits), QString::number(err, 'g', 2));
 }
 
+/// "Gaussian" / "Lorentzian" for a component's type token.
+inline QString componentTypeLabel(const QString &type)
+{
+    return type == QStringLiteral("lorentzian") ? QStringLiteral("Lorentzian")
+                                                : QStringLiteral("Gaussian");
+}
+
+/// What the profile's legend calls a fitted line (@p line is 1-based): "Fit: line 2
+/// (Lorentzian)". No numbers: those stay in the Parameters block (#1026).
+inline QString fitLineLegendName(int line, const QString &type)
+{
+    return QStringLiteral("Fit: line %1 (%2)").arg(line).arg(componentTypeLabel(type));
+}
+
+/// The legend entry of the sum of the fitted lines and the baseline.
+inline QString fitTotalLegendName() { return QStringLiteral("Fit: total"); }
+
 /// The line under the table: how good the fit is.
 inline QString fitSummary(const MultiFitResult &r)
 {

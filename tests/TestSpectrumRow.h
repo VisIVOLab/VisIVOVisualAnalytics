@@ -53,6 +53,7 @@ private slots:
     void rowFloor_countsEverythingAroundTheFirstPlot();
     void yTicks_followTheHeightOfTheAxis();
     void legend_besideAShortPlotWithHysteresis();
+    void fit_totalColourIsNoKeptSpectrumsColour();
     void yTitle_stackedPlotsShowTheUnitOnly();
     void channels_aCutStartsAtItsOriginAndStepsBySpacing();
     void channels_theWholeCubeIsTheIndex();

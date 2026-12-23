@@ -654,7 +654,8 @@ Rules that decide availability:
   cube window's spectral axis (for example *CH 16* over *32.15 km/s LSRK*),
   keeps the pixel aspect of the image, and shows its axes only on the left and
   bottom edges; the window opens wide enough for the columns asked for.
-  Double-click a panel to open it alone; *Save mosaic as PNG…* saves the grid.
+  Double-click a panel to open it alone; *Save mosaic as PNG…* saves the grid. The mouse wheel
+  and the trackpad scroll the mosaic wherever the pointer is, also over a panel.
 - *Angular Power Spectrum of Moment Map*, *Skeleton / Voids of Moment Map*:
   need a moment map; see [Cosmology tools](cosmology.md).
 
@@ -874,7 +875,7 @@ whatever the layout.
   *Spectra ▾* menu (tick the spectra it shows; they stay in Session Data when
   unticked; below them *Open a spectrum* lists *Spectrum at the probe* and
   *Spectrum of the selected region* when they are not in the row, greyed with the
-  reason, for example *(draw a region first)*, when they cannot be opened), *⤢* to maximise it and *✕* to close it. Closing the row gives the
+  reason, for example *(draw a region first)*, when they cannot be opened), *⤴* to pop it out into a window of its own (a second screen: a placeholder with *Bring back* keeps its place under the panes; *⤵*, *Bring back* or closing the window docks it back), *⤢* to maximise it and *✕* to close it. Closing the row gives the
   panes their height back exactly as they were; the spectra stay in Session
   Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
   its last spectrum leaves it.

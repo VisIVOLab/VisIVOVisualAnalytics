@@ -2,6 +2,7 @@
 #include "FileSheet.h"
 #include "PlotColourBar.h"
 #include "ChannelMapsLayout.h"
+#include "WheelToScrollArea.h"
 #include "WindowCloseShortcut.h"
 
 #include "qcustomplot/qcustomplot.h"
@@ -455,6 +456,8 @@ void ChannelMapsWindow::populateGrid(const BackendCubeSubvolumeResult &vol)
         plot->yAxis->setRange(0, h - 1);
         keepSquarePixels(plot, w, h, /*interactive=*/false);
         plot->setInteractions(QCP::Interactions());
+        // A panel has nothing to do with the wheel: it scrolls the mosaic (#1027).
+        visivo::wheel::forwardWheelToScrollArea(plot);
 
         plot->replot(QCustomPlot::rpQueuedReplot);
 

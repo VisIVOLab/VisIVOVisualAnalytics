@@ -16,6 +16,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace visivo::spectrumrow {
@@ -281,6 +282,27 @@ inline int yTickCountFor(int areaHeight, int base)
 /// @p areaHeight tall: the long form is a handful of characters wider and, on a short axis, is
 /// what makes neighbouring labels print over each other.
 inline bool shortTickLabels(int areaHeight) { return areaHeight < 200; }
+
+/// The colours the kept spectra take, in order, as r, g, b (ProfileWidget::pinColour wraps
+/// after the last).
+inline constexpr std::array<std::array<int, 3>, 8> kPinPalette{ {
+        { 255, 158, 32 },    // orange
+        { 53, 196, 106 },    // green
+        { 226, 86, 200 },    // magenta
+        { 229, 208, 32 },    // yellow
+        { 64, 208, 208 },    // cyan
+        { 229, 80, 60 },     // red
+        { 150, 130, 255 },   // violet
+        { 120, 200, 120 },   // lime
+} };
+
+/// The colour of the fit's total curve as r, g, b: the plot's ink (white on a dark plot, near
+/// black on a light one), which no kept spectrum takes. An orange one was read as the first
+/// kept spectrum (#1026).
+inline std::array<int, 3> fitTotalRgb(bool darkPlot)
+{
+    return darkPlot ? std::array<int, 3>{ 240, 240, 240 } : std::array<int, 3>{ 25, 25, 25 };
+}
 
 /// Whether the legend stands beside a plot @p plotHeight tall rather than inside it: inside, on
 /// a short plot, it covers the curves. Two thresholds so the room the legend takes cannot flip

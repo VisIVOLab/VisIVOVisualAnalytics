@@ -10,6 +10,8 @@
 #include <QSet>
 #include <QTest>
 
+#include <array>
+#include <cmath>
 #include <limits>
 
 using namespace Qt::StringLiterals;
@@ -776,6 +778,33 @@ void TestSpectrumRow::focus_aClosedFocusedTabGivesWayToItsNeighbour()
     QCOMPARE(sr::focusPlotOf(plots, u"b"_s, 2), 1);   // the last one closed: the new last
     QCOMPARE(sr::focusPlotOf(plots, QString(), 5), 1);
     QCOMPARE(sr::focusPlotOf({}, u"a"_s, 3), 0);
+}
+
+void TestSpectrumRow::fit_totalColourIsNoKeptSpectrumsColour()
+{
+    // The fit total used to be orange (255, 140, 0), a hair from the first kept spectrum
+    // (255, 158, 32) (#1026). On either plot it is now far from every colour a kept spectrum
+    // takes, and from the live curve's blue.
+    const auto distance = [](const std::array<int, 3> &a, const std::array<int, 3> &b) {
+        int sum = 0;
+        for (int i = 0; i < 3; ++i)
+            sum += (a[i] - b[i]) * (a[i] - b[i]);
+        return std::sqrt(double(sum));
+    };
+    const std::array<int, 3> oldTotal{ 255, 140, 0 };
+    QVERIFY(distance(oldTotal, sr::kPinPalette[0]) < 40.0);   // the clash that was
+    const std::array<int, 3> live{ 0, 170, 255 };
+    for (const bool dark : { true, false }) {
+        const std::array<int, 3> total = sr::fitTotalRgb(dark);
+        for (const auto &pin : sr::kPinPalette) {
+            QVERIFY(total != pin);
+            QVERIFY(distance(total, pin) > 120.0);
+        }
+        QVERIFY(distance(total, live) > 120.0);
+    }
+    // It reads against its own plot: light ink on a dark plot, dark ink on a light one.
+    QVERIFY(sr::fitTotalRgb(true)[0] > 200);
+    QVERIFY(sr::fitTotalRgb(false)[0] < 60);
 }
 
 void TestSpectrumRow::tabTitles_changeOnlyWhenALabelOrUnitDoes()
