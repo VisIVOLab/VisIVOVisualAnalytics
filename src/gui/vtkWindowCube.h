@@ -2126,6 +2126,10 @@ protected:
     bool dropPvWorkInFlight();
     QString m_pvLastActivePane;   ///< the PV the active pane showed at the last look
     bool m_treeSyncFromPane{ false };   ///< the tree's selection is being moved to follow a pane
+    /// Where a PV's row was last selected by the code (a new cut): the pane in front then and
+    /// what it showed. A refresh of the panes leaves the row alone while both still hold.
+    int m_pvRowPane{ -1 };
+    PaneView m_pvRowPaneView;
     /// The diagram of the PV product @p productId, or null for anything else.
     PvDiagramWidget *pvWidgetFor(const QString &productId) const;
     /// The PV that the active pane shows, or empty.

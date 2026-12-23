@@ -216,6 +216,11 @@ void vtkWindowCube::selectPvRow(const QString &productId)
 {
     // Select the row without moving any pane (the tree's selection signal is passive).
     m_sessionSelectedProduct = productId;
+    // The focus may stay on the map the path was drawn on: the next refresh of the panes
+    // would take the highlight back to that map's row (syncSessionTreeToActivePane).
+    m_pvRowPane = m_activePane;
+    m_pvRowPaneView = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view
+                                                               : PaneView{};
     if (this->m_workspaceChrome)
         this->m_workspaceChrome->selectSessionProduct(productId);
 }

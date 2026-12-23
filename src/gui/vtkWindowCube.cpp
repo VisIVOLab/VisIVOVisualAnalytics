@@ -2608,10 +2608,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 this->clearPersistentStatusMessage();
                 // A new PV is the selected row (registered with selectInSession): its path
                 // stays on the map it was drawn on, even though the focus stays in that pane.
-                if (!refreshInPlace)
-                    this->m_sessionSelectedProduct = this->m_pvProductId;
                 this->stashCurrentPv();   // the diagram's entry keeps the cut it now shows
                 refreshPaneChrome();
+                // The row is selected AFTER the refresh, which follows the pane in front: the
+                // focus stays on the map, but the highlight is the new PV's.
+                if (!refreshInPlace)
+                    this->selectPvRow(this->m_pvProductId);
             },
             this);
     this->pvController->setSpectralChoiceProvider(
@@ -12059,6 +12061,13 @@ void vtkWindowCube::syncSessionTreeToActivePane()
     if (m_activePane < 0 || m_activePane > 3)
         return;
     const PaneView &v = m_slots[m_activePane].view;
+    // A PV just cut is the selected row though the focus stayed on the map it was drawn on:
+    // the row stays until the user (or another pane) moves the selection.
+    if (pvpath::keepPvRowHighlighted(!m_sessionSelectedProduct.isEmpty()
+                                             && m_sessionSelectedProduct == m_pvProductId
+                                             && pvWidgetFor(m_sessionSelectedProduct),
+                                     m_pvRowPane, m_activePane, v == m_pvRowPaneView))
+        return;
     QString tag, pid;
     if (v.kind == ViewId::View3D)
         tag = u"view3d"_s;

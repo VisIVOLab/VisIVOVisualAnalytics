@@ -161,6 +161,17 @@ inline QString diagramLabel(int number)
                        : QStringLiteral("PV diagram %1").arg(number);
 }
 
+/// Whether a refresh of the panes leaves a PV's row highlighted in Session Data instead of
+/// moving the highlight to the row of the pane in front. A PV that was just created (or
+/// picked) is the selected row although the focus stayed on the map it was drawn on; the
+/// highlight stays while that is still true: the row is still the selection and the pane in
+/// front is the one it was selected in, showing the same view.
+inline bool keepPvRowHighlighted(bool rowIsSelectedPv, int pinnedPane, int activePane,
+                                 bool sameView)
+{
+    return rowIsSelectedPv && pinnedPane >= 0 && pinnedPane == activePane && sameView;
+}
+
 }  // namespace pvpath
 
 #endif  // PvPathGeometry_h
