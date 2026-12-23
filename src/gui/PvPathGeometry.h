@@ -10,6 +10,7 @@
 // zoom); edits take the cube's pixel coordinates, where vertices may be
 // fractional — an edited path is not snapped to the grid.
 
+#include <QList>
 #include <QString>
 
 #include <array>
@@ -134,6 +135,30 @@ inline QString drawingHint(std::size_t vertexCount)
                               "right-click) to finish.");
     return QStringLiteral("PV path: %1 points. Click to add points, double-click (or "
                           "right-click) to finish.").arg(vertexCount);
+}
+
+/// The window can hold several PV diagrams, one per cut (#1028). Each is a product of its own:
+/// the first keeps the plain id stem and label, the next ones are numbered.
+/// The smallest number not taken by a PV that is still there, so a removed one is reused.
+inline int nextDiagramNumber(const QList<int> &taken)
+{
+    int n = 1;
+    while (taken.contains(n))
+        ++n;
+    return n;
+}
+
+/// The stem the window scopes into the product id ("pv", "pv2", ...).
+inline QString diagramIdStem(int number)
+{
+    return number <= 1 ? QStringLiteral("pv") : QStringLiteral("pv%1").arg(number);
+}
+
+/// The row label in Session Data ("PV diagram", "PV diagram 2", ...).
+inline QString diagramLabel(int number)
+{
+    return number <= 1 ? QStringLiteral("PV diagram")
+                       : QStringLiteral("PV diagram %1").arg(number);
 }
 
 }  // namespace pvpath

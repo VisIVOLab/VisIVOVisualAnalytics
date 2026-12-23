@@ -84,7 +84,9 @@ then cut a position-velocity diagram along the galaxy's major axis.
 
 12. In the diagram's footer, *Width* averages a band across the path (in cube
     pixels). *Smooth curve* follows a curved path through the vertices, for a
-    warp or a spiral arm. *New path* starts over. In a small pane (one of four)
+    warp or a spiral arm. *New path* starts another cut: the diagram you are on stays in
+    Session Data, with its path (shown while its row is selected), and the new one is
+    *PV diagram 2*. In a small pane (one of four)
     the diagram keeps at least half of it: the path and sampling boxes above it
     shrink to one line (*Details* opens them in a popup) and the export, range and region
     buttons wait behind *More…*, which opens them in a popup, so the diagram

@@ -1424,6 +1424,7 @@ private:
     };
     std::optional<HeadsetPv> m_headsetPvAsked;   ///< sent to the PV view, not shown yet
     std::optional<HeadsetPv> m_headsetPvShown;   ///< the PV row carries its record
+    QString m_headsetPvShownRow;   ///< ... that row: a PV diagram of this window (#1028)
     /// Called with every PV result before its row is registered: the cut the
     /// headset asked for (or the same one recomputed) gets the headset's
     /// parameters, replay and caveat; any other cut gives the headset's
@@ -2095,6 +2096,85 @@ protected:
     // which Pane2DView's celestial WCS can't), not shown as a floating window. Non-empty while
     // a PV product exists; identifies the pv product id in productRenderer / viewHasData.
     QString m_pvProductId;
+    // #1028: the window holds one PV diagram PER CUT. pvDiagramWidget and m_pvProductId name
+    // the CURRENT one (being drawn over or edited, or the one last selected / activated);
+    // the working copies of its path and options (pvPolylineVertices, pvWidthPixels, m_pvSmooth,
+    // the spectral range, m_pvPathSurface) belong to it and are saved here when another PV
+    // becomes current. Both are empty while a new path is being drawn.
+    struct PvEntry
+    {
+        QPointer<PvDiagramWidget> widget;
+        int number{ 1 };   ///< the "PV diagram N" of its row
+        std::vector<std::array<double, 2>> vertices;   ///< the path as placed (control vertices)
+        int width{ 1 };
+        bool smooth{ false };
+        bool rangeByValue{ false };
+        double rangeFrom{ std::numeric_limits<double>::quiet_NaN() };
+        double rangeTo{ std::numeric_limits<double>::quiet_NaN() };
+        std::vector<std::array<double, 2>> shownVertices;   ///< what Save as FITS exports
+        int shownWidth{ 1 };
+        std::optional<QString> surface;   ///< the map it was drawn on (empty: the channels)
+        /// "Show path on all maps" (right-click on the PV row): per diagram, off by default.
+        bool onAllMaps{ false };
+        /// Its path was edited, or its axis unit changed, after the diagram was last cut: it is
+        /// cut again when it becomes current.
+        bool dirty{ false };
+    };
+    QHash<QString, PvEntry> m_pvEntries;
+    /// Stop what is computed, queued or about to be asked for the PV that is leaving; true when
+    /// there was something (its diagram is then behind its path).
+    bool dropPvWorkInFlight();
+    QString m_pvLastActivePane;   ///< the PV the active pane showed at the last look
+    bool m_treeSyncFromPane{ false };   ///< the tree's selection is being moved to follow a pane
+    /// The diagram of the PV product @p productId, or null for anything else.
+    PvDiagramWidget *pvWidgetFor(const QString &productId) const;
+    /// The PV that the active pane shows, or empty.
+    QString activePanePvId() const;
+    /// The row the user selected in Session Data, or the product of the pane activated since
+    /// (empty for a view or the dataset root).
+    QString m_sessionSelectedProduct;
+    void onSessionProductSelected(const QString &productId);
+    /// Select the PV's row in Session Data (and count it as the selection) without moving a pane.
+    void selectPvRow(const QString &productId);
+    /// Save the working path and options into the current PV's entry.
+    void stashCurrentPv();
+    /// Make @p productId the current PV: its path, width, smoothing and range become the
+    /// working ones, and the maps follow. False when it is not a PV of this window.
+    bool makePvCurrent(const QString &productId);
+    /// Let go of the current PV (it keeps its entry, diagram and path) and start from an
+    /// empty path: the next result becomes a PV of its own. The width, smoothing and range
+    /// of the last cut stay as the starting values.
+    void detachCurrentPv();
+    /// Build the diagram widget of a new PV, register its entry and make it current.
+    PvDiagramWidget *createPvDiagram(const QString &productId, int number);
+    /// A diagram is gone (deleted, or its row removed): forget its entry; the maps and the
+    /// contour list follow.
+    void forgetPvDiagram(const QString &productId);
+    /// Free one PV: its contours, widget and path (Session Data removal).
+    void removePvDiagram(const QString &productId);
+    bool pvPathOnAllMaps(const QString &productId) const;
+    void setPvPathOnAllMaps(const QString &productId, bool on);
+    /// Every PV extraction goes through here: it marks which PV the answer is for, so an
+    /// answer that arrives after the user moved to another PV is dropped, not shown on it.
+    void startPvExtraction(const std::vector<std::array<double, 2>> &vertices, int widthPixels,
+                           bool interactive,
+                           const std::vector<std::array<double, 2>> &controlVertices = {});
+    quint64 m_pvEpoch{ 0 };          ///< bumped when the current PV changes
+    quint64 m_pvRequestEpoch{ 0 };   ///< the epoch the latest request was made in
+    /// The tool was armed to edit the current PV's path (Edit path in its diagram) and not to
+    /// start a new one: the next arming consumes it.
+    bool m_pvArmForEdit{ false };
+    /// The path of the current PV, or being drawn, is in progress: not yet "settled".
+    bool pvPathInProgress() const;
+    /// A visible pane shows a PV diagram.
+    bool anyPvPaneVisible() const;
+    /// Edit path is lit on the diagram being edited only.
+    void syncPvEditButtons();
+    /// Redo the maps' paths when the selection or the active pane moved; an active PV pane
+    /// makes its PV current.
+    void refreshPvViewState();
+    bool m_syncingPv{ false };
+    QString m_pvViewSignature{ QStringLiteral("|||0") };   ///< nothing selected, no PV: maps clean
     // #5: per-window scope token (from ProductRegistry::newOwnerScope) — salts every product id
     // and tags each product's ownerId, so two viewers on the same dataset never collide and each
     // Session tree shows only its own products. See scopedProductId().
@@ -2893,15 +2973,11 @@ protected:
     /// (empty = the channels). Unset for a path that came from elsewhere (the headset, a
     /// recipe): then it is the slice's. Other maps show nothing unless the option below is on.
     std::optional<QString> m_pvPathSurface;
-    /// "Show path on all maps" (right-click on the PV row): a thin line on the other sky maps.
-    /// Per PV diagram: it goes off with the diagram.
-    bool m_pvPathOnAllMaps{ false };
     /// The slice's own surface: the map it wears, or empty for the channels.
     QString sliceSurfaceKey() const { return m_sliceBackdropProductId; }
     /// The surface a map pane shows (the channels mirror reads as the channels).
     QString paneSurfaceKey(int slot) const;
-    /// The PV diagram is open: in a pane, or its path is being drawn or edited, or its first
-    /// diagram is on the way.
+    /// The current PV has a diagram (in a pane or parked).
     bool pvDiagramOpen() const;
 
     // ── SAMP actions (issue #130, vtkWindowCube_Samp.cpp) ────────────────────
@@ -4162,8 +4238,10 @@ protected:
     /// from it was set by the user there, and is kept across channels.
     std::array<double, 2> m_channelMirrorInstalledRange{ 0.0, 0.0 };
     bool m_channelMirrorUserRange{ false };   ///< sticky once the user set one
-    /// The PV path on every map pane of the slice's field (channels, moments).
-    void refreshPaneOverlayPaths(const std::vector<std::array<double, 2>> &path);
+    /// The PV paths on the map panes of the slice's field (channels, moments): the current PV's
+    /// where its rule says (SliceToolRules.h), and the thin line of any PV set to "Show path
+    /// on all maps".
+    void refreshPaneOverlayPaths();
     void setSliceBackdrop(const QString &productId);
     /// Products that can be the slice background: image products covering the
     /// whole field on the slice's pixel grid. Pairs of (product id, label).
@@ -4547,7 +4625,8 @@ protected:
     {
         QString product;
         bool slice{ false };
-        bool pv{ false };   ///< the PV diagram's own set
+        bool pv{ false };   ///< a PV diagram's own set (pvId says which)
+        QString pvId;
         bool any() const { return slice || pv || !product.isEmpty(); }
     };
     ContourSource activeContourSource() const;
@@ -4571,13 +4650,16 @@ protected:
     /// Start (or show again) the contours of the slice / of a map, with the usual levels.
     void startSliceContours();
     void startProductContours(const QString &productId);
-    void startPvContours();
+    void startPvContours(const QString &productId);
     /// Remove the PV diagram's set: the lines come off the diagram, which is drawn
     /// again, and the set's engine, image and cached lines are freed.
-    void dropPvContourSet();
+    void dropPvContourSet(const QString &productId);
     /// The visible pane that holds the PV diagram, or -1; whether it is the one
     /// being worked in. The diagram's set lives in PvDiagramWidget.
-    int pvPaneSlot() const;
+    int pvPaneSlot(const QString &productId) const;
+    /// The PV whose diagram owns this contour layer, or null.
+    PvDiagramWidget *pvOwningContourLayer(const ContourLayer *layer) const;
+    int pvPaneSlot() const { return pvPaneSlot(m_pvProductId); }
     bool pvPaneActive() const;
     /// What the "Contours of" box lists and where it stands; @p standOnSlice or
     /// @p standOnProduct move it.

@@ -11,6 +11,9 @@
 //    targets, and a press on the one the tool is not drawing on moves the tool there.
 // 2. WHERE the PV path is drawn (#1001): on the pane where it was drawn or is edited, while its
 //    diagram is open; other sky maps only wear a thin line when the user asked for it.
+// 3. WHEN a PV's path is on the maps at all (#1028): while it is being drawn or edited, or while
+//    its PV is the one selected in Session Data or in the active pane; "Show path on all maps"
+//    is the explicit exception.
 
 namespace visivo::slicetool {
 
@@ -88,6 +91,25 @@ inline PathLook pathLook(bool diagramOpen, bool drawnHere, bool onAllMaps)
     if (drawnHere)
         return PathLook::Full;
     return onAllMaps ? PathLook::Thin : PathLook::Hidden;
+}
+
+/// Is the path of one PV on the maps right now? @p inProgress: it is being drawn or edited, or
+/// its first diagram is on the way. Otherwise only while its diagram exists (@p diagramOpen)
+/// and its PV is selected in Session Data (@p selected) or shown by the active pane
+/// (@p paneActive): every other time the maps are clean.
+inline bool pvPathOnView(bool inProgress, bool diagramOpen, bool selected, bool paneActive)
+{
+    return inProgress || (diagramOpen && (selected || paneActive));
+}
+
+/// How one pane wears the path of one PV (#1028). A PV on view follows pathLook(); one that is
+/// not shows nothing, except the thin line the user asked for with "Show path on all maps".
+inline PathLook pvPathLook(bool inProgress, bool diagramOpen, bool selected, bool paneActive,
+                           bool drawnHere, bool onAllMaps)
+{
+    if (pvPathOnView(inProgress, diagramOpen, selected, paneActive))
+        return pathLook(true, drawnHere, onAllMaps);
+    return diagramOpen && onAllMaps ? PathLook::Thin : PathLook::Hidden;
 }
 
 }   // namespace visivo::slicetool

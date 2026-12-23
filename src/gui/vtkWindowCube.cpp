@@ -1390,9 +1390,30 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                         && visivo::originKind(p.origin) != u"region"_s)
                         this->closeRegionProperties();
                 });
+        // A PV's path is on the maps only while its row is selected (or its pane is active):
+        // the row the USER selects is followed (the tree's own pane-to-row sync is not a
+        // selection), and a selected PV becomes the current one (#1028).
+        connect(this->m_workspaceChrome, &WorkspaceChrome::sessionRowSelected, this,
+                [this](const QString &, const QString &productId) {
+                    this->onSessionProductSelected(productId);
+                });
+        // A row the code selects (a new map registering itself) is a selection too; the tree
+        // following a pane is not (the pane's own rule covers that).
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productSelected, this,
+                [this](const QString &productId) {
+                    if (!m_treeSyncFromPane && !pvWidgetFor(productId)) {
+                        m_sessionSelectedProduct = productId;
+                        refreshPvViewState();
+                    }
+                });
         // Reverse sync: activating a pane by any route highlights its Session-tree row.
-        connect(this, &vtkWindowCube::activePaneChanged, this, [this](int) {
+        connect(this, &vtkWindowCube::activePaneChanged, this, [this](int pane) {
             syncSessionTreeToActivePane();
+            // The selection moved with the pane: what it shows is what the tree highlights.
+            m_sessionSelectedProduct = pane >= 0 && pane < 4
+                            && m_slots[pane].view.kind == ViewId::Product
+                    ? m_slots[pane].view.productId : QString();
+            refreshPvViewState();   // the path follows the active pane
             applyMomentToolGate();   // §5.1b: probe/region/PV disabled while a moment is active
             updateActiveMapStats();   // 2D stats block follows the active pane
             updateSpectrumTarget();   // Spectrum panel follows the active pane
@@ -2313,6 +2334,14 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
             this,
             [this]() { this->updateBackendDerivedActionsAvailability(); },
             [this](const RemotePvFetchResult &result) {
+                // The user moved to another PV (or started a new path) while this was computed:
+                // the answer belongs to a cut that is not the current one, and must not be shown
+                // on it (#1028).
+                if (this->m_pvRequestEpoch != this->m_pvEpoch) {
+                    this->clearPersistentStatusMessage();
+                    this->refreshPvOverlay();
+                    return;
+                }
                 // The Y axis: the backend's own channel coordinates (the same axis
                 // its CTYPE label names, channel 0 first, possibly decreasing). The
                 // local FITS-axis-3 reconstruction is only the fallback for an older
@@ -2426,98 +2455,18 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 this->m_pvShownVertices = result.capturedVertices;
                 this->m_pvShownWidth = result.capturedWidthPixels;
 
-                // Create PvDiagramWidget lazily on first successful extraction.
+                // A path with no diagram yet becomes a PV of its own on its first result: a new
+                // widget and a new product, numbered after the ones that are still there. The
+                // others keep their diagrams and their paths (#1028).
                 if (!this->pvDiagramWidget) {
-                    qDebug().noquote() << QStringLiteral("[pv] creating PvDiagramWidget");
-                    this->pvDiagramWidget = new PvDiagramWidget(this);
-                    this->pvDiagramWidget->applyPlotTheme(this->m_darkPlots);
-                    // #5: host the widget IN a pane, not as a floating window — clear the
-                    // Qt::Window flag + WA_DeleteOnClose the ctor set (mirrors ensureSlotSpectrumView
-                    // for ProfileWidget), and click-to-activate the hosting pane (§5.1).
-                    this->pvDiagramWidget->setWindowFlags(Qt::Widget);
-                    this->pvDiagramWidget->setAttribute(Qt::WA_DeleteOnClose, false);
-                    this->pvDiagramWidget->installEventFilter(this);
-                    // Qt event filters are NOT recursive: a click lands on the child QCustomPlot
-                    // (the PV body), not pvDiagramWidget itself, so filter the descendants too or
-                    // a non-active PV pane's body would not click-to-activate. The
-                    // eventFilter's isAncestorOf() check then confirms which slot owns the click.
-                    const auto pvKids = this->pvDiagramWidget->findChildren<QWidget *>();
-                    for (QWidget *kid : pvKids)
-                        kid->installEventFilter(this);
-                    // Path controls inline in the diagram: every change recomputes.
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::widthChanged, this,
-                                     [this](int width) {
-                                         this->pvWidthPixels = std::max(1, width);
-                                         this->refreshPvOverlay();
-                                         if (auto *win = this->active2dWin())
-                                             win->Render();
-                                         this->schedulePvLiveUpdate(0);
-                                     });
-                    // The part of the band to cut (issue #520): a change recomputes.
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::spectralRangeChanged,
-                                     this, [this](bool byValue, double from, double to) {
-                                         this->m_pvRangeByValue = byValue;
-                                         this->m_pvRangeFrom = from;
-                                         this->m_pvRangeTo = to;
-                                         this->schedulePvLiveUpdate(0);
-                                     });
-                    QObject::connect(this->pvDiagramWidget,
-                                     &PvDiagramWidget::exportPathAsRegionRequested, this,
-                                     &vtkWindowCube::exportPvPathAsRegions);
-                    QObject::connect(this->pvDiagramWidget,
-                                     &PvDiagramWidget::pathFromRegionRequested, this,
-                                     &vtkWindowCube::usePathFromSelectedRegion);
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::smoothChanged, this,
-                                     [this](bool smooth) {
-                                         this->m_pvSmooth = smooth;
-                                         this->refreshPvOverlay();
-                                         if (auto *win = this->active2dWin())
-                                             win->Render();
-                                         this->schedulePvLiveUpdate(0);
-                                     });
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::newPathRequested,
-                                     this, &vtkWindowCube::startNewPvPath);
-                    // Edit path re-arms the tool on the finished path (it goes off again when
-                    // the button is released, or another pointer tool takes the pointer).
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::editPathToggled,
-                                     this, [this](bool editing) {
-                                         if (this->actionExtractPvDiagram
-                                             && this->actionExtractPvDiagram->isChecked() != editing)
-                                             this->actionExtractPvDiagram->setChecked(editing);
-                                     });
-                    this->pvDiagramWidget->setPathEditing(
-                            this->actionExtractPvDiagram
-                            && this->actionExtractPvDiagram->isChecked());
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::saveFitsRequested,
-                                     this, &vtkWindowCube::exportPvAsFits);
-                    // A refused log stretch says so and puts the DISPLAY control
-                    // back on the stretch in force, as a map pane's does.
-                    QObject::connect(this->pvDiagramWidget, &PvDiagramWidget::logScaleUnavailable,
-                                     this, [this]() {
-                                         this->statusBar()->showMessage(
-                                                 u"Log scale needs positive values, and this "
-                                                 u"diagram has none."_s,
-                                                 4000);
-                                         updateDisplaySectionForActivePane();
-                                     });
-                    QObject::connect(
-                            this->pvDiagramWidget, &PvDiagramWidget::destroyed, this,
-                            [this]() {
-                                this->pvDiagramWidget = nullptr;
-                                this->m_pvProductId.clear();
-                                this->m_pvPathOnAllMaps = false;   // per diagram
-                                // Its contours went with it.
-                                this->refreshContourTargets();
-                                // Window closed → remove the path overlay from
-                                // both the slice and moment 2D views.
-                                this->clearPv();
-                                if (this->active2dWin())
-                                    this->active2dWin()->Render();
-                                if (this->actionExtractPvDiagram
-                                    && this->actionExtractPvDiagram->isChecked()) {
-                                    this->actionExtractPvDiagram->setChecked(false);
-                                }
-                            });
+                    QList<int> taken;
+                    for (auto it = m_pvEntries.cbegin(); it != m_pvEntries.cend(); ++it)
+                        taken << it->number;
+                    const int number = pvpath::nextDiagramNumber(taken);
+                    const QString id = this->scopedProductId(pvpath::diagramIdStem(number));
+                    qDebug().noquote() << QStringLiteral("[pv] creating PvDiagramWidget %1").arg(id);
+                    this->createPvDiagram(id, number);
+                    this->syncPvEditButtons();
                 }
 
                 // The path is finished and its diagram is up: the tool goes off, as every tool
@@ -2535,8 +2484,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 const bool pathFinished = idle && (!result.interactive || !m_pvResumedEditing);
                 if (pathFinished && ToolRowText::releasePanelTool(this->actionExtractPvDiagram)) {
                     this->statusBar()->showMessage(
-                            u"PV diagram ready. Edit path (in the diagram, or Tools ▸ Extract "
-                            u"PV Diagram) changes the path; New path starts over."_s,
+                            u"PV diagram ready. Edit path (in the diagram) changes this path; New path "
+                            u"or Tools ▸ Extract PV Diagram starts another cut."_s,
                             8000);
                 }
                 this->refreshPvOverlay();
@@ -2560,7 +2509,6 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 //   • recompute (a visible pane already shows it) → refresh that pane in place,
                 //   • else first FREE visible pane (no-steal),
                 //   • else park it hidden and let the tree row activate it later.
-                this->m_pvProductId = this->scopedProductId(u"pv"_s);
                 // The cut it was taken along. This product registered NO
                 // parameters at all, so its row said "PV diagram" and nothing
                 // else: with two cuts taken, neither row could be told from the
@@ -2614,7 +2562,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 QList<ReplayStep> pvReplay;
                 QString pvCaveat;
                 this->adoptHeadsetPv(pvVerts, pvWidth, pvParams, pvReplay, pvCaveat);
-                this->registerAnalysisProduct(u"pv"_s, u"PV diagram"_s, pvParams,
+                this->registerAnalysisProduct(u"pv"_s,
+                                              pvpath::diagramLabel(m_pvEntries.value(m_pvProductId).number),
+                                              pvParams,
                                               this->pvDiagramWidget, this->m_pvProductId,
                                               u"pvdiagram"_s, pvOrigin, /*selectInSession=*/!refreshInPlace,
                                               pvReplay, pvCaveat);
@@ -2656,6 +2606,11 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                                  pvInfo);
                 this->syncPvDisplayControls();
                 this->clearPersistentStatusMessage();
+                // A new PV is the selected row (registered with selectInSession): its path
+                // stays on the map it was drawn on, even though the focus stays in that pane.
+                if (!refreshInPlace)
+                    this->m_sessionSelectedProduct = this->m_pvProductId;
+                this->stashCurrentPv();   // the diagram's entry keeps the cut it now shows
                 refreshPaneChrome();
             },
             this);
@@ -4904,6 +4859,7 @@ void vtkWindowCube::finalizePvInteraction()
 
     this->extractCurrentPvDiagram();
     this->refreshPvOverlay();   // the finished path shows its handles: it is editable now
+    this->refreshToolHints();   // ... and the prompt over the pane says so
     this->statusBar()->showMessage(
             u"Path ready. Drag a vertex or the path (Shift: rotate), double-click it to add a "
             u"vertex, right-click a vertex to remove it — the diagram follows."_s, 8000);
@@ -4921,13 +4877,20 @@ void vtkWindowCube::finalizePvInteraction()
 void vtkWindowCube::setPvModeActive(bool active)
 {
     this->pvModeActive = active;
+    // Edit path in a diagram arms the tool on THAT path; the tool armed any other way draws a new
+    // one (#1028).
+    const bool forEdit = this->m_pvArmForEdit;
+    this->m_pvArmForEdit = false;
+    const bool wasEditing = this->m_pvResumedEditing;
     if (!active)
         this->m_pvResumedEditing = false;
-    if (this->pvDiagramWidget)
-        this->pvDiagramWidget->setPathEditing(active);   // the diagram's Edit path button follows
+    this->syncPvEditButtons();   // the diagram's Edit path button follows
     if (!active) {
         this->pvDragging = false;
         this->m_pvEdit = PvEdit::None;
+        // The PV just worked on is the selected one now: its path stays on the maps.
+        if (wasEditing && !this->m_pvProductId.isEmpty() && this->pvDiagramWidget)
+            this->selectPvRow(this->m_pvProductId);
         // A finished path whose diagram is still being computed is kept too: the
         // result is about to open a diagram for it, and that diagram must find
         // its path (to show and to resume editing).
@@ -4937,6 +4900,7 @@ void vtkWindowCube::setPvModeActive(bool active)
         if (pathAwaitingDiagram) {
             this->setInteractorStyleImage();
             this->refreshPvOverlay();
+            this->refreshToolHints();
             if (auto *w2d = this->active2dWidget()) w2d->setCursor(this->probeModeActive ? Qt::CrossCursor : Qt::ArrowCursor);
             if (this->active2dWin())
                 this->active2dWin()->Render();
@@ -4950,6 +4914,8 @@ void vtkWindowCube::setPvModeActive(bool active)
             this->clearPv();
         }
         this->setInteractorStyleImage();
+        this->refreshPvOverlay();   // not in progress any more: the path follows the selection
+        this->refreshToolHints();
         if (auto *w2d = this->active2dWidget()) w2d->setCursor(this->probeModeActive ? Qt::CrossCursor : Qt::ArrowCursor);
         if (this->active2dWin()) {
             this->active2dWin()->Render();
@@ -4963,22 +4929,31 @@ void vtkWindowCube::setPvModeActive(bool active)
     // The tool that was armed before is off already: the pointer group turned it off first (#968).
     this->pvDragging = false;
     const bool pvComputing = this->pvController && this->pvController->isBusy();
-    if ((this->pvDiagramWidget || pvComputing) && this->pvPolylineVertices.size() >= 2) {
-        // A diagram is open (or its first result is on the way): PV mode resumes
-        // EDITING its path instead of wiping it.
+    // Edit path (in a diagram) resumes editing THAT path, as does a path whose first diagram is
+    // still on the way. The tool armed any other way starts a NEW path: the previous cut keeps
+    // its diagram and its path, and disappears from the maps (#1028).
+    const bool havePath = this->pvPolylineVertices.size() >= 2;
+    const bool resume = havePath
+            && (forEdit ? (this->pvDiagramWidget || pvComputing)
+                        : (!this->pvDiagramWidget && pvComputing));
+    if (resume) {
         this->pvValid = true;
         this->m_pvResumedEditing = true;
         this->statusBar()->showMessage(
                 u"Editing the PV path: drag a vertex or the path (Shift: rotate). "
                 u"New path… in the diagram starts over."_s, 6000);
     } else {
+        if (this->pvDiagramWidget)
+            this->detachCurrentPv();
         this->m_pvResumedEditing = false;
         this->pvValid = false;
         this->clearPv();
         this->statusBar()->showMessage(pvpath::drawingHint(0));
     }
+    this->syncPvEditButtons();
     this->setInteractorStyleRegion();
     this->refreshPvOverlay();
+    this->refreshToolHints();
     if (auto *w2d = this->active2dWidget()) w2d->setCursor(Qt::CrossCursor);
     if (auto *win = this->active2dWin())
         win->Render();
@@ -5190,22 +5165,26 @@ std::array<double, 4> vtkWindowCube::pvSkyMatrixOrHeader() const
 void vtkWindowCube::refreshPvOverlay()
 {
     // Drawn in world coordinates where cube pixel (x, y) sits at (x, y).
-    // On screen while its diagram is open in a pane, while it is drawn or edited, or while its
-    // first diagram computes (#1001: a diagram closed in its pane takes the path with it).
-    const bool keepingForPlotWindow = this->pvDiagramOpen();
+    // On screen while it is drawn or edited (or its first diagram computes), and then only while
+    // its PV is selected in Session Data or shown by the active pane (#1028); a PV that is
+    // neither leaves the maps clean unless it asked for "Show path on all maps".
     // Where it was drawn or last edited: the slice's own surface while the tool is on.
     if (this->pvModeActive)
         this->m_pvPathSurface = this->sliceSurfaceKey();
     // The slice wears the path in full where it was drawn; on another surface only a thin line,
     // and only when asked for.
     using visivo::slicetool::PathLook;
-    const PathLook sliceLook = visivo::slicetool::pathLook(
-            keepingForPlotWindow,
-            !this->m_pvPathSurface || *this->m_pvPathSurface == this->sliceSurfaceKey(),
-            this->m_pvPathOnAllMaps);
+    const bool inProgress = this->pvPathInProgress();
+    const bool diagramOpen = this->pvDiagramOpen();
+    const bool selected = !m_pvProductId.isEmpty() && m_sessionSelectedProduct == m_pvProductId;
+    const bool paneActive = !m_pvProductId.isEmpty() && this->activePanePvId() == m_pvProductId;
+    const bool onAllMaps = this->pvPathOnAllMaps(m_pvProductId);
+    const PathLook sliceLook = visivo::slicetool::pvPathLook(
+            inProgress, diagramOpen, selected, paneActive,
+            !this->m_pvPathSurface || *this->m_pvPathSurface == this->sliceSurfaceKey(), onAllMaps);
     // The legacy moment window is never where it was drawn.
-    const PathLook momentLook = visivo::slicetool::pathLook(keepingForPlotWindow, false,
-                                                            this->m_pvPathOnAllMaps);
+    const PathLook momentLook = visivo::slicetool::pvPathLook(inProgress, diagramOpen, selected,
+                                                              paneActive, false, onAllMaps);
     std::vector<std::array<double, 2>> control = this->pvPolylineVertices;
     // The hovering cursor extends the path only while it is being drawn.
     if (this->pvModeActive && this->pvDragging && this->pvCursorValid
@@ -5307,9 +5286,7 @@ void vtkWindowCube::refreshPvOverlay()
     // is seen against every view of the data, as in kpvslice.
     // The COMMITTED path (no hover segment): the panes follow edits, not every
     // mouse move, which would re-render each of them for nothing.
-    const auto committed = this->pvEffectivePath();
-    const bool pathShown = keepingForPlotWindow && committed.size() >= 2;
-    this->refreshPaneOverlayPaths(pathShown ? committed : std::vector<std::array<double, 2>>{});
+    this->refreshPaneOverlayPaths();
 
     // The Delete key is bound to an action the gate enables, and a disabled
     // action drops the key: the gate has to follow the path as it is drawn and
@@ -5331,8 +5308,8 @@ void vtkWindowCube::clearPv()
     this->slicePvLowerActor->VisibilityOff();
     this->slicePvHandleActor->VisibilityOff();
     this->refreshPvVertexLabels({}, false);
-    this->refreshPaneOverlayPaths({});
     this->m_pvPathSurface.reset();
+    this->refreshPaneOverlayPaths();
     this->m_pvEdit = PvEdit::None;
     this->momentPvActor->VisibilityOff();
     this->momentPvUpperActor->VisibilityOff();
@@ -6820,8 +6797,8 @@ void vtkWindowCube::schedulePvLiveUpdate(int delayMs)
             if (this->m_closeWhenIdle || !this->pvValid || this->pvPolylineVertices.size() < 2
                 || !this->pvController || this->remoteDatasetId.isEmpty())
                 return;   // a closing window starts nothing
-            this->pvController->startExtraction(this->pvEffectivePath(), this->pvWidthPixels,
-                                                /*interactive=*/true, this->pvControlForRequest());
+            this->startPvExtraction(this->pvEffectivePath(), this->pvWidthPixels,
+                                    /*interactive=*/true, this->pvControlForRequest());
         });
     }
     this->m_pvLiveTimer->start(std::max(0, delayMs));
@@ -6849,7 +6826,11 @@ void vtkWindowCube::deletePvPath()
 
 void vtkWindowCube::startNewPvPath()
 {
+    // The previous cut keeps its diagram (and its row); this one becomes a PV of its own.
     this->m_pvEdit = PvEdit::None;
+    this->m_pvArmForEdit = false;
+    if (this->pvDiagramWidget)
+        this->detachCurrentPv();
     this->pvPolylineVertices.clear();
     this->pvValid = false;
     this->pvDragging = false;
@@ -6857,6 +6838,8 @@ void vtkWindowCube::startNewPvPath()
     this->refreshPvOverlay();
     if (this->actionExtractPvDiagram && !this->actionExtractPvDiagram->isChecked())
         this->actionExtractPvDiagram->setChecked(true);   // → setPvModeActive(true)
+    else
+        this->refreshToolHints();   // the tool was on (editing): now it draws
     this->statusBar()->showMessage(
             pvpath::drawingHint(0));
     if (auto *win = this->active2dWin())
@@ -6979,7 +6962,8 @@ void vtkWindowCube::usePathFromSelectedRegion()
     std::vector<std::array<double, 2>> path;
     for (const auto &p : region->points)
         path.push_back({ p[0], p[1] });
-    // PV mode first (it clears the path of a closed diagram), then the path.
+    // PV mode first (it starts a new path; from a diagram's own button the tool is armed to
+    // edit that diagram's path instead), then the path.
     if (this->actionExtractPvDiagram && !this->actionExtractPvDiagram->isChecked())
         this->actionExtractPvDiagram->setChecked(true);
     this->pvPolylineVertices = std::move(path);
@@ -7078,8 +7062,8 @@ void vtkWindowCube::extractCurrentPvDiagram()
                        .arg(this->pvPolylineVertices.size())
                        .arg(this->pvWidthPixels);
     this->showPersistentStatusMessage(u"Computing PV diagram..."_s);
-    this->pvController->startExtraction(this->pvEffectivePath(), this->pvWidthPixels,
-                                        /*interactive=*/false, this->pvControlForRequest());
+    this->startPvExtraction(this->pvEffectivePath(), this->pvWidthPixels,
+                            /*interactive=*/false, this->pvControlForRequest());
 }
 
 
@@ -8342,7 +8326,7 @@ void vtkWindowCube::updateActiveProductSummary()
     if (m_activePane >= 0 && m_activePane < 4
         && m_slots[m_activePane].view.kind == ViewId::Product) {
         const QString pid = m_slots[m_activePane].view.productId;
-        if (m_products2d.contains(pid) || (!m_pvProductId.isEmpty() && pid == m_pvProductId))
+        if (m_products2d.contains(pid) || pvWidgetFor(pid))
             productId = pid;
     }
     const AnalysisProduct p = productId.isEmpty() ? AnalysisProduct()
@@ -9666,10 +9650,11 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         buildPvDisplayControls(page, v);
         QObject::connect(m_pvScaleSeg, &SegmentedToggle::currentIndexChanged, this,
                          [this](int i) {
-                             if (m_applyingPaneDisplay || !this->pvDiagramWidget)
+                             PvDiagramWidget *pv = this->pvWidgetFor(this->activePanePvId());
+                             if (m_applyingPaneDisplay || !pv)
                                  return;
                              // A refusal comes back through logScaleUnavailable.
-                             this->pvDiagramWidget->setScale(visivo::scaleForSegment(i));
+                             pv->setScale(visivo::scaleForSegment(i));
                          });
         m_displayNoControls = new QLabel(page);
         m_displayNoControls->setWordWrap(true);
@@ -10245,44 +10230,6 @@ QString vtkWindowCube::paneSurfaceKey(int slot) const
     // The channels mirror shows the channels: the surface the slice has with no map.
     const QString &id = m_slots[slot].view.productId;
     return id == channelMirrorId() ? QString() : id;
-}
-
-bool vtkWindowCube::pvDiagramOpen() const
-{
-    // In a pane's view, visible or not: a pane hidden by a maximise or a smaller layout still
-    // holds the diagram. A pane switched to another view parks the diagram (the widget and its
-    // product stay): the path is hidden while it is parked, its vertices and the "all maps"
-    // option are kept with the diagram, and both come back when a pane shows it again or when
-    // the tool is armed over it (Edit path resumes the path). Removing the product clears all.
-    bool inPane = false;
-    if (!m_pvProductId.isEmpty() && this->pvDiagramWidget)
-        for (int i = 0; i < 4; ++i)
-            if (m_slots[i].view == PaneView{ ViewId::Product, m_pvProductId })
-                inPane = true;
-    return this->pvModeActive || inPane
-            || (this->pvValid && this->pvController && this->pvController->isBusy());
-}
-
-void vtkWindowCube::refreshPaneOverlayPaths(const std::vector<std::array<double, 2>> &path)
-{
-    // Only maps on the slice's own pixel grid: the path is in those pixels. Of those, the one
-    // it was drawn on wears it; the others only when the user asked (#1001).
-    QSet<QString> sameGrid;
-    for (const auto &c : sliceBackdropCandidates())
-        sameGrid.insert(c.first);
-    sameGrid.insert(channelMirrorId());
-    const bool open = !path.empty();
-    for (int i = 0; i < 4; ++i) {
-        if (!m_paneViews[i])
-            continue;
-        const PaneView &v = m_slots[i].view;
-        const bool onGrid = v.kind == ViewId::Product && sameGrid.contains(v.productId);
-        const bool drawnHere = onGrid && m_pvPathSurface && *m_pvPathSurface == paneSurfaceKey(i);
-        const bool show = onGrid
-                && visivo::slicetool::pathLook(open, drawnHere, m_pvPathOnAllMaps)
-                        != visivo::slicetool::PathLook::Hidden;
-        m_paneViews[i]->setOverlayPath(show ? path : std::vector<std::array<double, 2>>{});
-    }
 }
 
 QList<ChannelOverlay *> vtkWindowCube::channelOverlays() const
@@ -11194,14 +11141,14 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
     m_displayStack->setCurrentIndex(is3d ? 0 : (isPane ? 1 : 2));
     if (auto *p1 = m_displayStack->widget(1))
         p1->setEnabled(isPane);
-    const bool activeIsPv = kind == ViewId::Product && m_activePane >= 0 && m_activePane < 4
-            && !m_pvProductId.isEmpty() && m_slots[m_activePane].view.productId == m_pvProductId
-            && this->pvDiagramWidget;
+    PvDiagramWidget *activePv = kind == ViewId::Product && m_activePane >= 0 && m_activePane < 4
+            ? this->pvWidgetFor(m_slots[m_activePane].view.productId) : nullptr;
+    const bool activeIsPv = activePv != nullptr;
     if (m_pvScaleRow) {
         m_pvScaleRow->setVisible(activeIsPv);
         if (activeIsPv && m_pvScaleSeg) {
             const QSignalBlocker block(m_pvScaleSeg);
-            m_pvScaleSeg->setCurrentIndex(visivo::scaleSegment(this->pvDiagramWidget->scale()));
+            m_pvScaleSeg->setCurrentIndex(visivo::scaleSegment(activePv->scale()));
         }
     }
     syncPvDisplayControls();
@@ -11792,7 +11739,13 @@ void vtkWindowCube::activateSessionView(const QString &viewTag, const QString &p
     // nothing.
     if (!productId.isEmpty()) {
         const AnalysisProduct product = ProductRegistry::instance().product(productId);
-        if (this->restoreProductOrigin(product.origin)) {
+        if (this->pvWidgetFor(productId)) {
+            // A PV with a diagram of its own: it becomes the current one, and its path (kept
+            // with it, exactly as cut) comes to the map it was drawn on (#1028).
+            this->makePvCurrent(productId);
+            this->selectPvRow(productId);
+            this->refreshPvViewState();
+        } else if (this->restoreProductOrigin(product.origin)) {
             const QString where = visivo::describeOrigin(product.origin);
             if (!where.isEmpty())
                 this->statusBar()->showMessage(
@@ -12002,19 +11955,15 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
     }
     // The PV row: the path is drawn only where it was made; this puts a thin line on the other
     // sky maps too (#1001). Per diagram, off by default.
-    if (target.kind == ViewId::Product && !m_pvProductId.isEmpty()
-        && target.productId == m_pvProductId) {
+    if (target.kind == ViewId::Product && pvWidgetFor(target.productId)) {
         menu.addSeparator();
         QAction *onAll = menu.addAction(u"Show path on all maps"_s);
         onAll->setCheckable(true);
-        onAll->setChecked(m_pvPathOnAllMaps);
-        onAll->setToolTip(u"A thin line on the other sky maps, without handles"_s);
-        QObject::connect(onAll, &QAction::toggled, this, [this](bool on) {
-            this->m_pvPathOnAllMaps = on;
-            this->refreshPvOverlay();
-            if (this->sliceWin)
-                this->sliceWin->Render();
-        });
+        onAll->setChecked(pvPathOnAllMaps(target.productId));
+        onAll->setToolTip(u"A thin line on the sky maps, kept even when this PV is not selected"_s);
+        const QString pvId = target.productId;
+        QObject::connect(onAll, &QAction::toggled, this,
+                         [this, pvId](bool on) { this->setPvPathOnAllMaps(pvId, on); });
     }
     this->appendSessionRemoveAction(menu, productId);
     menu.exec(globalPos);
@@ -12121,6 +12070,7 @@ void vtkWindowCube::syncSessionTreeToActivePane()
         pid = v.productId;
     else
         return;   // None / Spectrum: no tree row — leave the current highlight
+    const QScopedValueRollback<bool> fromPane(m_treeSyncFromPane, true);
     m_workspaceChrome->selectSessionRowForView(tag, pid);
 }
 
@@ -12207,8 +12157,9 @@ void vtkWindowCube::refreshToolHints()
         const ViewId kind = m_slots[i].view.kind;
         visivo::CubePointerTool tool{};
         // The 2-D rules: what the tool wants, and "Esc cancels" when Esc leaves it.
-        const auto promptFor = [&tool]() {
-            return visivo::pointerToolPrompt(visivo::cubePointerToolHint(tool),
+        const auto promptFor = [this, &tool]() {
+            // The PV tool draws a new path, or edits the one of a diagram: the hint says which.
+            return visivo::pointerToolPrompt(visivo::cubePointerToolHint(tool, this->pvEditing()),
                                              visivo::cubePointerToolCancelsOnEsc(tool));
         };
         if (shown && kind == ViewId::View3D) {
@@ -12387,9 +12338,8 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
                 if (m_products1d.contains(m_slots[i].view.productId) && m_paneSpectra[i] && rw
                     && (rw == m_paneSpectra[i] || m_paneSpectra[i]->isAncestorOf(rw)))
                     paneW = rw;   // click landed on the spectrum widget or its child QCustomPlot
-                else if (!m_pvProductId.isEmpty() && m_slots[i].view.productId == m_pvProductId
-                         && pvDiagramWidget && rw
-                         && (rw == pvDiagramWidget || pvDiagramWidget->isAncestorOf(rw)))
+                else if (PvDiagramWidget *pvw = pvWidgetFor(m_slots[i].view.productId);
+                         pvw && rw && (rw == pvw || pvw->isAncestorOf(rw)))
                     paneW = rw;   // click landed on the PV widget or one of its children
                 else if (m_paneViews[i])
                     paneW = m_paneViews[i]->widget();
@@ -12819,8 +12769,7 @@ bool vtkWindowCube::viewHasData(const PaneView &v) const
     case ViewId::Spectrum: return this->probePlotWidget != nullptr;    // probed?
     case ViewId::Product:  return m_products2d.contains(v.productId)
                                 || m_products1d.contains(v.productId)   // image OR spectrum
-                                || (!m_pvProductId.isEmpty() && v.productId == m_pvProductId
-                                    && pvDiagramWidget);                  // OR PV diagram
+                                || pvWidgetFor(v.productId) != nullptr;   // OR a PV diagram
     default:               return false;
     }
 }
@@ -12828,7 +12777,7 @@ bool vtkWindowCube::viewHasData(const PaneView &v) const
 bool vtkWindowCube::isPaneRenderableProduct(const QString &productId) const
 {
     return m_products2d.contains(productId) || m_products1d.contains(productId)
-            || (!m_pvProductId.isEmpty() && productId == m_pvProductId && pvDiagramWidget)
+            || pvWidgetFor(productId) != nullptr
             || isVariableRow(productId);   // read when a pane first shows it (#798)
 }
 
@@ -12838,7 +12787,7 @@ QString vtkWindowCube::productRenderer(const QString &productId) const
         return u"spectrum1d"_s;
     if (m_products2d.contains(productId) || isVariableRow(productId))
         return u"image2d"_s;
-    if (!m_pvProductId.isEmpty() && productId == m_pvProductId)
+    if (pvWidgetFor(productId))
         return u"pvdiagram"_s;
     return QString();
 }
@@ -13603,10 +13552,9 @@ void vtkWindowCube::clearViewFromOtherSlots(int keepSlot)
     if (keepSlot < 0 || keepSlot > 3)
         return;
     const PaneView keep = m_slots[keepSlot].view;
-    // The PV diagram is a SINGLE reused widget (unlike per-slot images/spectra), so it cannot
+    // A PV diagram is ONE widget per cut (unlike per-slot images/spectra), so it cannot
     // live in two panes — dedup it by product id, treating it like a singular view.
-    if (keep.kind == ViewId::Product && !m_pvProductId.isEmpty()
-        && keep.productId == m_pvProductId) {
+    if (keep.kind == ViewId::Product && pvWidgetFor(keep.productId)) {
         for (int j = 0; j < 4; ++j)
             if (j != keepSlot && m_slots[j].view == keep) {
                 m_slots[j].view = {};
@@ -13926,15 +13874,14 @@ void vtkWindowCube::mountView(int slot)
             QMetaObject::invokeMethod(this, [this]() { this->updateLiveSpectrumHeader(); },
                                       Qt::QueuedConnection);
         }
-    } else if (v.kind == ViewId::Product && !m_pvProductId.isEmpty()
-               && v.productId == m_pvProductId && pvDiagramWidget) {
-        // #5: the PV diagram is hosted IN the pane (the SINGLE reused widget — PV is not
+    } else if (v.kind == ViewId::Product && pvWidgetFor(v.productId)) {
+        // #5: the PV diagram is hosted IN the pane (one widget per cut — PV is not
         // duplicable, matching its former single-window model). It carries its own
         // position/velocity axes + header, so we embed it wholesale (like spectrum1d embeds
         // ProfileWidget). Embed flags are cleared in the fetch handler; nothing to re-load here
         // — setPvData already filled it.
         m_paneProductId[slot] = v.productId;
-        w = pvDiagramWidget;
+        w = pvWidgetFor(v.productId);
     } else if (v.kind == ViewId::Product && viewHasData(v)) {
         pv = ensureSlotProductView(slot);
         const Product2D &p = m_products2d[v.productId];
@@ -14006,7 +13953,7 @@ void vtkWindowCube::mountView(int slot)
     }
     // The PV diagram on screen is a source of contours (its mount is not a map's,
     // so it asks for the tools to be gated again on its own).
-    if (!pv && w == this->pvDiagramWidget.data())
+    if (!pv && w && qobject_cast<PvDiagramWidget *>(w))
         QTimer::singleShot(0, this, [this]() { this->applyMomentToolGate(); });
     // The contours of a map follow it: a pane given to another view or map must
     // not keep drawing the lines of the one it had.
@@ -14118,6 +14065,8 @@ void vtkWindowCube::assignViews(const std::array<bool, 4> &visible)
 
 void vtkWindowCube::refreshPaneChrome()
 {
+    // A pane given another view may have taken a PV's diagram in or out of the active pane.
+    this->refreshPvViewState();
     // The 2-D channel bar lives on the slice, or on the Channels pane while the
     // slice wears a map. A Channels pane switched to something else gives it back.
     if (this->channelOverlay2d && this->channelOverlay2d->parentWidget() != ui->vtkImage
@@ -14241,7 +14190,7 @@ void vtkWindowCube::refreshPaneChrome()
                 // Image and spectrum products duplicate (each pane has its own view);
                 // the PV diagram is a single widget that MOVES.
                 if (atPane >= 0 && atPane != i && cand.kind == ViewId::Product
-                    && cand.productId != m_pvProductId)
+                    && !pvWidgetFor(cand.productId))
                     label += u"  (duplicate here)"_s;
                 QAction *a = menu->addAction(label);
                 a->setCheckable(true);
@@ -15812,6 +15761,10 @@ bool vtkWindowCube::restoreProductOrigin(const QVariantMap &origin)
         const auto verts = visivo::originPathF(origin);
         if (verts.size() < 2)
             return false;
+        // A cut with no diagram of its own here: it must not overwrite the working path of the
+        // PV that is current (that one keeps its entry).
+        if (this->pvDiagramWidget)
+            this->detachCurrentPv();
         this->pvPolylineVertices = verts;
         this->m_pvSmooth = false;   // the recorded points ARE the cut that was taken
         this->pvWidthPixels = std::max(1, visivo::originWidth(origin));
@@ -16182,7 +16135,7 @@ void vtkWindowCube::applyMomentToolGate()
     in.view3dVisible = view3dVisible();
     in.slicePaneAvailable = momentPaneForSliceTools() >= 0;
     in.regionMapVisible = anyRegionMapPaneVisible();
-    in.pvPaneVisible = pvPaneSlot() >= 0;
+    in.pvPaneVisible = anyPvPaneVisible();
     // What the data is (issue #83): a VBT field's third axis is Z, not a
     // spectrum, and its axes carry no sky coordinates. Before the header
     // arrives (empty CTYPE3, no WCS yet) every tool stays.

@@ -148,26 +148,10 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     if (!variable.isEmpty())
         this->saveLayoutSettings();
 
-    // The PV diagram is one widget hosted in a pane, not a cache entry: it
-    // goes, and with it the path drawn on the maps. Its own tidy-up on
-    // destruction is done here, now, so a PV started a moment later is not
-    // cleared by the old widget's destroyed signal.
-    QWidget *pvWidget = nullptr;
-    if (!m_pvProductId.isEmpty() && id == m_pvProductId) {
-        if (PvDiagramWidget *pv = this->pvDiagramWidget.data()) {
-            pvWidget = pv;
-            this->dropPvContourSet();   // free the set now, not when the widget is deleted
-            pv->disconnect(this);
-            this->pvDiagramWidget = nullptr;
-            this->m_pvProductId.clear();
-            this->m_pvPathOnAllMaps = false;   // per diagram
-            this->clearPv();
-            if (this->active2dWin())
-                this->active2dWin()->Render();
-            pv->hide();
-            pv->deleteLater();
-        }
-    }
+    // A PV diagram is one widget hosted in a pane, not a cache entry: it goes, and with it its
+    // path (the maps) and its contours. Each PV frees only its own (#1028).
+    QWidget *pvWidget = this->pvWidgetFor(id);
+    this->removePvDiagram(id);
 
     // The kinematic model overlay: its 3-D surface, the model cube behind it and the 2-D
     // contour go with the row (the model lives on the client only; nothing is held on the

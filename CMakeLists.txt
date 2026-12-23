@@ -961,6 +961,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Contours.cpp
         src/gui/vtkWindowCube_ExternalMap.cpp
         src/gui/vtkWindowCube_PvDisplay.cpp
+        src/gui/vtkWindowCube_PvDiagrams.cpp
         src/gui/PvDisplay.h
         src/gui/ContourLayer.h
         src/gui/ContourSettings.h

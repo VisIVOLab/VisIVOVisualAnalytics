@@ -1125,21 +1125,33 @@ void Pane2DView::updateWcsOverlay()
 
 void Pane2DView::setOverlayPath(const std::vector<std::array<double, 2>> &pixels)
 {
-    if (!m_pathActor || pixels == m_pathShown)
+    setOverlayPaths(pixels.size() >= 2 ? std::vector<std::vector<std::array<double, 2>>>{ pixels }
+                                       : std::vector<std::vector<std::array<double, 2>>>{});
+}
+
+void Pane2DView::setOverlayPaths(const std::vector<std::vector<std::array<double, 2>>> &paths)
+{
+    if (!m_pathActor || paths == m_pathShown)
         return;
-    m_pathShown = pixels;
+    m_pathShown = paths;
     m_pathPoints->Reset();
     m_pathCells->Reset();
-    if (pixels.size() >= 2) {
+    vtkIdType next = 0;
+    bool any = false;
+    for (const auto &pixels : paths) {
+        if (pixels.size() < 2)
+            continue;
+        any = true;
         m_pathCells->InsertNextCell(static_cast<vtkIdType>(pixels.size()));
-        for (vtkIdType i = 0; i < static_cast<vtkIdType>(pixels.size()); ++i) {
-            m_pathPoints->InsertNextPoint(pixels[std::size_t(i)][0], pixels[std::size_t(i)][1], 0.0);
-            m_pathCells->InsertCellPoint(i);
+        for (const auto &p : pixels) {
+            m_pathPoints->InsertNextPoint(p[0], p[1], 0.0);
+            m_pathCells->InsertCellPoint(next++);
         }
     }
     m_pathPoints->Modified();
+    m_pathCells->Modified();
     m_pathData->Modified();
-    m_pathActor->SetVisibility(pixels.size() >= 2);
+    m_pathActor->SetVisibility(any);
     render();
 }
 

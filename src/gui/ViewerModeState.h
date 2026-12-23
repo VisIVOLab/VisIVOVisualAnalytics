@@ -253,6 +253,17 @@ inline QString cubePointerToolHint(CubePointerTool tool)
     return {};
 }
 
+/// The same, told what the PV tool does now (#1028): it draws a new path, or it edits the one a
+/// diagram came from (Edit path), and the prompt must say which. Other tools: as above.
+inline QString cubePointerToolHint(CubePointerTool tool, bool editingPvPath)
+{
+    if (tool == CubePointerTool::PvPath && editingPvPath)
+        return QStringLiteral("PV path: drag a vertex or the path (Shift rotates) \u00b7 "
+                              "double-click the path to add a vertex \u00b7 right-click a "
+                              "vertex to remove it");
+    return cubePointerToolHint(tool);
+}
+
 /// True when the prompt of a cube tool ends with "Esc cancels": the 2-D table's rule for the
 /// gestures it has, always for the cube's own tools.
 inline bool cubePointerToolCancelsOnEsc(CubePointerTool tool)

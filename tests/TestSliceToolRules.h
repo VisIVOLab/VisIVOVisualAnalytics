@@ -15,6 +15,9 @@ private slots:
     void noToolArmedNoTarget();
     void pathShowsWhereDrawnWhileItsDiagramIsOpen();
     void otherMapsWearAThinLineOnlyOnRequest();
+    // #1028
+    void aPathIsOnViewWhileDrawnOrWhileItsPvIsSelectedOrActive();
+    void aPvThatIsNeitherLeavesTheMapsCleanUnlessAskedOtherwise();
 };
 
 #endif

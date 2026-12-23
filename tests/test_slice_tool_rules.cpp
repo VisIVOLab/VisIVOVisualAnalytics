@@ -73,3 +73,36 @@ void TestSliceToolRules::otherMapsWearAThinLineOnlyOnRequest()
     QCOMPARE(pathLook(true, false, false), PathLook::Hidden);
     QCOMPARE(pathLook(true, false, true), PathLook::Thin);
 }
+
+void TestSliceToolRules::aPathIsOnViewWhileDrawnOrWhileItsPvIsSelectedOrActive()
+{
+    // Being drawn or edited: always, even before there is a diagram.
+    QVERIFY(pvPathOnView(true, false, false, false));
+    QVERIFY(pvPathOnView(true, true, false, false));
+    // A finished cut: only while its row is selected, or its pane is the active one.
+    QVERIFY(pvPathOnView(false, true, true, false));
+    QVERIFY(pvPathOnView(false, true, false, true));
+    QVERIFY(pvPathOnView(false, true, true, true));
+    QVERIFY(!pvPathOnView(false, true, false, false));
+    // No diagram, nothing selected on its behalf: nothing to show.
+    QVERIFY(!pvPathOnView(false, false, true, true));
+}
+
+void TestSliceToolRules::aPvThatIsNeitherLeavesTheMapsCleanUnlessAskedOtherwise()
+{
+    // Not selected, pane not active: clean maps, also where it was drawn.
+    QCOMPARE(pvPathLook(false, true, false, false, true, false), PathLook::Hidden);
+    QCOMPARE(pvPathLook(false, true, false, false, false, false), PathLook::Hidden);
+    // "Show path on all maps" is the exception: a thin line everywhere, handles never.
+    QCOMPARE(pvPathLook(false, true, false, false, true, true), PathLook::Thin);
+    QCOMPARE(pvPathLook(false, true, false, false, false, true), PathLook::Thin);
+    // ... but not for a diagram that is gone.
+    QCOMPARE(pvPathLook(false, false, false, false, true, true), PathLook::Hidden);
+    // Selected: the full path where it was drawn, a thin one elsewhere only on request.
+    QCOMPARE(pvPathLook(false, true, true, false, true, false), PathLook::Full);
+    QCOMPARE(pvPathLook(false, true, true, false, false, false), PathLook::Hidden);
+    QCOMPARE(pvPathLook(false, true, false, true, false, true), PathLook::Thin);
+    // Being drawn: full on its surface.
+    QCOMPARE(pvPathLook(true, false, false, false, true, false), PathLook::Full);
+    QCOMPARE(pvPathLook(true, false, false, false, false, false), PathLook::Hidden);
+}

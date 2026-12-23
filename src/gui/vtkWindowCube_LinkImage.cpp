@@ -194,8 +194,8 @@ bool vtkWindowCube::startPvAlongPath(const std::vector<std::array<double, 2>> &p
     // The slice is the view the path is drawn on.
     if (!this->ensureSliceForTools())
         return false;
-    // Arming the tool clears the path (unless a diagram is open, which the new
-    // path then replaces), so the path is set after.
+    // Arming the tool starts a new path (the PV that is current keeps its diagram and its
+    // path, #1028), so the path is set after.
     if (!this->actionExtractPvDiagram->isChecked())
         this->actionExtractPvDiagram->setChecked(true);
     this->m_pvEdit = PvEdit::None;
