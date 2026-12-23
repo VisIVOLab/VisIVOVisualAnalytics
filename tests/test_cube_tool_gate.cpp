@@ -293,3 +293,15 @@ void TestCubeToolGate::toolRowText_checkableRowsShowTheirState()
     QVERIFY(on.startsWith(ToolRowText::checkMark(true)));
     QVERIFY(off.startsWith(ToolRowText::checkMark(false)));
 }
+
+void TestCubeToolGate::toolRowText_onlyComputeToolsAreOneAtATime()
+{
+    // #1029: opening a compute tool switches off the one that was open. A pointer tool and a
+    // gesture have their own group, a setting or mode stays as set, a command is never on.
+    using R = ToolRowText::ToolRole;
+    QVERIFY(ToolRowText::joinsComputeGroup(R::Compute));
+    QVERIFY(!ToolRowText::joinsComputeGroup(R::Pointer));
+    QVERIFY(!ToolRowText::joinsComputeGroup(R::Gesture));
+    QVERIFY(!ToolRowText::joinsComputeGroup(R::Mode));
+    QVERIFY(!ToolRowText::joinsComputeGroup(R::Command));
+}

@@ -11,6 +11,7 @@
 // check box does; a command keeps its plain text.
 
 #include <QAction>
+#include <QActionGroup>
 #include <QObject>
 #include <QtGlobal>
 #include <QString>
@@ -50,6 +51,16 @@ inline constexpr bool closesOnSuccess(ToolRole role)
     return role == ToolRole::Compute || role == ToolRole::Gesture;
 }
 
+/// True for the roles that are one tool at a time: opening a compute tool switches off the one
+/// that was open (#1029), as arming a pointer tool does for the pointer group. A setting or mode
+/// (Contours, HI Mass, Line Fit) is not part of it: it has a state of its own and stays as set,
+/// so a compute tool's block coming and going never takes it off. A pointer tool or a gesture has
+/// its own group and is independent of this one.
+inline constexpr bool joinsComputeGroup(ToolRole role)
+{
+    return role == ToolRole::Compute;
+}
+
 /// Property carrying an action's ToolRole (an int); unset until its table declares it.
 inline constexpr char kRoleProperty[] = "visivoToolRole";
 
@@ -59,11 +70,44 @@ inline void setRole(QObject *action, ToolRole role)
         action->setProperty(kRoleProperty, int(role));
 }
 
+/// A window's group of compute tools: any one of them, or none. Each action keeps its own
+/// toggled() handler, which hands its settings block back; the group only guarantees that
+/// switching B on switches A off first (A's toggled(false) runs before B's toggled(true), so A's
+/// block is released before B's is claimed). A run already going in A is left to finish, exactly
+/// as when the user switches A off by hand; a headless run (copilot, recipe) never has its action
+/// checked, so the group cannot touch it. An action can belong to one group only.
+inline QActionGroup *computeGroup(QObject *window)
+{
+    static const QString kName = QStringLiteral("visivoComputeToolGroup");
+    if (!window)
+        return nullptr;
+    auto *group = window->findChild<QActionGroup *>(kName, Qt::FindDirectChildrenOnly);
+    if (!group) {
+        group = new QActionGroup(window);
+        group->setObjectName(kName);
+        group->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    }
+    return group;
+}
+
 /// The declared role, Command (nothing closes) for an action that declares none.
 inline ToolRole roleOf(const QObject *action)
 {
     const QVariant v = action ? action->property(kRoleProperty) : QVariant();
     return v.isValid() ? ToolRole(v.toInt()) : ToolRole::Command;
+}
+
+/// The one place a window's tool table declares an action's role: it records the role and puts a
+/// compute tool in the window's compute group. Safe to call again for the same action (the table
+/// is read more than once).
+inline void declareRole(QObject *window, QAction *action, ToolRole role)
+{
+    if (!action)
+        return;
+    setRole(action, role);
+    if (joinsComputeGroup(role))
+        if (QActionGroup *group = computeGroup(window))
+            group->addAction(action);
 }
 
 /// Property on an action whose checked state only means "its settings panel is
