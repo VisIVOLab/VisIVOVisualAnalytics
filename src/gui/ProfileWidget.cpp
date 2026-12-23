@@ -1453,7 +1453,15 @@ void ProfileWidget::clearFitOverlay()
 
 QColor ProfileWidget::fitTotalColour() const
 {
-    const auto c = visivo::spectrumrow::fitTotalRgb(m_darkTheme);
+    // From the canvas actually painted, not the theme flag: the spectrum plot can be light
+    // while the app theme reads dark, and white ink on it was invisible.
+    bool darkPlot = m_darkTheme;
+    if (ui->plot1 && ui->plot1->axisRect()) {
+        const QColor bg = ui->plot1->axisRect()->backgroundBrush().color();
+        if (bg.isValid() && ui->plot1->axisRect()->backgroundBrush().style() != Qt::NoBrush)
+            darkPlot = bg.lightnessF() < 0.5;
+    }
+    const auto c = visivo::spectrumrow::fitTotalRgb(darkPlot);
     return QColor(c[0], c[1], c[2]);
 }
 
