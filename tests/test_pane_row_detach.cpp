@@ -11,6 +11,7 @@
 #include <QTest>
 #include <QToolButton>
 #include <QWidget>
+#include <QWindow>
 
 using namespace Qt::StringLiterals;
 
@@ -26,6 +27,8 @@ private slots:
     void theButtonDocksItBack();
     void closingTheWindowDocksIt();
     void shuttingTheRowDocksItFirst();
+    void closingTheTitleBarLeavesTheRowOnScreen();
+    void theCrossInTheWindowShutsItAndItOpensUnderThePanes();
     void aMaximisedRowIsNotPoppedOutAndAPoppedOutOneIsNotMaximised();
 
 private:
@@ -121,6 +124,59 @@ void TestPaneRowDetach::shuttingTheRowDocksItFirst()
     QCOMPARE(m_outer->indexOf(row.frame), 1);   // back in its place, not left in a hidden window
     m_grid->setRowVisible(true);
     QVERIFY(m_grid->rowVisible());
+}
+
+void TestPaneRowDetach::closingTheTitleBarLeavesTheRowOnScreen()
+{
+    const PaneGrid::Slot &row = m_grid->row();
+    const QList<int> before = m_outer->sizes();
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        QVERIFY(m_grid->detachRow());
+        QPointer<QWidget> win = row.detachedWindow;
+        QVERIFY(win && win->windowHandle());
+        // Through the QWindow, as the window system's close button goes.
+        win->windowHandle()->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!win);
+        QVERIFY(!m_grid->rowDetached());
+        QVERIFY(m_grid->rowVisible());
+        QVERIFY(row.frame->isVisible());
+        QCOMPARE(m_outer->indexOf(row.frame), 1);
+        QCOMPARE(m_outer->sizes(), before);
+    }
+}
+
+void TestPaneRowDetach::theCrossInTheWindowShutsItAndItOpensUnderThePanes()
+{
+    const PaneGrid::Slot &row = m_grid->row();
+    // As the cube window answers the ✕.
+    connect(m_grid, &PaneGrid::rowCloseRequested, m_grid, [this]() { m_grid->setRowVisible(false); });
+    QToolButton *cross = nullptr;
+    const auto buttons = row.header->findChildren<QToolButton *>();
+    for (QToolButton *b : buttons)
+        if (b->text() == u"✕"_s)
+            cross = b;
+    QVERIFY(cross);
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        QVERIFY(m_grid->detachRow());
+        QPointer<QWidget> win = row.detachedWindow;
+        cross->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!win);
+        QVERIFY(row.frame);   // the window took nothing with it
+        QVERIFY(!m_grid->rowDetached());
+        QVERIFY(!m_grid->rowVisible());
+        QVERIFY(!row.frame->isVisible());
+
+        m_grid->setRowVisible(true);
+        QCoreApplication::processEvents();
+        QVERIFY(m_grid->rowVisible());
+        QVERIFY(row.frame->isVisible());
+        QCOMPARE(row.frame->window(), m_owner);
+        QCOMPARE(m_outer->indexOf(row.frame), 1);
+        QVERIFY(m_outer->sizes().at(1) > 0);
+        QCOMPARE(row.detachBtn->text(), u"⤴"_s);
+    }
 }
 
 void TestPaneRowDetach::aMaximisedRowIsNotPoppedOutAndAPoppedOutOneIsNotMaximised()

@@ -883,8 +883,9 @@ whatever the layout.
   *Spectrum of the selected region* when they are not in the row, greyed with the
   reason, for example *(draw a region first)*, when they cannot be opened), *⤴* to pop it out into a window of its own (a second screen: a placeholder with *Bring back* keeps its place under the panes; *⤵*, *Bring back* or closing the window docks it back), *⤢* to maximise it and *✕* to close it. Closing the row gives the
   panes their height back exactly as they were; the spectra stay in Session
-  Data and *Show in ▸ Spectrum row* brings them back. It closes by itself when
-  its last spectrum leaves it.
+  Data and *Show in ▸ Spectrum row* brings them back, as does the next *Keep (+)*
+  or, with *Extract Spectrum* still on, the next click on the slice (hovering
+  alone does not reopen it). It closes by itself when its last spectrum leaves it.
 - It opens tall enough for a readable curve (at least about 110 px between the
   axes, so about 300 px with its header, one line of hint and the plot's own
   title and axes), at most 60 % of the grid. Drag the divider above it to

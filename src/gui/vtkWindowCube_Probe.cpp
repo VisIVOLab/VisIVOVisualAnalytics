@@ -284,13 +284,20 @@ void vtkWindowCube::toggleProbeFreeze()
 
     // First click pins at the clicked pixel, second click unpins and resumes
     // live updates.
+    bool probed = false;
     if (!this->probeFrozen) {
-        if (this->updateProbeFromDisplayPosition(position[0], position[1])) {
+        probed = this->updateProbeFromDisplayPosition(position[0], position[1]);
+        if (probed) {
             this->probeFrozen = true;
         }
     } else {
         this->probeFrozen = false;
-        this->updateProbeFromDisplayPosition(position[0], position[1]);
+        probed = this->updateProbeFromDisplayPosition(position[0], position[1]);
+    }
+    // A click on the data is a new probe: the row shut with its ✕ opens again (#1033). Hovering
+    // does not, or ✕ would be undone by the next mouse move.
+    if (probed) {
+        this->startLiveSpectrum();
     }
     // The spectrum draw inside updateProbeFromDisplayPosition() ran with the
     // OLD probeFrozen value (we hadn't toggled it yet), so the header badge

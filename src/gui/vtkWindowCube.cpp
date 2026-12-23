@@ -13337,8 +13337,20 @@ void vtkWindowCube::startLiveSpectrum()
 {
     // #5b: the live probe preview is a transitory "Spectrum at the probe (live)" product, shown in the spectrum
     // row (#843) rather than a floating window or a pane of the grid.
-    if (!m_spectrumLiveId.isEmpty())
+    if (!m_spectrumLiveId.isEmpty()) {
+        // Already running: a new probe brings the curve back when the row was shut or the curve
+        // taken out of it (#1033), unless a pane is showing it.
+        bool onPane = false;
+        for (int i = 0; i < 4; ++i)
+            onPane = onPane
+                    || (m_slots[i].frame && m_slots[i].frame->isVisible()
+                        && m_slots[i].view == PaneView{ ViewId::Product, m_spectrumLiveId });
+        if (!onPane && !(this->spectrumRowOpen() && this->spectrumInRow(m_spectrumLiveId))) {
+            this->addSpectrumToRow(m_spectrumLiveId);
+            this->updateLiveSpectrumHeader();
+        }
         return;
+    }
     m_spectrumLiveId = this->scopedProductId(u"spectrumlive"_s);
     Spectrum1D s;
     s.xLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s : this->spectralAxisTitle();
@@ -17679,8 +17691,7 @@ void vtkWindowCube::applySpectrumPick(const double world[3], bool planeHit, int 
     // #5b: render into the live spectrum PANE (create it if the tool wasn't already active),
     // update it UNFROZEN, THEN freeze so a later 2D hover doesn't overwrite the picked pixel.
     this->probeFrozen = false;
-    if (m_spectrumLiveId.isEmpty())
-        this->startLiveSpectrum();
+    this->startLiveSpectrum();
     auto *sliceImage =
             vtkImageData::SafeDownCast(this->remoteSliceDisplaySource->GetOutputDataObject(0));
     if (sliceImage) {
