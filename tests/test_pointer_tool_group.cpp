@@ -267,6 +267,89 @@ private slots:
         QVERIFY(box.isChecked());
     }
 
+    void oneComputeToolAtATimeAndNothingReappearsAfterItsRun()
+    {
+        // #1029. Stack Cubes opened and not run, then a power spectrum run: the Parameters tab
+        // used to show the Stack Cubes block again once the power spectrum had released its own.
+        // Here a QStringList stands for the ToolSettingsStack: a tool's switch-on claims a block,
+        // its switch-off releases it.
+        using R = ToolRowText::ToolRole;
+        QObject window;
+        QStringList stack;
+        QAction stackCubes(u"Stack Cubes"_s, &window), power(u"Angular Power Spectrum"_s, &window);
+        QAction contours(u"Contours"_s, &window), lasso(u"Kinematic Lasso"_s, &window);
+        QActionGroup *pointers = visivo::makePointerGroup(&window, { &lasso });
+        QAction *all[] = { &stackCubes, &power, &contours };
+        for (QAction *a : all) {
+            a->setCheckable(true);
+            const QString name = a->text();
+            QObject::connect(a, &QAction::toggled, &window, [&stack, name](bool on) {
+                if (on)
+                    stack << name;
+                else
+                    stack.removeAll(name);
+            });
+        }
+        QObject::connect(&lasso, &QAction::toggled, &window, [&stack](bool on) {
+            if (on)
+                stack << u"Kinematic Lasso"_s;
+            else
+                stack.removeAll(u"Kinematic Lasso"_s);
+        });
+        // Declared twice, as the window's table is read more than once.
+        for (int pass = 0; pass < 2; ++pass) {
+            ToolRowText::declareRole(&window, &stackCubes, R::Compute);
+            ToolRowText::declareRole(&window, &power, R::Compute);
+            ToolRowText::declareRole(&window, &contours, R::Mode);
+            ToolRowText::declareRole(&window, &lasso, R::Pointer);
+        }
+        QActionGroup *compute = ToolRowText::computeGroup(&window);
+        QVERIFY(compute);
+        QCOMPARE(compute->actions().size(), 2);
+        QVERIFY(compute != pointers);
+        QCOMPARE(ToolRowText::computeGroup(&window), compute);   // one per window
+
+        contours.setChecked(true);    // a mode, on from before
+        lasso.setChecked(true);       // an armed pointer tool
+        stackCubes.setChecked(true);
+        power.setChecked(true);
+        // Only the power spectrum is on among the compute tools, and the others are untouched.
+        QVERIFY(!stackCubes.isChecked());
+        QVERIFY(power.isChecked());
+        QVERIFY(contours.isChecked());
+        QVERIFY(lasso.isChecked());
+        QCOMPARE(stack, (QStringList{ u"Contours"_s, u"Kinematic Lasso"_s, u"Angular Power Spectrum"_s }));
+
+        // The run succeeds: its switch goes off, and no compute block comes back.
+        QVERIFY(ToolRowText::finishRun(&power, true, 2, 2));
+        QCOMPARE(stack, (QStringList{ u"Contours"_s, u"Kinematic Lasso"_s }));
+        QVERIFY(!stackCubes.isChecked());
+
+        // Clicking the one that is on switches it off, leaving none.
+        stackCubes.setChecked(true);
+        stackCubes.setChecked(false);
+        QVERIFY(!compute->checkedAction());
+    }
+
+    void aHeadlessRunIsNotTouchedByTheGroup()
+    {
+        // A copilot or recipe run never checks its tool's action, so another tool being opened
+        // has nothing of it to switch off; the run's own end finds no live block (0) and leaves
+        // whatever is on screen alone.
+        using R = ToolRowText::ToolRole;
+        QObject window;
+        QAction moment(u"Compute Moment"_s, &window), noise(u"Estimate Noise"_s, &window);
+        for (QAction *a : { &moment, &noise }) {
+            a->setCheckable(true);
+            ToolRowText::declareRole(&window, a, R::Compute);
+        }
+        noise.setChecked(true);   // the user opens Estimate Noise while a headless moment runs
+        QVERIFY(noise.isChecked());
+        QVERIFY(!moment.isChecked());
+        QVERIFY(!ToolRowText::finishRun(&moment, true, /*startedIn=*/0, /*liveNow=*/0));
+        QVERIFY(noise.isChecked());
+    }
+
     void aFinishedRunClosesItsToolOnlyWhenItSucceeded()
     {
         QAction baseline(u"Baseline Subtraction"_s);

@@ -606,6 +606,11 @@ Rules that decide availability:
   another source you are setting up. Only a run started from the settings on screen closes
   them: a copilot or recipe run, or a run that ends after you closed and reopened the tool,
   leaves them alone.
+  Only one of these tools is open at a time (in the image viewer too): opening another switches the first off, so
+  *Parameters* shows one tool's settings and, after a run, the result's own provenance. A tool
+  that is running is not stopped when its settings close; its result still arrives. The region
+  and pointer tools, and the tools that are a setting (*Contours*, *Spectral Line Fit*, *HI Mass*),
+  stay as they are.
 - While a tool runs, a progress bar with the time elapsed and a *Cancel* button takes the
   place of its *Compute* button, in the same block (a dialog tool shows it in the dialog; an
   action with no block, such as an archive query or opening a compressed file, shows it in the

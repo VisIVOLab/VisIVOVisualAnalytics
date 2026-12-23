@@ -32,4 +32,5 @@ private slots:
 
     void reasons_sayWhereAToolActsAndWhatToDo();
     void toolRowText_checkableRowsShowTheirState();
+    void toolRowText_onlyComputeToolsAreOneAtATime();
 };

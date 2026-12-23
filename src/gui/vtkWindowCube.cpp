@@ -9015,10 +9015,12 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     // Every tool says what it does with its switch once it has done its job (ToolRole): the one
     // rule for "does it stay on after its result", so a new tool has to choose.
     using ToolRole = ToolRowText::ToolRole;
-    const auto add = [&t](const QString &g, QAction *a, ToolRole role) {
+    // The table is read-only, but the compute group is a child of the window and made on first use.
+    QObject *window = const_cast<QObject *>(static_cast<const QObject *>(this));
+    const auto add = [&t, window](const QString &g, QAction *a, ToolRole role) {
         if (!a)
             return;
-        ToolRowText::setRole(a, role);
+        ToolRowText::declareRole(window, a, role);   // a compute tool joins the one-at-a-time group (#1029)
         Q_ASSERT_X(role != ToolRole::Compute || a->property(ToolRowText::kPanelToolProperty).toBool(),
                    "cubeTools", "a Compute tool is a panel tool (ToolRowText::markPanelTool)");
         t.append({ g, a });
