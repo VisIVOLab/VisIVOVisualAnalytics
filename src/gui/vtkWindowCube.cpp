@@ -1397,22 +1397,26 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 [this](const QString &, const QString &productId) {
                     this->onSessionProductSelected(productId);
                 });
-        // A row the code selects (a new map registering itself) is a selection too; the tree
-        // following a pane is not (the pane's own rule covers that).
+        // Whatever moves the tree's selection (the user, a product registering itself, the tree
+        // following the pane in front, a removal), the PV path rule reads the same row, and a
+        // highlighted PV is the current one. Not while a path is drawn or edited: the tool keeps
+        // what it works on (a row the user picks ends that, in onSessionProductSelected).
         connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productSelected, this,
                 [this](const QString &productId) {
-                    if (!m_treeSyncFromPane && !pvWidgetFor(productId)) {
-                        m_sessionSelectedProduct = productId;
-                        refreshPvViewState();
-                    }
+                    if (pvWidgetFor(productId) && !pvPathInProgress())
+                        makePvCurrent(productId);
+                    m_sessionSelectedProduct = productId;
+                    refreshPvViewState();
+                });
+        // Removing the current row, by any route, leaves the tree on a neighbour nobody chose.
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::currentRowRemoved, this,
+                [this]() {
+                    m_rowFollow.forget();
+                    syncSessionTreeToActivePane();
                 });
         // Reverse sync: activating a pane by any route highlights its Session-tree row.
         connect(this, &vtkWindowCube::activePaneChanged, this, [this](int pane) {
             syncSessionTreeToActivePane();
-            // The selection moved with the pane: what it shows is what the tree highlights.
-            m_sessionSelectedProduct = pane >= 0 && pane < 4
-                            && m_slots[pane].view.kind == ViewId::Product
-                    ? m_slots[pane].view.productId : QString();
             refreshPvViewState();   // the path follows the active pane
             applyMomentToolGate();   // §5.1b: probe/region/PV disabled while a moment is active
             updateActiveMapStats();   // 2D stats block follows the active pane
@@ -4914,6 +4918,9 @@ void vtkWindowCube::setPvModeActive(bool active)
         // closes that window.
         if (!this->pvDiagramWidget) {
             this->clearPv();
+            // A new path was abandoned: the PV whose row is still highlighted is current again.
+            if (this->pvWidgetFor(m_sessionSelectedProduct))
+                this->makePvCurrent(m_sessionSelectedProduct);
         }
         this->setInteractorStyleImage();
         this->refreshPvOverlay();   // not in progress any more: the path follows the selection
@@ -5170,6 +5177,7 @@ void vtkWindowCube::refreshPvOverlay()
     // On screen while it is drawn or edited (or its first diagram computes), and then only while
     // its PV is selected in Session Data or shown by the active pane (#1028); a PV that is
     // neither leaves the maps clean unless it asked for "Show path on all maps".
+    this->m_pvViewSignature = this->pvViewSignature();   // what is drawn from here on
     // Where it was drawn or last edited: the slice's own surface while the tool is on.
     if (this->pvModeActive)
         this->m_pvPathSurface = this->sliceSurfaceKey();
@@ -8961,8 +8969,10 @@ QString vtkWindowCube::registerAnalysisProduct(const QString &kind, const QStrin
         // Select the new product so Provenance is populated, and refresh the left rail's
         // product count. The Inspector stays on the tab the user is working in, as in the image
         // window: a result's numbers are in its Results tab, its provenance one click away.
-        if (selectInSession)
+        if (selectInSession) {
             this->m_workspaceChrome->selectSessionProduct(id);
+            this->holdSessionRow();   // the refresh that follows must not take it back
+        }
         // Count only THIS window's products (the registry is session-wide; a sibling window on
         // the same dataset shares parentKey but has a different ownerId).
         const auto dsProducts =
@@ -11744,9 +11754,7 @@ void vtkWindowCube::activateSessionView(const QString &viewTag, const QString &p
         if (this->pvWidgetFor(productId)) {
             // A PV with a diagram of its own: it becomes the current one, and its path (kept
             // with it, exactly as cut) comes to the map it was drawn on (#1028).
-            this->makePvCurrent(productId);
             this->selectPvRow(productId);
-            this->refreshPvViewState();
         } else if (this->restoreProductOrigin(product.origin)) {
             const QString where = visivo::describeOrigin(product.origin);
             if (!where.isEmpty())
@@ -12045,42 +12053,51 @@ void vtkWindowCube::selectSessionSpectrum(const QString &productId)
         m_workspaceChrome->selectSessionRowForView(QString(), productId);
 }
 
+bool vtkWindowCube::activePaneRow(QString *viewTag, QString *productId) const
+{
+    viewTag->clear();
+    productId->clear();
+    // While the spectrum row is the selected pane (#843) there is no pane to follow: selecting
+    // the row put the tree on the plot's spectrum (selectSpectrumRow), and whatever the user
+    // clicked since (a dataset root, say) is theirs.
+    if (m_rowSelected && spectrumRowOpen())
+        return false;
+    if (m_activePane < 0 || m_activePane > 3)
+        return false;
+    const PaneView &v = m_slots[m_activePane].view;
+    if (v.kind == ViewId::View3D)
+        *viewTag = u"view3d"_s;
+    else if (v.kind == ViewId::Slice2D && !m_sliceBackdropProductId.isEmpty())
+        *productId = m_sliceBackdropProductId;   // the slice wearing a map IS that map to the user
+    else if (v.kind == ViewId::Slice2D)
+        *viewTag = u"slice2d"_s;
+    else if (v.kind == ViewId::Product)
+        *productId = v.productId;
+    return true;
+}
+
+void vtkWindowCube::holdSessionRow()
+{
+    QString tag, pid;
+    if (this->activePaneRow(&tag, &pid))
+        m_rowFollow.seen(m_activePane, tag, pid);
+}
+
 void vtkWindowCube::syncSessionTreeToActivePane()
 {
-    // Highlight the Session-tree row matching whatever the active pane now shows. Called
-    // both on activePaneChanged (index change) AND from refreshPaneChrome, since a view
-    // swap / 3D⇄2D toggle mutates m_slots[active].view WITHOUT changing the index — the
-    // tree highlight would otherwise stay on the previous row.
-    if (!m_workspaceChrome)
-        return;
-    // While the spectrum row is the selected pane (#843) the tree is left as it is: selecting the
-    // row put it on the plot's spectrum (selectSpectrumRow), and whatever the user clicked since
-    // (a dataset root, say) is theirs. Chrome refreshes must not pull it back to the row.
-    if (m_rowSelected && spectrumRowOpen())
-        return;
-    if (m_activePane < 0 || m_activePane > 3)
-        return;
-    const PaneView &v = m_slots[m_activePane].view;
-    // A PV just cut is the selected row though the focus stayed on the map it was drawn on:
-    // the row stays until the user (or another pane) moves the selection.
-    if (pvpath::keepPvRowHighlighted(!m_sessionSelectedProduct.isEmpty()
-                                             && m_sessionSelectedProduct == m_pvProductId
-                                             && pvWidgetFor(m_sessionSelectedProduct),
-                                     m_pvRowPane, m_activePane, v == m_pvRowPaneView))
-        return;
+    // Highlight the Session-tree row matching what the active pane now shows. Called both on
+    // activePaneChanged AND from refreshPaneChrome, since a view swap mutates the slot without
+    // changing the index; only a change of what the pane in front shows moves the highlight.
     QString tag, pid;
-    if (v.kind == ViewId::View3D)
-        tag = u"view3d"_s;
-    else if (v.kind == ViewId::Slice2D && !m_sliceBackdropProductId.isEmpty())
-        pid = m_sliceBackdropProductId;   // the slice wearing a map IS that map to the user
-    else if (v.kind == ViewId::Slice2D)
-        tag = u"slice2d"_s;
-    else if (v.kind == ViewId::Product)
-        pid = v.productId;
+    if (!m_workspaceChrome || !this->activePaneRow(&tag, &pid)
+        || !m_rowFollow.moved(m_activePane, tag, pid))
+        return;
+    // None / Spectrum have no tree row: the highlight stays. A row not in the tree yet is
+    // looked for again at the next refresh.
+    if ((tag.isEmpty() && pid.isEmpty()) || m_workspaceChrome->selectSessionRowForView(tag, pid))
+        m_rowFollow.seen(m_activePane, tag, pid);
     else
-        return;   // None / Spectrum: no tree row — leave the current highlight
-    const QScopedValueRollback<bool> fromPane(m_treeSyncFromPane, true);
-    m_workspaceChrome->selectSessionRowForView(tag, pid);
+        m_rowFollow.forget();
 }
 
 void vtkWindowCube::refreshPaneInteractors()

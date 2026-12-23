@@ -1135,6 +1135,12 @@ private:
     // re-detach re-opens where the user left it.
     void refitDetachablePane(int slot);   ///< post-reparent render/refit per view kind
     void syncSessionTreeToActivePane();   ///< reverse sync: highlight the active pane's tree row
+    /// The Session Data row of what the active pane shows (both empty: it has none). False while
+    /// there is no pane in front to follow.
+    bool activePaneRow(QString *viewTag, QString *productId) const;
+    /// A row just selected by the code stands against what the pane in front shows now.
+    void holdSessionRow();
+    visivo::panes::RowFollow m_rowFollow;
     void pushProductPaneBadges();         ///< (#4) which pane(s) show each product → tree badges
     void refreshPaneActiveStyles();
     void refreshPaneInteractors();   ///< §5.1: only the active pane's interactor is live
@@ -2125,11 +2131,6 @@ protected:
     /// there was something (its diagram is then behind its path).
     bool dropPvWorkInFlight();
     QString m_pvLastActivePane;   ///< the PV the active pane showed at the last look
-    bool m_treeSyncFromPane{ false };   ///< the tree's selection is being moved to follow a pane
-    /// Where a PV's row was last selected by the code (a new cut): the pane in front then and
-    /// what it showed. A refresh of the panes leaves the row alone while both still hold.
-    int m_pvRowPane{ -1 };
-    PaneView m_pvRowPaneView;
     /// The diagram of the PV product @p productId, or null for anything else.
     PvDiagramWidget *pvWidgetFor(const QString &productId) const;
     /// The PV that the active pane shows, or empty.
@@ -2177,6 +2178,8 @@ protected:
     /// Redo the maps' paths when the selection or the active pane moved; an active PV pane
     /// makes its PV current.
     void refreshPvViewState();
+    /// What decides the path on the maps; refreshPvOverlay() notes what it last drew.
+    QString pvViewSignature() const;
     bool m_syncingPv{ false };
     QString m_pvViewSignature{ QStringLiteral("|||0") };   ///< nothing selected, no PV: maps clean
     // #5: per-window scope token (from ProductRegistry::newOwnerScope) — salts every product id

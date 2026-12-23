@@ -149,6 +149,8 @@ bool vtkWindowCube::makePvCurrent(const QString &productId)
     this->m_pvResumedEditing = false;
     if (this->actionExtractPvDiagram && this->actionExtractPvDiagram->isChecked())
         this->actionExtractPvDiagram->setChecked(false);
+    if (productId == m_pvProductId)
+        return true;   // switching the tool off brought it back already
     const bool behind = this->dropPvWorkInFlight();
     this->stashCurrentPv();
     if (behind) {
@@ -214,15 +216,12 @@ void vtkWindowCube::detachCurrentPv()
 
 void vtkWindowCube::selectPvRow(const QString &productId)
 {
-    // Select the row without moving any pane (the tree's selection signal is passive).
-    m_sessionSelectedProduct = productId;
-    // The focus may stay on the map the path was drawn on: the next refresh of the panes
-    // would take the highlight back to that map's row (syncSessionTreeToActivePane).
-    m_pvRowPane = m_activePane;
-    m_pvRowPaneView = (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view
-                                                               : PaneView{};
+    // The one way the code selects a PV: current, selected and drawn together, then its row,
+    // without moving any pane (the tree's selection signal is passive).
+    this->onSessionProductSelected(productId);
     if (this->m_workspaceChrome)
         this->m_workspaceChrome->selectSessionProduct(productId);
+    this->holdSessionRow();
 }
 
 void vtkWindowCube::onSessionProductSelected(const QString &productId)
@@ -252,18 +251,20 @@ void vtkWindowCube::refreshPvViewState()
     // being drawn or edited: the tool keeps what it works on.
     if (activeMoved && !active.isEmpty() && active != m_pvProductId && !this->pvPathInProgress()) {
         this->makePvCurrent(active);
-        m_pvViewSignature = QStringLiteral("%1|%2|%3").arg(
-                m_pvProductId, m_sessionSelectedProduct, active);
         return;
     }
-    const QString signature = QStringLiteral("%1|%2|%3|%4").arg(
-            m_pvProductId, m_sessionSelectedProduct, active, this->pvPathInProgress() ? u"1"_s : u"0"_s);
-    if (signature == m_pvViewSignature)
+    if (this->pvViewSignature() == m_pvViewSignature)
         return;
-    m_pvViewSignature = signature;
     this->refreshPvOverlay();
     if (this->sliceWin)
         this->sliceWin->Render();
+}
+
+QString vtkWindowCube::pvViewSignature() const
+{
+    return QStringLiteral("%1|%2|%3|%4").arg(
+            m_pvProductId, m_sessionSelectedProduct, this->activePanePvId(),
+            this->pvPathInProgress() ? u"1"_s : u"0"_s);
 }
 
 void vtkWindowCube::startPvExtraction(const std::vector<std::array<double, 2>> &vertices,

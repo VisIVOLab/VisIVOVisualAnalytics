@@ -82,7 +82,8 @@ public:
     /// Reverse sync: highlight the row for the pane that just became active WITHOUT
     /// re-triggering activation (guarded), so tree-selection and pane-selection stay in
     /// step whichever the user drove. @p viewTag "view3d"/"slice2d" or @p productId.
-    void selectForView(const QString &viewTag, const QString &productId);
+    /// False when the tree has no such row.
+    bool selectForView(const QString &viewTag, const QString &productId);
 
 private:
     QIcon swatchIcon(const QString &color);
@@ -156,6 +157,8 @@ signals:
     /// Regions node (@p batch -1: every region).
     void regionGroupContextMenuRequested(int batch, const QPoint &globalPos);
 
+    /// The row that was current has been removed; the highlight fell on a neighbour.
+    void currentRowRemoved();
     /// Emitted when the selection lands on a product row (empty string when the
     /// selection is a dataset root or cleared).
     void productSelected(const QString &productId);

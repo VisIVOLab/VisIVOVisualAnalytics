@@ -30,6 +30,8 @@ private slots:
     void savedLayout_eachDatasetHasItsOwnGroup();
     void savedLayout_withoutADatasetIsNotSaved();
     void savedLayout_survivesOpeningAnotherFile();
+    void rowFollow_movesOnlyWhenWhatThePaneShowsChanges();
+    void rowFollow_takesTheHighlightBackEveryTimeTheViewChanges();
 
     void nextQuantity_prefersDensityThenTemperatureThenEntropy();
     void nextQuantity_skipsShownAndCoordinates();

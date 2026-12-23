@@ -724,10 +724,9 @@ void WorkspaceChrome::selectSessionProduct(const QString &productId)
         m_sessionTree->selectProduct(productId);
 }
 
-void WorkspaceChrome::selectSessionRowForView(const QString &viewTag, const QString &productId)
+bool WorkspaceChrome::selectSessionRowForView(const QString &viewTag, const QString &productId)
 {
-    if (m_sessionTree)
-        m_sessionTree->selectForView(viewTag, productId);
+    return m_sessionTree && m_sessionTree->selectForView(viewTag, productId);
 }
 
 void WorkspaceChrome::setSessionProductPaneAssignments(

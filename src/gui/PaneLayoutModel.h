@@ -235,6 +235,34 @@ inline QString comparisonHeadline(bool linked, int views, int hidden)
     return text;
 }
 
+/// When the Session Data highlight follows the pane in front. It moves only when what that pane
+/// shows changes (another pane, or another view in it): a row the user picked, or a product that
+/// has just registered itself, stays selected through the chrome refreshes that come after.
+class RowFollow
+{
+public:
+    /// Whether the row of pane @p pane (view row @p viewTag or product row @p productId; both
+    /// empty for a pane with no row) differs from the one last seen.
+    bool moved(int pane, const QString &viewTag, const QString &productId) const
+    {
+        return pane != m_pane || viewTag != m_viewTag || productId != m_productId;
+    }
+    void seen(int pane, const QString &viewTag, const QString &productId)
+    {
+        m_pane = pane;
+        m_viewTag = viewTag;
+        m_productId = productId;
+    }
+    /// The tree was moved off the pane's row by something else (the spectrum row, a removal):
+    /// the next look takes it back.
+    void forget() { m_pane = -1; }
+
+private:
+    int m_pane{ -1 };
+    QString m_viewTag;
+    QString m_productId;
+};
+
 } // namespace visivo::panes
 
 #endif // PANELAYOUTMODEL_H

@@ -236,16 +236,3 @@ void TestPvPathGeometry::diagramIdAndLabelAreNumbered()
         ids.insert(pvpath::diagramIdStem(n));
     QCOMPARE(ids.size(), 20);
 }
-
-void TestPvPathGeometry::newPvRowStaysHighlightedWhileItsPaneIsInFront()
-{
-    // Just created: selected, in the pane it was selected in, same view: stays.
-    QVERIFY(pvpath::keepPvRowHighlighted(true, 0, 0, true));
-    // The user selected another row (the moment), or the PV is not the selection any more.
-    QVERIFY(!pvpath::keepPvRowHighlighted(false, 0, 0, true));
-    // Another pane came to the front, or the pane got another view: the row follows the pane.
-    QVERIFY(!pvpath::keepPvRowHighlighted(true, 0, 1, true));
-    QVERIFY(!pvpath::keepPvRowHighlighted(true, 0, 0, false));
-    // Nothing was pinned.
-    QVERIFY(!pvpath::keepPvRowHighlighted(true, -1, -1, true));
-}

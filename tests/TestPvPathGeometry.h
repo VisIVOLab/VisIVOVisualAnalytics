@@ -26,7 +26,6 @@ private slots:
     // #1028
     void diagramNumbersReuseTheLowestFreeOne();
     void diagramIdAndLabelAreNumbered();
-    void newPvRowStaysHighlightedWhileItsPaneIsInFront();
 };
 
 #endif

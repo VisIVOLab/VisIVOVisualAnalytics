@@ -132,7 +132,7 @@ public:
 
     /// Reverse sync: highlight the Session-tree row for the now-active pane (view or
     /// product) without re-triggering activation.
-    void selectSessionRowForView(const QString &viewTag, const QString &productId);
+    bool selectSessionRowForView(const QString &viewTag, const QString &productId);
 
     /// The Session Data tree itself (#388: the windows write their regions
     /// into it). Null until installSessionDock().

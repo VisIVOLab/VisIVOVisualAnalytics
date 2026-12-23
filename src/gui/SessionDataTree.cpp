@@ -552,11 +552,14 @@ void SessionDataTree::onProductRemoved(const QString &productId)
                 // is not a selection gesture: without the guard, deleting a
                 // product would move the focus (and the dock's DISPLAY section)
                 // to whatever row happened to take its place.
+                const bool wasCurrent = m_tree->currentIndex() == child->index();
                 {
                     QScopedValueRollback<bool> guard(m_selectingProgrammatically, true);
                     ds->removeRow(i);
                 }
                 updateHeightToContents();
+                if (wasCurrent)
+                    emit currentRowRemoved();
                 return;
             }
         }
@@ -883,7 +886,7 @@ void SessionDataTree::requestRemoval(const QStringList &productIds)
     }
 }
 
-void SessionDataTree::selectForView(const QString &viewTag, const QString &productId)
+bool SessionDataTree::selectForView(const QString &viewTag, const QString &productId)
 {
     // Match either an intrinsic view row (by tag) or a product row (by id), anywhere in
     // the tree, and select it without re-emitting rowActivated (would loop pane→tree→pane).
@@ -908,7 +911,7 @@ void SessionDataTree::selectForView(const QString &viewTag, const QString &produ
     };
     walk(m_model->invisibleRootItem());
     if (!match)
-        return;
+        return false;
     // Passive: this is the pane→tree direction, so it must not emit rowSelected and
     // bounce straight back as tree→pane.
     QScopedValueRollback<bool> guard(m_selectingProgrammatically, true);
@@ -917,6 +920,7 @@ void SessionDataTree::selectForView(const QString &viewTag, const QString &produ
     // highlighted next to the new one.
     m_tree->selectionModel()->setCurrentIndex(
             match->index(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    return true;
 }
 
 int SessionDataTree::visibleRowHeight(const QModelIndex &parent) const

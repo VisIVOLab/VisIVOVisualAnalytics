@@ -985,6 +985,7 @@ void vtkWindowCube::selectSpectrumRow(int plot)
         row.frame->setFocus(Qt::MouseFocusReason);   // so Delete acts on this plot
     refreshPaneActiveStyles();
     // The tree (and its Provenance) on the plot's spectrum.
+    m_rowFollow.forget();   // back on a pane, the tree follows it again
     if (QString pid; this->rowInspectorTarget(&pid, /*selected=*/true) && !pid.isEmpty())
         this->selectSessionSpectrum(pid);
     this->updateSpectrumTarget();
