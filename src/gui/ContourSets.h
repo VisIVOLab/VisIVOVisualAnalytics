@@ -271,12 +271,14 @@ inline QVector<QString> staleProductSets(const QVector<ProductSetInfo> &sets,
     return out;
 }
 
-/// The lines of the box for the PV diagram: none, or one. The diagram is listed
+/// The lines of the box for a PV diagram (the window has one per cut, #1028): none, or one. The
+/// diagram is listed
 /// while it is @p exists and on screen (@p shown), or has a set (@p hasSet, which
 /// then says it is not on screen, as for a map). It is known by the id of its
 /// product. Append the result to the cube's lines (cubeContourTargets()).
 inline QVector<Target> pvContourTargets(const QString &productId, bool exists, bool shown,
-                                        bool hasSet, bool visible)
+                                        bool hasSet, bool visible,
+                                        const QString &name = QStringLiteral("PV diagram"))
 {
     QVector<Target> out;
     if (productId.isEmpty() || !exists || !(shown || hasSet))
@@ -284,7 +286,7 @@ inline QVector<Target> pvContourTargets(const QString &productId, bool exists, b
     Target t;
     t.kind = Target::Kind::Pv;
     t.id = productId;
-    t.name = QStringLiteral("PV diagram");
+    t.name = name;
     t.hasSet = hasSet;
     t.visible = hasSet && visible;
     t.label = t.name;

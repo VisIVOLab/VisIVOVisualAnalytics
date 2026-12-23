@@ -522,9 +522,16 @@ void vtkWindowCube::adoptHeadsetPv(const std::vector<std::array<double, 2>> &ver
                     != VrHub::productId(this->m_headsetPvShown->event, this->m_headsetPvShown->product))) {
         const HeadsetPv previous = *this->m_headsetPvShown;
         this->m_headsetPvShown.reset();
-        this->recordHeadsetProduct(previous.event, previous.product);
+        // Another PV diagram took the new cut: the one that carried the record is still there
+        // with it (one diagram per cut, #1028), so it needs no row of its own.
+        const bool rowStays = !this->m_headsetPvShownRow.isEmpty()
+                && this->m_headsetPvShownRow != this->m_pvProductId
+                && this->pvWidgetFor(this->m_headsetPvShownRow);
+        if (!rowStays)
+            this->recordHeadsetProduct(previous.event, previous.product);
     }
     this->m_headsetPvShown = carried;
+    this->m_headsetPvShownRow = carried ? this->m_pvProductId : QString();
     if (!carried)
         return;
     // Its own row from an earlier opening, if any: the view's row is it now.
@@ -572,11 +579,14 @@ void vtkWindowCube::openHeadsetProduct(const VrHub::Event &event)
             if (VrHub::aboutCube(event, this->filepath, this->remoteDatasetId)
                 && (held.productId.isEmpty() || (held.ownerId == this->m_windowScope && !held.window)))
                 this->m_headsetPvAsked = HeadsetPv{ event, p, vertices, VrHub::pvWidth(p) };
+            // A cut of its own (#1028): the PV that is current keeps its diagram and its path.
+            if (this->pvDiagramWidget)
+                this->detachCurrentPv();
             this->pvPolylineVertices = vertices;
             this->pvWidthPixels = VrHub::pvWidth(p);
             this->pvValid = true;
             this->showPersistentStatusMessage(u"Computing the headset's PV diagram..."_s);
-            this->pvController->startExtraction(vertices, this->pvWidthPixels);
+            this->startPvExtraction(vertices, this->pvWidthPixels, /*interactive=*/false);
             return;
         }
         if (!p.path.isEmpty()) {

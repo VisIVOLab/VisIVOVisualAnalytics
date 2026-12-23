@@ -429,9 +429,14 @@ let go, so the plot always shows the path on the image.
    backend at full resolution and opens in a pane, and the tool goes off: the
    path stays on the image, without the click hint.
 
-To change the path, press *Edit path* in the diagram (or switch *Extract PV
-Diagram…* on again). While it is on, the path can be edited and the diagram
-follows:
+Every cut is a PV diagram of its own. Switching *Extract PV Diagram…* on again, or
+pressing *New path* in a diagram, starts a new path: the previous path leaves the
+maps, and the new cut becomes another row in Session Data (*PV diagram*, *PV diagram 2*,
+…) with its own diagram. The earlier diagrams keep their paths and their settings.
+
+To change the path of a diagram, press *Edit path* in that diagram (the prompt over
+the image then says what the tool does: drag a vertex or the path, instead of
+"click points"). While it is on, the path can be edited and that diagram follows:
 
 | Gesture | Effect |
 |---|---|
@@ -472,12 +477,15 @@ channels back to that pane.
 ### Where the PV path is shown
 
 The path, with its handles and vertex numbers, is shown on the pane where it was
-drawn or is being edited, and only while its PV diagram is open in a pane;
-closing the diagram or removing it from Session Data takes the path off every
-map. The other sky maps (the 2D Slice, a line-width or another moment map) show
-nothing. Right-click the *PV diagram* row in Session Data ▸ *Show path on all
-maps* puts a thin line, without handles, on those maps too. It is off by default
-and belongs to that diagram.
+drawn or is being edited, and only while its PV is the one selected in Session Data
+or its diagram is in the active pane. When you select another product or pane, the
+maps are clean again; selecting the PV row (or clicking its pane) brings its path
+back to the map it was drawn on, ready for *Edit path*. Removing the PV from Session
+Data frees its diagram and takes its path off every map. The other sky maps (the 2D
+Slice, a line-width or another moment map) show nothing of it. Right-click the *PV
+diagram* row in Session Data ▸ *Show path on all maps* puts a thin line, without
+handles, on those maps too, and keeps it there whether or not the PV is selected. It
+is off by default and belongs to that diagram.
 
 ### The diagram
 

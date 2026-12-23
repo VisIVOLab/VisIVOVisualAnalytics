@@ -120,6 +120,19 @@ void TestViewerModeState::everyCubePointerToolHasAPromptFromTheSameTable()
              visivo::pointerToolHint(PointerTool::Polyline));
     // The cube's own tools name their gesture.
     QVERIFY(visivo::cubePointerToolHint(CubePointerTool::PvPath).contains(u"double-click"_s));
+    // The PV tool says what it does now (#1028): drawing a new path, or editing the one of a
+    // diagram, where a click on the image does nothing but grab a vertex or the path.
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::PvPath, false),
+             visivo::cubePointerToolHint(CubePointerTool::PvPath));
+    const QString editing = visivo::cubePointerToolHint(CubePointerTool::PvPath, true);
+    QVERIFY(editing.contains(u"drag"_s));
+    QVERIFY(editing.contains(u"vertex"_s));
+    QVERIFY(!editing.contains(u"click points"_s));
+    // Only the PV tool changes with it.
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso, true),
+             visivo::cubePointerToolHint(CubePointerTool::KinematicLasso));
+    QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::BoxRegion, true),
+             visivo::cubePointerToolHint(CubePointerTool::BoxRegion));
     QVERIFY(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso).contains(u"double-click"_s));
     QVERIFY(visivo::cubePointerToolHint(CubePointerTool::KinematicLasso).contains(u"rotate"_s));
     QVERIFY(visivo::cubePointerToolHint(CubePointerTool::Pick3dSpectrum).contains(u"plane"_s));

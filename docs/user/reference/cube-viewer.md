@@ -599,8 +599,9 @@ Rules that decide availability:
   settings close, and *Estimate Noise* leaves its region outlined while the result window is
   open. A run that fails or is cancelled, and the tools whose settings hold the result
   (*Spectral Line Fit*), keep the settings open. *Extract PV Diagram* goes off when the path is
-  finished and its diagram is up; the path stays on the image, and *Edit path* in the diagram
-  (or *Extract PV Diagram* again) edits it. Region shapes, the pixel probe and the Kinematic
+  finished and its diagram is up; the path stays on the image while its PV is selected, and
+  *Edit path* in the diagram edits it. *Extract PV Diagram* again (or *New path*) starts another
+  cut: a new PV in Session Data, with the previous one kept. Region shapes, the pixel probe and the Kinematic
   Lasso stay armed until you switch them off. *Show Contours* goes off when its
   last contour set (shown or hidden) is deleted, or its map removed, unless the box is on
   another source you are setting up. Only a run started from the settings on screen closes

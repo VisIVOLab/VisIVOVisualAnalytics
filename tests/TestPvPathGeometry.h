@@ -23,6 +23,9 @@ private slots:
     void bandEdgesAreTheBackendsBand();
     void bandPolygonGoesAlongAndBack();
     void verticesAreNumberedFromOne();
+    // #1028
+    void diagramNumbersReuseTheLowestFreeOne();
+    void diagramIdAndLabelAreNumbered();
 };
 
 #endif

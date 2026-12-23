@@ -245,21 +245,34 @@ void vtkWindowCube::convertPvRangeForUnit(const QString &oldUnit, const QString 
     // Typed limits are values of the axis (channel numbers are not): 5-20 km/s is
     // 5000-20000 m/s, and a velocity limit is no frequency limit, so across
     // quantities the limits are dropped rather than read in the wrong unit.
-    const bool hadFrom = m_pvRangeByValue && std::isfinite(m_pvRangeFrom);
-    const bool hadTo = m_pvRangeByValue && std::isfinite(m_pvRangeTo);
-    if (hadFrom || hadTo) {
-        double from = m_pvRangeFrom;
-        double to = m_pvRangeTo;
+    const auto convert = [&](bool byValue, double &lo, double &hi) {
+        const bool hadFrom = byValue && std::isfinite(lo);
+        const bool hadTo = byValue && std::isfinite(hi);
+        if (!hadFrom && !hadTo)
+            return;
+        double from = lo;
+        double to = hi;
         const bool ok = !oldUnit.isEmpty()
-                && (!hadFrom || spectral::convertSpectralValue(m_pvRangeFrom, oldUnit, newUnit, from))
-                && (!hadTo || spectral::convertSpectralValue(m_pvRangeTo, oldUnit, newUnit, to));
+                && (!hadFrom || spectral::convertSpectralValue(lo, oldUnit, newUnit, from))
+                && (!hadTo || spectral::convertSpectralValue(hi, oldUnit, newUnit, to));
         const double none = std::numeric_limits<double>::quiet_NaN();
-        m_pvRangeFrom = ok ? from : none;
-        m_pvRangeTo = ok ? to : none;
-    }
+        lo = ok ? from : none;
+        hi = ok ? to : none;
+    };
+    convert(m_pvRangeByValue, m_pvRangeFrom, m_pvRangeTo);
     if (this->pvDiagramWidget)
         this->pvDiagramWidget->setRangeControls({ m_pvRangeByValue, m_pvRangeFrom, m_pvRangeTo },
                                                 newUnit);
+    // The other PVs' limits follow the unit too, so that the next change to one of them is read
+    // in the unit the axis is shown in (#1028).
+    for (auto it = m_pvEntries.begin(); it != m_pvEntries.end(); ++it) {
+        if (it.key() == m_pvProductId)
+            continue;
+        convert(it->rangeByValue, it->rangeFrom, it->rangeTo);
+        it->dirty = true;   // its axis is in the old unit: cut again when it is current
+        if (it->widget)
+            it->widget->setRangeControls({ it->rangeByValue, it->rangeFrom, it->rangeTo }, newUnit);
+    }
     // Whatever the limits were, the diagram's axis is in the unit now shown: it is
     // cut again over the same part of the band.
     this->schedulePvLiveUpdate(0);

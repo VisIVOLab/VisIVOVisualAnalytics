@@ -121,6 +121,8 @@ public:
     /// A polyline drawn over the image, in its pixel coordinates (the PV path, shown
     /// on every map of the same field). Empty = hidden. Renders.
     void setOverlayPath(const std::vector<std::array<double, 2>> &pixels);
+    /// Several polylines at once (one per PV whose path is on view). Same actor and look.
+    void setOverlayPaths(const std::vector<std::vector<std::array<double, 2>>> &paths);
     void render();
     double rangeMin() const;
     double rangeMax() const;
@@ -200,7 +202,7 @@ private:
     vtkSmartPointer<vtkCellArray> m_pathCells;
     vtkSmartPointer<vtkPolyData> m_pathData;
     vtkSmartPointer<vtkActor> m_pathActor;
-    std::vector<std::array<double, 2>> m_pathShown;   ///< skip re-renders of the same path
+    std::vector<std::vector<std::array<double, 2>>> m_pathShown;   ///< skip re-renders of the same paths
 
     // WCS overlay actors (x/y axis lines, x/y titles, per-tick label vectors).
     vtkSmartPointer<vtkAxisActor2D> m_overlayXAxis;

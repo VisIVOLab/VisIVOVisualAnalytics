@@ -986,3 +986,31 @@ void TestPaneLayout::savedLayout_survivesOpeningAnotherFile()
     QCOMPARE(s.value(a + u"/paneCount"_s).toInt(), 4);
     QCOMPARE(s.value(b + u"/paneCount"_s).toInt(), 1);
 }
+
+void TestPaneLayout::rowFollow_movesOnlyWhenWhatThePaneShowsChanges()
+{
+    visivo::panes::RowFollow follow;
+    QVERIFY(follow.moved(0, QStringLiteral("slice2d"), QString()));   // nothing seen yet
+    follow.seen(0, QStringLiteral("slice2d"), QString());
+    // A chrome refresh with the same pane in front: a row just registered (or picked) stays.
+    QVERIFY(!follow.moved(0, QStringLiteral("slice2d"), QString()));
+    QVERIFY(follow.moved(1, QStringLiteral("slice2d"), QString()));    // another pane
+    QVERIFY(follow.moved(0, QStringLiteral("view3d"), QString()));     // another view
+    QVERIFY(follow.moved(0, QString(), QStringLiteral("moment0")));    // a product
+    follow.forget();   // the tree was moved off the pane's row
+    QVERIFY(follow.moved(0, QStringLiteral("slice2d"), QString()));
+}
+
+void TestPaneLayout::rowFollow_takesTheHighlightBackEveryTimeTheViewChanges()
+{
+    // 2D Slice -> Moment 0 -> 2D Slice in one pane: each step is a change.
+    visivo::panes::RowFollow follow;
+    follow.seen(0, QStringLiteral("slice2d"), QString());
+    QVERIFY(follow.moved(0, QString(), QStringLiteral("moment0")));
+    follow.seen(0, QString(), QStringLiteral("moment0"));
+    QVERIFY(follow.moved(0, QStringLiteral("slice2d"), QString()));
+    follow.seen(0, QStringLiteral("slice2d"), QString());
+    // Through a view with no row (a spectrum): coming back still counts.
+    follow.seen(0, QString(), QString());
+    QVERIFY(follow.moved(0, QStringLiteral("slice2d"), QString()));
+}

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 
+using namespace Qt::StringLiterals;
+
 using pvpath::Path;
 using pvpath::Vertex;
 
@@ -208,4 +210,29 @@ void TestPvPathGeometry::nonLinearSpectralAxisIsPlacedByValue()
     const auto far = pvpath::rowsOnUniformSpectralGrid({ 10, 20, 30, 40 }, 1, 4, { 0, 1, 2, 10000 });
     QCOMPARE(far.rows, 4);
     QCOMPARE(far.values, (std::vector<double>{ 10, 20, 30, 40 }));
+}
+
+void TestPvPathGeometry::diagramNumbersReuseTheLowestFreeOne()
+{
+    QCOMPARE(pvpath::nextDiagramNumber({}), 1);
+    QCOMPARE(pvpath::nextDiagramNumber({ 1 }), 2);
+    QCOMPARE(pvpath::nextDiagramNumber({ 1, 2, 3 }), 4);
+    // A removed one is taken again, so the rows stay 1..N.
+    QCOMPARE(pvpath::nextDiagramNumber({ 1, 3 }), 2);
+    QCOMPARE(pvpath::nextDiagramNumber({ 2, 3 }), 1);
+}
+
+void TestPvPathGeometry::diagramIdAndLabelAreNumbered()
+{
+    // The first cut keeps the plain stem and label; the next ones are numbered, and no two
+    // numbers give the same id.
+    QCOMPARE(pvpath::diagramIdStem(1), u"pv"_s);
+    QCOMPARE(pvpath::diagramLabel(1), u"PV diagram"_s);
+    QCOMPARE(pvpath::diagramIdStem(2), u"pv2"_s);
+    QCOMPARE(pvpath::diagramLabel(2), u"PV diagram 2"_s);
+    QCOMPARE(pvpath::diagramLabel(12), u"PV diagram 12"_s);
+    QSet<QString> ids;
+    for (int n = 1; n <= 20; ++n)
+        ids.insert(pvpath::diagramIdStem(n));
+    QCOMPARE(ids.size(), 20);
 }

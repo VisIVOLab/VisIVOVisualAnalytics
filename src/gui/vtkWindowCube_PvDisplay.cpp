@@ -62,9 +62,10 @@ void vtkWindowCube::buildPvDisplayControls(QWidget *page, QVBoxLayout *layout)
     layout->addWidget(m_pvDisplayBox);
 
     QObject::connect(m_pvColourCombo, &QComboBox::currentIndexChanged, this, [this]() {
-        if (m_applyingPaneDisplay || !this->pvDiagramWidget)
+        PvDiagramWidget *pv = this->pvWidgetFor(this->activePanePvId());
+        if (m_applyingPaneDisplay || !pv)
             return;
-        this->pvDiagramWidget->setColourMap(m_pvColourCombo->currentText());
+        pv->setColourMap(m_pvColourCombo->currentText());
     });
 }
 
@@ -72,13 +73,12 @@ void vtkWindowCube::syncPvDisplayControls()
 {
     if (!m_pvDisplayBox)
         return;
-    const bool active = m_activePane >= 0 && m_activePane < 4
-            && m_slots[m_activePane].view.kind == ViewId::Product && !m_pvProductId.isEmpty()
-            && m_slots[m_activePane].view.productId == m_pvProductId && this->pvDiagramWidget;
+    // The diagram of the PV the active pane shows (one per cut, #1028).
+    PvDiagramWidget *pv = this->pvWidgetFor(this->activePanePvId());
+    const bool active = pv != nullptr;
     m_pvDisplayBox->setVisible(active);
     if (!active)
         return;
-    PvDiagramWidget *pv = this->pvDiagramWidget.data();
     const QSignalBlocker blockCombo(m_pvColourCombo);
     const int at = m_pvColourCombo->findText(pv->colourMap());
     if (at >= 0)
