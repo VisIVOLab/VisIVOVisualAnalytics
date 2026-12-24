@@ -1401,8 +1401,8 @@ void vtkWindowCube::setLassoEditActive(bool on)
         // Peer 2-D tools share this interactor's permanent observers; those callbacks
         // early-return while m_lassoEditActive so a click doesn't also toggle the probe
         // or drop a PV / region vertex.
-        // Neutralise the default window/level image style while drawing (a tiny
-        // press-drag would otherwise change brightness) — set it on THIS interactor
+        // Neutralise the image style's colour-range drag while drawing (a tiny
+        // press-drag would otherwise change the range) — set it on THIS interactor
         // directly so the restore later hits the same one regardless of view swaps.
         {
             vtkNew<vtkInteractorStyleUser> userStyle;
@@ -1430,10 +1430,9 @@ void vtkWindowCube::setLassoEditActive(bool on)
             if (this->m_lassoEditClickTag) { iren->RemoveObserver(this->m_lassoEditClickTag); this->m_lassoEditClickTag = 0; }
             if (this->m_lassoEditMoveTag)  { iren->RemoveObserver(this->m_lassoEditMoveTag);  this->m_lassoEditMoveTag = 0; }
             if (this->m_lassoEditRightTag) { iren->RemoveObserver(this->m_lassoEditRightTag); this->m_lassoEditRightTag = 0; }
-            // Restore the default window/level style on the SAME interactor, even if
-            // the 2-D view has since swapped to the moment window.
-            vtkNew<vtkInteractorStyleImage> imgStyle;
-            iren->SetInteractorStyle(imgStyle);
+            // Restore the image style on the SAME interactor, even if the 2-D view
+            // has since swapped to the moment window.
+            iren->SetInteractorStyle(this->makeImageInteractorStyle(iren));
         }
         this->m_lassoEditClickTag = this->m_lassoEditMoveTag = this->m_lassoEditRightTag = 0;
         this->m_lassoEditIren = nullptr;

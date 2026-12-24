@@ -220,6 +220,7 @@ class vtkFlyingEdges2D;
 class vtkFlyingEdges3D;
 class vtkGenericOpenGLRenderWindow;
 class vtkRenderWindowInteractor;
+class vtkInteractorStyleImage;
 class vtkCubeSource;
 class vtkImageData;
 class vtkRenderWindow;
@@ -592,6 +593,11 @@ private slots:
     void refreshVolumeEditorsForBackend(bool rebuildColours);
 
     void setInteractorStyleImage();
+    /// The 2-D style of a map window's interactor. On the slice a left-drag rewrites its colour
+    /// range (LutWindowLevelStyle), so drag, colour bar and Clip fields are one state.
+    vtkSmartPointer<vtkInteractorStyleImage> makeImageInteractorStyle(vtkRenderWindowInteractor *iren);
+    /// No tool takes the pointer on the 2-D maps: a Shift+left press there may pan.
+    bool mapPointerFree() const;
     void setInteractorStyleRegion();
     void toggleProbeFreeze();
     void finishRegionInteraction();

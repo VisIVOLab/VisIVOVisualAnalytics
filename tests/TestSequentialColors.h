@@ -20,5 +20,6 @@ private slots:
     void aVerticalDragMovesTheLevelAndKeepsTheWindow();
     void aDragBackUndoesADragForward();
     void shiftPansOnlyWithoutAToolArmed();
+    void theCubeWindowInstallsNoPlainImageStyle();
     void anEmptyStartRangeStillGivesAFiniteRange();
 };

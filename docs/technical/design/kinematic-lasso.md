@@ -92,8 +92,8 @@ automatic grow can't always nail on blended or low-S/N emission.
   channel**; the 3-D isosurface and the 2-D outline update immediately.
 
 While 2-D refinement is active it owns the channel-map pointer (probe / PV /
-region interactions are suspended and restored on exit); the window/level image
-style is restored when you leave the mode or switch views.
+region interactions are suspended and restored on exit); the image style (drag
+for the colour range) is restored when you leave the mode or switch views.
 
 ```{note}
 Phase-2 edits are clamped to the current selection's bounding box — you can trim

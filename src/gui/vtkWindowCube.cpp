@@ -81,6 +81,7 @@
 #include "RegionListExport.h"
 #include "PvDiagramWidget.h"
 #include "LutHistogram.h"
+#include "LutWindowLevelStyle.h"
 #include "RemoteLevels.h"
 #include "ThresholdShare.h"
 #include "CinematicGate.h"
@@ -10921,7 +10922,8 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                 u"Keep this colour range while you move through the channels, so emission "
                 u"compares by colour from one channel to the next. Off: each channel is "
                 u"stretched to its own minimum and maximum.\n\n"
-                u"Choosing a range yourself (percentile, clip values, histogram) turns this on."_s);
+                u"Choosing a range yourself (percentile, clip values, histogram, a drag on the "
+                u"slice) turns this on."_s);
         auto *cubeBtn = new QToolButton(page);
         cubeBtn->setText(u"Cube range"_s);
         visivo::dock::styleLinkButton(cubeBtn);
@@ -12623,10 +12625,7 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
     if (!m_paneViews[slot]) {
         auto *pv = new Pane2DView(this);
         // Shift+left-drag pans a pane only with no tool armed on it (#855).
-        pv->setShiftPanAllowed([this]() {
-            return this->regionMode == RegionMode::None && !this->probeModeActive
-                    && !this->pvModeActive && !this->m_lassoActive;
-        });
+        pv->setShiftPanAllowed([this]() { return this->mapPointerFree(); });
         // Decoupled WCS: hand the view the dataset-level conversion closures (all const,
         // channel-independent). The per-axis form is the fallback; on the sky the
         // paired one below goes through the file's projection (issue #741).
@@ -16408,12 +16407,52 @@ void vtkWindowCube::setInteractorStyleImage()
     // the mode holds whichever 2-D widget is shown.
     for (auto *win : { this->sliceWin.GetPointer(), this->momentWin.GetPointer() }) {
         if (win && win->GetInteractor()) {
-            vtkNew<vtkInteractorStyleImage> style;
-            win->GetInteractor()->SetInteractorStyle(style);
+            win->GetInteractor()->SetInteractorStyle(
+                    this->makeImageInteractorStyle(win->GetInteractor()));
         }
     }
     if (auto *win = this->active2dWin())
         win->Render();
+}
+
+// A plain vtkInteractorStyleImage windows the image PROPERTY on a left-drag: a post-scale of
+// the coloured pixels that neither the colour bar nor the Clip fields show (#1034). The drag
+// rewrites the slice's colour range instead, as in the image window and the product panes.
+vtkSmartPointer<vtkInteractorStyleImage>
+vtkWindowCube::makeImageInteractorStyle(vtkRenderWindowInteractor *iren)
+{
+    auto style = vtkSmartPointer<LutWindowLevelStyle>::New();
+    // The moment window is never on screen: with no callbacks its left-drag does nothing.
+    if (!this->sliceWin || iren != this->sliceWin->GetInteractor())
+        return style;
+    QPointer<vtkWindowCube> self(this);
+    style->getLo = [self]() { return self ? self->lutSlice->GetTableRange()[0] : 0.; };
+    style->getHi = [self]() { return self ? self->lutSlice->GetTableRange()[1] : 1.; };
+    // The same setter as the Clip fields and the percentile buttons.
+    style->setRange = [self](double lo, double hi) {
+        if (!self)
+            return;
+        // Not on the placeholder shown before the first plane: the range would be locked.
+        auto *img = vtkImageData::SafeDownCast(
+                self->remoteSliceDisplaySource->GetOutputDataObject(0));
+        if (img && img->GetNumberOfPoints() > 1)
+            self->applySliceDisplayRange(lo, hi);
+    };
+    style->panWithShift = [self]() { return self && self->mapPointerFree(); };
+    // The probe's press pins the pixel: the hand's jitter must not set (and lock) a range.
+    // The drawing tools have a style of their own (setInteractorStyleRegion).
+    style->toolOwnsPress = [self]() { return self && self->probeModeActive; };
+    style->dragFinished = [self]() {
+        if (self)
+            self->updateLUTCustomizer();   // an open range editor shows the new range
+    };
+    return style;
+}
+
+bool vtkWindowCube::mapPointerFree() const
+{
+    return this->regionMode == RegionMode::None && !this->probeModeActive && !this->pvModeActive
+            && !this->m_lassoActive;
 }
 
 namespace {
