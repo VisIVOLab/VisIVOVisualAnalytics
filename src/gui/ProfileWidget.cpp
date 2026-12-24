@@ -540,8 +540,9 @@ void ProfileWidget::buildSpectrumHeader()
     QObject::connect(moreMenu, &QMenu::aboutToShow, this, [this, moreMenu]() { this->fillMoreMenu(moreMenu); });
     m_specMoreBtn->hide();
     toolRow->addWidget(m_specMoreBtn);
-    m_compactHidden << loadLinesBtn << clearLinesBtn << m_fitRangeCombo << clearFitBtn << m_btnPin
-                    << m_btnClearPins;
+    m_foldedHidden << loadLinesBtn << clearLinesBtn << m_fitRangeCombo << clearFitBtn << m_btnPin
+                   << m_btnClearPins;
+    m_specToolRow = toolRow;
     col->addLayout(toolRow);
 
     QObject::connect(m_smoothCombo, qOverload<int>(&QComboBox::currentIndexChanged),
@@ -631,33 +632,75 @@ void ProfileWidget::setChromeMode(ChromeMode mode)
     if (!m_specHeader)
         return;
     if (mode == ChromeMode::Compact) {
-        this->applyChromeCompact(true);
+        this->applyChrome(true, m_chromeFolded);
         return;
     }
-    // Back to deciding by height: from where the plot stands, without the hysteresis.
-    this->applyChromeCompact(!hostedInRow() && this->height() < 340);
+    // Back to deciding by size: from where the plot stands, without the hysteresis.
+    this->applyChrome(!hostedInRow() && this->height() < 340,
+                      !hostedInRow() && this->width() < this->fullControlsWidth());
 }
 
-void ProfileWidget::updateChromeForHeight()
+void ProfileWidget::updateChromeForSize()
 {
-    if (!m_specHeader || m_chromeMode == ChromeMode::Compact || hostedInRow())
+    if (!m_specHeader || hostedInRow())
         return;
     // Two thresholds, so the change of height the switch itself brings cannot flip it back.
+    // The width does not depend on what is folded away, so it needs one.
     constexpr int kEnterBelow = 340;
     constexpr int kLeaveAbove = 400;
-    const bool compact = m_chromeCompact ? this->height() < kLeaveAbove : this->height() < kEnterBelow;
-    if (compact != m_chromeCompact)
-        this->applyChromeCompact(compact);
+    const bool compact = m_chromeMode == ChromeMode::Compact
+            || (m_chromeCompact ? this->height() < kLeaveAbove : this->height() < kEnterBelow);
+    this->applyChrome(compact, this->width() < this->fullControlsWidth());
 }
 
-void ProfileWidget::applyChromeCompact(bool compact)
+int ProfileWidget::fullControlsWidth() const
 {
-    if (!m_specHeader || compact == m_chromeCompact)
+    if (!m_specToolRow)
+        return 0;
+    // From each control's own size: what is folded away, or not shown yet, still counts.
+    int line = 28;   // the header's side margins
+    for (int i = 0; i < m_specToolRow->count(); ++i) {
+        const QWidget *w = m_specToolRow->itemAt(i)->widget();
+        if (!w || w == m_specMoreBtn
+            || (m_spatialProfile && (w == m_btnLoadLines || w == m_btnClearLines)))
+            continue;
+        line += w->sizeHint().width() + m_specToolRow->spacing();
+    }
+    int saves = 24;
+    if (m_specFooter) {
+        const QList<QPushButton *> buttons = m_specFooter->findChildren<QPushButton *>();
+        for (const QPushButton *b : buttons)
+            if (!(b->isHidden() && b->testAttribute(Qt::WA_WState_ExplicitShowHide)))
+                saves += b->sizeHint().width() + 8;
+    }
+    return std::max(line, saves);
+}
+
+int ProfileWidget::foldedControlsWidth() const
+{
+    if (!m_specToolRow || !m_smoothCombo || !m_btnFit || !m_specMoreBtn)
+        return 0;
+    int line = 28 + m_smoothCombo->sizeHint().width() + m_btnFit->sizeHint().width()
+            + m_specMoreBtn->sizeHint().width() + 3 * m_specToolRow->spacing();
+    for (const QWidget *w : m_compactHidden)   // the "Smooth:" label stays on a tall plot
+        if (w && m_specToolRow->indexOf(w) >= 0)
+            line += w->sizeHint().width();
+    return line;
+}
+
+void ProfileWidget::applyChrome(bool compact, bool folded)
+{
+    if (!m_specHeader || (compact == m_chromeCompact && folded == m_chromeFolded))
         return;
     m_chromeCompact = compact;
+    m_chromeFolded = folded;
+    const bool behindMore = compact || folded;
     for (QWidget *w : std::as_const(m_compactHidden))
         if (w)
             w->setVisible(!compact);
+    for (QWidget *w : std::as_const(m_foldedHidden))
+        if (w)
+            w->setVisible(!behindMore);
     if (!compact) {
         // The line-list buttons stay out of a spatial profile.
         if (m_spatialProfile) {
@@ -667,11 +710,13 @@ void ProfileWidget::applyChromeCompact(bool compact)
         this->refreshSpectrumHeader();   // the live badge shows in probe mode only
     }
     if (m_specMoreBtn)
-        m_specMoreBtn->setVisible(compact);
+        m_specMoreBtn->setVisible(behindMore);
     if (m_specStatsBar)
         m_specStatsBar->setVisible(!compact);
+    if (m_specStatsLabel)
+        m_specStatsLabel->setWordWrap(folded);
     if (m_specFooter)
-        m_specFooter->setVisible(!compact);
+        m_specFooter->setVisible(!behindMore);
     if (m_specHeaderLayout) {
         m_specHeaderLayout->setContentsMargins(compact ? QMargins(8, 3, 8, 3) : QMargins(14, 10, 14, 10));
         m_specHeaderLayout->setSpacing(compact ? 2 : 4);
@@ -2496,12 +2541,18 @@ void ProfileWidget::resizeEvent(QResizeEvent *e)
     if (hostedInRow())
         this->applyCompactForHeight();
     else
-        this->updateChromeForHeight();
+        this->updateChromeForSize();
 }
 
 QSize ProfileWidget::minimumSizeHint() const
 {
     QSize s = QWidget::minimumSizeHint();
+    if (!hostedInRow() && m_specHeader) {
+        // Not the width of every button in one line: a pane (#1048) or a window (#1049)
+        // narrower than that folds them behind "⋯".
+        s.setWidth(std::min(s.width(), this->foldedControlsWidth()));
+        return s;
+    }
     if (!hostedInRow() || !ui->plot1)
         return s;
     // What is not plot (the header with its Smooth / Fit controls, the stats line, the save

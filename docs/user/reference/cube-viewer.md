@@ -974,6 +974,9 @@ image window's plots do. *Inspector ▸ Analysis* lists tools only.
   the fit range, *Clear Fit*, *Compare* / *Clear Overlays* and the save commands (FITS 1-D, CSV, PNG). What the
   spectrum is and its statistics are in the header's tooltip. A taller plot shows the full
   header, the statistics line and the save buttons.
+- A plot too narrow for every button in one line (a pane beside another, a small window)
+  keeps the line list, fit range, *Clear Fit*, *Compare* and save buttons in the same *⋯*
+  menu, so it never widens its pane at the others' expense: the split stays as it was.
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and
   wheel zoom. A dashed vertical line marks the channel shown in the slice.
 - Stats line under the plot: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`,
