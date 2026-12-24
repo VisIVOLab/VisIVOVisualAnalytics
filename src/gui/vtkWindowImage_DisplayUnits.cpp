@@ -215,6 +215,7 @@ void vtkWindowImage::refreshShownUnit()
     if (this->profileWidget && !this->shownBunit().isEmpty())
         this->profileWidget->setValueAxisLabel(this->shownBunit());
     this->refreshUnitAndBeamRows();
+    this->refreshValueUnits();
 }
 
 void vtkWindowImage::reloadForBrightnessUnit(double factor)

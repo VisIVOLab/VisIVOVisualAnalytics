@@ -137,7 +137,7 @@ void vtkWindowCube::setIsoLevels(const QVector<Level> &levels)
         // follow when it answers. Switching to the isosurface does the same.
         if (ui->actionIsosurface && !ui->actionIsosurface->isChecked())
             ui->actionIsosurface->setChecked(true);
-        this->startAsyncIsosurface(ui->lineThreshold->text().toDouble());
+        this->startAsyncIsosurface(ui->lineThreshold->value());
         return;
     }
     // The same surfaces, other colours or opacities: nothing to extract.
@@ -162,13 +162,13 @@ void vtkWindowCube::clearIsoLevels()
     }
     this->applyIsoLevelStyle();
     if (ui->actionIsosurface && ui->actionIsosurface->isChecked())
-        this->startAsyncIsosurface(ui->lineThreshold->text().toDouble());
+        this->startAsyncIsosurface(ui->lineThreshold->value());
 }
 
 IsoLevelsPanel *vtkWindowCube::buildIsoLevelsPanel()
 {
     const auto range = this->volumeDataRange();
-    const double threshold = ui->lineThreshold->text().toDouble();
+    const double threshold = ui->lineThreshold->value();
     IsoLevelsPanel::Setup setup;
     setup.current = this->m_isoLevels;
     setup.range = startingRange(threshold, range ? range->second : std::nan(""));

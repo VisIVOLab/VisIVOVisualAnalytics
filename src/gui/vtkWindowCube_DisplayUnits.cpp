@@ -19,11 +19,17 @@
 #include "ColorMaps.h"
 #include "ContourSettingsPanel.h"
 #include "InspectorPanel.h"
+#include "LUTCustomizerDialog.h"
+#include "LUTCustomizerWidget.h"
+#include "LutPanelDock.h"
 #include "MomentMapController.h"
+#include "Pane2DView.h"
 #include "ProfileWidget.h"
 #include "PvDiagramWidget.h"
 #include "RemoteLevels.h"
+#include "SimField.h"
 #include "SpectralUnitConvert.h"
+#include "ValueLineEdit.h"
 #include "app/BackendClient.h"
 
 #include <QMenu>
@@ -31,6 +37,7 @@
 #include <QStatusBar>
 
 #include <vtkLookupTable.h>
+#include <vtkRenderer.h>
 
 #include <cmath>
 
@@ -173,11 +180,75 @@ void vtkWindowCube::rescaleVolumeColourState(double factor)
     }
     if (!ui->lineThreshold->text().isEmpty()) {
         const QSignalBlocker blockLine(ui->lineThreshold);
-        ui->lineThreshold->setText(visivo::thresholdText(
-                static_cast<float>(ui->lineThreshold->text().toDouble() * factor)));
+        ui->lineThreshold->setValue(visivo::thresholdValue(
+                static_cast<float>(ui->lineThreshold->value() * factor)));
     }
     this->refreshVolumeColorbar();
     this->applyCube3dMode();
+}
+
+void vtkWindowCube::refreshValueUnits()
+{
+    namespace vt = visivo::valuetext;
+    const auto productUnit = [this](const QString &productId) {
+        return vt::unitLabel(productId, this->m_products2d.value(productId).unit,
+                             this->m_brightnessUnit);
+    };
+    // The slice holds the cube's values, or those of the map it shows as its background.
+    const QString sliceUnit = productUnit(this->m_sliceBackdropProductId);
+    const QString volumeUnit = vt::unitLabel(QString(), QString(), this->m_brightnessUnit);
+    const auto paneUnit = [&](const Pane2DView *pane) {
+        for (int i = 0; pane && i < 4; ++i)
+            if (this->m_paneViews[i] == pane && this->m_slots[i].view.kind == ViewId::Product)
+                return productUnit(this->paneSurfaceKey(i));
+        return QString();
+    };
+    const auto fieldUnit = [this](const QString &name) {
+        const SimField *f = this->variableNamed(name);
+        return f ? visivo::units::prettyUnit(visivo::units::columnUnitLabel(
+                           f->units, visivo::units::valueColumn(), this->m_showPhysical,
+                           QString()))
+                 : QString();
+    };
+
+    ui->lineThreshold->setUnit(volumeUnit);
+    if (this->m_paneRangeMin && this->m_paneRangeMax) {
+        const QString unit = this->activePaneIsSlice() ? sliceUnit
+                                                       : paneUnit(this->activePane2DView());
+        this->m_paneRangeMin->setUnit(unit);
+        this->m_paneRangeMax->setUnit(unit);
+    }
+    // The colour map editors, each in the unit of what it is bound to.
+    if (this->m_lutPanel) {
+        QString unit;
+        switch (this->m_lutPanelBound) {
+        case LutPanelTarget::Slice:
+            unit = this->m_lutCustomizerTargetsSlice ? sliceUnit : QString();
+            break;
+        case LutPanelTarget::Volume:
+            unit = volumeUnit;
+            break;
+        case LutPanelTarget::Pane:
+            unit = paneUnit(this->m_lutPanelPane);
+            break;
+        case LutPanelTarget::Field:
+            unit = fieldUnit(this->m_lutPanelField);
+            break;
+        case LutPanelTarget::None:
+            break;
+        }
+        this->m_lutPanel->editor()->setValueUnit(unit);
+    }
+    if (this->lutCustomizer)
+        this->lutCustomizer->editor()->setValueUnit(
+                this->m_lutCustomizerTargetsSlice ? sliceUnit : QString());
+    if (this->lutCustomizer3D)
+        this->lutCustomizer3D->editor()->setValueUnit(volumeUnit);
+    if (this->m_paneLutCustomizer)
+        this->m_paneLutCustomizer->editor()->setValueUnit(paneUnit(this->m_paneLutTarget));
+    if (this->m_fieldLutCustomizer)
+        this->m_fieldLutCustomizer->editor()->setValueUnit(
+                fieldUnit(this->m_fieldLutCustomizerField));
 }
 
 void vtkWindowCube::reloadForBrightnessUnit(double factor)

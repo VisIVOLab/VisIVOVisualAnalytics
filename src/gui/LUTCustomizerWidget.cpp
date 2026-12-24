@@ -84,20 +84,6 @@ double sampledPositiveFloor(vtkImageData *dataset)
 }
 }
 
-namespace {
-/// The two ends as text: six digits as everywhere, more when they would read alike (a host moved
-/// one end a hair from the other): text that is read back must still be a range.
-QPair<QString, QString> rangeTexts(double lo, double hi)
-{
-    int digits = 6;
-    while (digits < 17
-           && !(QString::number(lo, 'g', digits).toDouble()
-                < QString::number(hi, 'g', digits).toDouble()))
-        ++digits;
-    return { QString::number(lo, 'g', digits), QString::number(hi, 'g', digits) };
-}
-}  // namespace
-
 LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
     : QWidget(parent), ui(new Ui::LUTCustomizerWidget), selectedLine(nullptr)
 {
@@ -106,8 +92,14 @@ LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
     this->setupPlot();
 
     // Setup line edits
-    ui->lineMin->setValidator(new QDoubleValidator(ui->lineMin));
-    ui->lineMax->setValidator(new QDoubleValidator(ui->lineMax));
+    // The unit of the values sits beside each field (setValueUnit).
+    for (const auto &[field, row] : { std::pair{ ui->lineMin, 0 }, std::pair{ ui->lineMax, 1 } }) {
+        auto *cell = new QHBoxLayout();
+        ui->gridLayout->removeWidget(field);
+        cell->addWidget(field, 1);
+        cell->addWidget(field->unitLabel(ui->groupLut));
+        ui->gridLayout->addLayout(cell, row, 1);
+    }
     QObject::connect(ui->lineMin, &QLineEdit::textEdited, this,
                      &LUTCustomizerWidget::updateReferenceLines);
     QObject::connect(ui->lineMax, &QLineEdit::textEdited, this,
@@ -496,13 +488,15 @@ void LUTCustomizerWidget::setHistogram(const visivo::LutHistogram &histogram,
     // what just became known); ones they typed in stay theirs.
     const double *held = this->lut->GetTableRange();
     const auto lutRange = visivo::fields::openedRange(held[0], held[1]);
-    const auto shownText = rangeTexts(this->m_shownRange[0], this->m_shownRange[1]);
-    if (ui->lineMin->text() == shownText.first && ui->lineMax->text() == shownText.second) {
+    // By number, not by text: two numbers can read the same in four digits.
+    const auto untouched = [](const ValueLineEdit *field, double shown) {
+        return !field->edited() && field->value() == shown;
+    };
+    if (untouched(ui->lineMin, this->m_shownRange[0])
+        && untouched(ui->lineMax, this->m_shownRange[1])) {
         this->m_shownRange[0] = lutRange[0];
         this->m_shownRange[1] = lutRange[1];
-        const auto [minText, maxText] = rangeTexts(lutRange[0], lutRange[1]);
-        ui->lineMin->setText(minText);
-        ui->lineMax->setText(maxText);
+        visivo::valuetext::setRange(ui->lineMin, ui->lineMax, lutRange[0], lutRange[1]);
     }
     const QString map = QString::fromStdString(this->lut->GetObjectName());
     if (ui->comboLut->currentText() == this->m_shownMap) {
@@ -525,6 +519,12 @@ void LUTCustomizerWidget::setHistogram(const visivo::LutHistogram &histogram,
     this->updateReferenceLines();
 }
 
+void LUTCustomizerWidget::setValueUnit(const QString &unit)
+{
+    ui->lineMin->setUnit(unit);
+    ui->lineMax->setUnit(unit);
+}
+
 void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, double gamma)
 {
     // Another map is another range: a binding of the same one (the view
@@ -543,9 +543,7 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     const auto lutRange = visivo::fields::openedRange(held[0], held[1]);
     this->m_shownRange[0] = lutRange[0];
     this->m_shownRange[1] = lutRange[1];
-    const auto [minText, maxText] = rangeTexts(lutRange[0], lutRange[1]);
-    ui->lineMin->setText(minText);
-    ui->lineMax->setText(maxText);
+    visivo::valuetext::setRange(ui->lineMin, ui->lineMax, lutRange[0], lutRange[1]);
     ui->comboLut->setCurrentText(QString::fromStdString(this->lut->GetObjectName()));
     if (this->gammaSpin) {
         const QSignalBlocker blocker(this->gammaSpin);
@@ -579,13 +577,13 @@ void LUTCustomizerWidget::showLutRange(bool onlyUntouched)
         return;
     const double *held = this->lut->GetTableRange();
     const auto r = visivo::fields::openedRange(held[0], held[1]);
-    const auto [minText, maxText] = rangeTexts(r[0], r[1]);
+    const int digits = visivo::valuetext::rangeDigits(r[0], r[1]);
     if (!onlyUntouched || this->m_minEnd == RangeEnd::Untouched) {
-        ui->lineMin->setText(minText);
+        ui->lineMin->setValue(r[0], digits);
         this->m_shownRange[0] = r[0];
     }
     if (!onlyUntouched || this->m_maxEnd == RangeEnd::Untouched) {
-        ui->lineMax->setText(maxText);
+        ui->lineMax->setValue(r[1], digits);
         this->m_shownRange[1] = r[1];
     }
     this->updateReferenceLines();
@@ -624,7 +622,7 @@ void LUTCustomizerWidget::resetMin()
     this->clearRangeProblem();   // the end is put back: what was refused is not pending
     // A constant dataset resets to the span the editor opened on, not to a range with no width.
     const double lo = visivo::fields::openedRange(this->datasetRange[0], this->datasetRange[1])[0];
-    ui->lineMin->setText(QString::number(lo));
+    ui->lineMin->setValue(lo);
     this->refLineMin->point1->setCoords(lo, 0);
     this->refLineMin->point2->setCoords(lo, 1);
     ui->plot->replot();
@@ -636,7 +634,7 @@ void LUTCustomizerWidget::resetMax()
     m_maxEnd = RangeEnd::Reset;
     this->clearRangeProblem();
     const double hi = visivo::fields::openedRange(this->datasetRange[0], this->datasetRange[1])[1];
-    ui->lineMax->setText(QString::number(hi));
+    ui->lineMax->setValue(hi);
     this->refLineMax->point1->setCoords(hi, 0);
     this->refLineMax->point2->setCoords(hi, 1);
     ui->plot->replot();
@@ -698,11 +696,11 @@ void LUTCustomizerWidget::moveReferenceLine(QMouseEvent *event)
     if (this->selectedLine == this->refLineMin) {
         const double maxX = this->refLineMax->point1->coords().x();
         x = std::min(x, maxX - 1e-10);
-        ui->lineMin->setText(QString::number(x));
+        ui->lineMin->setValue(x);
     } else {
         const double minX = this->refLineMin->point1->coords().x();
         x = std::max(x, minX + 1e-10);
-        ui->lineMax->setText(QString::number(x));
+        ui->lineMax->setValue(x);
     }
 
     this->selectedLine->point1->setCoords(x, 0);
@@ -720,8 +718,8 @@ void LUTCustomizerWidget::deselectReferenceLine()
 
 void LUTCustomizerWidget::updateReferenceLines()
 {
-    const double minX = ui->lineMin->text().toDouble();
-    const double maxX = ui->lineMax->text().toDouble();
+    const double minX = ui->lineMin->value();
+    const double maxX = ui->lineMax->value();
     this->refLineMin->point1->setCoords(minX, 0);
     this->refLineMin->point2->setCoords(minX, 1);
     this->refLineMax->point1->setCoords(maxX, 0);
@@ -734,8 +732,8 @@ void LUTCustomizerWidget::updateLut()
     if (!this->lut) {
         return;
     }
-    double minValue = ui->lineMin->text().toDouble();
-    double maxValue = ui->lineMax->text().toDouble();
+    double minValue = ui->lineMin->value();
+    double maxValue = ui->lineMax->value();
     if (!std::isfinite(minValue) || !std::isfinite(maxValue)) {
         return;
     }
@@ -795,13 +793,10 @@ void LUTCustomizerWidget::updateLut()
             maxValue = std::max(maxValue, positiveFloor);
             minValue = std::max(minValue, positiveFloor);
             // The Min the floor replaced comes back when the scale leaves Log.
-            this->m_logFloor.applied(typedMin, minValue > typedMin
-                                                       ? QString::number(minValue).toDouble()
-                                                       : typedMin);
+            this->m_logFloor.applied(typedMin, minValue);
             // The fields show the range applied, not one the floor replaced
             // (the colour bars read the applied one).
-            ui->lineMin->setText(QString::number(minValue));
-            ui->lineMax->setText(QString::number(maxValue));
+            visivo::valuetext::setRange(ui->lineMin, ui->lineMax, minValue, maxValue);
             this->updateReferenceLines();
         } else if (!(maxValue > 0.0)) {
             this->showRangeProblem(u"A log scale needs a Max above zero."_s);
@@ -812,7 +807,7 @@ void LUTCustomizerWidget::updateLut()
     } else if (const auto back = this->m_logFloor.restore(minValue); back && *back < maxValue) {
         // Back from Log with the floor still in the field: the Min the view had.
         minValue = *back;
-        ui->lineMin->setText(QString::number(minValue));
+        ui->lineMin->setValue(minValue);
         this->updateReferenceLines();
     }
 
@@ -820,6 +815,9 @@ void LUTCustomizerWidget::updateLut()
     // Apply clicks (or a mode change without a colormap change) never compound.
     LutScale::build(this->lut, ui->comboLut->currentText().toStdString(), this->m_scaleMode,
                     minValue, maxValue, this->m_gamma);
+    // The fields hold what is now in force: a draft left empty later goes back to it.
+    // Before the signal, so a host that moves the range has the last word.
+    visivo::valuetext::setRange(ui->lineMin, ui->lineMax, minValue, maxValue);
     emit this->lutUpdated();
     this->m_rangeEdited = false;   // the host has read it
     this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;

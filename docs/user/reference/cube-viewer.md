@@ -454,6 +454,16 @@ keeps the switch where it is, and a threshold or range you typed with it.
   by side in the strip, each titled with its field and unit. The 3-D view
   keeps the whole pane; the bars stand over it on a plate (see below).
 
+### Value fields
+
+The *Threshold*, *Clip min* and *Clip max* fields, and *Min* and *Max* of the
+colour-map editor (in the image viewer too), name their unit beside the
+number. It follows *Show as*, and there is none when the file has no `BUNIT`.
+
+A field shows four significant digits (scientific notation below 0.001 and
+from 100000). The value in use keeps all its digits: the tooltip gives it in
+full, and only what you type replaces it. Type as many digits as you need.
+
 ### The colour bar, everywhere
 
 Every viewer draws the same bar, with the same width, type, five labelled
@@ -560,6 +570,9 @@ it has shown for its variable and scale.)
   vertically its centre. The colour bar and the *Clip* fields follow, and the
   range stays across channels until *Reset*. With *Extract Spectrum* or a
   drawing tool armed, the drag belongs to the tool.
+- *Clip min* and *Clip max* (*DISPLAY* of the 2-D Slice and of a map) show
+  the range with the unit of the values beside it: the cube's brightness unit,
+  or the map's own. See [Value fields](#value-fields).
 
 ## Tools
 

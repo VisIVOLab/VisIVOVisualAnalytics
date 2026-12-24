@@ -83,7 +83,7 @@ void vtkWindowCube::pushDefaultMaskToRemote()
     if (this->m_initialThresholdApplied) {
         QVariantMap threshold;
         threshold[u"type"_s] = u"set_threshold"_s;
-        threshold[u"value"_s] = ui->lineThreshold->text().toDouble();
+        threshold[u"value"_s] = ui->lineThreshold->value();
         this->sendRemoteRenderStateCommand(threshold);
     }
     if (this->m_volumeScaleMode == LutScale::Mode::Linear && !this->m_volumeLutUserRange
@@ -131,7 +131,7 @@ void vtkWindowCube::refreshMaskedVolume()
         // The opacity is built from the threshold: once there is one.
         if (this->m_initialThresholdApplied && this->volumeOpacity
             && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
-            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+            this->applyThresholdToPipeline(ui->lineThreshold->value());
     };
     const auto &maskDims = this->m_defaultMaskDims;
     const std::size_t maskVoxels = static_cast<std::size_t>(std::max(0, maskDims[0]))
@@ -256,7 +256,7 @@ void vtkWindowCube::reconcileMaskStart()
     // Not over a value the user is typing (it becomes theirs when they finish).
     if (ui->lineThreshold->hasFocus() && ui->lineThreshold->isModified())
         return;
-    if (!visivo::defmask::startIsStale(ui->lineThreshold->text().toDouble(), *info,
+    if (!visivo::defmask::startIsStale(ui->lineThreshold->value(), *info,
                                        this->m_defaultMaskWanted, this->m_userSetThreshold))
         return;
     const visivo::defmask::Info mask = *info;   // the views below can replace the optional

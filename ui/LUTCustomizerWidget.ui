@@ -58,7 +58,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QLineEdit" name="lineMin"/>
+       <widget class="ValueLineEdit" name="lineMin"/>
       </item>
       <item row="3" column="0">
        <widget class="QLabel" name="label_4">
@@ -71,7 +71,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QLineEdit" name="lineMax"/>
+       <widget class="ValueLineEdit" name="lineMax"/>
       </item>
       <item row="0" column="0">
        <widget class="QLabel" name="label">
@@ -125,6 +125,11 @@
    <extends>QWidget</extends>
    <header>theme/SegmentedToggle.h</header>
    <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>ValueLineEdit</class>
+   <extends>QLineEdit</extends>
+   <header>ValueLineEdit.h</header>
   </customwidget>
  </customwidgets>
  <tabstops>

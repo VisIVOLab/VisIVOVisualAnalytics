@@ -196,6 +196,7 @@ void vtkWindowImage::showLUTCustomizer()
         }
         qDebug().noquote() << QStringLiteral("[lut] deferred init started");
         dialog->init(dataset, lut, mode, gamma);
+        this->refreshValueUnits();
     });
 }
 
@@ -208,6 +209,7 @@ void vtkWindowImage::updateLUTCustomizer()
                                   this->layers->getLookupTable(index),
                                   this->layers->scaleMode(index),
                                   this->layers->scaleGamma(index));
+        this->refreshValueUnits();
     }
 }
 

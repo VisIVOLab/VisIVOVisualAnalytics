@@ -68,6 +68,19 @@ void vtkWindowImage::bindLutPanel()
                                      this->layers->getLookupTable(index),
                                      this->layers->scaleMode(index),
                                      this->layers->scaleGamma(index));
+    this->refreshValueUnits();
+}
+
+void vtkWindowImage::refreshValueUnits()
+{
+    const int index = this->currentLayerIndex();
+    if (!this->layers || index < 0 || index >= this->layers->rowCount())
+        return;
+    const QString unit = this->layerValueUnit(index);
+    if (this->m_lutPanel)
+        this->m_lutPanel->editor()->setValueUnit(unit);
+    if (this->lutCustomizer)
+        this->lutCustomizer->editor()->setValueUnit(unit);
 }
 
 void vtkWindowImage::refreshLutPanelTitle()

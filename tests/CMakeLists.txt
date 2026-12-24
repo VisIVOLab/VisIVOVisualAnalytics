@@ -238,6 +238,8 @@ add_executable(VisIVOTests
     test_lut_editor_prefs.cpp
     TestRemoteLevels.h
     test_remote_levels.cpp
+    TestValueText.h
+    test_value_text.cpp
     TestDefaultMask.h
     test_default_mask.cpp
     TestLutHistogram.h

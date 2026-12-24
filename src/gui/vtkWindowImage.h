@@ -2234,6 +2234,8 @@ private:
     void refreshShownUnit();
     /// Rescale what the user fixed by @p factor and read the image again in the unit now shown.
     void reloadForBrightnessUnit(double factor);
+    /// The unit beside the colour map editors' Min and Max.
+    void refreshValueUnits();
     void reloadBaseImage();
     void startRemotePreviewLoad();
     /// The next loads keep the camera: they are the same image in another unit.

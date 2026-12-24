@@ -262,6 +262,7 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
     case LutPanelTarget::None:
         break;
     }
+    this->refreshValueUnits();
 }
 
 void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
@@ -385,6 +386,7 @@ void vtkWindowCube::showFieldLUTCustomizer()
     this->m_fieldLutCustomizerSlot = this->m_lutPanelFieldSlot;
     this->m_fieldLutDialogPlane = plane;
     this->m_fieldLutCustomizer->init(plane, f->lut, f->scale, f->scaleGamma);
+    this->refreshValueUnits();
     const bool wasShown = this->m_fieldLutCustomizer->isVisible();
     this->m_fieldLutCustomizer->show();
     if (wasShown)
