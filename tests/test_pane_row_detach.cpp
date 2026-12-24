@@ -27,6 +27,7 @@ private slots:
     void theButtonDocksItBack();
     void closingTheWindowDocksIt();
     void shuttingTheRowDocksItFirst();
+    void theWindowIsNoNarrowerThanTheRowWas();
     void closingTheTitleBarLeavesTheRowOnScreen();
     void theCrossInTheWindowShutsItAndItOpensUnderThePanes();
     void aMaximisedRowIsNotPoppedOutAndAPoppedOutOneIsNotMaximised();
@@ -112,6 +113,17 @@ void TestPaneRowDetach::closingTheWindowDocksIt()
     QVERIFY(win->close());   // the filter docks the row and swallows the close
     QVERIFY(!m_grid->rowDetached());
     QCOMPARE(m_outer->indexOf(row.frame), 1);
+}
+
+void TestPaneRowDetach::theWindowIsNoNarrowerThanTheRowWas()
+{
+    m_owner->resize(760, 600);
+    QTest::qWait(0);
+    const PaneGrid::Slot &row = m_grid->row();
+    const int inGrid = row.frame->width();
+    QVERIFY(inGrid > 640);
+    QVERIFY(m_grid->detachRow());
+    QVERIFY(row.detachedWindow->width() >= inGrid);
 }
 
 void TestPaneRowDetach::shuttingTheRowDocksItFirst()

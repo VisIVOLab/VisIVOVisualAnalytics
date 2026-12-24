@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QScreen>
 #include <QSplitter>
 #include <QTimer>
 #include <QToolButton>
@@ -343,6 +344,7 @@ bool PaneGrid::detachFrame(Slot &s, QSplitter *col, QSplitter *also, const QStri
     if (idx < 0)
         return false;
 
+    const QSize inGrid = s.frame->size();   // before it leaves its cell
     // Snapshot BOTH splitters' pixel sizes — QSplitter re-negotiates when a widget is
     // swapped, so re-apply them right after the swap.
     const QList<int> colSizes = col->sizes();
@@ -379,7 +381,8 @@ bool PaneGrid::detachFrame(Slot &s, QSplitter *col, QSplitter *also, const QStri
         s.frame->show();
     s.detachedWindow = win;
     win->installEventFilter(this);   // Close → dock
-    win->resize(640, 560);
+    const QScreen *screen = m_window ? m_window->screen() : nullptr;
+    win->resize(visivo::panes::popOutSize(inGrid, screen ? screen->availableGeometry().size() : QSize()));
     // Reopen where the user last left this window (session memory).
     if (!s.detachedGeometry.isEmpty())
         win->restoreGeometry(s.detachedGeometry);
