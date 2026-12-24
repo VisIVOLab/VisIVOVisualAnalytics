@@ -149,12 +149,16 @@ def _reader_main(
                 cube[z0:z1] = slab
                 # The running range — useful for the render side to
                 # bootstrap its LUT range without waiting for the whole
-                # cube to land; absent while everything read is blank.
-                event = {"event": "chunk", "z_range": (z0, z1),
-                         "elapsed_ms": (time.perf_counter() - t0) * 1000.0}
-                if global_vmin <= global_vmax:
-                    event.update(vmin=global_vmin, vmax=global_vmax)
-                progress_q.put(event)
+                # cube to land; 0..0 (nothing to reveal) while everything
+                # read is blank.
+                seen = global_vmin <= global_vmax
+                progress_q.put({
+                    "event": "chunk",
+                    "z_range": (z0, z1),
+                    "vmin": global_vmin if seen else 0.0,
+                    "vmax": global_vmax if seen else 0.0,
+                    "elapsed_ms": (time.perf_counter() - t0) * 1000.0,
+                })
 
         progress_q.put({
             "event": "complete",

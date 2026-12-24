@@ -523,11 +523,9 @@ class PipelineMixin:
                 # vtkPiecewiseFunction reconstruction); the per-second
                 # log line shows when we cross significant boundaries
                 # and ``complete`` handles the final accurate pass.
-                # The reader sends its running range; none yet while all it
-                # has read is blank, and the placeholder stays.
-                if "vmin" in ev:
-                    self._vmin = float(ev["vmin"])
-                    self._vmax = float(ev["vmax"])
+                # The reader sends its running range, so it is taken as is.
+                self._vmin = float(ev.get("vmin", self._vmin))
+                self._vmax = float(ev.get("vmax", self._vmax))
             elif kind == "complete":
                 complete = True
                 # A log10 copy made while the cube streamed in is made again

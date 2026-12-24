@@ -219,8 +219,11 @@ class SceneMixin:
             # to the bright-tail outliers, close to what the desktop
             # sees when it samples a typical channel.
             finite = sample if out_of_core else (cube[finite_mask] if not finite_mask.all() else cube)
-            self._slice_vmin = float(np.percentile(finite, 1.0))
-            self._slice_vmax = float(np.percentile(finite, 99.0))
+            if finite.size:     # an all-blank cube has none
+                self._slice_vmin = float(np.percentile(finite, 1.0))
+                self._slice_vmax = float(np.percentile(finite, 99.0))
+            else:
+                self._slice_vmin, self._slice_vmax = vmin, vmax
         # For drawing, blanks take the cube's minimum: after every estimate
         # above, which must not count them as values.
         if not use_chunked and not out_of_core and not finite_mask.all():

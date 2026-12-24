@@ -335,6 +335,8 @@ def _unspiked(cube: np.ndarray, mask: np.ndarray) -> np.ndarray:
     before = flat[np.where(z > 0, idx - plane, idx + plane)]
     after = flat[np.where(z < cube.shape[0] - 1, idx + plane, idx - plane)]
     values = flat[idx]
+    # An infinite neighbour is a blank, as a NaN one.
+    before, after = (np.where(np.isfinite(v), v, np.nan) for v in (before, after))
     capped = np.minimum(values, np.fmax(before, after))
     return capped[np.isfinite(capped)]
 

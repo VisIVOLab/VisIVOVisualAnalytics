@@ -117,6 +117,70 @@ def test_a_streamed_session_leaves_the_blanks_out(tmp_path):
         reader.close()
 
 
+def test_infinite_blanks_count_as_nan_ones():
+    from app.line_mask import default_line_mask
+    from app.noise_threshold import array_pieces, structured_defaults
+    cube = _blanked_cube()
+    holes = np.random.default_rng(7).choice(cube.size, 1500, replace=False)
+    cube.ravel()[holes] = np.inf
+    blank = np.where(np.isfinite(cube), cube, np.nan).astype(np.float32)
+    sample = cube[np.isfinite(cube)]
+    assert (structured_defaults(sample, array_pieces(cube), cube.size)
+            == structured_defaults(sample, array_pieces(blank), cube.size))
+    a, b = default_line_mask(cube), default_line_mask(blank)
+    assert (a.voxels, a.low, a.high) == (b.voxels, b.low, b.high)
+
+
+def test_an_all_blank_cube_still_opens(tmp_path, monkeypatch):
+    from app.render_session import RenderSession, _window
+    monkeypatch.setattr(_window, "new_offscreen_window", lambda kind: _Window())
+    path = _write(tmp_path, np.full((8, 16, 16), np.nan, dtype=np.float32))
+    sess = RenderSession("feedc0de", path)
+    try:
+        sess._init_on_thread()
+        assert (sess._vmin, sess._vmax, sess._slice_vmin, sess._slice_vmax) == (0.0, 0.0, 0.0, 0.0)
+        assert sess.levels()["default_mask"] is None
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_blank_first_chunks_do_not_reveal_a_placeholder_range(tmp_path):
+    from app.cube_reader import CubeReader
+    from tests.test_render_levels import _streaming_session
+    cube = np.full((8, 8, 8), np.nan, dtype=np.float32)
+    cube[6:] = 5.0
+    cube[7] = 9.0
+    path = tmp_path / "late.fits"
+    fits.writeto(path, cube)
+    reader = CubeReader(str(path), shape=cube.shape, chunk_size_z=2)
+    try:
+        reader.start()
+        events: list = []
+
+        def done():
+            events.extend(reader.poll_progress())
+            return any(e["event"] == "complete" for e in events)
+
+        _wait_for(done)
+    finally:
+        reader.cube = None
+        reader.close()
+    chunks = [e for e in events if e["event"] == "chunk"]
+    assert [(e["vmin"], e["vmax"]) for e in chunks] == [(0.0, 0.0)] * 3 + [(5.0, 9.0)]
+    sess = _streaming_session(np.zeros(cube.shape, dtype=np.float32))
+    sess._vmin, sess._vmax = 0.0, 1.0          # the placeholder of the load path
+    try:
+        sess._cube_reader.events = chunks[:1]  # a quarter, all blank
+        sess._poll_cube_chunks()
+        assert not sess._volume_revealed
+        sess._cube_reader.events = chunks[1:]
+        sess._poll_cube_chunks()
+        assert (sess._vmin, sess._vmax) == (5.0, 9.0)
+    finally:
+        sess._cube_reader = None
+        sess._executor.shutdown(wait=False)
+
+
 def test_the_reader_keeps_a_measured_negative_zero_apart_from_a_blank(tmp_path):
     from app.cube_reader import CubeReader, restore_blanks
     cube = np.full((4, 4, 4), np.nan, dtype=np.float32)
