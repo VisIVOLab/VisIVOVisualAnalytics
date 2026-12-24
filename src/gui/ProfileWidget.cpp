@@ -644,6 +644,9 @@ void ProfileWidget::updateChromeForSize()
 {
     if (!m_specHeader || hostedInRow())
         return;
+    // The statistics can be longer than the line of buttons: they wrap rather than be cut off.
+    if (m_specStatsLabel)
+        m_specStatsLabel->setWordWrap(true);
     // Two thresholds, so the change of height the switch itself brings cannot flip it back.
     // The width does not depend on what is folded away, so it needs one.
     constexpr int kEnterBelow = 340;
@@ -713,8 +716,6 @@ void ProfileWidget::applyChrome(bool compact, bool folded)
         m_specMoreBtn->setVisible(behindMore);
     if (m_specStatsBar)
         m_specStatsBar->setVisible(!compact);
-    if (m_specStatsLabel)
-        m_specStatsLabel->setWordWrap(folded);
     if (m_specFooter)
         m_specFooter->setVisible(!behindMore);
     if (m_specHeaderLayout) {

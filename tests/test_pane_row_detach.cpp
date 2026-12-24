@@ -117,7 +117,7 @@ void TestPaneRowDetach::closingTheWindowDocksIt()
 
 void TestPaneRowDetach::theWindowIsNoNarrowerThanTheRowWas()
 {
-    m_owner->resize(760, 600);
+    m_outer->resize(760, 600);   // wider than the 640 of a small pop-out
     QTest::qWait(0);
     const PaneGrid::Slot &row = m_grid->row();
     const int inGrid = row.frame->width();
