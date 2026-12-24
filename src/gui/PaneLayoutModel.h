@@ -10,9 +10,11 @@
 
 #include <QCryptographicHash>
 #include <QList>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <array>
 
 namespace visivo::panes {
@@ -160,6 +162,14 @@ inline QString savedLayoutGroup(const QString &dataset)
         return {};
     return QStringLiteral("layout_v2/cubePanes/%1").arg(QString::fromLatin1(
             QCryptographicHash::hash(dataset.toUtf8(), QCryptographicHash::Sha1).toHex()));
+}
+
+/// The size a pane or row pop-out opens at: 640 x 560, and no narrower than it was in the grid,
+/// so a wide row is not cut off at its right side (#1049); never more than the screen's free area.
+inline QSize popOutSize(const QSize &inGrid, const QSize &screen)
+{
+    const QSize size(std::max(640, inGrid.width()), 560);
+    return screen.isValid() ? size.boundedTo(screen) : size;
 }
 
 /// What the grid has to remember between events: which panes are popped out into their

@@ -1008,7 +1008,7 @@ void vtkWindowCube::layout2dPane(bool force)
     this->layout2dPaneFor(this->viewingSlice(), force);
 }
 
-bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
+bool vtkWindowCube::layout2dPaneFor(bool slice, bool force, bool byUser)
 {
     auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
     if (!win) {
@@ -1077,14 +1077,15 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         // Linked-2D zoom. If Linked·camera holds a shared view, re-adopt it so the slice rejoins
         // the group instead of snapping to full-frame. (Only the SLICE viewport; the singular
         // moment path never participates in the pane camera link.)
-        if (slice && this->m_linkViews && this->m_linkCamera && this->m_linked2DValid)
+        if (slice && !byUser && this->m_linkViews && this->m_linkCamera && this->m_linked2DValid)
             this->applySliceCameraNormalized(this->m_linked2DCenter, this->m_linked2DWorldHeight,
                                              /*render=*/false,   // win->Render() runs just below
                                              /*refit=*/true);
         // STEP6-P1 / #358: a fit is not the user's move. Record the post-fit camera (or the
         // re-assert above) so its frame is not sent to the linked views.
         if (slice) {
-            this->refitSliceCamera();
+            if (!byUser)
+                this->refitSliceCamera();
             // Whatever fitted the slice (the first channel, a resize, the switch back from the
             // 3-D view, the layout button) framed the plane on screen: the next channel of it
             // keeps this view (#757). Channels that landed while the pane was hidden fitted

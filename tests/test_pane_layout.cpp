@@ -880,6 +880,16 @@ void TestPaneLayout::grid_invalidSlotsAreRefused()
     QCOMPARE(g.detachedCount(), 0);
 }
 
+void TestPaneLayout::popOutSize_isNoNarrowerThanInTheGrid()
+{
+    const QSize screen(1920, 1080);
+    QCOMPARE(popOutSize(QSize(420, 300), screen), QSize(640, 560));   // a small pane: the usual size
+    QCOMPARE(popOutSize(QSize(1180, 260), screen), QSize(1180, 560));   // the row, whole (#1049)
+    QCOMPARE(popOutSize(QSize(2400, 300), screen), QSize(1920, 560));
+    QCOMPARE(popOutSize(QSize(900, 300), QSize(800, 500)), QSize(800, 500));
+    QCOMPARE(popOutSize(QSize(900, 300), QSize()), QSize(900, 560));   // no screen to ask
+}
+
 void TestPaneLayout::grid_rowPopsOutLikeAPane()
 {
     // The spectrum row follows the panes' rules (#1025).

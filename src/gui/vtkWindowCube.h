@@ -5417,7 +5417,9 @@ protected:
     /// regardless of which is currently shown — for data-arrival and setup, where a
     /// background slice result must not letterbox the moment camera and vice-versa.
     /// True when the camera was fitted (false: nothing to do, no size yet, or no data area).
-    bool layout2dPaneFor(bool slice, bool force);
+    /// @p byUser: the fit was asked for (Shift+R), so it is the user's move: linked views follow
+    /// it and the shared view is not put back.
+    bool layout2dPaneFor(bool slice, bool force, bool byUser = false);
 
     void applyMomentMapResult(const MomentMapApplyResult &result);
     bool isBusy() const;

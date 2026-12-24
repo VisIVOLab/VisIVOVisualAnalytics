@@ -29,6 +29,7 @@ class QCPItemText;
 class QCPLayoutGrid;
 class QComboBox;
 class QFrame;
+class QHBoxLayout;
 class QMenu;
 class QVBoxLayout;
 class QLabel;
@@ -294,7 +295,9 @@ public:
     /// button, the stats line and the save buttons. Compact keeps one thin header line (smoothing,
     /// Fit Gaussian and a "⋯" menu with the rest and the save commands); the description and the
     /// statistics are in its tooltip. Auto switches by the plot's own height (a plot hosted in the
-    /// image window's result row never does: that row gives its plots the room they need).
+    /// image window's result row never does: that row gives its plots the room they need). A plot
+    /// too narrow for every button in one line also keeps them behind "⋯" (#1048): it never asks
+    /// its pane or window for the width of the full header.
     enum class ChromeMode { Auto, Compact };
     void setChromeMode(ChromeMode mode);
     bool chromeCompact() const { return m_chromeCompact; }
@@ -529,12 +532,17 @@ private:
     // The compact look of that chrome (setChromeMode): what it hides, and the menu it moves to.
     ChromeMode   m_chromeMode{ ChromeMode::Auto };
     bool         m_chromeCompact{ false };
+    bool         m_chromeFolded{ false };   ///< too narrow for the buttons: they are behind "⋯"
     QVector<QWidget *> m_compactHidden;     ///< the header parts a compact header leaves out
+    QVector<QWidget *> m_foldedHidden;      ///< the buttons behind "⋯" when folded or compact
+    QHBoxLayout *m_specToolRow{ nullptr };
     QPushButton *m_btnClearFit{ nullptr };
     QToolButton *m_specMoreBtn{ nullptr };   ///< "⋯": the controls a compact header moved
     QVBoxLayout *m_specHeaderLayout{ nullptr };
-    void applyChromeCompact(bool compact);
-    void updateChromeForHeight();
+    void applyChrome(bool compact, bool folded);
+    void updateChromeForSize();
+    int fullControlsWidth() const;     ///< the narrowest width that shows every button
+    int foldedControlsWidth() const;   ///< the header line with the buttons behind "⋯"
     void fillMoreMenu(QMenu *menu);
     void onFitRangePicked(int index);
 

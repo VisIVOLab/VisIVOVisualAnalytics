@@ -117,6 +117,8 @@ Pane2DView::Pane2DView(QObject *parent)
     style->getHi = [this]() { return this->rangeMax(); };
     style->setRange = [this](double lo, double hi) { this->setRange(lo, hi); };
     style->panWithShift = [this]() { return !m_shiftPanAllowed || m_shiftPanAllowed(); };
+    // Shift+R: the pane's own fit, which keeps the image clear of the axis labels (#1047).
+    style->resetDisplay = [this]() { this->fit(/*force=*/true, /*byUser=*/true); };
     if (auto *iren = m_window->GetInteractor()) {
         iren->SetInteractorStyle(style);
     }
@@ -877,7 +879,7 @@ void Pane2DView::refitForLut()
         m_window->Render();
 }
 
-void Pane2DView::fit(bool force)
+void Pane2DView::fit(bool force, bool byUser)
 {
     if (!m_window || !m_renderer)
         return;
@@ -917,13 +919,13 @@ void Pane2DView::fit(bool force)
     // Invalidate the overlay cache so the next EndEvent recomputes.
     this->invalidateOverlay(false);
     // A fit is not the user's move: its frame is not sent to the linked views (issue #358).
-    if (didFit)
+    if (didFit && !byUser)
         m_cameraTracker.refit(this->cameraPose());
     m_window->Render();
     // STEP6-P2: a fit() re-letterboxes to this pane's own bounds, discarding any shared Linked-2D
     // zoom/pan. Tell the window so it can re-assert the shared camera on a linked receiver. Guarded
     // by m_applyingCamera so a re-assert's own fit (if any) can't recurse.
-    if (didFit && !m_applyingCamera)
+    if (didFit && !byUser && !m_applyingCamera)
         emit this->fitted();
 }
 

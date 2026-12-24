@@ -899,7 +899,7 @@ whatever the layout.
   *Spectra ▾* menu (tick the spectra it shows; they stay in Session Data when
   unticked; below them *Open a spectrum* lists *Spectrum at the probe* and
   *Spectrum of the selected region* when they are not in the row, greyed with the
-  reason, for example *(draw a region first)*, when they cannot be opened), *⤴* to pop it out into a window of its own (a second screen: a placeholder with *Bring back* keeps its place under the panes; *⤵*, *Bring back* or closing the window docks it back), *⤢* to maximise it and *✕* to close it. Closing the row gives the
+  reason, for example *(draw a region first)*, when they cannot be opened), *⤴* to pop it out into a window of its own (a second screen: a placeholder with *Bring back* keeps its place under the panes; *⤵*, *Bring back* or closing the window docks it back; the window opens as wide as the row was), *⤢* to maximise it and *✕* to close it. Closing the row gives the
   panes their height back exactly as they were; the spectra stay in Session
   Data and *Show in ▸ Spectrum row* brings them back, as does the next *Keep (+)*
   or, with *Extract Spectrum* still on, the next click on the slice (hovering
@@ -974,6 +974,9 @@ image window's plots do. *Inspector ▸ Analysis* lists tools only.
   the fit range, *Clear Fit*, *Compare* / *Clear Overlays* and the save commands (FITS 1-D, CSV, PNG). What the
   spectrum is and its statistics are in the header's tooltip. A taller plot shows the full
   header, the statistics line and the save buttons.
+- A plot too narrow for every button in one line (a pane beside another, a small window)
+  keeps the line list, fit range, *Clear Fit*, *Compare* and save buttons in the same *⋯*
+  menu, so it never widens its pane at the others' expense: the split stays as it was.
 - Plot: intensity (`BUNIT`) against the spectral axis from the WCS. Drag and
   wheel zoom. A dashed vertical line marks the channel shown in the slice.
 - Stats line under the plot: `N`, `Min`, `Max`, `Mean`, `RMS`, `Median`,
