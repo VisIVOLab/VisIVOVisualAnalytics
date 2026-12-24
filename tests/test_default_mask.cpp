@@ -609,6 +609,29 @@ void TestDefaultMask::aMasksRangeThatComesAgainReplacesTheLastOne()
     QVERIFY(!takesDefaultRange(false, false, false, 17.6, 17.6));
 }
 
+void TestDefaultMask::aPreviewInAnotherUnitTakesNoRangeOfItsOwn()
+{
+    // A unit switch reads the same cube again (#1039): whatever the view holds, a
+    // typed range, a default, or the data's min..max, the rescaled range stays,
+    // though the preview brings its mask's range again.
+    for (const bool ownRange : { false, true })
+        for (const bool rangeIsDefault : { false, true })
+            for (const bool maskRange : { false, true })
+                for (const bool defaultApplied : { false, true })
+                    QCOMPARE(previewRange(/*newUnit=*/true, ownRange, rangeIsDefault, maskRange,
+                                          /*hasStart=*/maskRange, defaultApplied),
+                             PreviewRange::OnScreen);
+    // Any other preview: a typed range is kept, even over a new mask's.
+    QCOMPARE(previewRange(false, true, false, true, true, true), PreviewRange::Own);
+    // A default gives way to a new mask's range, and is kept without one.
+    QCOMPARE(previewRange(false, true, true, true, true, true), PreviewRange::Start);
+    QCOMPARE(previewRange(false, true, true, false, false, true), PreviewRange::Own);
+    // No range of its own: the preview's start, else the default taken before, else the data.
+    QCOMPARE(previewRange(false, false, false, false, true, false), PreviewRange::Start);
+    QCOMPARE(previewRange(false, false, false, false, false, true), PreviewRange::EarlierDefault);
+    QCOMPARE(previewRange(false, false, false, false, false, false), PreviewRange::Data);
+}
+
 void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()
 {
     // Local in mJy, then Remote: the session's range is in the file's unit.

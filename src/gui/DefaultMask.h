@@ -142,6 +142,32 @@ inline bool takesDefaultRange(bool alreadyApplied, bool reapply, bool userRange,
     return (!alreadyApplied || reapply) && !userRange && high > low;
 }
 
+/// Where the 3-D colour range comes from when a preview arrives.
+enum class PreviewRange
+{
+    OnScreen,       ///< not touched: the same cube read again in another unit (#1039)
+    Own,            ///< the view's own range, put back over the rebuilt colour map
+    Start,          ///< the one the preview, or its mask, starts the view with
+    EarlierDefault, ///< the default taken before
+    Data            ///< the data's min..max
+};
+
+/// ``newUnit``: the preview replaces the one on screen only to say the same values
+/// in another unit, and the range was rescaled with them, so nothing is derived
+/// again. ``ownRange``: the view holds a range (typed, or a default), which a new
+/// mask's range (``newMaskRange``) replaces when it was only a default.
+inline PreviewRange previewRange(bool newUnit, bool ownRange, bool rangeIsDefault, bool newMaskRange,
+                                 bool hasStart, bool defaultApplied)
+{
+    if (newUnit)
+        return PreviewRange::OnScreen;
+    if (ownRange && !(newMaskRange && rangeIsDefault))
+        return PreviewRange::Own;
+    if (hasStart)
+        return PreviewRange::Start;
+    return defaultApplied ? PreviewRange::EarlierDefault : PreviewRange::Data;
+}
+
 /// Whether a view's default range, taken earlier, gives way to ``incoming``: the
 /// range on the view is only a default (not typed: applying one marks the view
 /// as having a range of its own, ``rangeIsDefault`` says it was only that) and a
