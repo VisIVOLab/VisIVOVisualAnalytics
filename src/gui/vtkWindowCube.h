@@ -1048,7 +1048,9 @@ private:
     /// "Region  ·  full resolution / preview", likewise for the live region spectrum.
     QString liveRegionQualifier() const;
     void updateLiveSpectrumHeader();
-    void startLiveSpectrum();   ///< place a live spectrum pane + tree entry
+    /// Start the live probe spectrum in the row; when it already runs, show it again if it is
+    /// neither in the row nor on a pane.
+    void startLiveSpectrum();
     void stopLiveSpectrum();    ///< drop the live pane + tree entry
     /// @p evenIfFrozen: the curve IS the frozen pixel's (a backend reply that
     /// arrived after the click that froze the probe), so it is shown anyway.
