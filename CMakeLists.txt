@@ -671,6 +671,8 @@ set(PROJECT_SOURCES
         src/gui/LUTCustomizerDialog.h
         src/gui/LUTCustomizerWidget.cpp
         src/gui/LUTCustomizerWidget.h
+        src/gui/ValueLineEdit.h
+        src/gui/ValueText.h
         src/gui/LutEditorPrefs.h
         src/gui/LutHistogram.h
         src/gui/LutLogFloor.h

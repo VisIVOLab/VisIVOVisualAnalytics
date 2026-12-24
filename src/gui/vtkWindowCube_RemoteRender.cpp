@@ -1099,7 +1099,7 @@ void vtkWindowCube::resendThresholdToRemote(bool force)
     // lowerBound here used to push a negative dummy on bootstrap,
     // forcing the user to click "Enter" on the threshold field to
     // resync the backend.
-    m[u"value"_s] = ui->lineThreshold->text().toDouble();
+    m[u"value"_s] = ui->lineThreshold->value();
     this->sendRemoteRenderStateCommand(m);
     // set_threshold returns the backend to its linear ramp: on another scale
     // the functions go again (a blend-mode switch comes this way).
@@ -1164,7 +1164,7 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         this->lowerBound = b.lower;
         this->upperBound = b.upper;
         const QSignalBlocker blockLine(ui->lineThreshold);
-        ui->lineThreshold->setText(visivo::thresholdText(value));
+        ui->lineThreshold->setValue(visivo::thresholdValue(value));
         this->m_initialThresholdApplied = true;
         minipStartPending = this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend;
         qDebug().noquote() << "[remote-render] threshold from the backend:" << value;
@@ -1185,10 +1185,10 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         // A view that opens in MinIP starts from the whole cube, not from the session's
         // default (#1002): the top of the range, and the session is told.
         const double top = this->thresholdSpan().second;
-        const double shown = this->m_minipThreshold.enter(ui->lineThreshold->text().toDouble(), top);
+        const double shown = this->m_minipThreshold.enter(ui->lineThreshold->value(), top);
         {
             const QSignalBlocker blockLine(ui->lineThreshold);
-            ui->lineThreshold->setText(visivo::thresholdText(static_cast<float>(shown)));
+            ui->lineThreshold->setValue(visivo::thresholdValue(static_cast<float>(shown)));
         }
         this->m_thresholdByBlend = true;
         QVariantMap m;
@@ -1214,7 +1214,7 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     if (levels.threshold) {
         this->refreshVolumeColorbar();
         // ...and so would the share under the slider (the field was set quietly).
-        this->updateThresholdShare(ui->lineThreshold->text().toDouble());
+        this->updateThresholdShare(ui->lineThreshold->value());
     }
     // The colour map editor of a view with no voxels here opens on this range:
     // one open before the backend answered learns it now.
@@ -1251,7 +1251,7 @@ void vtkWindowCube::widenThresholdBoundsToRemoteRange()
     }
     // The field's threshold stays inside the bounds (a backend's p99 can lie
     // below a range's 3 % floor), so nothing later clamps it to another value.
-    const float value = ui->lineThreshold->text().toFloat();
+    const float value = static_cast<float>(ui->lineThreshold->value());
     if (this->m_initialThresholdApplied)
         b = visivo::including(b, value);
     this->lowerBound = b.lower;
@@ -1375,7 +1375,7 @@ void vtkWindowCube::pushRenderStateToRemote()
         // See resendThresholdToRemote() for why lineThreshold is the
         // right source — lowerBound is the cube's lower edge, not the
         // user's current threshold.
-        m[u"value"_s] = ui->lineThreshold->text().toDouble();
+        m[u"value"_s] = ui->lineThreshold->value();
         this->sendRemoteRenderStateCommand(m);
     }
     this->pushDefaultMaskToRemote();   // the session starts on the plain view (#755)

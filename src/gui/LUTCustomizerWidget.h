@@ -55,6 +55,10 @@ public:
     void setHistogram(const visivo::LutHistogram &histogram, LutScale::Mode mode, double gamma);
     bool showsBackendHistogram() const { return m_backendHist.has_value(); }
 
+    /// The unit named beside Min and Max: that of the values of what it is bound
+    /// to (empty: none).
+    void setValueUnit(const QString &unit);
+
     LutScale::Mode scaleMode() const { return m_scaleMode; }
     double scaleGamma() const { return m_gamma; }
 

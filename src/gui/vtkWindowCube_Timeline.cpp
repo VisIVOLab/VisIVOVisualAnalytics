@@ -608,7 +608,7 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
     v.blendMode = m_volumeBlendMode;
     v.isosurface = ui->actionIsosurface && ui->actionIsosurface->isChecked();
     bool thresholdOk = false;
-    const double threshold = ui->lineThreshold->text().toDouble(&thresholdOk);
+    const double threshold = ui->lineThreshold->value(&thresholdOk);
     v.hasThreshold = thresholdOk && std::isfinite(threshold);
     // The level the user chose, not the one this output had to clamp it to.
     const auto [spanLo, spanHi] = this->thresholdSpan();

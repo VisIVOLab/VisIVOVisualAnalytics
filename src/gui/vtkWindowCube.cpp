@@ -44,6 +44,7 @@
 #include "VrDatasetKeeper.h"
 #include "app/PlutoCartesianView.h"
 #include "BrightnessUnitControl.h"
+#include "ValueLineEdit.h"
 #include "DatasetBeamControl.h"
 #include "DatasetUnitControl.h"
 #include "InspectorPanel.h"
@@ -285,30 +286,6 @@ public:
             return true;
         }
         return QObject::eventFilter(obj, ev);
-    }
-};
-
-// (c) A spin box that DISPLAYS a compact 6-significant-figure value (45035.2, not
-// 45035.246094) while keeping the full value editable + in the tooltip. No Q_OBJECT —
-// textFromValue/valueFromText are virtual. Applies to the Clip fields for every kind.
-class SigFigSpinBox : public QDoubleSpinBox
-{
-public:
-    using QDoubleSpinBox::QDoubleSpinBox;
-
-protected:
-    QString textFromValue(double v) const override
-    {
-        // Keep the tooltip on the FULL value (const_cast so the display + tooltip stay in
-        // sync even for programmatic setValue under a signal blocker).
-        const_cast<SigFigSpinBox *>(this)->setToolTip(QString::number(v, 'f', 6));
-        return QString::number(v, 'g', 6);
-    }
-    double valueFromText(const QString &text) const override
-    {
-        bool ok = false;
-        const double v = text.toDouble(&ok);
-        return ok ? v : QDoubleSpinBox::valueFromText(text);
     }
 };
 
@@ -1890,7 +1867,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         qDebug().noquote()
                 << QStringLiteral("[remote-iso] launching remote compute threshold=%1")
                            .arg(ui->lineThreshold->text());
-        this->startAsyncIsosurface(ui->lineThreshold->text().toDouble());
+        this->startAsyncIsosurface(ui->lineThreshold->value());
     });
 
     // Backend-authoritative mode: initialize with a placeholder until the first
@@ -2632,7 +2609,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                              // Asked for again while it ran (new levels): this
                              // answer is stale; compute the one asked for.
                              this->m_isoRerunPending = false;
-                             this->startAsyncIsosurface(ui->lineThreshold->text().toDouble());
+                             this->startAsyncIsosurface(ui->lineThreshold->value());
                              return;
                          }
                          if (result.requestId != this->currentIsosurfaceRequestId) {
@@ -3320,14 +3297,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->ensureCatalogueDock();
 
     // Setup Threshold UI
-    const std::string bunit{}; // BUNIT comes from backend metadata, not AstroUtils
-    if (!bunit.empty()) {
-        ui->labelThresholdHdr->setText(
-                u"THRESHOLD (%1)"_s.arg(QString::fromStdString(bunit)).toUpper());
-    }
-    ui->lineThreshold->setText(
-            visivo::thresholdText(this->lowerBound));
-    ui->lineThreshold->setValidator(new QDoubleValidator(ui->lineThreshold));
+    ui->lineThreshold->setValue(visivo::thresholdValue(this->lowerBound));
     ui->btnCubeColor->setIcon(QIcon(u":/icons/COLORIZE.png"_s));
     QObject::connect(ui->lineThreshold, &QLineEdit::editingFinished, this,
                      &vtkWindowCube::thresholdLineChanged);
@@ -3809,7 +3779,7 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     // threshold, #1002): made again, with the share and the caption that say so.
     if (this->m_initialThresholdApplied && this->volumeOpacity && !ui->lineThreshold->text().isEmpty()
         && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]) {
-        const double threshold = ui->lineThreshold->text().toDouble();
+        const double threshold = ui->lineThreshold->value();
         this->rebuildVolumeOpacity(threshold);
         this->updateThresholdShare(threshold);
     }
@@ -4273,7 +4243,7 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             this->upperBound = b.upper;
             this->applyThreshold(value);
         } else {
-            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+            this->applyThresholdToPipeline(ui->lineThreshold->value());
         }
         if (late && late->range) {
             startRange = late->range;
@@ -4614,7 +4584,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         // the field's value, which a remote session may have set (issue #82).
         if (this->m_initialThresholdApplied
             && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
-            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+            this->applyThresholdToPipeline(ui->lineThreshold->value());
         this->applyDeferredPreviewWhenLocal();
         // Going back to Local CANCELS a switch that was still negotiating —
         // BEFORE the disconnect below, which emits Disconnected synchronously
@@ -5012,6 +4982,7 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
         this->brightnessControl()->setFileUnit(m_codeBunit);
     this->refreshUnitAndBeamRows();
     this->refreshProbeSpectrumUnit();
+    this->refreshValueUnits();
 }
 
 void vtkWindowCube::setIntensityUnitSource(const QString &source)
@@ -7210,7 +7181,7 @@ void vtkWindowCube::switchThresholdForBlend(int before, int now)
     const auto top = this->thresholdSpan().second;
     std::optional<double> value;
     if (now == minIp)
-        value = this->m_minipThreshold.enter(ui->lineThreshold->text().toDouble(), top);
+        value = this->m_minipThreshold.enter(ui->lineThreshold->value(), top);
     else
         value = this->m_minipThreshold.leave();
     // applyThreshold takes it to the line, the slider, the pipeline and the backend.
@@ -7317,7 +7288,7 @@ void vtkWindowCube::updateVolumeBar()
     // apart: the opacity spans the data, so voxels between a threshold and Min
     // are drawn in Min's colour, those above Max in Max's.
     {
-        const double threshold = ui->lineThreshold->text().toDouble();
+        const double threshold = ui->lineThreshold->value();
         const visivo::defmask::Info *mask = this->activeDefaultMask();
         const bool atMaskStart = mask && visivo::defmask::atMaskStart(threshold, *mask,
                                                                      this->m_defaultMaskWanted);
@@ -7410,7 +7381,7 @@ void vtkWindowCube::applyThreshold(float value)
     // Update UI widgets without triggering user-interaction signals.
     {
         const QSignalBlocker blockLine(ui->lineThreshold);
-        ui->lineThreshold->setText(visivo::thresholdText(clamped));
+        ui->lineThreshold->setValue(visivo::thresholdValue(clamped));
 
         const int p = static_cast<int>(
                 std::lround(100.0 * this->volumeScalePosition(clamped, spanLo, spanHi)));
@@ -7427,7 +7398,7 @@ void vtkWindowCube::applyThreshold(float value)
 void vtkWindowCube::updateCube()
 {
     // Read the current threshold from the UI and apply it to the pipeline + render.
-    const double threshold = ui->lineThreshold->text().toDouble();
+    const double threshold = ui->lineThreshold->value();
     this->applyThresholdToPipeline(threshold);
     ui->vtkCube->renderWindow()->Render();
 }
@@ -8147,7 +8118,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         // It is deferred into the singleShot below so the upload happens after
         // the event loop has had a chance to pump pending UI events.
         if (ui->actionIsosurface->isChecked()) {
-            const double threshold = ui->lineThreshold->text().toDouble();
+            const double threshold = ui->lineThreshold->value();
             qDebug().noquote()
                     << QStringLiteral("[remote-iso] block range=%1..%2 threshold=%3")
                                .arg(this->currentCubeVisibleRange[0], 0, 'g', 8)
@@ -8225,7 +8196,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     qDebug().noquote() << QStringLiteral("[perf][cube] apply total (sync): %1 ms").arg(
             totalTimer.elapsed());
     // A full-resolution or ROI cube replaced the one the caption counted.
-    this->updateThresholdShare(ui->lineThreshold->text().toDouble());
+    this->updateThresholdShare(ui->lineThreshold->value());
 }
 
 void vtkWindowCube::startRemotePreviewLoad()
@@ -8606,7 +8577,7 @@ void vtkWindowCube::thresholdSliderChanged(int action)
     // The slider runs along the volume's scale (linear unless chosen otherwise).
     const auto [lo, hi] = this->thresholdSpan();
     const float threshold = static_cast<float>(this->volumeScaleValue(0.01 * p, lo, hi));
-    ui->lineThreshold->setText(visivo::thresholdText(threshold));
+    ui->lineThreshold->setValue(visivo::thresholdValue(threshold));
     if (this->m_volumeBlendMode == visivo::volramp::kMinIntensityBlend)
         this->m_minipThreshold.userSet(threshold);
     this->updateCube();
@@ -8623,8 +8594,8 @@ void vtkWindowCube::thresholdLineChanged()
     else if (!this->m_userSetThreshold)
         return;
     const auto [lo, hi] = this->thresholdSpan();
-    const float threshold = std::clamp(ui->lineThreshold->text().toFloat(), lo, hi);
-    ui->lineThreshold->setText(visivo::thresholdText(threshold));
+    const float threshold = std::clamp(static_cast<float>(ui->lineThreshold->value()), lo, hi);
+    ui->lineThreshold->setValue(visivo::thresholdValue(threshold));
     const int p = static_cast<int>(std::lround(100.0 * this->volumeScalePosition(threshold, lo, hi)));
     ui->sliderThreshold->setValue(p);
     // Only an edit makes it the user's MinIP threshold (a value put in by code, such
@@ -8729,6 +8700,7 @@ void vtkWindowCube::updateLUTCustomizer()
                 vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0)),
                 this->lutMoment, this->m_sliceScaleMode, this->m_sliceScaleGamma);
     }
+    this->refreshValueUnits();
 }
 
 void vtkWindowCube::showLUTCustomizer3D()
@@ -8745,6 +8717,7 @@ void vtkWindowCube::showLUTCustomizer3D()
     }
 
     this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
+    this->refreshValueUnits();
     this->lutCustomizer3D->show();
     this->lutCustomizer3D->raise();
     this->lutCustomizer3D->activateWindow();
@@ -9520,7 +9493,11 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
             ui->lineThreshold->setStyleSheet(
                     u"QLineEdit { font-family:'JetBrains Mono','SF Mono',monospace;"
                     u" font-size:12px; padding:2px 8px; }"_s);
-            auto *row = visivo::dock::makeKeyValueRow(u"Threshold"_s, ui->lineThreshold, root);
+            auto *row = visivo::dock::makeKeyValueRow(
+                    u"Threshold"_s,
+                    visivo::dock::makeValueWithAction(ui->lineThreshold,
+                                                      ui->lineThreshold->unitLabel(root), root),
+                    root);
             row->setToolTip(thresholdTip);
             thresholdRows->addWidget(row);
         }
@@ -11057,30 +11034,30 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
         lay->addWidget(presets);
     }
     {
-        auto mkSpin = [&]() {
-            auto *s = new SigFigSpinBox(page);   // (c) compact 6-sig-fig display, full value in tooltip
-            s->setRange(-1e30, 1e30);
-            s->setDecimals(6);   // keep precision; the width fix below is the size policy
-            s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-            // A ±1e30 range at N decimals gives a HUGE minimumSizeHint (space for a
-            // 38-char value), so two side-by-side overflow the 272 px dock and clip the
-            // whole page. The pair below gives both the same share of the value column
-            // whatever the hint; the value scrolls inside the field.
-            s->setStyleSheet(u"QDoubleSpinBox{font-family:'JetBrains Mono','SF Mono',monospace;"
-                             u"font-size:11px;padding:2px 6px;}"_s);
-            return s;
+        const auto mkField = [&](const QString &key, const QString &which) {
+            auto *field = new ValueLineEdit(page);
+            field->setAlignment(Qt::AlignRight);
+            field->setStyleSheet(u"QLineEdit{font-family:'JetBrains Mono','SF Mono',monospace;"
+                                 u"font-size:11px;padding:2px 6px;}"_s);
+            // One row each: the unit stays readable beside the number.
+            auto *row = visivo::dock::makeKeyValueRow(
+                    key,
+                    visivo::dock::makeValueWithAction(field, field->unitLabel(page), page), page);
+            const QString tip = u"The %1 of the display range, in data units: %2 "
+                                u"The percentile buttons above fill it in; type to override."_s
+                                        .arg(key.toLower(), which);
+            row->setToolTip(tip);
+            field->setToolTip(tip);
+            lay->addWidget(row);
+            return field;
         };
-        m_paneRangeMin = mkSpin();
-        m_paneRangeMax = mkSpin();
-        auto *clipRow = visivo::dock::makeKeyValueRow(
-                u"Clip"_s, visivo::dock::makeValuePair(m_paneRangeMin, m_paneRangeMax, page), page);
-        clipRow->setToolTip(u"The display range in data units: pixels at or below the first "
-                            u"value take the bottom colour, at or above the second the top. "
-                            u"The percentile buttons above fill these in; type to override."_s);
-        lay->addWidget(clipRow);
-        QObject::connect(m_paneRangeMin, &QDoubleSpinBox::editingFinished, this,
+        m_paneRangeMin = mkField(u"Clip min"_s,
+                                 u"pixels at or below it take the bottom colour."_s);
+        m_paneRangeMax = mkField(u"Clip max"_s,
+                                 u"pixels at or above it take the top colour."_s);
+        QObject::connect(m_paneRangeMin, &QLineEdit::editingFinished, this,
                          [this]() { applyPaneDisplayRange(true); });
-        QObject::connect(m_paneRangeMax, &QDoubleSpinBox::editingFinished, this,
+        QObject::connect(m_paneRangeMax, &QLineEdit::editingFinished, this,
                          [this]() { applyPaneDisplayRange(false); });
     }
     lay->addStretch(1);   // same reason as the 3-D page: slack at the bottom
@@ -11093,14 +11070,14 @@ void vtkWindowCube::applyPaneDisplayRange(bool /*fromMin*/)
         return;
     if (!m_paneRangeMin || !m_paneRangeMax)
         return;
-    double lo = m_paneRangeMin->value(), hi = m_paneRangeMax->value();
-    // editingFinished also fires when focus merely leaves the field: an unchanged
-    // value is not a choice (and on the slice, a choice locks the range).
-    const auto same = [](double a, double b) {
-        // The field rounds to its 6 decimals; anything within that is "unchanged".
-        return std::abs(a - b) <= 1e-6 + 1e-6 * std::max(std::abs(a), std::abs(b));
-    };
-    if (same(lo, activeDisplayRangeLo()) && same(hi, activeDisplayRangeHi()))
+    // editingFinished also fires on Enter without an edit: only a typed value is a choice
+    // (and on the slice, a choice locks the range). An end not typed is the one in force.
+    if (!m_paneRangeMin->edited() && !m_paneRangeMax->edited())
+        return;
+    bool loOk = true, hiOk = true;
+    double lo = m_paneRangeMin->edited() ? m_paneRangeMin->value(&loOk) : activeDisplayRangeLo();
+    double hi = m_paneRangeMax->edited() ? m_paneRangeMax->value(&hiOk) : activeDisplayRangeHi();
+    if (!loOk || !hiOk || (lo == activeDisplayRangeLo() && hi == activeDisplayRangeHi()))
         return;
     if (m_paneSymmetricRow && m_paneSymmetricRow->isVisible() && m_paneSymmetric
         && m_paneSymmetric->isChecked()) {
@@ -11130,6 +11107,7 @@ void vtkWindowCube::showPaneLUTCustomizer()
     }
     m_paneLutTarget = pv;
     m_paneLutCustomizer->init(pv->imageData(), pv->lookupTable(), pv->scale(), pv->gamma());
+    this->refreshValueUnits();
     m_paneLutCustomizer->show();
     m_paneLutCustomizer->raise();
     m_paneLutCustomizer->activateWindow();
@@ -11261,10 +11239,10 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
                                                         : QString();
         visivo::colourmap::show(m_paneLutCombo, cmap, custom);
     }
-    if (m_paneRangeMin)
-        m_paneRangeMin->setValue(activeDisplayRangeLo());
-    if (m_paneRangeMax)
-        m_paneRangeMax->setValue(activeDisplayRangeHi());
+    if (m_paneRangeMin && m_paneRangeMax)
+        visivo::valuetext::setRange(m_paneRangeMin, m_paneRangeMax, activeDisplayRangeLo(),
+                                    activeDisplayRangeHi());
+    this->refreshValueUnits();
     if (m_paneScaleSeg) {
         m_paneScaleSeg->setCurrentIndex(visivo::scaleSegment(activeDisplayScale()));
     }
@@ -11284,10 +11262,13 @@ void vtkWindowCube::syncSliceClipFields()
     const QWidget *focus = QApplication::focusWidget();
     const auto typing = [focus](const QWidget *w) { return focus && (focus == w || w->isAncestorOf(focus)); };
     const QSignalBlocker a(m_paneRangeMin), b(m_paneRangeMax);
+    const double low = this->activeDisplayRangeLo(), high = this->activeDisplayRangeHi();
+    const int digits = visivo::valuetext::rangeDigits(low, high);
     if (!typing(m_paneRangeMin))
-        m_paneRangeMin->setValue(this->activeDisplayRangeLo());
+        m_paneRangeMin->setValue(low, digits);
     if (!typing(m_paneRangeMax))
-        m_paneRangeMax->setValue(this->activeDisplayRangeHi());
+        m_paneRangeMax->setValue(high, digits);
+    this->refreshValueUnits();
 }
 
 void vtkWindowCube::propagatePaneLutWithinWindow(int srcSlot)
@@ -12665,8 +12646,7 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
             m_paneRange[slot].chosen();
             if (m_activePane == slot && m_paneRangeMin && m_paneRangeMax) {
                 QSignalBlocker a(m_paneRangeMin), b(m_paneRangeMax);
-                m_paneRangeMin->setValue(lo);
-                m_paneRangeMax->setValue(hi);
+                visivo::valuetext::setRange(m_paneRangeMin, m_paneRangeMax, lo, hi);
             }
             propagatePaneRangeWithinWindow(slot);   // range-only: cheap on a live drag
         });
@@ -16675,7 +16655,10 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
         if (m_actUndoCopilot)
             m_actUndoCopilot->setEnabled(true);
         this->m_copilotUndo.colormap = this->m_activeColorMapName;
-        this->m_copilotUndo.threshold = ui->lineThreshold ? ui->lineThreshold->text() : QString();
+        // In full: the field's text is rounded.
+        this->m_copilotUndo.threshold = ui->lineThreshold && !ui->lineThreshold->text().isEmpty()
+                ? QString::number(ui->lineThreshold->value(), 'g', QLocale::FloatingPointShortest)
+                : QString();
         this->m_copilotUndo.isosurface = ui->actionIsosurface && ui->actionIsosurface->isChecked();
         this->m_copilotUndo.blendMode = this->m_volumeBlendMode;
         this->m_copilotUndo.channel0 = ui->spinSlice ? ui->spinSlice->value() - 1 : 0;
@@ -16724,7 +16707,7 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
                                         double(spanHi));
             if (ui->lineThreshold) {
                 this->m_userSetThreshold = true;
-                ui->lineThreshold->setText(QString::number(v, 'g', QLocale::FloatingPointShortest));
+                ui->lineThreshold->setValue(v);
                 this->thresholdLineChanged();
                 // The copilot's threshold is a choice like the user's: MinIP's own when
                 // that is the mode, else what a MinIP switch later in the batch takes
@@ -16864,7 +16847,7 @@ void vtkWindowCube::undoCopilotActions()
     this->applyCopilotBlendMode(s.blendMode);
     if (ui->lineThreshold && !s.threshold.isEmpty()) {
         this->m_userSetThreshold = true;
-        ui->lineThreshold->setText(s.threshold);
+        ui->lineThreshold->setValue(s.threshold.toDouble());
         this->thresholdLineChanged();   // set by code: not an edit, so not MinIP's own
     }
     this->requestRemoteSlice(this->clampRemoteSliceIndex(s.channel0));
@@ -17553,7 +17536,7 @@ bool vtkWindowCube::pickVolumeAlongRay(vtkRenderer *renderer, const int displayP
     // The threshold the OPACITY RAMP uses, not lowerBound — lowerBound is the
     // bottom of the data range, so it would stop the walk on the first voxel of
     // anything, including material the user has thresholded into invisibility.
-    const double threshold = ui->lineThreshold->text().toDouble();
+    const double threshold = ui->lineThreshold->value();
 
     // Blanks arrive here as a finite sentinel below the visible minimum, put
     // there when the cube was sanitised. isfinite() lets them through, and for
@@ -18508,7 +18491,7 @@ void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
     if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
         this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
     // Opacity and the slider: the threshold kept, its position on the new scale.
-    const float threshold = ui->lineThreshold->text().toFloat();
+    const float threshold = static_cast<float>(ui->lineThreshold->value());
     {
         const auto [lo, hi] = this->thresholdSpan();
         const QSignalBlocker block(ui->sliderThreshold);
@@ -18545,7 +18528,7 @@ void vtkWindowCube::pushVolumeTransferFunctionsToRemote()
     // The opacity over the backend's own range: the full cube's, wider than a
     // strided preview's (a threshold above the preview's maximum still draws).
     if (this->m_remoteRangeKnown && this->m_remoteDataMax > this->m_remoteDataMin) {
-        this->fillVolumeOpacity(remoteOpacity, ui->lineThreshold->text().toDouble(),
+        this->fillVolumeOpacity(remoteOpacity, ui->lineThreshold->value(),
                                 this->m_remoteDataMin, this->m_remoteDataMax);
         otf = remoteOpacity;
     }
@@ -18559,7 +18542,7 @@ void vtkWindowCube::pushVolumeTransferFunctionsToRemote()
                         this->m_volumeScaleMode, lo, hi, this->m_volumeScaleGamma);
         ColorMaps::SetColorTransferFunction(lut, remoteColor);
         if (otf != remoteOpacity.GetPointer()) {
-            this->fillVolumeOpacity(remoteOpacity, ui->lineThreshold->text().toDouble(),
+            this->fillVolumeOpacity(remoteOpacity, ui->lineThreshold->value(),
                                     range->first, range->second);
             otf = remoteOpacity;
         }

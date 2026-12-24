@@ -144,6 +144,13 @@ inline QString thresholdText(float v)
     return QString::number(double(v), 'g', 9);
 }
 
+/// The number a threshold stands for in the Threshold field: what its shortest
+/// text (thresholdText) reads as, so 0.1f is applied as 0.1.
+inline double thresholdValue(float v)
+{
+    return thresholdText(v).toDouble();
+}
+
 /// The bounds of the threshold slider.
 struct ThresholdBounds
 {

@@ -21,7 +21,7 @@ class LutLogFloor
 {
 public:
     /// A range was applied on the Log scale: ``typed`` was the field's Min and
-    /// ``used`` the Min it was given, rounded as the field shows it.
+    /// ``used`` the Min it was given.
     void applied(double typed, double used)
     {
         if (used != typed) {

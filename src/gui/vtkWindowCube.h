@@ -152,6 +152,7 @@ class QFrame;
 class QLabel;
 class DatasetBeamControl;
 class BrightnessUnitControl;
+class ValueLineEdit;
 class DatasetUnitControl;
 class PhysicalUnitsControl;
 class QComboBox;
@@ -1298,8 +1299,8 @@ private:
     QPointer<QStackedWidget> m_displayStack;
     QPointer<QLabel> m_displayNoControls;   ///< page 2: a view with no colour map of its own here
     QPointer<QComboBox> m_paneLutCombo;
-    QPointer<QDoubleSpinBox> m_paneRangeMin;
-    QPointer<QDoubleSpinBox> m_paneRangeMax;
+    QPointer<ValueLineEdit> m_paneRangeMin;
+    QPointer<ValueLineEdit> m_paneRangeMax;
     QPointer<QWidget> m_paneScaleRow;      ///< slice + image products (linear/log/sqrt)
     QPointer<SegmentedToggle> m_paneScaleSeg;
     QPointer<QWidget> m_volumeScaleRow;      ///< Display > 3-D View: the volume's stretch (Volume mode)
@@ -1623,7 +1624,9 @@ private:
     void setActiveDisplayInvert(bool on);
     void resetActiveDisplayLut();               ///< §5.4 popover Reset → default LUT by kind
     void showActiveDisplayLUTEditor();
-    void applyPaneDisplayRange(bool fromMin);   ///< dock spinbox → active pane setRange
+    void applyPaneDisplayRange(bool fromMin);   ///< Clip field → active pane setRange
+    /// The units beside the Threshold, Clip and colour map editor fields.
+    void refreshValueUnits();
     // §5.4: the header LUT strip is a shortcut button — click activates the pane + opens a
     // popover (colormap list + Edit LUT… · Invert · Reset), writing the same per-pane state.
     void refreshPaneLutStrip(int slot);         ///< update the strip swatch + visibility

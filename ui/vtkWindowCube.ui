@@ -183,7 +183,7 @@
                </item>
 
                <item>
-                <widget class="QLineEdit" name="lineThreshold"/>
+                <widget class="ValueLineEdit" name="lineThreshold"/>
                </item>
 
               </layout>
@@ -629,6 +629,11 @@
    <extends>QWidget</extends>
    <header location="global">QVTKOpenGLNativeWidget.h</header>
    <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>ValueLineEdit</class>
+   <extends>QLineEdit</extends>
+   <header>ValueLineEdit.h</header>
   </customwidget>
  </customwidgets>
 

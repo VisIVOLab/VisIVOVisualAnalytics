@@ -77,6 +77,7 @@
 #include "TestViewerModeState.h"
 #include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
+#include "TestValueText.h"
 #include "TestDefaultMask.h"
 #include "TestLutHistogram.h"
 #include "TestLutLogFloor.h"
@@ -281,6 +282,7 @@ int main(int argc, char *argv[])
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestValueText        t; status |= QTest::qExec(&t, argc, argv); }
     { TestDefaultMask      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutHistogram     t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutLogFloor      t; status |= QTest::qExec(&t, argc, argv); }

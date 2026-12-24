@@ -183,7 +183,7 @@ QJsonObject vtkWindowCube::raytraceRequest() const
     // radio cube's noise, summed over every channel along a ray, does not veil
     // the source.
     bool ok = false;
-    const double floor = ui->lineThreshold ? ui->lineThreshold->text().toDouble(&ok) : 0.0;
+    const double floor = ui->lineThreshold ? ui->lineThreshold->value(&ok) : 0.0;
     if (this->m_rtPanel && this->m_rtPanel->thresholdDarkens() && ok && std::isfinite(floor))
         req.insert(u"brightness_floor"_s, floor);
     if (this->m_rtPanel) {
