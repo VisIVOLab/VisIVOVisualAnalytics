@@ -4332,6 +4332,9 @@ protected:
     /// takes the masked default (Sqrt) when it does; once, and never over a
     /// scale the user or a linked view set.
     void adoptMaskedDefaultScale();
+    /// The volume's colours in another stretch over the range on screen; the data's
+    /// range where the view has none of its own.
+    void restretchVolume(LutScale::Mode mode);
     bool m_defaultScalePlain{ false };
     /// The colour range (and with it the scale) was set in the LUT editor, not
     /// started by a default.

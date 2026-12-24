@@ -168,6 +168,17 @@ inline PreviewRange previewRange(bool newUnit, bool ownRange, bool rangeIsDefaul
     return defaultApplied ? PreviewRange::EarlierDefault : PreviewRange::Data;
 }
 
+/// The range a change of stretch is built over: the one the view holds (``ownRange``:
+/// typed, or a default, ``range``), else none and the data's min..max is taken. The
+/// stretch and the range then give the same view in either order: the default scale
+/// does not drop the default range (#1041).
+inline std::optional<Range> restretchRange(bool ownRange, const Range &range)
+{
+    if (ownRange && range.second > range.first)
+        return range;
+    return std::nullopt;
+}
+
 /// Whether a view's default range, taken earlier, gives way to ``incoming``: the
 /// range on the view is only a default (not typed: applying one marks the view
 /// as having a range of its own, ``rangeIsDefault`` says it was only that) and a

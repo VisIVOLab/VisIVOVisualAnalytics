@@ -45,5 +45,6 @@ private slots:
     void aUnitChangeRescalesTheMasksNumbers();
     void aMasksRangeThatComesAgainReplacesTheLastOne();
     void aPreviewInAnotherUnitTakesNoRangeOfItsOwn();
+    void aNewStretchKeepsTheRangeOnTheView();
     void aSessionsRangeReplacesTheLocalDefaultButNotATypedOne();
 };
