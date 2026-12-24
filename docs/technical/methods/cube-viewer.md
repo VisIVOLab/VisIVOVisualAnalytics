@@ -262,6 +262,11 @@ The colour range the mask or the plain view started is remembered as a default
 (not typed) so the switch can replace it; a range typed in the LUT editor never
 is replaced.
 
+A switch of the unit shown (*Show as*, or a simulation's physical units) also
+reads the preview again, but derives nothing from it: the threshold, the colour
+range and the stretch on screen are multiplied by the unit's factor and kept, so
+the volume looks the same (`previewRange` in `DefaultMask.h`).
+
 **The scale it opens on.** The kept voxels are mostly faint: on HCG 44,
 WALLABY, a polarimetry demo and a CHIMPS 13CO cutout the median kept voxel sits
 at 0.06 to 0.29 of the Linear colour range (Inferno nearly black), at 0.25 to

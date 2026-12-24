@@ -160,6 +160,9 @@ void vtkWindowCube::rescaleVolumeColourState(double factor)
     this->m_minipThreshold.scale(factor);
     this->m_defaultVolumeRange = { this->m_defaultVolumeRange.first * factor,
                                    this->m_defaultVolumeRange.second * factor };
+    // Min..Max as typed in the LUT editor, which a change of stretch builds from.
+    this->m_volumeTypedRange = { this->m_volumeTypedRange[0] * factor,
+                                 this->m_volumeTypedRange[1] * factor };
     // The mask numbers of both views: the threshold and the range a blend switch
     // or the mask switch put back are not the old unit's.
     if (this->m_defaultMaskLocal)
@@ -295,18 +298,30 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     m_probeExact.reset();
     m_probeExactPending.reset();
     this->requestRemoteSlice(this->clampRemoteSliceIndex(ui->spinSlice->value() - 1));
+    this->reloadInShownUnit();
+    // The live region spectrum was rescaled with the other spectra above: drawing it again here
+    // would read the 3-D preview, which is still in the old unit until the new one arrives.
+    // The reload above swaps the data in later; until then the mode stays as it is.
+    this->applyCube3dMode();
+}
+
+void vtkWindowCube::reloadInShownUnit()
+{
+    // A preview or full-resolution fetch still out was asked in the old unit: its
+    // answer is stale by id.
     ++this->currentRemoteHighResRequestId;
     this->usingHighResCube = false;
     this->m_deferredPreview.reset();
     this->setCubeOpenActionsEnabled(false);
     this->startRemotePreviewLoad();
+    // With a preview already drawn here, the new one is the same cube in another
+    // unit: it must keep the look on screen (#1039). Kept while the preview is held
+    // back by a Remote view; any other preview request drops it.
+    this->m_previewInNewUnit =
+            this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0];
     this->m_cubeStatsRequested = false;
     this->m_fullCubeStats = BackendCubeStatsResult{};
     this->fetchCubeStatsAsync();
-    // The live region spectrum was rescaled with the other spectra above: drawing it again here
-    // would read the 3-D preview, which is still in the old unit until the new one arrives.
-    // The reload above swaps the data in later; until then the mode stays as it is.
-    this->applyCube3dMode();
 }
 
 void vtkWindowCube::convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit)

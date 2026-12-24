@@ -4095,6 +4095,10 @@ void vtkWindowCube::applyDeferredPreviewWhenLocal()
 
 void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &result)
 {
+    // The cube on screen, read again in another unit: its colour state was rescaled
+    // with it and this preview derives none of it again (#1039).
+    const bool newUnit = std::exchange(this->m_previewInNewUnit, false)
+            && this->m_initialThresholdApplied && result.valid && result.cubeImageData;
     if (result.valid && result.cubeImageData) {
         // The preview's own samples, strided or block means (#320).
         this->m_previewStride = int(result.sampling.scale);
@@ -4225,10 +4229,10 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         // session's): the local pipeline draws with it too, unless a mask has
         // only now come with its own and the threshold is not the user's.
         std::optional<visivo::defmask::Adopt> late;
-        // A new preview carries a new mask (another unit, another region): through
-        // the mask, its numbers replace the defaults of the last one, not what the
-        // user typed.
-        if (this->m_defaultMaskLocal
+        // A new preview carries a new mask (another region): through the mask, its
+        // numbers replace the defaults of the last one, not what the user typed.
+        // Not those of the same mask in another unit, already rescaled.
+        if (!newUnit && this->m_defaultMaskLocal
             && (firstLocalMask
                 || (this->m_defaultMaskWanted && this->m_effectiveRenderMode == RenderMode::Local)))
             late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
@@ -4250,8 +4254,10 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             lateRange = true;
         }
         // The first mask of a view that opened Linear without one (Remote came
-        // first): the masked scale default follows it.
-        this->adoptMaskedDefaultScale();
+        // first): the masked scale default follows it. Not on a unit switch,
+        // which never changes the stretch on screen.
+        if (!newUnit)
+            this->adoptMaskedDefaultScale();
     }
 
     // ── Synchronise the volume LUT to the pipeline ────────
@@ -4262,29 +4268,34 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // the cube data and its scalar range are known.
     // setVolumeLut goes back to the data's range: a Min/Max the user typed (in
     // Remote, say) is kept across the switch, and a default is applied only
-    // where none was typed.
-    // A range that was only a default does not outlive the mask's own.
-    const bool keepUserRange = this->m_volumeLutUserRange && !(lateRange && this->m_volumeRangeIsDefault);
-    std::pair<double, double> userRange{ 0., 0. };
-    if (keepUserRange) {
-        const double *table = this->lutVolume->GetTableRange();
-        userRange = { table[0], table[1] };
-    }
+    // where none was typed. A range that was only a default does not outlive
+    // the mask's own.
+    const double *table = this->lutVolume->GetTableRange();
+    const std::pair<double, double> shownRange{ table[0], table[1] };
     const bool rangeWasDefault = this->m_volumeRangeIsDefault;
-    this->setVolumeLut(this->m_activeColorMapName);   // no Render
-    if (keepUserRange && userRange.second > userRange.first) {
-        this->applyVolumeColourRange(userRange.first, userRange.second);
-        this->m_volumeRangeIsDefault = rangeWasDefault;   // the same range, still not typed
-        startRange.reset();
+    const auto source = visivo::defmask::previewRange(
+            newUnit, this->m_volumeLutUserRange && shownRange.second > shownRange.first,
+            rangeWasDefault, lateRange, startRange.has_value(), this->m_defaultVolumeRangeApplied);
+    using RangeFrom = visivo::defmask::PreviewRange;
+    if (source == RangeFrom::OnScreen) {
+        // The map, its range and the flags stay; only the bar is drawn again.
+        this->refreshVolumeColorbar();   // no Render
+        this->applyCube3dMode();
+    } else {
+        this->setVolumeLut(this->m_activeColorMapName);   // no Render
     }
     // setVolumeLut went back to the data's range: a default a remote view
     // adopted before this preview came (Remote, then Local) is applied again.
     // A mask that came again (lateRange) replaces the range the last one gave.
-    if (startRange)
+    if (source == RangeFrom::Own) {
+        this->applyVolumeColourRange(shownRange.first, shownRange.second);
+        this->m_volumeRangeIsDefault = rangeWasDefault;   // the same range, still not typed
+    } else if (source == RangeFrom::Start) {
         this->applyDefaultVolumeRange(startRange->first, startRange->second, /*reapply=*/lateRange);
-    else if (this->m_defaultVolumeRangeApplied && !keepUserRange)
+    } else if (source == RangeFrom::EarlierDefault) {
         this->applyDefaultVolumeRange(this->m_defaultVolumeRange.first,
                                       this->m_defaultVolumeRange.second, /*reapply=*/true);
+    }
     // A window that replaces another output's takes its volume look now that this
     // one's range is known (the timeline, #586).
     this->advanceSeriesCarry(SeriesStage::Preview);
@@ -8203,6 +8214,7 @@ void vtkWindowCube::startRemotePreviewLoad()
 {
     this->showPersistentStatusMessage(u"Loading preview..."_s);
     this->m_deferredPreview.reset();   // superseded by this request
+    this->m_previewInNewUnit = false;   // reloadInShownUnit() says so after
     this->remotePreviewWatcher.setProperty("requestId", ++this->currentRemotePreviewRequestId);
     // Adaptive preview downsample — target the user's PreviewTargetMb
     // setting (default 100 MB). For a small cube this comes out to

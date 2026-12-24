@@ -4936,6 +4936,9 @@ protected:
     double sessionValueScale() const;
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
+    /// The same cube again in the unit now shown (preview and statistics), as both
+    /// unit switches ask it: brightness and a simulation's physical units.
+    void reloadInShownUnit();
 
     // ── A cube made from an AMR output (issue #550; vtkWindowCube_Amr.cpp) ──
     // Told by its AMR* header cards. Such a cube can draw the cells of the mesh
@@ -5519,6 +5522,9 @@ protected:
     /// A preview that arrived while the backend was rendering the cube: shown on
     /// the next switch back to Local, never applied behind the remote session.
     std::optional<RemoteCubePreviewResult> m_deferredPreview;
+    /// The preview asked for last is the cube on screen in another unit: the colour
+    /// state, already rescaled, stays as it is when it arrives (#1039).
+    bool m_previewInNewUnit{ false };
     // Wall-clock when the user clicked "Switch to Remote". Drives the
     // progressive status message tier below (3-5 s → "Connecting",
     // 30 s+ → "Allocating on backend GPU", 1 min+ → "Large cube,

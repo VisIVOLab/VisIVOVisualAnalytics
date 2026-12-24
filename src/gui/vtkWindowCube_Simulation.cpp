@@ -261,17 +261,8 @@ void vtkWindowCube::reloadForDisplayUnits()
     this->hideSliceDetail();
     this->syncSliceAxisUi();
     this->requestRemoteSlice(this->clampRemoteSliceIndex(ui->spinSlice->value() - 1));
-    // The 3-D cube again, from its preview, as the first open does. A preview
-    // or full-resolution fetch still out was asked in the old units: its answer
-    // is stale by id.
-    ++this->currentRemoteHighResRequestId;
-    this->usingHighResCube = false;
-    this->m_deferredPreview.reset();
-    this->setCubeOpenActionsEnabled(false);
-    this->startRemotePreviewLoad();
-    this->m_cubeStatsRequested = false;
-    this->m_fullCubeStats = BackendCubeStatsResult{};
-    this->fetchCubeStatsAsync();
+    // The 3-D cube again, from its preview.
+    this->reloadInShownUnit();
     this->fieldsFollowUnits();
 }
 

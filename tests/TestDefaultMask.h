@@ -44,5 +44,6 @@ private slots:
     void aThresholdThatIsNotTheMasksStartIsPutBack();
     void aUnitChangeRescalesTheMasksNumbers();
     void aMasksRangeThatComesAgainReplacesTheLastOne();
+    void aPreviewInAnotherUnitTakesNoRangeOfItsOwn();
     void aSessionsRangeReplacesTheLocalDefaultButNotATypedOne();
 };
