@@ -18392,8 +18392,7 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
     this->m_defaultScalePlain = (mode == LutScale::Mode::Linear);
     if (mode == LutScale::Mode::Linear)
         return;
-    this->m_volumeScaleMode = mode;
-    this->onVolumeScaleChanged();
+    this->restretchVolume(mode);
     if (mode == LutScale::Mode::Log && this->m_sliceScaleMode == LutScale::Mode::Linear
         && !this->m_sliceScaleSaved && this->anchorSliceLogFloor(LutScale::Mode::Log)) {
         this->m_sliceScaleMode = LutScale::Mode::Log;
@@ -18421,8 +18420,7 @@ void vtkWindowCube::adoptMaskedDefaultScale()
         || !this->activeDefaultMask())
         return;
     this->m_defaultScalePlain = false;
-    this->m_volumeScaleMode = LutScale::Mode::Sqrt;
-    this->onVolumeScaleChanged();
+    this->restretchVolume(LutScale::Mode::Sqrt);
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
 }
@@ -18463,16 +18461,26 @@ void vtkWindowCube::setVolumeScale(LutScale::Mode mode)
         this->syncVolumeScaleRow();
         return;
     }
-    this->m_volumeScaleMode = mode;
     // A stretch the user chose: the masked-view default (Sqrt) does not replace it.
     this->m_defaultScalePlain = false;
-    if (this->m_volumeLutUserRange && this->m_volumeTypedRange[1] > this->m_volumeTypedRange[0]) {
-        // A Min..Max typed in the editor stays: the same map and range, the new stretch,
-        // built as the editor builds it (applyVolumeLutToPipeline would take the data's).
+    this->restretchVolume(mode);
+}
+
+void vtkWindowCube::restretchVolume(LutScale::Mode mode)
+{
+    this->m_volumeScaleMode = mode;
+    // A range on the view (typed, or started by the preview or its mask) stays: the
+    // same map and range, the new stretch. So the default scale gives the same view
+    // whether it comes before the default range (Remote) or after it (Local, #1041).
+    const auto kept = visivo::defmask::restretchRange(
+            this->m_volumeLutUserRange,
+            { this->m_volumeTypedRange[0], this->m_volumeTypedRange[1] });
+    if (kept) {
+        // Built as the editor builds it (applyVolumeLutToPipeline would take the data's).
         // The typed values, not the table: a Log table has floored a Min <= 0.
         const std::string name = this->m_activeColorMapName.toStdString();
-        LutScale::build(this->lutVolume, name, mode, this->m_volumeTypedRange[0],
-                        this->m_volumeTypedRange[1], this->m_volumeScaleGamma);
+        LutScale::build(this->lutVolume, name, mode, kept->first, kept->second,
+                        this->m_volumeScaleGamma);
         ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
         this->volumeColorTransferFunction->SetObjectName(name);
         this->refreshVolumeColorbar();   // the bar's ticks and an open LUT panel

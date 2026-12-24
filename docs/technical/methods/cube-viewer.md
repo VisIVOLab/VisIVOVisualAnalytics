@@ -276,7 +276,9 @@ that has the mask, whenever it arrives) opens its 3-D scale on Sqrt:
 `fields::defaultScale(min, max, throughMask)` in `FieldOverlay.h`, the rule
 that takes Log for a positive field of three decades, called by
 `chooseDefaultScale`; the colour range and the opacity floor are those of the
-mask. A scale already set (typed in the LUT editor, carried by a series, set by
+mask: the new stretch is built over the range on the view (`restretchRange`),
+so Local, which takes the range first, and Remote, which takes the scale first,
+open alike. A scale already set (typed in the LUT editor, carried by a series, set by
 a linked view) is kept, and a cube without a mask keeps Linear (its colour range
 is the data's own, and its median emission voxel is at 0.23 to 0.34 there). A
 remote session whose mask turns up after the first answer takes Sqrt then
