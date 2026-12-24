@@ -437,6 +437,10 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
     // The reason, with the way to try again (and to the full grid, as before).
     this->showRenderHint(reason, RenderHintChip::OfferRemote | RenderHintChip::OfferLoadFull);
     this->setEffectiveRenderMode(RenderMode::Local);
+    // Drawn as on a switch to Local (#1044). The frame only: re-applying the
+    // threshold would ask the unreachable backend for the surface again, and drop
+    // the one on screen when that fails.
+    ui->vtkCube->renderWindow()->Render();
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     // The toggle says what is shown: an explicit Remote that could not start
     // is Local now (Auto stays Auto, which chose Local).
