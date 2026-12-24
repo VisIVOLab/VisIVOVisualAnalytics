@@ -16436,6 +16436,12 @@ vtkWindowCube::makeImageInteractorStyle(vtkRenderWindowInteractor *iren)
             self->applySliceDisplayRange(lo, hi);
     };
     style->panWithShift = [self]() { return self && self->mapPointerFree(); };
+    // Shift+R. VTK's own reset frames the whole pane, so the bottom rows end up under the axis
+    // labels (#1047): the pane's fit frames the image inside them.
+    style->resetDisplay = [self]() {
+        if (self)
+            self->layout2dPaneFor(true, /*force=*/true, /*byUser=*/true);
+    };
     // The probe's press pins the pixel: the hand's jitter must not set (and lock) a range.
     // The drawing tools have a style of their own (setInteractorStyleRegion).
     style->toolOwnsPress = [self]() { return self && self->probeModeActive; };

@@ -35,7 +35,8 @@ public:
     /// drag (an annotation being placed), so the press must not start a colour-range drag
     /// under it. Unset: never.
     std::function<bool()> toolOwnsPress;
-    /// The 'r' key: back to the initial display. Without it the key is the base class's.
+    /// The 'r' key: back to the initial display (the image window's colour scale, a cube
+    /// pane's framing). Without it the key is the base class's.
     std::function<void()> resetDisplay;
 
     void OnLeftButtonDown() override;

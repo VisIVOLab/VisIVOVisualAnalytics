@@ -96,7 +96,9 @@ public:
     void setBottomReserve(int logicalPx);
     /// fit() for a change of the colours: a wider colour bar label moves the frame, not the view.
     void refitForLut();
-    void fit(bool force = true);                            // gutter→fit→colorbar→overlay→render
+    /// gutter→fit→colorbar→overlay→render. @p byUser (Shift+R): the user's move, sent to the
+    /// linked views; the shared view is not put back.
+    void fit(bool force = true, bool byUser = false);
     // §5.1: the interactor is LIVE only on the active pane, flipped in the activation
     // slot (not per-event) so no VTK observer ever sees a stray hover on an idle pane.
     void setInteractive(bool on);
