@@ -132,14 +132,13 @@ class SceneMixin:
             # WALLABY-class datasets don't regress.
             self._cube_reader = None
             with volume_data(self.dataset_path, hdu_index) as data:
-                # A copy: the cube is kept, and changed (NaNs) below.
+                # A copy: the cube is kept, and its blanks are filled below,
+                # once the defaults and the line mask have been read from it.
                 cube = np.array(data, dtype=np.float32)
                 finite_mask = np.isfinite(cube)
-                if not finite_mask.all():
-                    fmin = float(cube[finite_mask].min()) if finite_mask.any() else 0.0
-                    cube = np.where(finite_mask, cube, fmin)
-                vmin = float(np.nanmin(cube))
-                vmax = float(np.nanmax(cube))
+                some = finite_mask.any()
+                vmin = float(cube.min(where=finite_mask, initial=np.inf)) if some else 0.0
+                vmax = float(cube.max(where=finite_mask, initial=-np.inf)) if some else 0.0
 
         self._cube_np = cube
         self._nx, self._ny, self._nz = nx, ny, nz
@@ -176,7 +175,8 @@ class SceneMixin:
                                            structured_defaults)
             # Out of core, from level-0 bricks: the proxy's averages would put
             # the threshold well inside the noise. In core, a stride over the
-            # finite voxels (blanks were replaced by the minimum above).
+            # finite voxels. Blanks are still NaN here and in ``pieces``, as
+            # in the local preview (issue #1043).
             spectral = self._has_spectral_axis()
             if out_of_core:
                 sample, pieces = self._ooc.sample_and_pieces()
@@ -219,8 +219,15 @@ class SceneMixin:
             # to the bright-tail outliers, close to what the desktop
             # sees when it samples a typical channel.
             finite = sample if out_of_core else (cube[finite_mask] if not finite_mask.all() else cube)
-            self._slice_vmin = float(np.percentile(finite, 1.0))
-            self._slice_vmax = float(np.percentile(finite, 99.0))
+            if finite.size:     # an all-blank cube has none
+                self._slice_vmin = float(np.percentile(finite, 1.0))
+                self._slice_vmax = float(np.percentile(finite, 99.0))
+            else:
+                self._slice_vmin, self._slice_vmax = vmin, vmax
+        # For drawing, blanks take the cube's minimum: after every estimate
+        # above, which must not count them as values.
+        if not use_chunked and not out_of_core and not finite_mask.all():
+            np.copyto(cube, np.float32(vmin), where=~finite_mask)
         # Cutting plane defaults to the middle channel — matches the
         # local viewer's initial state. Cheap on either path.
         if self.view.cutting_plane_slice_index <= 0:
@@ -520,6 +527,7 @@ class SceneMixin:
         runs on its own thread, and ``levels`` stays pending until it is done, so
         the client's poll sees the mask with the final threshold. Run once per
         cube (the session caches the answer)."""
+        from ..cube_reader import restore_blanks  # noqa: PLC0415
         from ..line_mask import StridedMask, default_line_mask, preview_stride  # noqa: PLC0415
         cube = self._cube_np
         ooc = self._ooc
@@ -529,8 +537,8 @@ class SceneMixin:
         self._line_mask_started = True
         shape = ooc.shape if ooc is not None else cube.shape
         stride = preview_stride(shape)
-        # Blanks are 0 in the shared cube; as NaN in the local preview. The
-        # decision is the same (ATCA: 99.8 % of the voxels in common).
+        # The blanks of the shared cube are made NaN again in the copy, so the
+        # search reads what the local preview does (issue #1043).
         vmin, vmax = self._vmin, self._vmax
         plain = (self._default_threshold, self._default_range)
 
@@ -553,8 +561,8 @@ class SceneMixin:
         # (memory) must not leave the client polling for ever. Always a copy:
         # at stride 1 a slice would be a view into the shared cube.
         try:
-            preview = (None if ooc is not None else
-                       np.array(cube[::stride, ::stride, ::stride], order="C", copy=True))
+            preview = (None if ooc is not None else restore_blanks(
+                       np.array(cube[::stride, ::stride, ::stride], order="C", copy=True)))
             self._line_mask_pending = True
             threading.Thread(target=search, args=(preview,),
                              name=f"line-mask-{self.session_id}", daemon=True).start()

@@ -304,15 +304,16 @@ def array_pieces(cube: np.ndarray, voxels: int = 8_000_000) -> list[np.ndarray]:
 
 
 def _above(pieces: Iterable[np.ndarray], low: float) -> tuple[np.ndarray, np.ndarray]:
-    """The values above ``low`` in the pieces, each with the larger of its two
-    neighbours along axis 0 (-inf where there is none or it is blank)."""
+    """The finite values above ``low`` in the pieces, each with the larger of its
+    two neighbours along axis 0 (-inf where there is none or it is blank: NaN or
+    infinite)."""
     values, neighbours = [], []
     for piece in pieces:
         p = np.asarray(piece)
         if p.ndim != 3 or not p.size:
             continue
         nz = p.shape[0]
-        z, y, x = np.nonzero(p > low)
+        z, y, x = np.nonzero((p > low) & np.isfinite(p))
         if nz >= 3:
             # The outer planes of a piece have a neighbour on one side only
             # (the other lies outside what was read): not classified.
@@ -322,7 +323,8 @@ def _above(pieces: Iterable[np.ndarray], low: float) -> tuple[np.ndarray, np.nda
             continue
         before = np.where(z > 0, p[np.maximum(z - 1, 0), y, x], -np.inf)
         after = np.where(z < nz - 1, p[np.minimum(z + 1, nz - 1), y, x], -np.inf)
-        nb = np.nan_to_num(np.fmax(before, after), nan=-np.inf)
+        before, after = (np.where(np.isfinite(v), v, -np.inf) for v in (before, after))
+        nb = np.maximum(before, after)
         values.append(p[z, y, x].astype(np.float32, copy=False))
         neighbours.append(nb.astype(np.float32, copy=False))
     if not values:

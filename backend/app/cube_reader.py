@@ -51,6 +51,20 @@ from .exit_with_parent import install as _exit_with_parent, spawned_from_main_th
 
 logger = logging.getLogger("visivo.render.reader")
 
+#: What a blank voxel (NaN or infinite) is in the shared cube. It is drawn as 0,
+#: which keeps partial renders well defined, and its sign still tells it from a
+#: measured 0 (the reader turns the file's own -0.0 into 0.0), so the statistics
+#: can leave it out (issue #1043) without a second shared buffer.
+BLANK = np.float32(-0.0)
+
+
+def restore_blanks(values: np.ndarray) -> np.ndarray:
+    """The blank voxels of ``values`` made NaN again, in place: ``values`` must
+    be a float copy of part of a shared cube, never a view of it (the renderer
+    draws that one)."""
+    values[(values == 0.0) & np.signbit(values)] = np.nan
+    return values
+
 
 def _reader_main(
     path: str,
@@ -74,9 +88,8 @@ def _reader_main(
       2. ``np.asarray(..., dtype=float32)`` coerces to the layout
          the render side expects (most FITS are float32 already so
          this is a no-op in practice — but it normalises if not)
-      3. NaN sanitisation in-place (we use 0.0 as the sentinel; the
-         render side will re-clamp later via vmin/vmax once the full
-         cube has been seen)
+      3. blanks made :data:`BLANK` in-place (drawn as 0; the statistics
+         read them back as NaN with :func:`restore_blanks`)
       4. ``cube[z_start:z_end] = slab`` writes into shared memory —
          this is the actual cross-process handoff, ~50 ms for a
          ~500 MB slab on /mnt/beegfs
@@ -126,29 +139,25 @@ def _reader_main(
                 # A copy: the NaNs are replaced in place, and a slab of the
                 # file's own type would otherwise be the read-only map.
                 slab = np.array(data[z0:z1], dtype=np.float32)
-                # NaN → 0.0 in-place. The render side will re-mask to
-                # vmin (its own sanitisation) once it sees a chunk
-                # with valid data; using 0 here keeps the cube
-                # well-defined for partial renders.
-                np.nan_to_num(slab, nan=0.0, posinf=0.0, neginf=0.0, copy=False)
+                finite = np.isfinite(slab)
+                # The range of the finite voxels only, as every other load
+                # path reads it.
+                global_vmin = min(global_vmin, float(slab.min(where=finite, initial=np.inf)))
+                global_vmax = max(global_vmax, float(slab.max(where=finite, initial=-np.inf)))
+                slab += np.float32(0.0)   # a measured -0.0 is not a blank
+                np.copyto(slab, BLANK, where=~finite)
                 cube[z0:z1] = slab
-                # Track running vmin/vmax — useful for the render side
-                # to bootstrap its LUT range without waiting for the
-                # whole cube to land.
-                if slab.size:
-                    chunk_vmin = float(slab.min())
-                    chunk_vmax = float(slab.max())
-                    if chunk_vmin < global_vmin:
-                        global_vmin = chunk_vmin
-                    if chunk_vmax > global_vmax:
-                        global_vmax = chunk_vmax
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                # The running range — useful for the render side to
+                # bootstrap its LUT range without waiting for the whole
+                # cube to land; 0..0 (nothing to reveal) while everything
+                # read is blank.
+                seen = global_vmin <= global_vmax
                 progress_q.put({
                     "event": "chunk",
                     "z_range": (z0, z1),
-                    "vmin": chunk_vmin,
-                    "vmax": chunk_vmax,
-                    "elapsed_ms": elapsed_ms,
+                    "vmin": global_vmin if seen else 0.0,
+                    "vmax": global_vmax if seen else 0.0,
+                    "elapsed_ms": (time.perf_counter() - t0) * 1000.0,
                 })
 
         progress_q.put({

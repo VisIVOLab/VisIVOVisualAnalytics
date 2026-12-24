@@ -517,18 +517,15 @@ class PipelineMixin:
             if kind == "chunk":
                 any_chunk = True
                 self._chunks_loaded += 1
-                v_lo = ev.get("vmin", float("inf"))
-                v_hi = ev.get("vmax", float("-inf"))
                 # Track the running global min/max so transfer
                 # functions can be rebuilt with progressively-better
                 # estimates. We DON'T rebuild every chunk (expensive
                 # vtkPiecewiseFunction reconstruction); the per-second
                 # log line shows when we cross significant boundaries
                 # and ``complete`` handles the final accurate pass.
-                if v_lo < self._vmin or self._chunks_loaded == 1:
-                    self._vmin = float(v_lo)
-                if v_hi > self._vmax or self._chunks_loaded == 1:
-                    self._vmax = float(v_hi)
+                # The reader sends its running range, so it is taken as is.
+                self._vmin = float(ev.get("vmin", self._vmin))
+                self._vmax = float(ev.get("vmax", self._vmax))
             elif kind == "complete":
                 complete = True
                 # A log10 copy made while the cube streamed in is made again
@@ -649,21 +646,27 @@ class PipelineMixin:
                 if self._cube_np is not None:
                     from ..noise_threshold import (array_pieces, clamp_range, stride_for,
                                                    structured_defaults)
+                    from ..cube_reader import restore_blanks
                     stride = stride_for(self._cube_np.size)
-                    sample = self._cube_np[::stride, ::stride, ::stride]
+                    # Copies with the blanks NaN again (issue #1043): the
+                    # statistics see the finite voxels the local preview does.
+                    sample = restore_blanks(
+                        self._cube_np[::stride, ::stride, ::stride].copy())
+                    pieces = ([restore_blanks(p) for p in array_pieces(self._cube_np)]
+                              if self._has_spectral_axis() else [])
                     # The whole cube is in: the threshold from all of it replaces
                     # the one from the first quarter, unless the client chose one.
-                    # (Blanks were read as 0: default_threshold leaves zeros out.)
                     defaults = structured_defaults(
-                        sample, array_pieces(self._cube_np) if self._has_spectral_axis() else [],
-                        self._cube_np.size, self._is_simulation())
+                        sample, pieces, self._cube_np.size, self._is_simulation())
                     self._default_threshold = defaults.threshold
                     self._default_range = clamp_range(defaults.low, defaults.high,
                                                       self._vmin, self._vmax)
                     if not self._threshold_from_client:
                         self.view.threshold = self._default_threshold
-                    self._slice_vmin = float(np.percentile(sample, 1.0))
-                    self._slice_vmax = float(np.percentile(sample, 99.0))
+                    finite = sample[np.isfinite(sample)]
+                    if finite.size:
+                        self._slice_vmin = float(np.percentile(finite, 1.0))
+                        self._slice_vmax = float(np.percentile(finite, 99.0))
                     # The default line mask of the whole cube (issue #769),
                     # found on a decimated read in the background.
                     try:
