@@ -6,7 +6,10 @@ User reference: [Spectral cube viewer](../../user/reference/cube-viewer.md).
 
 The 3-D view, local or remote, starts from a threshold computed by the backend
 from the cube's noise, so that the first view shows the emission and not a
-fog of noise voxels:
+fog of noise voxels. Blank voxels (NaN or infinite) are left out of the
+threshold, the colour range and the default mask on every load path, so Local
+and Remote read the same values; they are filled only to draw the volume (the
+cube's minimum, or 0 in a cube streamed in).
 
 - The threshold is the value above which about 100 noise voxels of the whole
   cube are expected. A fixed number of standard deviations would not do: 3σ
@@ -203,9 +206,8 @@ volume's own array; the slices read the cube). A cube streamed in by the
 shared-memory reader (chunked, 256 MB to 6 GB) gets its mask once it is
 complete, from every `stride`-th voxel (`line_mask.preview_stride`: the
 desktop's preview rule for its 100 MB target), by the same function and on the
-same grid as the local preview, so both decide alike (blanks are 0 in the
-shared cube and NaN in the preview: on the public ATCA cube 99.8 % of the
-voxels are in common). It runs on its own thread while `levels` stays pending,
+same grid as the local preview, so both decide alike (blanks are -0.0 in the
+shared cube, drawn as 0, and NaN again in the copy the search reads). It runs on its own thread while `levels` stays pending,
 once per session. The mask stays on that coarse grid (`StridedMask`) and is
 written a slab of channels at a time, each voxel taking the nearest sample, so
 no cube-sized mask exists. The shared cube is the volume's array and the slices
