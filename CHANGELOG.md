@@ -13,12 +13,6 @@ properties and profiles, black-hole histories, run logs, SPH slices and
 cubes), the image window compares layers in several ways, line cubes open
 through a default mask, and every tool takes its parameters in the Inspector.
 
-### Back to Local, the 3-D volume is drawn again (#1044)
-
-- **Remote, then Local, no longer leaves a dim full box.** The view was rebuilt on the way back but
-  not drawn after the default mask was applied to it, so the last frame showed the unmasked cube at
-  the mask's threshold until the mask was toggled. The same applies when a Remote switch fails.
-
 ### More failures on the strip instead of a box (#1023)
 
 - **"Backend not reachable" no longer opens a box.** Opening a catalogue, a VBT, a velocity field,
