@@ -194,6 +194,37 @@ async def test_a_cube_session_renders_jpeg_frames_in_its_child_on_a_mac(tmp_path
 
 @pytest.mark.skipif(not _on_a_mac_with_a_display(),
                     reason="needs macOS with a logged-in user (window server session)")
+async def test_a_cube_session_opens_front_on_like_the_desktop_view(tmp_path):
+    """The camera a new session draws with looks down -z with y up, as the
+    desktop's local view does (#1051), and takes the one the desktop sends."""
+    from astropy.io import fits
+    from app.render_session._process import RenderSessionProcess
+
+    path = tmp_path / "cube.fits"
+    fits.writeto(path, np.random.default_rng(1051).normal(size=(12, 16, 20)).astype(np.float32))
+    session = RenderSessionProcess("mac1051test", str(path))
+    await session.initialize()
+    try:
+        await session.apply_command({"type": "resize", "width": 320, "height": 240})
+        await session.refresh_levels()
+        opened = session.levels()["camera"]
+        await session.apply_command({"type": "set_camera", "position": [60.0, 8.0, 6.0],
+                                     "focal_point": [10.0, 8.0, 6.0],
+                                     "view_up": [0.0, 0.0, 1.0]})
+        await session.refresh_levels()
+        sent = session.levels()["camera"]
+    finally:
+        await session.close()
+    towards = np.subtract(opened["position"], opened["focal_point"])
+    np.testing.assert_allclose(towards / np.linalg.norm(towards), [0.0, 0.0, 1.0], atol=1e-9)
+    np.testing.assert_allclose(opened["view_up"], [0.0, 1.0, 0.0], atol=1e-9)
+    np.testing.assert_allclose(opened["focal_point"], [9.5, 7.5, 5.5], atol=1e-9)
+    np.testing.assert_allclose(sent["position"], [60.0, 8.0, 6.0])
+    np.testing.assert_allclose(sent["view_up"], [0.0, 0.0, 1.0])
+
+
+@pytest.mark.skipif(not _on_a_mac_with_a_display(),
+                    reason="needs macOS with a logged-in user (window server session)")
 async def test_a_point_session_renders_jpeg_frames_in_its_child_on_a_mac(tmp_path):
     from io import BytesIO
     from PIL import Image

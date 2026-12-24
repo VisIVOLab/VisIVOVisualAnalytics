@@ -220,8 +220,8 @@ class PipelineMixin:
         # ── Camera / interaction ─────────────────────────────────────
         # All camera mutations go directly to vtkCamera so the next
         # render frame just snapshots. We deliberately do NOT keep
-        # view.azimuth/elevation/zoom in sync — those fields are dead
-        # state now and only used by `reset` below.
+        # view.zoom in sync: it is dead state, only used when the window
+        # is made.
         if ctype == "rotate":
             if self._renderer is not None:
                 cam = self._renderer.GetActiveCamera()
@@ -730,10 +730,10 @@ class PipelineMixin:
         self._poll_cube_chunks()
         # The near and far planes around the whole scene for this camera
         # (issue #390). Every camera command moves the camera without them,
-        # and the ones the first ResetCamera set, before the default azimuth
-        # and elevation, cut the box's corners off; a desktop view gets them
-        # from its interactor style on every move. Before the out-of-core
-        # update, which chooses its blocks in this frustum.
+        # and the ones the first ResetCamera set would then cut the box's
+        # corners off; a desktop view gets them from its interactor style on
+        # every move. Before the out-of-core update, which chooses its blocks
+        # in this frustum.
         self._renderer.ResetCameraClippingRange()
         # Out of core: choose the blocks of this view and read some of them
         # before drawing; while some are still missing, ask for another frame.

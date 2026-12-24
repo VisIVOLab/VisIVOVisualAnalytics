@@ -13,9 +13,18 @@
 // back when the scale leaves Log and the field still shows what it wrote; a Min
 // the user typed meanwhile stays. No widgets, so it can be tested.
 
+#include <algorithm>
 #include <optional>
 
 namespace visivo {
+
+/// An end of a range on the Log scale: raised to the data's positive floor, as
+/// Apply does and as the Clip fields do for a typed value (#1050). No floor (0:
+/// no positive sample to ask) leaves it to LutScale.
+inline double raisedToLogFloor(double value, double positiveFloor)
+{
+    return positiveFloor > 0.0 ? std::max(value, positiveFloor) : value;
+}
 
 class LutLogFloor
 {

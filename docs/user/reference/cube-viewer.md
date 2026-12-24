@@ -342,8 +342,10 @@ Rendering*:
 - *Auto*: on a remote backend that can render, a cube above the local limit
   goes to Remote; otherwise the view is local.
 
-The *Camera* presets (Front, Back, Left, Right, Top, Bottom) turn the Remote
-view too.
+The Local and the Remote view open with the same camera, facing the front of the
+cube, and switching between them keeps the camera: rotation and zoom carry over
+in both directions. The *Camera* presets (Front, Back, Left, Right, Top, Bottom)
+turn the Remote view too.
 
 If the Remote view loses its stream (the computer slept, the network or the
 SSH tunnel dropped, the backend closed the view), it reconnects by itself: the
@@ -463,6 +465,10 @@ number. It follows *Show as*, and there is none when the file has no `BUNIT`.
 A field shows four significant digits (scientific notation below 0.001 and
 from 100000). The value in use keeps all its digits: the tooltip gives it in
 full, and only what you type replaces it. Type as many digits as you need.
+
+On the *Log* scale the *Clip* fields show the range the colours use. A 0 or a
+negative value typed there is raised to the smallest positive level of the data,
+as *Apply* does in the colour-map editor.
 
 ### The colour bar, everywhere
 

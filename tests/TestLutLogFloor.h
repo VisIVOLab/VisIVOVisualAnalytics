@@ -17,4 +17,5 @@ private slots:
     void theFloorSurvivesRepeatedLogApplies();
     void aMinTheUserTypedOnLogReplacesTheMemory();
     void aSecondTripBackRestoresNothingNew();
+    void zeroOrNegativeIsRaisedToThePositiveFloor();
 };

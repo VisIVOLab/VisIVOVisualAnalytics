@@ -448,6 +448,9 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
         this->showRenderModeChoice(RenderMode::Local);
     this->updateRenderModeBadges();
     this->applyDeferredPreviewWhenLocal();
+    this->m_carryCameraToRemote = false;
+    if (std::exchange(this->m_remoteViewIsUsers, false))
+        this->takeRemoteCameraToLocal();
 }
 
 void vtkWindowCube::showRenderModeChoice(RenderMode mode)
@@ -773,6 +776,105 @@ void vtkWindowCube::cancelRemoteReconnect()
     ++this->m_remoteReconnectSerial;   // a check under way answers nobody
     if (this->m_remoteReconnectTimer)
         this->m_remoteReconnectTimer->stop();
+}
+
+QJsonObject vtkWindowCube::localViewCamera() const
+{
+    auto *win = ui->vtkCube->renderWindow();
+    auto *ren = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    auto *cam = ren ? ren->GetActiveCamera() : nullptr;
+    if (!cam)
+        return {};
+    const double *p = cam->GetPosition(), *f = cam->GetFocalPoint(), *u = cam->GetViewUp();
+    return QJsonObject{ { u"position"_s, QJsonArray{ p[0], p[1], p[2] } },
+                        { u"focal_point"_s, QJsonArray{ f[0], f[1], f[2] } },
+                        { u"view_up"_s, QJsonArray{ u[0], u[1], u[2] } },
+                        { u"view_angle"_s, cam->GetViewAngle() },
+                        { u"parallel"_s, cam->GetParallelProjection() != 0 },
+                        { u"parallel_scale"_s, cam->GetParallelScale() } };
+}
+
+void vtkWindowCube::setLocalViewCamera(const QJsonObject &camera, bool userMove)
+{
+    auto *win = ui->vtkCube->renderWindow();
+    auto *ren = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    const std::optional<visivo::framing::Camera> to = visivo::framing::cameraFromJson(camera);
+    if (!ren || !to)
+        return;
+    vtkCamera *cam = ren->GetActiveCamera();
+    cam->SetPosition(to->position[0], to->position[1], to->position[2]);
+    cam->SetFocalPoint(to->focal[0], to->focal[1], to->focal[2]);
+    cam->SetViewUp(to->viewUp[0], to->viewUp[1], to->viewUp[2]);
+    cam->SetViewAngle(to->viewAngle);
+    cam->SetParallelProjection(to->parallel ? 1 : 0);
+    if (camera.value(u"parallel_scale"_s).toDouble() > 0.0)
+        cam->SetParallelScale(to->parallelScale);
+    ren->ResetCameraClippingRange();
+    if (!userMove)
+        this->m_linkCameraTracker.adopt(this->cubeCameraPose());
+    win->Render();
+}
+
+bool vtkWindowCube::sendViewCameraToRemote()
+{
+    // A window that opened on the backend has no view of its own yet: the
+    // session keeps its camera (front-on, as this window's would be).
+    if (!(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]))
+        return false;
+    const QJsonObject camera = visivo::remote::resampledCamera(this->localViewCamera(),
+                                                               this->m_displaySampling, {});
+    const QVariantMap command = visivo::remote::setCameraCommand(camera);
+    if (command.isEmpty())
+        return false;
+    this->sendRemoteRenderStateCommand(command);
+    this->m_remoteCamera = camera;
+    this->scheduleRemoteCameraSnapshot();
+    return true;
+}
+
+void vtkWindowCube::takeRemoteCameraToLocal()
+{
+    // What is known of the camera at once, so the view does not wait ...
+    this->m_carriedCamera = this->localViewCamera();
+    this->m_cameraForLocal = this->m_remoteCamera;
+    this->applyCameraForLocal();
+    const QString sid = this->m_renderSessionId;
+    if (sid.isEmpty())
+        return;
+    // ... then the session's own answer: the last gesture may not have been read
+    // back yet. Not over a camera turned here meanwhile.
+    this->requestRemoteViewCamera(
+            u"the view switch"_s, u"the 3-D view"_s,
+            [this, sid](const QJsonObject &camera, const QString &error) {
+                if (!error.isEmpty() || sid != this->m_renderSessionId
+                    || this->m_effectiveRenderMode != RenderMode::Local
+                    || this->m_remoteSwitchInProgress
+                    || (this->m_cameraForLocal.isEmpty()
+                        && this->localViewCamera() != this->m_carriedCamera))
+                    return;
+                this->m_cameraForLocal = camera;
+                this->applyCameraForLocal();
+            });
+}
+
+void vtkWindowCube::applyCameraForLocal()
+{
+    if (this->m_cameraForLocal.isEmpty() || this->m_effectiveRenderMode != RenderMode::Local
+        || !(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]))
+        return;
+    // A preview that waited for this switch re-centres the camera: after it.
+    if (this->m_deferredPreview && !this->usingHighResCube)
+        return;
+    const QJsonObject camera = visivo::remote::resampledCamera(
+            std::exchange(this->m_cameraForLocal, {}), {}, this->m_displaySampling);
+    // The camera is framed for the pane as it is now (a pane reshaped while the
+    // backend drew is re-framed first, not again after).
+    if (auto *win = ui->vtkCube->renderWindow())
+        CubeGeom::reframeForPaneShape(win->GetRenderers()->GetFirstRenderer(), this->m_cube3dShape,
+                                      ui->vtkCube->width(), ui->vtkCube->height(),
+                                      this->cube3dBottomInset());
+    this->setLocalViewCamera(camera, /*userMove=*/false);
+    this->m_carriedCamera = this->localViewCamera();
 }
 
 void vtkWindowCube::scheduleRemoteCameraSnapshot()
@@ -1436,15 +1538,20 @@ void vtkWindowCube::pushRenderStateToRemote()
     // Last: on a non-linear volume scale the session draws with this window's
     // own functions, which the LUT and threshold above would otherwise replace.
     this->pushVolumeTransferFunctionsToRemote();
-    // A session that replaces a lost one (issue #411) starts where the user
-    // left the view, not from the default camera. The pan offset is the
-    // session's own, not part of its camera: it starts centred.
-    if (this->m_remoteCameraRestore) {
-        this->m_remoteCameraRestore = false;
+    // A switch from the Local view brings its camera (issue #1051). Otherwise a
+    // session that replaces a lost one (issue #411) starts where the user left
+    // the view, not from the default camera. The pan offset is the session's
+    // own, not part of its camera: it starts centred.
+    if (this->m_effectiveRenderMode != RenderMode::Remote)
+        return;
+    const bool restore = std::exchange(this->m_remoteCameraRestore, false);
+    if (!(std::exchange(this->m_carryCameraToRemote, false) && this->sendViewCameraToRemote())
+        && restore) {
         const QVariantMap camera = visivo::remote::setCameraCommand(this->m_remoteCamera);
         if (!camera.isEmpty())
             this->sendRemoteRenderStateCommand(camera);
     }
+    this->m_remoteViewIsUsers = true;
 }
 
 void vtkWindowCube::pushRegionsToRemote(bool force)

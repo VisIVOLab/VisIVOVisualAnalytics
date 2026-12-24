@@ -168,8 +168,6 @@ void RemoteRenderWidget::connectToSession(const QString &baseUrl,
                 // may never open again.
                 m_keepaliveTimer->stop();
             }
-            emit connectionStateChanged(state);
-            update();
             // On Live transition, push an initial ``resize`` so the
             // backend renders at our PHYSICAL pixel count instead of
             // the SessionViewState default (1024×768). Fire TWICE
@@ -215,6 +213,11 @@ void RemoteRenderWidget::connectToSession(const QString &baseUrl,
                 sendResize();   // immediate
                 QTimer::singleShot(250, this, sendResize);   // post-layout
             }
+            // After the first resize: the bootstrap this starts sends the
+            // view's camera, framed for this pane, and a later resize would
+            // move it again (#1051). The JPEG stream resizes on connect.
+            emit connectionStateChanged(state);
+            update();
         });
         m_status = QStringLiteral("Connecting…");
         emit connectionStateChanged(m_status);
@@ -309,6 +312,8 @@ void RemoteRenderWidget::teardownTransports()
     // asynchronous, and a reconnect to a server without push must start in
     // request mode or its first frame is never asked for.
     m_push = false;
+    // The next connection, perhaps to a new session, is told the size again.
+    m_lastResizeSent = QSize();
     m_frameInFlight = false;
     m_frameRequestPending = false;
 }

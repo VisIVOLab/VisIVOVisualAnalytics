@@ -790,8 +790,8 @@ void LUTCustomizerWidget::updateLut()
         const double positiveFloor = this->positiveFloor();
         if (positiveFloor > 0.0) {
             const double typedMin = minValue;
-            maxValue = std::max(maxValue, positiveFloor);
-            minValue = std::max(minValue, positiveFloor);
+            maxValue = visivo::raisedToLogFloor(maxValue, positiveFloor);
+            minValue = visivo::raisedToLogFloor(minValue, positiveFloor);
             // The Min the floor replaced comes back when the scale leaves Log.
             this->m_logFloor.applied(typedMin, minValue);
             // The fields show the range applied, not one the floor replaced

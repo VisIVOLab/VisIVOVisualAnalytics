@@ -14,6 +14,8 @@ private slots:
     void thePresetIsNamedWithItsAngles();
     void theResizeCarriesTheStripAnOverlayCovers();
     void aLostSessionsCameraGoesToItsReplacement();
+    void aSwitchCarriesTheCameraBetweenPreviewAndCubeVoxels();
+    void aCameraCarriedThereAndBackIsTheSame();
     void thePointStyleFollowsTheSizeSlider();
     void aTableWithoutLocalRowsStillGetsTheNewSize();
 };

@@ -7,7 +7,13 @@
 // the backend fits its own camera from the front and turns it by the same
 // azimuth and elevation (render_session/_common.py, camera_preset).
 //
+// A switch between the Local and the Remote view is another matter: there the
+// camera itself is carried (issue #1051), converted between the two sets of
+// coordinates (resampledCamera).
+//
 // Header-only, no widgets, so it can be tested.
+
+#include "CubeLodGeometry.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -37,6 +43,29 @@ inline QVariantMap resizeCommand(int width, int height, int bottomInset = 0)
     if (bottomInset > 0)
         command.insert(QStringLiteral("bottom_inset"), bottomInset);
     return command;
+}
+
+/// @p camera (the keys of GET /v1/render/{id}/camera) moved from the cube as
+/// sampled by @p from to the cube as sampled by @p to: the same view of the
+/// same voxels. A window's 3-D view is in its preview's coordinates, the
+/// backend's in the cube's own voxels (a default Sampling). Directions and
+/// angles are kept; a camera without its two points is returned as it is.
+inline QJsonObject resampledCamera(QJsonObject camera, const CubeLodGeometry::Sampling &from,
+                                   const CubeLodGeometry::Sampling &to)
+{
+    for (const QString &key : { QStringLiteral("position"), QStringLiteral("focal_point") }) {
+        QJsonArray v = camera.value(key).toArray();
+        if (v.size() != 3)
+            continue;
+        for (int i = 0; i < 3; ++i)
+            v[i] = CubeLodGeometry::toWorld(CubeLodGeometry::toCube(v.at(i).toDouble(), from), to);
+        camera.insert(key, v);
+    }
+    // A length, so only the ratio of the two scales applies.
+    const QJsonValue scale = camera.value(QStringLiteral("parallel_scale"));
+    if (scale.isDouble())
+        camera.insert(QStringLiteral("parallel_scale"), scale.toDouble() * from.scale / to.scale);
+    return camera;
 }
 
 /// The ``set_camera`` command that puts a session's camera where @p camera
