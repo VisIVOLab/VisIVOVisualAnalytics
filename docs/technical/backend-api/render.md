@@ -65,6 +65,8 @@ Ask again (the desktop does every 2 s); every request for the same cube joins th
  "threshold": 2.31, "data_min": -5.02, "data_max": 48.7, "levels_pending": false}
 ```
 
+A new cube session's camera faces the front of the cube (looking down -z, y up), in the cube's voxel coordinates. The desktop sends its Local view's camera with `set_camera` when the user switches to Remote, and reads the session's on the way back.
+
 Errors:
 
 - 401: missing or invalid token.

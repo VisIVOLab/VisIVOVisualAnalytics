@@ -512,7 +512,7 @@ class SessionViewState:
     Kept as a plain dataclass so the render thread can read/write
     without a lock — at any moment the in-progress render reads a
     consistent-enough snapshot; the worst case is one frame using a
-    "torn" state where azimuth is post-command and zoom is pre. The
+    "torn" state where one field is post-command and another pre. The
     next frame (issued by the client immediately after the command)
     catches up. Adding a lock would serialise the render loop with
     every command and cost more than it saves.
@@ -532,8 +532,6 @@ class SessionViewState:
     We mirror that here so the same ``threshold`` value yields the
     same volume look on the remote and local renderers.
     """
-    azimuth: float = 30.0
-    elevation: float = 20.0
     zoom: float = 1.0
     pan_x: float = 0.0
     pan_y: float = 0.0

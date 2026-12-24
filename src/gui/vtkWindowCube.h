@@ -1614,6 +1614,7 @@ private:
     LutScale::Mode activeDisplayScale() const;
     double activeDisplayRangeLo() const;
     double activeDisplayRangeHi() const;
+    std::array<double, 2> activeDisplayRange() const;   ///< both, as applied
     void setActiveDisplayColorMap(const QString &name);
     void setActiveDisplayScale(LutScale::Mode mode);
     void setActiveDisplayRange(double lo, double hi);
@@ -5250,6 +5251,10 @@ protected:
     void applyPendingSliceLook();
     /// The Display panel's Clip fields show the slice's range in force (after a plane arrived).
     void syncSliceClipFields();
+    /// The Clip fields show the active pane's range (the slice's, a map's) as applied.
+    /// @p leaveFocused: also a field that only has the cursor (a plane arriving
+    /// is not the user's doing); one being typed in is always left.
+    void showClipFields(bool leaveFocused);
     /// The cards of the window's own view were dragged into @p names' order: its added fields
     /// follow (the order they are composed in, on the slice and in the 3-D box), and the layout
     /// is saved.
@@ -5570,6 +5575,18 @@ protected:
     QJsonObject           m_remoteCamera;
     QTimer               *m_remoteCameraTimer{ nullptr };
     bool                  m_remoteCameraRestore{ false };
+    /// The 3-D camera across a switch of rendering mode (issue #1051): a switch
+    /// from the Local view is under way, so the session takes its camera when
+    /// the stream is live ...
+    bool                  m_carryCameraToRemote{ false };
+    /// ... the view the user has is the session's, so a switch back takes it ...
+    bool                  m_remoteViewIsUsers{ false };
+    /// ... and, in the cube's voxel coordinates, the camera the Local view has
+    /// still to take (it may hold no cube yet). Empty: none.
+    QJsonObject           m_cameraForLocal;
+    /// The Local view's camera as a switch left it: while it is unchanged the
+    /// session's late answer may still replace it.
+    QJsonObject           m_carriedCamera;
     /// The camera above, parsed (kept through a failed read), the session it was read from (it
     /// means nothing for another) and how its reads have gone: the colour bars place themselves
     /// by it on the Remote page, and stand beside the view only once it is blind for good (#846).
@@ -5654,6 +5671,19 @@ protected:
     void cancelRemoteReconnect();
     /// Keep the session's camera a moment after the user turned the view.
     void scheduleRemoteCameraSnapshot();
+    /// The 3-D view's camera, with the keys of GET /v1/render/{id}/camera, in
+    /// the view's own (displayed) coordinates; and that camera put on the view.
+    QJsonObject localViewCamera() const;
+    /// @p userMove: the user turned it there (linked windows follow); false: the
+    /// same view carried over, not a move to share (#338).
+    void setLocalViewCamera(const QJsonObject &camera, bool userMove);
+    /// Puts the Local view's camera on the session's, when the view holds a cube
+    /// and the stream is live: false otherwise (issue #1051).
+    bool sendViewCameraToRemote();
+    /// The switch back to Local: the session's camera for this view.
+    void takeRemoteCameraToLocal();
+    /// Puts m_cameraForLocal on the view, once it can.
+    void applyCameraForLocal();
     /// The replacement's create failed: stay in Remote, on the remote page,
     /// and try again or offer Reconnect with @p why.
     void failRemoteReplacement(const QString &why);

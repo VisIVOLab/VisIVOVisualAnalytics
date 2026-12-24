@@ -4441,6 +4441,17 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
                     && !this->remoteBackendUrl.isEmpty()));
 
     if (wantRemote) {
+        // Leaving the Local view: the session takes its camera (issue #1051). A
+        // session that replaces a lost one is asked for from the Remote page and
+        // keeps its own, as does a ray-traced view of the Remote one.
+        if (this->m_renderStack && this->m_renderStack->currentIndex() == 0) {
+            this->m_carryCameraToRemote = true;
+        } else if (this->m_rtView && !this->m_rtFromRemote && this->m_renderStack
+                   && this->m_renderStack->currentWidget() == this->m_rtView) {
+            // The Local view's ray-traced form: turned there, so that camera.
+            this->setLocalViewCamera(this->m_rtView->camera(), /*userMove=*/true);
+            this->m_carryCameraToRemote = true;
+        }
         // Mark switch in progress so further clicks are ignored until
         // the WebRTC stream goes Live (cleared in
         // ``onRemoteRenderConnectionStateChanged``). Also give the
@@ -4581,9 +4592,15 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
                 // The chip was just set to "Connecting to remote rendering…" above,
                 // and no Live will come to take it away (issue #411).
                 this->clearRenderHint();
+                // Nor to send the camera with.
+                if (std::exchange(this->m_carryCameraToRemote, false))
+                    this->sendViewCameraToRemote();
+                this->m_remoteViewIsUsers = true;
             }
         }
     } else {
+        this->m_carryCameraToRemote = false;
+        const bool fromRemote = std::exchange(this->m_remoteViewIsUsers, false);
         // Local now: no attempt to bring the remote stream back behind it.
         this->cancelRemoteReconnect();
         if (this->m_renderStack) {
@@ -4602,6 +4619,9 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         // full box of noise until the mask switch rendered again (#1044).
         ui->vtkCube->renderWindow()->Render();
         this->applyDeferredPreviewWhenLocal();
+        // The view carries on from where the backend's was (issue #1051).
+        if (fromRemote)
+            this->takeRemoteCameraToLocal();
         // Going back to Local CANCELS a switch that was still negotiating —
         // BEFORE the disconnect below, which emits Disconnected synchronously
         // and whose handler clears this very flag, so anything gated on it
@@ -8064,9 +8084,15 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // the full cube have another sampling, so raw coordinates would not carry), and
     // put back against the new data. A camera-ROI or refined-box load frames its
     // own crop, as it always did.
+    const bool cameraAsCarried = this->localViewCamera() == this->m_carriedCamera;
     refitCubeCamera(cubeRenderer, result.cubeImageData);
     if (keptSeriesCamera.hasCamera)
         this->applySeriesCamera3d(keptSeriesCamera, /*render=*/false);
+    // A refit is not a turn of the user's: the session's own answer, still on
+    // its way after a switch back, may replace it.
+    if (cameraAsCarried)
+        this->m_carriedCamera = this->localViewCamera();
+    this->applyCameraForLocal();   // a switch back from Remote waited for this cube
     cubeRenderer->ResetCameraClippingRange();
     // A refit for new data is not a camera move to share (#338): a camera-ROI
     // or refined-box load frames its own crop, and sending that would pull
@@ -10000,20 +10026,26 @@ LutScale::Mode vtkWindowCube::activeDisplayScale() const
 
 double vtkWindowCube::activeDisplayRangeLo() const
 {
-    if (Pane2DView *pv = activePane2DView())
-        return pv->rangeMin();
-    if (activePaneIsSlice() && this->lutSlice)
-        return this->lutSlice->GetTableRange()[0];
-    return 0.;
+    return this->activeDisplayRange()[0];
 }
 
 double vtkWindowCube::activeDisplayRangeHi() const
 {
+    return this->activeDisplayRange()[1];
+}
+
+std::array<double, 2> vtkWindowCube::activeDisplayRange() const
+{
+    std::array<double, 2> range{ 0., 0. };
     if (Pane2DView *pv = activePane2DView())
-        return pv->rangeMax();
-    if (activePaneIsSlice() && this->lutSlice)
-        return this->lutSlice->GetTableRange()[1];
-    return 0.;
+        range = { pv->rangeMin(), pv->rangeMax() };
+    else if (activePaneIsSlice() && this->lutSlice)
+        range = { this->lutSlice->GetTableRange()[0], this->lutSlice->GetTableRange()[1] };
+    // The range applied: on the Log scale a table may hold a Min of 0 that the
+    // colours start above (#1050).
+    if (range[1] > range[0])
+        return LutScale::rangeFor(this->activeDisplayScale(), range[0], range[1]);
+    return range;
 }
 
 void vtkWindowCube::setActiveDisplayColorMap(const QString &name)
@@ -10088,7 +10120,8 @@ void vtkWindowCube::setActiveDisplayScale(LutScale::Mode mode)
         this->m_sliceScaleMode = mode;
         applySliceLutByName(this->m_activeSliceLutName);   // re-apply the stretch at range
         // A log stretch moved the low end to the pixels' floor: Clip shows it.
-        this->syncSliceClipFields();
+        this->syncSliceHistogram(/*resample=*/false);
+        this->showClipFields(/*leaveFocused=*/false);
         if (this->sliceWin)
             this->sliceWin->Render();
     }
@@ -11094,8 +11127,27 @@ void vtkWindowCube::applyPaneDisplayRange(bool /*fromMin*/)
     bool loOk = true, hiOk = true;
     double lo = m_paneRangeMin->edited() ? m_paneRangeMin->value(&loOk) : activeDisplayRangeLo();
     double hi = m_paneRangeMax->edited() ? m_paneRangeMax->value(&hiOk) : activeDisplayRangeHi();
-    if (!loOk || !hiOk || (lo == activeDisplayRangeLo() && hi == activeDisplayRangeHi()))
+    if (!loOk || !hiOk)
         return;
+    // A typed 0 or negative on the Log scale is raised to the data's positive
+    // floor, as the colour map editor does (#1050), and the field says so.
+    bool raised = false;
+    if (activeDisplayScale() == LutScale::Mode::Log) {
+        const double floor = LutScale::sampledPositiveFloor(activeDisplayImageData());
+        const double typedLo = lo, typedHi = hi;
+        if (m_paneRangeMin->edited())
+            lo = visivo::raisedToLogFloor(lo, floor);
+        if (m_paneRangeMax->edited())
+            hi = visivo::raisedToLogFloor(hi, floor);
+        raised = lo != typedLo || hi != typedHi;
+    }
+    if ((lo == activeDisplayRangeLo() && hi == activeDisplayRangeHi()) || (raised && !(hi > lo))) {
+        // Nothing to apply: the fields go back to the range in force.
+        if (raised)
+            visivo::valuetext::setRange(m_paneRangeMin, m_paneRangeMax, activeDisplayRangeLo(),
+                                        activeDisplayRangeHi());
+        return;
+    }
     if (m_paneSymmetricRow && m_paneSymmetricRow->isVisible() && m_paneSymmetric
         && m_paneSymmetric->isChecked()) {
         const double m = std::max(std::fabs(lo), std::fabs(hi));
@@ -11272,12 +11324,21 @@ void vtkWindowCube::syncSliceClipFields()
     // a restored layout replaces the placeholder range; a log stretch samples its floor from the
     // pixels; a channel changes it), and the fields must show it, not what they were filled with.
     this->syncSliceHistogram(/*resample=*/false);   // an open histogram's markers follow too
-    if (!m_paneRangeMin || !m_paneRangeMax || !this->activePaneIsSlice() || !this->lutSlice)
+    if (this->activePaneIsSlice() && this->lutSlice)
+        this->showClipFields(/*leaveFocused=*/true);
+}
+
+void vtkWindowCube::showClipFields(bool leaveFocused)
+{
+    if (!m_paneRangeMin || !m_paneRangeMax || !(this->activePane2DView() || this->activePaneIsSlice()))
         return;
     // A field the user is typing in is left alone: a plane arriving (a Play frame) would replace
-    // the text before it is committed.
+    // the text, or the selection about to be typed over, before it is committed. A stretch chosen
+    // by the user moves the range even under a cursor left in a field.
     const QWidget *focus = QApplication::focusWidget();
-    const auto typing = [focus](const QWidget *w) { return focus && (focus == w || w->isAncestorOf(focus)); };
+    const auto typing = [focus, leaveFocused](const ValueLineEdit *w) {
+        return focus == w && (leaveFocused || w->edited());
+    };
     const QSignalBlocker a(m_paneRangeMin), b(m_paneRangeMax);
     const double low = this->activeDisplayRangeLo(), high = this->activeDisplayRangeHi();
     const int digits = visivo::valuetext::rangeDigits(low, high);
@@ -12671,6 +12732,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
             if (m_paneViews[slot] && m_paneViews[slot]->hasComposite())
                 this->queuePaneComposite(slot);
             refreshPaneLutStrip(slot);            // §5.4: keep this pane's header strip current
+            if (m_activePane == slot)
+                this->showClipFields(/*leaveFocused=*/false);   // a stretch moves the range
             // The product keeps the stretch last chosen on any pane showing it, so
             // its next mount (another pane, a layout change, Session Data) and a
             // recompute come back on it. Before the guard: a linked pane adopting

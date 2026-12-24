@@ -26,6 +26,44 @@ void TestRemoteCameraPreset::theResizeCarriesTheStripAnOverlayCovers()
     QCOMPARE(plain.size(), 3);
 }
 
+void TestRemoteCameraPreset::aSwitchCarriesTheCameraBetweenPreviewAndCubeVoxels()
+{
+    using visivo::remote::resampledCamera;
+    // A stride-4 block-mean preview: sample k is at cube voxel 4 k + 1.5.
+    const auto preview = CubeLodGeometry::Sampling::blockMean(4);
+    const QJsonObject local{ { QStringLiteral("position"), QJsonArray{ 10, 20, 300 } },
+                             { QStringLiteral("focal_point"), QJsonArray{ 10, 20, 30 } },
+                             { QStringLiteral("view_up"), QJsonArray{ 0, 1, 0 } },
+                             { QStringLiteral("view_angle"), 30.0 },
+                             { QStringLiteral("parallel"), false },
+                             { QStringLiteral("parallel_scale"), 50.0 } };
+    const QJsonObject cube = resampledCamera(local, preview, {});
+    const QJsonArray position = cube.value(QStringLiteral("position")).toArray();
+    const QJsonArray focal = cube.value(QStringLiteral("focal_point")).toArray();
+    QCOMPARE(position.at(0).toDouble(), 41.5);
+    QCOMPARE(position.at(2).toDouble(), 1201.5);
+    QCOMPARE(focal.at(1).toDouble(), 81.5);
+    QCOMPARE(focal.at(2).toDouble(), 121.5);
+    // Directions and angles are those of the view; a length is scaled.
+    QCOMPARE(cube.value(QStringLiteral("view_up")), local.value(QStringLiteral("view_up")));
+    QCOMPARE(cube.value(QStringLiteral("view_angle")).toDouble(), 30.0);
+    QCOMPARE(cube.value(QStringLiteral("parallel_scale")).toDouble(), 200.0);
+    // And it is a camera the session takes.
+    QVERIFY(!visivo::remote::setCameraCommand(cube).isEmpty());
+}
+
+void TestRemoteCameraPreset::aCameraCarriedThereAndBackIsTheSame()
+{
+    using visivo::remote::resampledCamera;
+    const auto preview = CubeLodGeometry::Sampling::strided(3);
+    const QJsonObject local{ { QStringLiteral("position"), QJsonArray{ -7.5, 2.0, 90.0 } },
+                             { QStringLiteral("focal_point"), QJsonArray{ 1.0, 2.0, 3.0 } },
+                             { QStringLiteral("parallel_scale"), 12.0 } };
+    QCOMPARE(resampledCamera(resampledCamera(local, preview, {}), {}, preview), local);
+    // No camera: nothing is made up.
+    QVERIFY(resampledCamera(QJsonObject(), preview, {}).isEmpty());
+}
+
 void TestRemoteCameraPreset::thePresetIsNamedWithItsAngles()
 {
     // Camera > Top is Elevation(90) on the local camera, and the same angles

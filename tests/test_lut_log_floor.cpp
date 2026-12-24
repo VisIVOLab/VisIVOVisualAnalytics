@@ -72,3 +72,13 @@ void TestLutLogFloor::aSecondTripBackRestoresNothingNew()
     f.applied(0.0, kFloor);
     QCOMPARE(*f.restore(kFloor), 0.0);
 }
+
+void TestLutLogFloor::zeroOrNegativeIsRaisedToThePositiveFloor()
+{
+    // The editor's Apply and a typed Clip field (#1050) follow the same rule.
+    QCOMPARE(visivo::raisedToLogFloor(0.0, 3.1e-8), 3.1e-8);
+    QCOMPARE(visivo::raisedToLogFloor(-4.0, 3.1e-8), 3.1e-8);
+    QCOMPARE(visivo::raisedToLogFloor(2.0e-3, 3.1e-8), 2.0e-3);
+    // No positive sample to ask: left as typed, for LutScale to floor.
+    QCOMPARE(visivo::raisedToLogFloor(0.0, 0.0), 0.0);
+}

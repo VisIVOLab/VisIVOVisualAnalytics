@@ -12,6 +12,7 @@
 #include "CubeUiAssembler.h"
 #include "RaytraceOutput.h"
 #include "RaytraceViewport.h"
+#include "RemoteCameraPreset.h"
 #include "VolumeRaytracePanel.h"
 #include "app/BackendClient.h"
 
@@ -66,16 +67,8 @@ void vtkWindowCube::raytraceCamera(
             done({}, u"No camera for the ray-traced view: no 3-D view"_s);
             return;
         }
-        vtkCamera *cam = ren->GetActiveCamera();
-        const double *p = cam->GetPosition(), *f = cam->GetFocalPoint(), *u = cam->GetViewUp();
         this->m_rtFromRemote = false;
-        done(QJsonObject{ { u"position"_s, QJsonArray{ p[0], p[1], p[2] } },
-                          { u"focal_point"_s, QJsonArray{ f[0], f[1], f[2] } },
-                          { u"view_up"_s, QJsonArray{ u[0], u[1], u[2] } },
-                          { u"view_angle"_s, cam->GetViewAngle() },
-                          { u"parallel"_s, cam->GetParallelProjection() != 0 },
-                          { u"parallel_scale"_s, cam->GetParallelScale() } },
-             QString());
+        done(this->localViewCamera(), QString());
         return;
     }
     // The backend view's coordinates: the cube's own voxels.
@@ -138,19 +131,9 @@ void vtkWindowCube::setDisplaySampling(const CubeLodGeometry::Sampling &sampling
     }
     if (same || !this->m_rtView || this->m_rtFromRemote || this->m_rtView->camera().isEmpty())
         return;
-    // The same view in the new displayed coordinates: a point is taken back to
-    // the cube's voxels with the old sampling, then out with the new one. The
-    // parallel scale is a length, so only the ratio of the scales applies.
-    QJsonObject cam = this->m_rtView->camera();
-    for (const QString &key : { u"position"_s, u"focal_point"_s }) {
-        QJsonArray v = cam.value(key).toArray();
-        for (int i = 0; i < 3; ++i)
-            v[i] = CubeLodGeometry::toWorld(CubeLodGeometry::toCube(v.at(i).toDouble(), before), sampling);
-        cam.insert(key, v);
-    }
-    cam.insert(u"parallel_scale"_s,
-               cam.value(u"parallel_scale"_s).toDouble(1.0) * before.scale / sampling.scale);
-    this->m_rtView->setCamera(cam);
+    // The same view in the new displayed coordinates.
+    this->m_rtView->setCamera(
+            visivo::remote::resampledCamera(this->m_rtView->camera(), before, sampling));
     if (this->m_renderStack && this->m_renderStack->currentWidget() == this->m_rtView)
         this->m_rtView->refresh();   // the grid's box is in the new coordinates
 }
@@ -258,24 +241,8 @@ void vtkWindowCube::setRaytraced(bool on)
                 this->scheduleRemoteCameraSnapshot();
                 return;
             }
-            vtkRenderWindow *win = ui->vtkCube->renderWindow();
-            vtkRenderer *ren = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
-            if (!cam.isEmpty() && ren && !this->m_rtFromRemote) {
-                const auto v = [&](const QString &k, int i) {
-                    return cam.value(k).toArray().at(i).toDouble();
-                };
-                vtkCamera *c = ren->GetActiveCamera();
-                c->SetPosition(v(u"position"_s, 0), v(u"position"_s, 1), v(u"position"_s, 2));
-                c->SetFocalPoint(v(u"focal_point"_s, 0), v(u"focal_point"_s, 1),
-                                 v(u"focal_point"_s, 2));
-                c->SetViewUp(v(u"view_up"_s, 0), v(u"view_up"_s, 1), v(u"view_up"_s, 2));
-                c->SetViewAngle(cam.value(u"view_angle"_s).toDouble(30.0));
-                c->SetParallelProjection(cam.value(u"parallel"_s).toBool() ? 1 : 0);
-                if (cam.value(u"parallel_scale"_s).toDouble() > 0.0)
-                    c->SetParallelScale(cam.value(u"parallel_scale"_s).toDouble());
-                ren->ResetCameraClippingRange();
-                win->Render();
-            }
+            if (!cam.isEmpty() && !this->m_rtFromRemote)
+                this->setLocalViewCamera(cam, /*userMove=*/true);
             this->m_renderStack->setCurrentIndex(this->m_rtPreviousPage);
         }
         return;

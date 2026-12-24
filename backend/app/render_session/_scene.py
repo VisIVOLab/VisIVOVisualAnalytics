@@ -367,13 +367,11 @@ class SceneMixin:
         if self._axes_renderer is not None:
             self._render_window.AddRenderer(self._axes_renderer)
 
-        # Frame the volume — initial camera centred on the cube.
+        # Frame the volume from the front (looking down -z, y up), as the
+        # desktop's local view opens (#1051).
         self._renderer.ResetCamera()
         self._after_camera_fit_on_thread()
-        cam = self._renderer.GetActiveCamera()
-        cam.Azimuth(self.view.azimuth)
-        cam.Elevation(self.view.elevation)
-        cam.Zoom(self.view.zoom)
+        self._renderer.GetActiveCamera().Zoom(self.view.zoom)
 
         # Warm-up render so the first client frame is sub-100 ms even on
         # cold V100 contexts (the first Render does shader compilation
