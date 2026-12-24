@@ -11,8 +11,8 @@ The protocol, as the service implements it:
 
 1. ``POST <vlkb>/soda/async/uws?PHASE=RUN`` — multipart form-data with one part
    named ``mcutout`` carrying a JSON array of
-   ``{id, possys, pos:{circle|range}}``. Answers **303** with the job URL in
-   ``Location``; the job id is its last segment.
+   ``{id, possys, pos:{circle|range}, src-id}``. Answers **303** with the job
+   URL in ``Location``; the job id is its last segment.
 2. ``GET  <endpoint>/<job>/phase`` — a bare word: ``QUEUED``, ``EXECUTING``,
    ``COMPLETED``, ``HELD``, ``ABORTED``, ``ERROR``. ``HELD`` means the job was
    accepted but not started, and has to be run explicitly.
@@ -47,7 +47,7 @@ logger = logging.getLogger("visivo.backend")
 UWS_PATH = "/soda/async/uws"
 _TIMEOUT_S = float(os.environ.get("VISIVO_VLKB_MCUTOUT_TIMEOUT", "300"))
 _MAX_ARCHIVE_BYTES = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_BYTES", str(16 * 1024**3)))
-_MAX_ITEMS = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_ITEMS", "500"))
+_MAX_ITEMS = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_ITEMS", "200"))
 _MAX_REPORT_BYTES = int(os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_REPORT", str(8 * 1024**2)))
 _MAX_EXTRACTED_BYTES = int(
     os.environ.get("VISIVO_VLKB_MCUTOUT_MAX_EXTRACTED", str(32 * 1024**3)))
@@ -101,9 +101,9 @@ def parse_pos(pos: str) -> dict:
 def build_request_body(items: list[dict]) -> list[dict]:
     """The JSON array the ``mcutout`` part carries.
 
-    ``items`` is ``[{id, pos}]`` — the identifier of the dataset and the POS
+    ``items`` is ``[{id, pos, src-id}]`` — the identifier of the dataset, the POS
     string of the region, exactly as the inventory and the single-cutout path
-    use them.
+    use them, and the source id from the source table.
     """
     if not items:
         raise McutoutError("a batch needs at least one dataset")
@@ -115,11 +115,14 @@ def build_request_body(items: list[dict]) -> list[dict]:
         identifier = str(item.get("id", "")).strip()
         if not identifier:
             raise McutoutError(f"dataset {index + 1} has no identifier")
-        body.append({
-            "id": identifier,
-            "possys": (item.get("possys") or "GALACTIC").strip().upper(),
-            "pos": parse_pos(item.get("pos", "")),
-        })
+        body.append(
+            {
+                "id": identifier,
+                "possys": (item.get("possys") or "GALACTIC").strip().upper(),
+                "pos": parse_pos(item.get("pos", "")),
+                "src-id": (item.get("src-id") or "").strip(),
+            }
+        )
     return body
 
 

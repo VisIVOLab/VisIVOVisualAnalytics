@@ -2001,8 +2001,7 @@ struct BackendMcutoutItem
 {
     QString id;      ///< the archive's obs_publisher_did
     QString pos;     ///< "CIRCLE l b r" or "RANGE l1 l2 b1 b2"
-    // Client-side only, never sent to the archive: how to open the result.
-    QString type;    ///< "image" or "cube"; empty if unknown
+    QString type;    ///< "image" or "cube"; empty if unknown; never sent to the archive: how to open the result.
     QString group;   ///< what the cutout belongs to (a source), for stacking layers
 };
 
