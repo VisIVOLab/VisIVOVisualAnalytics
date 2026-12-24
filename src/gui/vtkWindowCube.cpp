@@ -4596,6 +4596,11 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         if (this->m_initialThresholdApplied
             && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
             this->applyThresholdToPipeline(ui->lineThreshold->value());
+        // The switch above rebuilt the view without drawing it, and nothing else
+        // draws the page that comes back: the last frame was from half way through,
+        // the colour map's render of the plain cube at the mask's threshold, a
+        // full box of noise until the mask switch rendered again (#1044).
+        ui->vtkCube->renderWindow()->Render();
         this->applyDeferredPreviewWhenLocal();
         // Going back to Local CANCELS a switch that was still negotiating —
         // BEFORE the disconnect below, which emits Disconnected synchronously
