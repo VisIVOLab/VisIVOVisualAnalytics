@@ -41,6 +41,9 @@ struct RaytraceOverlay
     std::array<double, 6> bounds{};   ///< xmin xmax ymin ymax zmin zmax
     /// The renderer projects without perspective (a projected map).
     bool parallel = false;
+    /// Where the camera axis crosses the picture, as a share of its height from the bottom:
+    /// above the middle in a view framed clear of a strip along its bottom (#1054).
+    double axisFromBottom = 0.5;
     // The colour bar: colours from ``lo`` (bottom) to ``hi`` (top).
     bool hasBar = false;
     std::vector<QVector3D> lut;

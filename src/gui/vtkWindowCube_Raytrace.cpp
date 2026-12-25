@@ -11,6 +11,7 @@
 #include "BackendLocality.h"
 #include "CubeUiAssembler.h"
 #include "RaytraceOutput.h"
+#include "ChannelOverlay.h"
 #include "RaytraceViewport.h"
 #include "RemoteCameraPreset.h"
 #include "VolumeRaytracePanel.h"
@@ -314,6 +315,8 @@ void vtkWindowCube::setRaytraced(bool on)
         };
         this->m_rtView = new RaytraceViewport(source, this->m_renderStack);
         this->m_renderStack->addWidget(this->m_rtView);   // after Local (0) and Remote (1)
+        // Framed above the channel slider's strip as those two are (issue #1054).
+        this->m_rtView->setBottomInset(ChannelOverlay::reservedHeight());
         const auto overlayShown = [self, boxCheck, barCheck]() {
             if (self && self->m_rtView)
                 self->m_rtView->setOverlayShown(boxCheck->isChecked(), barCheck->isChecked());

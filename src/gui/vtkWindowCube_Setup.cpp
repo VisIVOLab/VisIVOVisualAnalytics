@@ -834,17 +834,16 @@ void vtkWindowCube::setupWorkspaceDocks()
     this->m_paneSplitter->setChildrenCollapsible(false);
     // The 3-D view keeps the whole pane; its colour bars stand on an opaque plate over the view,
     // at the pane's right edge like every pane's (#682, #846, #993); a pane with no room right of
-    // the box, a ray-traced page and a streamed page without a readable camera keep them beside
-    // the view.
+    // the box and a streamed page without a readable camera keep them beside the view.
     this->m_barColumn3d = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn3d->parentWidget();
     // The channel slider spans the view and its strip (see channelOverlay): the bars stand clear
     // of it while it shows (ColourBarColumn::keepStripOnTop sets the reserve then).
-    // The ray-traced picture has no camera to read, and a streamed page the backend gave none
-    // for is as blind: the bars stand beside the view there, never over data they cannot see.
+    // A streamed page the backend gave no camera for is blind: the bars stand beside the view
+    // there, never over data they cannot see. The ray-traced page draws the Local view's box with
+    // its camera, and has its bars as that view does: beside, its picture would stand off the
+    // raster one by half the column (issue #1054).
     this->m_barColumn3d->keepBesideOn(this->m_renderStack, [this](QWidget *page) {
-        if (this->m_rtView && page == this->m_rtView.data())
-            return true;
         return page == this->m_remoteRenderContainer && !this->m_renderSessionId.isEmpty()
                 && this->m_remoteStreamCameraSid == this->m_renderSessionId
                 && this->m_remoteStreamHealth.blind();
@@ -1893,12 +1892,14 @@ void vtkWindowCube::resetCubeViewKeepingAngle()
     ren->ResetCamera();
     this->refitCube3dToPane();
     win->Render();
+    this->sendCameraToRemoteSession(visivo::remote::cameraResetCommand());
 }
 
 int vtkWindowCube::cube3dBottomInset() const
 {
-    return (this->channelOverlay && !this->channelOverlay->isHidden()) ? ChannelOverlay::reservedHeight()
-                                                                       : 0;
+    // The strip of the Local and Remote pages, also while the ray-traced page has it hidden:
+    // their camera is not to be reframed for a page it is not on.
+    return this->channelOverlay ? ChannelOverlay::reservedHeight() : 0;
 }
 
 void vtkWindowCube::refitCube3dToPane()
@@ -1919,7 +1920,7 @@ void vtkWindowCube::setCameraAzimuth(double az)
     this->resetCubeCamera();
     ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()->GetActiveCamera()->Azimuth(az);
     ui->vtkCube->renderWindow()->Render();
-    this->sendCameraPresetToRemote(az, 0.);
+    this->sendCameraToRemoteSession(visivo::remote::cameraPresetCommand(az, 0.));
 }
 
 void vtkWindowCube::setCameraElevation(double el)
@@ -1928,15 +1929,15 @@ void vtkWindowCube::setCameraElevation(double el)
     ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()->GetActiveCamera()->Elevation(
             el);
     ui->vtkCube->renderWindow()->Render();
-    this->sendCameraPresetToRemote(0., el);
+    this->sendCameraToRemoteSession(visivo::remote::cameraPresetCommand(0., el));
 }
 
-void vtkWindowCube::sendCameraPresetToRemote(double azimuth, double elevation)
+void vtkWindowCube::sendCameraToRemoteSession(const QVariantMap &command)
 {
     // In Remote the view on screen is the backend's, whose camera this
-    // window's does not drive (issue #390): the preset is named, and the
-    // backend turns its own camera to it. Dropped when the view is local.
-    this->sendRemoteRenderStateCommand(visivo::remote::cameraPresetCommand(azimuth, elevation));
+    // window's does not drive (issues #390, #1055): the move is named, and the
+    // backend makes it with its own camera. Dropped when the view is local.
+    this->sendRemoteRenderStateCommand(command);
     if (this->m_effectiveRenderMode == RenderMode::Remote)
         this->scheduleRemoteCameraSnapshot();
 }

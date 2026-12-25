@@ -115,6 +115,8 @@ public:
     void setTone(const Tone &tone);
     /// The picture's shape, letterboxed in the widget.
     void setImageAspect(double aspect);
+    /// Logical pixels at the bottom to frame the picture above (RaytraceViewport::setBottomInset).
+    void setBottomInset(int logicalPx);
     /// Reads the buffer back and grades the picture by it (call when the view
     /// settles). The automatic exposure found: the backend's for a 3-D render.
     void settle();
@@ -173,6 +175,8 @@ private:
     Tone m_tone;
     bool m_lutDirty{ true };
     double m_aspect{ 16.0 / 9.0 };
+    int m_bottomInset{ 0 };     ///< setBottomInset
+    double axisFromBottom() const;
 
     // Graded by the last settled buffer.
     double m_autoExposure{ 1.0 };

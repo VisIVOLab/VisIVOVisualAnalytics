@@ -11,6 +11,13 @@
 #include <QJsonObject>
 #include <QTest>
 
+void TestRemoteCameraPreset::theResetKeyIsNamedForTheSession()
+{
+    // "r" (issue #1055): no angles, the session keeps the direction on show.
+    QCOMPARE(visivo::remote::cameraResetCommand(),
+             (QVariantMap{ { QStringLiteral("type"), QStringLiteral("camera_reset") } }));
+}
+
 void TestRemoteCameraPreset::theResizeCarriesTheStripAnOverlayCovers()
 {
     // The cube window's channel slider covers the bottom of the frame: the backend reads

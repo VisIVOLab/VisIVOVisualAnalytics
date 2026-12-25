@@ -12,6 +12,7 @@ class TestRemoteCameraPreset : public QObject
 
 private slots:
     void thePresetIsNamedWithItsAngles();
+    void theResetKeyIsNamedForTheSession();
     void theResizeCarriesTheStripAnOverlayCovers();
     void aLostSessionsCameraGoesToItsReplacement();
     void aSwitchCarriesTheCameraBetweenPreviewAndCubeVoxels();

@@ -22,6 +22,7 @@ private slots:
     void theBoxKeepsClearOfTheStripInAShortPane();
     void theStripRoundTripsAndKeepsRelativeZoom();
     void theStripMovesThePictureUp();
+    void aViewThatCastsItsOwnRaysFramesAsTheWindowCentreDoes();
     void theBackendTwinGivesTheSameNumbers();
     void theResetKeyIsRWithoutModifiers();
 };

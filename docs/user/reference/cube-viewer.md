@@ -345,7 +345,8 @@ Rendering*:
 The Local and the Remote view open with the same camera, facing the front of the
 cube, and switching between them keeps the camera: rotation and zoom carry over
 in both directions. The *Camera* presets (Front, Back, Left, Right, Top, Bottom)
-turn the Remote view too.
+turn the Remote view too, and `r`, with the 3-D view focused, fits the cube again
+in either view, keeping the direction you look in.
 
 If the Remote view loses its stream (the computer slept, the network or the
 SSH tunnel dropped, the backend closed the view), it reconnects by itself: the
@@ -508,9 +509,10 @@ run along the whole view, or they have none.)
 In the 3-D view of the cube and of the particle window the view keeps the whole
 pane and the mouse works everywhere on it. The bars stand on a plate in the colour
 of the view's background, over the view, against the pane's right edge, as in the 2-D
-panes, in every pane shape. A ray-traced page has no camera to read, and neither does a
-streamed page whose backend cannot give one: there the bars always stand beside the
-view, which stops at them, so they never cover data. In a pane that is not much wider
+panes, in every pane shape; the ray-traced view does the same, so its picture stands
+where the local one does. A streamed page whose backend cannot give its camera has the
+bars always beside the view, which stops at them, so they never cover data (as have the
+ray-traced pages of the particle window). In a pane that is not much wider
 than tall there is no room right of the box, so there the bars stand beside the view
 instead, on every page; widening the pane brings the overlay back (the switch has a
 margin so a resize near the line does not flip it). A saved picture, the movie frames

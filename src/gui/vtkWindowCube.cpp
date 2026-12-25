@@ -12361,6 +12361,20 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
     }
+    // The Remote 3-D view has no VTK interactor for "r" (cubeCharCallback): the same key,
+    // taken here (issue #1055).
+    if (et == QEvent::KeyPress && this->m_remoteRenderWidget
+        && watched == this->m_remoteRenderWidget) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        const QString text = key->text();
+        const bool modifier =
+                key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+        if (text.size() == 1
+            && visivo::framing::isCameraResetKey(text.at(0).toLatin1(), modifier)) {
+            this->resetCubeViewKeepingAngle();
+            return true;
+        }
+    }
     // The spectrum row (#843): a press on one of its plots makes the row the selected pane, and a
     // resize of the grid keeps the row at its remembered share of the height.
     if (m_gridSplitter && watched == m_gridSplitter.data() && et == QEvent::Resize) {
