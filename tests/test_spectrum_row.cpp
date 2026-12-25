@@ -9,6 +9,7 @@
 
 #include <QSet>
 #include <QTest>
+#include <QTextBoundaryFinder>
 
 #include <array>
 #include <cmath>
@@ -628,12 +629,17 @@ QVector<double> channels(int n)
         k << 10.0 + 2.0 * i;   // 2 km/s wide
     return k;
 }
+// The line as it reads: without what keeps each statistic on one line.
+QString plain(QString t)
+{
+    return t.replace(QChar(0x00A0), u' ').remove(QChar(0x2060));
+}
 }
 
 void TestSpectrumRow::stats_carryTheUnitOfTheValueAxis()
 {
     const QVector<double> v{ 1.0, 2.0, 3.0, 4.0, 5.0 };
-    const QString t = ss::text(ss::compute(channels(5), v), u"Jy/beam"_s, u"km/s"_s);
+    const QString t = plain(ss::text(ss::compute(channels(5), v), u"Jy/beam"_s, u"km/s"_s));
     QVERIFY(t.contains(u"Min=1 Jy/beam"_s));
     QVERIFY(t.contains(u"Max=5 Jy/beam"_s));
     QVERIFY(t.contains(u"Mean=3 Jy/beam"_s));
@@ -646,7 +652,7 @@ void TestSpectrumRow::stats_carryTheUnitOfTheValueAxis()
 void TestSpectrumRow::stats_noUnitWhenTheAxisNamesNone()
 {
     const QVector<double> v{ 1.0, 2.0, 3.0 };
-    const QString t = ss::text(ss::compute(channels(3), v), QString(), QString());
+    const QString t = plain(ss::text(ss::compute(channels(3), v), QString(), QString()));
     QVERIFY(t.contains(u"Min=1   "_s));
     QVERIFY(t.contains(u"\u222b=12"_s));
     QVERIFY(!t.contains(u"Jy"_s));
@@ -658,10 +664,11 @@ void TestSpectrumRow::stats_theIntegralIsInValueTimesAxisUnit()
     // sum 6 x channel width 2
     QCOMPARE(ss::compute(channels(3), v).integral, 12.0);
     QCOMPARE(ss::integralUnit(u"Jy/beam"_s, u"km/s"_s), u"Jy/beam\u00B7km/s"_s);
-    QVERIFY(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, u"km/s"_s)
+    QVERIFY(plain(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, u"km/s"_s))
                     .endsWith(u"\u222b=12 Jy/beam\u00B7km/s"_s));
     // Half a unit is no unit: the integral stays bare when the spectral axis names none.
-    QVERIFY(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, QString()).endsWith(u"\u222b=12"_s));
+    QVERIFY(plain(ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, QString()))
+                    .endsWith(u"\u222b=12"_s));
     QVERIFY(ss::integralUnit(QString(), u"km/s"_s).isEmpty());
 }
 
@@ -670,7 +677,8 @@ void TestSpectrumRow::stats_followShowAs()
     // The unit is read from the value-axis title, which Show as rewrites.
     const QVector<double> v{ 1.0, 3.0 };
     const auto unitIn = [&](const QString &title) {
-        return ss::text(ss::compute(channels(2), v), sr::writtenUnitOfAxisTitle(title), u"km/s"_s);
+        return plain(ss::text(ss::compute(channels(2), v), sr::writtenUnitOfAxisTitle(title),
+                              u"km/s"_s));
     };
     QVERIFY(unitIn(u"Intensity (Jy/beam)"_s).contains(u"Max=3 Jy/beam"_s));
     QVERIFY(unitIn(u"Intensity (K)"_s).contains(u"Max=3 K"_s));
@@ -693,6 +701,23 @@ void TestSpectrumRow::stats_numbersOfAKnownSpectrum()
     QCOMPARE(s.sigmaMad, 1.4826);
     // key spacing is 2 and the sum of the finite values 16
     QCOMPARE(s.integral, 32.0);
+}
+
+void TestSpectrumRow::stats_aLineBreaksOnlyBetweenStatistics()
+{
+    const QVector<double> v{ -3e-5, 2e-5, 1e-5 };
+    const QString t = ss::text(ss::compute(channels(3), v), u"Jy/beam"_s, u"km/s"_s);
+    // Qt's own line-break rules (UAX #14): every place a line may break is after an ordinary
+    // space, and those are only between statistics.
+    QTextBoundaryFinder breaks(QTextBoundaryFinder::Line, t);
+    int found = 0;
+    for (qsizetype at = breaks.toNextBoundary(); at > 0 && at < t.size();
+         at = breaks.toNextBoundary()) {
+        QVERIFY2(t.at(at - 1) == u' ', qPrintable(t.left(at) + u'|' + t.mid(at)));
+        ++found;
+    }
+    QCOMPARE(found, 7);   // N, Min, Max, Mean, RMS, Median, sigma, integral
+    QCOMPARE(plain(t).split(u"   "_s).at(1), u"Min=-3e-05 Jy/beam"_s);
 }
 
 void TestSpectrumRow::stats_allNaNIsSaidSo()
@@ -718,7 +743,7 @@ void TestSpectrumRow::rescale_aKeptCurveInTheOldUnitFollowsShowAs()
     QCOMPARE(title, u"Intensity (K)"_s);
     QVERIFY(qAbs(v[0] - 27.6242) < 1e-9);
     const auto stats = visivo::spectrumstats::compute({ 1.0, 2.0 }, v);
-    QVERIFY(visivo::spectrumstats::text(stats, sr::writtenUnitOfAxisTitle(title), u"km/s"_s)
+    QVERIFY(plain(visivo::spectrumstats::text(stats, sr::writtenUnitOfAxisTitle(title), u"km/s"_s))
                     .contains(u"Min=27.6242 K"_s));
 }
 

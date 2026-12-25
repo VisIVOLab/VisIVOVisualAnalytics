@@ -1,7 +1,10 @@
 #ifndef SPECTRUMSTATSTEXT_H
 #define SPECTRUMSTATSTEXT_H
 
+#include "app/ToolTipText.h"
+
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <algorithm>
@@ -86,23 +89,28 @@ inline QString integralUnit(const QString &valueUnit, const QString &axisUnit)
 }
 
 /// "N=…   Min=… Jy/beam   Max=… …   ∫=… Jy/beam·km/s". @p valueUnit is the unit of the value
-/// axis ("" when it names none), @p axisUnit that of the spectral axis.
+/// axis ("" when it names none), @p axisUnit that of the spectral axis. A narrow pane wraps the
+/// line between these items only (#1056).
 inline QString text(const Stats &s, const QString &valueUnit, const QString &axisUnit)
 {
     if (s.n == 0)
         return QStringLiteral("N=0 (all NaN)");
-    const auto num = [](double v) { return QString::number(v, 'g', 6); };
-    const auto withUnit = [&](double v, const QString &unit) {
-        return unit.isEmpty() ? num(v) : num(v) + QLatin1Char(' ') + unit;
+    QStringList items{ QStringLiteral("N=%1").arg(s.n) };
+    const auto add = [&items](const QString &label, double v, const QString &unit) {
+        QString item = label + QLatin1Char('=') + QString::number(v, 'g', 6);
+        if (!unit.isEmpty())
+            item += QLatin1Char(' ') + unit;
+        items << unbreakableText(item);
     };
-    QString t = QStringLiteral("N=%1   Min=%2   Max=%3   Mean=%4   RMS=%5   Median=%6   \u03c3(MAD)=%7")
-                        .arg(s.n)
-                        .arg(withUnit(s.min, valueUnit), withUnit(s.max, valueUnit),
-                             withUnit(s.mean, valueUnit), withUnit(s.rms, valueUnit),
-                             withUnit(s.median, valueUnit), withUnit(s.sigmaMad, valueUnit));
+    add(QStringLiteral("Min"), s.min, valueUnit);
+    add(QStringLiteral("Max"), s.max, valueUnit);
+    add(QStringLiteral("Mean"), s.mean, valueUnit);
+    add(QStringLiteral("RMS"), s.rms, valueUnit);
+    add(QStringLiteral("Median"), s.median, valueUnit);
+    add(QStringLiteral("\u03c3(MAD)"), s.sigmaMad, valueUnit);
     if (std::isfinite(s.integral))
-        t += QStringLiteral("   \u222b=%1").arg(withUnit(s.integral, integralUnit(valueUnit, axisUnit)));
-    return t;
+        add(QStringLiteral("\u222b"), s.integral, integralUnit(valueUnit, axisUnit));
+    return items.join(QStringLiteral("   "));
 }
 
 }  // namespace visivo::spectrumstats

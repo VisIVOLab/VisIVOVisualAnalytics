@@ -14,6 +14,16 @@
 
 namespace visivo {
 
+/// @p item (a label with its value and unit) as one piece for a word-wrapped label, so a line
+/// breaks only between items: its spaces become non-breaking ones, and a word joiner follows
+/// each "/", where Qt would otherwise split "Jy/beam".
+inline QString unbreakableText(QString item)
+{
+    item.replace(u' ', QChar(0x00A0));
+    item.replace(QStringLiteral("/"), QStringLiteral("/\u2060"));
+    return item;
+}
+
 inline QString wrappedToolTip(const QString &text, int maxLine = 64)
 {
     if (maxLine < 8 || text.size() <= maxLine || text.contains(u'\n'))
