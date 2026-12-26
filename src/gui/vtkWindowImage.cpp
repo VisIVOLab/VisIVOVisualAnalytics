@@ -1732,12 +1732,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
         this->requestWcsOverlayRender();
     });
 
-    // A left-drag changes the colour range; this is the way back. The R key does
-    // the same while the image has the focus.
+    // A left-drag changes the colour range; this is the way back.
     auto *actionResetDisplay = new QAction(u"Reset Display"_s, this);
     actionResetDisplay->setToolTip(
             u"Back to the linear stretch and the autoscaled colour range of the selected "
-            u"layer (a left-drag on the image changes the range). Key: R."_s);
+            u"layer (a left-drag on the image changes the range)."_s);
     ui->menuView->addAction(actionResetDisplay);
     QObject::connect(actionResetDisplay, &QAction::triggered, this,
                      &vtkWindowImage::resetDisplay);
@@ -1908,6 +1907,12 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(this->layers, &LayerListModel::modelReset, this, &vtkWindowImage::vtkRender);
     // A layer taken out changes what is drawn without changing any row's data.
     QObject::connect(this->layers, &LayerListModel::rowsRemoved, this, &vtkWindowImage::vtkRender);
+    // A layer added does not change the selection, so the Inspector's count (#1077) follows
+    // the list itself.
+    for (auto signal : { &QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved })
+        QObject::connect(this->layers, signal, this, &vtkWindowImage::refreshLayerCountRow);
+    QObject::connect(this->layers, &QAbstractItemModel::modelReset, this,
+                     &vtkWindowImage::refreshLayerCountRow);
     // The contour panel lists the layers (#578): a layer that goes takes its
     // contours with it, and the others keep their place when rows move.
     QObject::connect(this->layers, &LayerListModel::rowsInserted, this,
@@ -2212,10 +2217,6 @@ vtkSmartPointer<vtkInteractorStyleImage> vtkWindowImage::makeImageInteractorStyl
     style->dragFinished = [self]() {
         if (self)
             self->updateLUTCustomizer();   // an open range editor shows the new range
-    };
-    style->resetDisplay = [self]() {
-        if (self)
-            self->resetDisplay();
     };
     return style;
 }
@@ -4236,6 +4237,11 @@ void vtkWindowImage::refreshUnitAndBeamRows()
         m_activeLayerValueLabel->setToolTip(
                 VisivoTheme::wrappingToolTip(QFileInfo(selected).absoluteFilePath()));
     }
+    this->refreshLayerCountRow();
+}
+
+void vtkWindowImage::refreshLayerCountRow()
+{
     if (m_layerCountValueLabel)
         visivo::dock::styleValueLabel(
                 m_layerCountValueLabel,

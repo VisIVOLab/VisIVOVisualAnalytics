@@ -303,18 +303,7 @@ void vtkWindowImage::setPanelLayout(Layout layout)
         const double viewAspect = visivo::panels::aspectOf(
                 { viewport[0], viewport[1], viewport[2], viewport[3] }, ui->vtk ? ui->vtk->width() : 0,
                 ui->vtk ? ui->vtk->height() : 0);
-        visivo::panels::Box picture;   // x/y extent of every layer's picture
-        for (int row = 0; this->layers && row < this->layers->rowCount(); ++row) {
-            vtkImageSlice *slice = this->layers->getLayerActor(row);
-            const double *b = slice ? slice->GetBounds() : nullptr;
-            if (!b || !(b[1] > b[0]) || !(b[3] > b[2]))
-                continue;
-            if (picture.empty())
-                picture = { b[0], b[1], b[2], b[3] };
-            else
-                picture = { std::min(picture.x0, b[0]), std::max(picture.x1, b[1]),
-                            std::min(picture.y0, b[2]), std::max(picture.y1, b[3]) };
-        }
+        const visivo::panels::Box picture = this->layersPictureBox();
         auto *startCamera = first->GetActiveCamera();
         double focal[3];
         startCamera->GetFocalPoint(focal);
@@ -323,6 +312,7 @@ void vtkWindowImage::setPanelLayout(Layout layout)
                                                        focal[1], picture);
         this->m_panelZoomOut = 1.0;
         this->m_panelShift[0] = this->m_panelShift[1] = 0.0;
+        this->m_panelHomeShift[0] = this->m_panelHomeShift[1] = 0.0;
         this->m_panelFitKey.fill(-1.0);
         // The layers' own pictures are drawn by the panels from now on.
         this->stack->VisibilityOff();
@@ -395,7 +385,8 @@ void vtkWindowImage::releasePanels()
         auto *camera = first->GetActiveCamera();
         const visivo::panels::PlainView plain = visivo::panels::plainViewAfter(
                 camera->GetParallelScale(), this->m_panelStartScale,
-                { this->m_panelZoomOut, this->m_panelShift[0], this->m_panelShift[1] });
+                { this->m_panelZoomOut, this->m_panelShift[0] + this->m_panelHomeShift[0],
+                  this->m_panelShift[1] + this->m_panelHomeShift[1] });
         camera->SetParallelScale(plain.scale);
         double focal[3], position[3];
         camera->GetFocalPoint(focal);
@@ -410,6 +401,7 @@ void vtkWindowImage::releasePanels()
     }
     this->m_panelZoomOut = 1.0;
     this->m_panelShift[0] = this->m_panelShift[1] = 0.0;
+    this->m_panelHomeShift[0] = this->m_panelHomeShift[1] = 0.0;
     this->m_panelMaximised = -1;
     this->m_panelLayout = Layout::OneByOne;
     if (win) {
@@ -773,6 +765,54 @@ void vtkWindowImage::refitPanelCamera()
 {
     this->applyPanelFit(true);
     this->vtkRender();
+}
+
+visivo::panels::Box vtkWindowImage::layersPictureBox() const
+{
+    visivo::panels::Box picture;
+    for (int row = 0; this->layers && row < this->layers->rowCount(); ++row) {
+        vtkImageSlice *slice = this->layers->getLayerActor(row);
+        const double *b = slice ? slice->GetBounds() : nullptr;
+        if (!b || !(b[1] > b[0]) || !(b[3] > b[2]))
+            continue;
+        if (picture.empty())
+            picture = { b[0], b[1], b[2], b[3] };
+        else
+            picture = { std::min(picture.x0, b[0]), std::max(picture.x1, b[1]),
+                        std::min(picture.y0, b[2]), std::max(picture.y1, b[3]) };
+    }
+    return picture;
+}
+
+void vtkWindowImage::refitPanelsToPictures()
+{
+    auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
+    auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    const visivo::panels::Box picture = this->layersPictureBox();
+    if (!first || picture.empty())
+        return;
+    auto *camera = first->GetActiveCamera();
+    // As the panels entered on the whole pictures, centred, at the plain view's scale.
+    const bool fitted = this->m_fittedPose.parallelScale > 0.0;
+    this->m_panelStartScale = fitted ? this->m_fittedPose.parallelScale : camera->GetParallelScale();
+    this->m_panelKept = { picture.x1 - picture.x0, picture.y1 - picture.y0 };
+    this->m_panelZoomOut = 1.0;
+    this->m_panelShift[0] = this->m_panelShift[1] = 0.0;
+    const double centre[2] = { 0.5 * (picture.x0 + picture.x1), 0.5 * (picture.y0 + picture.y1) };
+    // Leaving the panels takes this back too: an untouched view is then the plain fit again.
+    for (int k = 0; k < 2; ++k)
+        this->m_panelHomeShift[k] = fitted ? centre[k] - this->m_fittedPose.focalPoint[k] : 0.0;
+    double focal[3], position[3];
+    camera->GetFocalPoint(focal);
+    camera->GetPosition(position);
+    for (int k = 0; k < 2; ++k) {
+        position[k] += centre[k] - focal[k];
+        focal[k] = centre[k];
+    }
+    camera->SetFocalPoint(focal);
+    camera->SetPosition(position);
+    camera->SetParallelScale(this->m_panelStartScale);
+    this->applyPanelFit(true);
 }
 
 void vtkWindowImage::applyPanelFit(bool force)

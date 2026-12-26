@@ -1448,7 +1448,9 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             self->leaveRaytraced(error);   // nothing to draw it from
             return;
         }
-        self->m_rtView->setCamera(camera);
+        // Linked views share one camera: it is taken as it is there.
+        self->m_rtView->setCamera(self->linkedWithPeers() ? camera
+                                                          : self->m_rtView->entryCamera(camera));
         self->m_rtView->refresh();
         self->m_renderStack->setCurrentWidget(self->m_rtView);
     });

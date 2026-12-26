@@ -292,9 +292,12 @@ the cube viewer):
   scroll. The cube's 2-D panes and the compare panes work the same way. With a
   tool armed (Region, Ruler, Annotate, Probe) a Shift-drag belongs to the tool and does
   not pan.
-- *View ▸ Reset Display* (or the R key while the image has the focus) brings the
-  selected layer back to a linear stretch and to the autoscaled range it opened
-  with. The colour map, the opacity and the camera are kept.
+- *View ▸ Reset Display* brings the selected layer back to a linear stretch and
+  to the autoscaled range it opened with. The colour map, the opacity and the
+  camera are kept.
+- `r` or *Shift+R*, with the image focused, fits the whole image inside the axes
+  again, in every panel when *Panels* is on. Linked views follow. The colour range
+  is kept.
 
 The colour bar's labels are the data values at five evenly spaced places along it, for
 every scale (Linear, Log, Sqrt, Square, Power). A scale that crowds most of the colours into a

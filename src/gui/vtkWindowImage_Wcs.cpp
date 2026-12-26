@@ -1,4 +1,6 @@
 #include "vtkWindowImage.h"
+
+#include "CameraFraming.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
@@ -30,6 +32,7 @@
 #include "vtkLegendScaleActorWCS.h"
 #include "wcs.h"
 
+#include <vtkRenderWindowInteractor.h>
 #include <vtkCamera.h>
 #include <vtkAxisActor2D.h>
 #include <vtkContourTriangulator.h>
@@ -235,6 +238,27 @@ bool vtkWindowImage::refitImageViewIfUntouched()
     this->m_lodCameraWatch.adopt(this->imageCameraPose());
     this->m_linkCameraTracker.adopt(this->imageCameraPose());
     return true;
+}
+
+void vtkWindowImage::resetImageView()
+{
+    if (this->panelsActive())
+        this->refitPanelsToPictures();
+    else
+        this->fitImageView();
+    // The frame tells the camera moved: linked views and the tile stream follow.
+    this->vtkRender();
+}
+
+bool vtkWindowImage::onImageChar(vtkObject *caller, unsigned long, void *)
+{
+    auto *iren = vtkRenderWindowInteractor::SafeDownCast(caller);
+    if (!iren
+        || !visivo::framing::isCameraResetKey(iren->GetKeyCode(),
+                                              iren->GetControlKey() || iren->GetAltKey()))
+        return false;
+    this->resetImageView();
+    return true;   // the style's own "r" never sees it
 }
 
 void vtkWindowImage::noteWcsDrawn(double left, double bottom, double top)

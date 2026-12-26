@@ -355,7 +355,9 @@ The Local and the Remote view open with the same camera, facing the front of the
 cube, and switching between them keeps the camera: rotation and zoom carry over
 in both directions. The *Camera* presets (Front, Back, Left, Right, Top, Bottom)
 turn the Remote and ray-traced views too, and `r`, with the 3-D view focused, fits
-the cube again in all three, keeping the direction you look in. One notch of the mouse wheel
+the cube again in all three, keeping the direction you look in. Turning on the ray-traced
+view fits the cube the same way, unless you have zoomed or panned the view you come from
+or the windows are linked. One notch of the mouse wheel
 zooms by the same amount in every 3-D view, ray-traced included; a trackpad
 zooms in proportion to the scroll. A Remote view on an older backend gets the
 same factor but draws it with a slightly different perspective.

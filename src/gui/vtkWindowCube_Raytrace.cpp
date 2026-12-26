@@ -470,7 +470,8 @@ void vtkWindowCube::setRaytraced(bool on)
         }
         // Only for the answer taken: a stale one must not say whose coordinates these are.
         self->m_rtFromRemote = fromRemote;
-        self->m_rtView->setCamera(camera);
+        // Linked views share one camera: it is taken as it is there.
+        self->m_rtView->setCamera(self->m_linkViews ? camera : self->m_rtView->entryCamera(camera));
         self->m_rtView->refresh();
         self->m_renderStack->setCurrentWidget(self->m_rtView);
     });

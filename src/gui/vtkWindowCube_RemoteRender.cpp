@@ -893,12 +893,16 @@ void vtkWindowCube::applyCameraForLocal()
             this->m_cameraForLocalShape, this->m_cube3dShape);
     // The session's late answer reaches the ray-traced form of this view too, unless
     // that was turned meanwhile.
+    // As the view took it on entry (framed, or as carried when linked).
     const bool rtUntouched = this->localRaytracedOnScreen()
-            && this->m_rtView->camera() == this->m_carriedCamera;
+            && (this->m_rtView->camera() == this->m_carriedCamera
+                || this->m_rtView->camera() == this->m_rtView->entryCamera(this->m_carriedCamera));
     this->setLocalViewCamera(camera, /*userMove=*/false);
     this->m_carriedCamera = this->localViewCamera();
     if (rtUntouched)
-        this->m_rtView->setCamera(this->m_carriedCamera);
+        this->m_rtView->setCamera(this->m_linkViews
+                                          ? this->m_carriedCamera
+                                          : this->m_rtView->entryCamera(this->m_carriedCamera));
 }
 
 void vtkWindowCube::scheduleRemoteCameraSnapshot()
