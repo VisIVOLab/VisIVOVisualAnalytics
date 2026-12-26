@@ -91,6 +91,8 @@ public:
     void retone();
     double autoExposure() const;
     void setOverlayShown(bool box, bool colourbar);
+    /// The window's raster 3-D views have an orientation marker: this view shows it too.
+    void setAxesMarker(bool on);
     /// Logical pixels at the bottom of the window's other 3-D views that a strip covers (the
     /// channel slider): this view has no strip, but frames its picture as they do, so that a
     /// switch between them does not move it (issue #1054). Stills and movies stay centred.

@@ -16,7 +16,7 @@ WebSocket protocol
 
 * Client → server: JSON text frames. Each is one command. Examples:
   ``{"type": "rotate", "d_azimuth": 5.0, "d_elevation": -1.2}``
-  ``{"type": "zoom",   "factor": 1.1}``
+  ``{"type": "zoom",   "factor": 1.21, "dolly": true}``
   ``{"type": "request_frame"}``
   ``{"type": "keepalive"}``
 * Server → client: binary frames are JPEG bytes (one frame per message).

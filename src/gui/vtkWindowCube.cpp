@@ -91,6 +91,7 @@
 #include "ProductPaneDisplay.h"
 #include "RaytraceOverlay.h"
 #include "RaytraceViewport.h"
+#include "OrbitPath.h"
 #include "VolumeColorbar.h"
 #include "ColourBarColumn.h"
 #include "LutColourBar.h"
@@ -4607,9 +4608,13 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         const bool fromRemote = std::exchange(this->m_remoteViewIsUsers, false);
         // Local now: no attempt to bring the remote stream back behind it.
         this->cancelRemoteReconnect();
-        if (this->m_renderStack) {
-            this->m_renderStack->setCurrentIndex(0);
-        }
+        // A ray-traced view turned from the Remote one: the Local view takes its camera.
+        const QJsonObject turned =
+                this->m_rtView && this->m_rtFromRemote && this->m_renderStack
+                        && this->m_renderStack->currentWidget() == this->m_rtView
+                ? this->m_rtView->camera()
+                : QJsonObject();
+        this->showLocalRenderPage();
         this->setEffectiveRenderMode(RenderMode::Local);
         this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
         // The threshold is kept across the switch: the local pipeline takes
@@ -4624,8 +4629,15 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         ui->vtkCube->renderWindow()->Render();
         this->applyDeferredPreviewWhenLocal();
         // The view carries on from where the backend's was (issue #1051).
-        if (fromRemote)
+        if (!turned.isEmpty())
+            this->setLocalViewCamera(
+                    visivo::remote::reframedCamera(
+                            visivo::remote::resampledCamera(turned, {}, this->m_displaySampling),
+                            this->raytracedViewShape(), this->m_cube3dShape),
+                    /*userMove=*/true);
+        else if (fromRemote)
             this->takeRemoteCameraToLocal();
+        this->restoreRaytraced();   // as the user left it (issue #1064)
         // Going back to Local CANCELS a switch that was still negotiating —
         // BEFORE the disconnect below, which emits Disconnected synchronously
         // and whose handler clears this very flag, so anything gated on it
@@ -12596,6 +12608,18 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             if (nonActive)
                 return true;                    // no wheel-zoom on an idle pane
         }
+    }
+
+    // The Local 3-D view's wheel: VTK's Qt adapter gives one step per whole notch (120) and
+    // none for less, the other 3-D views a zoom proportional to the delta (issue #1066).
+    if (et == QEvent::Wheel && watched == ui->vtkCube) {
+        const double delta = static_cast<QWheelEvent *>(event)->angleDelta().y();
+        if (delta != 0.0)
+            this->setLocalViewCamera(
+                    visivo::dollyCamera(this->localViewCamera(),
+                                        visivo::framing::wheelZoomFactor(delta)),
+                    /*userMove=*/true);
+        return true;
     }
 
     // Deferred re-fit on resize (the render window hasn't adopted the new size yet).

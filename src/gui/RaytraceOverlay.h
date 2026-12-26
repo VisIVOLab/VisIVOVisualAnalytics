@@ -29,6 +29,9 @@ struct RaytraceOverlay
 {
     bool box = true;
     bool colourbar = true;
+    /// The orientation marker in the bottom left corner, as the raster views have it. Set
+    /// by the views on screen only, not by stills and movie frames (issue #1065).
+    bool axes = false;
     /// The bar is not drawn on the picture: it stands in the strip beside the view
     /// (ColourBarColumn), fed from raytraceBarLook(), and a saved still gets the
     /// strip added (withBarStrip). Never over the data (#682).

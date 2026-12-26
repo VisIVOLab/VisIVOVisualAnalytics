@@ -958,6 +958,7 @@ void ParticleGLView::paintGL()
     // itself does not say so.
     visivo::RaytraceOverlay shown = overlay();
     shown.axisFromBottom = axisFromBottom();
+    shown.axes = m_axesMarker;
     visivo::paintRaytraceOverlay(painter,
                                  QRectF(rect.x() / dpr, rect.y() / dpr, rect.width() / dpr,
                                         rect.height() / dpr),

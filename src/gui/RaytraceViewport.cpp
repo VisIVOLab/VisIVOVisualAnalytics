@@ -414,6 +414,11 @@ visivo::RaytraceOverlay RaytraceViewport::overlay() const
     return o;
 }
 
+void RaytraceViewport::setAxesMarker(bool on)
+{
+    m_gl->setAxesMarker(on);
+}
+
 void RaytraceViewport::showFallback()
 {
     QImage image = m_fallbackImage.convertToFormat(QImage::Format_RGB32);
@@ -422,6 +427,7 @@ void RaytraceViewport::showFallback()
         // The bar as large, on screen, as over the GPU view.
         o.scale = double(image.height()) / m_image->height();
         o.axisFromBottom = m_fallbackAxis;
+        o.axes = m_gl->axesMarker();
         QPainter painter(&image);
         visivo::paintRaytraceOverlay(painter, QRectF(image.rect()), m_fallbackCamera, o);
     }
@@ -975,9 +981,9 @@ bool RaytraceViewport::eventFilter(QObject *watched, QEvent *event)
         return true;
     case QEvent::Wheel: {
         showGl();
-        // A wheel notch (120) is about ×1.2; a burst is capped.
-        const double factor = std::clamp(
-                std::pow(1.0015, static_cast<QWheelEvent *>(event)->angleDelta().y()), 0.8, 1.25);
+        // The zoom of the raster views, so a change of view mode does not change the wheel.
+        const double factor = visivo::framing::wheelZoomFactor(
+                static_cast<QWheelEvent *>(event)->angleDelta().y());
         m_camera = visivo::dollyCamera(m_camera, factor);
         emit cameraChanged(m_camera);
         redraw(false);

@@ -2288,7 +2288,8 @@ protected:
     /// world box the cube spans in its coordinates; an empty box: the full
     /// cube's voxel coordinates, the backend view's. Without a camera,
     /// `error` is the line for the status bar.
-    void raytraceCamera(std::function<void(const QJsonObject &camera, const QString &error)> done);
+    void raytraceCamera(std::function<void(const QJsonObject &camera, bool fromRemote,
+                                           const QString &error)> done);
     /// The camera the backend's view is drawn from now (GET /v1/render/{id}/camera,
     /// answered after the commands sent before it), in the cube's own voxels.
     /// `feature` (plural) and `what` (singular, with its article) name what
@@ -2324,6 +2325,9 @@ protected:
     QPointer<RaytraceOutput> m_rtOutput;
     int m_rtPreviousPage{ 0 };                ///< the stack's page before it
     bool m_rtFromRemote{ false };             ///< its camera came from the backend view
+    /// The user's choice of the ray-traced light, kept while a Remote view is on show in
+    /// its place (issue #1064).
+    bool m_rtWanted{ false };
     quint64 m_rtCameraRequest{ 0 };           ///< the camera request the view waits for
     QList<QPair<QString, int>> m_rtFields;    ///< the volume's other fields, by index
     /// Every field of the source (name, reference), this one included, and
@@ -5690,6 +5694,13 @@ protected:
     /// The pane shape the ray-traced view's camera is seen in: that view never re-frames it, so
     /// this is the shape it goes with when it leaves (issue #1059).
     visivo::framing::ViewShape raytracedViewShape() const;
+    /// The ray-traced view entered from the Local one is the page on show.
+    bool localRaytracedOnScreen() const;
+    /// The Local view's page: its ray-traced form stays if it is on show.
+    void showLocalRenderPage();
+    /// Ticks the ray-traced light again when the user had it on (a change of view
+    /// cleared it).
+    void restoreRaytraced();
     /// The replacement's create failed: stay in Remote, on the remote page,
     /// and try again or offer Reconnect with @p why.
     void failRemoteReplacement(const QString &why);

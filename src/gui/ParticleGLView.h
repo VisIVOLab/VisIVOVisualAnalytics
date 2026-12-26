@@ -122,6 +122,10 @@ public:
     void settle();
     double autoExposure() const { return m_autoExposure; }
     void setOverlayShown(bool box, bool colourbar);
+    /// The orientation marker in the corner of the view (not of what overlay() gives to
+    /// stills and movies).
+    void setAxesMarker(bool on) { m_axesMarker = on; update(); }
+    bool axesMarker() const { return m_axesMarker; }
     /// The box and colour bar of the picture as graded now (the stills and
     /// movie frames get the same).
     visivo::RaytraceOverlay overlay() const;
@@ -186,6 +190,7 @@ private:
     std::array<double, 6> m_bounds{};
     bool m_hasBounds{ false };
     bool m_showBox{ true };
+    bool m_axesMarker{ false };
     bool m_showBar{ true };
 
     std::unique_ptr<QOpenGLShaderProgram> m_splat;

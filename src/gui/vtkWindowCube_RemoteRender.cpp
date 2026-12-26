@@ -28,6 +28,7 @@
 #include "RemoteCameraPreset.h"
 #include "RemoteLevels.h"
 #include "RegionPlaneDrawing.h"
+#include "RaytraceViewport.h"
 #include "RemoteRenderWidget.h"
 #include "RenderSessionCalls.h"
 #include "RemoteSessionRecovery.h"
@@ -413,8 +414,7 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
         this->m_remoteSwitchProgressTimer->stop();
     // Back to the Local page: the badge alone said "Local" while the stack could
     // still be showing the (frameless) remote page.
-    if (this->m_renderStack)
-        this->m_renderStack->setCurrentIndex(0);
+    this->showLocalRenderPage();
     // …and the channel slider with it. It is reparented onto whichever render
     // widget is visible, so a negotiation that reconnected a retained session
     // moved it onto the remote widget; aborting without moving it back left the
@@ -451,6 +451,7 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
     this->m_carryCameraToRemote = false;
     if (std::exchange(this->m_remoteViewIsUsers, false))
         this->takeRemoteCameraToLocal();
+    this->restoreRaytraced();
 }
 
 void vtkWindowCube::showRenderModeChoice(RenderMode mode)
@@ -890,8 +891,14 @@ void vtkWindowCube::applyCameraForLocal()
             visivo::remote::resampledCamera(std::exchange(this->m_cameraForLocal, {}), {},
                                             this->m_displaySampling),
             this->m_cameraForLocalShape, this->m_cube3dShape);
+    // The session's late answer reaches the ray-traced form of this view too, unless
+    // that was turned meanwhile.
+    const bool rtUntouched = this->localRaytracedOnScreen()
+            && this->m_rtView->camera() == this->m_carriedCamera;
     this->setLocalViewCamera(camera, /*userMove=*/false);
     this->m_carriedCamera = this->localViewCamera();
+    if (rtUntouched)
+        this->m_rtView->setCamera(this->m_carriedCamera);
 }
 
 void vtkWindowCube::scheduleRemoteCameraSnapshot()
