@@ -7,8 +7,13 @@
 // windows build it from here, so they are the same strip by construction: the same
 // height, margins, spacing, glyphs and styles. What a window links, and what each chip
 // gates, is the window's; the strip only draws the controls and reports clicks.
+//
+// Controls that do not fit are folded rather than squeezed over each other (#1061): chips
+// and action buttons, then the Linked button, move into a "⋯" menu; a segmented toggle of
+// the window's becomes a drop-down reading its current segment; a label is left out.
 
 #include <QList>
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 
@@ -16,9 +21,13 @@
 
 class QAction;
 class QHBoxLayout;
+class QLayoutItem;
+class QMenu;
 class QResizeEvent;
 class QToolButton;
 class SegmentedToggle;
+
+class FoldSlot;
 
 class PaneToolbar : public QWidget
 {
@@ -46,8 +55,9 @@ public:
     /// The split direction the strip shows now (the "2" glyph, tooltip and action).
     bool stacked() const { return m_stacked; }
 
-    /// A window-specific widget between the 1/2/4 toggle and the Linked button (the
-    /// cube's 3D/2D switch). Reparented into the strip.
+    /// A window-specific widget between the 1/2/4 toggle and the Linked button (the image
+    /// window's Mode strips). Reparented into the strip; showing and hiding it stays the
+    /// window's. When narrow, the ones added last are folded first.
     void addWindowWidget(QWidget *w);
     /// A facet chip after the Linked button (and after the chips added before). Returns it.
     QToolButton *addChip(const Chip &chip);
@@ -85,7 +95,12 @@ public:
 
     int itemCount() const;
 
+    /// The width with everything shown, and with everything folded.
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
 protected:
+    bool event(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
 
 signals:
@@ -95,6 +110,24 @@ signals:
     void splitFlipRequested();
 
 private:
+    FoldSlot *makeSlot(QWidget *content);
+    /// The slots in the order they give way.
+    QList<FoldSlot *> foldOrder() const;
+    /// The width the strip needs with the slots of @p folded folded.
+    int widthWith(const QList<FoldSlot *> &folded) const;
+    /// Folds what does not fit in the strip's width, and unfolds what fits again.
+    void refold();
+    void fillMoreMenu();
+
+    QList<FoldSlot *> m_windowSlots;
+    QList<FoldSlot *> m_actionSlots;    ///< chips and action buttons, in add order
+    FoldSlot *m_linkedSlot{ nullptr };
+    FoldSlot *m_readoutSlot{ nullptr };
+    QLayoutItem *m_stretch{ nullptr };
+    QToolButton *m_more{ nullptr };     ///< "⋯", put in the strip when first needed
+    QMenu *m_moreMenu{ nullptr };
+    bool m_folding{ false };
+
     void showLayout(int panes, bool stacked);   ///< setLayoutState without touching maximised
 
     QHBoxLayout *m_layout{ nullptr };

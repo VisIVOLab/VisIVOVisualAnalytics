@@ -29,6 +29,7 @@
 #include "ColourBarColumn.h"
 #include "PaneGrid.h"
 #include "PaneToolbar.h"
+#include "theme/SegmentedToggle.h"
 #include "app/LayerSelection.h"
 #include "ui_vtkWindowImage.h"
 
@@ -156,8 +157,10 @@ void vtkWindowImage::buildPanelsChrome()
     toolbar->linkedButton()->hide();   // until bound
     // The interaction mode (Pan / Probe / Region / Ruler / Annotate) and its hint sit in the same
     // row, to the right of 1 / 2 / 4, where the cube window has its 3D / 2D switch.
-    if (this->m_modeRow)
-        toolbar->addWindowWidget(this->m_modeRow);
+    for (QWidget *w : std::initializer_list<QWidget *>{
+                 this->m_modeLabel.data(), this->m_modeStrip.data(),
+                 this->m_regionShapeStrip.data(), this->m_modeHint.data() })
+        toolbar->addWindowWidget(w);
     ui->viewerVLayout->insertWidget(0, toolbar);
     // The same gap under the strip as the cube window leaves (its column spaces them by 8): the
     // strip no longer touches the view below it (#883).

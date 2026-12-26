@@ -54,7 +54,11 @@ for regions, [Regions](../use-cases/04-regions.md).
   full text is in the tooltip.
 - *Command bar*: the dataset path (▼ for recent datasets), the ⌘K search
   field, the *CUBE · W×H×D* tag (click it for the FITS header; *Edit…* there
-  writes a corrected copy) and the backend chip.
+  writes a corrected copy) and the backend chip. In a narrow window the path and the
+  search field shorten; the full path is in the tooltip,
+  and right-click ▸ *Copy full path* copies it.
+- *Pane row* (above the panes: *1 / 2 / 4*, *Linked*, the link chips and the cursor
+  readout): what does not fit moves into a *⋯* menu at the end of the row.
 - *Status bar*: the data state (*Preview*, *Loading full resolution…*, *Full
   resolution*), the WCS status (OK, repaired, degraded) and the *Sanity* badge
   (NaN fraction and metadata consistency). While a map or the PV diagram is

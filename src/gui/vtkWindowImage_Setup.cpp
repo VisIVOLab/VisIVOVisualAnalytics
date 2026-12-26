@@ -698,22 +698,16 @@ void vtkWindowImage::setupViewerToolbar()
 
 void vtkWindowImage::setupModeStrip()
 {
-    // The strip lives in the pane toolbar, to the right of 1 / 2 / 4 (buildPanelsChrome puts
-    // it there), so the image window has the cube window's one control row. Until then it
-    // is a plain child of the window.
-    auto *row = new ShrinkableRow(this);
-    m_modeRow = row;
-    auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);   // the pane toolbar's own spacing
-
-    auto *label = new QLabel(u"Mode"_s, row);
+    // These controls live in the pane toolbar, to the right of 1 / 2 / 4 (buildPanelsChrome
+    // puts them there, one by one, so a narrow strip can fold them), so the image window has
+    // the cube window's one control row. Until then they are plain children of the window.
+    auto *label = new QLabel(u"Mode"_s, this);
+    m_modeLabel = label;
     label->setStyleSheet(
             QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;")
                     .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-    layout->addWidget(label);
 
-    m_modeStrip = new SegmentedToggle(row);
+    m_modeStrip = new SegmentedToggle(this);
     m_modeStrip->addItem(u"Pan"_s,
                          u"No tool armed: drag with the left button to set the colour range, "
                          u"with Shift held or the middle button to pan; wheel to zoom."_s);
@@ -724,9 +718,8 @@ void vtkWindowImage::setupModeStrip()
                                      u"Tools ▸ Measure chooses which."_s);
     m_modeStrip->addItem(u"Annotate"_s, u"Place a text annotation on the image."_s);
     m_modeStrip->setCurrentIndex(0);
-    layout->addWidget(m_modeStrip);
 
-    m_regionShapeStrip = new SegmentedToggle(row);
+    m_regionShapeStrip = new SegmentedToggle(this);
     m_regionShapeStrip->addItem(u"Box"_s, u"Rectangular region."_s);
     m_regionShapeStrip->addItem(u"Circle"_s, u"Circular region."_s);
     m_regionShapeStrip->addItem(u"Poly"_s, u"Polygon region: click the vertices."_s);
@@ -739,18 +732,16 @@ void vtkWindowImage::setupModeStrip()
     // Only meaningful while Region is armed — a shape picker for a mode you are
     // not in is a control that does nothing.
     m_regionShapeStrip->setVisible(false);
-    layout->addWidget(m_regionShapeStrip);
 
     // Dropped whole, not wrapped or cut to "c…", when the window is narrow: the hint is the
     // first thing to go (its tooltip and the in-view prompt keep the text).
-    auto *modeHint = new ElidedLabel(row);
+    auto *modeHint = new ElidedLabel(this);
     modeHint->setWholeOrNothing(true);
     m_modeHint = modeHint;
     m_modeHint->setStyleSheet(
             QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',monospace;"
                            "font-size:10px;")
                     .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-    layout->addWidget(m_modeHint, 1);
 
     QObject::connect(m_modeStrip, &SegmentedToggle::currentIndexChanged, this,
                      [this](int index) {

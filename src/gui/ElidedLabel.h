@@ -61,21 +61,4 @@ private:
     bool m_wholeOrNothing = false;
 };
 
-// ShrinkableRow — a row of controls that may be clipped rather than widen its parent.
-//
-// The controls keep their own minimum widths, so the row's layout would report their sum as
-// the least the window may be. A toolbar that is only a plain layout (PaneToolbar) passes
-// that up to the window. This row reports no minimum width, so the window decides how
-// narrow it gets and the right-hand end of the row is cut off instead.
-class ShrinkableRow : public QWidget
-{
-public:
-    using QWidget::QWidget;
-
-    QSize minimumSizeHint() const override
-    {
-        return QSize(0, QWidget::minimumSizeHint().height());
-    }
-};
-
 #endif // ElidedLabel_h

@@ -32,6 +32,9 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   image does; *Region* adds a shape strip (*Box*, *Circle*, *Poly*,
   *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects,
   and the same text shows over the image while the tool is armed (*Esc* cancels it).
+  Where the row is too narrow (both side panels open in a small window), the hint is left
+  out first, then the shape strip and the mode strip become drop-downs that read the
+  armed choice.
   Every tool that takes the pointer is in ONE group, so arming one turns off the one before
   and the strip and the Inspector buttons always agree: the region shapes, *Pixel Probe*,
   *Profile*, *Ruler*, *Angle*, a text or arrow being placed, and the VLKB overlay picks.
