@@ -1,7 +1,11 @@
 #include "VisivoTheme.h"
+#include "../ElidedLabel.h"
 #include "app/DatasetName.h"
 #include "app/ToolTipText.h"
 
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QAction>
 #include <QApplication>
 #include <QAbstractItemView>
 #include <QComboBox>
@@ -709,19 +713,13 @@ QWidget *makeViewerToolbar(const ViewerToolbarSpec &spec,
             : spec.displayName.trimmed();
 
     if (!dirText.isEmpty()) {
-        // Long paths are elided in the middle, and the label is given a hard
-        // maximum width. A file opened from a deep working directory used to
-        // push the search field and the backend chip off the right-hand edge of
-        // the window — the bar has a fixed set of controls and the path is the
-        // only part of it that can be any length.
-        //
-        // Elision is by WIDTH, not by counting characters: a path of three
-        // components can still be 300 characters wide, and cutting on
-        // separators mangles a Windows root ("C:/…") or a UNC prefix. Qt's own
-        // elision leaves whatever fits and puts the ellipsis in the middle,
-        // whatever the separators are.
+        // Long paths are elided in the middle, to the width the bar has left, and
+        // never wider than this: the path is the part of the bar that can be any
+        // length, so it gives way first in a narrow window (#1061). Elision is by
+        // width, not by cutting on separators, which mangles "C:/…" or a UNC
+        // prefix.
         constexpr int kMaxPathWidth = 340;
-        auto *dir = new QLabel(pill);
+        auto *dir = new ElidedLabel(pill, Qt::ElideMiddle);
         dir->setMaximumWidth(kMaxPathWidth);
         dir->setToolTip(wrappingToolTip(spec.filePath));
         dir->setStyleSheet(
@@ -729,28 +727,28 @@ QWidget *makeViewerToolbar(const ViewerToolbarSpec &spec,
                         "color: %1; font-family: 'JetBrains Mono', 'SF Mono', monospace; "
                         "font-size: 11px;")
                         .arg(QLatin1StringView(kOnSurfaceVariant())));
-        dir->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        // Elided with the label's OWN metrics, and only after the stylesheet
-        // has been applied and polished: the font that ends up in use is
-        // whichever of the CSS family list this machine actually has, and
-        // measuring a font constructed by name here would elide against a
-        // different one — cutting the path early on a machine without
-        // JetBrains Mono, or overshooting the width on one with it.
-        dir->ensurePolished();
-        dir->setText(dir->fontMetrics().elidedText(dirText, Qt::ElideMiddle, kMaxPathWidth));
+        dir->setText(dirText);
         pillLayout->addWidget(dir);
     }
 
-    auto *file = new QLabel(fileText.isEmpty() ? spec.filePath : fileText, pill);
+    auto *file = new ElidedLabel(pill, Qt::ElideMiddle);
+    file->setText(fileText.isEmpty() ? spec.filePath : fileText);
     file->setStyleSheet(
             QStringLiteral(
                     "color: %1; font-family: 'JetBrains Mono', 'SF Mono', monospace; "
                     "font-size: 11px; font-weight: 600;")
                     .arg(QLatin1StringView(kOnSurface())));
-    file->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    if (named)
-        file->setToolTip(wrappingToolTip(spec.filePath));
+    file->setToolTip(wrappingToolTip(spec.filePath));
     pillLayout->addWidget(file);
+
+    // The labels are elided as drawn, so their text cannot be selected: a
+    // right-click copies the whole path instead.
+    auto *copyPath = new QAction(QStringLiteral("Copy full path"), pill);
+    QObject::connect(copyPath, &QAction::triggered, pill, [path = fi.filePath()]() {
+        QGuiApplication::clipboard()->setText(path);
+    });
+    pill->addAction(copyPath);
+    pill->setContextMenuPolicy(Qt::ActionsContextMenu);
 
     hbox->addWidget(pill);
 
@@ -780,7 +778,9 @@ QWidget *makeViewerToolbar(const ViewerToolbarSpec &spec,
         search->setCursor(Qt::PointingHandCursor);
         search->setText(QStringLiteral("⌕   Search datasets, tools, products…        ⌘K"));
         search->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        search->setFixedWidth(420);
+        // 420 px when there is room, less in a narrow window.
+        search->setMinimumWidth(120);
+        search->setMaximumWidth(420);
         search->setStyleSheet(
                 QStringLiteral(
                         "QToolButton {"
@@ -793,7 +793,7 @@ QWidget *makeViewerToolbar(const ViewerToolbarSpec &spec,
                              QLatin1StringView(kOnSurfaceVariant()),
                              QLatin1StringView(kOutline()),
                              QLatin1StringView(kPrimary())));
-        hbox->addWidget(search);
+        hbox->addWidget(search, 100);   // takes the room up to its maximum first
         // Reuse the "command" slot so WorkspaceChrome wires it to openCommandPalette.
         if (out) out->command = search;
     }

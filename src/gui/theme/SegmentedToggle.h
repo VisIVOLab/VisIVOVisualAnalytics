@@ -68,6 +68,10 @@ public:
 
     int count() const;
 
+    /// The segments' buttons, in the order they were added (the drop-down a narrow pane
+    /// toolbar shows in the toggle's place mirrors them).
+    QList<QAbstractButton *> buttons() const;
+
     /// Less padding in each segment (3 px a side instead of 8), for a toggle that
     /// sits in the value column of a dock row, where "Composite | MIP | MinIP"
     /// has 164 px and would otherwise need 170. makeKeyValueRow() sets it.
@@ -78,6 +82,8 @@ signals:
     /// Fires on ANY segment click, including re-clicking the already-selected one
     /// (currentIndexChanged does not) — used for "second click inverts" behaviour.
     void segmentClicked(int index);
+    /// The selection, a label or an enable state changed, also silently (clearSelection()).
+    void looksChanged();
 
 private:
     void applyStyle();

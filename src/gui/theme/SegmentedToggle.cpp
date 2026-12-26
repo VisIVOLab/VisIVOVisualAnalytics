@@ -34,6 +34,11 @@ int SegmentedToggle::count() const
     return m_group ? static_cast<int>(m_group->buttons().size()) : 0;
 }
 
+QList<QAbstractButton *> SegmentedToggle::buttons() const
+{
+    return m_group->buttons();
+}
+
 void SegmentedToggle::addItem(const QString &label, const QString &toolTip)
 {
     auto *btn = new QToolButton(this);
@@ -115,6 +120,7 @@ void SegmentedToggle::setItemLabel(int index, const QString &label)
 {
     if (auto *btn = qobject_cast<QAbstractButton *>(m_group->button(index)))
         btn->setText(label);
+    emit looksChanged();
 }
 
 void SegmentedToggle::setItemIcon(int index, const QIcon &icon)
@@ -131,6 +137,7 @@ void SegmentedToggle::setItemEnabled(int index, bool enabled, const QString &dis
         return;
     btn->setEnabled(enabled);
     btn->setToolTip(enabled ? enabledToolTip : disabledToolTip);
+    emit looksChanged();
 }
 
 void SegmentedToggle::setCurrentIndex(int index)
@@ -264,4 +271,5 @@ void SegmentedToggle::refreshSegmentLooks()
         auto *btn = buttons.at(i);
         btn->setStyleSheet(i == m_currentIndex ? sel : unsel);
     }
+    emit looksChanged();
 }
