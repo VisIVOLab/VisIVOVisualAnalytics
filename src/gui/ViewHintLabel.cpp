@@ -2,6 +2,7 @@
 
 #include <QEvent>
 #include <QGraphicsDropShadowEffect>
+#include <QTimer>
 
 #include <algorithm>
 
@@ -36,7 +37,7 @@ ViewHintLabel::ViewHintLabel(QWidget *parent)
     hide();
 }
 
-void ViewHintLabel::showOn(QWidget *host, const QString &text)
+void ViewHintLabel::showOn(QWidget *host, const QString &text, std::function<QMargins()> margins)
 {
     if (!host || text.isEmpty()) {
         clearHint();
@@ -49,6 +50,7 @@ void ViewHintLabel::showOn(QWidget *host, const QString &text)
         setParent(host);
         host->installEventFilter(this);
     }
+    m_margins = std::move(margins);
     setText(text);
     place();
     show();
@@ -62,8 +64,11 @@ void ViewHintLabel::clearHint()
 
 bool ViewHintLabel::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == m_host && event->type() == QEvent::Resize && isVisible())
+    if (watched == m_host && event->type() == QEvent::Resize && isVisible()) {
         place();
+        // The plot is laid out after the view has its new size.
+        QTimer::singleShot(0, this, &ViewHintLabel::place);
+    }
     return QLabel::eventFilter(watched, event);
 }
 
@@ -71,11 +76,18 @@ void ViewHintLabel::place()
 {
     if (!m_host)
         return;
-    // As wide as its words, up to the view's width; two lines when it is narrower.
-    const int room = std::max(40, m_host->width() - 2 * kMargin);
+    const QMargins plot = m_margins ? m_margins() : QMargins();
+    int left = plot.left() + kMargin;
+    int room = m_host->width() - left - plot.right() - kMargin;
+    if (room < 40) {   // no plot to speak of: the whole view
+        left = kMargin;
+        room = std::max(40, m_host->width() - 2 * kMargin);
+    }
+    // As wide as its words, up to the plot's width; more lines when it is narrower.
     setMaximumWidth(room);
     const int wanted = fontMetrics().horizontalAdvance(text()) + 6;   // room for the shadow
     const int w = std::min(room, wanted);
     resize(w, std::max(heightForWidth(w), fontMetrics().lineSpacing() + 2));
-    move((m_host->width() - width()) / 2, int(m_host->height() * kTopFraction));
+    const int below = m_host->height() - plot.top() - plot.bottom();
+    move(left + (room - width()) / 2, plot.top() + int(std::max(0, below) * kTopFraction));
 }

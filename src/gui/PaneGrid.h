@@ -72,6 +72,10 @@ public:
     /// control slot, the maximise button and, with @p withDetach, the pop-out button. The
     /// caller connects the buttons.
     static HeaderParts makeHeader(QWidget *parent, bool withDetach = true);
+    /// @p content wrapped so a header that is too narrow for it folds it away (a segmented
+    /// toggle to a drop-down) instead of cutting its words; add the returned widget to the
+    /// header's controls. The headers of makeHeader() do the folding themselves.
+    static QWidget *foldable(QWidget *content);
     /// The look of a pane: brand-blue border and dot and a tinted header when @p active,
     /// near-flush otherwise; @p armed wears a thick warning border. @p frame is the pane's
     /// frame (objectName paneFrame), whose border it sets, and may be null for a header

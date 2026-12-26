@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "ReadoutLabel.h"
 #include "ui_vtkWindowCube.h"
 #include "CubeViewportGeometry.h"
 #include "CubeStatsUtil.h"
@@ -465,7 +466,7 @@ void vtkWindowCube::clearProbe()
     this->probeValid = false;
     this->m_probeFetch.reset();   // a spectrum still on its way is for no pixel now
     if (this->hoverReadoutLabel) {
-        this->hoverReadoutLabel->clear();
+        this->hoverReadoutLabel->clearFields();
     }
     this->sliceProbeHorizontalActor->VisibilityOff();
     this->sliceProbeVerticalActor->VisibilityOff();
@@ -543,14 +544,14 @@ void vtkWindowCube::updateProbeReadout(vtkImageData *imageData)
         }
     }
 
-    // "l 104.89  b +68.53  ·  1.37e-02  ·  ch 1"
-    QString message = u"%1  ·  %2  ·  %3"_s.arg(coords, valueText, channelText);
+    // "l 104.89  b +68.53  ·  1.37e-02  ·  ch 1"; narrow, the channel goes first (the bar
+    // under the slice shows it), the value and its unit last.
+    QList<ReadoutLabel::Field> fields{ { coords, 1 }, { valueText, 0 }, { channelText, 3 } };
     if (this->probeFrozen) {
-        message += u"  [frozen]"_s;
+        fields.append({ u"[frozen]"_s, 2 });
     }
     if (this->hoverReadoutLabel) {
-        this->hoverReadoutLabel->setText(message);
-        this->hoverReadoutLabel->setToolTip(message);
+        this->hoverReadoutLabel->setFields(fields, u"  ·  "_s);
     }
 }
 

@@ -126,6 +126,11 @@ struct AxisFrame
 AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image,
                        const ImageGutter &g, double minExtent = 60., bool spanViewport = false);
 
+/// fitImageInGutter for @p bounds (world, as vtkDataSet::GetBounds): a view of several
+/// images frames their union.
+bool fitBoundsInGutter(vtkRenderer *renderer, const double bounds[6], const ImageGutter &g,
+                       ImageRect *dataArea = nullptr);
+
 /// Aspect-preserving parallel-projection fit of `image` into the gutter's inner
 /// box. Sets ParallelScale + focal point; leaves the view direction alone. When
 /// @p dataArea is non-null it reports where the image actually landed (data area).

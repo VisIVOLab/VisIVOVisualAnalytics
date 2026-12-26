@@ -96,6 +96,8 @@ class QFrame;
 class PaneToolbar;
 class ImagePanelChrome;
 class QLabel;
+class ViewHintLabel;
+class ReadoutLabel;
 class BrightnessUnitControl;
 class QVBoxLayout;
 class DatasetBeamControl;
@@ -491,7 +493,7 @@ private:
     QPointer<ProfileWidget> profileWidget;
     int m_regionDialogGeneration{ 0 };
     QPointer<QCheckBox> wcsAxesCheck;
-    QPointer<QLabel> hoverReadoutLabel;
+    QPointer<ReadoutLabel> hoverReadoutLabel;
     QPointer<QLabel> dataStateLabel;
     QPointer<QLabel> sanityLabel;
     QPointer<QLabel> wcsStatusLabel;
@@ -960,6 +962,14 @@ private:
     void clipCatalogueOverlays(const std::array<double, 4> *worldFrame);
     /// A frame is already asked for after the view was resized (#916).
     bool m_wcsResizeRenderQueued{ false };
+    /// Frames the images inside the WCS axes, by the rule of the cube's 2-D panes
+    /// (CubeGeom::fitBoundsInGutter), and remembers the camera it set.
+    void fitImageView();
+    /// fitImageView() again when the plot moved (a resize, wider axis labels) under a camera
+    /// still where the last fit left it; a view the user zoomed or panned stays. Returns
+    /// whether it did.
+    bool refitImageViewIfUntouched();
+    LinkedCameraSync::Pose m_fittedPose;   ///< what the last fitImageView() set
     void noteWcsDrawn(double left, double bottom, double top);
     void applyYTickStride();
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
@@ -1470,8 +1480,12 @@ protected:
     /// the top of the view and the mode strip's hint; empty when nothing waits for a click.
     QString placementHint() const;
     /// The hint at the top of the image (a text actor): the placementHint(), with "Esc cancels".
-    vtkSmartPointer<vtkTextActor> m_viewHintActor;
+    /// What the next click does, at the top of the plot while a ruler, an angle or an
+    /// annotation waits for it (#860): the status bar, bottom-left, was easy to miss.
+    QPointer<ViewHintLabel> m_viewHint;
     void updateViewHint();
+    QMargins viewHintMargins() const;   ///< the plot the hint stands in, inside ui->vtk
+    void placeViewHint();
     /// The rubber band of a measurement, from the pointer's world position.
     void updateMeasurementPreview(double worldX, double worldY);
     /// Esc: the placement or measurement in progress ends (a second Esc leaves the tool).
