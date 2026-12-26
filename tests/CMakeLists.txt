@@ -819,6 +819,7 @@ if (TARGET Qt6::Widgets)
             test_image_panel_chrome.cpp
             ${VISIVO_ROOT}/src/gui/ImagePanelChrome.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
             ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
             ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
@@ -835,11 +836,33 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOImagePanelChrome PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # Nothing is cut or overlapped in a narrow window (#1067, #1069, #1070): the fitted
+        # readout, the folding pane header and the tool prompt kept inside the plot.
+        add_executable(VisIVONarrowLayoutTest
+            test_narrow_layout.cpp
+            ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/ViewHintLabel.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVONarrowLayoutTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVONarrowLayoutTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVONarrowLayoutTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVONarrowLayout COMMAND VisIVONarrowLayoutTest)
+        set_tests_properties(VisIVONarrowLayout PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # What a pane's chrome never moves (issue #980): the armed border around a pane and the 3-D
         # colour-bar column against the channel strip and the pane's edge.
         add_executable(VisIVOPaneFrameGeometryTest
             test_pane_frame_geometry.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
             ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
             ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
@@ -861,6 +884,7 @@ if (TARGET Qt6::Widgets)
         add_executable(VisIVOPaneRowDetachTest
             test_pane_row_detach.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )
         set_target_properties(VisIVOPaneRowDetachTest PROPERTIES AUTOMOC ON)
@@ -882,6 +906,7 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/ResultPlotRow.cpp
             ${VISIVO_ROOT}/src/gui/ToolResultDialog.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )
         set_target_properties(VisIVOResultPlotRowTest PROPERTIES AUTOMOC ON)
@@ -1108,6 +1133,24 @@ if (TARGET VTK::CommonDataModel AND TARGET VTK::RenderingCore AND TARGET Qt6::Gu
         VTK::CommonCore VTK::CommonDataModel VTK::RenderingCore)
     add_test(NAME VisIVORegionFill COMMAND VisIVORegionFillTest)
     set_tests_properties(VisIVORegionFill PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# ── The 2-D fit inside the axes (#1068) ──────────────────────────────────────
+# The camera fit the image window and the cube's 2-D panes share, on a window that is never
+# rendered. Only built where VTK is found.
+if (TARGET VTK::CommonDataModel AND TARGET VTK::RenderingCore)
+    add_executable(VisIVOFitInGutterTest
+        test_fit_in_gutter.cpp
+        ${VISIVO_ROOT}/src/gui/CubeViewportGeometry.cpp
+    )
+    set_target_properties(VisIVOFitInGutterTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOFitInGutterTest PRIVATE
+        ${VISIVO_ROOT}/src ${VISIVO_ROOT}/src/gui)
+    target_link_libraries(VisIVOFitInGutterTest PRIVATE
+        Qt::Core Qt::Test VTK::CommonCore VTK::CommonDataModel VTK::RenderingCore)
+    add_test(NAME VisIVOFitInGutter COMMAND VisIVOFitInGutterTest)
+    set_tests_properties(VisIVOFitInGutter PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 

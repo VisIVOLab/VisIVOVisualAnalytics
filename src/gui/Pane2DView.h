@@ -11,6 +11,7 @@
 // actors are configured with the shared CubeWcs helpers, so this view lays out and
 // labels its data area identically to the moment pane.
 
+#include <QMargins>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -161,6 +162,10 @@ public:
     /// view to the viewport's (LinkedViewFrame.h). False before the pane has an image.
     bool viewFrame(int size[2], CubeGeom::ImageRect &area) const;
     void setCameraStateNormalized(const double dataCenterXY[2], double worldHeight);
+
+    /// The room left and right of the image (axis labels, colour bar), logical px: what a
+    /// label laid over the pane stays clear of.
+    QMargins plotMargins() const;
 
 signals:
     void rangeChanged(double lo, double hi);

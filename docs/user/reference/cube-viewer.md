@@ -59,6 +59,10 @@ for regions, [Regions](../use-cases/04-regions.md).
   and right-click ▸ *Copy full path* copies it.
 - *Pane row* (above the panes: *1 / 2 / 4*, *Linked*, the link chips and the cursor
   readout): what does not fit moves into a *⋯* menu at the end of the row.
+  A narrow cursor readout leaves out whole fields (the channel first, the value
+  and its unit last); the tooltip has the whole line.
+- *Pane header*: in a narrow pane the qualifier beside the title is left out
+  and *Auto / Local / Remote* becomes a drop-down.
 - *Status bar*: the data state (*Preview*, *Loading full resolution…*, *Full
   resolution*), the WCS status (OK, repaired, degraded) and the *Sanity* badge
   (NaN fraction and metadata consistency). While a map or the PV diagram is

@@ -150,6 +150,7 @@ class CatalogueTableModel;
 class QDockWidget;
 class QFrame;
 class QLabel;
+class ReadoutLabel;
 class DatasetBeamControl;
 class BrightnessUnitControl;
 class ValueLineEdit;
@@ -1665,6 +1666,7 @@ private:
     QPointer<SegmentedToggle> m_paneCountToggle;   ///< its 1/2/4 toggle
     QPointer<SegmentedToggle> m_pick3d2d;
     QPointer<SegmentedToggle> m_renderModeSeg;   ///< Auto/Local/Remote — re-hosted into the View3D slot
+    QPointer<QWidget> m_renderModeSlot;          ///< m_renderModeSeg as the header hosts it
     QPointer<QLabel> m_linkedQualifier;          ///< "camera · channel · LUT" (narrows at 4 panes)
     QString m_momentPipelineProductId;           ///< which product's image is loaded in m_vtkMoment (§3.2 B2)
     QString m_lastComputedMomentProductId;       ///< most recently computed moment (may be off-screen, §3.2)
@@ -2199,7 +2201,7 @@ protected:
     // Session tree shows only its own products. See scopedProductId().
     QString m_windowScope;
     QPointer<QLabel> cubeOpenStateLabel;
-    QPointer<QLabel> hoverReadoutLabel;
+    QPointer<ReadoutLabel> hoverReadoutLabel;
     QPointer<QLabel> momentProvenanceLabel;
     QPointer<QLabel> catalogueInfoLabel;
     QPointer<QDockWidget> catalogueDock;

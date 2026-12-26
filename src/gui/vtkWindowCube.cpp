@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "ReadoutLabel.h"
 #include "LteInputGate.h"
 #include "CommandGate.h"
 #include "HiMassBlock.h"
@@ -1241,10 +1242,10 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->cubeOpenStateLabel->setStyleSheet(u"QLabel { font-weight: 600; padding-left: 8px; }"_s);
     this->cubeOpenStateLabel->hide();
     this->statusBar()->addPermanentWidget(this->cubeOpenStateLabel);
-    this->hoverReadoutLabel = new QLabel(this);
+    this->hoverReadoutLabel = new ReadoutLabel(this);
     // Compact cursor readout (spec §1.1): JetBrains Mono 10 px. A fixed minimum width
     // sized to a representative full string stops the toolbar reflowing as the cursor
-    // moves; overflow elides at the tail rather than the head.
+    // moves; what does not fit is left out field by field (ReadoutLabel, #1067).
     this->hoverReadoutLabel->setStyleSheet(
             u"QLabel { padding-left: 8px; font-family: 'JetBrains Mono','SF Mono',monospace;"
             u" font-size: 10px; }"_s);
@@ -12246,6 +12247,7 @@ void vtkWindowCube::refreshToolHints()
     for (int i = 0; i < 4; ++i) {
         QWidget *host = nullptr;
         QString prompt;
+        std::function<QMargins()> plot;   // where the view's plot is, clear of axes and bars
         const bool shown = m_slots[i].frame && m_slots[i].frame->isVisible();
         const ViewId kind = m_slots[i].view.kind;
         visivo::CubePointerTool tool{};
@@ -12263,19 +12265,27 @@ void vtkWindowCube::refreshToolHints()
                 prompt = promptFor();
         } else if (shown && kind == ViewId::Slice2D) {
             host = ui->vtkImage;
+            plot = [this]() {
+                const double dpr = this->dprFor(/*slice=*/true);
+                const auto gutter = this->gutter2dFor(/*slice=*/true);
+                return QMargins(int(gutter.left / dpr), 0, int(gutter.right / dpr), 0);
+            };
             if (armedTool(false, &tool))
                 prompt = promptFor();
             else if (m_lassoEditActive)
                 prompt = visivo::pointerToolPrompt(visivo::cubeLassoRefineHint());
         } else if (shown && kind == ViewId::Product && m_paneViews[i] && paneIsArmedTarget(i)) {
             host = m_paneViews[i]->widget();
+            plot = [view = QPointer<Pane2DView>(m_paneViews[i])]() {
+                return view ? view->plotMargins() : QMargins();
+            };
             if (armedTool(false, &tool))
                 prompt = promptFor();
         }
         if (host && !prompt.isEmpty()) {
             if (!m_toolHints[i])
                 m_toolHints[i] = new ViewHintLabel(host);
-            m_toolHints[i]->showOn(host, prompt);
+            m_toolHints[i]->showOn(host, prompt, std::move(plot));
         } else if (m_toolHints[i]) {
             m_toolHints[i]->clearHint();
         }
@@ -14227,7 +14237,7 @@ void vtkWindowCube::refreshPaneChrome()
     // Keep it detached + hidden so its stale wiring never surfaces in a header.
     if (SegmentedToggle *combo2d = m_uiAssembler ? m_uiAssembler->combo2dMode() : nullptr)
         detach(combo2d);
-    detach(m_renderModeSeg);
+    detach(m_renderModeSlot);
     if (m_renderHint)
         m_renderHint->unhost(this);   // hosted again below, in the 3-D pane's header
     const QList<PaneView> choices = availableViews();
@@ -14378,14 +14388,14 @@ void vtkWindowCube::refreshPaneChrome()
         // on screen saw no pane as visible, and a single-pane window never got
         // the control until the layout changed.
         const bool laidOut = s.frame && !s.frame->isHidden();
-        if (laidOut && s.controls && s.view.kind == ViewId::View3D && m_renderModeSeg) {
+        if (laidOut && s.controls && s.view.kind == ViewId::View3D && m_renderModeSlot) {
             // The rendering chip sits left of the switch it belongs to (hidden
             // unless it has something to say).
             if (m_renderHint)
                 m_renderHint->hostIn(s.controls);
-            m_renderModeSeg->setParent(s.controls->parentWidget());
-            s.controls->addWidget(m_renderModeSeg);
-            m_renderModeSeg->show();
+            m_renderModeSlot->setParent(s.controls->parentWidget());
+            s.controls->addWidget(m_renderModeSlot);
+            m_renderModeSlot->show();
         }
     }
     this->refreshVariableQualifiers();   // a variable's pane says which plane it shows (#798)
@@ -14435,6 +14445,8 @@ void vtkWindowCube::setupPaneChrome()
         return 0;
     };
     m_renderModeSeg->setCurrentIndex(currentIdx());
+    // In a narrow pane header it folds to a drop-down (PaneGrid) rather than cut "Remote".
+    m_renderModeSlot = PaneGrid::foldable(m_renderModeSeg);
     QObject::connect(m_renderModeSeg, &SegmentedToggle::currentIndexChanged, this, [this](int i) {
         QAction *a = (i == 1) ? m_actionRenderLocal : (i == 2) ? m_actionRenderRemote
                                                                : m_actionRenderAuto;
