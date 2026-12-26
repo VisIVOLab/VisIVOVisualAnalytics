@@ -12382,11 +12382,7 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
     if (et == QEvent::KeyPress && this->m_remoteRenderWidget
         && watched == this->m_remoteRenderWidget) {
         auto *key = static_cast<QKeyEvent *>(event);
-        const QString text = key->text();
-        const bool modifier =
-                key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (text.size() == 1
-            && visivo::framing::isCameraResetKey(text.at(0).toLatin1(), modifier)) {
+        if (visivo::remote::isCameraResetKeyPress(key->text(), key->modifiers())) {
             this->resetCubeViewKeepingAngle();
             return true;
         }

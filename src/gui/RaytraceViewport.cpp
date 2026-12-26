@@ -1,5 +1,7 @@
 #include "RaytraceViewport.h"
 
+#include "RemoteCameraPreset.h"
+
 #include "CameraFraming.h"
 
 #include <QShowEvent>
@@ -14,6 +16,7 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
@@ -40,6 +43,7 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
 {
     m_gl = new ParticleGLView(this);
     m_gl->setCursor(Qt::OpenHandCursor);
+    m_gl->setFocusPolicy(Qt::StrongFocus);   // "r", as the other 3-D views take it
     m_gl->installEventFilter(this);
     m_image = new QLabel(this);
     m_image->setAlignment(Qt::AlignCenter);
@@ -47,6 +51,7 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_image->setMinimumSize(64, 64);
     m_image->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     m_image->setCursor(Qt::OpenHandCursor);
+    m_image->setFocusPolicy(Qt::StrongFocus);
     m_image->installEventFilter(this);
     m_pages = new QStackedLayout(this);
     m_pages->setContentsMargins(0, 0, 0, 0);
@@ -619,6 +624,17 @@ void RaytraceViewport::setCamera(const QJsonObject &camera)
     redraw(true);
 }
 
+void RaytraceViewport::resetCamera()
+{
+    if (m_camera.isEmpty() || !m_source.frameBox)
+        return;
+    showGl();   // a still on show is of the camera left behind
+    setCamera(visivo::remote::fittedCamera(
+            m_camera, m_source.frameBox(),
+            visivo::framing::shapeOf(width(), height(), m_bottomInset)));
+    emit cameraChanged(m_camera);
+}
+
 void RaytraceViewport::setCameraPreset(double azimuth, double elevation)
 {
     if (m_camera.isEmpty())
@@ -979,6 +995,13 @@ bool RaytraceViewport::eventFilter(QObject *watched, QEvent *event)
         m_image->setCursor(Qt::OpenHandCursor);
         m_settle->start();
         return true;
+    case QEvent::KeyPress: {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (!visivo::remote::isCameraResetKeyPress(key->text(), key->modifiers()))
+            return QWidget::eventFilter(watched, event);
+        resetCamera();
+        return true;
+    }
     case QEvent::Wheel: {
         showGl();
         // The zoom of the raster views, so a change of view mode does not change the wheel.

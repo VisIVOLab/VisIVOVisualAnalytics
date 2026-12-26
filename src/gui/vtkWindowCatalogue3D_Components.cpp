@@ -20,6 +20,8 @@
 #include "app/DatasetName.h"
 #include "app/ParticleLayers.h"
 
+#include <vtkRenderer.h>
+
 #include <QCheckBox>
 #include <QFrame>
 #include <QLabel>
@@ -63,6 +65,13 @@ RaytraceViewport *vtkWindowCatalogue3D::shownRayView() const
     if (this->m_layersView && shown == this->m_layersView)
         return this->m_layersView;
     return nullptr;
+}
+
+std::array<double, 6> vtkWindowCatalogue3D::rayFrameBox() const
+{
+    std::array<double, 6> bounds{ 1.0, -1.0, 1.0, -1.0, 1.0, -1.0 };
+    this->renderer->ComputeVisiblePropBounds(bounds.data());
+    return bounds;
 }
 
 QJsonObject vtkWindowCatalogue3D::rayCamera() const
@@ -146,6 +155,10 @@ void vtkWindowCatalogue3D::buildComponentsView()
     source.previewRequest = [self](bool settled) {
         return self && self->m_layersPanel ? self->m_layersPanel->previewRequest(settled)
                                            : QJsonObject();
+    };
+    source.frameBox = [self = QPointer<vtkWindowCatalogue3D>(this)]() {
+        return self ? self->rayFrameBox()
+                    : std::array<double, 6>{ 1.0, -1.0, 1.0, -1.0, 1.0, -1.0 };
     };
     this->m_layersView = new RaytraceViewport(source, this->m_renderStack);
     this->m_renderStack->addWidget(this->m_layersView);

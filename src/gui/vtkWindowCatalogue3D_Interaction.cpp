@@ -611,6 +611,9 @@ void vtkWindowCatalogue3D::resetCamera()
     renderWindow->Render();
     if (this->m_remoteView)
         this->m_remoteView->send({ { u"type"_s, u"reset"_s } });
+    // The ray-traced or components view has its own camera.
+    if (RaytraceViewport *ray = this->shownRayView())
+        ray->resetCamera();
 }
 
 void vtkWindowCatalogue3D::applyCameraPreset(double azimuth, double elevation)
