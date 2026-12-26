@@ -112,9 +112,10 @@ inline bool isCameraResetKeyPress(const QString &text, Qt::KeyboardModifiers mod
 }
 
 /// @p camera fitted again to the box @p bounds (xmin, xmax, ... zmax), seen from the same
-/// direction: what "r" does in the raster views (vtkRenderer::ResetCamera, then the pane
-/// shape @p shape), for a view that has a camera but no renderer (issue #1073). Returned
-/// as it is without a box or without its two points.
+/// direction: what "r" does in the raster views (vtkRenderer::ResetCamera, which also
+/// restores VTK's 30 degree view angle, then the pane shape @p shape), for a view that has
+/// a camera but no renderer (issue #1073). Returned as it is without a box or without its
+/// two points.
 inline QJsonObject fittedCamera(QJsonObject camera, const std::array<double, 6> &bounds,
                                 const framing::ViewShape &shape)
 {
@@ -137,8 +138,8 @@ inline QJsonObject fittedCamera(QJsonObject camera, const std::array<double, 6> 
         return camera;
     // The sphere around the box, as ResetCamera takes it (a single point gets 0.5).
     const double radius = 0.5 * std::sqrt(diagonal2 > 0. ? diagonal2 : 1.0);
-    const double distance = framing::fitDistance(
-            radius, camera.value(QStringLiteral("view_angle")).toDouble(30.0), shape);
+    constexpr double viewAngle = 30.0;   // a perspective zoom is undone, as by ResetCamera
+    const double distance = framing::fitDistance(radius, viewAngle, shape);
     QJsonArray newPosition, newFocal;
     for (int i = 0; i < 3; ++i) {
         newFocal << centre[i];
@@ -146,6 +147,7 @@ inline QJsonObject fittedCamera(QJsonObject camera, const std::array<double, 6> 
     }
     camera.insert(QStringLiteral("position"), newPosition);
     camera.insert(QStringLiteral("focal_point"), newFocal);
+    camera.insert(QStringLiteral("view_angle"), viewAngle);
     camera.insert(QStringLiteral("parallel_scale"),
                   radius * framing::parallelScaleFactor({ 1.0, 0.0 }, shape));
     return camera;

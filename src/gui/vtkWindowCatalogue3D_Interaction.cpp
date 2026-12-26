@@ -607,13 +607,22 @@ void vtkWindowCatalogue3D::scaleChanged(int value)
 
 void vtkWindowCatalogue3D::resetCamera()
 {
-    renderer->ResetCamera();
-    renderWindow->Render();
+    RaytraceViewport *const rayView = this->shownRayView();
+    {
+        // With a ray-traced view on show the hidden VTK camera is not sent to the peers:
+        // it may look another way and would override them (as in applyCameraPreset).
+        const QScopedValueRollback<bool> applying(
+                this->m_applyingComparisonUpdate, this->m_applyingComparisonUpdate || rayView);
+        renderer->ResetCamera();
+        if (rayView)
+            this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());
+        renderWindow->Render();
+    }
     if (this->m_remoteView)
         this->m_remoteView->send({ { u"type"_s, u"reset"_s } });
     // The ray-traced or components view has its own camera.
-    if (RaytraceViewport *ray = this->shownRayView())
-        ray->resetCamera();
+    if (rayView)
+        rayView->resetCamera();
 }
 
 void vtkWindowCatalogue3D::applyCameraPreset(double azimuth, double elevation)

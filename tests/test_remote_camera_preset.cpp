@@ -39,7 +39,7 @@ void TestRemoteCameraPreset::aResetFitsTheBoxFromTheDirectionOnShow()
     const QJsonObject camera{ { QStringLiteral("position"), QJsonArray{ 45, 3, 4 } },
                               { QStringLiteral("focal_point"), QJsonArray{ 50, 3, 4 } },
                               { QStringLiteral("view_up"), QJsonArray{ 0, 1, 0 } },
-                              { QStringLiteral("view_angle"), 30.0 },
+                              { QStringLiteral("view_angle"), 8.0 },   // zoomed in
                               { QStringLiteral("parallel"), false },
                               { QStringLiteral("parallel_scale"), 2.0 } };
     const std::array<double, 6> box{ 0, 20, 0, 40, 0, 40 };   // diagonal 60
