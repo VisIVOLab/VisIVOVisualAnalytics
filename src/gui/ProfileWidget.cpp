@@ -1845,13 +1845,17 @@ void ProfileWidget::overlayLineFit(const BackendLineFitResult &fit, const QStrin
         return err >= 0.0 ? u"%1 ± %2"_s.arg(value, 0, 'g', prec).arg(err, 0, 'g', 2)
                           : QString::number(value, 'g', prec);
     };
+    // Each figure stays with its label and error when the line wraps (#1056).
+    using visivo::unbreakableText;
     QString summary =
-            u"Gaussian fit · peak %1 · centre %2 · FWHM %3 · ∫ %4 · rms %5"_s
-                    .arg(pm(fit.peak, fit.peakErr, 4))
-                    .arg(pm(fit.center, fit.centerErr, 6))
-                    .arg(pm(fit.fwhm, fit.fwhmErr, 4))
-                    .arg(pm(fit.integratedFlux, fit.integratedFluxErr, 4))
-                    .arg(fit.rms, 0, 'g', 3);
+            QStringList{ u"Gaussian fit"_s,
+                         unbreakableText(u"peak %1"_s.arg(pm(fit.peak, fit.peakErr, 4))),
+                         unbreakableText(u"centre %1"_s.arg(pm(fit.center, fit.centerErr, 6))),
+                         unbreakableText(u"FWHM %1"_s.arg(pm(fit.fwhm, fit.fwhmErr, 4))),
+                         unbreakableText(u"∫ %1"_s.arg(
+                                 pm(fit.integratedFlux, fit.integratedFluxErr, 4))),
+                         unbreakableText(u"rms %1"_s.arg(fit.rms, 0, 'g', 3)) }
+                    .join(u" · "_s);
     QString caveat = fit.spectralCorrelationNote;
     // Gate on the DISPLAYED inflation, not on F: √1.01 rounds to 1.0, so a factor
     // just above the old threshold printed "errors ×1.0", which says nothing.
@@ -1859,7 +1863,8 @@ void ProfileWidget::overlayLineFit(const BackendLineFitResult &fit, const QStrin
             ? std::sqrt(fit.spectralCorrelationFactor)
             : 0.0;
     if (inflation >= 1.05) {
-        summary += u" · errors ×%1 for correlated channels"_s.arg(inflation, 0, 'f', 1);
+        summary += u" · "_s + unbreakableText(u"errors ×%1"_s.arg(inflation, 0, 'f', 1))
+                + u" for correlated channels"_s;
     } else if (fit.spectralCorrelationFactor <= 0.0 && fit.fwhmErr >= 0.0) {
         // Errors but no factor: an older backend. Say the uncertainties are
         // uncorrected rather than let them read as fully accounted for.
@@ -1869,7 +1874,9 @@ void ProfileWidget::overlayLineFit(const BackendLineFitResult &fit, const QStrin
                  u"may be optimistic on spectrally smoothed data."_s;
     }
     if (window.active) {
-        summary += u" · fitted %1 to %2"_s.arg(window.xMin, 0, 'g', 6).arg(window.xMax, 0, 'g', 6);
+        summary += u" · "_s
+                + visivo::unbreakableText(u"fitted %1 to %2"_s.arg(window.xMin, 0, 'g', 6)
+                                                  .arg(window.xMax, 0, 'g', 6));
     }
     // A warning leads the line, where it is read before the numbers it
     // qualifies; the full text is also the tooltip.
@@ -2003,7 +2010,9 @@ void ProfileWidget::overlayMultiFit(const visivo::linefit::MultiFitResult &fit,
     // The summary line, like the quick fit's: where the numbers are, and what to doubt.
     QString summary = visivo::linefit::fitSummary(fit);
     if (window.active)
-        summary += u" · fitted %1 to %2"_s.arg(window.xMin, 0, 'g', 6).arg(window.xMax, 0, 'g', 6);
+        summary += u" · "_s
+                + visivo::unbreakableText(u"fitted %1 to %2"_s.arg(window.xMin, 0, 'g', 6)
+                                                  .arg(window.xMax, 0, 'g', 6));
     if (!fit.warning.trimmed().isEmpty())
         summary = u"⚠ CHECK THE FIT: %1 · %2"_s.arg(fit.warning.section(u'\n', 0, 0), summary);
     if (m_specStatsLabel) {

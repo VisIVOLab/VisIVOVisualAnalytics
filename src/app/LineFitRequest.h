@@ -21,6 +21,7 @@
 
 #include "BackendClient.h"
 #include "ProductRegistry.h"
+#include "ToolTipText.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -527,17 +528,18 @@ inline QString fitTotalLegendName() { return QStringLiteral("Fit: total"); }
 /// The line under the table: how good the fit is.
 inline QString fitSummary(const MultiFitResult &r)
 {
-    QString text = QStringLiteral("%1 component(s), χ²/dof %2 / %3")
-                           .arg(r.components.size())
-                           .arg(r.chi2, 0, 'g', 5)
-                           .arg(r.dof);
+    // Each figure stays with its label when the line wraps (#1056).
+    QString chi2 = QStringLiteral("χ²/dof %1 / %2").arg(r.chi2, 0, 'g', 5).arg(r.dof);
     if (r.reducedChi2 >= 0.0)
-        text += QStringLiteral(" = %1").arg(r.reducedChi2, 0, 'g', 3);
-    text += QStringLiteral(" · residual rms %1").arg(r.rms, 0, 'g', 3);
+        chi2 += QStringLiteral(" = %1").arg(r.reducedChi2, 0, 'g', 3);
+    QString text = QStringLiteral("%1 component(s), ").arg(r.components.size()) + unbreakableText(chi2);
+    text += QStringLiteral(" · ") + unbreakableText(QStringLiteral("residual rms %1").arg(r.rms, 0, 'g', 3));
     // The same gate as the single fit's note: a factor that rounds to 1.0 says nothing.
     if (r.correlationFactor > 0.0 && std::sqrt(r.correlationFactor) >= 1.05)
-        text += QStringLiteral(" · errors ×%1 for correlated channels")
-                        .arg(std::sqrt(r.correlationFactor), 0, 'f', 1);
+        text += QStringLiteral(" · ")
+                + unbreakableText(QStringLiteral("errors ×%1")
+                                          .arg(std::sqrt(r.correlationFactor), 0, 'f', 1))
+                + QStringLiteral(" for correlated channels");
     return text;
 }
 

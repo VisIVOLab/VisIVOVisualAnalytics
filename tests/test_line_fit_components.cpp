@@ -144,7 +144,8 @@ void TestLineFitComponents::anAnswerIsParsedWithItsErrorsAndFlags()
     QCOMPARE(r.reducedChi2, 1.017);
     QCOMPARE(r.curveBaseline.size(), 3);
     QCOMPARE(r.residual.size(), 3);
-    QVERIFY(lf::fitSummary(r).contains(u"χ²/dof 150.5 / 148 = 1.02"_s));
+    QVERIFY(lf::fitSummary(r).contains(
+            visivo::unbreakableText(u"χ²/dof 150.5 / 148 = 1.02"_s)));
 }
 
 void TestLineFitComponents::aFailureAnswerKeepsItsMessage()
