@@ -124,6 +124,23 @@ inline double windowCenterY(const ViewShape &shape)
     return -std::clamp(shape.bottomFraction, 0.0, kMaxBottomFraction);
 }
 
+/// Where the camera axis crosses a pane of that shape, as a share of its height from the bottom
+/// (0.5 with nothing covered): the same framing for a view that casts its own rays (the
+/// ray-traced one), which has no window centre to set.
+inline double axisFromBottom(const ViewShape &shape)
+{
+    return (1.0 - windowCenterY(shape)) / 2.0;
+}
+
+/// The vertical view angle of a centred frame made @p factor times taller at the same pixel
+/// scale: a renderer that can only render centred is asked for such a frame, whose top rows are
+/// then cut off, to have the off-axis picture of axisFromBottom().
+inline double tallerViewAngleDeg(double viewAngleDeg, double factor)
+{
+    const double half = std::tan(std::clamp(viewAngleDeg, 1e-3, 179.0) * kPi / 360.);
+    return 2.0 * std::atan(half * factor) * 180. / kPi;
+}
+
 /// Whether a sphere of @p radius at @p distance lies inside the view (test helper too).
 inline bool sphereInView(double radius, double distance, double viewAngleDeg, double aspect)
 {

@@ -105,6 +105,29 @@ def test_a_cube_session_turns_to_a_preset_and_refuses_a_bad_one():
         sess._executor.shutdown(wait=False)
 
 
+def test_a_cube_session_resets_its_camera_along_the_direction_on_show():
+    # The desktop's "r" (issue #1055): fitted again, not turned.
+    from app.render_session import RenderSession
+    sess = RenderSession("cafe1055", "/nonexistent/cube.fits")
+    try:
+        sess._renderer = _box_renderer()
+        sess._apply_command_on_thread({"type": "camera_preset", "azimuth": 90.0})
+        cam = sess._renderer.GetActiveCamera()
+        fitted = cam.GetPosition(), cam.GetFocalPoint()
+        sight = _sight(cam)
+        cam.Dolly(4.0)
+        cam.SetFocalPoint(*(x + 3.0 for x in cam.GetFocalPoint()))
+        cam.SetPosition(*(x + 3.0 for x in cam.GetPosition()))
+        sess._apply_command_on_thread({"type": "camera_reset"})
+        assert cam.GetPosition() == pytest.approx(fitted[0])
+        assert cam.GetFocalPoint() == pytest.approx(fitted[1])
+        d, u = _sight(cam)
+        assert d == pytest.approx(sight[0], abs=1e-9) and u == pytest.approx(sight[1], abs=1e-9)
+    finally:
+        sess._renderer = None
+        sess._executor.shutdown(wait=False)
+
+
 @pytest.mark.parametrize("command", [{"azimuth": "x"}, {"elevation": None},
                                      {"azimuth": float("nan")}, {"elevation": float("inf")}])
 def test_a_malformed_preset_is_refused_and_changes_nothing(command):

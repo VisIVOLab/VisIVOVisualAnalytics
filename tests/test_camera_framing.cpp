@@ -158,6 +158,25 @@ void TestCameraFraming::theStripMovesThePictureUp()
     QCOMPARE(fr::windowCenterY({ 2.0, 0.25 }), -0.25);
 }
 
+void TestCameraFraming::aViewThatCastsItsOwnRaysFramesAsTheWindowCentreDoes()
+{
+    // The ray-traced view (issue #1054) has no window centre: it puts the camera axis where
+    // VTK's puts it, the middle of the part above the strip.
+    QCOMPARE(fr::axisFromBottom({ 2.0, 0.0 }), 0.5);
+    const fr::ViewShape pane = fr::shapeOf(900., 480., 48.);
+    QCOMPARE(fr::axisFromBottom(pane), 0.55);
+    QCOMPARE(fr::axisFromBottom(pane), pane.bottomFraction + (1.0 - pane.bottomFraction) / 2.0);
+    // A centred renderer asked for a taller frame: the same pixels per tangent, and once the
+    // top rows are cut the axis is where the off-axis view has it.
+    const double height = 480., over = 48.;
+    const double taller = fr::tallerViewAngleDeg(kAngle, (height + over) / height);
+    const auto pixels = [](double h, double angle) {
+        return h / 2.0 / std::tan(angle * fr::kPi / 360.);
+    };
+    QVERIFY(std::abs(pixels(height + over, taller) - pixels(height, kAngle)) < 1e-9);
+    QVERIFY(std::abs((height + over) / 2.0 - over - (1.0 - fr::axisFromBottom(pane)) * height) < 1e-9);
+}
+
 void TestCameraFraming::theBackendTwinGivesTheSameNumbers()
 {
     // The same four numbers backend/tests/test_render_framing.py asserts for _framing.py.

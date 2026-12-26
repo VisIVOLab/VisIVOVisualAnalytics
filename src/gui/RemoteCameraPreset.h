@@ -31,6 +31,13 @@ inline QVariantMap cameraPresetCommand(double azimuth, double elevation)
                         { QStringLiteral("elevation"), elevation } };
 }
 
+/// The ``camera_reset`` command (the "r" key, issue #1055): the backend fits its camera to
+/// the cube again along the direction on show.
+inline QVariantMap cameraResetCommand()
+{
+    return QVariantMap{ { QStringLiteral("type"), QStringLiteral("camera_reset") } };
+}
+
 /// The ``resize`` command: the session renders at @p width x @p height physical pixels. A view
 /// whose bottom @p bottomInset pixels are covered by an overlay (the channel slider) says so, and
 /// the backend frames the box in the rest and refits when the pane changes shape (render_session/

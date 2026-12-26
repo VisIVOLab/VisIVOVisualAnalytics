@@ -160,6 +160,7 @@ class PipelineMixin:
         ``{"type": "set_camera", "position": [3], "focal_point": [3],
           "view_up": [3], "view_angle"?, "parallel"?, "parallel_scale"?}``
         ``{"type": "camera_preset", "azimuth": float, "elevation": float}``
+        ``{"type": "camera_reset"}``
           — the desktop's Camera ▸ Front/Back/Left/Right/Top/Bottom
 
         Volume rendering commands — these mutate VTK state on the
@@ -247,6 +248,12 @@ class PipelineMixin:
                 except ValueError as exc:
                     logger.warning("[render-session %s] camera_preset refused: %s",
                                    self.session_id, exc)
+        elif ctype == "camera_reset":
+            # The desktop's "r" (issue #1055): fitted again along the
+            # direction on show, as vtkWindowCube does locally.
+            if self._renderer is not None:
+                self._renderer.ResetCamera()
+                self._after_camera_fit_on_thread()
         elif ctype == "zoom":
             if self._renderer is not None:
                 factor = max(0.05, min(20.0, float(command.get("factor", 1.0))))

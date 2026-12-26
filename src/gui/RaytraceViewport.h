@@ -91,6 +91,10 @@ public:
     void retone();
     double autoExposure() const;
     void setOverlayShown(bool box, bool colourbar);
+    /// Logical pixels at the bottom of the window's other 3-D views that a strip covers (the
+    /// channel slider): this view has no strip, but frames its picture as they do, so that a
+    /// switch between them does not move it (issue #1054). Stills and movies stay centred.
+    void setBottomInset(int logicalPx);
     /// The box and colour bar over the view: the GPU view's, or without one
     /// a grid's from the backend's frames.
     visivo::RaytraceOverlay overlay() const;
@@ -209,6 +213,7 @@ private:
     QLabel *m_lightLabel{ nullptr };
     QPushButton *m_gasOnly{ nullptr };
     bool m_showingStill{ false };
+    int m_bottomInset{ 0 };                ///< setBottomInset
     QImage m_shown;
     QPointer<QNetworkReply> m_fallbackReply;
     bool m_fallbackPending{ false };
@@ -222,6 +227,7 @@ private:
     // and what the overlay shows.
     QImage m_fallbackImage;
     QJsonObject m_fallbackCamera;
+    double m_fallbackAxis{ 0.5 };          ///< framing::axisFromBottom of that frame
     visivo::RaytraceOverlay m_fallbackOverlay;
     bool m_showBox{ true };
     bool m_showBar{ true };

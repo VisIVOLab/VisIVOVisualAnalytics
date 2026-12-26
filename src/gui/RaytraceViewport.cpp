@@ -1,5 +1,7 @@
 #include "RaytraceViewport.h"
 
+#include "CameraFraming.h"
+
 #include <QShowEvent>
 
 #include "BackendLocality.h"
@@ -365,15 +367,15 @@ void RaytraceViewport::showLoadingState()
         m_loadingOverlay->setGeometry(rect());
         m_loadingOverlay->raise();
     } else if (show == visivo::RaytraceLoadingState::Show::Badge) {
-        // Top right, at most a third of the view wide (and never wider than it).
+        // Top left (the colour-bar plate stands over the right edge of a view, #1054), at most
+        // a third of the view wide (and never wider than it).
         const int margin = 10;
         const int width = std::min(std::max(80, std::min(280, this->width() / 3)),
                                    std::max(1, this->width() - 2 * margin));
         // As tall as the wrapped text needs at that width.
         const int forWidth = m_loadingBadge->heightForWidth(width);
         const int height = forWidth > 0 ? forWidth : m_loadingBadge->sizeHint().height();
-        m_loadingBadge->setGeometry(std::max(0, this->width() - width - margin), margin, width,
-                                    height);
+        m_loadingBadge->setGeometry(margin, margin, width, height);
         m_loadingBadge->raise();
     }
 }
@@ -391,6 +393,12 @@ void RaytraceViewport::setOverlayShown(bool box, bool colourbar)
     if (m_failed && !m_showingStill && !m_fallbackImage.isNull())
         showFallback();
     emit overlayChanged();
+}
+
+void RaytraceViewport::setBottomInset(int logicalPx)
+{
+    m_bottomInset = std::max(0, logicalPx);
+    m_gl->setBottomInset(m_bottomInset);
 }
 
 visivo::RaytraceOverlay RaytraceViewport::overlay() const
@@ -413,6 +421,7 @@ void RaytraceViewport::showFallback()
         visivo::RaytraceOverlay o = overlay();
         // The bar as large, on screen, as over the GPU view.
         o.scale = double(image.height()) / m_image->height();
+        o.axisFromBottom = m_fallbackAxis;
         QPainter painter(&image);
         visivo::paintRaytraceOverlay(painter, QRectF(image.rect()), m_fallbackCamera, o);
     }
@@ -493,9 +502,23 @@ void RaytraceViewport::fallbackFrame(bool settled)
     const int width = std::clamp(int(m_image->width() * devicePixelRatioF()), 160, 1280);
     const int height = std::clamp(width * std::max(1, m_image->height())
                                           / std::max(1, m_image->width()), 90, 2048);
+    // Framed above the strip as the GPU view is (setBottomInset): the backend renders centred,
+    // so a taller frame is asked for and its top cut off. 2048 is the most it takes.
+    const double axis = visivo::framing::axisFromBottom(
+            visivo::framing::shapeOf(m_image->width(), m_image->height(), m_bottomInset));
+    const int over = std::min(2 * qRound((axis - 0.5) * height), 2048 - height);
+    QJsonObject asked = m_camera;
+    if (over > 0) {
+        const double factor = double(height + over) / height;
+        asked.insert(u"view_angle"_s,
+                     visivo::framing::tallerViewAngleDeg(
+                             m_camera.value(u"view_angle"_s).toDouble(30.0), factor));
+        if (const QJsonValue half = m_camera.value(u"parallel_scale"_s); half.isDouble())
+            asked.insert(u"parallel_scale"_s, half.toDouble() * factor);
+    }
     req.insert(u"width"_s, width);
-    req.insert(u"height"_s, height);
-    req.insert(u"cameras"_s, QJsonArray{ m_camera });
+    req.insert(u"height"_s, height + over);
+    req.insert(u"cameras"_s, QJsonArray{ asked });
     if (m_source.toneJson && !layered)
         req.insert(u"tone"_s, m_source.toneJson(0.0));
     // Nothing on screen yet: the cover says what is coming (the first frame
@@ -525,7 +548,7 @@ void RaytraceViewport::fallbackFrame(bool settled)
     const bool projected = req.value(u"mode"_s).toString() == u"projected"_s;
     const ParticleGLView::Tone tone = m_source.tone ? m_source.tone() : ParticleGLView::Tone();
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, camera, projected, tone, layered, generation]() {
+            [this, reply, camera, projected, tone, layered, generation, axis, height, over]() {
         reply->deleteLater();
         m_fallbackReply.clear();
         // A later frame asked for meanwhile: it reports for itself.
@@ -560,8 +583,13 @@ void RaytraceViewport::fallbackFrame(bool settled)
                             reply->rawHeader(VisivoHeaders::PARTICLE_CLIPPED),
                             reply->rawHeader(VisivoHeaders::PARTICLE_COUNT).toLongLong()));
                 takeFallbackGrid(reply, projected, tone);
+                if (over > 0) {
+                    const int cut = qRound(double(image.height()) * over / (height + over));
+                    image = image.copy(0, cut, image.width(), image.height() - cut);
+                }
                 m_fallbackImage = image;
                 m_fallbackCamera = camera;
+                m_fallbackAxis = axis;
                 showFallback();
             } else if (!next) {
                 loadingError(u"The backend returned a frame that could not be read."_s);

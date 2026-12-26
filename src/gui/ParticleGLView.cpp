@@ -1,4 +1,6 @@
 #include "ParticleGLView.h"
+
+#include "CameraFraming.h"
 #include "ScalarColourRange.h"
 
 #include <QJsonArray>
@@ -202,6 +204,7 @@ uniform vec3 u_up;
 uniform float u_scale;
 uniform int u_parallel;
 uniform vec2 u_size;
+uniform float u_axis;
 uniform vec3 u_lo;
 uniform vec3 u_hi;
 uniform vec3 u_n;
@@ -222,7 +225,7 @@ vec3 tc(vec3 p) {
 }
 void main() {
     float u = gl_FragCoord.x - u_size.x / 2.0;
-    float v = gl_FragCoord.y - u_size.y / 2.0;
+    float v = gl_FragCoord.y - u_size.y * u_axis;
     vec3 org, dir;
     if (u_parallel == 1) {
         org = u_origin + (u * u_right + v * u_up) / u_scale;
@@ -491,6 +494,18 @@ void ParticleGLView::setImageAspect(double aspect)
     }
 }
 
+void ParticleGLView::setBottomInset(int logicalPx)
+{
+    m_bottomInset = std::max(0, logicalPx);
+    update();
+}
+
+double ParticleGLView::axisFromBottom() const
+{
+    return visivo::framing::axisFromBottom(
+            visivo::framing::shapeOf(width(), height(), m_bottomInset));
+}
+
 QRect ParticleGLView::imageRect() const
 {
     const double dpr = devicePixelRatioF();
@@ -608,6 +623,11 @@ void ParticleGLView::accumulate(const QSize &size)
                    float(far));
     else
         proj.perspective(float(angle), float(aspect), float(1e-4 * dist), float(far));
+    if (m_bottomInset > 0) {   // the picture up by half the covered strip, as VTK's window centre
+        QMatrix4x4 lift;
+        lift.translate(0.0f, float(2.0 * axisFromBottom() - 1.0));
+        proj = lift * proj;
+    }
     const double pxPerUnit = parallel ? (size.height() / 2.0) / half
                                       : (size.height() / 2.0) / std::tan(angle * M_PI / 360.0);
 
@@ -847,6 +867,7 @@ void ParticleGLView::march(const QSize &size, double kappa, bool grey)
     m_march->setUniformValue("u_scale", float(scale));
     m_march->setUniformValue("u_parallel", parallel ? 1 : 0);
     m_march->setUniformValue("u_size", QVector2D(float(size.width()), float(size.height())));
+    m_march->setUniformValue("u_axis", float(axisFromBottom()));
     m_march->setUniformValue("u_lo", QVector3D(float(b[0]), float(b[2]), float(b[4])));
     m_march->setUniformValue("u_hi", QVector3D(float(b[1]), float(b[3]), float(b[5])));
     m_march->setUniformValue("u_n", n);
@@ -933,10 +954,14 @@ void ParticleGLView::paintGL()
     // The box and colour bar, in the widget's own coordinates.
     const double dpr = devicePixelRatioF();
     QPainter painter(this);
+    // The box where this view casts it; a still or a frame is rendered centred, so overlay()
+    // itself does not say so.
+    visivo::RaytraceOverlay shown = overlay();
+    shown.axisFromBottom = axisFromBottom();
     visivo::paintRaytraceOverlay(painter,
                                  QRectF(rect.x() / dpr, rect.y() / dpr, rect.width() / dpr,
                                         rect.height() / dpr),
-                                 m_camera, overlay());
+                                 m_camera, shown);
     painter.end();
     const bool frame = std::exchange(m_framePending, false);
     const bool overlayDue = std::exchange(m_overlayPending, false);

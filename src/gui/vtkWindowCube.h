@@ -3187,8 +3187,8 @@ protected:
     /// shape moves the camera by the difference (CubeGeom::reframeForPaneShape). Aspect 0 until
     /// the first resize.
     visivo::framing::ViewShape m_cube3dShape{ 0., 0. };
-    /// Pixels at the bottom of the 3-D view that the channel slider covers (0 when it is hidden):
-    /// the box is framed in the rest, in the local and the remote view alike.
+    /// Pixels at the bottom of the 3-D view that the channel slider covers (0 before there is
+    /// one): the box is framed in the rest, in the local, remote and ray-traced views alike.
     int cube3dBottomInset() const;
     /// After a ResetCamera, which fits the whole window: frames the box in the visible part.
     void refitCube3dToPane();
@@ -3203,8 +3203,9 @@ protected:
     void resetCubeCamera();
     void setCameraAzimuth(double az);
     void setCameraElevation(double el);
-    // The preset to the backend's camera when the view on screen is Remote.
-    void sendCameraPresetToRemote(double azimuth, double elevation);
+    // A named camera move (preset, reset) to the backend's camera when the view on screen is
+    // Remote.
+    void sendCameraToRemoteSession(const QVariantMap &command);
     void mouseCallback();
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
     bool updateRegionFromDisplayPosition(int displayX, int displayY);

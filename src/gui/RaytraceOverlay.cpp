@@ -63,7 +63,8 @@ void paintBox(QPainter &p, const QRectF &target, const QJsonObject &table,
                                    float(b[(i & 4) ? 5 : 4]), 1.0f);
     const auto toPixel = [&](const QVector4D &c) {
         return QPointF(target.left() + (c.x() / c.w() + 1.0) / 2.0 * target.width(),
-                       target.top() + (1.0 - c.y() / c.w()) / 2.0 * target.height());
+                       target.top()
+                               + (1.0 - o.axisFromBottom - c.y() / c.w() / 2.0) * target.height());
     };
     QPen pen(QColor(200, 210, 225, 170));
     pen.setWidthF(std::max(1.0, target.height() / 900.0));
