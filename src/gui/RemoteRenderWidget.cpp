@@ -29,7 +29,6 @@ namespace {
 // gives a one-to-one match with the local VTK widget feel.
 constexpr double kRotateSensitivity = 0.2;
 constexpr double kPanSensitivity    = 1.0;
-constexpr double kZoomPerNotch      = 1.1;
 // Push transport: frames the server may send ahead of our acks, and its rate
 // cap. Three frames cover a ~100 ms tunnel round trip at 30 FPS; more would
 // only queue frames that are already stale when they arrive.
@@ -727,7 +726,7 @@ void RemoteRenderWidget::wheelEvent(QWheelEvent *event)
     // step. The user perceived that as chunky 10 % zoom jumps even
     // though LOD was active underneath. Treating the delta as a
     // continuous quantity makes one notch (delta=120) still equal
-    // ``kZoomPerNotch`` exactly, while small trackpad bursts compose
+    // ``kWheelZoomPerNotch`` exactly, while small trackpad bursts compose
     // as tiny multiplicative factors that the user feels as smooth
     // continuous zoom. Identical mathematically for the discrete
     // wheel; smooth for the trackpad.
@@ -735,7 +734,7 @@ void RemoteRenderWidget::wheelEvent(QWheelEvent *event)
     if (deltaY == 0.0) {
         return;
     }
-    const double factor = std::pow(kZoomPerNotch, deltaY / 120.0);
+    const double factor = visivo::framing::wheelZoomFactor(deltaY);
 
     // Wheel-zoom LOD — make zoom feel as fluid as a drag (60+ FPS
     // wireframe during the gesture, full-quality IDR at rest).
@@ -788,6 +787,8 @@ void RemoteRenderWidget::wheelEvent(QWheelEvent *event)
     QJsonObject cmd;
     cmd[QStringLiteral("type")]   = QStringLiteral("zoom");
     cmd[QStringLiteral("factor")] = factor;
+    // The camera moves, as in the Local view (an older backend narrows its angle instead).
+    cmd[QStringLiteral("dolly")] = true;
     noteViewCommand();
     sendCommand(QJsonDocument(cmd).toJson(QJsonDocument::Compact));
     requestFrame();

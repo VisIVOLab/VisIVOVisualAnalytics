@@ -260,3 +260,30 @@ def test_the_outline_and_the_axis_marker_are_the_desktops():
     for name in ("GetXAxisCaptionActor2D", "GetYAxisCaptionActor2D", "GetZAxisCaptionActor2D"):
         text = getattr(axes, name)().GetTextActor()
         assert text.GetTextScaleMode() == getattr(default, name)().GetTextActor().GetTextScaleMode()
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_a_wheel_step_moves_the_camera_as_the_desktops_does(parallel):
+    # Issue #1066: the client's factor is a dolly (the parallel scale without
+    # perspective), and the view angle stays what the client's own views have.
+    from app.render_session._common import zoom_camera
+    ren = _box_renderer()
+    cam = ren.GetActiveCamera()
+    cam.SetParallelProjection(parallel)
+    distance, scale, angle = cam.GetDistance(), cam.GetParallelScale(), cam.GetViewAngle()
+    zoom_camera(ren, {"type": "zoom", "factor": 1.21, "dolly": True})
+    assert cam.GetViewAngle() == angle
+    if parallel:
+        assert cam.GetParallelScale() == pytest.approx(scale / 1.21)
+    else:
+        assert cam.GetDistance() == pytest.approx(distance / 1.21)
+
+
+def test_a_zoom_from_an_older_client_narrows_the_view_angle():
+    from app.render_session._common import zoom_camera
+    ren = _box_renderer()
+    cam = ren.GetActiveCamera()
+    distance, angle = cam.GetDistance(), cam.GetViewAngle()
+    zoom_camera(ren, {"type": "zoom", "factor": 1.1})
+    assert cam.GetViewAngle() == pytest.approx(angle / 1.1)
+    assert cam.GetDistance() == pytest.approx(distance)

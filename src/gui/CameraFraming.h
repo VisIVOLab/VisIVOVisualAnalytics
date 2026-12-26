@@ -19,6 +19,7 @@
 // test_render_framing.py are the same ones.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace visivo::framing {
@@ -177,6 +178,59 @@ inline PresetAxes presetAxes(double azimuthDeg, double elevationDeg)
 inline bool isCameraResetKey(char keyCode, bool ctrlOrAlt)
 {
     return !ctrlOrAlt && (keyCode == 'r' || keyCode == 'R');
+}
+
+/// What one mouse-wheel notch (angle delta 120) zooms every 3-D view by: VTK's camera styles
+/// dolly by 1.1^2 for it. Every view that handles the wheel itself uses it (issue #1066).
+inline constexpr double kWheelZoomPerNotch = 1.21;
+
+/// The dolly factor of a wheel event: proportional to its angle delta, so the many small
+/// steps of a trackpad add up to what one notch of the same total gives.
+inline double wheelZoomFactor(double angleDeltaY)
+{
+    return std::pow(kWheelZoomPerNotch, angleDeltaY / 120.0);
+}
+
+/// Where the orientation marker draws the point @p p of its unit triad (world X, Y, Z from
+/// the origin) in its corner viewport: x right and y up from the viewport's centre, in the
+/// units of @p width and @p height; @p towards is larger for a point nearer the viewer. As
+/// VTK's marker does it (the raster views): a 30 degree camera that looks as the view does,
+/// fitted to the axes actor's bounds (-1 to 1 on each axis).
+struct MarkerPoint
+{
+    double x = 0.0, y = 0.0, towards = 0.0;
+};
+
+inline MarkerPoint markerPoint(const std::array<double, 3> &viewDirection,
+                               const std::array<double, 3> &viewUp,
+                               const std::array<double, 3> &p, double width, double height)
+{
+    const auto cross = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+        return std::array<double, 3>{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                                      a[0] * b[1] - a[1] * b[0] };
+    };
+    const auto dot = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    const auto unit = [&dot](std::array<double, 3> v) {
+        const double n = std::sqrt(dot(v, v));
+        for (double &c : v)
+            c /= n > 0.0 ? n : 1.0;
+        return v;
+    };
+    const std::array<double, 3> forward = unit(viewDirection);
+    const std::array<double, 3> right = unit(cross(forward, viewUp));
+    const std::array<double, 3> up = cross(right, forward);
+    constexpr double kViewAngle = 30.0;
+    const double distance = fitDistance(std::sqrt(3.0), kViewAngle,
+                                        height > 0.0 ? width / height : 1.0);
+    MarkerPoint out;
+    out.towards = -dot(p, forward);
+    const double scale = 0.5 * height / std::tan(kViewAngle * kPi / 360.0)
+            / (distance - out.towards);
+    out.x = dot(p, right) * scale;
+    out.y = dot(p, up) * scale;
+    return out;
 }
 
 }   // namespace visivo::framing

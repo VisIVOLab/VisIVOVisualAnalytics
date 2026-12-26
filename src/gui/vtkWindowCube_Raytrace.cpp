@@ -57,7 +57,7 @@ const std::array<QString, 5> kVelocityCtypes{ u"FREQ"_s, u"VRAD"_s, u"VOPT"_s,
 } // namespace
 
 void vtkWindowCube::raytraceCamera(
-        std::function<void(const QJsonObject &, const QString &)> done)
+        std::function<void(const QJsonObject &, bool, const QString &)> done)
 {
     // The view on screen: the backend's when it is shown, else this window's.
     const bool remote = this->m_renderStack && this->m_renderStack->currentIndex() == 1
@@ -66,20 +66,17 @@ void vtkWindowCube::raytraceCamera(
         vtkRenderWindow *win = ui->vtkCube->renderWindow();
         vtkRenderer *ren = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
         if (!ren) {
-            done({}, u"No camera for the ray-traced view: no 3-D view"_s);
+            done({}, false, u"No camera for the ray-traced view: no 3-D view"_s);
             return;
         }
-        this->m_rtFromRemote = false;
-        done(this->localViewCamera(), QString());
+        done(this->localViewCamera(), false, QString());
         return;
     }
     // The backend view's coordinates: the cube's own voxels.
     this->requestRemoteViewCamera(
             u"ray-traced views"_s, u"the ray-traced view"_s,
-            [this, done](const QJsonObject &camera, const QString &error) {
-                if (error.isEmpty())
-                    this->m_rtFromRemote = true;
-                done(camera, error);
+            [done](const QJsonObject &camera, const QString &error) {
+                done(camera, true, error);
             });
 }
 
@@ -205,6 +202,27 @@ visivo::framing::ViewShape vtkWindowCube::raytracedViewShape() const
             : visivo::framing::ViewShape{ 0.0, 0.0 };
 }
 
+bool vtkWindowCube::localRaytracedOnScreen() const
+{
+    return this->m_rtView && !this->m_rtFromRemote && this->m_renderStack
+            && this->m_renderStack->currentWidget() == this->m_rtView;
+}
+
+void vtkWindowCube::showLocalRenderPage()
+{
+    // A ray-traced view entered from the Local one is a form of it: it stays.
+    if (this->localRaytracedOnScreen())
+        this->m_rtPreviousPage = 0;
+    else if (this->m_renderStack)
+        this->m_renderStack->setCurrentIndex(0);
+}
+
+void vtkWindowCube::restoreRaytraced()
+{
+    if (this->m_rtWanted && this->m_rtCheck && !this->m_rtCheck->isChecked())
+        this->m_rtCheck->setChecked(true);
+}
+
 bool vtkWindowCube::raytracedShown() const
 {
     return this->m_rtCheck && this->m_rtCheck->isChecked();
@@ -230,6 +248,8 @@ void vtkWindowCube::setRaytraced(bool on)
 {
     // The card and the controls follow the check, whichever way this returns.
     const auto sync = qScopeGuard([this]() { this->syncRaytracedControls(); });
+    // Every change of the check but the one a change of view makes (blocked below).
+    this->m_rtWanted = on;
     if (!on) {
         // Once the view shown again has taken it, the camera is forgotten.
         const auto forget = qScopeGuard([this]() {
@@ -272,6 +292,7 @@ void vtkWindowCube::setRaytraced(bool on)
             const QSignalBlocker block(this->m_rtCheck);
             this->m_rtCheck->setChecked(false);
         }
+        this->m_rtWanted = false;
         return;
     }
     if (!this->m_rtView) {
@@ -333,6 +354,7 @@ void vtkWindowCube::setRaytraced(bool on)
         this->m_renderStack->addWidget(this->m_rtView);   // after Local (0) and Remote (1)
         // Framed above the channel slider's strip as those two are (issue #1054).
         this->m_rtView->setBottomInset(ChannelOverlay::reservedHeight());
+        this->m_rtView->setAxesMarker(true);   // as the Local and Remote views (#1065)
         const auto overlayShown = [self, boxCheck, barCheck]() {
             if (self && self->m_rtView)
                 self->m_rtView->setOverlayShown(boxCheck->isChecked(), barCheck->isChecked());
@@ -420,7 +442,8 @@ void vtkWindowCube::setRaytraced(bool on)
     // while it was on its way) is not this one's: its failure must not clear it.
     const quint64 request = ++this->m_rtCameraRequest;
     this->raytraceCamera([self = QPointer<vtkWindowCube>(this), request](
-                                 const QJsonObject &camera, const QString &error) {
+                                 const QJsonObject &camera, bool fromRemote,
+                                 const QString &error) {
         // Cleared while the backend view's camera was on its way: stay off.
         if (!self || !self->m_rtView || !self->m_rtCheck || !self->m_rtCheck->isChecked()
             || request != self->m_rtCameraRequest)
@@ -430,6 +453,8 @@ void vtkWindowCube::setRaytraced(bool on)
             self->statusBar()->showMessage(error, 10000);
             return;
         }
+        // Only for the answer taken: a stale one must not say whose coordinates these are.
+        self->m_rtFromRemote = fromRemote;
         self->m_rtView->setCamera(camera);
         self->m_rtView->refresh();
         self->m_renderStack->setCurrentWidget(self->m_rtView);

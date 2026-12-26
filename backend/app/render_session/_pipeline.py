@@ -24,6 +24,7 @@ from ._common import (
     camera_preset,
     logger,
     set_camera,
+    zoom_camera,
 )
 
 
@@ -154,7 +155,7 @@ class PipelineMixin:
         Camera / interaction commands:
 
         ``{"type": "rotate", "d_azimuth": float, "d_elevation": float}``
-        ``{"type": "zoom",   "factor":    float}``
+        ``{"type": "zoom",   "factor":    float, "dolly"?: bool}``
         ``{"type": "pan",    "dx": float, "dy": float}``
         ``{"type": "reset"}``
         ``{"type": "set_camera", "position": [3], "focal_point": [3],
@@ -256,8 +257,7 @@ class PipelineMixin:
                 self._after_camera_fit_on_thread()
         elif ctype == "zoom":
             if self._renderer is not None:
-                factor = max(0.05, min(20.0, float(command.get("factor", 1.0))))
-                self._renderer.GetActiveCamera().Zoom(factor)
+                zoom_camera(self._renderer, command)
         elif ctype == "pan":
             # Pan via Dolly is not quite the right semantic but matches
             # what the spike has; pan in screen-aligned space requires

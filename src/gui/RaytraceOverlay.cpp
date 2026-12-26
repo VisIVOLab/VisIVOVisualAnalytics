@@ -1,5 +1,6 @@
 #include "RaytraceOverlay.h"
 
+#include "CameraFraming.h"
 #include "ColourBarTicks.h"
 #include "app/PointTableDisplay.h"
 #include "ParticleFrame.h"
@@ -79,6 +80,77 @@ void paintBox(QPainter &p, const QRectF &target, const QJsonObject &table,
                 continue;
             p.drawLine(toPixel(corners[i]), toPixel(corners[j]));
         }
+}
+
+/// The X, Y, Z triad of the raster views' orientation marker (a vtkAxesActor as it comes, in
+/// VTK's default corner viewport), painted: line shafts, cone tips, captions, VTK's colours.
+void paintAxes(QPainter &p, const QRectF &target, const QJsonObject &table,
+               const RaytraceOverlay &o)
+{
+    const auto camera = framing::cameraFromJson(table);
+    if (!camera)
+        return;
+    const std::array<double, 3> direction{ camera->focal[0] - camera->position[0],
+                                           camera->focal[1] - camera->position[1],
+                                           camera->focal[2] - camera->position[2] };
+    const QRectF corner(target.left(), target.bottom() - 0.2 * target.height(),
+                        0.2 * target.width(), 0.2 * target.height());
+    const auto at = [&](const std::array<double, 3> &point) {
+        const framing::MarkerPoint m = framing::markerPoint(
+                direction, camera->viewUp, point, corner.width(), corner.height());
+        return QPointF(corner.center().x() + m.x, corner.center().y() - m.y);
+    };
+    // The axis pointing away first, so the nearer ones cover it.
+    std::array<std::pair<double, int>, 3> order;
+    for (int axis = 0; axis < 3; ++axis) {
+        std::array<double, 3> tip{};
+        tip[axis] = 1.0;
+        order[axis] = { framing::markerPoint(direction, camera->viewUp, tip, 1.0, 1.0).towards,
+                        axis };
+    }
+    std::sort(order.begin(), order.end());
+
+    QFont font(u"Arial"_s);
+    font.setPixelSize(std::max(8, int(std::lround(0.08 * corner.height()))));
+    font.setBold(true);
+    font.setItalic(true);
+    for (const auto &[towards, axis] : order) {
+        const QColor colour(axis == 0 ? 255 : 0, axis == 1 ? 255 : 0, axis == 2 ? 255 : 0);
+        const auto along = [&, axis = axis](double length, double angle, double radius) {
+            std::array<double, 3> point{};
+            point[axis] = length;
+            point[(axis + 1) % 3] = radius * std::cos(angle);
+            point[(axis + 2) % 3] = radius * std::sin(angle);
+            return at(point);
+        };
+        p.setPen(QPen(colour, 0));
+        p.drawLine(along(0.0, 0.0, 0.0), along(0.8, 0.0, 0.0));
+        // The cone: the last fifth of the axis, its base circle filled with each side.
+        constexpr int kSides = 16;
+        constexpr double kRadius = 0.08;
+        p.setPen(Qt::NoPen);
+        p.setBrush(colour);
+        QPolygonF base;
+        for (int i = 0; i < kSides; ++i) {
+            const double a = 2.0 * framing::kPi * i / kSides;
+            const double b = 2.0 * framing::kPi * (i + 1) / kSides;
+            base << along(0.8, a, kRadius);
+            const QPointF side[] = { along(1.0, 0.0, 0.0), along(0.8, a, kRadius),
+                                     along(0.8, b, kRadius) };
+            p.drawPolygon(side, 3);
+        }
+        p.setBrush(colour.darker(150));
+        if (towards < 0.0)   // the base faces the viewer
+            p.drawPolygon(base);
+        // Up and to the right of the tip, clear of the cone.
+        const QPointF label = along(1.0, 0.0, 0.0)
+                + QPointF(0.03 * corner.height(), -0.03 * corner.height());
+        p.setFont(font);
+        p.setPen(QColor(0, 0, 0, 160));
+        p.drawText(label + QPointF(1.0, 1.0), QString(QChar(u'X' + axis)));
+        p.setPen(Qt::white);
+        p.drawText(label, QString(QChar(u'X' + axis)));
+    }
 }
 
 /// The bar as the 3-D view's own (VolumeColorbar): the same place, size and
@@ -173,6 +245,8 @@ void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonOb
     painter.setClipRect(target);
     if (overlay.box && overlay.hasBounds && !camera.isEmpty())
         paintBox(painter, target, camera, overlay);
+    if (overlay.axes && !camera.isEmpty())
+        paintAxes(painter, target, camera, overlay);
     if (overlay.colourbar && overlay.hasBar && !overlay.barOutside)
         paintBar(painter, target, overlay);
     paintStamp(painter, target, camera, overlay);
