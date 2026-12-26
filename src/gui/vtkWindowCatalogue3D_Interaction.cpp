@@ -753,18 +753,28 @@ void vtkWindowCatalogue3D::undoCopilotActions()
     }
     vtkCamera *camera = this->renderer ? this->renderer->GetActiveCamera() : nullptr;
     if (camera && this->m_copilotUndo.cameraCaptured) {
-        camera->SetPosition(this->m_copilotUndo.position);
-        camera->SetFocalPoint(this->m_copilotUndo.focalPoint);
-        camera->SetViewUp(this->m_copilotUndo.viewUp);
-        camera->SetParallelScale(this->m_copilotUndo.parallelScale);
+        RaytraceViewport *const ray = this->shownRayView();
+        {
+            // As in resetCamera: a hidden VTK camera is not sent to the peers.
+            const QScopedValueRollback<bool> applying(
+                    this->m_applyingComparisonUpdate, this->m_applyingComparisonUpdate || ray);
+            camera->SetPosition(this->m_copilotUndo.position);
+            camera->SetFocalPoint(this->m_copilotUndo.focalPoint);
+            camera->SetViewUp(this->m_copilotUndo.viewUp);
+            camera->SetParallelScale(this->m_copilotUndo.parallelScale);
+            if (this->renderer)
+                this->renderer->ResetCameraClippingRange();
+            if (ray)
+                this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());
+            if (this->renderWindow)
+                this->renderWindow->Render();
+        }
         this->m_copilotUndo.cameraCaptured = false;
-        if (RaytraceViewport *ray = this->shownRayView();
-            ray && !this->m_copilotUndo.rayCamera.isEmpty())
+        if (ray && !this->m_copilotUndo.rayCamera.isEmpty()) {
             ray->setCamera(this->m_copilotUndo.rayCamera);
-        if (this->renderer)
-            this->renderer->ResetCameraClippingRange();
-        if (this->renderWindow)
-            this->renderWindow->Render();
+            // The reset reached the linked views: so does its Undo.
+            this->broadcastComparisonRaytraceCamera(this->m_copilotUndo.rayCamera);
+        }
     }
 }
 

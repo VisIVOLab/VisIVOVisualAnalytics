@@ -16810,7 +16810,10 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
         }
         if (this->m_rtView && this->m_renderStack
             && this->m_renderStack->currentWidget() == this->m_rtView)
-            this->m_copilotUndo.rayCamera = this->m_rtView->camera();
+            this->m_copilotUndo.rayCamera = visivo::remote::resampledCamera(
+                    this->m_rtView->camera(),
+                    this->m_rtFromRemote ? CubeLodGeometry::Sampling{} : this->m_displaySampling,
+                    {});
     }
 
     std::optional<double> batchThreshold;   // a threshold set in this batch, not yet in a MinIP switch
@@ -16991,7 +16994,9 @@ void vtkWindowCube::undoCopilotActions()
     }
     if (!s.rayCamera.isEmpty() && this->m_rtView && this->m_renderStack
         && this->m_renderStack->currentWidget() == this->m_rtView)
-        this->m_rtView->setCamera(s.rayCamera);
+        this->m_rtView->setCamera(visivo::remote::resampledCamera(
+                s.rayCamera, {},
+                this->m_rtFromRemote ? CubeLodGeometry::Sampling{} : this->m_displaySampling));
     if (ui->vtkCube && ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
     this->statusBar()->showMessage(tr("Reverted the copilot's visualisation changes."), 4000);

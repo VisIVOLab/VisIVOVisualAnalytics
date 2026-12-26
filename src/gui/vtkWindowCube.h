@@ -3961,7 +3961,9 @@ protected:
         double camFoc[3]{ 0, 0, 0 };
         double camUp[3]{ 0, 0, 0 };
         double camScale{ 1.0 };
-        QJsonObject rayCamera;   // the ray-traced view's, when it is the one shown
+        // The ray-traced view's, when it is the one shown; in the cube's own voxels, as
+        // the view may be entered again from the other side (preview or backend) before Undo.
+        QJsonObject rayCamera;
     };
     CopilotSnapshot m_copilotUndo;
     vtkNew<vtkVolume> volume;
