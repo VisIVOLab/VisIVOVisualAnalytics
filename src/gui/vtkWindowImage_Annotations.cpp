@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "ViewHintLabel.h"
 #include "FileSheet.h"
 #include "OverlayTreeRows.h"
 #include "ui_vtkWindowImage.h"
@@ -446,7 +447,7 @@ QString vtkWindowImage::placementHint() const
 
 void vtkWindowImage::updateViewHint()
 {
-    if (!m_viewHintActor)
+    if (!ui || !ui->vtk)
         return;
     // A placement in hand names its next click; otherwise the armed tool says what it wants
     // (the same table as the mode strip's hint). The probe takes no click, so it says nothing.
@@ -460,14 +461,44 @@ void vtkWindowImage::updateViewHint()
         }
     }
     if (hint.isEmpty()) {
-        m_viewHintActor->VisibilityOff();
+        if (m_viewHint)
+            m_viewHint->clearHint();
     } else {
-        m_viewHintActor->SetInput(
-                visivo::pointerToolPrompt(hint, escCancels).toStdString().c_str());
-        m_viewHintActor->VisibilityOn();
+        if (!m_viewHint)
+            m_viewHint = new ViewHintLabel(ui->vtk);
+        m_viewHint->showOn(ui->vtk, visivo::pointerToolPrompt(hint, escCancels),
+                           [this]() { return this->viewHintMargins(); });
     }
-    if (ui->vtk && ui->vtk->renderWindow())
+    if (ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
+}
+
+QMargins vtkWindowImage::viewHintMargins() const
+{
+    auto *window = ui && ui->vtk ? ui->vtk->renderWindow() : nullptr;
+    auto *renderer = window ? window->GetRenderers()->GetFirstRenderer() : nullptr;
+    if (this->panelsActive())
+        renderer = this->panelRenderer(this->m_panelMaximised >= 0 ? this->m_panelMaximised
+                                                                   : this->m_activePanel);
+    const int *size = renderer ? renderer->GetSize() : nullptr;
+    if (!size || size[0] <= 0 || size[1] <= 0)
+        return {};
+    CubeGeom::ImageGutter gutter{ 0., 0., 0., 0. };
+    if (this->showWcsAxes)
+        gutter = this->wcsGutter(size);
+    double vp[4];
+    renderer->GetViewport(vp);
+    const double w = ui->vtk->width(), h = ui->vtk->height();
+    const double dpr = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
+    return { static_cast<int>(vp[0] * w + gutter.left / dpr), static_cast<int>((1.0 - vp[3]) * h),
+             static_cast<int>((1.0 - vp[2]) * w + gutter.right / dpr),
+             static_cast<int>(vp[1] * h) };
+}
+
+void vtkWindowImage::placeViewHint()
+{
+    if (m_viewHint && !m_viewHint->isHidden())
+        m_viewHint->place();
 }
 
 void vtkWindowImage::cancelPendingPlacement()

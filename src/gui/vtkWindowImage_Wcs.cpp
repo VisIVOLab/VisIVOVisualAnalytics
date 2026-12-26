@@ -201,6 +201,42 @@ CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
     return gutter;
 }
 
+void vtkWindowImage::fitImageView()
+{
+    auto *renderWindow = ui && ui->vtk ? ui->vtk->renderWindow() : nullptr;
+    auto *renderer = renderWindow ? renderWindow->GetRenderers()->GetFirstRenderer() : nullptr;
+    if (!renderer)
+        return;
+    const int *size = renderer->GetSize();
+    // Panels fit their own frames; with the axes off the picture may have the whole view.
+    const bool fitted = this->showWcsAxes && !this->panelsActive() && this->stack
+            && CubeGeom::fitBoundsInGutter(renderer, this->stack->GetBounds(),
+                                           this->wcsGutter(size));
+    if (!fitted)
+        renderer->ResetCamera();
+    renderer->ResetCameraClippingRange();
+    this->m_fittedPose = this->imageCameraPose();
+}
+
+bool vtkWindowImage::refitImageViewIfUntouched()
+{
+    const LinkedCameraSync::Pose pose = this->imageCameraPose();
+    const double scale = this->m_fittedPose.parallelScale;
+    // Near, not equal: leaving the panels puts the plain camera back by arithmetic.
+    const auto near = [scale](double a, double b) { return std::abs(a - b) <= 1e-6 * scale; };
+    if (this->panelsActive() || !(scale > 0.0) || !near(pose.parallelScale, scale)
+        || !near(pose.focalPoint[0], this->m_fittedPose.focalPoint[0])
+        || !near(pose.focalPoint[1], this->m_fittedPose.focalPoint[1]))
+        return false;
+    this->fitImageView();
+    if (this->imageCameraPose() == pose)
+        return false;
+    // The window's own move: not one to send to the linked cubes or to stream tiles for.
+    this->m_lodCameraWatch.adopt(this->imageCameraPose());
+    this->m_linkCameraTracker.adopt(this->imageCameraPose());
+    return true;
+}
+
 void vtkWindowImage::noteWcsDrawn(double left, double bottom, double top)
 {
     // Two pixels either way (the label positions are truncated to whole pixels) are not worth
@@ -558,10 +594,14 @@ void vtkWindowImage::updateWcsOverlay()
             // the room the labels asked for, not at the next frame's start, which drew that
             // frame's axes for the old camera and left the first frame with the label cut
             // (#776). The nested redraw reads the refitted camera; one more frame shows it.
+            // The plain view's picture too, unless the user has zoomed it (#1068).
             if (this->panelsActive()) {
                 this->applyPanelFit(false);
                 this->requestWcsOverlayRender();
+            } else if (this->refitImageViewIfUntouched()) {
+                this->requestWcsOverlayRender();
             }
+            this->placeViewHint();   // the plot's left edge moved with the labels
             ++this->wcsGutterPasses;
             this->updateWcsOverlay();
             --this->wcsGutterPasses;

@@ -861,6 +861,13 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
     return CubeGeom::centredDown(g, reach.bottom, reach.top, sliderTop * d);
 }
 
+QMargins Pane2DView::plotMargins() const
+{
+    const double d = dpr();
+    const CubeGeom::ImageGutter g = this->gutter();
+    return { static_cast<int>(g.left / d), 0, static_cast<int>(g.right / d), 0 };
+}
+
 bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const
 {
     // A narrow pane squeezes the axis column (fitGutterToViewport): the numbers stay, the

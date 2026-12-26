@@ -241,15 +241,11 @@ ImageGutter fitGutterWithBottomReserve(ImageGutter g, const int size[2], double 
     return g;
 }
 
-ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter &g)
+namespace {
+ImageRect dataAreaForBounds(const int size[2], const double b[6], const ImageGutter &g)
 {
     ImageRect r;
-    if (!size || size[0] <= 0 || size[1] <= 0 || !image) {
-        return r;
-    }
-    double b[6];
-    image->GetBounds(b);
-    if (!validBounds(b)) {
+    if (!size || size[0] <= 0 || size[1] <= 0 || !validBounds(b)) {
         return r;
     }
     // One formula for the camera fit and every overlay (visivo::colourbar::fitInGutter).
@@ -261,6 +257,17 @@ ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter 
     r.width = p.width;
     r.height = p.height;
     return r;
+}
+}   // namespace
+
+ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter &g)
+{
+    if (!image) {
+        return {};
+    }
+    double b[6];
+    image->GetBounds(b);
+    return dataAreaForBounds(size, b, g);
 }
 
 ImageGutter centredDown(ImageGutter g, double labelsBottom, double labelsTop, double bottomReserve)
@@ -308,16 +315,25 @@ AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image
 bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGutter &g,
                       ImageRect *dataArea)
 {
-    if (!renderer || !image) {
+    if (!image) {
         return false;
-    }
-    const int *size = renderer->GetSize();
-    const ImageRect r = dataAreaFor(size, image, g);   // one formula, shared with the overlays
-    if (!r.valid) {
-        return false;   // pane too small / bad bounds — leave the camera
     }
     double b[6];
     image->GetBounds(b);
+    return fitBoundsInGutter(renderer, b, g, dataArea);
+}
+
+bool fitBoundsInGutter(vtkRenderer *renderer, const double b[6], const ImageGutter &g,
+                       ImageRect *dataArea)
+{
+    if (!renderer || !b) {
+        return false;
+    }
+    const int *size = renderer->GetSize();
+    const ImageRect r = dataAreaForBounds(size, b, g);   // one formula, shared with the overlays
+    if (!r.valid) {
+        return false;   // pane too small / bad bounds — leave the camera
+    }
     const double w = std::max(b[1] - b[0], 1e-9);
     const double perPixel = w / r.width;   // recovered from the shared rect
 

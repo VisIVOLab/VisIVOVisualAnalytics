@@ -441,6 +441,8 @@ void vtkWindowImage::releasePanels()
     // is made once the call that ended them is over.
     if (wasActive && this->m_blendBeforePanels)
         QTimer::singleShot(0, this, [this]() { this->resumeBlendAfterPanels(); });
+    this->refitImageViewIfUntouched();   // the window may have changed size meanwhile (#1068)
+    this->placeViewHint();
 }
 
 void vtkWindowImage::resumeBlendAfterPanels()
@@ -614,6 +616,7 @@ void vtkWindowImage::updatePanelChrome()
                                       this->panelDetached(panel));
     }
     this->m_panelChrome->setActive(active);
+    this->placeViewHint();
 }
 
 void vtkWindowImage::updatePanelBars()
@@ -734,6 +737,7 @@ void vtkWindowImage::layoutPanels()
     // The region readout stands in the active panel's plot: it follows the panels' new places.
     if (m_regionReadout && m_regionReadout->isVisible())
         this->updateRegionReadout();
+    this->placeViewHint();
 }
 
 int vtkWindowImage::panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx)

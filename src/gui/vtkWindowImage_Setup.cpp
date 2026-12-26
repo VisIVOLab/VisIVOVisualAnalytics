@@ -374,22 +374,6 @@ void vtkWindowImage::setupRenderer()
         CubeWcs::applyOverlayFont(this->m_measLabelActor->GetTextProperty());
         this->m_measLabelActor->VisibilityOff();
         ren->AddViewProp(this->m_measLabelActor);
-
-        // What the next click does, at the top of the view while a ruler, an angle or an
-        // annotation waits for it (issue #860): the status bar, bottom-left, was easy to miss.
-        this->m_viewHintActor = vtkSmartPointer<vtkTextActor>::New();
-        auto *hintProperty = this->m_viewHintActor->GetTextProperty();
-        hintProperty->SetColor(1.0, 0.85, 0.1);
-        hintProperty->SetFontSize(14);
-        hintProperty->SetBold(true);
-        hintProperty->SetShadow(true);
-        CubeWcs::applyOverlayFont(hintProperty);
-        hintProperty->SetJustificationToCentered();
-        hintProperty->SetVerticalJustificationToTop();
-        this->m_viewHintActor->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
-        this->m_viewHintActor->SetPosition(0.5, 0.97);
-        this->m_viewHintActor->VisibilityOff();
-        ren->AddViewProp(this->m_viewHintActor);
     }
 
     // ── Polarization vector overlay actor ─────────────────────────────────
