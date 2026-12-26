@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <QWidget>
 
+#include "CameraFraming.h"
 #include "RemoteSessionRecovery.h"
 #include <chrono>
 
@@ -160,6 +161,12 @@ public:
     /// They go out with every resize command so the backend frames the scene in the rest; set
     /// before the session goes live.
     void setBottomInset(int logicalPx);
+    /// Tells the session the pane's size now, not after the resize debounce, so that a camera
+    /// sent next is taken as framed for this pane. Nothing before Live or with no change.
+    void flushPendingResize();
+    /// The pane shape the session was last told of: what its camera is framed for, also once
+    /// disconnected. Aspect 0 before the first resize.
+    visivo::framing::ViewShape sessionViewShape() const { return m_sessionShape; }
 
 signals:
     /// Emitted on every successful frame draw — exposes the wall-clock
@@ -201,10 +208,6 @@ private slots:
     void onWebSocketDisconnected();
     void onTextMessageReceived(const QString &message);
     void onBinaryMessageReceived(const QByteArray &bytes);
-    /// Fired by ``m_resizeDebounceTimer`` once the user has stopped
-    /// dragging the window edge for 250 ms; sends a single resize
-    /// command to the backend at the final size.
-    void flushPendingResize();
     /// Fired by ``m_dragSendTimer`` to coalesce mouseMove deltas into
     /// one rotate/pan command per ~16 ms (60 Hz). Without this the
     /// data channel saw 70-100 commands/s on a fast Retina trackpad,
@@ -238,6 +241,9 @@ private:
     // dedupe the double-fire (immediate + 250 ms deferred) against this
     // so a no-op size doesn't restart the NVENC encoder server-side.
     QSize m_lastResizeSent;
+    visivo::framing::ViewShape m_sessionShape{ 0.0, 0.0 };   // sessionViewShape
+    /// The resize command for the size the pane has now; records what the session is told.
+    QVariantMap resizeToSend();
     int m_bottomInset{ 0 };   // logical px at the bottom covered by an overlay (the channel slider)
     // Coalesces bursts of ``resizeEvent`` from an interactive drag
     // into a single send 250 ms after the user lets go of the handle.

@@ -11,14 +11,21 @@
 // camera itself is carried (issue #1051), converted between the two sets of
 // coordinates (resampledCamera).
 //
+// A camera is framed for the shape of the pane it is in, and each side re-frames
+// its own when that pane changes. A carried camera therefore goes with the shape
+// it was framed for (reframedCamera, sessionShape; issue #1059).
+//
 // Header-only, no widgets, so it can be tested.
 
+#include "CameraFraming.h"
 #include "CubeLodGeometry.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 #include <QVariantMap>
+
+#include <algorithm>
 
 namespace visivo::remote {
 
@@ -50,6 +57,46 @@ inline QVariantMap resizeCommand(int width, int height, int bottomInset = 0)
     if (bottomInset > 0)
         command.insert(QStringLiteral("bottom_inset"), bottomInset);
     return command;
+}
+
+/// The pane shape a session frames its camera for after the ``resize`` command @p resize: the
+/// size as the backend takes it (render_session/_pipeline.py clamps it).
+inline framing::ViewShape sessionShape(const QVariantMap &resize)
+{
+    const int w = std::clamp(resize.value(QStringLiteral("width")).toInt(), 64, 4096);
+    const int h = std::clamp(resize.value(QStringLiteral("height")).toInt(), 64, 4096);
+    const int inset = std::clamp(resize.value(QStringLiteral("bottom_inset")).toInt(), 0, h);
+    return framing::shapeOf(w, h, inset);
+}
+
+/// @p camera, framed for a pane of shape @p from, as framed for one of shape @p to: what a view
+/// does with its own camera when its pane changes shape, so the box keeps its place relative to
+/// the fitted one. An unknown shape (aspect 0) leaves the camera as it is, as does a camera
+/// without its two points.
+inline QJsonObject reframedCamera(QJsonObject camera, const framing::ViewShape &from,
+                                  const framing::ViewShape &to)
+{
+    if (!(from.aspect > 0.) || !(to.aspect > 0.))
+        return camera;
+    if (camera.value(QStringLiteral("parallel")).toBool()) {
+        const QJsonValue scale = camera.value(QStringLiteral("parallel_scale"));
+        if (scale.isDouble())
+            camera.insert(QStringLiteral("parallel_scale"),
+                          scale.toDouble() * framing::parallelScaleFactor(from, to));
+        return camera;
+    }
+    QJsonArray position = camera.value(QStringLiteral("position")).toArray();
+    const QJsonArray focal = camera.value(QStringLiteral("focal_point")).toArray();
+    if (position.size() != 3 || focal.size() != 3)
+        return camera;
+    const double factor = framing::distanceFactor(
+            camera.value(QStringLiteral("view_angle")).toDouble(30.0), from, to);
+    for (int i = 0; i < 3; ++i) {
+        const double f = focal.at(i).toDouble();
+        position[i] = f + (position.at(i).toDouble() - f) * factor;
+    }
+    camera.insert(QStringLiteral("position"), position);
+    return camera;
 }
 
 /// @p camera (the keys of GET /v1/render/{id}/camera) moved from the cube as

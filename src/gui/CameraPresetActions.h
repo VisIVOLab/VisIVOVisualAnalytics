@@ -4,6 +4,8 @@
 // provided these six viewpoints; this helper gives programmatic viewers the
 // same labels, icons and shortcuts without duplicating their camera maths.
 
+#include "CameraFraming.h"
+
 #include <QAction>
 #include <QIcon>
 #include <QKeySequence>
@@ -14,7 +16,6 @@
 #include <vtkCamera.h>
 #include <vtkRenderer.h>
 
-#include <cmath>
 #include <functional>
 
 namespace visivo {
@@ -23,18 +24,12 @@ inline void applyCameraPreset(vtkRenderer *renderer, double azimuth, double elev
 {
     if (!renderer)
         return;
-    const double a = azimuth * 3.14159265358979323846 / 180.0;
-    const double e = elevation * 3.14159265358979323846 / 180.0;
-    const double back[3]{ std::sin(a), 0.0, std::cos(a) };
-    const double direction[3]{ std::cos(e) * back[0], std::sin(e),
-                               std::cos(e) * back[2] };
-    const double up[3]{ -std::sin(e) * back[0], std::cos(e),
-                        -std::sin(e) * back[2] };
+    const framing::PresetAxes axes = framing::presetAxes(azimuth, elevation);
     vtkCamera *camera = renderer->GetActiveCamera();
     const double *focal = camera->GetFocalPoint();
-    camera->SetPosition(focal[0] + direction[0], focal[1] + direction[1],
-                        focal[2] + direction[2]);
-    camera->SetViewUp(up);
+    camera->SetPosition(focal[0] + axes.direction[0], focal[1] + axes.direction[1],
+                        focal[2] + axes.direction[2]);
+    camera->SetViewUp(axes.viewUp);
     renderer->ResetCamera();
     renderer->ResetCameraClippingRange();
 }

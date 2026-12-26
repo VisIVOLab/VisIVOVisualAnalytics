@@ -821,13 +821,23 @@ bool vtkWindowCube::sendViewCameraToRemote()
     // session keeps its camera (front-on, as this window's would be).
     if (!(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0]))
         return false;
-    const QJsonObject camera = visivo::remote::resampledCamera(this->localViewCamera(),
-                                                               this->m_displaySampling, {});
+    // The session takes a camera as framed for the size of its last resize: it is told the
+    // pane's size now, and given the camera framed for that one. This window's is framed for
+    // the Local view's shape, and the panes are reshaped while a switch goes on (#1059).
+    visivo::framing::ViewShape session{ 0.0, 0.0 };
+    if (this->m_remoteRenderWidget) {
+        this->m_remoteRenderWidget->flushPendingResize();
+        session = this->m_remoteRenderWidget->sessionViewShape();
+    }
+    const QJsonObject camera = visivo::remote::reframedCamera(
+            visivo::remote::resampledCamera(this->localViewCamera(), this->m_displaySampling, {}),
+            this->m_cube3dShape, session);
     const QVariantMap command = visivo::remote::setCameraCommand(camera);
     if (command.isEmpty())
         return false;
     this->sendRemoteRenderStateCommand(command);
     this->m_remoteCamera = camera;
+    this->m_remoteCameraShape = session;
     this->scheduleRemoteCameraSnapshot();
     return true;
 }
@@ -837,6 +847,10 @@ void vtkWindowCube::takeRemoteCameraToLocal()
     // What is known of the camera at once, so the view does not wait ...
     this->m_carriedCamera = this->localViewCamera();
     this->m_cameraForLocal = this->m_remoteCamera;
+    this->m_cameraForLocalShape = this->m_remoteCameraShape;
+    const visivo::framing::ViewShape session = this->m_remoteRenderWidget
+            ? this->m_remoteRenderWidget->sessionViewShape()
+            : visivo::framing::ViewShape{ 0.0, 0.0 };
     this->applyCameraForLocal();
     const QString sid = this->m_renderSessionId;
     if (sid.isEmpty())
@@ -845,7 +859,7 @@ void vtkWindowCube::takeRemoteCameraToLocal()
     // back yet. Not over a camera turned here meanwhile.
     this->requestRemoteViewCamera(
             u"the view switch"_s, u"the 3-D view"_s,
-            [this, sid](const QJsonObject &camera, const QString &error) {
+            [this, sid, session](const QJsonObject &camera, const QString &error) {
                 if (!error.isEmpty() || sid != this->m_renderSessionId
                     || this->m_effectiveRenderMode != RenderMode::Local
                     || this->m_remoteSwitchInProgress
@@ -853,6 +867,7 @@ void vtkWindowCube::takeRemoteCameraToLocal()
                         && this->localViewCamera() != this->m_carriedCamera))
                     return;
                 this->m_cameraForLocal = camera;
+                this->m_cameraForLocalShape = session;
                 this->applyCameraForLocal();
             });
 }
@@ -865,14 +880,16 @@ void vtkWindowCube::applyCameraForLocal()
     // A preview that waited for this switch re-centres the camera: after it.
     if (this->m_deferredPreview && !this->usingHighResCube)
         return;
-    const QJsonObject camera = visivo::remote::resampledCamera(
-            std::exchange(this->m_cameraForLocal, {}), {}, this->m_displaySampling);
-    // The camera is framed for the pane as it is now (a pane reshaped while the
-    // backend drew is re-framed first, not again after).
+    // This window's framing follows its pane as it is now; the session's camera is then
+    // brought to it from the session's pane shape (#1059).
     if (auto *win = ui->vtkCube->renderWindow())
         CubeGeom::reframeForPaneShape(win->GetRenderers()->GetFirstRenderer(), this->m_cube3dShape,
                                       ui->vtkCube->width(), ui->vtkCube->height(),
                                       this->cube3dBottomInset());
+    const QJsonObject camera = visivo::remote::reframedCamera(
+            visivo::remote::resampledCamera(std::exchange(this->m_cameraForLocal, {}), {},
+                                            this->m_displaySampling),
+            this->m_cameraForLocalShape, this->m_cube3dShape);
     this->setLocalViewCamera(camera, /*userMove=*/false);
     this->m_carriedCamera = this->localViewCamera();
 }
@@ -898,8 +915,10 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
             req.setTransferTimeout(5000);
             BackendClient::applySessionHeaders(req, this->remoteBackendUrl,
                                                this->remoteBackendToken, this->remoteSessionId);
+            const visivo::framing::ViewShape shape =
+                    this->m_remoteRenderWidget->sessionViewShape();
             QNetworkReply *reply = this->m_renderNam->get(req);
-            QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, sid]() {
+            QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, sid, shape]() {
                 reply->deleteLater();
                 if (sid != this->m_renderSessionId)
                     return;   // another session by now
@@ -914,8 +933,15 @@ void vtkWindowCube::scheduleRemoteCameraSnapshot()
                 }
                 const auto parsed = usable ? visivo::framing::cameraFromJson(camera)
                                            : std::optional<visivo::framing::Camera>();
-                if (usable)
+                // Not kept when a resize went out meanwhile: the answer may be framed for
+                // either size. The resize asks for the camera again (resizeSent).
+                const visivo::framing::ViewShape now =
+                        this->m_remoteRenderWidget->sessionViewShape();
+                if (usable && now.aspect == shape.aspect
+                    && now.bottomFraction == shape.bottomFraction) {
                     this->m_remoteCamera = camera;
+                    this->m_remoteCameraShape = shape;
+                }
                 if (parsed) {
                     this->m_remoteStreamCamera = parsed;
                     this->m_remoteStreamHealth.noteRead();
@@ -1547,7 +1573,11 @@ void vtkWindowCube::pushRenderStateToRemote()
     const bool restore = std::exchange(this->m_remoteCameraRestore, false);
     if (!(std::exchange(this->m_carryCameraToRemote, false) && this->sendViewCameraToRemote())
         && restore) {
-        const QVariantMap camera = visivo::remote::setCameraCommand(this->m_remoteCamera);
+        // The pane may have changed shape since that camera was read.
+        this->m_remoteRenderWidget->flushPendingResize();
+        const QVariantMap camera = visivo::remote::setCameraCommand(visivo::remote::reframedCamera(
+                this->m_remoteCamera, this->m_remoteCameraShape,
+                this->m_remoteRenderWidget->sessionViewShape()));
         if (!camera.isEmpty())
             this->sendRemoteRenderStateCommand(camera);
     }

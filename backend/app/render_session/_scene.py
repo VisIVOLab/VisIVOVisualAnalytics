@@ -395,7 +395,8 @@ class SceneMixin:
     # ── Scene-building helpers (worker thread only) ──────────────────────
 
     def _build_outline_actor_on_thread(self) -> None:
-        """Build the cube bounding-box wireframe actor (always white)."""
+        """Build the cube bounding-box wireframe actor: white, one pixel, as the
+        desktop's outline is (#1060)."""
         import vtk
         outline = vtk.vtkOutlineFilter()
         outline.SetInputData(self._image_data)
@@ -403,8 +404,8 @@ class SceneMixin:
         mapper.SetInputConnection(outline.GetOutputPort())
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
-        actor.GetProperty().SetColor(0.85, 0.85, 0.85)
-        actor.GetProperty().SetLineWidth(1.5)
+        actor.GetProperty().SetColor(1.0, 1.0, 1.0)
+        actor.GetProperty().SetLineWidth(1.0)
         actor.SetVisibility(1 if self.view.show_outline else 0)
         self._outline_actor = actor
         self._renderer.AddActor(actor)
@@ -423,17 +424,10 @@ class SceneMixin:
         regardless of zoom or pan.
         """
         import vtk
+        # The desktop's marker is a vtkAxesActor as it comes (line shafts, captions
+        # that scale with the corner viewport): any change here shows as a different
+        # marker when the view switches between Local and Remote (#1060).
         axes = vtk.vtkAxesActor()
-        axes.SetTotalLength(1.0, 1.0, 1.0)
-        axes.SetShaftTypeToCylinder()
-        axes.SetCylinderRadius(0.02)
-        # Keep the X/Y/Z labels small and crisp — without an interactor
-        # the default text scaling produces enormous letters.
-        for cap in (axes.GetXAxisCaptionActor2D(),
-                    axes.GetYAxisCaptionActor2D(),
-                    axes.GetZAxisCaptionActor2D()):
-            cap.GetTextActor().SetTextScaleModeToNone()
-            cap.GetTextActor().GetTextProperty().SetFontSize(12)
         axes.SetVisibility(1 if self.view.show_axes else 0)
         self._axes_actor = axes
 
@@ -442,9 +436,8 @@ class SceneMixin:
         # buffer. ``InteractiveOff()`` keeps the offscreen pipeline from
         # trying to grab a non-existent interactor.
         axes_ren = vtk.vtkRenderer()
-        # Bottom-left corner, ~18 % wide × ~22 % tall — matches the
-        # desktop's vtkOrientationMarkerWidget default size.
-        axes_ren.SetViewport(0.0, 0.0, 0.18, 0.22)
+        # vtkOrientationMarkerWidget's default corner, which the desktop keeps.
+        axes_ren.SetViewport(0.0, 0.0, 0.2, 0.2)
         axes_ren.SetBackground(0.0, 0.0, 0.0)
         axes_ren.SetLayer(1)              # above the main scene
         axes_ren.InteractiveOff()
