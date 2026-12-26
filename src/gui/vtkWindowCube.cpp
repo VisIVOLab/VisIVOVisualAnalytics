@@ -95,6 +95,7 @@
 #include "ColourBarColumn.h"
 #include "LutColourBar.h"
 #include "IsoLegend.h"
+#include "RemoteCameraPreset.h"
 #include "RemoteRenderWidget.h"
 #include "SidebarPanel.h"
 #include "Settings.h"
@@ -4449,7 +4450,10 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         } else if (this->m_rtView && !this->m_rtFromRemote && this->m_renderStack
                    && this->m_renderStack->currentWidget() == this->m_rtView) {
             // The Local view's ray-traced form: turned there, so that camera.
-            this->setLocalViewCamera(this->m_rtView->camera(), /*userMove=*/true);
+            this->setLocalViewCamera(
+                    visivo::remote::reframedCamera(this->m_rtView->camera(),
+                                                   this->raytracedViewShape(), this->m_cube3dShape),
+                    /*userMove=*/true);
             this->m_carryCameraToRemote = true;
         }
         // Mark switch in progress so further clicks are ignored until

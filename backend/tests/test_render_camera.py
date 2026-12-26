@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import io
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from app.render_session._common import camera_preset
+from app.render_session._scene import SceneMixin
 from tests.test_render_stereo import _can_render
 
 NX, NY, NZ = 24, 20, 8
@@ -232,3 +234,29 @@ async def test_the_plane_is_whole_and_where_the_camera_puts_it(tmp_path):
     assert px[0, 1] == pytest.approx(px[1, 1], abs=1e-6)
     d = np.subtract(front["position"], front["focal_point"])
     assert d / np.linalg.norm(d) == pytest.approx((0.0, 0.0, 1.0), abs=1e-9)
+
+
+def test_the_outline_and_the_axis_marker_are_the_desktops():
+    # Local and Remote must look alike (#1060): the desktop draws a plain
+    # vtkOutlineFilter and a vtkAxesActor as it comes, in the orientation
+    # widget's default corner.
+    import vtk
+
+    class Session(SceneMixin):
+        view = SimpleNamespace(show_outline=True, show_axes=True)
+        _renderer = vtk.vtkRenderer()
+        _image_data = vtk.vtkImageData()
+
+    sess = Session()
+    sess._build_outline_actor_on_thread()
+    sess._build_axes_actor_on_thread()
+
+    outline = sess._outline_actor.GetProperty()
+    assert outline.GetColor() == (1.0, 1.0, 1.0) and outline.GetLineWidth() == 1.0
+    assert sess._axes_renderer.GetViewport() == (0.0, 0.0, 0.2, 0.2)
+    default, axes = vtk.vtkAxesActor(), sess._axes_actor
+    assert axes.GetShaftType() == default.GetShaftType()
+    assert axes.GetTotalLength() == default.GetTotalLength()
+    for name in ("GetXAxisCaptionActor2D", "GetYAxisCaptionActor2D", "GetZAxisCaptionActor2D"):
+        text = getattr(axes, name)().GetTextActor()
+        assert text.GetTextScaleMode() == getattr(default, name)().GetTextActor().GetTextScaleMode()

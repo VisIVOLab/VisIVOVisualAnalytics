@@ -198,9 +198,7 @@ void RemoteRenderWidget::connectToSession(const QString &baseUrl,
                                 .arg(physW).arg(physH);
                         return;
                     }
-                    m_lastResizeSent = QSize(physW, physH);
-                    const QVariantMap sz = visivo::remote::resizeCommand(
-                            physW, physH, qRound(m_bottomInset * dpr));
+                    const QVariantMap sz = resizeToSend();
                     qDebug().noquote() << QStringLiteral(
                             "[webrtc] sending resize: %1×%2 logical -> "
                             "%3×%4 physical (dpr=%5)")
@@ -428,9 +426,7 @@ void RemoteRenderWidget::onWebSocketConnected()
     // ask for the first frame — otherwise the bootstrap frame arrives
     // at the SessionViewState default (1024×768) and gets upscaled,
     // looking blurry until the next resize event.
-    const qreal dpr = devicePixelRatioF();
-    const QJsonObject sz = QJsonObject::fromVariantMap(visivo::remote::resizeCommand(
-            qRound(width() * dpr), qRound(height() * dpr), qRound(m_bottomInset * dpr)));
+    const QJsonObject sz = QJsonObject::fromVariantMap(resizeToSend());
     noteViewCommand();
     sendCommand(QJsonDocument(sz).toJson(QJsonDocument::Compact));
     // Ask the server to push a frame whenever the view changes, a few frames
@@ -833,6 +829,16 @@ void RemoteRenderWidget::setBottomInset(int logicalPx)
     m_bottomInset = std::max(0, logicalPx);
 }
 
+QVariantMap RemoteRenderWidget::resizeToSend()
+{
+    const qreal dpr = devicePixelRatioF();
+    m_lastResizeSent = QSize(qRound(width() * dpr), qRound(height() * dpr));
+    const QVariantMap command = visivo::remote::resizeCommand(
+            m_lastResizeSent.width(), m_lastResizeSent.height(), qRound(m_bottomInset * dpr));
+    m_sessionShape = visivo::remote::sessionShape(command);
+    return command;
+}
+
 void RemoteRenderWidget::flushPendingResize()
 {
     if (!m_live) return;
@@ -843,9 +849,7 @@ void RemoteRenderWidget::flushPendingResize()
             && m_lastResizeSent.height() == physH) {
         return;
     }
-    m_lastResizeSent = QSize(physW, physH);
-    const QJsonObject cmd = QJsonObject::fromVariantMap(
-            visivo::remote::resizeCommand(physW, physH, qRound(m_bottomInset * dpr)));
+    const QJsonObject cmd = QJsonObject::fromVariantMap(resizeToSend());
     noteViewCommand();
     sendCommand(QJsonDocument(cmd).toJson(QJsonDocument::Compact));
     requestFrame();

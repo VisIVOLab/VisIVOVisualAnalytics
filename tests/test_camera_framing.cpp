@@ -186,6 +186,30 @@ void TestCameraFraming::theBackendTwinGivesTheSameNumbers()
     QVERIFY(std::abs(fr::distanceFactor(30.0, { 2.4, 0.0 }, { 0.6, 0.1 }) - 1.630548756648629) < 1e-9);
 }
 
+void TestCameraFraming::everyPresetHasAViewUpAcrossItsLineOfSight()
+{
+    // The six presets of the Camera menu (issue #1060): at the top and bottom the view up of
+    // the front view would lie along the line of sight, and the view would have no roll.
+    const double presets[][2] = { { 0, 0 }, { -180, 0 }, { -90, 0 },
+                                  { 90, 0 }, { 0, 90 }, { 0, -90 } };
+    for (const auto &preset : presets) {
+        const fr::PresetAxes a = fr::presetAxes(preset[0], preset[1]);
+        double dot = 0, direction = 0, up = 0;
+        for (int i = 0; i < 3; ++i) {
+            dot += a.direction[i] * a.viewUp[i];
+            direction += a.direction[i] * a.direction[i];
+            up += a.viewUp[i] * a.viewUp[i];
+        }
+        QVERIFY(std::abs(dot) < 1e-12);
+        QVERIFY(std::abs(direction - 1.0) < 1e-12);
+        QVERIFY(std::abs(up - 1.0) < 1e-12);
+    }
+    // From the top (the backend's camera_preset gives the same): x to the right, z down.
+    const fr::PresetAxes top = fr::presetAxes(0., 90.);
+    QVERIFY(std::abs(top.direction[1] - 1.0) < 1e-12);
+    QVERIFY(std::abs(top.viewUp[2] + 1.0) < 1e-12);
+}
+
 void TestCameraFraming::theResetKeyIsRWithoutModifiers()
 {
     QVERIFY(fr::isCameraResetKey('r', false));

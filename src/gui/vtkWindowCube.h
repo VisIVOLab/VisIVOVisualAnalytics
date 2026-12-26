@@ -3181,8 +3181,6 @@ protected:
     vtkNew<vtkGenericOpenGLRenderWindow> momentWin;
     vtkNew<vtkOrientationMarkerWidget> axesWidget;
     vtkNew<vtkCoordinate> coordinate;
-    double initialCameraPosition[3];
-    double initialCameraFocalPoint[3];
     /// Shape (aspect and covered bottom strip) the 3-D camera is framed for: a change of pane
     /// shape moves the camera by the difference (CubeGeom::reframeForPaneShape). Aspect 0 until
     /// the first resize.
@@ -3200,9 +3198,9 @@ protected:
     void setupCubeRenderer();
     void setupSliceRenderer();
     void setupMomentRenderer();
-    void resetCubeCamera();
-    void setCameraAzimuth(double az);
-    void setCameraElevation(double el);
+    /// A Camera menu preset (CameraFraming.h presetAxes) on this window's camera, and named to
+    /// the backend's.
+    void setCameraPreset(double azimuth, double elevation);
     // A named camera move (preset, reset) to the backend's camera when the view on screen is
     // Remote.
     void sendCameraToRemoteSession(const QVariantMap &command);
@@ -5576,6 +5574,7 @@ protected:
     /// (GET .../camera), given to a session that replaces a lost one so the
     /// view comes back as it was rather than from the default camera.
     QJsonObject           m_remoteCamera;
+    visivo::framing::ViewShape m_remoteCameraShape{ 0., 0. };   // the pane it was framed for
     QTimer               *m_remoteCameraTimer{ nullptr };
     bool                  m_remoteCameraRestore{ false };
     /// The 3-D camera across a switch of rendering mode (issue #1051): a switch
@@ -5587,6 +5586,7 @@ protected:
     /// ... and, in the cube's voxel coordinates, the camera the Local view has
     /// still to take (it may hold no cube yet). Empty: none.
     QJsonObject           m_cameraForLocal;
+    visivo::framing::ViewShape m_cameraForLocalShape{ 0., 0. };   // the pane it is framed for
     /// The Local view's camera as a switch left it: while it is unchanged the
     /// session's late answer may still replace it.
     QJsonObject           m_carriedCamera;
@@ -5687,6 +5687,9 @@ protected:
     void takeRemoteCameraToLocal();
     /// Puts m_cameraForLocal on the view, once it can.
     void applyCameraForLocal();
+    /// The pane shape the ray-traced view's camera is seen in: that view never re-frames it, so
+    /// this is the shape it goes with when it leaves (issue #1059).
+    visivo::framing::ViewShape raytracedViewShape() const;
     /// The replacement's create failed: stay in Remote, on the remote page,
     /// and try again or offer Reconnect with @p why.
     void failRemoteReplacement(const QString &why);

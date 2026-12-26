@@ -25,4 +25,5 @@ private slots:
     void aViewThatCastsItsOwnRaysFramesAsTheWindowCentreDoes();
     void theBackendTwinGivesTheSameNumbers();
     void theResetKeyIsRWithoutModifiers();
+    void everyPresetHasAViewUpAcrossItsLineOfSight();
 };

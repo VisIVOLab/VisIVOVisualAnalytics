@@ -152,6 +152,25 @@ inline bool sphereInView(double radius, double distance, double viewAngleDeg, co
     return distance + 1e-9 >= fitDistance(radius, viewAngleDeg, shape);
 }
 
+/// A Camera menu preset: from the front (looking down -z, y up), turned by @p azimuthDeg about
+/// y, then by @p elevationDeg. The view up turns with the elevation, so the top and bottom views
+/// have one (vtkCamera::Elevation keeps the old view up, which lies along the line of sight
+/// there, issue #1060). The twin of camera_preset in backend/app/render_session/_common.py.
+struct PresetAxes
+{
+    double direction[3];   ///< from the focal point to the camera, unit
+    double viewUp[3];      ///< unit, perpendicular to it
+};
+
+inline PresetAxes presetAxes(double azimuthDeg, double elevationDeg)
+{
+    const double a = azimuthDeg * kPi / 180.;
+    const double e = elevationDeg * kPi / 180.;
+    const double backX = std::sin(a), backZ = std::cos(a);
+    return { { std::cos(e) * backX, std::sin(e), std::cos(e) * backZ },
+             { -std::sin(e) * backX, std::cos(e), -std::sin(e) * backZ } };
+}
+
 /// Whether a typed key asks for the camera to be reset: VTK's own "r" / "R" binding, without
 /// Ctrl or Alt (those belong to shortcuts). The cube window answers it with its own framing
 /// (the strip and the pane shape), not with VTK's bare ResetCamera.

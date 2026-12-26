@@ -29,6 +29,7 @@
 #include "LUTCustomizerDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
+#include "CameraPresetActions.h"
 #include "RemoteCameraPreset.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
@@ -1298,9 +1299,6 @@ void vtkWindowCube::setupCubeRenderer()
     this->m_cubeResetKeyCommand->SetClientData(this);
     this->m_cubeResetKeyCommand->SetCallback(&vtkWindowCube::cubeCharCallback);
     win->GetInteractor()->AddObserver(vtkCommand::CharEvent, this->m_cubeResetKeyCommand, 10.0f);
-
-    ren->GetActiveCamera()->GetPosition(this->initialCameraPosition);
-    ren->GetActiveCamera()->GetFocalPoint(this->initialCameraFocalPoint);
 }
 
 void vtkWindowCube::setupSliceRenderer()
@@ -1858,17 +1856,6 @@ void vtkWindowCube::setupMomentRenderer()
     this->layout2dPaneFor(/*slice=*/false, true); // then letterbox it into the gutter
 }
 
-void vtkWindowCube::resetCubeCamera()
-{
-    auto ren = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer();
-    auto camera = ren->GetActiveCamera();
-    camera->SetPosition(this->initialCameraPosition);
-    camera->SetFocalPoint(this->initialCameraFocalPoint);
-    camera->SetViewUp(0., 1., 0.);
-    ren->ResetCamera();
-    this->refitCube3dToPane();
-}
-
 void vtkWindowCube::cubeCharCallback(vtkObject *caller, unsigned long, void *clientData, void *)
 {
     auto *self = static_cast<vtkWindowCube *>(clientData);
@@ -1915,21 +1902,15 @@ void vtkWindowCube::refitCube3dToPane()
                                   ui->vtkCube->height(), this->cube3dBottomInset());
 }
 
-void vtkWindowCube::setCameraAzimuth(double az)
+void vtkWindowCube::setCameraPreset(double azimuth, double elevation)
 {
-    this->resetCubeCamera();
-    ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()->GetActiveCamera()->Azimuth(az);
-    ui->vtkCube->renderWindow()->Render();
-    this->sendCameraToRemoteSession(visivo::remote::cameraPresetCommand(az, 0.));
-}
-
-void vtkWindowCube::setCameraElevation(double el)
-{
-    this->resetCubeCamera();
-    ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer()->GetActiveCamera()->Elevation(
-            el);
-    ui->vtkCube->renderWindow()->Render();
-    this->sendCameraToRemoteSession(visivo::remote::cameraPresetCommand(0., el));
+    auto *win = ui->vtkCube->renderWindow();
+    // The shared preset: it turns the view up with the elevation, as the backend does, and
+    // sets the clipping range for the direction on show (issue #1060).
+    visivo::applyCameraPreset(win->GetRenderers()->GetFirstRenderer(), azimuth, elevation);
+    this->refitCube3dToPane();
+    win->Render();
+    this->sendCameraToRemoteSession(visivo::remote::cameraPresetCommand(azimuth, elevation));
 }
 
 void vtkWindowCube::sendCameraToRemoteSession(const QVariantMap &command)
@@ -1944,30 +1925,30 @@ void vtkWindowCube::sendCameraToRemoteSession(const QVariantMap &command)
 
 void vtkWindowCube::resetCameraFront()
 {
-    this->setCameraAzimuth(0.);
+    this->setCameraPreset(0., 0.);
 }
 
 void vtkWindowCube::resetCameraBack()
 {
-    this->setCameraAzimuth(-180.);
+    this->setCameraPreset(-180., 0.);
 }
 
 void vtkWindowCube::resetCameraTop()
 {
-    this->setCameraElevation(90.);
+    this->setCameraPreset(0., 90.);
 }
 
 void vtkWindowCube::resetCameraRight()
 {
-    this->setCameraAzimuth(90.);
+    this->setCameraPreset(90., 0.);
 }
 
 void vtkWindowCube::resetCameraBottom()
 {
-    this->setCameraElevation(-90.);
+    this->setCameraPreset(0., -90.);
 }
 
 void vtkWindowCube::resetCameraLeft()
 {
-    this->setCameraAzimuth(-90.);
+    this->setCameraPreset(-90., 0.);
 }

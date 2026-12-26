@@ -17,6 +17,8 @@ private slots:
     void aLostSessionsCameraGoesToItsReplacement();
     void aSwitchCarriesTheCameraBetweenPreviewAndCubeVoxels();
     void aCameraCarriedThereAndBackIsTheSame();
+    void theSessionFramesForTheSizeItTakes();
+    void aCameraGoesToAnotherPaneShapeAsThatPaneWouldReframeIt();
     void thePointStyleFollowsTheSizeSlider();
     void aTableWithoutLocalRowsStillGetsTheNewSize();
 };

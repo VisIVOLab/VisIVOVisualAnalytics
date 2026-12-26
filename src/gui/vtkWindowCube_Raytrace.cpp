@@ -14,6 +14,7 @@
 #include "ChannelOverlay.h"
 #include "RaytraceViewport.h"
 #include "RemoteCameraPreset.h"
+#include "RemoteRenderWidget.h"
 #include "VolumeRaytracePanel.h"
 #include "app/BackendClient.h"
 
@@ -196,6 +197,14 @@ void vtkWindowCube::raytraceThresholdChanged()
     this->m_rtFloorTimer->start();
 }
 
+visivo::framing::ViewShape vtkWindowCube::raytracedViewShape() const
+{
+    return this->m_rtView
+            ? visivo::framing::shapeOf(this->m_rtView->width(), this->m_rtView->height(),
+                                       this->cube3dBottomInset())
+            : visivo::framing::ViewShape{ 0.0, 0.0 };
+}
+
 bool vtkWindowCube::raytracedShown() const
 {
     return this->m_rtCheck && this->m_rtCheck->isChecked();
@@ -234,7 +243,11 @@ void vtkWindowCube::setRaytraced(bool on)
             // it gave it in.
             const QJsonObject cam = this->m_rtView->camera();
             if (!cam.isEmpty() && this->m_rtFromRemote) {
-                QVariantMap command = cam.toVariantMap();
+                // The session re-frames it from its own pane shape when shown again.
+                QVariantMap command = visivo::remote::reframedCamera(
+                                              cam, this->raytracedViewShape(),
+                                              this->m_remoteRenderWidget->sessionViewShape())
+                                              .toVariantMap();
                 command.insert(u"type"_s, u"set_camera"_s);
                 this->m_renderStack->setCurrentIndex(this->m_rtPreviousPage);
                 this->sendRemoteRenderStateCommand(command);
@@ -243,7 +256,10 @@ void vtkWindowCube::setRaytraced(bool on)
                 return;
             }
             if (!cam.isEmpty() && !this->m_rtFromRemote)
-                this->setLocalViewCamera(cam, /*userMove=*/true);
+                this->setLocalViewCamera(
+                        visivo::remote::reframedCamera(cam, this->raytracedViewShape(),
+                                                       this->m_cube3dShape),
+                        /*userMove=*/true);
             this->m_renderStack->setCurrentIndex(this->m_rtPreviousPage);
         }
         return;

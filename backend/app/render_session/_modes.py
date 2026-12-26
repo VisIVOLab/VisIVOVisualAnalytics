@@ -131,8 +131,8 @@ class ModesMixin:
             if self._outline_actor is not None:
                 self._outline_actor.SetVisibility(1 if self.view.show_outline else 0)
                 prop = self._outline_actor.GetProperty()
-                prop.SetColor(0.85, 0.85, 0.85)
-                prop.SetLineWidth(1.5)
+                prop.SetColor(1.0, 1.0, 1.0)
+                prop.SetLineWidth(1.0)
             if self._axes_renderer is not None:
                 self._axes_renderer.SetDraw(1 if self.view.show_axes else 0)
             if self._volume_mapper is not None and self._lod_prev_sampling is not None:

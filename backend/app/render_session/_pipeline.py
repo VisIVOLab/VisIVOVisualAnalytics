@@ -772,7 +772,6 @@ class PipelineMixin:
             axes_cam.SetPosition(ux, uy, uz)
             axes_cam.SetViewUp(mu)
             self._axes_renderer.ResetCamera()
-            self._axes_renderer.GetActiveCamera().Zoom(1.4)
 
         # If the client asked to resize between this frame and the last
         # one, honour it now (apply_command also calls SetSize but only

@@ -200,3 +200,51 @@ void TestRemoteCameraPreset::aTableWithoutLocalRowsStillGetsTheNewSize()
     visivo::remote::applySizeSlider(true, targets);
     QCOMPARE(local, 2);
 }
+
+void TestRemoteCameraPreset::theSessionFramesForTheSizeItTakes()
+{
+    using visivo::remote::resizeCommand;
+    using visivo::remote::sessionShape;
+    const visivo::framing::ViewShape pane = sessionShape(resizeCommand(966, 1348, 96));
+    QCOMPARE(pane.aspect, 966. / 1348.);
+    QCOMPARE(pane.bottomFraction, 96. / 1348.);
+    QCOMPARE(sessionShape(resizeCommand(1600, 400)).bottomFraction, 0.);
+    // The backend's limits on the size (_pipeline.py, "resize").
+    QCOMPARE(sessionShape(resizeCommand(8000, 1000)).aspect, 4096. / 1000.);
+    QCOMPARE(sessionShape(resizeCommand(10, 10)).aspect, 1.);
+}
+
+void TestRemoteCameraPreset::aCameraGoesToAnotherPaneShapeAsThatPaneWouldReframeIt()
+{
+    // Issue #1059: the Local view was framed for a narrower pane than the session was told,
+    // and the session showed the box 11 % smaller.
+    using visivo::remote::reframedCamera;
+    namespace fr = visivo::framing;
+    const fr::ViewShape narrow{ 0.633, 0.071 }, wide{ 0.712, 0.071 };
+    const QJsonObject camera{ { QStringLiteral("position"), QJsonArray{ 97.5, 139.5, 1121.7 } },
+                              { QStringLiteral("focal_point"), QJsonArray{ 97.5, 139.5, 54. } },
+                              { QStringLiteral("view_angle"), 30. },
+                              { QStringLiteral("parallel"), false } };
+    const QJsonObject carried = reframedCamera(camera, narrow, wide);
+    const QJsonArray position = carried.value(QStringLiteral("position")).toArray();
+    QCOMPARE(position.at(0).toDouble(), 97.5);
+    QCOMPARE(position.at(1).toDouble(), 139.5);
+    QCOMPARE(position.at(2).toDouble() - 54., 1067.7 * fr::distanceFactor(30., narrow, wide));
+    QVERIFY(position.at(2).toDouble() < 1121.7);   // a wider pane: the camera comes closer
+    // There and back is the same camera, and the same shape changes nothing.
+    const QJsonArray back = reframedCamera(carried, wide, narrow)
+                                    .value(QStringLiteral("position")).toArray();
+    QCOMPARE(back.at(2).toDouble(), 1121.7);
+    QCOMPARE(reframedCamera(camera, wide, wide), camera);
+    // A shape nobody knows yet leaves the camera as it is.
+    QCOMPARE(reframedCamera(camera, { 0., 0. }, wide), camera);
+    QCOMPARE(reframedCamera(camera, wide, { 0., 0. }), camera);
+    // A parallel projection keeps its place and changes its scale.
+    QJsonObject flat = camera;
+    flat.insert(QStringLiteral("parallel"), true);
+    flat.insert(QStringLiteral("parallel_scale"), 100.);
+    const QJsonObject scaled = reframedCamera(flat, wide, narrow);
+    QCOMPARE(scaled.value(QStringLiteral("position")), flat.value(QStringLiteral("position")));
+    QCOMPARE(scaled.value(QStringLiteral("parallel_scale")).toDouble(),
+             100. * fr::parallelScaleFactor(wide, narrow));
+}
