@@ -972,6 +972,8 @@ private:
     /// The "r" key (issue #1076): the whole picture inside the axes again, in the panels too.
     /// The user's move, so linked views follow it.
     void resetImageView();
+    /// Widens @p bounds, those of the layers' actors, to the whole grid of a tiled image.
+    void coverWholeImage(double bounds[6]) const;
     /// Takes "r" before the interactor style, whichever one is on (VTK's own "r" frames the
     /// whole window, under the axes).
     bool onImageChar(vtkObject *caller, unsigned long event, void *callData);

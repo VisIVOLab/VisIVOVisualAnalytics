@@ -211,12 +211,20 @@ void vtkWindowImage::fitImageView()
     if (!renderer)
         return;
     const int *size = renderer->GetSize();
+    double bounds[6] = { 1.0, -1.0, 1.0, -1.0, 1.0, -1.0 };
+    if (this->stack) {
+        this->stack->GetBounds(bounds);
+        this->coverWholeImage(bounds);
+    }
     // Panels fit their own frames; with the axes off the picture may have the whole view.
     const bool fitted = this->showWcsAxes && !this->panelsActive() && this->stack
-            && CubeGeom::fitBoundsInGutter(renderer, this->stack->GetBounds(),
-                                           this->wcsGutter(size));
-    if (!fitted)
-        renderer->ResetCamera();
+            && CubeGeom::fitBoundsInGutter(renderer, bounds, this->wcsGutter(size));
+    if (!fitted) {
+        if (this->m_viewportLodEnabled && this->stack)
+            renderer->ResetCamera(bounds);   // the visible props hold only the loaded tiles
+        else
+            renderer->ResetCamera();
+    }
     renderer->ResetCameraClippingRange();
     this->m_fittedPose = this->imageCameraPose();
 }
@@ -236,8 +244,21 @@ bool vtkWindowImage::refitImageViewIfUntouched()
         return false;
     // The window's own move: not one to send to the linked cubes or to stream tiles for.
     this->m_lodCameraWatch.adopt(this->imageCameraPose());
-    this->m_linkCameraTracker.adopt(this->imageCameraPose());
+    // Not adopt(): a send already waiting (the user's "r") still goes, with this pose.
+    this->m_linkCameraTracker.refit(this->imageCameraPose());
     return true;
+}
+
+void vtkWindowImage::coverWholeImage(double bounds[6]) const
+{
+    // A zoomed tiled image keeps only the tiles on screen (viewport LOD): the whole picture
+    // is the full grid, whose world is its 0-based pixels.
+    if (!this->m_viewportLodEnabled || this->m_lodFullWidth <= 1 || this->m_lodFullHeight <= 1)
+        return;
+    bounds[0] = std::min(bounds[0], 0.0);
+    bounds[1] = std::max(bounds[1], this->m_lodFullWidth - 1.0);
+    bounds[2] = std::min(bounds[2], 0.0);
+    bounds[3] = std::max(bounds[3], this->m_lodFullHeight - 1.0);
 }
 
 void vtkWindowImage::resetImageView()

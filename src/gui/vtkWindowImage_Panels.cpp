@@ -781,6 +781,11 @@ visivo::panels::Box vtkWindowImage::layersPictureBox() const
             picture = { std::min(picture.x0, b[0]), std::max(picture.x1, b[1]),
                         std::min(picture.y0, b[2]), std::max(picture.y1, b[3]) };
     }
+    if (!picture.empty()) {
+        double bounds[6] = { picture.x0, picture.x1, picture.y0, picture.y1, 0.0, 0.0 };
+        this->coverWholeImage(bounds);
+        picture = { bounds[0], bounds[1], bounds[2], bounds[3] };
+    }
     return picture;
 }
 
