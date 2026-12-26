@@ -1,22 +1,118 @@
 #include "LutColourBar.h"
 
+#include "ColourBarColumn.h"
 #include "ColourBarLayout.h"
+#include "CubeViewportGeometry.h"
 #include "LayerBlend.h"
 #include "VolumeColorbar.h"
 
+#include <QChildEvent>
 #include <QFontMetrics>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
+#include <vtkActor2D.h>
 #include <vtkCallbackCommand.h>
 #include <vtkCommand.h>
 #include <vtkLookupTable.h>
+#include <vtkRenderWindow.h>
+#include <vtkRenderer.h>
 #include <vtkScalarsToColors.h>
+#include <vtkWeakPointer.h>
 
 #include <algorithm>
 #include <tuple>
 #include <cmath>
+
+namespace {
+/// The plate behind the bars of one render widget: as wide as the column the bars there need,
+/// set before every frame. A bar that comes, goes or changes width asks for a frame.
+class BarColumnPlate : public QObject
+{
+public:
+    BarColumnPlate(QWidget *host, vtkRenderWindow *window, vtkRenderer *renderer)
+        : QObject(host),
+          m_host(host),
+          m_window(window),
+          m_renderer(renderer),
+          m_plate(CubeGeom::addColumnPlate(renderer))
+    {
+        m_tag = window->AddObserver(vtkCommand::StartEvent, this, &BarColumnPlate::place);
+        host->installEventFilter(this);
+        for (QObject *child : host->children())
+            if (qobject_cast<VolumeColorbar *>(child))
+                child->installEventFilter(this);
+    }
+
+    ~BarColumnPlate() override
+    {
+        if (m_window)
+            m_window->RemoveObserver(m_tag);
+    }
+
+    bool eventFilter(QObject *obj, QEvent *event) override
+    {
+        const QEvent::Type type = event->type();
+        if (obj == m_host) {
+            // Not yet known to be a bar: a child is announced while it is being built.
+            if (type == QEvent::ChildAdded)
+                static_cast<QChildEvent *>(event)->child()->installEventFilter(this);
+            // A deleted bar (a removed field's) is no longer one when its hide is seen.
+            else if (type == QEvent::ChildRemoved)
+                this->followLater();
+        } else if (type == QEvent::ShowToParent || type == QEvent::HideToParent
+                   || type == QEvent::Resize || type == QEvent::Move) {
+            if (qobject_cast<VolumeColorbar *>(obj))
+                this->followLater();
+        }
+        return false;
+    }
+
+private:
+    double width() const
+    {
+        if (!m_host)
+            return 0.0;
+        // A pane too small for its bars draws none (they stay, cramped): no column then.
+        const auto bars = m_host->findChildren<VolumeColorbar *>(Qt::FindDirectChildrenOnly);
+        const bool drawn = std::any_of(bars.begin(), bars.end(), [](const VolumeColorbar *bar) {
+            return !bar->isHidden() && !bar->isCramped();
+        });
+        return drawn ? ColourBarColumn::widthNeeded(m_host) * m_host->devicePixelRatioF() : 0.0;
+    }
+
+    void followLater()
+    {
+        QMetaObject::invokeMethod(this, [this]() { this->follow(); }, Qt::QueuedConnection);
+    }
+
+    void place()
+    {
+        m_drawn = this->width();
+        CubeGeom::placeColumnPlate(m_plate, m_renderer, m_drawn);
+    }
+
+    void follow()
+    {
+        if (m_window && m_host && m_host->isVisible() && this->width() != m_drawn)
+            m_window->Render();
+    }
+
+    QPointer<QWidget> m_host;
+    vtkWeakPointer<vtkRenderWindow> m_window;
+    vtkWeakPointer<vtkRenderer> m_renderer;
+    vtkSmartPointer<vtkActor2D> m_plate;
+    unsigned long m_tag{ 0 };
+    double m_drawn{ 0.0 };
+};
+}   // namespace
+
+void LutColourBar::keepDataClear(QWidget *host, vtkRenderWindow *window, vtkRenderer *renderer)
+{
+    if (host && window && renderer)
+        new BarColumnPlate(host, window, renderer);
+}
 
 LutColourBar::LutColourBar(QWidget *host, QObject *parent)
     : QObject(parent)

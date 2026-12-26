@@ -120,10 +120,34 @@ void thinXTickLabels(vtkRenderer *renderer,
         widest = std::max(widest, bbox[1] - bbox[0]);
     }
     const int stride = visivo::tickLabelStride(axisPx, widest, 10.0 * dpr, intervals);
+    const bool hideFirst = skipFirst || !visivo::xTickEndsFit(axisPx, widest, 10.0 * dpr);
     for (int i = 0; i <= intervals; ++i) {
         if (labels[static_cast<std::size_t>(i)])
-            labels[static_cast<std::size_t>(i)]->SetVisibility(!(skipFirst && i == 0) && i % stride == 0);
+            labels[static_cast<std::size_t>(i)]->SetVisibility(!(hideFirst && i == 0) && i % stride == 0);
     }
+}
+
+int thinYTickLabels(vtkRenderer *renderer,
+                    const std::vector<vtkSmartPointer<vtkTextActor>> &labels, double axisPx,
+                    double dpr, bool bottomLifted)
+{
+    double tallest = 0.0;
+    for (const auto &label : labels) {
+        if (!label || !label->GetVisibility())
+            continue;
+        double bbox[4] = { 0.0, 0.0, 0.0, 0.0 };
+        label->GetBoundingBox(renderer, bbox);
+        tallest = std::max(tallest, bbox[3] - bbox[2]);
+    }
+    const double lift = bottomLifted ? 0.5 * tallest + 2.0 * dpr : 0.0;
+    const int stride = visivo::yTickLabelStride(axisPx, tallest, 4.0 * dpr + lift,
+                                                static_cast<int>(labels.size()) - 1);
+    // Only labels already shown: a blank or switched-off one stays as it is.
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        if (labels[i] && labels[i]->GetVisibility())
+            labels[i]->SetVisibility(stride > 0 && static_cast<int>(i) % stride == 0);
+    }
+    return stride;
 }
 
 visivo::AxisReach measureAxesReach(vtkRenderer *renderer,
@@ -203,13 +227,15 @@ void configureVerticalAxisTitle(vtkAxisActor2D *axis)
     axis->SetTitlePosition(0.5);
 }
 
-QString formatCelestialCoordinate(int frame, int axis, double value)
+QString formatCelestialCoordinate(int frame, int axis, double value, double axisSpan)
 {
     char buffer[64] = { 0 };
     if (frame == WCS_J2000 && axis == 0) {
-        ra2str(buffer, sizeof(buffer), value, 1);
+        ra2str(buffer, sizeof(buffer), value,
+               visivo::sexagesimalTickDecimals(axisSpan, 240.0, 1));
     } else {
-        dec2str(buffer, sizeof(buffer), value, axis == 0 ? 1 : 0);
+        dec2str(buffer, sizeof(buffer), value,
+                visivo::sexagesimalTickDecimals(axisSpan, 3600.0, axis == 0 ? 1 : 0));
     }
     return QString::fromLatin1(buffer).trimmed();
 }

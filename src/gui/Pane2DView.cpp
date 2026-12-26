@@ -188,6 +188,8 @@ Pane2DView::Pane2DView(QObject *parent)
     // --- colorbar (parked in the right gutter, laid out by fit()) ---------------
     // The one colour bar of every view (#682), in the gutter right of the image.
     m_bar = new LutColourBar(m_widget, this);
+    // A zoomed picture stops short of the bar (#1080); before the axis labels, drawn over it.
+    LutColourBar::keepDataClear(m_widget, m_window, m_renderer);
     m_bar->setLookupTable(m_lut);
     m_bar->setScale([this] { return std::make_pair(m_scale, m_gamma); });
     // A pane's variable has no known whole range here: the bar keeps the widest labels it has
@@ -1063,7 +1065,7 @@ void Pane2DView::updateWcsOverlay()
             }
         }
     };
-    double spanX = std::fabs(xMax - xMin);
+    double spanX = visivo::axisTickSpan(xMin, xMax, hasCelestial);
     double spanY = std::fabs(yMax - yMin);
     if (m_wcs.voxelToFrame && hasCelestial) {
         double fx0 = 0., fy0 = 0., fx1 = 0., fy1 = 0.;
@@ -1075,7 +1077,7 @@ void Pane2DView::updateWcsOverlay()
         frameAt(rxMax, ryMin, fx1, fyRight, c, e);
         frameAt(rxMin, ryMax, fxTop, fy1, f, g);
         if (a && b && c && e && f && g) {
-            spanX = std::fabs(fx1 - fx0);
+            spanX = visivo::axisTickSpan(fx0, fx1, true);
             spanY = std::fabs(fy1 - fy0);
         }
     }
@@ -1124,6 +1126,8 @@ void Pane2DView::updateWcsOverlay()
     // Drop the leftmost x label (corner collision with the bottom y label) and keep
     // only as many of the others as fit side by side (#544).
     CubeWcs::thinXTickLabels(m_renderer, m_overlayXTicks, xRight - axisX, d, /*skipFirst=*/true);
+    // Zoomed out, the picture is short: only the y labels that do not overlap (#1079).
+    CubeWcs::thinYTickLabels(m_renderer, m_overlayYTicks, yTop - bottomMargin, d);
     // The y title clears the tick labels, whatever their precision.
     m_overlayYTitle->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * d, 12. * d, yLabelChars,

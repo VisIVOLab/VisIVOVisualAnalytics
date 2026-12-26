@@ -536,9 +536,8 @@ void vtkWindowImage::updateWcsOverlay()
         }
         if (!first)
             return -1.0;
-        const double a = lon ? first->x : first->y;
-        const double b = lon ? last->x : last->y;
-        return lon ? visivo::angularAxisSpan(a, b) : std::fabs(a - b);
+        return lon ? visivo::axisTickSpan(first->x, last->x, true)
+                   : visivo::axisTickSpan(first->y, last->y, false);
     };
     const double spanX = sky ? spanOf(xRead, true) : std::fabs(xRead.front().x - xRead.back().x);
     const double spanY = spanOf(yRead, false);
@@ -599,9 +598,9 @@ void vtkWindowImage::updateWcsOverlay()
         labelHeight = std::max(labelHeight, bbox[3] - bbox[2]);
     }
     // In a short view the y labels would stand on one another: every n-th, or none (#916).
-    this->lastOverlayYStride = visivo::yTickLabelStride(yTop - bottomMargin, labelHeight, 4.0,
-                                                        overlayTickCount - 1);
-    this->applyYTickStride();
+    this->lastOverlayYStride = CubeWcs::thinYTickLabels(renderer, this->overlayYTickActors,
+                                                        yTop - bottomMargin, 1.0,
+                                                        /*bottomLifted=*/true);
     double titleBox[4] = { 0.0, 0.0, 0.0, 0.0 };
     this->overlayYTitleActor->GetBoundingBox(renderer, titleBox);
     const double titleHalf = std::max(9.0, 0.5 * (titleBox[1] - titleBox[0]));
@@ -1046,7 +1045,7 @@ QString vtkWindowImage::formatRemoteOverlayCoordinate(int axis, double value, do
     if (!this->useSexagesimalWcsFormat) {
         return this->formatDegreeCoordinate(value, axisSpan);
     }
-    return formatCelestialCoordinate(this->selectedWcsFrame(), axis, value);
+    return formatCelestialCoordinate(this->selectedWcsFrame(), axis, value, axisSpan);
 }
 
 QString vtkWindowImage::remoteOverlayAxisTitle(int axis) const

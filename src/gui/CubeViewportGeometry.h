@@ -8,10 +8,13 @@
 #include "CameraFraming.h"
 #include "LinkedCameraSync.h"
 
+#include <vtkSmartPointer.h>
+
 #include <array>
 #include <optional>
 #include <utility>
 
+class vtkActor2D;
 class vtkCamera;
 class vtkImageData;
 class vtkRenderWindow;
@@ -126,6 +129,15 @@ struct AxisFrame
 /// each edge is still the camera's, so a tick past the image reads the world there.
 AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image,
                        const ImageGutter &g, double minExtent = 60., bool spanViewport = false);
+
+/// The colour-bar column of a 2-D pane whose bars stand over its render widget (#1080): an
+/// opaque plate in the renderer's background down its right edge, so a zoomed picture, and what
+/// is drawn over it, stops short of the bars as it does beside the image window's bar column.
+/// Add it before the pane's labels, which draw over it; place it with placeColumnPlate().
+vtkSmartPointer<vtkActor2D> addColumnPlate(vtkRenderer *renderer);
+/// The plate @p widthPx device pixels wide in @p renderer's present size and background;
+/// hidden at 0 (no bar).
+void placeColumnPlate(vtkActor2D *plate, vtkRenderer *renderer, double widthPx);
 
 /// fitImageInGutter for @p bounds (world, as vtkDataSet::GetBounds): a view of several
 /// images frames their union.

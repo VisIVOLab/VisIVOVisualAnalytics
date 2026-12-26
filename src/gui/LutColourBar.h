@@ -18,6 +18,8 @@
 class QWidget;
 class vtkCallbackCommand;
 class vtkObject;
+class vtkRenderWindow;
+class vtkRenderer;
 class vtkScalarsToColors;
 
 /// Keeps a VolumeColorbar in step with a VTK lookup table (issue #682): the one
@@ -37,6 +39,11 @@ public:
     ~LutColourBar() override;
 
     VolumeColorbar *bar() const { return m_bar; }
+
+    /// For a 2-D view whose bars stand in the gutter of its render widget @p host: keeps the
+    /// column of all the bars shown on it clear of what @p renderer draws, zoomed or not
+    /// (CubeGeom::addColumnPlate, #1080). Call it once, before the view adds its axis labels.
+    static void keepDataClear(QWidget *host, vtkRenderWindow *window, vtkRenderer *renderer);
 
     /// The table the bar shows; null shows nothing.
     void setLookupTable(vtkScalarsToColors *lut);

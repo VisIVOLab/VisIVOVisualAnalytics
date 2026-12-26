@@ -33,4 +33,8 @@ private slots:
     void theAxesRunPastTheImageWithTheWorldUnderThem();
     void outlinesAreClippedToTheFrameOfTheAxes();
     void yLabelsThinOutInAShortView();
+    void sexagesimalDecimalsGrowWithTheZoom();
+    void aLinearAxisZoomedFarFromTheOriginKeepsLabelsDistinct();
+    void onlyALongitudeSpanWraps();
+    void theEndsOfAShortXAxisDoNotBothFit();
 };

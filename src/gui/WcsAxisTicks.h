@@ -67,7 +67,8 @@ inline int degreeTickDecimals(double axisSpan)
     if (!(axisSpan > 0.0) || !std::isfinite(axisSpan))
         return 2;
     const double spacing = axisSpan / 4.0;
-    return std::clamp(static_cast<int>(std::ceil(-std::log10(spacing))) + 1, 2, 8);
+    // Down to microarcseconds: a VLBI image zoomed to a few pixels.
+    return std::clamp(static_cast<int>(std::ceil(-std::log10(spacing))) + 1, 2, 12);
 }
 
 /// A degree label at the precision the axis needs; a tiny negative value at
@@ -80,14 +81,44 @@ inline QString formatDegreeTick(double value, double axisSpan)
     return text;
 }
 
+/// The span of an axis read at its two ends, @p a and @p b. Only a longitude wraps at 360: an
+/// RA axis across 0h is a few arcseconds long, a 300 AU one is not 60.
+inline double axisTickSpan(double a, double b, bool longitude)
+{
+    return longitude ? angularAxisSpan(a, b) : std::fabs(a - b);
+}
+
+/// Decimals of the seconds of a sexagesimal tick label on an axis spanning @p axisSpan degrees
+/// with five ticks (issue #1078). @p secondsPerDegree is 240 for hours of right ascension and 3600
+/// for degrees; @p minimum what a wide field prints (and an unknown span, the hover readout). The
+/// last decimal is at most half the tick spacing: libwcs carries 59.95 s over to the next minute,
+/// which at one unit per tick could make two neighbours read the same.
+inline int sexagesimalTickDecimals(double axisSpan, double secondsPerDegree, int minimum)
+{
+    if (!(axisSpan > 0.0) || !std::isfinite(axisSpan))
+        return minimum;
+    const double spacing = axisSpan / 4.0 * secondsPerDegree;
+    return std::clamp(static_cast<int>(std::ceil(-std::log10(spacing / 2.0))), minimum, 6);
+}
+
 /// A tick of a linear (non-sky) axis. Mapping a pixel to a coordinate leaves
 /// rounding noise where the value is really zero ("1.63e-16" at x = 0), so a
-/// value far below the axis' own span reads "0".
+/// value far below the axis' own span reads "0". Eight significant digits, more when the ticks
+/// are closer together than that resolves (a deep zoom far from the origin, issue #1078).
 inline QString formatLinearTick(double value, double axisSpan)
 {
-    if (std::isfinite(axisSpan) && axisSpan > 0.0 && std::fabs(value) < 1e-9 * axisSpan)
-        value = 0.0;
-    return QString::number(value, 'g', 8);
+    int digits = 8;
+    if (std::isfinite(axisSpan) && axisSpan > 0.0) {
+        if (std::fabs(value) < 1e-9 * axisSpan)
+            value = 0.0;
+        if (std::isfinite(value) && value != 0.0) {
+            // From the value's leading digit down to a tenth of the tick spacing.
+            const double needed = std::floor(std::log10(std::fabs(value)))
+                    - std::floor(std::log10(axisSpan / 4.0)) + 2.0;
+            digits = static_cast<int>(std::clamp(needed, 8.0, 17.0));   // all a double has
+        }
+    }
+    return QString::number(value, 'g', digits);
 }
 
 /// Which tick labels of an axis to draw, so neighbours do not overlap. The axis
@@ -111,6 +142,13 @@ inline int tickLabelStride(double axisPx, double widestLabelPx, double gapPx, in
     return intervals;
 }
 
+/// Whether the two end labels of an x axis fit side by side. When they do not (a picture zoomed
+/// far out), the viewers draw the last one alone rather than two on top of each other (#1079).
+inline bool xTickEndsFit(double axisPx, double widestLabelPx, double gapPx)
+{
+    return axisPx >= 1.5 * widestLabelPx + gapPx;
+}
+
 /// What the status bar and the Inspector call the frame of a WCS that is not
 /// on the sky: a PLUTO run in X, Y, Z is not "Galactic".
 inline QString linearFrameLabel(const QString &ctype1, const QString &ctype2)
@@ -126,7 +164,8 @@ inline QString linearFrameLabel(const QString &ctype1, const QString &ctype2)
 /// The y axis' counterpart of tickLabelStride: labels are centred on their ticks, so each needs
 /// only its own height and the gap. The smallest divisor of @p intervals that leaves that between
 /// neighbours; 0 when even the two ends would overlap (a view too short for any label), so none is
-/// drawn (#916).
+/// drawn (#916). An axis whose lowest label is lifted onto it (the image window's) asks for that
+/// lift in @p gapPx too.
 inline int yTickLabelStride(double axisPx, double labelHeightPx, double gapPx, int intervals)
 {
     if (intervals < 1 || !(axisPx > 0.0) || !std::isfinite(axisPx))

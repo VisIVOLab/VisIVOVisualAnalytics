@@ -1392,6 +1392,8 @@ void vtkWindowCube::setupSliceRenderer()
     // Colour bar: the one bar of every view (#682), in the gutter right of the image;
     // layout2dPane() levels it with the image once there is a data area.
     this->m_sliceBar = new LutColourBar(ui->vtkImage, this);
+    // A zoomed slice stops short of the bars (#1080); before the axis labels, drawn over it.
+    LutColourBar::keepDataClear(ui->vtkImage, this->sliceWin, ren);
     this->m_sliceBar->setLookupTable(this->lutSlice);
     this->m_sliceBar->setScale([this] { return std::make_pair(m_sliceScaleMode, m_sliceScaleGamma); });
     this->m_sliceBar->setTitle(this->volumeBarTitle());
@@ -1688,6 +1690,7 @@ void vtkWindowCube::setupMomentRenderer()
     // Colour bar in the gutter right of the map, as the slice's (#682).
     if (m_vtkMoment) {
         this->m_momentBar = new LutColourBar(m_vtkMoment, this);
+        LutColourBar::keepDataClear(m_vtkMoment, this->momentWin, ren);
         this->m_momentBar->setLookupTable(this->lutMoment);
         this->m_momentBar->setScale(
                 [this] { return std::make_pair(m_sliceScaleMode, m_sliceScaleGamma); });

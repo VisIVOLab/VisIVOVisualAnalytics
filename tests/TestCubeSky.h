@@ -30,4 +30,5 @@ private slots:
     void aFourAxisContinuumHeaderReadsAsSin();
     void aCtypeLongerThanTheFieldIsCutNotOverrun();
     void aStringValueThatDoesNotFitStillEndsInANul();
+    void sexagesimalLabelsStayDistinctAtDeepZoom();
 };
