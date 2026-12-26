@@ -12398,11 +12398,7 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
     if (et == QEvent::KeyPress && this->m_remoteRenderWidget
         && watched == this->m_remoteRenderWidget) {
         auto *key = static_cast<QKeyEvent *>(event);
-        const QString text = key->text();
-        const bool modifier =
-                key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (text.size() == 1
-            && visivo::framing::isCameraResetKey(text.at(0).toLatin1(), modifier)) {
+        if (visivo::remote::isCameraResetKeyPress(key->text(), key->modifiers())) {
             this->resetCubeViewKeepingAngle();
             return true;
         }
@@ -16830,6 +16826,12 @@ void vtkWindowCube::applyCopilotActions(const QList<QJsonObject> &actions)
                 this->m_copilotUndo.cameraCaptured = true;
             }
         }
+        if (this->m_rtView && this->m_renderStack
+            && this->m_renderStack->currentWidget() == this->m_rtView)
+            this->m_copilotUndo.rayCamera = visivo::remote::resampledCamera(
+                    this->m_rtView->camera(),
+                    this->m_rtFromRemote ? CubeLodGeometry::Sampling{} : this->m_displaySampling,
+                    {});
     }
 
     std::optional<double> batchThreshold;   // a threshold set in this batch, not yet in a MinIP switch
@@ -17008,6 +17010,11 @@ void vtkWindowCube::undoCopilotActions()
             }
         }
     }
+    if (!s.rayCamera.isEmpty() && this->m_rtView && this->m_renderStack
+        && this->m_renderStack->currentWidget() == this->m_rtView)
+        this->m_rtView->setCamera(visivo::remote::resampledCamera(
+                s.rayCamera, {},
+                this->m_rtFromRemote ? CubeLodGeometry::Sampling{} : this->m_displaySampling));
     if (ui->vtkCube && ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
     this->statusBar()->showMessage(tr("Reverted the copilot's visualisation changes."), 4000);

@@ -350,6 +350,21 @@ void vtkWindowCube::setRaytraced(bool on)
         source.toneJson = [self](double base) {
             return self && self->m_rtPanel ? self->m_rtPanel->tone(base) : QJsonObject();
         };
+        // What "r" frames (issue #1073): the box drawn, which for the backend view's
+        // camera is the cube's own voxels.
+        source.frameBox = [self = QPointer<vtkWindowCube>(this)]() {
+            std::array<double, 6> bounds{ 1.0, -1.0, 1.0, -1.0, 1.0, -1.0 };
+            if (!self)
+                return bounds;
+            const QJsonArray box = self->raytraceBox();
+            const int n[3] = { self->remoteDatasetWidth, self->remoteDatasetHeight,
+                               self->remoteDatasetDepth };
+            for (int i = 0; i < 6; ++i)
+                bounds[std::size_t(i)] = box.size() == 6 ? box.at(i).toDouble()
+                                         : i % 2         ? std::max(0, n[i / 2] - 1)
+                                                         : 0.0;
+            return bounds;
+        };
         this->m_rtView = new RaytraceViewport(source, this->m_renderStack);
         this->m_renderStack->addWidget(this->m_rtView);   // after Local (0) and Remote (1)
         // Framed above the channel slider's strip as those two are (issue #1054).

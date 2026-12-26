@@ -26,6 +26,8 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace visivo::remote {
 
@@ -96,6 +98,85 @@ inline QJsonObject reframedCamera(QJsonObject camera, const framing::ViewShape &
         position[i] = f + (position.at(i).toDouble() - f) * factor;
     }
     camera.insert(QStringLiteral("position"), position);
+    return camera;
+}
+
+/// Whether a key press in a view that has no VTK interactor asks for the camera to be
+/// reset (framing::isCameraResetKey, from the text and modifiers of a QKeyEvent).
+inline bool isCameraResetKeyPress(const QString &text, Qt::KeyboardModifiers modifiers)
+{
+    return text.size() == 1
+            && framing::isCameraResetKey(
+                    text.at(0).toLatin1(),
+                    modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+}
+
+/// @p camera turned to a Camera menu preset about its focal point, at the same distance
+/// (framing::presetAxes), for a view that has a camera but no renderer; fittedCamera then
+/// frames the box, as ResetCamera does in the raster views. Returned as it is without its
+/// two points.
+inline QJsonObject presetTurnedCamera(QJsonObject camera, double azimuth, double elevation)
+{
+    const QJsonArray position = camera.value(QStringLiteral("position")).toArray();
+    const QJsonArray focal = camera.value(QStringLiteral("focal_point")).toArray();
+    if (position.size() != 3 || focal.size() != 3)
+        return camera;
+    double length2 = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double d = position.at(i).toDouble() - focal.at(i).toDouble();
+        length2 += d * d;
+    }
+    const double distance = length2 > 0. ? std::sqrt(length2) : 1.0;
+    const framing::PresetAxes axes = framing::presetAxes(azimuth, elevation);
+    QJsonArray newPosition, up;
+    for (int i = 0; i < 3; ++i) {
+        newPosition << focal.at(i).toDouble() + distance * axes.direction[i];
+        up << axes.viewUp[i];
+    }
+    camera.insert(QStringLiteral("position"), newPosition);
+    camera.insert(QStringLiteral("view_up"), up);
+    return camera;
+}
+
+/// @p camera fitted again to the box @p bounds (xmin, xmax, ... zmax), seen from the same
+/// direction: what "r" does in the raster views (vtkRenderer::ResetCamera, which also
+/// restores VTK's 30 degree view angle, then the pane shape @p shape), for a view that has
+/// a camera but no renderer (issue #1073). Returned as it is without a box or without its
+/// two points.
+inline QJsonObject fittedCamera(QJsonObject camera, const std::array<double, 6> &bounds,
+                                const framing::ViewShape &shape)
+{
+    const QJsonArray position = camera.value(QStringLiteral("position")).toArray();
+    const QJsonArray focal = camera.value(QStringLiteral("focal_point")).toArray();
+    if (position.size() != 3 || focal.size() != 3 || !(shape.aspect > 0.))
+        return camera;
+    double centre[3], back[3];
+    double diagonal2 = 0.0, length2 = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double lo = bounds[std::size_t(2 * i)], hi = bounds[std::size_t(2 * i + 1)];
+        if (!std::isfinite(lo) || !std::isfinite(hi) || lo > hi)
+            return camera;
+        centre[i] = 0.5 * (lo + hi);
+        diagonal2 += (hi - lo) * (hi - lo);
+        back[i] = position.at(i).toDouble() - focal.at(i).toDouble();
+        length2 += back[i] * back[i];
+    }
+    if (!(length2 > 0.))
+        return camera;
+    // The sphere around the box, as ResetCamera takes it (a single point gets 0.5).
+    const double radius = 0.5 * std::sqrt(diagonal2 > 0. ? diagonal2 : 1.0);
+    constexpr double viewAngle = 30.0;   // a perspective zoom is undone, as by ResetCamera
+    const double distance = framing::fitDistance(radius, viewAngle, shape);
+    QJsonArray newPosition, newFocal;
+    for (int i = 0; i < 3; ++i) {
+        newFocal << centre[i];
+        newPosition << centre[i] + back[i] / std::sqrt(length2) * distance;
+    }
+    camera.insert(QStringLiteral("position"), newPosition);
+    camera.insert(QStringLiteral("focal_point"), newFocal);
+    camera.insert(QStringLiteral("view_angle"), viewAngle);
+    camera.insert(QStringLiteral("parallel_scale"),
+                  radius * framing::parallelScaleFactor({ 1.0, 0.0 }, shape));
     return camera;
 }
 

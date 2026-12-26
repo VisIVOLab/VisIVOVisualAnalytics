@@ -19,6 +19,7 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <array>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -73,6 +74,9 @@ public:
         /// Whether the picture has nothing to draw (no layer left): the view
         /// then shows that and drops any frame still on its way.
         std::function<bool()> previewEmpty;
+        /// The box "r" frames (xmin, xmax, ... zmax, in the camera's coordinates): what
+        /// the window's raster view frames. lo > hi: none.
+        std::function<std::array<double, 6>()> frameBox;
     };
 
     explicit RaytraceViewport(Source source, QWidget *parent = nullptr);
@@ -81,6 +85,9 @@ public:
     /// Orient the current camera to a standard desktop Camera-menu view.
     void setCameraPreset(double azimuth, double elevation);
     QJsonObject camera() const { return m_camera; }
+    /// Frames frameBox() again, from the direction on show (the "r" key, issue #1073).
+    /// A move like a drag: linked views follow it.
+    void resetCamera();
     /// The view was turned off: its camera is of the past, and the next time
     /// it is turned on it starts from the view on screen then.
     void clearCamera() { m_camera = QJsonObject(); }
@@ -156,6 +163,10 @@ private:
     void showLightReport(const visivo::ParticleLightReport &report);
     void placeLightNote();
     void redraw(bool settle);
+    /// @p camera framing frameBox() in this view's shape (unchanged without a box).
+    QJsonObject fitted(const QJsonObject &camera) const;
+    /// A camera the user asked for (a preset, a reset): drawn, and linked views told.
+    void userMove(const QJsonObject &camera);
     void showImage(const QImage &image, bool newFrame = true);
     void showGl();
     /// No GPU view: a frame of the backend's (/v1/particle_render/preview).

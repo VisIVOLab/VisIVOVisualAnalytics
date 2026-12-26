@@ -386,6 +386,7 @@ private:
         double focalPoint[3]{ 0, 0, 0 };
         double viewUp[3]{ 0, 0, 1 };
         double parallelScale{ 1.0 };
+        QJsonObject rayCamera;   // the ray-traced or components view's, when shown
         bool scaleCaptured{ false };
         QString scaleText;
         bool colorFieldCaptured{ false };
@@ -1532,6 +1533,9 @@ private:
     void leaveComponents(const QString &why);
     /// The ray-style view on screen (ray-traced or components), or null.
     RaytraceViewport *shownRayView() const;
+    /// What "r" frames in the ray-traced and components views (issue #1073): the bounds
+    /// this window's own view would reset to.
+    std::array<double, 6> rayFrameBox() const;
     /// The camera the ray-style views were last turned to; empty when none is.
     QJsonObject rayCamera() const;
     /// The stack's page and camera hand-over, as for the ray-traced view.

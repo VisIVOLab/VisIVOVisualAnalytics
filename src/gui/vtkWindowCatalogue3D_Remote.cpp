@@ -1323,6 +1323,10 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             return self ? self->m_rtPanel->tone(base) : QJsonObject();
         };
         source.typeColumn = visivo::particleTypeColumn(this->numericColumns());
+        source.frameBox = [self = QPointer<vtkWindowCatalogue3D>(this)]() {
+            return self ? self->rayFrameBox()
+                        : std::array<double, 6>{ 1.0, -1.0, 1.0, -1.0, 1.0, -1.0 };
+        };
         this->m_rtView = new RaytraceViewport(source, this->m_renderStack);
         QObject::connect(this->m_rtView, &RaytraceViewport::typeFilterRequested, this,
                          &vtkWindowCatalogue3D::addAndApplyFilter);

@@ -1,5 +1,7 @@
 #include "RaytraceViewport.h"
 
+#include "RemoteCameraPreset.h"
+
 #include "CameraFraming.h"
 
 #include <QShowEvent>
@@ -14,6 +16,7 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
@@ -40,6 +43,7 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
 {
     m_gl = new ParticleGLView(this);
     m_gl->setCursor(Qt::OpenHandCursor);
+    m_gl->setFocusPolicy(Qt::StrongFocus);   // "r", as the other 3-D views take it
     m_gl->installEventFilter(this);
     m_image = new QLabel(this);
     m_image->setAlignment(Qt::AlignCenter);
@@ -47,6 +51,7 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_image->setMinimumSize(64, 64);
     m_image->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     m_image->setCursor(Qt::OpenHandCursor);
+    m_image->setFocusPolicy(Qt::StrongFocus);
     m_image->installEventFilter(this);
     m_pages = new QStackedLayout(this);
     m_pages->setContentsMargins(0, 0, 0, 0);
@@ -619,34 +624,36 @@ void RaytraceViewport::setCamera(const QJsonObject &camera)
     redraw(true);
 }
 
+void RaytraceViewport::resetCamera()
+{
+    if (m_camera.isEmpty() || !m_source.frameBox)
+        return;
+    userMove(fitted(m_camera));
+}
+
 void RaytraceViewport::setCameraPreset(double azimuth, double elevation)
 {
     if (m_camera.isEmpty())
         return;
-    const auto vector = [this](const QString &key) {
-        const QJsonArray a = m_camera.value(key).toArray();
-        if (a.size() != 3)
-            return QVector3D();
-        return QVector3D(float(a.at(0).toDouble()), float(a.at(1).toDouble()),
-                         float(a.at(2).toDouble()));
-    };
-    const QVector3D focal = vector(u"focal_point"_s);
-    const double oldDistance = double((vector(u"position"_s) - focal).length());
-    const double distance = std::isfinite(oldDistance) && oldDistance > 0.0 ? oldDistance : 1.0;
-    const double a = qDegreesToRadians(azimuth);
-    const double e = qDegreesToRadians(elevation);
-    const QVector3D back(float(std::sin(a)), 0.0f, float(std::cos(a)));
-    const QVector3D direction = float(std::cos(e)) * back + QVector3D(0.0f, float(std::sin(e)), 0.0f);
-    const QVector3D up = QVector3D(0.0f, float(std::cos(e)), 0.0f) - float(std::sin(e)) * back;
-    const QVector3D position = focal + float(distance) * direction;
-    const auto array = [](const QVector3D &v) {
-        return QJsonArray{ v.x(), v.y(), v.z() };
-    };
-    m_camera.insert(u"position"_s, array(position));
-    m_camera.insert(u"view_up"_s, array(up));
-    // A preset is a move like a drag: linked views follow it (issue #446).
+    // Turned, then fitted: what the raster views do with the same preset (issue #1075).
+    userMove(fitted(visivo::remote::presetTurnedCamera(m_camera, azimuth, elevation)));
+}
+
+QJsonObject RaytraceViewport::fitted(const QJsonObject &camera) const
+{
+    if (!m_source.frameBox)
+        return camera;
+    return visivo::remote::fittedCamera(
+            camera, m_source.frameBox(),
+            visivo::framing::shapeOf(width(), height(), m_bottomInset));
+}
+
+void RaytraceViewport::userMove(const QJsonObject &camera)
+{
+    showGl();   // a still on show is of the camera left behind
+    setCamera(camera);
+    // A move like a drag: linked views follow it (issue #446).
     emit cameraChanged(m_camera);
-    redraw(true);
 }
 
 void RaytraceViewport::refresh()
@@ -979,6 +986,13 @@ bool RaytraceViewport::eventFilter(QObject *watched, QEvent *event)
         m_image->setCursor(Qt::OpenHandCursor);
         m_settle->start();
         return true;
+    case QEvent::KeyPress: {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (!visivo::remote::isCameraResetKeyPress(key->text(), key->modifiers()))
+            return QWidget::eventFilter(watched, event);
+        resetCamera();
+        return true;
+    }
     case QEvent::Wheel: {
         showGl();
         // The zoom of the raster views, so a change of view mode does not change the wheel.
