@@ -386,6 +386,7 @@ private:
         double focalPoint[3]{ 0, 0, 0 };
         double viewUp[3]{ 0, 0, 1 };
         double parallelScale{ 1.0 };
+        QJsonObject rayCamera;   // the ray-traced or components view's, when shown
         bool scaleCaptured{ false };
         QString scaleText;
         bool colorFieldCaptured{ false };

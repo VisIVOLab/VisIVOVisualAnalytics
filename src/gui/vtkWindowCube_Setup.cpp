@@ -1904,6 +1904,13 @@ void vtkWindowCube::refitCube3dToPane()
 
 void vtkWindowCube::setCameraPreset(double azimuth, double elevation)
 {
+    // The ray-traced view on show has its own camera, carried to the Local or Remote view
+    // when it is turned off (issue #1075).
+    if (this->m_rtView && this->m_renderStack
+        && this->m_renderStack->currentWidget() == this->m_rtView) {
+        this->m_rtView->setCameraPreset(azimuth, elevation);
+        return;
+    }
     auto *win = ui->vtkCube->renderWindow();
     // The shared preset: it turns the view up with the elevation, as the backend does, and
     // sets the clipping range for the direction on show (issue #1060).

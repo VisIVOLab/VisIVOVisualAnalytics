@@ -87,6 +87,8 @@ from z (comoving, Planck18)*).
 - Click a table row to centre the camera on the source.
 - *Camera*: *Front*, *Back*, *Left*, *Right*, *Top*, *Bottom* (Ctrl+1 to
   Ctrl+6), in the Local, Remote and ray-traced views alike.
+  `r`, with the view focused, fits the data again in each of them, keeping the
+  direction you look in.
 
 ### Tools, filters and loading
 

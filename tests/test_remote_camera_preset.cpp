@@ -74,6 +74,30 @@ void TestRemoteCameraPreset::aResetWithoutABoxOrACameraChangesNothing()
     QCOMPARE(fittedCamera({}, { 0, 1, 0, 1, 0, 1 }, { 1.0, 0.0 }), QJsonObject());
 }
 
+void TestRemoteCameraPreset::aPresetTurnsAboutTheFocalPointThenFits()
+{
+    using visivo::remote::presetTurnedCamera;
+    const QJsonObject camera{ { QStringLiteral("position"), QJsonArray{ 1, 2, 13 } },
+                              { QStringLiteral("focal_point"), QJsonArray{ 1, 2, 3 } },
+                              { QStringLiteral("view_up"), QJsonArray{ 0, 1, 0 } } };
+    // Top: from above, the view up turned with it (towards -z).
+    const QJsonObject top = presetTurnedCamera(camera, 0.0, 90.0);
+    const QJsonArray position = top.value(QStringLiteral("position")).toArray();
+    const QJsonArray up = top.value(QStringLiteral("view_up")).toArray();
+    QCOMPARE(position.at(0).toDouble(), 1.0);
+    QCOMPARE(position.at(1).toDouble(), 12.0);
+    QVERIFY(std::abs(position.at(2).toDouble() - 3.0) < 1e-9);
+    QVERIFY(std::abs(up.at(1).toDouble()) < 1e-9);
+    QCOMPARE(up.at(2).toDouble(), -1.0);
+    // Then the box is fitted along that direction, wherever the camera was looking.
+    const QJsonObject fitted =
+            visivo::remote::fittedCamera(top, { 10, 20, 10, 20, 10, 20 }, { 1.0, 0.0 });
+    QCOMPARE(fitted.value(QStringLiteral("focal_point")).toArray(),
+             (QJsonArray{ 15.0, 15.0, 15.0 }));
+    QVERIFY(fitted.value(QStringLiteral("position")).toArray().at(1).toDouble() > 20.0);
+    QCOMPARE(presetTurnedCamera({}, 90.0, 0.0), QJsonObject());
+}
+
 void TestRemoteCameraPreset::theResizeCarriesTheStripAnOverlayCovers()
 {
     // The cube window's channel slider covers the bottom of the frame: the backend reads

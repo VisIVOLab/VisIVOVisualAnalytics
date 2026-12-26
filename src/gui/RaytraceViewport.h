@@ -163,6 +163,10 @@ private:
     void showLightReport(const visivo::ParticleLightReport &report);
     void placeLightNote();
     void redraw(bool settle);
+    /// @p camera framing frameBox() in this view's shape (unchanged without a box).
+    QJsonObject fitted(const QJsonObject &camera) const;
+    /// A camera the user asked for (a preset, a reset): drawn, and linked views told.
+    void userMove(const QJsonObject &camera);
     void showImage(const QImage &image, bool newFrame = true);
     void showGl();
     /// No GPU view: a frame of the backend's (/v1/particle_render/preview).

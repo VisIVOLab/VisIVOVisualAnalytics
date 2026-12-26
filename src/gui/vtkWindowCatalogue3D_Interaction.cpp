@@ -63,6 +63,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QMetaObject>
 #include <QMouseEvent>
@@ -713,6 +714,8 @@ void vtkWindowCatalogue3D::applyCopilotActions(const QList<QJsonObject> &actions
         camera->GetViewUp(this->m_copilotUndo.viewUp);
         this->m_copilotUndo.parallelScale = camera->GetParallelScale();
         this->m_copilotUndo.cameraCaptured = true;
+        if (RaytraceViewport *ray = this->shownRayView())
+            this->m_copilotUndo.rayCamera = ray->camera();
     }
 
     for (const QJsonObject &a : actions) {
@@ -755,6 +758,9 @@ void vtkWindowCatalogue3D::undoCopilotActions()
         camera->SetViewUp(this->m_copilotUndo.viewUp);
         camera->SetParallelScale(this->m_copilotUndo.parallelScale);
         this->m_copilotUndo.cameraCaptured = false;
+        if (RaytraceViewport *ray = this->shownRayView();
+            ray && !this->m_copilotUndo.rayCamera.isEmpty())
+            ray->setCamera(this->m_copilotUndo.rayCamera);
         if (this->renderer)
             this->renderer->ResetCameraClippingRange();
         if (this->renderWindow)
@@ -1710,6 +1716,17 @@ bool vtkWindowCatalogue3D::eventFilter(QObject *watched, QEvent *event)
         if (CubeGeom::reframeForPaneShape(this->renderer.Get(), this->m_localAspect, size.width(),
                                           size.height()))
             this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());   // not the user's move
+    }
+    // The Remote view has no VTK interactor for "r": the same key, as in the cube viewer
+    // (issue #1075), does what Camera ▸ Reset camera does.
+    if (event->type() == QEvent::KeyPress && this->m_remoteWidget
+        && watched == this->m_remoteWidget) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (visivo::remote::isCameraResetKeyPress(key->text(), key->modifiers())) {
+            ++this->m_frameRequest;   // a framing camera still on its way is older
+            this->resetCamera();
+            return true;
+        }
     }
     // The Remote and ray-traced views draw the markers but have no picker of
     // their own: a double-click there selects (and frames a SubFind target)

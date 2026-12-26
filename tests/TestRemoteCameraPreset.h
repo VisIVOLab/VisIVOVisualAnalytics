@@ -16,6 +16,7 @@ private slots:
     void theResetKeyIsReadFromAKeyPress();
     void aResetFitsTheBoxFromTheDirectionOnShow();
     void aResetWithoutABoxOrACameraChangesNothing();
+    void aPresetTurnsAboutTheFocalPointThenFits();
     void theResizeCarriesTheStripAnOverlayCovers();
     void aLostSessionsCameraGoesToItsReplacement();
     void aSwitchCarriesTheCameraBetweenPreviewAndCubeVoxels();

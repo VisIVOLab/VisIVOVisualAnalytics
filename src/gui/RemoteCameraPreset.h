@@ -111,6 +111,33 @@ inline bool isCameraResetKeyPress(const QString &text, Qt::KeyboardModifiers mod
                     modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
 }
 
+/// @p camera turned to a Camera menu preset about its focal point, at the same distance
+/// (framing::presetAxes), for a view that has a camera but no renderer; fittedCamera then
+/// frames the box, as ResetCamera does in the raster views. Returned as it is without its
+/// two points.
+inline QJsonObject presetTurnedCamera(QJsonObject camera, double azimuth, double elevation)
+{
+    const QJsonArray position = camera.value(QStringLiteral("position")).toArray();
+    const QJsonArray focal = camera.value(QStringLiteral("focal_point")).toArray();
+    if (position.size() != 3 || focal.size() != 3)
+        return camera;
+    double length2 = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double d = position.at(i).toDouble() - focal.at(i).toDouble();
+        length2 += d * d;
+    }
+    const double distance = length2 > 0. ? std::sqrt(length2) : 1.0;
+    const framing::PresetAxes axes = framing::presetAxes(azimuth, elevation);
+    QJsonArray newPosition, up;
+    for (int i = 0; i < 3; ++i) {
+        newPosition << focal.at(i).toDouble() + distance * axes.direction[i];
+        up << axes.viewUp[i];
+    }
+    camera.insert(QStringLiteral("position"), newPosition);
+    camera.insert(QStringLiteral("view_up"), up);
+    return camera;
+}
+
 /// @p camera fitted again to the box @p bounds (xmin, xmax, ... zmax), seen from the same
 /// direction: what "r" does in the raster views (vtkRenderer::ResetCamera, which also
 /// restores VTK's 30 degree view angle, then the pane shape @p shape), for a view that has
