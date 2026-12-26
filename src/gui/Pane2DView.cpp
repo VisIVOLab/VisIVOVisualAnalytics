@@ -214,6 +214,8 @@ Pane2DView::Pane2DView(QObject *parent)
     m_overlayYTitle->GetTextProperty()->SetVerticalJustificationToCentered();
     CubeWcs::applyOverlayFont(m_overlayXTitle->GetTextProperty());
     CubeWcs::applyOverlayFont(m_overlayYTitle->GetTextProperty());
+    CubeWcs::backAxisText(m_overlayXTitle, m_renderer);
+    CubeWcs::backAxisText(m_overlayYTitle, m_renderer);
 
     m_renderer->AddViewProp(m_overlayXAxis);
     m_renderer->AddViewProp(m_overlayYAxis);
@@ -276,6 +278,7 @@ void Pane2DView::ensureOverlayTickActors()
         for (int i = 0; i < kOverlayTickCount; ++i) {
             auto actor = vtkSmartPointer<vtkTextActor>::New();
             CubeWcs::configureTickLabelActor(actor, /*rightAligned=*/false);
+            CubeWcs::backAxisText(actor, m_renderer);
             m_renderer->AddViewProp(actor);
             m_overlayXTicks.push_back(actor);
         }
@@ -284,6 +287,7 @@ void Pane2DView::ensureOverlayTickActors()
         for (int i = 0; i < kOverlayTickCount; ++i) {
             auto actor = vtkSmartPointer<vtkTextActor>::New();
             CubeWcs::configureTickLabelActor(actor, /*rightAligned=*/true);
+            CubeWcs::backAxisText(actor, m_renderer);
             m_renderer->AddViewProp(actor);
             m_overlayYTicks.push_back(actor);
         }
@@ -859,6 +863,13 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
             ? std::max(0, m_bottomReserve - (ChannelOverlay::reservedHeight() - ChannelOverlay::sliderTopHeight()))
             : 0;
     return CubeGeom::centredDown(g, reach.bottom, reach.top, sliderTop * d);
+}
+
+QMargins Pane2DView::plotMargins() const
+{
+    const double d = dpr();
+    const CubeGeom::ImageGutter g = this->gutter();
+    return { static_cast<int>(g.left / d), 0, static_cast<int>(g.right / d), 0 };
 }
 
 bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const

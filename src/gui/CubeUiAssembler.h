@@ -165,6 +165,9 @@ public:
     void updateDataState(const DataStateUiData &data);
 
     // ── Widget accessors (used by vtkWindowCube's update/sync methods) ────────
+    // Status-bar labels, for the window to say what gives way in a narrow bar.
+    QLabel *dataStateLabel() const { return m_dataStateLabel; }
+    QLabel *sanityLabel() const { return m_sanityLabel; }
     // 3D View Settings
     // The "Render Mode" (Isosurface / Volume) and "Volume Rendering"
     // (Composite / MIP / MinIP) selectors are SegmentedToggle widgets — a

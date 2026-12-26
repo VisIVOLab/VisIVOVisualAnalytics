@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "ReadoutLabel.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeViewportGeometry.h"
 
@@ -354,6 +355,10 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
 
     const float value = this->layers->getPixelValue(this->layers->getMasterIndex(), voxelX, voxelY);
     QString valueText = std::isfinite(value) ? QString::number(value, 'g', 8) : u"NaN"_s;
+    // In the unit the values are shown in, as the cube's readout says it.
+    const QString unit = this->layerShownUnit(this->layers->getMasterIndex());
+    if (std::isfinite(value) && !unit.isEmpty())
+        valueText += u' ' + unit;
     // Below full resolution the value is not pixel (X, Y)'s: say whose it is
     // (issue #85).
     if (spacing[0] > 1.001) {
@@ -365,7 +370,9 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
                           .arg(std::lround(origin[1] + (voxelY - extent[2]) * spacing[1]))
                           .arg(block);
     }
-    QString message = u"X=%1  Y=%2  Value=%3"_s.arg(fullXi).arg(fullYi).arg(valueText);
+    // Narrow, the frozen mark goes first, then the pixel indices, then the sky position.
+    QList<ReadoutLabel::Field> fields{ { u"X=%1  Y=%2"_s.arg(fullXi).arg(fullYi), 2 },
+                                       { u"Value=%1"_s.arg(valueText), 0 } };
     {
         QString axis0 = this->remoteFormatAxisCoordinate(0, fullResX);
         QString axis1 = this->remoteFormatAxisCoordinate(1, fullResY);
@@ -389,17 +396,15 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
             }
         }
         if (!offSky)
-            message += u"  %1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0),
-                                               axis0,
-                                               this->selectedFrameAxisTitle(1),
-                                               axis1);
+            fields.append({ u"%1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0), axis0,
+                                                  this->selectedFrameAxisTitle(1), axis1),
+                            1 });
     }
     if (this->probeFrozen) {
-        message += u"  [Frozen]"_s;
+        fields.append({ u"[Frozen]"_s, 3 });
     }
     if (this->hoverReadoutLabel) {
-        this->hoverReadoutLabel->setText(message);
-        this->hoverReadoutLabel->setToolTip(message);
+        this->hoverReadoutLabel->setFields(fields);
         // The status bar hides this label while a message shows (StatusMessageRoom)
         // and brings it back only if it has text at the message's end: one emptied
         // meanwhile (the pointer left the image) or empty when the message came
@@ -444,7 +449,7 @@ void vtkWindowImage::clearProbe()
 {
     this->probeValid = false;
     if (this->hoverReadoutLabel) {
-        this->hoverReadoutLabel->clear();
+        this->hoverReadoutLabel->clearFields();
     }
     this->probeHorizontalActor->VisibilityOff();
     this->probeVerticalActor->VisibilityOff();

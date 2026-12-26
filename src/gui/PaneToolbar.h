@@ -114,7 +114,8 @@ private:
     /// The slots in the order they give way.
     QList<FoldSlot *> foldOrder() const;
     /// The width the strip needs with the slots of @p folded folded.
-    int widthWith(const QList<FoldSlot *> &folded) const;
+    /// @p least: the cursor readout at its value alone, for the strip's minimum.
+    int widthWith(const QList<FoldSlot *> &folded, bool least = false) const;
     /// Folds what does not fit in the strip's width, and unfolds what fits again.
     void refold();
     void fillMoreMenu();

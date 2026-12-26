@@ -288,6 +288,23 @@ inline Fit fitInFrame(const Extent &kept, double viewportW, double viewportH, co
     return out;
 }
 
+/// The camera of the plain view when the panels end, from the one they leave: the zoom-out of
+/// the fit is undone, and the shift that centred the picture on a frame is taken back at the
+/// zoom the user has now (@p scale over the fitted one). Taken back as it was, a view zoomed
+/// into a panel came back somewhere else. Untouched in the panels, it is the view they found.
+struct PlainView
+{
+    double scale{ 1.0 };
+    double moveX{ 0.0 }, moveY{ 0.0 };   ///< to add to the focal point and the position
+};
+inline PlainView plainViewAfter(double scale, double startScale, const Fit &applied)
+{
+    if (!(applied.zoomOut > 0.0) || !(startScale > 0.0))
+        return { scale, 0.0, 0.0 };
+    const double zoomed = scale / (startScale * applied.zoomOut);
+    return { scale / applied.zoomOut, -applied.shiftX * zoomed, -applied.shiftY * zoomed };
+}
+
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window
 /// with y pointing up; -1 for a point outside the window. On a shared edge the
 /// point goes to the panel above and to the right, and the window's own far edge

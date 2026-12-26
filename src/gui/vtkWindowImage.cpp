@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "ReadoutLabel.h"
 #include "WindowCloseShortcut.h"
 #include "app/CubeLayerPlane.h"
 #include "app/DatasetName.h"
@@ -1039,13 +1040,18 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // The dataset this window shows is its own to free (#683).
     this->m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId,
                               this->remoteDatasetId);
-    this->hoverReadoutLabel = new QLabel(this);
+    this->hoverReadoutLabel = new ReadoutLabel(this);
     this->hoverReadoutLabel->setStyleSheet(u"QLabel { padding-left: 8px; }"_s);
     this->hoverReadoutLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     this->statusBar()->addPermanentWidget(this->hoverReadoutLabel, 1);
-    // Its stretch takes the whole gap a temporary message is drawn in (#508).
-    visivo::StatusMessageRoom::attach(this->statusBar())->yieldToMessages(this->hoverReadoutLabel);
-    this->dataStateLabel = new QLabel(this);
+    // Its stretch takes the whole gap a temporary message is drawn in (#508). The rest of
+    // the bar gives way to it in a narrow window (PR #1072).
+    auto *barRoom = visivo::StatusMessageRoom::attach(this->statusBar());
+    barRoom->yieldToMessages(this->hoverReadoutLabel);
+    this->hoverReadoutLabel->reserveFor(
+            u"Value=-1.2345678e-05 mJy/beam  RA=12h30m49.42s  Dec=+12d23m28.0s"_s);
+    barRoom->keepRoom(this->hoverReadoutLabel);
+    this->dataStateLabel = new ReadoutLabel(this);
     this->dataStateLabel->setStyleSheet(u"QLabel { padding-left: 8px; color: palette(window-text); }"_s);
     this->dataStateLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     this->statusBar()->addPermanentWidget(this->dataStateLabel);
@@ -1061,6 +1067,10 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->catalogueInfoLabel->setStyleSheet(u"QLabel { padding-left: 8px; color: palette(window-text); }"_s);
     this->catalogueInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     this->statusBar()->addPermanentWidget(this->catalogueInfoLabel);
+    barRoom->shrinks(this->dataStateLabel, visivo::StatusMessageRoom::DataDetail);
+    barRoom->givesWay(this->dataStateLabel, visivo::StatusMessageRoom::DataState);
+    barRoom->givesWay(this->sanityLabel, visivo::StatusMessageRoom::Sanity);
+    barRoom->givesWay(this->catalogueInfoLabel, visivo::StatusMessageRoom::Selection);
     // Install the additive status rail now that the window's own permanent
     // labels exist (so the rail lands to their right), then poll backend health.
     if (this->m_workspaceChrome) {
@@ -1717,6 +1727,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                            std::numeric_limits<double>::quiet_NaN() };
         this->lastOverlayViewportSize = { -1, -1 };
         this->setWcsOverlayVisible(checked);
+        this->refitImageViewIfUntouched();   // the axes' room comes and goes with them
+        this->placeViewHint();
         this->requestWcsOverlayRender();
     });
 
@@ -2281,6 +2293,7 @@ bool vtkWindowImage::eventFilter(QObject *watched, QEvent *event)
         this->m_wcsResizeRenderQueued = true;
         QTimer::singleShot(0, this, [this]() {
             this->m_wcsResizeRenderQueued = false;
+            this->refitImageViewIfUntouched();   // the image stays inside the axes (#1068)
             this->requestWcsOverlayRender();
         });
     }
@@ -3093,8 +3106,7 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     // Reset the camera only on a fresh load; a viewport-LOD reload MUST keep the
     // user's current zoom/pan (that camera is what drove the tile request).
     if (renderer && !preserveView) {
-        renderer->ResetCamera();
-        renderer->ResetCameraClippingRange();
+        this->fitImageView();
         // The view of a fresh load is the one just loaded: nothing to stream for it.
         this->m_lodCameraWatch.adopt(this->imageCameraPose());
         this->m_linkCameraTracker.adopt(this->imageCameraPose());
@@ -3566,20 +3578,24 @@ void vtkWindowImage::updateDataStatePanel()
             : loadedBounds;
     const QString axis3 = u"Axis3: n/a"_s;
     const QString degenerateSummary = this->remoteDegenerateAxesSummary;
-    this->dataStateLabel->setText(
-            u"%1 | Loaded: %2 | Dataset: %3 | WCS: %4 | %5%6"_s.arg(representation,
-                                                                     loadedBounds,
-                                                                     datasetBounds,
-                                                                     this->currentWcsFrameLabel(),
-                                                                     axis3,
-                                                                     degenerateSummary.isEmpty()
-                                                                             ? QString()
-                                                                             : u" | Collapsed axes"_s));
+    // In a narrow window the bounds are left out first; the tooltip has the whole line.
+    QList<ReadoutLabel::Field> fields{
+        { representation, 0 },
+        { u"Loaded: %1"_s.arg(loadedBounds), 2 },
+        { u"Dataset: %1"_s.arg(datasetBounds), 3 },
+        { u"WCS: %1"_s.arg(this->currentWcsFrameLabel()), 1 },
+        { axis3, 4 },
+    };
+    if (!degenerateSummary.isEmpty())
+        fields.append({ u"Collapsed axes"_s, 1 });
+    this->dataStateLabel->setFields(fields, u" | "_s);
+    const QString about =
+            u"Persistent data state: origin, representation, loaded bounds, dataset bounds, "
+            u"current WCS frame."_s;
     this->dataStateLabel->setToolTip(
-            degenerateSummary.isEmpty()
-                    ? u"Persistent data state: origin, representation, loaded bounds, dataset bounds, current WCS frame."_s
-                    : u"Persistent data state: origin, representation, loaded bounds, dataset bounds, current WCS frame.\n%1"_s
-                              .arg(degenerateSummary));
+            u"%1\n%2%3"_s.arg(about, this->dataStateLabel->fullText(),
+                              degenerateSummary.isEmpty() ? QString()
+                                                          : u"\n"_s + degenerateSummary));
 }
 
 void vtkWindowImage::updateWcsStatusIndicator()
@@ -3824,8 +3840,7 @@ void vtkWindowImage::applyCopilotActions(const QList<QJsonObject> &actions)
                 }
             }
         } else if (type == u"reset_camera"_s && renderer) {
-            renderer->ResetCamera();
-            renderer->ResetCameraClippingRange();
+            this->fitImageView();
         }
         // Cube-only directive types are silently ignored on a 2-D image.
     }

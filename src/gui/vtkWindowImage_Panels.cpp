@@ -390,15 +390,20 @@ void vtkWindowImage::releasePanels()
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
     if (first) {
-        // The camera comes back to where the plain view had it.
+        // The camera comes back to where the plain view had it, with what was zoomed or
+        // panned in the panels.
         auto *camera = first->GetActiveCamera();
-        camera->SetParallelScale(camera->GetParallelScale() / this->m_panelZoomOut);
+        const visivo::panels::PlainView plain = visivo::panels::plainViewAfter(
+                camera->GetParallelScale(), this->m_panelStartScale,
+                { this->m_panelZoomOut, this->m_panelShift[0], this->m_panelShift[1] });
+        camera->SetParallelScale(plain.scale);
         double focal[3], position[3];
         camera->GetFocalPoint(focal);
         camera->GetPosition(position);
+        const double move[2] = { plain.moveX, plain.moveY };
         for (int k = 0; k < 2; ++k) {
-            focal[k] -= this->m_panelShift[k];
-            position[k] -= this->m_panelShift[k];
+            focal[k] += move[k];
+            position[k] += move[k];
         }
         camera->SetFocalPoint(focal);
         camera->SetPosition(position);
@@ -441,6 +446,8 @@ void vtkWindowImage::releasePanels()
     // is made once the call that ended them is over.
     if (wasActive && this->m_blendBeforePanels)
         QTimer::singleShot(0, this, [this]() { this->resumeBlendAfterPanels(); });
+    this->refitImageViewIfUntouched();   // the window may have changed size meanwhile (#1068)
+    this->placeViewHint();
 }
 
 void vtkWindowImage::resumeBlendAfterPanels()
@@ -614,6 +621,7 @@ void vtkWindowImage::updatePanelChrome()
                                       this->panelDetached(panel));
     }
     this->m_panelChrome->setActive(active);
+    this->placeViewHint();
 }
 
 void vtkWindowImage::updatePanelBars()
@@ -734,6 +742,7 @@ void vtkWindowImage::layoutPanels()
     // The region readout stands in the active panel's plot: it follows the panels' new places.
     if (m_regionReadout && m_regionReadout->isVisible())
         this->updateRegionReadout();
+    this->placeViewHint();
 }
 
 int vtkWindowImage::panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx)

@@ -410,6 +410,28 @@ void TestImagePanels::zoomOut_keepsWhatTheSingleViewShowedWhole()
     QCOMPARE(aspectOf(Rect{ 0, 0, 1, 0 }, 100, 100), 1.0);
 }
 
+void TestImagePanels::plainViewAfter_keepsZoomAndPanOfThePanels()
+{
+    const double start = 120.0;   // a plain view zoomed in on (300, 400)
+    const Fit fit{ 1.8, -35.0, -12.0 };
+    const double panelScale = start * fit.zoomOut;
+    // Untouched in the panels: exactly the view they found.
+    PlainView back = plainViewAfter(panelScale, start, fit);
+    QVERIFY(std::abs(back.scale - start) < 1e-9);
+    QVERIFY(std::abs(300.0 + fit.shiftX + back.moveX - 300.0) < 1e-9);
+    QVERIFY(std::abs(400.0 + fit.shiftY + back.moveY - 400.0) < 1e-9);
+    // Zoomed 4x in a panel around (700, 650): the plain view keeps the 4x, and the centre of
+    // the panel's frame (the focal point less the shift as it stands at that zoom) is its own.
+    back = plainViewAfter(panelScale / 4.0, start, fit);
+    QVERIFY(std::abs(back.scale - start / 4.0) < 1e-9);
+    QVERIFY(std::abs(700.0 + back.moveX - (700.0 - fit.shiftX / 4.0)) < 1e-9);
+    QVERIFY(std::abs(650.0 + back.moveY - (650.0 - fit.shiftY / 4.0)) < 1e-9);
+    // Nothing fitted yet: the camera stays.
+    back = plainViewAfter(50.0, 0.0, fit);
+    QCOMPARE(back.scale, 50.0);
+    QCOMPARE(back.moveX, 0.0);
+}
+
 void TestImagePanels::sliceDepth_isBehindTheOverlays()
 {
     // The probe cursor, the catalogue markers and the regions are at z = 0; the slice of a

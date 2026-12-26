@@ -1,17 +1,22 @@
 #include "PaneGrid.h"
 
+#include "FoldSlot.h"
 #include "theme/VisivoTheme.h"
 
 #include <QApplication>
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
 #include <QSplitter>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -27,6 +32,173 @@ PaneGrid::~PaneGrid()
 {
     if (m_pressActivates)
         qApp->removeEventFilter(this);
+}
+
+namespace {
+
+/// A pane's title: it gives way last, eliding (whole in the tooltip) rather than being cut.
+class PaneTitleButton : public QToolButton
+{
+public:
+    explicit PaneTitleButton(QWidget *parent) : QToolButton(parent)
+    {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        const QSize full = sizeHint();
+        return { std::min(full.width(), fontMetrics().horizontalAdvance(u"Mmm\u2026"_s)),
+                 full.height() };
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        const int full = sizeHint().width();
+        if (width() < full) {
+            const int textRoom = width() - (full - fontMetrics().horizontalAdvance(option.text));
+            option.text = fontMetrics().elidedText(option.text, Qt::ElideRight,
+                                                   std::max(0, textRoom));
+        }
+        painter.drawComplexControl(QStyle::CC_ToolButton, option);
+    }
+
+    bool event(QEvent *e) override
+    {
+        if (e->type() == QEvent::ToolTip && width() < sizeHint().width()) {
+            const QString tip = toolTip().isEmpty() ? text() : text() + u'\n' + toolTip();
+            QToolTip::showText(static_cast<QHelpEvent *>(e)->globalPos(), tip, this);
+            return true;
+        }
+        return QToolButton::event(e);
+    }
+};
+
+/// The width a header row needs with the slots of @p folded folded; @p tight counts the
+/// title at what it can be elided to, and @p leftOut (the folded qualifier) at nothing.
+int headerRowWidth(const QLayout *row, const QList<FoldSlot *> &folded, bool tight,
+                   const QWidget *leftOut)
+{
+    int width = 0;
+    int widgets = 0;
+    for (int i = 0; i < row->count(); ++i) {
+        QLayoutItem *item = row->itemAt(i);
+        QWidget *w = item->widget();
+        if (!w) {
+            if (item->spacerItem())
+                width += item->spacerItem()->sizeHint().width();
+            continue;
+        }
+        int wanted = 0;
+        if (auto *slot = dynamic_cast<FoldSlot *>(w)) {
+            if (slot->contentHidden() || (folded.contains(slot) && !slot->dropDown()))
+                continue;
+            wanted = folded.contains(slot) ? slot->dropDown()->sizeHint().width()
+                                           : FoldSlot::naturalWidth(slot->content());
+        } else if (w->isHidden() && w->testAttribute(Qt::WA_WState_ExplicitShowHide)) {
+            continue;
+        } else if (w->layout()) {
+            wanted = headerRowWidth(w->layout(), folded, tight, leftOut);
+        } else if (w == leftOut) {
+            wanted = 0;
+        } else if (tight && dynamic_cast<PaneTitleButton *>(w)) {
+            wanted = w->minimumSizeHint().width();
+        } else if (qobject_cast<QLabel *>(w)) {
+            wanted = w->sizeHint().width();   // whole, also while it is collapsed
+        } else {
+            wanted = FoldSlot::naturalWidth(w);
+        }
+        width += std::max(0, wanted);
+        ++widgets;
+    }
+    const QMargins m = row->contentsMargins();
+    return m.left() + m.right() + width + std::max(0, widgets - 1) * std::max(0, row->spacing());
+}
+
+/// Folds a pane header as it narrows, so that no word in it is cut: the qualifier goes
+/// first, then a segmented toggle (Auto / Local / Remote) becomes a drop-down. The qualifier
+/// is collapsed to no width rather than hidden: Qt passes a hidden label's new text to nobody.
+class HeaderFit : public QObject
+{
+public:
+    HeaderFit(QWidget *header, QLabel *qualifier)
+        : QObject(header), m_header(header), m_qualifier(qualifier)
+    {
+        header->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest
+            || event->type() == QEvent::Show)
+            fit();
+        return false;
+    }
+
+private:
+    void fit()
+    {
+        const QLayout *row = m_header->layout();
+        if (!row || m_fitting)
+            return;
+        m_fitting = true;
+        QList<FoldSlot *> foldSlots;
+        const QList<QWidget *> children = m_header->findChildren<QWidget *>();
+        for (QWidget *child : children)
+            if (auto *slot = dynamic_cast<FoldSlot *>(child)) {
+                // One the window has taken out of the row stays as the window left it.
+                const QLayout *host = slot->parentWidget()->layout();
+                if (host && host->indexOf(slot) >= 0)
+                    foldSlots.append(slot);
+            }
+        QList<FoldSlot *> folded;
+        const QWidget *leftOut = nullptr;
+        const auto fits = [&]() {
+            return headerRowWidth(row, folded, false, leftOut) <= m_header->width();
+        };
+        if (!fits() && m_qualifier->sizeHint().width() > 0)
+            leftOut = m_qualifier;
+        for (FoldSlot *slot : std::as_const(foldSlots)) {
+            if (fits())
+                break;
+            if (slot->canFold())
+                folded.append(slot);
+        }
+        for (FoldSlot *slot : std::as_const(foldSlots))
+            if (folded.contains(slot) != slot->isFolded())
+                slot->setFolded(folded.contains(slot));
+        m_qualifier->setMaximumWidth(leftOut ? 0 : QWIDGETSIZE_MAX);
+        m_header->setToolTip(leftOut ? m_qualifier->text() : QString());
+        // In a layout, the pane may get as narrow as the folded header and no narrower; a
+        // header placed by hand (the image window's panels) keeps the size it is given.
+        const QWidget *parent = m_header->parentWidget();
+        if (parent && parent->layout() && parent->layout()->indexOf(m_header) >= 0) {
+            QList<FoldSlot *> all;
+            for (FoldSlot *slot : std::as_const(foldSlots))
+                if (slot->canFold())
+                    all.append(slot);
+            const int least = headerRowWidth(row, all, true, m_qualifier);
+            if (m_header->minimumWidth() != least)
+                m_header->setMinimumWidth(least);
+        }
+        m_fitting = false;
+    }
+
+    QWidget *m_header;
+    QLabel *m_qualifier;
+    bool m_fitting{ false };
+};
+
+}   // namespace
+
+QWidget *PaneGrid::foldable(QWidget *content)
+{
+    return new FoldSlot(content, []() {}, nullptr);
 }
 
 PaneGrid::HeaderParts PaneGrid::makeHeader(QWidget *parent, bool withDetach)
@@ -47,7 +219,7 @@ PaneGrid::HeaderParts PaneGrid::makeHeader(QWidget *parent, bool withDetach)
     dot->setStyleSheet(QStringLiteral("font-size:9px; color:%1;").arg(pri));
     h->addWidget(dot);
 
-    auto *title = new QToolButton(hdr);   // plain text at 1 pane, dropdown at more
+    auto *title = new PaneTitleButton(hdr);   // plain text at 1 pane, dropdown at more
     title->setToolButtonStyle(Qt::ToolButtonTextOnly);
     title->setPopupMode(QToolButton::InstantPopup);
     title->setCursor(Qt::PointingHandCursor);
@@ -93,6 +265,7 @@ PaneGrid::HeaderParts PaneGrid::makeHeader(QWidget *parent, bool withDetach)
         h->addWidget(detachBtn);
     }
 
+    new HeaderFit(hdr, qual);
     out.header = hdr;
     out.dot = dot;
     out.titleBtn = title;
