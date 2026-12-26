@@ -350,7 +350,13 @@ The Local and the Remote view open with the same camera, facing the front of the
 cube, and switching between them keeps the camera: rotation and zoom carry over
 in both directions. The *Camera* presets (Front, Back, Left, Right, Top, Bottom)
 turn the Remote view too, and `r`, with the 3-D view focused, fits the cube again
-in either view, keeping the direction you look in.
+in either view, keeping the direction you look in. One notch of the mouse wheel
+zooms by the same amount in every 3-D view, ray-traced included; a trackpad
+zooms in proportion to the scroll. A Remote view on an older backend gets the
+same factor but draws it with a slightly different perspective.
+
+*Ray-traced light* is kept across the switch: a Remote view shows the backend's
+own rendering, and going back to Local turns the ray-traced view on again.
 
 If the Remote view loses its stream (the computer slept, the network or the
 SSH tunnel dropped, the backend closed the view), it reconnects by itself: the

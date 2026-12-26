@@ -83,7 +83,7 @@ from ..point_splat import (ADAPTIVE_REFERENCE_SIZE, SPLAT_RULES, WEIGHT_POWER,
                            splat_opacity, splat_spacing, vtk_splat_shader)
 from ..point_sample import _Q, _STAT_CHUNK, _colour_stats, place_rows, quantise64
 from ._common import (SessionStats, _build_color_tf, _parse_tf_points, camera_preset,
-                      set_camera)
+                      set_camera, zoom_camera)
 from ._stereo_points import PointStereoMixin, _vtk_matrix
 from ._window import (RenderThreadError, new_offscreen_window, offscreen_kind,
                       render_executor)
@@ -941,7 +941,7 @@ class PointRenderSession(PointStereoMixin):
             cam.Elevation(float(command.get("d_elevation", 0.0)))
             cam.OrthogonalizeViewUp()
         elif ctype == "zoom" and cam is not None:
-            cam.Zoom(max(0.05, min(20.0, float(command.get("factor", 1.0)))))
+            zoom_camera(self._renderer, command)
         elif ctype == "pan" and cam is not None:
             # Screen-aligned: the focal point and position move together in
             # the view plane, by a fraction of the view's height.

@@ -19,6 +19,8 @@ colour map and camera start from the 3-D view's, and the 3-D view takes the
 camera back when the check is cleared.
 
 - Drag to turn, Shift-drag or the right button to move, scroll to zoom.
+- The X, Y, Z orientation marker sits in the bottom left corner, as in the other
+  3-D views. Stills and movies are saved without it.
 - The view is drawn on this machine's GPU from a grid of at most 256³ voxels,
   sampled from a larger cube. Stills and movies use the full cube.
 - A panel covers the view until the first frame is drawn; later changes keep

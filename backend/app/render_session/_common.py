@@ -147,6 +147,21 @@ def set_camera(cam, command: dict[str, Any]) -> None:
         cam.SetParallelScale(scale)
 
 
+def zoom_camera(renderer, command: dict) -> None:
+    """``zoom``: a wheel step of the client. With ``dolly`` the camera moves, as the
+    desktop's own 3-D views do, so a step looks the same in both (issue #1066); an older
+    client sends none and has its view angle narrowed."""
+    factor = max(0.05, min(20.0, float(command.get("factor", 1.0))))
+    cam = renderer.GetActiveCamera()
+    if not command.get("dolly"):
+        cam.Zoom(factor)
+    elif cam.GetParallelProjection():
+        cam.SetParallelScale(cam.GetParallelScale() / factor)
+    else:
+        cam.Dolly(factor)
+        renderer.ResetCameraClippingRange()
+
+
 def camera_preset(renderer, command: dict[str, Any]) -> None:
     """Turns ``renderer``'s camera to one of the desktop's Camera presets
     (``camera_preset``: ``azimuth``, ``elevation`` in degrees, default 0):

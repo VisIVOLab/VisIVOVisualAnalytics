@@ -4,6 +4,7 @@
 
 #include <QtTest>
 
+#include <array>
 #include <cmath>
 
 namespace fr = visivo::framing;
@@ -217,4 +218,39 @@ void TestCameraFraming::theResetKeyIsRWithoutModifiers()
     QVERIFY(!fr::isCameraResetKey('r', true));
     QVERIFY(!fr::isCameraResetKey('w', false));
     QVERIFY(!fr::isCameraResetKey('\0', false));
+}
+
+void TestCameraFraming::aWheelNotchZoomsAsVtkDollies()
+{
+    // vtkInteractorStyle's wheel: Dolly(1.1 ^ (10 * 0.2)) for a notch of 120.
+    QVERIFY(std::abs(fr::wheelZoomFactor(120.0) - std::pow(1.1, 2.0)) < 1e-12);
+    QVERIFY(std::abs(fr::wheelZoomFactor(-120.0) * fr::wheelZoomFactor(120.0) - 1.0) < 1e-12);
+    // A trackpad's small steps add up to one notch.
+    double total = 1.0;
+    for (int i = 0; i < 10; ++i)
+        total *= fr::wheelZoomFactor(12.0);
+    QVERIFY(std::abs(total - fr::wheelZoomFactor(120.0)) < 1e-12);
+}
+
+void TestCameraFraming::theOrientationMarkerProjectsAsVtks()
+{
+    // The axis tips of a vtkAxesActor in a 320 x 200 corner viewport, as VTK 9.6 projects
+    // them for a camera at (0, 0, 1) turned by Azimuth(35), Elevation(25).
+    const double az = 35.0 * fr::kPi / 180.0, el = 25.0 * fr::kPi / 180.0;
+    const std::array<double, 3> direction{ -std::sin(az) * std::cos(el), -std::sin(el),
+                                           -std::cos(az) * std::cos(el) };
+    const std::array<double, 3> up{ 0.0, 1.0, 0.0 };
+    const std::array<std::array<double, 2>, 3> vtk{ { { 49.530, -14.657 },
+                                                      { 0.0, 53.950 },
+                                                      { -35.978, -21.715 } } };
+    for (int axis = 0; axis < 3; ++axis) {
+        std::array<double, 3> tip{};
+        tip[axis] = 1.0;
+        const fr::MarkerPoint m = fr::markerPoint(direction, up, tip, 320.0, 200.0);
+        QVERIFY(std::abs(m.x - vtk[axis][0]) < 0.01);
+        QVERIFY(std::abs(m.y - vtk[axis][1]) < 0.01);
+    }
+    // Z points at the viewer here, X and Y less so.
+    QVERIFY(fr::markerPoint(direction, up, { 0, 0, 1 }, 1, 1).towards
+            > fr::markerPoint(direction, up, { 1, 0, 0 }, 1, 1).towards);
 }
