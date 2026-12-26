@@ -355,6 +355,10 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
 
     const float value = this->layers->getPixelValue(this->layers->getMasterIndex(), voxelX, voxelY);
     QString valueText = std::isfinite(value) ? QString::number(value, 'g', 8) : u"NaN"_s;
+    // In the unit the values are shown in, as the cube's readout says it.
+    const QString unit = this->layerShownUnit(this->layers->getMasterIndex());
+    if (std::isfinite(value) && !unit.isEmpty())
+        valueText += u' ' + unit;
     // Below full resolution the value is not pixel (X, Y)'s: say whose it is
     // (issue #85).
     if (spacing[0] > 1.001) {

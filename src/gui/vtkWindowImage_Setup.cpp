@@ -335,6 +335,8 @@ void vtkWindowImage::setupRenderer()
     ren->AddViewProp(this->overlayYAxis);
     ren->AddViewProp(this->overlayXTitleActor);
     ren->AddViewProp(this->overlayYTitleActor);
+    CubeWcs::backAxisText(this->overlayXTitleActor, ren);
+    CubeWcs::backAxisText(this->overlayYTitleActor, ren);
     vtkNew<vtkPolyDataMapper> probeHorizontalMapper;
     probeHorizontalMapper->SetInputConnection(this->probeHorizontalLine->GetOutputPort());
     this->probeHorizontalActor->SetMapper(probeHorizontalMapper);

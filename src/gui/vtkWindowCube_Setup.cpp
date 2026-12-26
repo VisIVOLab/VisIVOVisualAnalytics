@@ -1415,6 +1415,8 @@ void vtkWindowCube::setupSliceRenderer()
     ren->AddViewProp(this->sliceOverlayYAxis);
     ren->AddViewProp(this->sliceOverlayXTitleActor);
     ren->AddViewProp(this->sliceOverlayYTitleActor);
+    CubeWcs::backAxisText(this->sliceOverlayXTitleActor, ren);
+    CubeWcs::backAxisText(this->sliceOverlayYTitleActor, ren);
     vtkNew<vtkPolyDataMapper> sliceProbeHorizontalMapper;
     sliceProbeHorizontalMapper->SetInputConnection(this->sliceProbeHorizontalLine->GetOutputPort());
     this->sliceProbeHorizontalActor->SetMapper(sliceProbeHorizontalMapper);
@@ -1694,6 +1696,8 @@ void vtkWindowCube::setupMomentRenderer()
     ren->AddViewProp(this->momentOverlayYAxis);
     ren->AddViewProp(this->momentOverlayXTitleActor);
     ren->AddViewProp(this->momentOverlayYTitleActor);
+    CubeWcs::backAxisText(this->momentOverlayXTitleActor, ren);
+    CubeWcs::backAxisText(this->momentOverlayYTitleActor, ren);
     vtkNew<vtkPolyDataMapper> momentProbeHorizontalMapper;
     momentProbeHorizontalMapper->SetInputConnection(this->momentProbeHorizontalLine->GetOutputPort());
     this->momentProbeHorizontalActor->SetMapper(momentProbeHorizontalMapper);

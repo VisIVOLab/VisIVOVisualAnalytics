@@ -390,15 +390,20 @@ void vtkWindowImage::releasePanels()
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
     if (first) {
-        // The camera comes back to where the plain view had it.
+        // The camera comes back to where the plain view had it, with what was zoomed or
+        // panned in the panels.
         auto *camera = first->GetActiveCamera();
-        camera->SetParallelScale(camera->GetParallelScale() / this->m_panelZoomOut);
+        const visivo::panels::PlainView plain = visivo::panels::plainViewAfter(
+                camera->GetParallelScale(), this->m_panelStartScale,
+                { this->m_panelZoomOut, this->m_panelShift[0], this->m_panelShift[1] });
+        camera->SetParallelScale(plain.scale);
         double focal[3], position[3];
         camera->GetFocalPoint(focal);
         camera->GetPosition(position);
+        const double move[2] = { plain.moveX, plain.moveY };
         for (int k = 0; k < 2; ++k) {
-            focal[k] -= this->m_panelShift[k];
-            position[k] -= this->m_panelShift[k];
+            focal[k] += move[k];
+            position[k] += move[k];
         }
         camera->SetFocalPoint(focal);
         camera->SetPosition(position);

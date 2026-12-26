@@ -494,7 +494,7 @@ private:
     int m_regionDialogGeneration{ 0 };
     QPointer<QCheckBox> wcsAxesCheck;
     QPointer<ReadoutLabel> hoverReadoutLabel;
-    QPointer<QLabel> dataStateLabel;
+    QPointer<ReadoutLabel> dataStateLabel;
     QPointer<QLabel> sanityLabel;
     QPointer<QLabel> wcsStatusLabel;
     QPointer<QLabel> catalogueInfoLabel;

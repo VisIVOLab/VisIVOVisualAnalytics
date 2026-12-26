@@ -841,6 +841,8 @@ if (TARGET Qt6::Widgets)
         add_executable(VisIVONarrowLayoutTest
             test_narrow_layout.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/PaneToolbar.cpp
+            ${VISIVO_ROOT}/src/gui/StatusMessageRoom.cpp
             ${VISIVO_ROOT}/src/gui/ViewHintLabel.cpp
             ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp

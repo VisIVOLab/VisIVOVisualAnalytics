@@ -33,6 +33,10 @@ void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, d
 /// WINDOW's, which is the same only while one renderer fills the window.
 void placeInViewport(vtkActor2D *actor, int x, int y);
 void configureTickLabelActor(vtkTextActor *actor, bool rightAligned);
+/// A backing in the colour of @p renderer's background behind an axis label or title:
+/// unseen on the empty view, and it keeps the text legible where a zoomed image lies under
+/// the axes. The same for the image window and the cube's 2-D panes.
+void backAxisText(vtkTextActor *actor, vtkRenderer *renderer);
 void configureVerticalAxisTitle(vtkAxisActor2D *axis);
 /// Draw only the x tick labels that fit side by side: measures the labels as
 /// they are drawn (their text already set), picks every k-th one

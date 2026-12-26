@@ -1,16 +1,22 @@
 // test_narrow_layout.cpp
 // Nothing is cut or overlapped in a narrow window: the cursor readout gives up whole fields
 // (#1067), a pane header folds its items (#1069), and the tool prompt stays inside the plot,
-// clear of the axis labels (#1070).
+// clear of the axis labels (#1070). The status bar and the pane toolbar are set up the way
+// the image and cube windows set theirs up, and keep the readout's value and position.
 
 #include "PaneGrid.h"
+#include "PaneToolbar.h"
 #include "ReadoutLabel.h"
+#include "StatusMessageRoom.h"
 #include "ViewHintLabel.h"
 #include "theme/SegmentedToggle.h"
 
 #include <QAbstractButton>
 #include <QHBoxLayout>
+#include <QLabel>
+#include <QMainWindow>
 #include <QMenu>
+#include <QStatusBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QtTest>
@@ -79,6 +85,136 @@ struct Header
             if (b->menu() && b->parentWidget() == slot)
                 return b;
         return nullptr;
+    }
+};
+
+/// The image window's status bar: the readout, its labels and the status rail.
+struct ImageBar
+{
+    QMainWindow window;
+    ReadoutLabel *readout{ nullptr };
+    ReadoutLabel *data{ nullptr };
+    QToolButton *logs{ nullptr };
+    QList<QLabel *> slots_;
+
+    ImageBar()
+    {
+        QStatusBar *bar = window.statusBar();
+        const auto label = [this, bar](const QString &text) {
+            auto *l = new QLabel(text, &window);
+            l->setStyleSheet(u"QLabel { padding-left: 8px; }"_s);
+            bar->addPermanentWidget(l);
+            return l;
+        };
+        readout = new ReadoutLabel(&window);
+        readout->setStyleSheet(u"QLabel { padding-left: 8px; }"_s);
+        bar->addPermanentWidget(readout, 1);
+        auto *room = visivo::StatusMessageRoom::attach(bar);
+        room->yieldToMessages(readout);
+        readout->reserveFor(u"Value=-1.2345678e-05 mJy/beam  RA=12h30m49.42s  Dec=+12d23m28.0s"_s);
+        room->keepRoom(readout);
+        data = new ReadoutLabel(&window);
+        data->setStyleSheet(u"QLabel { padding-left: 8px; }"_s);
+        bar->addPermanentWidget(data);
+        QLabel *sanity = label(u"Sanity: Warning (2)"_s);
+        QLabel *catalogue = label(u"Source: none"_s);
+        room->shrinks(data, visivo::StatusMessageRoom::DataDetail);
+        room->givesWay(data, visivo::StatusMessageRoom::DataState);
+        room->givesWay(sanity, visivo::StatusMessageRoom::Sanity);
+        room->givesWay(catalogue, visivo::StatusMessageRoom::Selection);
+        data->setFields({ { u"Local backend | full resolution"_s, 0 },
+                          { u"Loaded: x=0..2047 y=0..2047"_s, 2 },
+                          { u"Dataset: x=0..2047 y=0..2047"_s, 3 },
+                          { u"WCS: Galactic"_s, 1 },
+                          { u"Axis3: n/a"_s, 4 } },
+                        u" | "_s);
+        int rank = visivo::StatusMessageRoom::Health;
+        for (const auto &[text, at] : { std::pair{ u"backend ok · 12 ms"_s, rank },
+                                        std::pair{ u"0 running · 0 queued"_s,
+                                                   int(visivo::StatusMessageRoom::Queue) },
+                                        std::pair{ u"cache 1/8"_s,
+                                                   int(visivo::StatusMessageRoom::Cache) },
+                                        std::pair{ u"session 1a2b3c4d…"_s,
+                                                   int(visivo::StatusMessageRoom::SessionId) } }) {
+            QLabel *sep = label(u"│"_s);
+            QLabel *slot = label(text);
+            room->givesWay(sep, at);
+            room->givesWay(slot, at);
+            slots_ << slot;
+        }
+        label(u"│"_s);
+        logs = new QToolButton(bar);
+        logs->setText(u"Logs ⌥J"_s);
+        bar->addPermanentWidget(logs);
+    }
+
+    void probe()
+    {
+        readout->setFields({ { u"X=1024  Y=1024"_s, 2 },
+                             { u"Value=-1.2345678e-05 Jy/beam"_s, 0 },
+                             { u"RA=12h30m49.42s  Dec=+12d23m28.0s"_s, 1 } });
+    }
+
+    void resize(int width)
+    {
+        window.resize(width, 200);
+        for (int i = 0; i < 3; ++i) {
+            QCoreApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        }
+    }
+
+    /// Nothing on screen reaches past the bar's right end or lies on another widget.
+    void checkNothingCut() const
+    {
+        const QStatusBar *bar = window.statusBar();
+        QVERIFY2(logs->geometry().right() < bar->width(),
+                 qPrintable(u"logs end at %1 of %2"_s.arg(logs->geometry().right())
+                                    .arg(bar->width())));
+        QVERIFY(logs->width() >= logs->sizeHint().width());
+        for (const QLabel *slot : slots_)
+            if (slot->width() > 1)
+                QVERIFY2(slot->width() >= slot->sizeHint().width(), qPrintable(slot->text()));
+    }
+};
+
+/// The cube window's pane toolbar: the link chips and the cursor readout.
+struct CubeStrip
+{
+    QWidget window;
+    PaneToolbar *toolbar{ nullptr };
+    ReadoutLabel *readout{ nullptr };
+
+    CubeStrip()
+    {
+        auto *layout = new QVBoxLayout(&window);
+        layout->setContentsMargins(0, 0, 0, 0);
+        toolbar = new PaneToolbar(&window);
+        layout->addWidget(toolbar);
+        for (const QString &name : { u"camera"_s, u"channel"_s, u"colour map"_s, u"render"_s,
+                                     u"blend"_s })
+            toolbar->addChip({ name, name, true, [](bool) { } });
+        readout = new ReadoutLabel;
+        readout->setStyleSheet(u"QLabel { padding-left: 8px; font-size: 10px; }"_s);
+        readout->reserveFor(u"α 12h30m49.42s  δ +12d23m28.0s  ·  -1.37e-02 mJy/beam"_s);
+        toolbar->setReadoutWidget(readout);
+    }
+
+    void probe()
+    {
+        readout->setFields({ { u"α 12h30m49.42s  δ +12d23m28.0s"_s, 1 },
+                             { u"-1.37e-02 Jy/beam"_s, 0 },
+                             { u"ch 128"_s, 3 } },
+                           u"  ·  "_s);
+    }
+
+    void resize(int width)
+    {
+        window.resize(width, 60);
+        for (int i = 0; i < 3; ++i) {
+            QCoreApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        }
     }
 };
 
@@ -195,6 +331,71 @@ private slots:
         QCOMPARE(label.minimumSizeHint().width(), 0);
         label.clearFields();
         QVERIFY(label.text().isEmpty());
+    }
+
+    void statusBarKeepsTheReadout()
+    {
+        ImageBar bar;
+        bar.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar.window));
+        for (int width : { 1280, 1512, 1280 }) {
+            bar.resize(width);
+            bar.probe();
+            bar.resize(width);
+            QCOMPARE(bar.window.width(), width);
+            const QString shown = bar.readout->text();
+            QVERIFY2(shown.contains(u"Value=-1.2345678e-05 Jy/beam"_s),
+                     qPrintable(u"%1: %2"_s.arg(width).arg(shown)));
+            QVERIFY2(shown.contains(u"RA="_s), qPrintable(u"%1: %2"_s.arg(width).arg(shown)));
+            bar.checkNothingCut();
+        }
+        // Narrower than any bar holds whole: the value and its unit still, nothing cut.
+        bar.resize(800);
+        QVERIFY2(bar.readout->text().contains(u"Value=-1.2345678e-05 Jy/beam"_s),
+                 qPrintable(bar.readout->text()));
+        bar.checkNothingCut();
+        // Room again: everything comes back.
+        bar.resize(2600);
+        QCOMPARE(bar.data->text(), bar.data->fullText());
+        for (const QLabel *slot : bar.slots_)
+            QVERIFY2(slot->width() >= slot->sizeHint().width(), qPrintable(slot->text()));
+    }
+
+    void statusBarFitsAfterAMessage()
+    {
+        ImageBar bar;
+        bar.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar.window));
+        bar.resize(1280);
+        bar.probe();
+        bar.window.statusBar()->showMessage(u"Panels off: the layers you had on are back."_s);
+        bar.resize(1280);
+        QVERIFY(bar.readout->isHidden());
+        bar.window.statusBar()->clearMessage();
+        bar.resize(1280);
+        QVERIFY(bar.readout->isVisible());
+        QVERIFY2(bar.readout->text().contains(u"RA="_s), qPrintable(bar.readout->text()));
+        bar.checkNothingCut();
+    }
+
+    void toolbarKeepsTheReadout()
+    {
+        CubeStrip strip;
+        strip.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&strip.window));
+        // The central column of a 1512 px window with both docks open, and narrower.
+        for (int width : { 1100, 900, 640 }) {
+            strip.resize(width);
+            strip.probe();
+            strip.resize(width);
+            const QString shown = strip.readout->text();
+            QVERIFY2(shown.contains(u"12h30m49.42s"_s) && shown.contains(u"Jy/beam"_s),
+                     qPrintable(u"%1: %2"_s.arg(width).arg(shown)));
+        }
+        // Too narrow for the position: the value stays, and the readout is not folded away.
+        strip.resize(330);
+        QVERIFY(strip.readout->isVisible());
+        QVERIFY2(strip.readout->text().contains(u"Jy/beam"_s), qPrintable(strip.readout->text()));
     }
 
     void hintStaysInsideThePlot()

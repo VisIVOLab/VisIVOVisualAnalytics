@@ -7,6 +7,7 @@
 // decides what folds; the slot knows how: a segmented toggle becomes a drop-down reading its
 // current segment, a button or a label is left out (the toolbar lists the buttons in "⋯").
 
+#include "ReadoutLabel.h"
 #include "theme/SegmentedToggle.h"
 #include "theme/VisivoTheme.h"
 
@@ -43,10 +44,12 @@ public:
         apply();
     }
 
-    /// What a control takes in a strip: a set minimum (the cube's cursor readout), nothing
-    /// for a text that may be elided away, else its own size.
+    /// What a control takes in a strip: the room the cursor readout wants, a set minimum,
+    /// nothing for a text that may be elided away, else its own size.
     static int naturalWidth(const QWidget *w)
     {
+        if (const auto *readout = dynamic_cast<const ReadoutLabel *>(w))
+            return std::min(readout->keptWidth(), w->maximumWidth());
         int width = w->minimumWidth();
         if (width <= 0)
             width = w->minimumSizeHint().width() == 0 ? 0 : w->sizeHint().width();
@@ -66,7 +69,9 @@ public:
     /// Only what has another place to go: a menu entry, a drop-down, or a text to leave out.
     bool canFold() const
     {
-        if (contentHidden() || naturalWidth(m_content) <= 0)
+        // The readout is never folded away: it shrinks, leaving fields out.
+        if (contentHidden() || naturalWidth(m_content) <= 0
+            || dynamic_cast<const ReadoutLabel *>(m_content.data()))
             return false;
         if (m_dropDown)
             return naturalWidth(m_content) > m_dropDown->sizeHint().width();

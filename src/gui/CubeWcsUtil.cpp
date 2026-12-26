@@ -181,6 +181,16 @@ void configureTickLabelActor(vtkTextActor *actor, bool rightAligned)
     applyOverlayFont(actor->GetTextProperty());
 }
 
+void backAxisText(vtkTextActor *actor, vtkRenderer *renderer)
+{
+    if (!actor || !renderer)
+        return;
+    double background[3];
+    renderer->GetBackground(background);
+    actor->GetTextProperty()->SetBackgroundColor(background);
+    actor->GetTextProperty()->SetBackgroundOpacity(0.75);
+}
+
 void configureVerticalAxisTitle(vtkAxisActor2D *axis)
 {
     auto *titleProp = axis->GetTitleTextProperty();

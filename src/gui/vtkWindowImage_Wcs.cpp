@@ -711,6 +711,7 @@ void vtkWindowImage::ensureOverlayTickActors(vtkRenderer *renderer)
         for (int i = 0; i < overlayTickCount; ++i) {
             auto actor = vtkSmartPointer<vtkTextActor>::New();
             configureTickLabelActor(actor, false);
+            backAxisText(actor, renderer);
             renderer->AddViewProp(actor);
             this->overlayXTickActors.push_back(actor);
         }
@@ -719,6 +720,7 @@ void vtkWindowImage::ensureOverlayTickActors(vtkRenderer *renderer)
         for (int i = 0; i < overlayTickCount; ++i) {
             auto actor = vtkSmartPointer<vtkTextActor>::New();
             configureTickLabelActor(actor, true);
+            backAxisText(actor, renderer);
             renderer->AddViewProp(actor);
             this->overlayYTickActors.push_back(actor);
         }

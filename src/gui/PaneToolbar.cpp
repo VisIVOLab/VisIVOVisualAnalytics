@@ -2,6 +2,7 @@
 
 #include "FoldSlot.h"
 #include "PaneLayoutModel.h"
+#include "ReadoutLabel.h"
 #include "theme/SegmentedToggle.h"
 #include "theme/VisivoTheme.h"
 
@@ -259,7 +260,7 @@ QList<FoldSlot *> PaneToolbar::foldOrder() const
     return order;
 }
 
-int PaneToolbar::widthWith(const QList<FoldSlot *> &folded) const
+int PaneToolbar::widthWith(const QList<FoldSlot *> &folded, bool least) const
 {
     int width = 0;
     int widgets = 0;
@@ -279,7 +280,10 @@ int PaneToolbar::widthWith(const QList<FoldSlot *> &folded) const
             auto *slot = static_cast<FoldSlot *>(w);
             if (slot->contentHidden())
                 continue;
-            if (!folded.contains(slot)) {
+            const auto *readout = dynamic_cast<const ReadoutLabel *>(slot->content());
+            if (least && readout) {
+                width += readout->leastWidth();
+            } else if (!folded.contains(slot)) {
                 width += FoldSlot::naturalWidth(slot->content());
             } else if (slot->dropDown()) {
                 width += slot->dropDown()->sizeHint().width();
@@ -376,7 +380,7 @@ QSize PaneToolbar::minimumSizeHint() const
     for (FoldSlot *slot : foldOrder())
         if (slot->canFold())
             all << slot;
-    return { widthWith(all), QWidget::minimumSizeHint().height() };
+    return { widthWith(all, true), QWidget::minimumSizeHint().height() };
 }
 
 bool PaneToolbar::event(QEvent *event)

@@ -303,7 +303,7 @@ void WorkspaceChrome::installStatusRail()
 
     // Every window with a rail also has a cursor readout and a row of labels
     // that can leave a temporary message no room (issue #508).
-    visivo::StatusMessageRoom::attach(sb);
+    auto *room = visivo::StatusMessageRoom::attach(sb);
 
     // Fixed slots are appended to the RIGHT of the existing permanent widgets
     // (cursor readout, WCS/sanity labels) — additive, nothing removed.
@@ -312,14 +312,18 @@ void WorkspaceChrome::installStatusRail()
     m_cacheSlot = makeRailSlot(sb);
     m_sessionSlot = makeRailSlot(sb);
 
-    sb->addPermanentWidget(makeRailSep(sb));
-    sb->addPermanentWidget(m_healthSlot);
-    sb->addPermanentWidget(makeRailSep(sb));
-    sb->addPermanentWidget(m_queueSlot);
-    sb->addPermanentWidget(makeRailSep(sb));
-    sb->addPermanentWidget(m_cacheSlot);
-    sb->addPermanentWidget(makeRailSep(sb));
-    sb->addPermanentWidget(m_sessionSlot);
+    // In a narrow window a slot gives way with its separator; the log button stays.
+    const auto addSlot = [sb, room](QLabel *slot, int rank) {
+        QLabel *sep = makeRailSep(sb);
+        sb->addPermanentWidget(sep);
+        sb->addPermanentWidget(slot);
+        room->givesWay(sep, rank);
+        room->givesWay(slot, rank);
+    };
+    addSlot(m_healthSlot, visivo::StatusMessageRoom::Health);
+    addSlot(m_queueSlot, visivo::StatusMessageRoom::Queue);
+    addSlot(m_cacheSlot, visivo::StatusMessageRoom::Cache);
+    addSlot(m_sessionSlot, visivo::StatusMessageRoom::SessionId);
 
     // ⌥J — the diagnostics log (button + global shortcut). Labelled "Logs"
     // because that is what it opens: a filterable table of log records. It used

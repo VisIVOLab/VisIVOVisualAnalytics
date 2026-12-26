@@ -840,6 +840,7 @@ void vtkWindowCube::ensureOverlayTickActors(
         for (int i = 0; i < overlayTickCount; ++i) {
             auto actor = vtkSmartPointer<vtkTextActor>::New();
             configureTickLabelActor(actor, false);
+            backAxisText(actor, renderer);
             renderer->AddViewProp(actor);
             xActors.push_back(actor);
         }
@@ -848,6 +849,7 @@ void vtkWindowCube::ensureOverlayTickActors(
         for (int i = 0; i < overlayTickCount; ++i) {
             auto actor = vtkSmartPointer<vtkTextActor>::New();
             configureTickLabelActor(actor, true);
+            backAxisText(actor, renderer);
             renderer->AddViewProp(actor);
             yActors.push_back(actor);
         }

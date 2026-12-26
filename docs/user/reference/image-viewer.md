@@ -45,7 +45,10 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   (hover it for the whole text).
 - Status bar: cursor readout, coordinate frame, a *WCS* badge (yellow when
   the backend had to repair the header; the tooltip lists the changes) and a
-  *full-res* badge once the full image has loaded. A narrow readout leaves out
+  *full-res* badge once the full image has loaded. The cursor readout comes
+  first: in a narrow window the data state leaves out its bounds, then the
+  session, cache and other labels are squeezed out of the bar, so that the value
+  with its unit and the sky position stay. A readout narrower still leaves out
   whole fields, the value last; the tooltip has the whole line.
 - The image is framed inside the axes at any window width, and framed again
   when the window or a dock changes size, unless you have zoomed or panned.

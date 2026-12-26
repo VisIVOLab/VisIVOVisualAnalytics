@@ -1,5 +1,6 @@
 #include "vtkWindowCube.h"
 #include "ReadoutLabel.h"
+#include "StatusMessageRoom.h"
 #include "LteInputGate.h"
 #include "CommandGate.h"
 #include "HiMassBlock.h"
@@ -1244,16 +1245,14 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->cubeOpenStateLabel->hide();
     this->statusBar()->addPermanentWidget(this->cubeOpenStateLabel);
     this->hoverReadoutLabel = new ReadoutLabel(this);
-    // Compact cursor readout (spec §1.1): JetBrains Mono 10 px. A fixed minimum width
-    // sized to a representative full string stops the toolbar reflowing as the cursor
-    // moves; what does not fit is left out field by field (ReadoutLabel, #1067).
+    // Compact cursor readout (spec §1.1): JetBrains Mono 10 px. The strip leaves it room for
+    // a representative line, so it does not reflow as the cursor moves; what does not fit is
+    // left out field by field (ReadoutLabel, #1067).
     this->hoverReadoutLabel->setStyleSheet(
             u"QLabel { padding-left: 8px; font-family: 'JetBrains Mono','SF Mono',monospace;"
             u" font-size: 10px; }"_s);
-    this->hoverReadoutLabel->setMinimumWidth(
-            this->hoverReadoutLabel->fontMetrics().horizontalAdvance(
-                    u"l 104.89  b +68.53  ·  1.37e-02 Jy/beam  ·  ch 1"_s)
-            + 12);
+    this->hoverReadoutLabel->reserveFor(
+            u"α 12h30m49.42s  δ +12d23m28.0s  ·  -1.37e-02 mJy/beam"_s);
     this->hoverReadoutLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     this->statusBar()->addPermanentWidget(this->hoverReadoutLabel, 1);
     m_uiAssembler->initStatusBarLabels(this->statusBar());
@@ -1268,6 +1267,13 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->catalogueInfoLabel->setStyleSheet(u"QLabel { padding-left: 8px; color: palette(window-text); }"_s);
     this->catalogueInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     this->statusBar()->addPermanentWidget(this->catalogueInfoLabel);
+    {
+        auto *barRoom = visivo::StatusMessageRoom::attach(this->statusBar());
+        barRoom->givesWay(m_uiAssembler->dataStateLabel(), visivo::StatusMessageRoom::DataState);
+        barRoom->givesWay(m_uiAssembler->sanityLabel(), visivo::StatusMessageRoom::Sanity);
+        barRoom->givesWay(this->momentProvenanceLabel, visivo::StatusMessageRoom::Selection);
+        barRoom->givesWay(this->catalogueInfoLabel, visivo::StatusMessageRoom::Selection);
+    }
     this->updateCatalogueInfoPanel();
     this->updateMomentProvenancePanel();
     // "Show WCS Axes" and "Show 3D WCS Axes" are different overlays in different
