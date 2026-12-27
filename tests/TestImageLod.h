@@ -30,6 +30,7 @@ private slots:
 
     void viewportAssembly_fullResSubRegion();
     void viewportAssembly_wholeImageZoomedOut();
+    void viewportAssembly_refitIsNeverCoarserThanTheLoad();
     void viewportAssembly_midLevelOriginAndSpacing();
     void viewportAssembly_coordinateMappingIsFullRes();
     void previewMapping_matchesTheBackendSampler();

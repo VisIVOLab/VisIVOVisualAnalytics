@@ -88,18 +88,14 @@ QVector<QPair<int, int>> visibleTiles(double x0, double y0, double x1, double y1
     return out;
 }
 
-ViewportAssembly viewportAssembly(double x0, double y0, double x1, double y1,
-                                  double viewportHeightPx, const TileGrid &grid, int margin)
+namespace {
+/// The tiles of level \a lvl covering [lox,hix]×[loy,hiy] (inside the image),
+/// plus a \a margin ring.
+ViewportAssembly assemblyAt(int lvl, double lox, double hix, double loy, double hiy,
+                            const TileGrid &grid, int margin)
 {
     ViewportAssembly va;
     const int ts = std::max(1, grid.tileSize);
-    if (grid.fullWidth <= 0 || grid.fullHeight <= 0) {
-        return va;  // valid == false
-    }
-
-    const double visibleSourceHeightPx = std::abs(y1 - y0);
-    const int lvl = std::clamp(chooseLevel(visibleSourceHeightPx, viewportHeightPx, grid.numLevels),
-                               0, std::max(0, grid.numLevels - 1));
     const long long step = 1LL << lvl;
     const long long span = static_cast<long long>(ts) << lvl;  // full-res px per tile
 
@@ -109,22 +105,6 @@ ViewportAssembly viewportAssembly(double x0, double y0, double x1, double y1,
     if (cols <= 0 || rows <= 0) {
         return va;
     }
-
-    // Reject a rectangle that does not intersect the image at all (fully panned
-    // away): the caller should keep its current view rather than fetch an edge
-    // tile. Corner-order tolerant.
-    const double rminx = std::min(x0, x1), rmaxx = std::max(x0, x1);
-    const double rminy = std::min(y0, y1), rmaxy = std::max(y0, y1);
-    if (rmaxx < 0.0 || rminx > grid.fullWidth - 1.0
-        || rmaxy < 0.0 || rminy > grid.fullHeight - 1.0) {
-        return va;  // valid == false
-    }
-
-    // Clamp the requested rectangle to the image (tolerant of corner order).
-    const double lox = std::clamp(std::min(x0, x1), 0.0, static_cast<double>(grid.fullWidth - 1));
-    const double hix = std::clamp(std::max(x0, x1), 0.0, static_cast<double>(grid.fullWidth - 1));
-    const double loy = std::clamp(std::min(y0, y1), 0.0, static_cast<double>(grid.fullHeight - 1));
-    const double hiy = std::clamp(std::max(y0, y1), 0.0, static_cast<double>(grid.fullHeight - 1));
 
     const int m = std::max(0, margin);
     const double spanD = static_cast<double>(span);
@@ -147,6 +127,52 @@ ViewportAssembly viewportAssembly(double x0, double y0, double x1, double y1,
     va.spacing = static_cast<double>(step);
     va.valid = (va.width > 0 && va.height > 0);
     return va;
+}
+}   // namespace
+
+ViewportAssembly viewportAssembly(double x0, double y0, double x1, double y1,
+                                  double viewportHeightPx, const TileGrid &grid, int margin,
+                                  long long wholeImagePixels)
+{
+    ViewportAssembly va;
+    if (grid.fullWidth <= 0 || grid.fullHeight <= 0) {
+        return va;  // valid == false
+    }
+
+    // Reject a rectangle that does not intersect the image at all (fully panned
+    // away): the caller should keep its current view rather than fetch an edge
+    // tile. Corner-order tolerant.
+    const double rminx = std::min(x0, x1), rmaxx = std::max(x0, x1);
+    const double rminy = std::min(y0, y1), rmaxy = std::max(y0, y1);
+    if (rmaxx < 0.0 || rminx > grid.fullWidth - 1.0
+        || rmaxy < 0.0 || rminy > grid.fullHeight - 1.0) {
+        return va;  // valid == false
+    }
+
+    const int screenLevel = chooseLevel(std::abs(y1 - y0), viewportHeightPx, grid.numLevels);
+    const int loadLevel = chooseAssemblyLevel(grid.fullWidth, grid.fullHeight, grid.numLevels,
+                                              wholeImagePixels);
+    // Never coarser than the picture the image opened with (#1088). That picture is
+    // asked for in full, so that panning it fetches nothing new.
+    if (screenLevel > loadLevel) {
+        return wholeImageAssembly(grid, wholeImagePixels);
+    }
+
+    // Clamp the requested rectangle to the image.
+    const double lastX = static_cast<double>(grid.fullWidth - 1);
+    const double lastY = static_cast<double>(grid.fullHeight - 1);
+    return assemblyAt(screenLevel, std::clamp(rminx, 0.0, lastX), std::clamp(rmaxx, 0.0, lastX),
+                      std::clamp(rminy, 0.0, lastY), std::clamp(rmaxy, 0.0, lastY), grid, margin);
+}
+
+ViewportAssembly wholeImageAssembly(const TileGrid &grid, long long wholeImagePixels)
+{
+    if (grid.fullWidth <= 0 || grid.fullHeight <= 0) {
+        return {};
+    }
+    const int level = chooseAssemblyLevel(grid.fullWidth, grid.fullHeight, grid.numLevels,
+                                          wholeImagePixels);
+    return assemblyAt(level, 0.0, grid.fullWidth - 1.0, 0.0, grid.fullHeight - 1.0, grid, 0);
 }
 
 bool sameSampledGrid(const GridGeometry &a, const GridGeometry &b)

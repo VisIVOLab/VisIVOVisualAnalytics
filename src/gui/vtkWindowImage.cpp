@@ -691,12 +691,11 @@ ImageLayerLoadResult fetchRemoteImageLayerTiled(const QString &backendUrl, const
     // Assemble the WHOLE image at the coarsest pyramid level that fits a pixel
     // budget (the display is downsampled to ≤1536px anyway, so a huge mosaic
     // need not materialise full-res; this also lets arbitrarily large mosaics
-    // open). 64 MP ≈ 256 MB float32; images ≤ budget keep level 0 (full res).
+    // open). Images within the budget keep level 0 (full res).
     // Coordinate readouts (probe / region / measurement) map the decimated grid
     // back to full-res pixels, so science stays correct.
-    constexpr long long kMaxAssemblePixels = 64'000'000LL;
-    const int level =
-            ImageLod::chooseAssemblyLevel(fullW, fullH, probe.numLevels, kMaxAssemblePixels);
+    const int level = ImageLod::chooseAssemblyLevel(fullW, fullH, probe.numLevels,
+                                                    ImageLod::kWholeImagePixels);
     const int step = 1 << level;
     const int downW = (fullW + step - 1) / step;
     const int downH = (fullH + step - 1) / step;
@@ -1307,7 +1306,13 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          this->m_lodNumLevels = result.numLevels;
                          this->m_viewportLodEnabled = (result.numLevels > 1
                                                        && result.fullWidth > 0 && result.fullHeight > 0);
-                         this->m_lodApplied = { -1, -1, -1, -1, -1 };
+                         // What is on screen now, so that a view asking for the same
+                         // picture (zoomed out, "r") fetches nothing.
+                         const auto shown = ImageLod::wholeImageAssembly(
+                                 { this->m_lodFullWidth, this->m_lodFullHeight,
+                                   this->m_lodTileSize, this->m_lodNumLevels });
+                         this->m_lodApplied = { shown.level, shown.txMin, shown.txMax, shown.tyMin,
+                                                shown.tyMax };
                          // Same as the preview path: release anything queued
                          // while the full-resolution image was loading.
                          this->pumpLayerQueue();

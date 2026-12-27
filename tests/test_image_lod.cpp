@@ -140,9 +140,11 @@ void TestImageLod::viewportAssembly_wholeImageZoomedOut()
 {
     // Fully zoomed out (whole 14204px height on a 1000px viewport → ~14×,
     // log2≈3.83 → level 4). Covers every tile; the last tile is CLIPPED to the
-    // level grid, not padded (width 999, not 2×512=1024).
+    // level grid, not padded (width 999, not 2×512=1024). A one-pixel budget: the
+    // load's own level does not cap the view here.
     const auto g = bigGrid();
-    const auto va = ImageLod::viewportAssembly(0, 0, 15978, 14203, 1000.0, g, /*margin=*/1);
+    const auto va = ImageLod::viewportAssembly(0, 0, 15978, 14203, 1000.0, g, /*margin=*/1,
+                                               /*wholeImagePixels=*/1);
     QVERIFY(va.valid);
     QCOMPARE(va.level, 4);           // step 16, span 8192, tileCounts(4) = 2×2
     QCOMPARE(va.spacing, 16.0);
@@ -153,11 +155,36 @@ void TestImageLod::viewportAssembly_wholeImageZoomedOut()
     QCOMPARE(va.height, 888);        // ceil(14204/16) clipped from 1024
 }
 
+void TestImageLod::viewportAssembly_refitIsNeverCoarserThanTheLoad()
+{
+    // #1088: the load assembles this image at level 1 (2x2); the refit view, on a
+    // 1000px viewport, used to ask for level 4 (16x16).
+    const auto g = bigGrid();
+    const auto va = ImageLod::viewportAssembly(-800, -100, 16800, 14300, 1000.0, g, /*margin=*/1);
+    QVERIFY(va.valid);
+    QCOMPARE(va.level,
+             ImageLod::chooseAssemblyLevel(g.fullWidth, g.fullHeight, g.numLevels, 64'000'000));
+    QCOMPARE(va.width, 7990);   // ceil(15979/2): the whole picture
+    QCOMPARE(va.height, 7102);
+    // The very tiles the load shows, so nothing is fetched again.
+    const auto shown = ImageLod::wholeImageAssembly(g);
+    QCOMPARE(va.level, shown.level);
+    QCOMPARE(va.txMin, shown.txMin);
+    QCOMPARE(va.txMax, shown.txMax);
+    QCOMPARE(va.tyMin, shown.tyMin);
+    QCOMPARE(va.tyMax, shown.tyMax);
+    // Also where the coarsest level is coarser than a one-pixel view would ask.
+    QCOMPARE(ImageLod::wholeImageAssembly({ 10, 10, 512, 5 }, 1).level, 4);
+    // Zoomed in, the level still follows the screen (level 0 here).
+    QCOMPARE(ImageLod::viewportAssembly(1000, 1000, 1800, 1800, 1000.0, g).level, 0);
+}
+
 void TestImageLod::viewportAssembly_midLevelOriginAndSpacing()
 {
     // 4000px source window on a 1000px viewport → 4× → level 2 (step 4, span 2048).
     const auto g = bigGrid();
-    const auto va = ImageLod::viewportAssembly(4000, 4000, 8000, 8000, 1000.0, g, /*margin=*/0);
+    const auto va = ImageLod::viewportAssembly(4000, 4000, 8000, 8000, 1000.0, g, /*margin=*/0,
+                                               /*wholeImagePixels=*/1);
     QVERIFY(va.valid);
     QCOMPARE(va.level, 2);
     QCOMPARE(va.spacing, 4.0);
