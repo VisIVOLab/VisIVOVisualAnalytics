@@ -472,7 +472,7 @@ void Pane2DView::setComposite(vtkImageData *rgba)
     // The window draws the bars of the layers (VolumeColorbar, beside the picture); the pane's
     // own bar is the plane's alone and is not drawn next to them.
     if (m_bar)
-        m_bar->setShown(!m_compositeOn);
+        m_bar->setShown(m_colourBarWanted && !m_compositeOn);
     // The frame the pane fits is the picture's: a picture of another extent (a split or a
     // mirrored one) is framed again, one on the plane's own frame only moves the bars' gutter.
     double after[6] = { 0, 0, 0, 0, 0, 0 };
@@ -793,6 +793,17 @@ void Pane2DView::invalidateOverlay(bool renderNow)
         this->updateWcsOverlay();
         m_window->Render();
     }
+}
+
+void Pane2DView::setColourBarShown(bool on)
+{
+    if (m_colourBarWanted == on)
+        return;
+    m_colourBarWanted = on;
+    if (!m_bar)
+        return;
+    m_bar->setShown(on && !m_compositeOn);
+    this->refitForLut();   // the gutter follows the bar; the zoom and pan stay
 }
 
 void Pane2DView::setBottomReserve(int logicalPx)

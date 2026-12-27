@@ -27,6 +27,7 @@
 #include "vtkWindowCube.h"
 #include "FieldComposite.h"
 #include "Pane2DView.h"
+#include "PvDiagramWidget.h"
 #include "theme/DockRowLayout.h"
 #include "theme/DockWidgets.h"
 #include "FieldSelection.h"
@@ -747,14 +748,22 @@ void vtkWindowCube::setColourBarsShown(bool on)
     // The window's own bar yields to the fields' composite while that is drawn.
     const bool composite = m_fieldViews && m_fieldViews->compositeShown;
     this->m_sliceBar->setShown(on && !composite && m_mainFieldBarShown);
+    this->layout2dPaneFor(/*slice=*/true, /*force=*/false);   // the picture takes its room
     if (this->m_momentBar) {
         this->m_momentBar->setShown(on);
         this->layout2dPaneFor(/*slice=*/false, /*force=*/false);   // its strip follows the bar
     }
     this->refreshFieldBars2d();
-    for (int i = 0; i < 4; ++i)
-        if (m_paneViews[i] && m_paneViews[i]->hasComposite())
+    for (int i = 0; i < 4; ++i) {
+        if (!m_paneViews[i])
+            continue;
+        m_paneViews[i]->setColourBarShown(on);
+        if (m_paneViews[i]->hasComposite())
             this->refreshPaneFieldBars(i);   // the bars of the panes' added fields
+    }
+    for (const PvEntry &e : std::as_const(m_pvEntries))
+        if (e.widget)
+            e.widget->setColourBarShown(on);
     if (this->m_volumeColorbar)
         this->updateVolumeBar();   // the 3-D view's bars go with the switch too
     if (this->sliceWin)

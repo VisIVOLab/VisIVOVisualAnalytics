@@ -78,7 +78,28 @@ void PlotColourBar::refresh()
     look.title = m_title;
     look.snug = true;   // beside a plot: no more room than its own text needs
     m_bar->setLook(look);
-    m_bar->show();
+    m_bar->setVisible(m_shown);
+}
+
+void PlotColourBar::setShown(bool on)
+{
+    if (on == m_shown)
+        return;
+    m_shown = on;
+    refresh();
+}
+
+ColourBarColumn::Snapshot PlotColourBar::strip(int *width) const
+{
+    // A bar off on screen is still the file's: shown for the reading, on no frame.
+    const bool off = !m_shown && m_bar && m_map;
+    if (off)
+        m_bar->show();
+    ColourBarColumn::Snapshot strip = m_column->snapshot();
+    *width = strip.bars.isEmpty() ? 0 : m_column->reservedWidth();
+    if (off)
+        m_bar->hide();
+    return strip;
 }
 
 void PlotColourBar::levelWithAxes()
@@ -94,11 +115,11 @@ bool PlotColourBar::savePng(const QString &path, int width, int height, double s
 {
     if (!m_plot)
         return false;
-    ColourBarColumn::Snapshot strip = m_column->snapshot();
+    int stripWidth = 0;
+    ColourBarColumn::Snapshot strip = this->strip(&stripWidth);
     const int w = (width > 0 && height > 0) ? width : m_plot->width();
     const int h = (width > 0 && height > 0) ? height : m_plot->height();
     scale = std::max(0.1, scale);
-    const int stripWidth = strip.bars.isEmpty() ? 0 : m_column->reservedWidth();
     QImage image(QSize(int(std::lround((w + stripWidth) * scale)), int(std::lround(h * scale))),
                  QImage::Format_ARGB32_Premultiplied);
     image.fill(strip.background.isValid() ? strip.background : QColor(Qt::white));
@@ -128,10 +149,10 @@ bool PlotColourBar::savePdf(const QString &path, int width, int height, QCP::Exp
 {
     if (!m_plot)
         return false;
-    ColourBarColumn::Snapshot strip = m_column->snapshot();
+    int stripWidth = 0;
+    ColourBarColumn::Snapshot strip = this->strip(&stripWidth);
     const int w = (width > 0 && height > 0) ? width : m_plot->width();
     const int h = (width > 0 && height > 0) ? height : m_plot->height();
-    const int stripWidth = strip.bars.isEmpty() ? 0 : m_column->reservedWidth();
     QPrinter printer(QPrinter::ScreenResolution);
     printer.setOutputFileName(path);
     printer.setOutputFormat(QPrinter::PdfFormat);

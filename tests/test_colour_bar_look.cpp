@@ -5,10 +5,21 @@
 
 #include "Bar3dPlacement.h"
 #include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "PlotColourBar.h"
 #include "VolumeColorbar.h"
 #include "qcustomplot/qcustomplot.h"
 #include "vtk/RenderExport.h"
+
+#include <vtkImageData.h>
+#include <vtkImageProperty.h>
+#include <vtkImageSlice.h>
+#include <vtkImageSliceMapper.h>
+#include <vtkLookupTable.h>
+#include <vtkNew.h>
+#include <vtkRenderWindow.h>
+#include <vtkRenderer.h>
+#include <vtkCamera.h>
 
 #include <QApplication>
 #include <QFontInfo>
@@ -96,6 +107,8 @@ class TestColourBarLook : public QObject
     Q_OBJECT
 
 private slots:
+    void aMovieFrameCarriesTheBarsInTheirColumn();
+    void aPlotBarOffOnScreenIsStillSaved();
     void barsOfAStripShareTheirGeometry();
     void aBarKeepsItsWidthWhateverTheChannelWrites();
     void aSlimBarKeepsEveryTickThatFitsAndItsName();
@@ -239,6 +252,122 @@ void TestColourBarLook::aLoneSlimBarHasNoNameAndASideColumnGivesTheTooltip()
     a->setSlim(false);
     QVERIFY(a->toolTip().isEmpty());
     QVERIFY(a->testAttribute(Qt::WA_TransparentForMouseEvents));
+}
+
+// A movie frame of a zoomed 2-D view (#1080): the column the render keeps clear for the bars
+// carries them, not a black block; with the bars off the picture runs to the edge.
+void TestColourBarLook::aMovieFrameCarriesTheBarsInTheirColumn()
+{
+    constexpr int kWidth = 640, kHeight = 480;
+    QWidget host;
+    host.resize(kWidth, kHeight);
+
+    vtkNew<vtkRenderWindow> window;
+    window->SetOffScreenRendering(1);
+    window->SetSize(kWidth, kHeight);
+    vtkNew<vtkRenderer> renderer;
+    window->AddRenderer(renderer);
+    // A green picture far larger than the view, as a zoomed slice is.
+    vtkNew<vtkImageData> image;
+    image->SetDimensions(2000, 2000, 1);
+    image->SetOrigin(-1000, -1000, 0);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, 3);
+    auto *pixels = static_cast<unsigned char *>(image->GetScalarPointer());
+    for (int i = 0; i < 2000 * 2000; ++i) {
+        pixels[3 * i] = 0;
+        pixels[3 * i + 1] = 200;
+        pixels[3 * i + 2] = 0;
+    }
+    vtkNew<vtkImageSliceMapper> mapper;
+    mapper->SetInputData(image);
+    vtkNew<vtkImageSlice> slice;
+    slice->SetMapper(mapper);
+    slice->GetProperty()->SetColorWindow(255);
+    slice->GetProperty()->SetColorLevel(127.5);
+    renderer->AddViewProp(slice);
+    renderer->GetActiveCamera()->ParallelProjectionOn();
+    renderer->GetActiveCamera()->SetParallelScale(100);
+    renderer->GetActiveCamera()->SetPosition(0, 0, 1000);
+    renderer->ResetCameraClippingRange(-1000, 1000, -1000, 1000, -1, 1);
+
+    LutColourBar bar(&host);
+    LutColourBar::keepDataClear(&host, window, renderer);
+    vtkNew<vtkLookupTable> lut;
+    lut->SetRange(0.0, 1.0);
+    lut->SetHueRange(0.0, 0.0);   // red only, so the bar is told from the picture
+    lut->SetSaturationRange(1.0, 1.0);
+    lut->SetValueRange(1.0, 1.0);
+    lut->Build();
+    bar.setLookupTable(lut);
+    host.show();
+    bar.setShown(true);
+    QCoreApplication::processEvents();
+
+    const auto isData = [](const QColor &c) { return c.green() > 150 && c.red() < 60; };
+    const auto isBar = [](const QColor &c) { return c.red() > 200 && c.green() < 60; };
+    const auto count = [](const QImage &frame, const QRect &where, const auto &is) {
+        int n = 0;
+        for (int y = where.top(); y <= where.bottom(); ++y)
+            for (int x = where.left(); x <= where.right(); ++x)
+                n += is(frame.pixelColor(x, y));
+        return n;
+    };
+
+    QString error;
+    const QImage frame =
+            LutColourBar::frameWithBars(window, renderer, &host, QSize(kWidth, kHeight), &error);
+    QVERIFY2(!frame.isNull(), qPrintable(error));
+    QCOMPARE(frame.size(), QSize(kWidth, kHeight));
+    // The bar stands where its widget does, over the column the picture was kept out of.
+    const QRect column = bar.bar()->geometry();
+    QVERIFY(column.right() > kWidth * 3 / 4);
+    QVERIFY(count(frame, column, isBar) > column.height() * 5);
+    QCOMPARE(count(frame, column, isData), 0);
+    QVERIFY(isData(frame.pixelColor(column.left() / 2, kHeight / 2)));
+
+    // Another shape of frame: the view as it is, fitted into it, nothing cut away.
+    const QImage wide =
+            LutColourBar::frameWithBars(window, renderer, &host, QSize(1280, 480), &error);
+    QCOMPARE(wide.size(), QSize(1280, 480));
+    QVERIFY(count(wide, column.translated(320, 0), isBar) > column.height() * 5);
+
+    bar.setShown(false);
+    const QImage bare =
+            LutColourBar::frameWithBars(window, renderer, &host, QSize(kWidth, kHeight), &error);
+    QVERIFY(isData(bare.pixelColor(kWidth - 3, kHeight / 2)));
+    QCOMPARE(count(bare, column, isBar), 0);
+}
+
+// View > Colour Bars on a PV diagram (#1084): the plot takes the bar's room, the file keeps it.
+void TestColourBarLook::aPlotBarOffOnScreenIsStillSaved()
+{
+    QWidget window;
+    auto *layout = new QVBoxLayout(&window);
+    auto *plot = new QCustomPlot(&window);
+    layout->addWidget(plot);
+    auto *map = new QCPColorMap(plot->xAxis, plot->yAxis);
+    map->data()->setSize(4, 4);
+    map->setGradient(QCPColorGradient::gpHot);
+    map->setDataRange(QCPRange(0.0, 1.0));
+    PlotColourBar bar(plot);
+    bar.follow(map);
+    window.resize(500, 300);
+    window.show();
+    QCoreApplication::processEvents();
+    const int beside = plot->width();
+
+    QTemporaryDir dir;
+    QVERIFY(bar.savePng(dir.filePath(u"on.png"_s), 400, 300));
+    bar.setShown(false);
+    QCoreApplication::processEvents();
+    QVERIFY(plot->width() > beside);
+    QVERIFY(bar.savePng(dir.filePath(u"off.png"_s), 400, 300));
+    QCOMPARE(QImage(dir.filePath(u"off.png"_s)).size(), QImage(dir.filePath(u"on.png"_s)).size());
+    QVERIFY(bar.bar()->isHidden());
+
+    bar.setShown(true);
+    QCoreApplication::processEvents();
+    QCOMPARE(plot->width(), beside);
 }
 
 void TestColourBarLook::barsOfAStripShareTheirGeometry()

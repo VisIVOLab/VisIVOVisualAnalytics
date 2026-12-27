@@ -441,11 +441,9 @@ QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
         }
         image = this->renderView3dFrame(inner, bar, {}, error, fromServer);
     } else if (kind == ViewId::Slice2D) {
-        auto *rw = ui->vtkImage->renderWindow();
-        auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
-        if (!ren || !ui->vtkImage->isVisible())
+        if (!ui->vtkImage->isVisible())
             return fail(u"The 2-D Slice is no longer on screen."_s);
-        image = visivo::renderexport::renderFrame(rw, ren, inner, {}, error);
+        image = this->renderSliceFrame(inner, error);
     } else {
         // Any other pane, or all of them: as they stand on screen, drawn by their own widgets
         // (the colour bar beside a variable, the server's picture), fitted into the frame.

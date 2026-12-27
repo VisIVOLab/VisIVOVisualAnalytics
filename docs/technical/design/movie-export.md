@@ -46,6 +46,10 @@ the one rebuilt on `MovieExporter`.
   scale), and crops the tiles to the frame's shape, so a 16:9 frame of a 4:3 window
   shows the same scene, not a stretched one. A `prepare(bool)` callback brackets the
   read-back.
+- **2-D Slice frames** (`LutColourBar::frameWithBars`, channel scan and time series):
+  the axis labels and titles are 2-D actors laid out in the window's pixels, so the
+  pane is read at its own size, its colour bar widgets are painted over their column,
+  and the result is fitted into the frame (never cropped or tiled).
 
 ## The cube orbit and the camera
 

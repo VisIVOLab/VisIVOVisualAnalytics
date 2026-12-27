@@ -75,7 +75,7 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 | *Frames per second* | Playback rate. A 300-channel scan at 30 fps lasts 10 s. |
 | *Colour bar* | Orbit, and a time series of the 3-D view: draws the colour bar of the 3-D view in a strip beside the picture. Off when the view shows none. |
 | *First output*, *Last output*, *Every n-th output* | Time series only: which of the run's outputs the movie goes through (positions 1 to N in the *Time series* section). An output that does not open is left out. |
-| *View to record* | Time series only: one of the panes on screen, listed by its title (*3D View*, *2D Slice*, a variable such as *prs (dyn/cm^2)*), or *All panes as laid out* (two or four panes). Nothing has to be rearranged first. The 3-D view and the 2-D Slice are drawn at the frame size; any other pane, and all of them, are read from the screen as they stand, with their colour bars, and fitted into the frame. |
+| *View to record* | Time series only: one of the panes on screen, listed by its title (*3D View*, *2D Slice*, a variable such as *prs (dyn/cm^2)*), or *All panes as laid out* (two or four panes). Nothing has to be rearranged first. The 3-D view is drawn at the frame size; the 2-D Slice is recorded as below; any other pane, and all of them, are read from the screen as they stand, with their colour bars, and fitted into the frame. |
 | *Each output's own colour range* | Time series only. Off (default): the colour range each pane shows when you start holds for every frame, so the frames compare; this covers the main variable and the variables shown in other panes. On: each output is coloured over its own data. |
 | *Stamp the time and the output* | Time series only: writes the output's number and its simulation time (in the units the window shows) in a band above the picture, never over the data, the axes or the colour bars. |
 
@@ -95,10 +95,16 @@ orbit's position. The channel scan shows each channel on the slice as it records
 it, so do not scrub the slice during a scan; the channel you were on is put back
 at the end.
 
-A frame of another shape than the window's shows the same scene, wider or taller,
-not a stretched one. The size is rendered by reading the window back in tiles, so
-a large size from a small window takes more time per frame than a small one (4K from
-a window a quarter of its size is sixteen redraws a frame).
+In the camera orbit, a frame of another shape than the window's shows the same
+scene, wider or taller, not a stretched one. The orbit reads the window back in tiles,
+so a large size from a small window takes more time per frame than a small one (4K
+from a window a quarter of its size is sixteen redraws a frame).
+
+A 2-D Slice frame (channel scan, or a time series of the slice) is the pane as it
+stands on screen, with its axes, titles and colour bars, fitted into the frame size
+with background on the sides that are left over. It is drawn at the pane's own
+resolution, so enlarge the pane for sharp text in a large movie. With *View ▸ Colour
+Bars* off the frames have no bar.
 
 **Time series.** *Time series (outputs of the run)* appears in the *Mode* list when the
 run has several outputs (see [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)).

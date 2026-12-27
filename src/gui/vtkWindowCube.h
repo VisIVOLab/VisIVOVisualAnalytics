@@ -3743,6 +3743,9 @@ protected:
     void showExportMovieDialog();
     /// Stop a movie being exported, if any (the window closes).
     void cancelMovieExport();
+    /// A movie frame of the 2-D Slice as it stands on screen, colour bars included
+    /// (LutColourBar::frameWithBars).
+    QImage renderSliceFrame(const QSize &frameSize, QString *error);
     /// The 3-D view drawn here as a picture of @p frameSize, the colour bars (when given)
     /// in a strip beside it. @p camera is renderFrame's prepare hook (empty: the view's).
     QImage renderView3dFrame(const QSize &frameSize,

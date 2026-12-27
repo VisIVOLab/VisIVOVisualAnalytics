@@ -144,6 +144,8 @@ public:
     /// Write the diagram (with its colour bar) as PNG, or PDF when @p path ends in
     /// .pdf, laid out at exportSize().
     bool exportImage(const QString &path);
+    /// The window's View > Colour Bars switch; saved pictures keep their bar (#1084).
+    void setColourBarShown(bool on);
     /// The size a file is laid out at: the plot's, but never below a size whose axes
     /// can be read (a pane of a four-pane view is smaller than that).
     QSize exportSize() const;

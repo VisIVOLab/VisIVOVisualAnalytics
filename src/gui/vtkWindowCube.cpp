@@ -1478,9 +1478,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->m_actColourBars->setCheckable(true);
     this->m_actColourBars->setChecked(true);
     this->m_actColourBars->setToolTip(
-            u"Show or hide the colour bars on the 2-D slice, the moment map and the 3-D "
-            u"view, the added fields' included. Saved images and figures keep their own "
-            u"colour-bar option."_s);
+            u"Show or hide the colour bars on the 2-D slice, the maps and PV diagrams in "
+            u"the panes and the 3-D view, the added fields' included. Saved images and "
+            u"figures keep their own colour-bar option."_s);
     QObject::connect(this->m_actColourBars, &QAction::toggled, this,
                      [this](bool on) { this->setColourBarsShown(on); });
 
@@ -12715,6 +12715,7 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         };
         pv->setWcsContext(std::move(ctx));
         pv->setWcsAxesVisible(this->showWcsAxes);
+        pv->setColourBarShown(this->m_colourBarsShown);
         if (pv->widget())
             pv->widget()->installEventFilter(this);   // click-to-activate + resize-fit
         // §5.2: a window/level DRAG on the pane writes its LUT range and emits this —

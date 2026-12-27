@@ -36,6 +36,9 @@ public:
     void setTitle(const QString &title);
     /// The plot's background, which the strip beside it takes.
     void setBackground(const QColor &colour);
+    /// The bar beside the plot, on screen only: the plot takes its room when it is off.
+    /// A saved picture carries it either way.
+    void setShown(bool on);
     VolumeColorbar *bar() const { return m_bar; }
     ColourBarColumn *column() const { return m_column; }
 
@@ -51,10 +54,13 @@ public:
 private:
     void refresh();
     void levelWithAxes();
+    /// The strip a saved picture takes: the bar, also when it is off on screen.
+    ColourBarColumn::Snapshot strip(int *width) const;
 
     QPointer<QCustomPlot> m_plot;
     QPointer<ColourBarColumn> m_column;
     QPointer<VolumeColorbar> m_bar;
     QPointer<QCPColorMap> m_map;
     QString m_title;
+    bool m_shown{ true };
 };

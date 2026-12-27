@@ -533,6 +533,11 @@ QSize PvDiagramWidget::exportSize() const
     return { std::max(plot->width(), kMinExportWidth), std::max(plot->height(), kMinExportHeight) };
 }
 
+void PvDiagramWidget::setColourBarShown(bool on)
+{
+    this->colourBar->setShown(on);
+}
+
 bool PvDiagramWidget::exportImage(const QString &path)
 {
     // The colour map and the contours are plottables of this plot, and the bar is

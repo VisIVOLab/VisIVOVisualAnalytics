@@ -4,10 +4,13 @@
 #include "ColourBarLayout.h"
 #include "CubeViewportGeometry.h"
 #include "LayerBlend.h"
+#include "SeriesMoviePlan.h"
 #include "VolumeColorbar.h"
+#include "vtk/RenderExport.h"
 
 #include <QChildEvent>
 #include <QFontMetrics>
+#include <QPainter>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
@@ -112,6 +115,29 @@ void LutColourBar::keepDataClear(QWidget *host, vtkRenderWindow *window, vtkRend
 {
     if (host && window && renderer)
         new BarColumnPlate(host, window, renderer);
+}
+
+QImage LutColourBar::frameWithBars(vtkRenderWindow *window, vtkRenderer *renderer, QWidget *host,
+                                   const QSize &frame, QString *error)
+{
+    const int *size = window ? window->GetSize() : nullptr;
+    QImage shot = visivo::renderexport::renderFrame(
+            window, renderer, size ? QSize(size[0], size[1]) : QSize(), {}, error);
+    if (shot.isNull())
+        return shot;
+    if (host && host->width() > 0 && host->height() > 0) {
+        // The widget is in logical pixels, the picture in the window's device pixels.
+        QPainter painter(&shot);
+        painter.scale(double(shot.width()) / host->width(), double(shot.height()) / host->height());
+        const auto bars = host->findChildren<VolumeColorbar *>(Qt::FindDirectChildrenOnly);
+        for (VolumeColorbar *bar : bars)
+            if (!bar->isHidden() && !bar->isCramped())
+                bar->render(&painter, bar->pos(), QRegion(), QWidget::DrawChildren);
+    }
+    double background[3];
+    renderer->GetBackground(background);
+    return visivo::seriesmovie::letterbox(
+            shot, frame, QColor::fromRgbF(background[0], background[1], background[2]));
 }
 
 LutColourBar::LutColourBar(QWidget *host, QObject *parent)

@@ -24,6 +24,7 @@
 #include "app/BackendClient.h"
 #include "FileSheet.h"
 #include "MovieEncoder.h"
+#include "LutColourBar.h"
 #include "MovieExporter.h"
 #include "MoviePlan.h"
 #include "MovieSizeChooser.h"
@@ -165,6 +166,17 @@ QImage vtkWindowCube::withBarStrip(const QImage &scene, const QSize &frameSize,
     ColourBarColumn::paint(painter, QSize(bar.width, viewHeight), bar);
     painter.end();
     return framed;
+}
+
+// A frame of the 2-D Slice, for the channel scan and the movie of a run's outputs: the pane
+// as it stands on screen, its colour bars with it (#1080, #1086).
+QImage vtkWindowCube::renderSliceFrame(const QSize &frameSize, QString *error)
+{
+    auto *rw = this->ui->vtkImage->renderWindow();
+    auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
+    // The bar follows its table on the next turn of the loop: the frame is taken now.
+    this->m_sliceBar->ensureCurrent();
+    return LutColourBar::frameWithBars(rw, ren, this->ui->vtkImage, frameSize, error);
 }
 
 // The progress window of a movie: it does not block, the viewer stays in use, and its
@@ -613,10 +625,8 @@ void vtkWindowCube::showExportMovieDialog()
                 }
                 const QScopedValueRollback<bool> frame(self->m_movieFrameActive, true);
                 self->applyRemoteSliceResult(r);   // draws the slice (+ 2-D model contour)
-                auto *rw = self->ui->vtkImage->renderWindow();
-                auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
                 QString error;
-                const QImage image = visivo::renderexport::renderFrame(rw, ren, frameSize, {}, &error);
+                const QImage image = self->renderSliceFrame(frameSize, &error);
                 if (image.isNull())
                     *lastError = error;
                 done(image);
