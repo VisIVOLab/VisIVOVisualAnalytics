@@ -23,6 +23,7 @@ private slots:
     void arrangement_choiceWinsElseTheShapeDecides();
     void regionStatisticsKey_isOnePerRegion();
 
+    void info_namesWhatTheSliceShows();
     void sample_smallRowIsTakenWhole();
     void sample_longRowKeepsBothEnds();
     void unwrap_acrossZeroIsContinuous();

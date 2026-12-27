@@ -209,6 +209,7 @@ void PixelHistogramWidget::setSample(std::vector<double> sorted, const QString &
         m_bars->data()->clear();
         // No sample, no range: the markers and the data range of the layer before go too (#920).
         m_rangeLabel->setText(u"no finite range"_s);
+        m_plot->xAxis->setLabel(hist::axisTitle(m_unit));   // nor the unit of the one before
         this->placeMarkers();
         m_plot->replot();
         return;

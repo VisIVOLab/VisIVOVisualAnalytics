@@ -4,6 +4,7 @@
 // image class.
 
 #include "PixelHistogramWidget.h"
+#include "qcustomplot.h"
 
 #include <vtkDataArray.h>
 #include <vtkImageData.h>
@@ -66,6 +67,19 @@ private slots:
         QCOMPARE(stride, 2);
         QCOMPARE(values.size(), std::size_t(1000) * 1000);
         QCOMPARE(values.front(), 1.5);
+    }
+
+    void theAxisNamesTheUnitOfTheSampleShown()
+    {
+        PixelHistogramWidget widget({ 0.0, 1.0, 2.0 }, QStringLiteral("Jy/beam"), 0.0, 2.0);
+        auto *plot = widget.findChild<QCustomPlot *>();
+        QVERIFY(plot);
+        QCOMPARE(plot->xAxis->label(), QStringLiteral("Pixel value (Jy/beam)"));
+        widget.setSample({ 1.0, 5.0 }, QStringLiteral("Jy/beam km/s"), 1.0, 5.0);
+        QCOMPARE(plot->xAxis->label(), QStringLiteral("Pixel value (Jy/beam km/s)"));
+        // A constant map has no histogram: the axis must not keep the unit before it (#1099).
+        widget.setSample({}, QStringLiteral("km/s"), 0.0, 0.0);
+        QCOMPARE(plot->xAxis->label(), QStringLiteral("Pixel value (km/s)"));
     }
 };
 

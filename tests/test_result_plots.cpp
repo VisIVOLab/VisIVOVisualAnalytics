@@ -498,6 +498,17 @@ void TestResultPlots::axis_titleNamesTheUnit()
     QCOMPARE(hist::axisTitle(u"  "_s), u"Pixel value"_s);
 }
 
+void TestResultPlots::info_namesWhatTheSliceShows()
+{
+    // A channel has its number; a map on the slice has its name (#1099).
+    QCOMPARE(hist::sliceInfo(QString(), 3, 40, -1.0, 2.5, 100, 1),
+             u"Slice 3 of 40  ·  range -1, 2.5  ·  100 valid pixels"_s);
+    QCOMPARE(hist::sliceInfo(u"Moment 0"_s, 3, 40, 0.0, 2.5, 100, 1),
+             u"Moment 0  ·  range 0, 2.5  ·  100 valid pixels"_s);
+    QCOMPARE(hist::sliceInfo(u"a %1 map"_s, 3, 40, 0.0, 1.0, 9, 2),
+             u"a %1 map  ·  range 0, 1  ·  9 valid pixels  ·  sampled every 2 px"_s);
+}
+
 // ── Histogram range with the clip on (#948) ──────────────────────────────────
 
 void TestResultPlots::binning_unclippedIsTheWholeData()

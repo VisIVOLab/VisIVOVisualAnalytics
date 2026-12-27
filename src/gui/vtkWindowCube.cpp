@@ -5969,22 +5969,6 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
 // values with two markers, the slice's colour range, that clip it while they are dragged. Used to
 // identify multi-plane products such as the planes of an MFImage RM cube where each "channel" is
 // a different derived map. It is read again when the channel on screen changes.
-namespace {
-
-/// The line above the histogram: which slice, its range, how many pixels it counts.
-QString sliceHistogramInfo(int channel, int depth, double vmin, double vmax, std::size_t count,
-                           int sampledEvery)
-{
-    QString text = u"Slice %1 of %2  ·  range %3, %4  ·  %5 valid pixels"_s
-                           .arg(channel).arg(depth).arg(vmin, 0, 'g', 6).arg(vmax, 0, 'g', 6)
-                           .arg(count);
-    if (sampledEvery > 1)
-        text += u"  ·  sampled every %1 px"_s.arg(sampledEvery);
-    return text;
-}
-
-}   // namespace
-
 void vtkWindowCube::showSliceHistogramPanel()
 {
     if (m_histogramWindow && m_resultRow && m_resultRow->contains(m_histogramWindow)) {
@@ -6019,13 +6003,9 @@ void vtkWindowCube::showSliceHistogramPanel()
     const double clipLow = lutRange && lutRange[1] > lutRange[0] ? lutRange[0] : vmin;
     const double clipHigh = lutRange && lutRange[1] > lutRange[0] ? lutRange[1] : vmax;
     const std::size_t count = values.size();
-    auto *panel = new PixelHistogramWidget(std::move(values), this->brightnessDisplayUnit(),
-                                           clipLow, clipHigh);
-    panel->setInfoText(sliceHistogramInfo(ui->sliderSlice->value(), this->remoteDatasetDepth,
-                                          vmin, vmax, count,
-                                          this->m_sliceBackdropProductId.isEmpty()
-                                                  ? std::max(1, this->m_displayedSliceGrid[2]) * stride
-                                                  : 1));
+    auto *panel = new PixelHistogramWidget(std::move(values), this->sliceValueUnit(), clipLow,
+                                           clipHigh);
+    panel->setInfoText(this->sliceHistogramInfo(vmin, vmax, count, stride));
     QPointer<vtkWindowCube> self(this);
     QObject::connect(panel, &PixelHistogramWidget::rangeEdited, panel,
                      [self](double lo, double hi, bool finished) {
@@ -6073,7 +6053,7 @@ void vtkWindowCube::fillSliceHistogram(PixelHistogramWidget *panel, bool keepMar
     if (values.size() < 2 || !(values.back() > values.front())) {
         // A constant or all-NaN slice has no histogram: the panel must not keep the previous
         // channel's, whose markers would then edit this slice's range.
-        panel->setSample({}, this->brightnessDisplayUnit(), 0.0, 0.0);
+        panel->setSample({}, this->sliceValueUnit(), 0.0, 0.0);
         panel->setInfoText(u"This slice has no histogram: no finite pixels, or all the same value."_s);
         return;
     }
@@ -6086,14 +6066,22 @@ void vtkWindowCube::fillSliceHistogram(PixelHistogramWidget *panel, bool keepMar
     }
     const double vmin = values.front(), vmax = values.back();
     const std::size_t count = values.size();
-    panel->setSample(std::move(values), this->brightnessDisplayUnit(), low, high);
+    panel->setSample(std::move(values), this->sliceValueUnit(), low, high);
     panel->setApplied(low, high);
-    panel->setInfoText(sliceHistogramInfo(
+    panel->setInfoText(this->sliceHistogramInfo(vmin, vmax, count, stride));
+}
+
+QString vtkWindowCube::sliceHistogramInfo(double vmin, double vmax, std::size_t count,
+                                          int stride) const
+{
+    const bool backdrop = !this->m_sliceBackdropProductId.isEmpty();
+    // A wide channel is already strided on its way here (issue #381); a map is whole.
+    return visivo::histogram::sliceInfo(
+            backdrop ? this->m_products2d.value(this->m_sliceBackdropProductId).label : QString(),
             this->m_displayedSliceIndex >= 0 ? this->m_displayedSliceIndex + 1
                                              : ui->sliderSlice->value(),
             this->remoteDatasetDepth, vmin, vmax, count,
-            this->m_sliceBackdropProductId.isEmpty()
-                    ? std::max(1, this->m_displayedSliceGrid[2]) * stride : 1));
+            backdrop ? 1 : std::max(1, this->m_displayedSliceGrid[2]) * stride);
 }
 
 void vtkWindowCube::syncSliceHistogram(bool resample)
@@ -10540,6 +10528,9 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
             this->channelOverlay2d->hide();
     }
     this->refreshSliceBarTitle();
+    // An open histogram reads the map now. The channel is read when it arrives.
+    if (!productId.isEmpty())
+        this->syncSliceHistogram(/*resample=*/true);
     // With or without the channel bar the slice keeps a different bottom margin.
     this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
     if (this->lutSlice)
@@ -10585,6 +10576,7 @@ void vtkWindowCube::showBackdropPixels(const Product2D &map)
         && r[1] == this->m_backdropInstalledRange[1])
         this->installBackdropRange(map.imageData, map.imageRange[0], map.imageRange[1]);
     this->refreshSliceBarTitle();
+    this->syncSliceHistogram(/*resample=*/true);
     if (this->sliceWin)
         this->sliceWin->Render();
 }
@@ -17993,10 +17985,14 @@ void vtkWindowCube::refreshCuttingPlaneColours()
 void vtkWindowCube::refreshSliceBarTitle()
 {
     if (this->m_sliceBar)
-        this->m_sliceBar->setTitle(visivo::valuetext::sliceBarTitle(
-                this->m_sliceBackdropProductId,
-                this->m_products2d.value(this->m_sliceBackdropProductId).unit,
-                this->volumeBarTitle()));
+        this->m_sliceBar->setTitle(this->sliceTitle(this->volumeBarTitle()));
+}
+
+QString vtkWindowCube::sliceTitle(const QString &cubeTitle) const
+{
+    return visivo::valuetext::sliceBarTitle(
+            this->m_sliceBackdropProductId,
+            this->m_products2d.value(this->m_sliceBackdropProductId).unit, cubeTitle);
 }
 
 void vtkWindowCube::onSliceLutChanged()
