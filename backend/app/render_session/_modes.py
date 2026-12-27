@@ -307,13 +307,7 @@ class ModesMixin:
         return vmin if threshold is None else float(threshold)
 
     def _rebuild_volume_tfs_on_thread(self) -> None:
-        """Rebuild color + opacity TFs from current view state.
-
-        Also pushes the new colour TF into the isosurface mapper so
-        the isosurface colour follows the LUT picker even when the
-        user is viewing the volume mode and never explicitly toggles
-        modes — first switch will look right.
-        """
+        """Rebuild color + opacity TFs from current view state."""
         if self._volume_property is None:
             return
         if self.view.explicit_tf is not None:
@@ -329,8 +323,6 @@ class ModesMixin:
         self._close_opacity_above_data(self._opacity_tf)
         self._volume_property.SetColor(self._color_tf)
         self._volume_property.SetScalarOpacity(self._opacity_tf)
-        if self._iso_mapper is not None:
-            self._iso_mapper.SetLookupTable(self._color_tf)
         self._rebuild_isosurface_value_on_thread()
 
     def _rebuild_slice_lut_on_thread(self) -> None:

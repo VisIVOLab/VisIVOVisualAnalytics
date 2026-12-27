@@ -17171,6 +17171,8 @@ void vtkWindowCube::changeCubeColor()
             this->currentIsosurfaceActor->GetProperty()->SetColor(selected.redF(),
                                                                   selected.greenF(),
                                                                   selected.blueF());
+            this->m_isoSingleColour = selected;
+            this->pushIsoColourToRemote();
             ui->vtkCube->renderWindow()->Render();
         }
     } else {

@@ -553,7 +553,8 @@ it has shown for its variable and scale.)
 ### Colour maps
 
 - *Color map* in *DISPLAY* (Volume mode; in Isosurface mode the surface is one colour,
-  *Surface color*, and the cutting plane's map is under *LAYERS*): Inferno, Viridis, Magma, Plasma, Cividis and
+  *Surface color*, pink until you pick another, the same in *Local* and *Remote*
+  at every level; the cutting plane's map is under *LAYERS*): Inferno, Viridis, Magma, Plasma, Cividis and
   others, among them the white-to-hue maps *Purples*, *Blues*, *Greens*, *Reds*,
   *Greys* and *Oranges* (each also reversed, `_r`).
 - *Edit* (3-D view active): the 3-D LUT editor, with the cube's histogram,

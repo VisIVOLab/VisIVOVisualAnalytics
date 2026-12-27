@@ -1474,6 +1474,14 @@ void vtkWindowCube::sendRemoteRenderStateCommand(const QVariantMap &command)
     this->m_remoteRenderWidget->sendStateCommand(sent);
 }
 
+void vtkWindowCube::pushIsoColourToRemote()
+{
+    QVariantMap m;
+    m[u"type"_s] = u"set_iso_color"_s;
+    m[u"color"_s] = this->m_isoSingleColour.name();
+    this->sendRemoteRenderStateCommand(m);
+}
+
 double vtkWindowCube::sessionValueScale() const
 {
     return this->remoteDatasetId.isEmpty() ? 1.0
@@ -1522,6 +1530,7 @@ void vtkWindowCube::pushRenderStateToRemote()
         this->sendRemoteRenderStateCommand(m);
     }
     this->pushDefaultMaskToRemote();   // the session starts on the plain view (#755)
+    this->pushIsoColourToRemote();
     int blend = 0;
     if (this->m_actionMIP   && this->m_actionMIP->isChecked())   blend = 1;
     if (this->m_actionMinIP && this->m_actionMinIP->isChecked()) blend = 2;

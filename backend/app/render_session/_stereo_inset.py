@@ -66,6 +66,7 @@ from typing import Any
 import numpy as np
 
 from ._clip_plane import section_points
+from ._common import ISO_SURFACE_COLOR
 from ._stereo import XRFrame, eye_distance, eyes_jpeg, eyes_webp, nearest_per_block, pack_depth, stereo_eye
 
 logger = logging.getLogger("visivo.render")
@@ -395,10 +396,10 @@ class InsetMixin:
             raise InsetUnavailable("no transfer function yet")
         iso = getattr(self, "_iso_actor", None)
         if iso is not None and iso.GetVisibility():
-            # The surface at the threshold, coloured by the colour table at it.
+            # The surface at the threshold, in the colour tier 1 draws it in.
             view = getattr(self, "view", None)
             value = float(getattr(view, "threshold", None) or getattr(self, "_vmin", 0.0))
-            return InsetLook("iso", value, tuple(float(c) for c in self._color_tf.GetColor(value)))
+            return InsetLook("iso", value, getattr(view, "iso_color", ISO_SURFACE_COLOR))
         if self._volume is None or not self._volume.GetVisibility():
             raise InsetUnavailable("no volume is on show")
         blend = int(getattr(getattr(self, "view", None), "blend_mode", 0) or 0)

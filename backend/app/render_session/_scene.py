@@ -451,8 +451,8 @@ class SceneMixin:
         → ``vtkActor`` chain in ``setupCubeRenderer``. ``SetValue(0,
         threshold)`` is wired at build time and refreshed by
         ``_rebuild_isosurface_value_on_thread`` when ``set_threshold``
-        arrives. Mapper colour is fed from the same colour TF as the
-        volume so the LUT picker affects both modes.
+        arrives. The surface is one colour, ``view.iso_color``, lit on its
+        normals as the desktop's is.
         """
         import vtk
         flying = vtk.vtkFlyingEdges3D()
@@ -461,14 +461,13 @@ class SceneMixin:
         flying.SetValue(0, self._threshold_or_vmin())
         flying.ComputeNormalsOn()
         flying.ComputeGradientsOff()
-        flying.ComputeScalarsOn()
+        flying.ComputeScalarsOff()
         mapper = vtk.vtkPolyDataMapper()
         mapper.SetInputConnection(flying.GetOutputPort())
-        mapper.SetLookupTable(self._color_tf)
-        mapper.SetScalarRange(self._vmin, self._vmax)
-        mapper.ScalarVisibilityOn()
+        mapper.ScalarVisibilityOff()
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
+        actor.GetProperty().SetColor(*self.view.iso_color)
         self._iso_filter = flying
         self._iso_mapper = mapper
         self._iso_actor  = actor

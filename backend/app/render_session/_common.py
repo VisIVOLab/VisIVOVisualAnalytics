@@ -520,6 +520,19 @@ def _build_opacity_tf(vmin: float, vmax: float, threshold: float, masked: bool =
 # ── Session state (plain dataclass, mutated by apply_command) ────────────────
 
 
+#: The isosurface's colour until the client picks one: the desktop's
+#: (``vtkWindowCube_Setup.cpp``).
+ISO_SURFACE_COLOR = (1.0, 0.5, 1.0)
+
+
+def parse_hex_color(text: Any) -> tuple[float, float, float] | None:
+    """``"#rrggbb"`` as RGB in [0, 1]; None for anything else."""
+    if not (isinstance(text, str) and len(text) == 7 and text[0] == "#"
+            and all(c in "0123456789abcdefABCDEF" for c in text[1:])):
+        return None
+    return tuple(int(text[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+
+
 @dataclass
 class SessionViewState:
     """Mutable rendering parameters, modified by client commands.
@@ -555,6 +568,10 @@ class SessionViewState:
     # ``volume``     → ray-cast volume render (default)
     # ``isosurface`` → vtkFlyingEdges3D mesh at ``threshold`` isovalue
     cube_render_mode: str = "volume"
+    # The isosurface is one colour, the desktop's *Surface color*
+    # (``set_iso_color``), never the colour map at its level (issue #1109):
+    # that is near black for the low levels of most maps.
+    iso_color: tuple[float, float, float] = ISO_SURFACE_COLOR
 
     # ── Volume LUT / TF state ─────────────────────────────────────
     volume_lut_name: str = "Inferno"           # picker in 3D View Settings
