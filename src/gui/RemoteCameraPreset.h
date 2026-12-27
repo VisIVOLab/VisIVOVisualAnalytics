@@ -115,7 +115,7 @@ inline ResetKeyRoute resetKeyRoute(bool typingText, bool viewPointed, bool focus
         return ResetKeyRoute::Leave;
     if (viewPointed)
         return focusIsPointedView ? ResetKeyRoute::Leave : ResetKeyRoute::PointedView;
-    // A list or a tree jumps to the row starting with the letter.
+    // A list, a tree or a drop-down jumps to the entry starting with the letter.
     return focusIsView || focusSearchesByKey ? ResetKeyRoute::Leave : ResetKeyRoute::MainView;
 }
 

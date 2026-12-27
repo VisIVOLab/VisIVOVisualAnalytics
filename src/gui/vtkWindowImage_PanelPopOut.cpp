@@ -288,6 +288,7 @@ void vtkWindowImage::fillPanelPopOut(int panel)
         view->refitForLut();   // only the pixels or the colours changed: the user's pan and zoom stay
         view->setCameraState(focal, scale);
     } else {
+        view->forgetFittedView();   // another layer is framed whole, also one of the same size
         view->fit(true);
     }
     view->render();

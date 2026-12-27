@@ -4,6 +4,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QComboBox>
 #include <QCursor>
 #include <QKeyEvent>
 #include <QPointer>
@@ -71,7 +72,8 @@ public:
                 // Every text field asks for an input method; a view does not count as one.
                 !focusIsView && receiver->testAttribute(Qt::WA_InputMethodEnabled),
                 pointed != nullptr, pointed && focused == pointed, focusIsView,
-                qobject_cast<QAbstractItemView *>(receiver) != nullptr);
+                qobject_cast<QAbstractItemView *>(receiver) != nullptr
+                        || qobject_cast<QComboBox *>(receiver) != nullptr);
         QWidget *target = route == ResetKeyRoute::PointedView ? pointed
                 : route == ResetKeyRoute::MainView            ? mainViewOf(window)
                                                               : nullptr;
