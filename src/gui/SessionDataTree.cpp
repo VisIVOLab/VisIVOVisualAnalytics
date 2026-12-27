@@ -366,7 +366,10 @@ SessionDataTree::SessionDataTree(QWidget *parent)
     // viewer says what that means (#1106). Not a Cmd/Ctrl or Shift click, which selects.
     connect(m_tree, &QAbstractItemView::clicked, this, [this](const QModelIndex &index) {
         const QString viewTag = index.data(kViewTagRole).toString();
-        if (!viewTag.isEmpty() && QGuiApplication::keyboardModifiers() == Qt::NoModifier)
+        // A stale keypad flag (macOS) is not a modifier the user holds.
+        const Qt::KeyboardModifiers held =
+                QGuiApplication::keyboardModifiers() & ~Qt::KeyboardModifiers(Qt::KeypadModifier);
+        if (!viewTag.isEmpty() && held == Qt::NoModifier)
             emit viewRowClicked(viewTag);
     });
 
