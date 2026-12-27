@@ -549,3 +549,18 @@ void TestWcsAxisTicks::yLabelsThinOutInAShortView()
     QCOMPARE(visivo::yTickLabelStride(18.0, 20.0, 4.0, 4), 0);
     QCOMPARE(visivo::yTickLabelStride(0.0, 20.0, 4.0, 4), 0);
 }
+
+void TestWcsAxisTicks::theLastXLabelStopsShortOfTheColourBar()
+{
+    // The axis ends where the picture does, 10 px before the bar; "10:08:13" is about 55 px wide
+    // (#1092: centred on the last tick it ran 17 px into the bar).
+    constexpr int intervals = 4;
+    const double axisLeft = 100.0, axisRight = 500.0, barLeft = axisRight + 10.0, width = 55.0;
+    for (int i = 0; i <= intervals; ++i) {
+        const double tick = axisLeft + i * (axisRight - axisLeft) / intervals;
+        const double right = visivo::xTickLabelEndsAtTick(i, intervals) ? tick : tick + width / 2;
+        QVERIFY(right < barLeft);
+    }
+    QVERIFY(visivo::xTickLabelEndsAtTick(intervals, intervals));
+    QVERIFY(!visivo::xTickLabelEndsAtTick(intervals - 1, intervals));
+}

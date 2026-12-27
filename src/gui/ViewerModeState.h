@@ -20,6 +20,7 @@
 #include <QObject>
 #include <QString>
 
+#include <algorithm>
 #include <array>
 #include <initializer_list>
 
@@ -208,6 +209,16 @@ inline constexpr std::array<CubePointerTool, 9> kCubePointerTools{
 inline QString pointerToolPrompt(const QString &hint, bool escCancels = true)
 {
     return escCancels && !hint.isEmpty() ? hint + QStringLiteral("  \u00b7  Esc cancels") : hint;
+}
+
+/// Where the top of a tool's hint goes, @p hintHeight tall, over a view whose plot starts
+/// @p plotTop under the view's top edge (all logical pixels): just above the picture, so it
+/// covers none of it; in a margin too low for it, at the very top, covering as little as it
+/// can (#1093).
+inline int toolHintTop(int plotTop, int hintHeight)
+{
+    constexpr int kAbovePlot = 2;
+    return std::max(0, plotTop - hintHeight - kAbovePlot);
 }
 
 /// The 2-D table's tool that a cube pointer tool is, when the cube's tool is the same gesture

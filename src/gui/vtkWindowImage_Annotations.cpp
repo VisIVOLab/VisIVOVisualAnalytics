@@ -490,7 +490,13 @@ QMargins vtkWindowImage::viewHintMargins() const
     renderer->GetViewport(vp);
     const double w = ui->vtk->width(), h = ui->vtk->height();
     const double dpr = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
-    return { static_cast<int>(vp[0] * w + gutter.left / dpr), static_cast<int>((1.0 - vp[3]) * h),
+    // Above the plot: up to the drawn y axis, which ends at the picture's top while the picture
+    // is inside the gutter.
+    const int top = this->showWcsAxes && this->overlayYAxis && this->overlayYAxis->GetVisibility()
+            ? CubeWcs::axisTopMargin(this->overlayYAxis, size[1], dpr)
+            : static_cast<int>(gutter.top / dpr);
+    return { static_cast<int>(vp[0] * w + gutter.left / dpr),
+             static_cast<int>((1.0 - vp[3]) * h) + top,
              static_cast<int>((1.0 - vp[2]) * w + gutter.right / dpr),
              static_cast<int>(vp[1] * h) };
 }

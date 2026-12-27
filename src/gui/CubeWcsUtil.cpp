@@ -73,11 +73,18 @@ void placeInViewport(vtkActor2D *actor, int x, int y)
     position->SetValue(x, y);
 }
 
-QMargins axisMargins(vtkAxisActor2D *xAxis, int widthPx, double dpr)
+QMargins axisMargins(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, const int sizePx[2],
+                     double dpr)
 {
     const double left = xAxis->GetPoint1()[0];
     const double right = xAxis->GetPoint2()[0];
-    return QMargins(int(std::max(0.0, left) / dpr), 0, int(std::max(0.0, widthPx - right) / dpr), 0);
+    return QMargins(int(std::max(0.0, left) / dpr), axisTopMargin(yAxis, sizePx[1], dpr),
+                    int(std::max(0.0, sizePx[0] - right) / dpr), 0);
+}
+
+int axisTopMargin(vtkAxisActor2D *yAxis, int heightPx, double dpr)
+{
+    return int(std::max(0.0, heightPx - yAxis->GetPoint1()[1]) / dpr);
 }
 
 void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2,
@@ -129,8 +136,14 @@ void thinXTickLabels(vtkRenderer *renderer,
     const int stride = visivo::tickLabelStride(axisPx, widest, 10.0 * dpr, intervals);
     const bool hideFirst = skipFirst || !visivo::xTickEndsFit(axisPx, widest, 10.0 * dpr);
     for (int i = 0; i <= intervals; ++i) {
-        if (labels[static_cast<std::size_t>(i)])
-            labels[static_cast<std::size_t>(i)]->SetVisibility(!(hideFirst && i == 0) && i % stride == 0);
+        const auto &label = labels[static_cast<std::size_t>(i)];
+        if (!label)
+            continue;
+        label->SetVisibility(!(hideFirst && i == 0) && i % stride == 0);
+        if (visivo::xTickLabelEndsAtTick(i, intervals))
+            label->GetTextProperty()->SetJustificationToRight();
+        else
+            label->GetTextProperty()->SetJustificationToCentered();
     }
 }
 

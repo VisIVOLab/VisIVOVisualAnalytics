@@ -166,3 +166,15 @@ void TestViewerModeState::aProfileSavesAsAProfileAndASpectrumAsASpectrum()
     QVERIFY(profile.noDataText.contains(u"profile"_s));
     QVERIFY(spectrum.noDataText.contains(u"spectrum"_s));
 }
+
+void TestViewerModeState::aToolHintStandsAboveThePlot()
+{
+    // One line (19 px) over a picture 28 px down: it ends above the picture.
+    const int y = visivo::toolHintTop(28, 19);
+    QVERIFY(y >= 0 && y + 19 <= 28);
+    // A letterboxed picture: the hint stays just above it, following it.
+    QCOMPARE(visivo::toolHintTop(200, 19) + 19, 198);
+    // Too low a margin for two lines, or none at all: the very top, the least it can cover.
+    QCOMPARE(visivo::toolHintTop(28, 36), 0);
+    QCOMPARE(visivo::toolHintTop(0, 19), 0);
+}

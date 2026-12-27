@@ -627,7 +627,8 @@ Rules that decide availability:
   armed, and arming it turns off the slice tool that was on.
 - While a tool is armed, the pane it listens to has an amber border (drawn within the pane's
   frame: the picture does not move or shrink when you arm or disarm) and a short
-  prompt at its top saying what to do (for example "drag a line on the image" or "click
+  prompt just above the picture saying what to do (over its top edge only when the
+  margin above is too low; for example "drag a line on the image" or "click
   points, double-click to finish", then "Esc cancels"; the same wording as the 2-D window),
   and keeps taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
   armed tool); with nothing armed it closes a lasso that another tool paused (its selection
@@ -858,7 +859,10 @@ did not load from the same file is left as it is.
   a dock opening, another layout). A pane you have not zoomed or panned frames the
   whole image again when resized; `r` or *Shift+R* and another slice axis or map
   always do. `r` goes to the view under the pointer, without a click, unless you
-  are typing in a field. The colour bar keeps its width from one
+  are typing in a field. No other single key changes a view: `3` (stereo), `w`,
+  `s`, `p` and the other keys of the underlying graphics library do nothing. The
+  last label of the bottom axis ends at its tick, clear of the colour bar.
+  The colour bar keeps its width from one
   channel to the next, so Play does not change the slice's scale.
 - *Overlay Slice on an Open Image*: sends the current 2-D slice as contours to
   the first open image viewer.

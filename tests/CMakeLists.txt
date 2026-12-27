@@ -602,6 +602,19 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOPointerToolGroup PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+    # VTK's default keys stop before a VTK view (issue #1091).
+    add_executable(VisIVOViewKeysTest
+        test_view_keys.cpp
+        ${VISIVO_ROOT}/src/gui/ViewResetKey.cpp
+    )
+    set_target_properties(VisIVOViewKeysTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOViewKeysTest PRIVATE
+        ${VISIVO_ROOT}/src ${VISIVO_ROOT}/src/gui ${VISIVO_ROOT}/src/vtk)
+    target_link_libraries(VisIVOViewKeysTest PRIVATE Qt::Widgets Qt::Test)
+    add_test(NAME VisIVOViewKeys COMMAND VisIVOViewKeysTest)
+    set_tests_properties(VisIVOViewKeys PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
     # The inline run strip of every long-running tool (#1011): states, delay, Cancel.
     add_executable(VisIVOToolRunStripTest
         test_tool_run_strip.cpp

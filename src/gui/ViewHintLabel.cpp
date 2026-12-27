@@ -1,5 +1,7 @@
 #include "ViewHintLabel.h"
 
+#include "ViewerModeState.h"
+
 #include <QEvent>
 #include <QGraphicsDropShadowEffect>
 #include <QTimer>
@@ -9,10 +11,8 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-// Gap to the sides of the view, in px; the top gap is 3% of its height, where the 2-D prompt
-// (a VTK text actor at 0.97 of the viewport) starts.
+// Gap to the sides of the view, in px.
 constexpr int kMargin = 8;
-constexpr double kTopFraction = 0.03;
 }   // namespace
 
 ViewHintLabel::ViewHintLabel(QWidget *parent)
@@ -88,6 +88,5 @@ void ViewHintLabel::place()
     const int wanted = fontMetrics().horizontalAdvance(text()) + 6;   // room for the shadow
     const int w = std::min(room, wanted);
     resize(w, std::max(heightForWidth(w), fontMetrics().lineSpacing() + 2));
-    const int below = m_host->height() - plot.top() - plot.bottom();
-    move(left + (room - width()) / 2, plot.top() + int(std::max(0, below) * kTopFraction));
+    move(left + (room - width()) / 2, visivo::toolHintTop(plot.top(), height()));
 }

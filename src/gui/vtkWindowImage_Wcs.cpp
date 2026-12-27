@@ -97,6 +97,7 @@
 #include <QLabel>
 #include <QMetaObject>
 #include <QMessageBox>
+#include <QTimer>
 #include <QSignalBlocker>
 #include <QPlainTextEdit>
 #include <QDialog>
@@ -450,6 +451,8 @@ void vtkWindowImage::updateWcsOverlay()
     this->clipCatalogueOverlays(this->panelsActive() ? nullptr : &worldFrame);
     configureAxisActor(this->overlayXAxis, axisX, bottomMargin, xRight, bottomMargin, true);
     configureAxisActor(this->overlayYAxis, axisX, yTop, axisX, bottomMargin, true);
+    // A tool's hint stands above the plot as it now is (queued: this runs inside a render).
+    QTimer::singleShot(0, this, [this]() { this->placeViewHint(); });
     this->overlayXAxis->SetTitle("");
     this->overlayXTitleActor->SetInput(this->remoteOverlayAxisTitle(0).toStdString().c_str());
     placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2,
@@ -550,13 +553,6 @@ void vtkWindowImage::updateWcsOverlay()
         this->overlayXTickActors[static_cast<std::size_t>(i)]->SetInput(
                 (xr.ok ? this->formatRemoteOverlayCoordinate(0, xr.x, spanX) : QString())
                         .toStdString().c_str());
-        // The last x label ends at its tick: centred there, 34 px from the
-        // window's edge, it was cut off (#516).
-        auto *xProp = this->overlayXTickActors[static_cast<std::size_t>(i)]->GetTextProperty();
-        if (i == overlayTickCount - 1)
-            xProp->SetJustificationToRight();
-        else
-            xProp->SetJustificationToCentered();
         placeInViewport(this->overlayXTickActors[static_cast<std::size_t>(i)],
                         static_cast<int>(axisX + t * (xRight - axisX)),
                         static_cast<int>(bottomMargin - 18));

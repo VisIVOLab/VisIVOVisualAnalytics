@@ -11,6 +11,7 @@
 #include "gui/ClusterConnectDialog.h"
 #include "app/ThemeManager.h"
 #include "gui/StartupDialog.h"
+#include "gui/ViewResetKey.h"
 #include "gui/theme/ScrollWheelGuard.h"
 #include "Settings.h"
 
@@ -540,6 +541,8 @@ int main(int argc, char *argv[])
     // Scrolling a settings page must not edit the controls under the cursor.
     ScrollWheelGuard scrollWheelGuard;
     app.installEventFilter(&scrollWheelGuard);
+    // VTK's default keys the app does not offer do nothing in any view.
+    visivo::installViewKeys();
 
     // A second launch that carries files (every Linux / Windows double-click
     // starts a new process) hands them to the instance already running and

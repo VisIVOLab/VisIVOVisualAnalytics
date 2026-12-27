@@ -37,4 +37,5 @@ private slots:
     void aLinearAxisZoomedFarFromTheOriginKeepsLabelsDistinct();
     void onlyALongitudeSpanWraps();
     void theEndsOfAShortXAxisDoNotBothFit();
+    void theLastXLabelStopsShortOfTheColourBar();
 };

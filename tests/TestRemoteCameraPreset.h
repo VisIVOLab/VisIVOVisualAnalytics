@@ -14,6 +14,7 @@ private slots:
     void thePresetIsNamedWithItsAngles();
     void theResetKeyIsNamedForTheSession();
     void theResetKeyIsReadFromAKeyPress();
+    void vtkDefaultKeysAreToldApartFromTheApps();
     void aResetFitsTheBoxFromTheDirectionOnShow();
     void aResetWithoutABoxOrACameraChangesNothing();
     void aPresetTurnsAboutTheFocalPointThenFits();

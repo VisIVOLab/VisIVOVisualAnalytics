@@ -24,14 +24,17 @@ class vtkTextProperty;
 
 namespace CubeWcs {
 
+/// The plot the axes frame, as insets from the edges of a view @p sizePx device pixels large, in
+/// logical pixels: a tool's hint stands in it sideways and above it (ViewHintLabel). The
+/// bottom is not measured.
+QMargins axisMargins(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, const int sizePx[2],
+                     double dpr);
+/// The top inset alone: from the view's top edge to the upper end of the y axis.
+int axisTopMargin(vtkAxisActor2D *yAxis, int heightPx, double dpr);
+
 /// @p inViewport counts the end points from the corner of the viewport the axis is
 /// drawn in rather than of the window: the same for a renderer that fills the
 /// window, and right for one of several panels (an image window's).
-/// The insets, in logical pixels, from a view @p widthPx device pixels wide to the two ends of
-/// its x axis: where its axes stand, which a picture narrower than its room moves in from the
-/// gutter, the y labels with them.
-QMargins axisMargins(vtkAxisActor2D *xAxis, int widthPx, double dpr);
-
 void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2,
                         bool inViewport = false);
 /// Puts a 2-D actor at pixel (@p x, @p y) of the viewport it is drawn in, counted

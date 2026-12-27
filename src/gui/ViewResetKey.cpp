@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QCursor>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QPointer>
 #include <QWidget>
 
@@ -55,12 +56,19 @@ public:
         if (event->type() != QEvent::KeyPress)
             return false;
         auto *receiver = static_cast<QWidget *>(watched);
+        const auto *key = static_cast<QKeyEvent *>(event);
+        // A VTK view hands every key to its interactor: the ones the app does not offer stop
+        // here (#1091). Shortcuts are matched before the key press, so they keep theirs.
+        // Undo and redo pass: the cube's 2-D panes take them from the key press (region edits).
+        if (receiver->inherits("QVTKOpenGLNativeWidget")
+            && visivo::remote::isVtkDefaultKey(key->text(), key->key())
+            && !key->matches(QKeySequence::Undo) && !key->matches(QKeySequence::Redo))
+            return true;
         // Only the first delivery: not the parents an ignored key climbs to, and not the
         // copy sent to a view below.
         QWidget *focus = QApplication::focusWidget();
         if (receiver != (focus ? focus : QApplication::activeWindow()))
             return false;
-        const auto *key = static_cast<QKeyEvent *>(event);
         if (!visivo::remote::isCameraResetKeyPress(key->text(), key->modifiers()))
             return false;
         const QWidget *window = receiver->window();
@@ -104,15 +112,20 @@ private:
 
 namespace visivo {
 
+void installViewKeys()
+{
+    static QPointer<ResetKeyRouter> router;
+    if (!router && qApp) {
+        router = new ResetKeyRouter(qApp);
+        qApp->installEventFilter(router);
+    }
+}
+
 void addResetKeyView(QWidget *view, bool main)
 {
     if (!view || !qApp)
         return;
-    static QPointer<ResetKeyRouter> router;
-    if (!router) {
-        router = new ResetKeyRouter(qApp);
-        qApp->installEventFilter(router);
-    }
+    installViewKeys();
     view->setProperty(kProperty, main);
 }
 

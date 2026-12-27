@@ -12298,11 +12298,12 @@ void vtkWindowCube::refreshToolHints()
             plot = [this]() {
                 const double dpr = this->dprFor(/*slice=*/true);
                 if (this->sliceOverlayXAxis && this->sliceOverlayXAxis->GetVisibility()
-                    && this->sliceWin)
-                    return CubeWcs::axisMargins(this->sliceOverlayXAxis,
-                                                this->sliceWin->GetSize()[0], dpr);
+                    && this->sliceOverlayYAxis && this->sliceWin)
+                    return CubeWcs::axisMargins(this->sliceOverlayXAxis, this->sliceOverlayYAxis,
+                                                this->sliceWin->GetSize(), dpr);
                 const auto gutter = this->gutter2dFor(/*slice=*/true);
-                return QMargins(int(gutter.left / dpr), 0, int(gutter.right / dpr), 0);
+                return QMargins(int(gutter.left / dpr), int(gutter.top / dpr),
+                                int(gutter.right / dpr), 0);
             };
             if (armedTool(false, &tool))
                 prompt = promptFor();

@@ -119,6 +119,20 @@ inline ResetKeyRoute resetKeyRoute(bool typingText, bool viewPointed, bool focus
     return focusIsView || focusSearchesByKey ? ResetKeyRoute::Leave : ResetKeyRoute::MainView;
 }
 
+/// Whether a key press would reach one of VTK's own bindings that the app does not offer
+/// (issue #1091): stereo (3), wireframe / surface (w, s), pick (p), exit (e, q), the style
+/// switches (j, t, c, a, m), fly-to (f), the user callback (u) and the image style's axis
+/// views (x, y, z). "r" is the app's own. Both the typed text and the key are read, as VTK
+/// reads the character or the key symbol, whatever the modifiers. VTK binds nothing to + and -.
+inline bool isVtkDefaultKey(const QString &text, int key)
+{
+    static const QString kBound = QStringLiteral("3wspeqjtcamfuxyz");
+    const auto bound = [](int c) {
+        return c > 0 && c < 128 && kBound.contains(QChar(c).toLower());
+    };
+    return bound(key) || (text.size() == 1 && bound(text.at(0).unicode()));
+}
+
 /// Whether a key press in a view that has no VTK interactor asks for the camera to be
 /// reset (framing::isCameraResetKey, from the text and modifiers of a QKeyEvent).
 inline bool isCameraResetKeyPress(const QString &text, Qt::KeyboardModifiers modifiers)

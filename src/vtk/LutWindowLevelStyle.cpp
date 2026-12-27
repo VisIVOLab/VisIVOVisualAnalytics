@@ -101,5 +101,10 @@ void LutWindowLevelStyle::OnChar()
         resetDisplay();
         return;
     }
+    // An undo with nothing to undo comes down here, and the image style turns the camera on
+    // "z" or "y" whatever the modifiers: the slice seen edge on.
+    if (this->GetInteractor()
+        && (this->GetInteractor()->GetControlKey() || this->GetInteractor()->GetAltKey()))
+        return;
     Superclass::OnChar();
 }
