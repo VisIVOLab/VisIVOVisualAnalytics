@@ -275,6 +275,7 @@ void vtkWindowImage::toggleProbeFreeze()
             } else {
                 this->regionAnchorVoxel = this->regionCurrentVoxel;
                 this->regionAnchorWorld = this->regionCurrentWorld;
+                this->regionPressDisplay = { position[0], position[1] };
                 this->regionDragging = true;
                 this->regionValid = true;
             }

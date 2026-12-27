@@ -47,6 +47,10 @@ Faraday maps of an RM synthesis box) and on the 3-D cutting plane, also with
 *Remote* rendering. An edit in one place shows at once in the others. The
 selected region is drawn thicker, lightly filled, with white handles.
 
+A region drawn by dragging (box, circle, annulus, line) needs a drag of at least a
+few screen pixels: a plain click adds nothing. A left press made while the middle or
+right button is held is ignored.
+
 | Action | Effect |
 |---|---|
 | Click a region | selects it; a click on empty image deselects |

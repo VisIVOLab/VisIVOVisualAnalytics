@@ -3058,6 +3058,8 @@ protected:
     std::array<int, 3> probeVoxel{ -1, -1, -1 };
     std::array<int, 2> regionAnchorVoxel{ -1, -1 };
     std::array<int, 2> regionCurrentVoxel{ -1, -1 };
+    /// Where the drag of the draft began, on screen: a press and release on the spot is no region.
+    std::array<int, 2> regionPressDisplay{ 0, 0 };
     std::vector<std::array<int, 2>> regionPolygonVertices;
     std::vector<CatalogueOverlayEntry> catalogueOverlayEntries;
     /// The loaded catalogue's own field names, in file order.

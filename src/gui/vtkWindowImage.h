@@ -903,6 +903,8 @@ private:
     /// voxel: a point or a line drawn on a decimated image keeps its position
     /// at the pixel (issue #503).
     std::array<double, 2> regionAnchorWorld{ 0.0, 0.0 };
+    /// Where the drag of the draft began, on screen: a press and release on the spot is no region.
+    std::array<int, 2> regionPressDisplay{ 0, 0 };
     std::array<double, 2> regionCurrentWorld{ 0.0, 0.0 };
     std::vector<std::array<int, 2>> regionPolygonVertices;
     std::vector<std::array<double, 2>> savedLinearDisplayRanges;
