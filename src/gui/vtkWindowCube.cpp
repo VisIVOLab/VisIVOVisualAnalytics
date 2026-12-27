@@ -1319,6 +1319,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 this, &vtkWindowCube::setProductShown);
         // A product that is not a measurement of a region is another object than the
         // region the Inspector shows properties of: Provenance gets the place alone (#883).
+        // A click on "2D Slice" brings the channels back into a pane that shows a map.
+        connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::viewRowClicked, this,
+                &vtkWindowCube::showSliceFromRowClick);
         connect(this->m_workspaceChrome->sessionTree(), &SessionDataTree::productPicked, this,
                 [this](const QString &productId) {
                     if (!m_regionPropertiesBlock || productId.isEmpty())
@@ -3005,10 +3008,10 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     m_actSliceHistogram = ui->menuTools->addAction(u"Pixel Histogram"_s);
     m_actSliceHistogram->setToolTip(
-            u"Open the histogram of the current 2-D slice as a tab of the Results row, with two "
-            u"draggable markers that are the colour range and clip it as they move. It follows "
-            u"the channel on screen. Useful for identifying multi-plane products such as "
-            u"the planes of MFImage RM cubes."_s);
+            u"Open the histogram of the active 2-D pane (the channel or a map) as a tab of the "
+            u"Results row, with two draggable markers that are the colour range and clip it as "
+            u"they move. Useful for identifying multi-plane products such as the planes of "
+            u"MFImage RM cubes."_s);
     QObject::connect(m_actSliceHistogram, &QAction::triggered,
                      this, &vtkWindowCube::showSliceHistogramPanel);
 
@@ -5976,64 +5979,84 @@ void vtkWindowCube::showSliceHistogramPanel()
         return;
     }
 
-    auto *imageData = vtkImageData::SafeDownCast(
-            this->remoteSliceDisplaySource
-                    ? this->remoteSliceDisplaySource->GetOutputDataObject(0) : nullptr);
-    if (!imageData || imageData->GetNumberOfPoints() == 0) {
+    const HistogramSource source = this->histogramSource();
+    if (!source.image || source.image->GetNumberOfPoints() == 0) {
         this->statusBar()->showMessage(
                 u"Pixel Histogram: no 2-D slice data is available yet."_s, 5000);
         return;
     }
     int stride = 1;
-    std::vector<double> values = PixelHistogramWidget::sampleOf(imageData, &stride);
+    std::vector<double> values = PixelHistogramWidget::sampleOf(source.image, &stride);
     if (values.empty()) {
-        this->statusBar()->showMessage(u"Pixel Histogram: this slice has no finite pixels."_s, 5000);
+        this->statusBar()->showMessage(u"Pixel Histogram: this image has no finite pixels."_s, 5000);
         return;
     }
     const double vmin = values.front();
     const double vmax = values.back();
     if (vmax <= vmin) {
         this->statusBar()->showMessage(
-                u"Pixel Histogram: every pixel in this slice has the same value."_s, 5000);
+                u"Pixel Histogram: every pixel in this image has the same value."_s, 5000);
         return;
     }
 
-    // The colour range as it is, or the data's when the slice has none yet.
-    const double *lutRange = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
-    const double clipLow = lutRange && lutRange[1] > lutRange[0] ? lutRange[0] : vmin;
-    const double clipHigh = lutRange && lutRange[1] > lutRange[0] ? lutRange[1] : vmax;
+    // The colour range as it is, or the data's when there is none yet.
+    const bool ranged = source.range[1] > source.range[0];
+    const double clipLow = ranged ? source.range[0] : vmin;
+    const double clipHigh = ranged ? source.range[1] : vmax;
     const std::size_t count = values.size();
-    auto *panel = new PixelHistogramWidget(std::move(values), this->sliceValueUnit(), clipLow,
-                                           clipHigh);
-    panel->setInfoText(this->sliceHistogramInfo(vmin, vmax, count, stride));
+    auto *panel = new PixelHistogramWidget(std::move(values), source.unit, clipLow, clipHigh);
+    panel->setInfoText(this->histogramInfo(source, vmin, vmax, count, stride));
+    m_histogramRead = this->histogramReadOf(source);
     QPointer<vtkWindowCube> self(this);
     QObject::connect(panel, &PixelHistogramWidget::rangeEdited, panel,
                      [self](double lo, double hi, bool finished) {
-        if (!self || !self->lutSlice || !(hi > lo))
+        if (!self || !(hi > lo))
             return;
-        LutScale::setRange(self->lutSlice, self->m_sliceScaleMode, lo, hi);
-        self->lutSlice->Build();
-        // The map may floor a low end the markers hold (a logarithmic stretch): the dotted
-        // line says where it really starts.
-        if (self->m_histogramWindow) {
-            const double *now = self->lutSlice->GetTableRange();
-            self->m_histogramWindow->setApplied(now[0], now[1]);
-        }
-        if (!finished) {
-            if (self->sliceWin)
-                self->sliceWin->Render();
-            return;
-        }
-        // Let go: the same as typing the range in the Clip fields (the fields show it at once,
-        // it survives the next channel).
-        self->applySliceDisplayRange(lo, hi);
-        // A channel that arrived while the marker was held is read now that it is let go.
-        if (self->m_histogramResamplePending) {
+        // A channel or a map that arrived while the marker was held is read once it is let go,
+        // also when what the marker edited has gone by then.
+        const auto readPending = qScopeGuard([self, finished]() {
+            if (!finished || !self->m_histogramResamplePending)
+                return;
             self->m_histogramResamplePending = false;
             QTimer::singleShot(0, self, [self]() {
                 if (self)
                     self->syncSliceHistogram(/*resample=*/true);
             });
+        });
+        // The markers edit what the sample was read from: a map pane's colours, or the slice's.
+        const int slot = self->m_histogramRead.pane;
+        if (slot >= 0) {
+            Pane2DView *pv = self->m_paneViews[slot];
+            const QString &productId = self->m_histogramRead.productId;
+            if (!pv || self->m_slots[slot].view.productId != productId
+                || self->m_paneProductId[slot] != productId)
+                return;
+            // While dragged it is a window/level drag on the pane; let go, it is a typed range.
+            if (finished)
+                self->setPaneDisplayRange(slot, lo, hi);
+            else
+                pv->setRange(lo, hi);
+            if (self->m_histogramWindow)
+                self->m_histogramWindow->setApplied(pv->rangeMin(), pv->rangeMax());
+        } else {
+            if (!self->lutSlice)
+                return;
+            LutScale::setRange(self->lutSlice, self->m_sliceScaleMode, lo, hi);
+            self->lutSlice->Build();
+            // The map may floor a low end the markers hold (a logarithmic stretch): the dotted
+            // line says where it really starts.
+            if (self->m_histogramWindow) {
+                const double *now = self->lutSlice->GetTableRange();
+                self->m_histogramWindow->setApplied(now[0], now[1]);
+            }
+            if (!finished) {
+                if (self->sliceWin)
+                    self->sliceWin->Render();
+                return;
+            }
+            // Let go: the same as typing the range in the Clip fields (the fields show it at
+            // once, it survives the next channel).
+            self->applySliceDisplayRange(lo, hi);
         }
     });
     m_histogramWindow = panel;
@@ -6041,73 +6064,119 @@ void vtkWindowCube::showSliceHistogramPanel()
     this->addResultPlot(panel, u"Pixel histogram"_s, u"histogram"_s);
 }
 
-void vtkWindowCube::fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers)
+vtkWindowCube::HistogramSource vtkWindowCube::histogramSource() const
+{
+    std::array<visivo::panes::MapPane, 4> panes{};
+    for (int i = 0; i < 4; ++i)
+        panes[i] = this->mapPaneKind(i);
+    const int slot = visivo::panes::imagePaneToRead(panes, m_activePane, m_lastImagePane);
+
+    HistogramSource source;
+    // A product pane has its own image and colours; the 2D Slice reads the slice pipeline.
+    if (slot >= 0 && m_slots[slot].view.kind == ViewId::Product && m_paneViews[slot]
+        && m_paneProductId[slot] == m_slots[slot].view.productId) {
+        const Pane2DView *pv = m_paneViews[slot];
+        source.pane = slot;
+        source.productId = m_slots[slot].view.productId;
+        source.image = pv->imageData();
+        source.scale = pv->scale();
+        source.range = { pv->rangeMin(), pv->rangeMax() };
+        if (source.productId == channelMirrorId()) {   // the channels beside the map (#1001)
+            source.unit = this->m_brightnessUnit;
+            source.gridStride = std::max(1, this->m_displayedSliceGrid[2]);
+        } else {
+            source.mapName = this->viewTitle(m_slots[slot].view);
+            source.unit = visivo::valuetext::mapBarTitle(
+                    this->m_products2d.value(source.productId).unit);
+        }
+        return source;
+    }
+    source.productId = this->m_sliceBackdropProductId;
+    source.image = vtkImageData::SafeDownCast(
+            this->remoteSliceDisplaySource
+                    ? this->remoteSliceDisplaySource->GetOutputDataObject(0) : nullptr);
+    if (!source.productId.isEmpty())
+        source.mapName = this->m_products2d.value(source.productId).label;
+    else
+        source.gridStride = std::max(1, this->m_displayedSliceGrid[2]);
+    source.unit = this->sliceValueUnit();
+    source.scale = this->m_sliceScaleMode;
+    if (this->lutSlice)
+        source.range = { this->lutSlice->GetTableRange()[0], this->lutSlice->GetTableRange()[1] };
+    return source;
+}
+
+vtkWindowCube::HistogramRead vtkWindowCube::histogramReadOf(const HistogramSource &source) const
+{
+    HistogramRead read{ source.pane, source.productId, source.unit };
+    if (source.pane >= 0 && source.productId != channelMirrorId() && source.image) {
+        read.image = source.image;
+        read.pixels = source.image->GetMTime();
+    }
+    return read;
+}
+
+void vtkWindowCube::fillSliceHistogram(PixelHistogramWidget *panel)
 {
     if (!panel)
         return;
-    auto *imageData = vtkImageData::SafeDownCast(
-            this->remoteSliceDisplaySource
-                    ? this->remoteSliceDisplaySource->GetOutputDataObject(0) : nullptr);
+    const HistogramSource source = this->histogramSource();
+    m_histogramRead = this->histogramReadOf(source);
     int stride = 1;
-    std::vector<double> values = PixelHistogramWidget::sampleOf(imageData, &stride);
+    std::vector<double> values = PixelHistogramWidget::sampleOf(source.image, &stride);
     if (values.size() < 2 || !(values.back() > values.front())) {
-        // A constant or all-NaN slice has no histogram: the panel must not keep the previous
-        // channel's, whose markers would then edit this slice's range.
-        panel->setSample({}, this->sliceValueUnit(), 0.0, 0.0);
-        panel->setInfoText(u"This slice has no histogram: no finite pixels, or all the same value."_s);
+        // A constant or all-NaN image has no histogram: the panel must not keep the previous
+        // one, whose markers would then edit this image's range.
+        panel->setSample({}, source.unit, 0.0, 0.0);
+        panel->setInfoText(u"This image has no histogram: no finite pixels, or all the same value."_s);
         return;
     }
-    const double *range = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
-    double low = keepMarkers ? panel->low() : values.front();
-    double high = keepMarkers ? panel->high() : values.back();
-    if (!keepMarkers && range && range[1] > range[0]) {
-        low = range[0];
-        high = range[1];
-    }
+    const bool ranged = source.range[1] > source.range[0];
+    const double low = ranged ? source.range[0] : values.front();
+    const double high = ranged ? source.range[1] : values.back();
     const double vmin = values.front(), vmax = values.back();
     const std::size_t count = values.size();
-    panel->setSample(std::move(values), this->sliceValueUnit(), low, high);
+    panel->setSample(std::move(values), source.unit, low, high);
     panel->setApplied(low, high);
-    panel->setInfoText(this->sliceHistogramInfo(vmin, vmax, count, stride));
+    panel->setInfoText(this->histogramInfo(source, vmin, vmax, count, stride));
 }
 
-QString vtkWindowCube::sliceHistogramInfo(double vmin, double vmax, std::size_t count,
-                                          int stride) const
+QString vtkWindowCube::histogramInfo(const HistogramSource &source, double vmin, double vmax,
+                                     std::size_t count, int stride) const
 {
-    const bool backdrop = !this->m_sliceBackdropProductId.isEmpty();
-    // A wide channel is already strided on its way here (issue #381); a map is whole.
     return visivo::histogram::sliceInfo(
-            backdrop ? this->m_products2d.value(this->m_sliceBackdropProductId).label : QString(),
+            source.mapName,
             this->m_displayedSliceIndex >= 0 ? this->m_displayedSliceIndex + 1
                                              : ui->sliderSlice->value(),
-            this->remoteDatasetDepth, vmin, vmax, count,
-            backdrop ? 1 : std::max(1, this->m_displayedSliceGrid[2]) * stride);
+            this->remoteDatasetDepth, vmin, vmax, count, source.gridStride * stride);
 }
 
 void vtkWindowCube::syncSliceHistogram(bool resample)
 {
     if (!m_histogramWindow)
         return;
-    if (resample) {
-        // Not under a marker the user is dragging: it would jump to the new channel's range.
+    const HistogramSource source = this->histogramSource();
+    // @p resample: a new channel arrived, which matters only where channels are read.
+    const bool channels = source.pane < 0 || source.productId == channelMirrorId();
+    if (!(this->histogramReadOf(source) == m_histogramRead) || (resample && channels)) {
+        // Not under a marker the user is dragging: it would jump to the new range.
         if (m_histogramWindow->dragging()) {
             m_histogramResamplePending = true;
             return;
         }
-        this->fillSliceHistogram(m_histogramWindow, /*keepMarkers=*/false);
+        this->fillSliceHistogram(m_histogramWindow);
         return;
     }
-    const double *range = this->lutSlice ? this->lutSlice->GetTableRange() : nullptr;
-    if (!range || !(range[1] > range[0]))
+    if (!(source.range[1] > source.range[0]))
         return;
     // A logarithmic stretch floors a low end at or below zero: the map then differs from the
     // markers the user set, and the markers stay where they were put. Only a range changed
     // elsewhere (the colour-map editor, the Clip fields) moves them.
-    const auto expected = LutScale::rangeFor(this->m_sliceScaleMode, m_histogramWindow->low(),
+    const auto expected = LutScale::rangeFor(source.scale, m_histogramWindow->low(),
                                              m_histogramWindow->high());
-    if (!LutScale::sameRange(range, expected))
-        m_histogramWindow->setMarkers(range[0], range[1]);
-    m_histogramWindow->setApplied(range[0], range[1]);
+    if (!LutScale::sameRange(source.range.data(), expected))
+        m_histogramWindow->setMarkers(source.range[0], source.range[1]);
+    m_histogramWindow->setApplied(source.range[0], source.range[1]);
 }
 
 QString vtkWindowCube::displayedImageProductId() const
@@ -10113,18 +10182,23 @@ void vtkWindowCube::setActiveDisplayScale(LutScale::Mode mode)
 
 void vtkWindowCube::setActiveDisplayRange(double lo, double hi)
 {
-    if (Pane2DView *pv = activePane2DView()) {
-        // Typed, a preset or a percentile: the user's range once it is accepted, also when
-        // it equals the one in force (no rangeChanged then), on the linked panes too;
-        // kept on a recompute (#752).
-        if (!visivo::momentrange::rangeActionApplied(m_paneRange, m_activePane,
-                                                     linkedRangePeers(m_activePane), lo, hi))
-            return;
-        pv->setRange(lo, hi);   // emits rangeChanged → dock sync + Linked range propagate
+    if (activePane2DView()) {
+        this->setPaneDisplayRange(m_activePane, lo, hi);
         return;
     }
     if (activePaneIsSlice() && this->lutSlice)
         this->applySliceDisplayRange(lo, hi);
+}
+
+void vtkWindowCube::setPaneDisplayRange(int slot, double lo, double hi)
+{
+    // Typed, a preset or a percentile: the user's range once it is accepted, also when
+    // it equals the one in force (no rangeChanged then), on the linked panes too;
+    // kept on a recompute (#752).
+    if (!visivo::momentrange::rangeActionApplied(m_paneRange, slot, linkedRangePeers(slot), lo,
+                                                 hi))
+        return;
+    m_paneViews[slot]->setRange(lo, hi);   // emits rangeChanged → dock sync + Linked propagate
 }
 
 void vtkWindowCube::applySliceDisplayRange(double lo, double hi)
@@ -11208,6 +11282,10 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
     // of fields in the left dock (Add Field goes to the active pane, #825).
     this->bindLutPanel(/*force=*/false);
     this->followFieldsContext();
+    // And the pixel histogram: the 2-D pane in front, or the one worked in last (#1105).
+    if (visivo::panes::showsImage(this->mapPaneKind(m_activePane)))
+        m_lastImagePane = m_activePane;
+    this->syncSliceHistogram(/*resample=*/false);
     if (!m_displayStack || !m_displaySection)
         return;
     const ViewId kind =
@@ -11797,9 +11875,16 @@ void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QStr
     PaneView target;
     if (viewTag == u"view3d"_s)
         target = { ViewId::View3D, {} };
-    else if (viewTag == u"slice2d"_s)
-        target = { ViewId::Slice2D, {} };
-    else if (!productId.isEmpty())
+    else if (viewTag == u"slice2d"_s) {
+        // While the slice wears a map, the channels beside it are the 2D Slice (#1001).
+        const int mirror = this->channelMirrorSlot();
+        if (mirror >= 0 && m_slots[mirror].frame && m_slots[mirror].frame->isVisible())
+            target = m_slots[mirror].view;
+        else if (m_sliceBackdropProductId.isEmpty())
+            target = { ViewId::Slice2D, {} };
+        else
+            return;   // the slice pane shows the map: the click decides (showSliceFromRowClick)
+    } else if (!productId.isEmpty())
         target = { ViewId::Product, productId };
     else
         return;
@@ -12787,6 +12872,7 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
             // The fields added to this pane are drawn through its table: the picture follows it.
             if (m_paneViews[slot] && m_paneViews[slot]->hasComposite())
                 this->queuePaneComposite(slot);
+            this->syncSliceHistogram(/*resample=*/false);   // its markers follow this range
             if (m_applyingPaneDisplay)
                 return;
             // A drag (the dock and the buttons say so themselves): the user's range.
@@ -12801,6 +12887,7 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
             if (m_paneViews[slot] && m_paneViews[slot]->hasComposite())
                 this->queuePaneComposite(slot);
             refreshPaneLutStrip(slot);            // §5.4: keep this pane's header strip current
+            this->syncSliceHistogram(/*resample=*/false);   // a stretch moves the range
             if (m_activePane == slot)
                 this->showClipFields(/*leaveFocused=*/false);   // a stretch moves the range
             // The product keeps the stretch last chosen on any pane showing it, so
@@ -13387,33 +13474,38 @@ int vtkWindowCube::acquirePaneForProduct(const QString &productId, bool mayBorro
     return slot;
 }
 
+visivo::panes::MapPane vtkWindowCube::mapPaneKind(int slot, const QString &productId) const
+{
+    using visivo::panes::MapPane;
+    if (slot < 0 || slot > 3 || !m_slots[slot].frame || !m_slots[slot].frame->isVisible()
+        || paneIsLent(slot))
+        return MapPane::Other;
+    const PaneView &pv = m_slots[slot].view;
+    if (!productId.isEmpty()
+        && (pv == PaneView{ ViewId::Product, productId }
+            || (pv.kind == ViewId::Slice2D && productId == m_sliceBackdropProductId)))
+        return MapPane::Shows;
+    if (pv.isNone()
+        || (pv.kind == ViewId::Product && !viewHasData(pv) && !isVariableRow(pv.productId)))
+        return MapPane::Free;   // nothing in it, or an empty "No moment map" pane
+    // What is on screen, not the pane's name: while the slice wears a map it is a map
+    // pane, and the "Channels" pane beside it is where the slice went.
+    if (pv.kind == ViewId::Slice2D)
+        return m_sliceBackdropProductId.isEmpty() ? MapPane::Slice : MapPane::Map;
+    if (pv.kind == ViewId::Product && pv.productId == channelMirrorId())
+        return MapPane::Slice;
+    if (pv.kind == ViewId::Product && m_products2d.contains(pv.productId))
+        return MapPane::Map;
+    return MapPane::Other;
+}
+
 int vtkWindowCube::showComputedMap(const QString &productId)
 {
     using visivo::panes::MapPane;
     const PaneView map{ ViewId::Product, productId };
     std::array<MapPane, 4> panes{};
-    for (int i = 0; i < 4; ++i) {
-        const PaneView &pv = m_slots[i].view;
-        if (!m_slots[i].frame || !m_slots[i].frame->isVisible() || paneIsLent(i))
-            panes[i] = MapPane::Other;
-        else if (pv == map
-                 || (pv.kind == ViewId::Slice2D && productId == m_sliceBackdropProductId))
-            panes[i] = MapPane::Shows;
-        else if (pv.isNone()
-                 || (pv.kind == ViewId::Product && !viewHasData(pv)
-                     && !isVariableRow(pv.productId)))
-            panes[i] = MapPane::Free;   // nothing in it, or an empty "No moment map" pane
-        // What is on screen, not the pane's name: while the slice wears a map it is a map
-        // pane, and the "Channels" pane beside it is where the slice went.
-        else if (pv.kind == ViewId::Slice2D)
-            panes[i] = m_sliceBackdropProductId.isEmpty() ? MapPane::Slice : MapPane::Map;
-        else if (pv.kind == ViewId::Product && pv.productId == channelMirrorId())
-            panes[i] = MapPane::Slice;
-        else if (pv.kind == ViewId::Product && m_products2d.contains(pv.productId))
-            panes[i] = MapPane::Map;
-        else
-            panes[i] = MapPane::Other;
-    }
+    for (int i = 0; i < 4; ++i)
+        panes[i] = this->mapPaneKind(i, productId);
     int slot = visivo::panes::slotForComputedMap(panes, m_activePane);
     if (slot < 0) {
         slot = acquirePaneForProduct(productId, /*mayBorrow=*/false, /*avoidActivePane=*/false);
@@ -14052,6 +14144,8 @@ void vtkWindowCube::mountView(int slot)
     // moving (activePaneChanged then never fires): its DISPLAY title and status
     // summary follow it on every way out of here, early returns included.
     const auto followActive = qScopeGuard([this, slot]() {
+        // The pane the histogram reads need not be the active one (#1105).
+        this->syncSliceHistogram(/*resample=*/false);
         if (slot != m_activePane)
             return;
         updateActiveProductSummary();
@@ -14279,6 +14373,64 @@ void vtkWindowCube::assignViews(const std::array<bool, 4> &visible)
             mountView(i);
 }
 
+void vtkWindowCube::choosePaneView(int slot, const PaneView &cand)
+{
+    const bool backdropHere =
+            m_slots[slot].view.kind == ViewId::Slice2D && !m_sliceBackdropProductId.isEmpty();
+    // Already this map (drawn on through the slice): nothing to change.
+    if (backdropHere && cand.kind == ViewId::Product
+        && cand.productId == m_sliceBackdropProductId) {
+        refreshPaneChrome();
+        return;
+    }
+    // Asking for the 2D Slice while the slice wears a map means "stop drawing on the map":
+    // the panes go back as they were.
+    if (!m_sliceBackdropProductId.isEmpty() && cand.kind == ViewId::Slice2D) {
+        setSliceBackdrop(QString());
+        return;
+    }
+    // Any other choice on the map's pane: the background goes first.
+    if (backdropHere)
+        setSliceBackdrop(QString());
+    // A FIXED view (single shared widget) already shown elsewhere RELOCATES via a swap, so
+    // neither pane goes blank. A Product has a per-slot Pane2DView (viewWidget → null), so it
+    // can DUPLICATE — fall through to the set path and give this pane its own copy (§3.2 B3).
+    if (viewWidget(cand)) {
+        for (int j = 0; j < 4; ++j) {
+            if (j != slot && m_slots[j].view == cand) {
+                std::swap(m_slots[slot].view, m_slots[j].view);
+                swapPaneFields(slot, j);
+                mountView(slot);
+                mountView(j);
+                syncPick3d2d();
+                refreshPaneChrome();
+                layout2dPane(true);
+                return;
+            }
+        }
+    }
+    m_slots[slot].view = cand;
+    clearViewFromOtherSlots(slot);
+    mountView(slot);
+    syncPick3d2d();
+    refreshPaneChrome();
+    layout2dPane(true);
+}
+
+void vtkWindowCube::showSliceFromRowClick(const QString &viewTag)
+{
+    if (viewTag != u"slice2d"_s)
+        return;
+    std::array<visivo::panes::MapPane, 4> panes{};
+    for (int i = 0; i < 4; ++i)
+        panes[i] = this->mapPaneKind(i);
+    if (!visivo::panes::clickedSliceTakesPane(panes, m_activePane))
+        return;   // on screen (the press went to it), or the active pane is not a 2-D one
+    this->choosePaneView(m_activePane, PaneView{ ViewId::Slice2D, {} });
+    // Taking a map off the slice may put the channels back in another pane: go to them.
+    this->focusSessionViewIfVisible(u"slice2d"_s, QString());
+}
+
 void vtkWindowCube::refreshPaneChrome()
 {
     // A pane given another view may have taken a PV's diagram in or out of the active pane.
@@ -14421,47 +14573,8 @@ void vtkWindowCube::refreshPaneChrome()
                                           .arg(collideJ + 1));
                     continue;
                 }
-                QObject::connect(a, &QAction::triggered, this, [this, i, cand, backdropHere]() {
-                    // Already this map (drawn on through the slice): nothing to change.
-                    if (backdropHere && cand.kind == ViewId::Product
-                        && cand.productId == m_sliceBackdropProductId) {
-                        refreshPaneChrome();
-                        return;
-                    }
-                    // Asking for the 2D Slice while the slice wears a map means "stop
-                    // drawing on the map": the panes go back as they were.
-                    if (!m_sliceBackdropProductId.isEmpty() && cand.kind == ViewId::Slice2D) {
-                        setSliceBackdrop(QString());
-                        return;
-                    }
-                    // Any other choice on the map's pane: the background goes first.
-                    if (backdropHere)
-                        setSliceBackdrop(QString());
-                    // A FIXED view (single shared widget) already shown elsewhere RELOCATES
-                    // via a swap, so neither pane goes blank. A Product has a per-slot
-                    // Pane2DView (viewWidget → null), so it can DUPLICATE — fall through to
-                    // the set path and give this pane its own copy (§3.2 B3).
-                    if (viewWidget(cand)) {
-                        for (int j = 0; j < 4; ++j) {
-                            if (j != i && m_slots[j].view == cand) {
-                                std::swap(m_slots[i].view, m_slots[j].view);
-                                swapPaneFields(i, j);
-                                mountView(i);
-                                mountView(j);
-                                syncPick3d2d();
-                                refreshPaneChrome();
-                                layout2dPane(true);
-                                return;
-                            }
-                        }
-                    }
-                    m_slots[i].view = cand;
-                    clearViewFromOtherSlots(i);
-                    mountView(i);
-                    syncPick3d2d();
-                    refreshPaneChrome();
-                    layout2dPane(true);
-                });
+                QObject::connect(a, &QAction::triggered, this,
+                                 [this, i, cand]() { this->choosePaneView(i, cand); });
             }
             QMenu *old = s.titleBtn->menu();
             s.titleBtn->setMenu(menu);

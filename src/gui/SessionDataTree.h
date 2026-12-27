@@ -164,6 +164,9 @@ signals:
     void productSelected(const QString &productId);
     /// (#883) The USER selected a product row (not a registration selecting its own row).
     void productPicked(const QString &productId);
+    /// A plain left click on a view row ("3D Volume", "2D Slice"), also on the row that is
+    /// already current.
+    void viewRowClicked(const QString &viewTag);
 
     /// Emitted when the USER moves the selection (not on a programmatic one), so the
     /// viewer can make the pane already showing that view the active one. Unlike

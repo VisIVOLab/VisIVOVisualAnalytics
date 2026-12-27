@@ -1216,6 +1216,12 @@ private:
     /// Show a map the user just computed (moment, line width, ...), by the rule of
     /// visivo::panes::slotForComputedMap. Returns the slot, or -1 when there is no room.
     int showComputedMap(const QString &productId);
+    /// What the pane in @p slot holds; Shows: it shows the map @p productId.
+    visivo::panes::MapPane mapPaneKind(int slot, const QString &productId = {}) const;
+    /// What the pane menu does when @p cand is chosen for the pane in @p slot.
+    void choosePaneView(int slot, const PaneView &cand);
+    /// A click on the "2D Slice" row: the active pane that shows a map takes the channels.
+    void showSliceFromRowClick(const QString &viewTag);
     /// Pick the pane cheapest to displace, recording its view. -1 if none may go.
     int borrowPaneSlot(const QString &productId);
     /// Give back every pane borrowed for @p productId.
@@ -1627,6 +1633,8 @@ private:
     void setActiveDisplayColorMap(const QString &name);
     void setActiveDisplayScale(LutScale::Mode mode);
     void setActiveDisplayRange(double lo, double hi);
+    /// A chosen range on the map pane in @p slot (Clip fields, the histogram's markers).
+    void setPaneDisplayRange(int slot, double lo, double hi);
     /// The 2-D slice's colour range as the user chose it (Clip fields, a percentile, the
     /// histogram's markers): locks it for the next channel and shows it in the fields at once.
     void applySliceDisplayRange(double lo, double hi);
@@ -3430,8 +3438,42 @@ protected:
     /// The pixel histogram follows the slice on screen: its sample is read again when
     /// @p resample, its markers follow the colour range otherwise.
     void syncSliceHistogram(bool resample);
-    void fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers);
-    QString sliceHistogramInfo(double vmin, double vmax, std::size_t count, int stride) const;
+    void fillSliceHistogram(PixelHistogramWidget *panel);
+    /// What the histogram reads (#1105): the slice (pane -1: the channel, or the map the
+    /// slice wears) or the image of a 2-D product pane.
+    struct HistogramSource
+    {
+        int pane{ -1 };
+        QString productId;   ///< the pane's product, or the map the slice wears
+        vtkImageData *image{ nullptr };
+        QString mapName;     ///< empty: a channel
+        QString unit;
+        LutScale::Mode scale{ LutScale::Mode::Linear };
+        std::array<double, 2> range{ 0., 0. };
+        int gridStride{ 1 };   ///< a wide channel arrives strided (#381)
+    };
+    HistogramSource histogramSource() const;
+    QString histogramInfo(const HistogramSource &source, double vmin, double vmax,
+                          std::size_t count, int stride) const;
+    /// What the sample on screen was read from: another pane or map, or new pixels of a
+    /// computed map, mean it is read again. The channel's pixels are not part of it: a new
+    /// channel is read once it rests (scheduleChannelResults).
+    struct HistogramRead
+    {
+        int pane{ -1 };
+        QString productId;
+        QString unit;
+        const void *image{ nullptr };
+        vtkMTimeType pixels{ 0 };
+        bool operator==(const HistogramRead &other) const
+        {
+            return pane == other.pane && productId == other.productId && unit == other.unit
+                    && image == other.image && pixels == other.pixels;
+        }
+    };
+    HistogramRead histogramReadOf(const HistogramSource &source) const;
+    HistogramRead m_histogramRead;
+    int m_lastImagePane{ -1 };   ///< the last active pane that showed the channel or a map
     /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
     /// and the unit its numbers are in; the readout and the statistics both say them (#970).
     struct RegionSurface

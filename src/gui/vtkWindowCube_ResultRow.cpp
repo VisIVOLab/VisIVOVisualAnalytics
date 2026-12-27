@@ -77,11 +77,12 @@ QList<visivo::resultrow::PlotOffer> vtkWindowCube::resultOffers()
     auto *slice = vtkImageData::SafeDownCast(
             this->remoteSliceDisplaySource ? this->remoteSliceDisplaySource->GetOutputDataObject(0)
                                            : nullptr);
+    vtkImageData *counted = this->histogramSource().image;   // the pane the histogram reads
     PlotOffer histogram;
     histogram.title = u"Pixel histogram"_s;
     histogram.openKey = u"histogram"_s;
     histogram.reason = visivo::resultrow::sliceHistogramReason(
-            slice && slice->GetNumberOfPoints() > 0,
+            counted && counted->GetNumberOfPoints() > 0,
             ResultPlotRow::reasonOf(m_actSliceHistogram, u"not available now"_s));
     histogram.open = [this]() { this->showSliceHistogramPanel(); };
     offers << histogram;
