@@ -240,6 +240,25 @@ private slots:
         QCOMPARE(reopened.size(), 3);
     }
 
+    void click_onAViewRowAsksToSeeIt()
+    {
+        // A click on "2D Slice", also when it is the current row already (#1106); not a
+        // right click, nor a Ctrl click that selects, nor a product row.
+        build();
+        addProduct(u"a"_s, true);
+        QStringList clicked;
+        connect(m_tree, &SessionDataTree::viewRowClicked, this,
+                [&clicked](const QString &tag) { clicked << tag; });
+        QVERIFY(m_tree->selectForView(u"slice2d"_s, QString()));
+        const QPoint slice = m_view->visualRect(m_view->currentIndex()).center();
+        QTest::mouseClick(m_view->viewport(), Qt::LeftButton, Qt::NoModifier, slice);
+        QTest::mouseClick(m_view->viewport(), Qt::RightButton, Qt::NoModifier, slice);
+        QTest::mouseClick(m_view->viewport(), Qt::LeftButton, Qt::ControlModifier, slice);
+        QTest::mouseClick(m_view->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          m_view->visualRect(rowOf(m_view, u"a"_s)).center());
+        QCOMPARE(clicked, (QStringList{ u"slice2d"_s }));
+    }
+
     void enterKey_leavesAnEditorItsOwnEnter()
     {
         build();

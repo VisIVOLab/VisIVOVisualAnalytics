@@ -9,6 +9,7 @@
 #include "theme/VisivoTheme.h"
 
 #include <QHash>
+#include <QGuiApplication>
 #include <QHeaderView>
 
 #include <algorithm>
@@ -361,6 +362,17 @@ SessionDataTree::SessionDataTree(QWidget *parent)
                 }
             });
 
+    // A view row has nothing to inspect: a plain click on it asks to see that view, and the
+    // viewer says what that means (#1106). Not a Cmd/Ctrl or Shift click, which selects.
+    connect(m_tree, &QAbstractItemView::clicked, this, [this](const QModelIndex &index) {
+        const QString viewTag = index.data(kViewTagRole).toString();
+        // A stale keypad flag (macOS) is not a modifier the user holds.
+        const Qt::KeyboardModifiers held =
+                QGuiApplication::keyboardModifiers() & ~Qt::KeyboardModifiers(Qt::KeypadModifier);
+        if (!viewTag.isEmpty() && held == Qt::NoModifier)
+            emit viewRowClicked(viewTag);
+    });
+
     // Pressing the row that is already current changes nothing for the model, but the user
     // means it: the catalogue table may have gone to another overlay since, and Clear and
     // Export must act on the row just pressed. The listener takes the same key twice quietly.
@@ -435,8 +447,12 @@ QStandardItem *SessionDataTree::datasetItem(const QString &parentKey, const QStr
         auto addViewRow = [&](const QString &text, const QString &tag) {
             auto *v = new QStandardItem(text);
             v->setData(tag, kViewTagRole);
-            v->setToolTip(QStringLiteral("Double-click to show it in a pane, "
-                                         "right-click for “Show in ▸”"));
+            v->setToolTip(tag == u"slice2d"_s
+                                  ? QStringLiteral("Click to show it in place of a map, "
+                                                   "double-click to show it in the active pane, "
+                                                   "right-click for “Show in ▸”")
+                                  : QStringLiteral("Double-click to show it in a pane, "
+                                                   "right-click for “Show in ▸”"));
             it->appendRow(v);
         };
         addViewRow(u"3D Volume"_s, u"view3d"_s);

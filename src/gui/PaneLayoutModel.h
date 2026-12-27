@@ -113,6 +113,39 @@ constexpr int slotForComputedMap(const std::array<MapPane, kSlots> &panes, int a
     return -1;
 }
 
+/// Whether a pane has pixels on a 2-D image: the channel or a map.
+constexpr bool showsImage(MapPane pane) { return pane == MapPane::Map || pane == MapPane::Slice; }
+
+/// The pane the pixel histogram reads (#1105): the active one when it shows an image. A 3-D
+/// view or a spectrum has no pixels to count, so the image pane worked in before (@p last)
+/// stays; without one, the first with the channel, else the first map. -1: none.
+constexpr int imagePaneToRead(const std::array<MapPane, kSlots> &panes, int active, int last)
+{
+    for (const int slot : { active, last })
+        if (slot >= 0 && slot < kSlots && showsImage(panes[slot]))
+            return slot;
+    for (const MapPane wanted : { MapPane::Slice, MapPane::Map })
+        for (int i = 0; i < kSlots; ++i)
+            if (panes[i] == wanted)
+                return i;
+    return -1;
+}
+
+/// Whether a click on the "2D Slice" row of Session Data puts the slice in the active pane
+/// (#1106): that pane shows a map (or nothing), and no pane shows the channels already (then
+/// the click only goes there, as for the other rows). A 3-D view or a spectrum keeps its
+/// pane: a double-click is what replaces it.
+constexpr bool clickedSliceTakesPane(const std::array<MapPane, kSlots> &panes, int active)
+{
+    if (active < 0 || active >= kSlots
+        || (panes[active] != MapPane::Map && panes[active] != MapPane::Free))
+        return false;
+    for (const MapPane pane : panes)
+        if (pane == MapPane::Slice)
+            return false;
+    return true;
+}
+
 /// The slot a new pane goes to. The layout grows when every visible slot is taken
 /// and sets @p newCount; when it cannot grow, or has a free slot, @p newCount stays.
 /// -1: no room (4 panes, all taken).

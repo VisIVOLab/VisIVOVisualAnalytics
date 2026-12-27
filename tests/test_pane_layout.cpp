@@ -159,6 +159,37 @@ void TestPaneLayout::computedMap_asksForAPaneWhenNoneCanTakeIt()
     QCOMPARE(slotForComputedMap({ Other, Other, Other, Other }, 0), -1);
 }
 
+void TestPaneLayout::histogram_readsTheActiveImagePane()
+{
+    constexpr MapPane Map = MapPane::Map, Slice = MapPane::Slice, Other = MapPane::Other;
+    // Moment 0 computed beside the 2D Slice and active: the histogram is of the map (#1105).
+    QCOMPARE(imagePaneToRead({ Other, Slice, Map, Other }, 2, 1), 2);
+    QCOMPARE(imagePaneToRead({ Other, Slice, Map, Other }, 1, 2), 1);
+    // The map took the slice's pane.
+    QCOMPARE(imagePaneToRead({ Other, Map, Other, Other }, 1, -1), 1);
+    // A 3-D view or a spectrum in front: the image pane worked in last stays.
+    QCOMPARE(imagePaneToRead({ Other, Slice, Map, Other }, 0, 2), 2);
+    // ...unless it holds no image any more.
+    QCOMPARE(imagePaneToRead({ Other, Map, Other, Other }, 0, 2), 1);
+    // None worked in yet: the channel before a map.
+    QCOMPARE(imagePaneToRead({ Other, Map, Slice, Other }, 0, -1), 2);
+    QCOMPARE(imagePaneToRead({ Other, Other, Other, Other }, 0, 1), -1);
+}
+
+void TestPaneLayout::sliceRowClick_takesAMapPaneOnly()
+{
+    constexpr MapPane Free = MapPane::Free, Map = MapPane::Map, Slice = MapPane::Slice,
+                      Other = MapPane::Other;
+    // The map that replaced the 2D Slice, active: the click brings the channels back (#1106).
+    QVERIFY(clickedSliceTakesPane({ Other, Map, Other, Other }, 1));
+    QVERIFY(clickedSliceTakesPane({ Other, Free, Other, Other }, 1));
+    // The channels on screen already: the click only goes to them.
+    QVERIFY(!clickedSliceTakesPane({ Other, Slice, Map, Other }, 2));
+    // A 3-D view or a spectrum keeps its pane.
+    QVERIFY(!clickedSliceTakesPane({ Other, Map, Other, Other }, 0));
+    QVERIFY(!clickedSliceTakesPane({ Other, Map, Other, Other }, -1));
+}
+
 void TestPaneLayout::survivor_activePaneMovesToSlotZero()
 {
     QCOMPARE(survivorSwapSlot(1, 4, 3), 3);

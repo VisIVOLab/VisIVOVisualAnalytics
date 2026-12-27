@@ -79,7 +79,10 @@ for regions, [Regions](../use-cases/04-regions.md).
 ### Session Data
 
 - Click a row to inspect it: the Inspector follows it, and if a pane already
-  shows it that pane becomes active. Nothing changes on screen.
+  shows it that pane becomes active. Nothing changes on screen, with one
+  exception: when no pane shows the channels, a click on *2D Slice* brings them
+  back into the active pane if that pane shows a map (or nothing). A 3-D view or
+  a spectrum keeps its pane.
 - Double-click a row to show it in a pane (a free one, or the layout grows). A
   spectrum goes to the [spectrum row](#spectrum-row) instead. A product with no pane view (a baseline-subtracted cube, a noise estimate)
   opens its own window.
@@ -727,15 +730,18 @@ Rules that decide availability:
   run it again; the LTE results, the channel maps and a component fit add a tab per run, so two
   runs can be compared. The product's row in Session Data shows its tab again (also after its
   **✕**), and *Remove* closes it.
-- *Pixel Histogram*: the histogram of the displayed channel, a *Pixel histogram* tab of the
-  results row under the panes (also in its *Results ▾* menu, with *Region statistics*), the
-  image viewer's own widget. Drag the low and high markers to set the slice's colour range
-  (letting go is the same as typing it in the Clip fields); the markers follow the range when
-  the Clip fields, a percentile button or the colour-map editor change it; the tab is read again when the channel changes, and says in the status bar when a slice has
-  no histogram. Useful to tell apart the planes of a multi-plane product cube (RM, angle,
-  error, fraction). While the slice shows a map (a moment map under a slice tool), the
-  histogram is of the map: its values, its unit on the axis as on the colour bar, its name above
-  the plot, and the markers set the map's colour range.
+- *Pixel Histogram*: the histogram of what the active 2-D pane shows, a *Pixel histogram* tab
+  of the results row under the panes (also in its *Results ▾* menu, with *Region statistics*),
+  the image viewer's own widget. For the *2D Slice* it is the displayed channel; for a map
+  pane (a moment map, or the slice showing a map under a slice tool) it is the map: its
+  values, its unit on the axis as on the colour bar, its name above the plot. Drag the low
+  and high markers to set that pane's colour range (letting go is the same as typing it in
+  the Clip fields); the markers follow the range when the Clip fields, a percentile button or
+  the colour-map editor change it. The tab follows the pane you activate, the product you put
+  in it, a recompute and the channel. While a 3-D view or a spectrum is active it stays on
+  the 2-D pane used before. An image with no finite pixels, or all the same value, has no
+  histogram. Useful to tell apart the planes of a multi-plane product cube (RM, angle,
+  error, fraction).
 
 ### Polarimetry
 

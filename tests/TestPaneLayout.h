@@ -25,6 +25,8 @@ private slots:
     void computedMap_prefersFreeThenMapThenSlice();
     void computedMap_activePaneFirstAmongEquals();
     void computedMap_asksForAPaneWhenNoneCanTakeIt();
+    void histogram_readsTheActiveImagePane();
+    void sliceRowClick_takesAMapPaneOnly();
     void survivor_activePaneMovesToSlotZero();
     void layoutSlots_visiblePanesStay();
     void stackedForWidth_followsTheWindowUntilTheGridIsLaidOut();

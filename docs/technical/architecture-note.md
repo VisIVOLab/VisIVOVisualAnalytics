@@ -582,6 +582,7 @@ invisible until someone loses a pane:
 |---------|--------|--------|
 | select (any button) | `productSelected(productId)` | Inspector ▸ Properties / Provenance follow. **Nothing is mounted.** |
 | select (left button or keyboard) | `rowSelected(viewTag, productId)` | `focusSessionViewIfVisible()` makes the pane ALREADY showing that row active. Mounts nothing, moves nothing; a row on no pane is left alone |
+| plain left click on a view row | `viewRowClicked(viewTag)` | cube only: `showSliceFromRowClick()` puts the 2D Slice in the active pane when it shows a map (or nothing) and no pane shows the channels |
 | double-click | `rowActivated(viewTag, productId)` | `activateSessionView()` mounts the row (free pane → grow), or raises the product's own window when it has no pane renderer |
 | right-click | `rowContextMenuRequested(viewTag, productId, pos)` | the viewer builds "Show in ▸ Pane N" (and "Bring window to front" for a window-only product) |
 | pane-badge click | `paneBadgeActivated(pane)` | activates the pane that already shows the row |
