@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "DrawingToolInteractorStyle.h"
 #include "FileSheet.h"
 #include "OverlayFilePicker.h"
 #include "CubeWcsUtil.h"
@@ -60,7 +61,6 @@
 #include <vtkImageStack.h>
 #include <vtkInteractorObserver.h>
 #include <vtkInteractorStyleImage.h>
-#include <vtkInteractorStyleUser.h>
 #include <vtkLineSource.h>
 #include <vtkLookupTable.h>
 #include <vtkMath.h>
@@ -2678,12 +2678,12 @@ void vtkWindowImage::beginVlkbRegionSelect(VlkbOverlayKind kind)
     this->m_vlkbCatKind = kind;
     this->m_vlkbSelectActive = true;
     this->m_vlkbSelectDragging = false;
-    // Take over the pointer with a passive style so a drag draws the rectangle
-    // instead of panning/window-levelling; the EXACT prior style is restored in
+    // The left drag draws the rectangle instead of window-levelling; wheel and
+    // middle-drag still frame the image. The EXACT prior style is restored in
     // endVlkbRegionSelect() so profile/region/measurement modes survive.
     this->m_vlkbPrevStyle = iren->GetInteractorStyle();
-    vtkNew<vtkInteractorStyleUser> passive;
-    iren->SetInteractorStyle(passive);
+    vtkNew<DrawingToolInteractorStyle> drawing;
+    iren->SetInteractorStyle(drawing);
     if (!this->m_vlkbPressTag)
         this->m_vlkbPressTag = iren->AddObserver(vtkCommand::LeftButtonPressEvent, this,
                                                  &vtkWindowImage::onVlkbSelectPress, 1.0);

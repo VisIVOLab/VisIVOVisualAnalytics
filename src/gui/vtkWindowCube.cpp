@@ -85,6 +85,7 @@
 #include "RegionListExport.h"
 #include "PvDiagramWidget.h"
 #include "LutHistogram.h"
+#include "DrawingToolInteractorStyle.h"
 #include "LutWindowLevelStyle.h"
 #include "RemoteLevels.h"
 #include "ThresholdShare.h"
@@ -132,8 +133,6 @@
 #include <vtkImageSlice.h>
 #include <vtkImageSliceMapper.h>
 #include <vtkInteractorStyleImage.h>
-#include <vtkInteractorStyleUser.h>
-#include <vtkObjectFactory.h>
 #include <vtkCubeSource.h>
 #include <vtkLineSource.h>
 #include <vtkLookupTable.h>
@@ -16593,25 +16592,6 @@ bool vtkWindowCube::mapPointerFree() const
     return this->regionMode == RegionMode::None && !this->probeModeActive && !this->pvModeActive
             && !this->m_lassoActive;
 }
-
-namespace {
-// While a drawing tool (PV path, region) is armed, the left and right buttons
-// belong to the tool — the observers on the interactor read them — so the style
-// must not window/level or zoom with them. The wheel still zooms and the middle
-// button still pans: drawing a path along a small source needs both.
-class DrawingToolInteractorStyle : public vtkInteractorStyleImage
-{
-public:
-    static DrawingToolInteractorStyle *New();
-    vtkTypeMacro(DrawingToolInteractorStyle, vtkInteractorStyleImage);
-    void OnLeftButtonDown() override {}
-    void OnLeftButtonUp() override {}
-    void OnRightButtonDown() override {}
-    void OnRightButtonUp() override {}
-    void OnChar() override {}   // no 'r'/'w'/… shortcuts while drawing
-};
-vtkStandardNewMacro(DrawingToolInteractorStyle);
-}  // namespace
 
 void vtkWindowCube::setInteractorStyleRegion()
 {

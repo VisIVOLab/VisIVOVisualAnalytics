@@ -7,6 +7,7 @@
 // a green isosurface overlay showing the selected object. No coordinates, no box.
 
 #include "vtkWindowCube.h"
+#include "DrawingToolInteractorStyle.h"
 #include "CubeLodVolumes.h"
 
 #include "theme/ToolDialogStyle.h"
@@ -33,7 +34,6 @@
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkImageData.h>
 #include <vtkInteractorStyleImage.h>
-#include <vtkInteractorStyleUser.h>
 #include <vtkPointData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
@@ -1404,9 +1404,10 @@ void vtkWindowCube::setLassoEditActive(bool on)
         // Neutralise the image style's colour-range drag while drawing (a tiny
         // press-drag would otherwise change the range) — set it on THIS interactor
         // directly so the restore later hits the same one regardless of view swaps.
+        // Wheel zoom and middle-drag pan stay, as with any other drawing tool.
         {
-            vtkNew<vtkInteractorStyleUser> userStyle;
-            iren->SetInteractorStyle(userStyle);
+            vtkNew<DrawingToolInteractorStyle> drawing;
+            iren->SetInteractorStyle(drawing);
         }
         if (!this->m_lassoEditClickTag)
             this->m_lassoEditClickTag = iren->AddObserver(

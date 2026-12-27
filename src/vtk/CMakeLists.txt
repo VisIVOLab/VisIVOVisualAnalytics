@@ -19,6 +19,8 @@ add_library(visivo_shared_vtk STATIC
         ${PROJECT_SOURCE_DIR}/src/vtk/ColorMaps.h
         ${PROJECT_SOURCE_DIR}/src/vtk/SequentialColorTables.h
         ${PROJECT_SOURCE_DIR}/src/vtk/LutScale.cpp
+        ${PROJECT_SOURCE_DIR}/src/vtk/DrawingToolInteractorStyle.cpp
+        ${PROJECT_SOURCE_DIR}/src/vtk/DrawingToolInteractorStyle.h
         ${PROJECT_SOURCE_DIR}/src/vtk/LutWindowLevelStyle.cpp
         ${PROJECT_SOURCE_DIR}/src/vtk/LutWindowLevelStyle.h
         ${PROJECT_SOURCE_DIR}/src/vtk/WindowLevelDrag.h
