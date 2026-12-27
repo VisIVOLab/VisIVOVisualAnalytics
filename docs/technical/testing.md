@@ -46,6 +46,7 @@ tests/
   test_open_job_merge.cpp          # 13 — "Last 5 jobs" with the client's own opens merged in
   test_task_quit_drain.cpp         # 25 — quitting cancels every followed task and waits for it
   test_system_quit_redirect.cpp    #  4 — only the platform's own Quit goes the Quit menu's way
+  test_quit_watchdog.cpp           #  3 — the bound on the exit: deadline, never extended, disarm
   test_layer_card_geometry.cpp     #  8 — layer-card hit rectangles in the image viewer
   test_region_readout.cpp          #  8 — what a region reports, and in which units
   test_backend_url_locality.cpp    # 13 — whether a backend URL is served by this machine
@@ -105,6 +106,9 @@ the event loops of every later class in `VisIVOTests`. It checks that a backend
 task created, or followed, on the application thread while the application
 quits is still cancelled on the backend: exactly one `DELETE` must reach a
 loopback stand-in backend (exit code 77, skipped, when there is no loopback).
+Its `VisIVOQuitExitStalledPool` and `VisIVOQuitExitStalledStatic` runs leave a
+thread-pool job, or a static destructor, that never ends, and pass when the
+quit watchdog ends the process and names that step.
 
 `VisIVOSizeSliderDrag` runs `VisIVOSizeSliderDragTest`, the one executable that
 links Qt::Widgets. It builds a window's real form with uic

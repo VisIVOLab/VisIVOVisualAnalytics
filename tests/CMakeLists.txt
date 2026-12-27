@@ -52,6 +52,7 @@ add_library(visivo_test_support STATIC
     ${VISIVO_ROOT}/src/app/BackendClient_Products.cpp
     ${VISIVO_ROOT}/src/thirdparty/qrcodegen/qrcodegen.cpp
     ${VISIVO_ROOT}/src/app/BackendUrl.cpp
+    ${VISIVO_ROOT}/src/app/QuitWatchdog.cpp
     ${VISIVO_ROOT}/src/auth/OidcPkce.cpp
     ${VISIVO_ROOT}/src/app/LaunchOptions.cpp
     ${VISIVO_ROOT}/src/app/RecentDatasetsManager.cpp
@@ -441,6 +442,8 @@ add_executable(VisIVOTests
     test_open_job_merge.cpp
     TestTaskQuitDrain.h
     test_task_quit_drain.cpp
+    TestQuitWatchdog.h
+    test_quit_watchdog.cpp
     TestVelocityLodGeometry.h
     test_velocity_lod_geometry.cpp
     TestSolidSplats.h
@@ -544,6 +547,12 @@ set_tests_properties(VisIVOQuitExitRenderSessions PROPERTIES SKIP_RETURN_CODE 77
 add_test(NAME VisIVOQuitExitRenderSessionsAboutToQuit
          COMMAND VisIVOQuitExitTest --render-sessions-about-to-quit)
 set_tests_properties(VisIVOQuitExitRenderSessionsAboutToQuit PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+add_test(NAME VisIVOQuitExitStalledPool COMMAND VisIVOQuitExitTest --stalled-pool)
+set_tests_properties(VisIVOQuitExitStalledPool PROPERTIES TIMEOUT 30
+                     PASS_REGULAR_EXPRESSION "stalled in: application teardown")
+add_test(NAME VisIVOQuitExitStalledStatic COMMAND VisIVOQuitExitTest --stalled-static)
+set_tests_properties(VisIVOQuitExitStalledStatic PROPERTIES TIMEOUT 30
+                     PASS_REGULAR_EXPRESSION "stalled in: static destructors")
 
 # ── Widget tests ─────────────────────────────────────────────────────────────
 # A process of its own that links QtWidgets (VisIVOTests deliberately does

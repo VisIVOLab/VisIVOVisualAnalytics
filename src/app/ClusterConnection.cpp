@@ -646,6 +646,6 @@ void ClusterConnection::stopAndWait()
     // The scancel can take 20 s on a slow frontend; the tunnel's end 3 s.
     QEventLoop loop;
     QObject::connect(this, &ClusterConnection::stopped, &loop, &QEventLoop::quit);
-    QTimer::singleShot(45000, &loop, &QEventLoop::quit);
+    QTimer::singleShot(kStopWaitMs, &loop, &QEventLoop::quit);
     loop.exec();
 }

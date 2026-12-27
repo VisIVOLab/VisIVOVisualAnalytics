@@ -2,6 +2,7 @@
 #include "Version.h"
 #include "app/BackendClient.h"
 #include "app/BackendLauncher.h"
+#include "app/QuitWatchdog.h"
 #include "app/TaskQuitDrain.h"
 #include "gui/SystemQuitRedirect.h"
 #include "app/BackendUrl.h"
@@ -496,7 +497,12 @@ int main(int argc, char *argv[])
         vtkOutputWindow::SetInstance(qtOut);
     }
 
+    // These name what comes after them when they are destroyed, for the report
+    // of an exit that stalled (QuitWatchdog.h).
+    const visivo::QuitStage atStatics("static destructors");
     QApplication app(argc, argv);
+    const visivo::QuitStage atApplication("application teardown (thread pools, widgets)");
+    visivo::QuitWatchdog::instance().setLogPath(visivo::quitStallLogPath());
     // Before any other aboutToQuit handler (they run in the order connected:
     // the cluster connection closes its tunnel on it): every followed backend
     // task is cancelled, and its worker waited for, while the application
@@ -723,16 +729,36 @@ int main(int argc, char *argv[])
     if (remoteBackend)
         launcher.setRemoteBackendName(remoteBackend->name);
 
+    // The way out from here on: what must not be lost is done first, then the
+    // teardown gets a bounded time, whatever in it never ends (#1096).
+    const auto leave = [&launcher, &cluster](int code) {
+        // Only still to do when the event loop never ran (Quit at the startup
+        // dialog): aboutToQuit has cancelled the job otherwise. Its own wait is
+        // bounded, and longer than what follows.
+        if (cluster)
+            cluster->stopAndWait();
+        visivo::QuitWatchdog &watchdog = visivo::QuitWatchdog::instance();
+        watchdog.setStage("settings save and backend stop");
+        watchdog.arm(std::chrono::milliseconds(visivo::kQuitTeardownBudgetMs));
+        // Written now, not by a destructor the exit might not reach.
+        visivo::syncSettingsForQuit();
+        launcher.cancel();
+        launcher.stopBackendProcess();
+        watchdog.setStage("window teardown");
+        return code;
+    };
+
     // ── Startup dialog ────────────────────────────────────────────────────────
     // Drives the backend + auth sequence before the main window is shown.
     // Creates MainWindow only after everything is ready.
     StartupDialog startup(&launcher, noAutostart);
     if (startup.exec() != QDialog::Accepted) {
         // User clicked Quit or startup failed unrecoverably.
-        return 0;
+        return leave(0);
     }
 
     // ── Main window ───────────────────────────────────────────────────────────
+    const visivo::QuitStage atStartup("startup dialog and backend launcher teardown");
     MainWindow w;
     // The Dock's Quit (and any system quit) the way the Quit menu goes: the
     // question, then exitApplication's cancel-and-wait. Left to Qt it closed
@@ -769,5 +795,5 @@ int main(int argc, char *argv[])
         });
     }
 
-    return QApplication::exec();
+    return leave(QApplication::exec());
 }

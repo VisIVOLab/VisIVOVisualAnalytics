@@ -2,6 +2,7 @@
 #include "ToolRunStrip.h"
 #include "ui_MainWindow.h"
 #include "StatusMessageRoom.h"
+#include "app/QuitWatchdog.h"
 #include "app/TaskQuitDrain.h"
 
 #include "AboutDialog.h"
@@ -10,6 +11,7 @@
 #include "RunLogPlotDialog.h"
 #include "app/BackendClient.h"
 #include "app/BackendClientFactory.h"
+#include "app/ClusterConnection.h"
 #include "app/SampClient.h"
 #include "app/SampMessageHandler.h"
 #include "app/RecentDatasetsManager.h"
@@ -802,9 +804,18 @@ void MainWindow::exitApplication()
     // individual closeEvent busy-guards ("Loading image…", "Computing moment…"
     // etc.) cannot block the shutdown.  hide() never sends a QCloseEvent.
     //
-    // BackendLauncher lives on main()'s stack; its destructor runs as soon as
-    // QCoreApplication::exec() returns, terminating the backend process cleanly.
+    // BackendLauncher lives on main()'s stack: main stops the backend as soon as
+    // QCoreApplication::exec() returns, before anything is torn down.
     // A window on a cluster cancels its job on aboutToQuit (main.cpp).
+    // From here the process ends, whatever stalls (#1096): the drain and a
+    // cluster's cancel keep their own bounds, inside this one.
+    const Settings::SessionBackend *session = Settings::sessionBackend();
+    visivo::syncSettingsForQuit();
+    visivo::QuitWatchdog &watchdog = visivo::QuitWatchdog::instance();
+    watchdog.setStage("backend work cancellation and event loop end");
+    watchdog.arm(std::chrono::milliseconds(
+            visivo::kQuitDrainTimeoutMs + visivo::kQuitTeardownBudgetMs
+            + (session && session->ownsClusterJob ? ClusterConnection::kStopWaitMs : 0)));
     const auto topLevel = QApplication::topLevelWidgets();
     for (QWidget *w : topLevel)
         w->hide();

@@ -224,6 +224,7 @@ For long-running operations the backend supports a task queue:
 - `visivo::followBackendTask()` (`src/app/BackendTaskFollow.h`) polls `GET /v1/tasks/{id}` with back-off and no time limit, and cancels the task on abort
 - moments, moment FITS exports, PV diagrams and the decompression of a compressed FITS before it opens use this path; source finders use the same loop through `FinderTaskRun`
 - on quit, `TaskQuitDrain` (`src/app/TaskQuitDrain.h`) aborts every followed task and waits, with a bound, until each `DELETE` has gone out, while the application object still exists
+- the exit as a whole is bounded by `QuitWatchdog` (`src/app/QuitWatchdog.h`): armed at the confirmation (`MainWindow::exitApplication`) and again, shorter, when the event loop ends (`main.cpp`, after the settings are synced and the local backend stopped), it ends the process if a teardown step never finishes (a thread pool joined by `~QApplication`, a static destructor) and names that step in `~/VisIVO Visual Analytics/quit-stall.log`
 
 ---
 

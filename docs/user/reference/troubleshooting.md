@@ -216,6 +216,15 @@ Open the other cubes first, then press *Refresh list* in the block. Cubes of a
 different shape are disabled (hover a row for its shape), and the same file
 opened twice is listed once.
 
+### The application took long to close
+
+After you confirm the quit, the application ends in any case: a step of the exit
+that does not finish is cut off (at most about 40 seconds after the
+confirmation, 20 seconds once the windows' teardown has started; 45 seconds more
+for a window that has to cancel a cluster job). When that happens a line is added to
+`VisIVO Visual Analytics/quit-stall.log` in your home folder, naming the step.
+Attach it to a report.
+
 ## Reporting an issue
 
 Include:
