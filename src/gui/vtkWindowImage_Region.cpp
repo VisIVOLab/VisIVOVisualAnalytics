@@ -425,16 +425,6 @@ void vtkWindowImage::finishRegionInteraction()
     if (this->m_annotPlaceMode != AnnotPlaceMode::None)
         return;
 
-    // A drag that began outside the data has no draft: say why nothing came of it (#1115).
-    if (this->m_regionOutsidePress.pending()) {
-        const int *release = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition();
-        const auto point = release ? this->regionViewPoint(release[0], release[1]) : std::nullopt;
-        if (point && this->m_regionOutsidePress.release(*point))
-            this->statusBar()->showMessage(outsideDataMessage(), 4000);
-        this->m_regionOutsidePress.reset();
-        return;
-    }
-
     if (this->isBusy() || this->regionMode == RegionMode::None || !this->regionDragging) {
         return;
     }
@@ -523,6 +513,20 @@ void vtkWindowImage::finishRegionInteraction()
     if (id > 0)
         this->analyzeRegion(id);
     ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::reportRegionDragOutsideData()
+{
+    // A drag that began outside the data has no draft: say why nothing came of it (#1115).
+    // On the left release only: a right press or a double click must not end the wait.
+    if (!this->m_regionOutsidePress.pending())
+        return;
+    const int *release = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition();
+    const auto point = release ? this->regionViewPoint(release[0], release[1]) : std::nullopt;
+    const QString note = point ? this->m_regionOutsidePress.release(*point) : QString();
+    this->m_regionOutsidePress.reset();
+    if (!note.isEmpty())
+        this->statusBar()->showMessage(note, 4000);
 }
 
 void vtkWindowImage::setRegionMode(RegionMode mode, bool active)

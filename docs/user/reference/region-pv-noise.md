@@ -51,9 +51,11 @@ A region drawn by dragging (box, circle, annulus, line) needs a drag of at least
 few screen pixels: a plain click adds nothing. A left press made while the middle or
 right button is held is ignored.
 
-A drag or click starts a region only on the data. When all that was drawn lies outside
-it, the status line says so and nothing is added; a press outside followed by a drag
-into the data adds nothing either.
+A drag or click starts a region only on the data. A press outside it adds nothing, and the
+status line says why: *The region lies outside the data* when all that was drawn is
+outside, *The region starts outside the data* for a drag that began outside and reached
+into it. In the image viewer a first ruler or angle click outside the data says the same
+of the ruler or angle.
 
 | Action | Effect |
 |---|---|

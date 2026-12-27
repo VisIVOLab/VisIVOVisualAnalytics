@@ -346,6 +346,7 @@ private slots:
     void setInteractorStyleRegion();
     void toggleProbeFreeze();
     void finishRegionInteraction();
+    void reportRegionDragOutsideData();
     /// Double-click on the image: if a catalogue source is under the cursor,
     /// select it and zoom to it (the table's double-click already did this).
     void zoomToCatalogueSourceUnderCursor();

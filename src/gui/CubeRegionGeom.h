@@ -137,8 +137,8 @@ inline std::array<int, 4> polygonBounds(const std::vector<std::array<int, 2>> &v
 }
 
 // ── Regions drawn outside the data (#1115) ───────────────────────────────────
-// A press outside the data starts no region. When all that was drawn is outside,
-// the window says so; one that reaches into the data stays silent.
+// A press outside the data starts no region, and the window says why: at once for
+// a click tool, on the release for a drag one.
 
 enum class RegionPlacement { Inside, PartlyOutside, WhollyOutside };
 
@@ -216,10 +216,17 @@ inline RegionPlacement dragPlacement(RegionGesture gesture, const ViewPoint &pre
     return regionPlacement({ a[0] - r, a[0] + r, a[1] - r, a[1] + r }, e);
 }
 
-/// The one wording of the refusal, in every 2-D view.
+/// The refusal of a shape with nothing on the data, in every 2-D view.
 inline QString outsideDataMessage()
 {
     return QStringLiteral("The region lies outside the data; nothing was added.");
+}
+
+/// The refusal of a gesture that began off the data, whatever it reaches. @p what
+/// names it where it is not a region (a ruler, an angle).
+inline QString startsOutsideDataMessage(const QString &what = QStringLiteral("region"))
+{
+    return QStringLiteral("The %1 starts outside the data; nothing was added.").arg(what);
 }
 
 /// The presses with a region tool armed that found no data, for a window to report.
@@ -245,15 +252,19 @@ public:
     /// A drag tool's press is waiting for its release.
     bool pending() const { return m_drag.has_value(); }
 
-    /// The release of that press: true when the drag drew a shape wholly outside the
-    /// data. A press and release too close to be a drag draw nothing and say nothing.
-    bool release(const ViewPoint &point)
+    /// The release of that press: what to say of the shape the drag drew, wholly
+    /// outside the data or only begun there. Empty (say nothing) without a waiting
+    /// press, and for a press and release too close to be a drag.
+    QString release(const ViewPoint &point)
     {
         const auto drag = std::exchange(m_drag, std::nullopt);
-        return drag
-                && visivo::annot::isDrag(drag->second.display[0], drag->second.display[1],
-                                         point.display[0], point.display[1])
-                && dragPlacement(drag->first, drag->second, point) == RegionPlacement::WhollyOutside;
+        if (!drag
+            || !visivo::annot::isDrag(drag->second.display[0], drag->second.display[1],
+                                      point.display[0], point.display[1]))
+            return {};
+        return dragPlacement(drag->first, drag->second, point) == RegionPlacement::WhollyOutside
+                ? outsideDataMessage()
+                : startsOutsideDataMessage();
     }
 
     void reset() { m_drag.reset(); }

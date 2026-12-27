@@ -272,15 +272,27 @@ void TestCubeRegionGeom::outside_drags()
     // Wholly outside: said on the release, and only once.
     QVERIFY(!press.press(RegionGesture::Box, at(110, 10), false));
     QVERIFY(press.pending());
-    QVERIFY(press.release(at(140, 30)));
+    QCOMPARE(press.release(at(140, 30)), outsideDataMessage());
     QVERIFY(!press.pending());
-    QVERIFY(!press.release(at(140, 30)));
-    // Reaching into the data: silent, as before.
+    QCOMPARE(press.release(at(140, 30)), QString());
+    // Begun outside, ending on the data: nothing is added either, for another reason.
+    for (const auto gesture :
+         { RegionGesture::Box, RegionGesture::Segment, RegionGesture::Circle }) {
+        press.press(gesture, at(110, 10), false);
+        QCOMPARE(press.release(at(50, 30)), startsOutsideDataMessage());
+    }
+    // Both ends outside but the box covers the data: the same.
+    press.press(RegionGesture::Box, at(-10, -10), false);
+    QCOMPARE(press.release(at(120, 70)), startsOutsideDataMessage());
+    // A click or a tiny drag: silent.
     press.press(RegionGesture::Box, at(110, 10), false);
-    QVERIFY(!press.release(at(50, 30)));
-    // A click, not a drag: silent.
+    QCOMPARE(press.release(at(111, 10)), QString());
+    // Cancelled (Esc): silent.
     press.press(RegionGesture::Box, at(110, 10), false);
-    QVERIFY(!press.release(at(111, 10)));
+    press.reset();
+    QCOMPARE(press.release(at(50, 30)), QString());
+    QCOMPARE(startsOutsideDataMessage(QStringLiteral("ruler")),
+             QStringLiteral("The ruler starts outside the data; nothing was added."));
     // A press in the data replaces what was waiting.
     press.press(RegionGesture::Circle, at(150, 10), false);
     press.press(RegionGesture::Circle, at(10, 10), false);

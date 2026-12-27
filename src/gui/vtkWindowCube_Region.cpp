@@ -192,9 +192,10 @@ void vtkWindowCube::finishRegionDraft()
         vtkRenderWindow *drawnOn = this->regionDraftWin();
         const int *release = drawnOn ? drawnOn->GetInteractor()->GetEventPosition() : nullptr;
         const auto point = release ? this->regionViewPoint(release[0], release[1]) : std::nullopt;
-        if (point && this->m_regionOutsidePress.release(*point))
-            this->statusBar()->showMessage(outsideDataMessage(), 4000);
+        const QString note = point ? this->m_regionOutsidePress.release(*point) : QString();
         this->m_regionOutsidePress.reset();
+        if (!note.isEmpty())
+            this->statusBar()->showMessage(note, 4000);
         return;
     }
 

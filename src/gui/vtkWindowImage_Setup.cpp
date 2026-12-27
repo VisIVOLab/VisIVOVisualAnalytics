@@ -257,6 +257,8 @@ void vtkWindowImage::setupRenderer()
         win->GetInteractor()->AddObserver(event, this, &vtkWindowImage::annotationPointerEvent);
     win->GetInteractor()->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
                                       &vtkWindowImage::finishRegionInteraction);
+    win->GetInteractor()->AddObserver(vtkCommand::LeftButtonReleaseEvent, this,
+                                      &vtkWindowImage::reportRegionDragOutsideData);
     win->GetInteractor()->AddObserver(vtkCommand::RightButtonPressEvent, this,
                                       &vtkWindowImage::finishRegionInteraction);
     win->GetInteractor()->AddObserver(vtkCommand::LeftButtonDoubleClickEvent, this,
