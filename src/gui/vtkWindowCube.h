@@ -4079,7 +4079,10 @@ protected:
     bool m_isoThroughMask{ false }; ///< the surface last asked for is of the masked voxels
     bool m_isoRerunPending{ false };       ///< asked again while the local (ROI) compute ran
     QVector<double> m_isoDrawnValues;      ///< the level of each drawn surface, ascending
-    QColor m_isoSingleColour{ 255, 128, 255 };   ///< the single surface's colour while levels are in use
+    /// The single surface's colour (*Surface color*), kept while levels are in use and sent to
+    /// the Remote session, which draws that one surface.
+    QColor m_isoSingleColour{ 255, 128, 255 };
+    void pushIsoColourToRemote();
     QPointer<IsoLegend> m_isoLegend;
     QPointer<QWidget> m_isoLevelsRow;
     bool isoLevelsActive() const { return !m_isoLevels.isEmpty(); }

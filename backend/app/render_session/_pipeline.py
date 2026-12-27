@@ -23,6 +23,7 @@ from ._common import (
     _parse_tf_points,
     camera_preset,
     logger,
+    parse_hex_color,
     set_camera,
     zoom_camera,
 )
@@ -171,6 +172,7 @@ class PipelineMixin:
         ``{"type": "set_lut",            "name": str}``         — volume LUT
         ``{"type": "set_slice_lut",      "name": str}``         — cutting-plane LUT
         ``{"type": "set_threshold",      "value": float}``      — opacity ramp anchor
+        ``{"type": "set_iso_color",      "color": "#rrggbb"}``  — the isosurface's colour
         ``{"type": "set_blend_mode",     "mode":  int}``        — 0/1/2
         ``{"type": "set_cutting_plane",  "visible": bool,
                                           "opacity": float,
@@ -279,6 +281,8 @@ class PipelineMixin:
             self._set_log_scalars_on_thread(False)
             self.view = SessionViewState(width=keep_w, height=keep_h,
                                           vmin=self._vmin, vmax=self._vmax,
+                                          # A look, not a view state: the actor keeps it.
+                                          iso_color=self.view.iso_color,
                                           threshold=(self._default_threshold
                                                      if self._default_threshold is not None
                                                      else self._vmin + 0.03 * (self._vmax - self._vmin)),
@@ -345,6 +349,16 @@ class PipelineMixin:
             self._threshold_from_client = True
             self.view.threshold = float(command.get("value", self._threshold_or_vmin()))
             self._rebuild_volume_tfs_on_thread()
+            self.request_idr()
+        elif ctype == "set_iso_color":
+            color = parse_hex_color(command.get("color"))
+            if color is None:
+                logger.warning("[render-session %s] set_iso_color refused: %r",
+                               self.session_id, command.get("color"))
+                return
+            self.view.iso_color = color
+            if self._iso_actor is not None:
+                self._iso_actor.GetProperty().SetColor(*color)
             self.request_idr()
         elif ctype == "set_default_mask":
             # The default line mask of a spectral-line cube (issue #755).
