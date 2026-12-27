@@ -434,19 +434,19 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     // the sampled floor on the very next channel — the linear path already
     // follows the data slice by slice, so the log path does too. A slice with no
     // positive values keeps the floor already in force.
-    if (backdrop || this->m_sliceRangeLocked) {
-        // One colour scale for every channel (see m_sliceRangeLocked): the range
-        // in force stays, so channel maps compare by colour. (Under a backdrop
-        // the range is the map's.)
-    } else if (this->m_sliceScaleMode == LutScale::Mode::Log) {
-        const double floorValue = LutScale::sampledPositiveFloor(img);
-        const double lo = (floorValue > 0.0) ? floorValue
-                                             : this->lutSlice->GetTableRange()[0];
-        LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo,
-                           std::max(result.imageRange[1], lo * (1.0 + 1e-6)));
-    } else {
-        LutScale::setRange(this->lutSlice, this->m_sliceScaleMode,
-                           result.imageRange[0], result.imageRange[1]);
+    // Under log the low end is recomputed from the new pixels (followChannelRange).
+    this->m_planeColours.setChannel(result.imageData);   // the 3-D plane: always the channel
+    if (backdrop) {
+        // The slice's range is the map's; the plane's table is the channels' own.
+        if (!this->m_sliceRangeLockedBeforeBackdrop)
+            followChannelRange(this->m_planeColours.table(), this->m_sliceScaleBeforeBackdrop,
+                               result.imageData, result.imageRange[0], result.imageRange[1]);
+        this->refreshCuttingPlaneColours();
+    } else if (!this->m_sliceRangeLocked) {
+        // Locked, one colour scale serves every channel: the range in force stays, so channel
+        // maps compare by colour.
+        followChannelRange(this->lutSlice, this->m_sliceScaleMode, img, result.imageRange[0],
+                           result.imageRange[1]);
     }
     if (!backdrop)
         this->syncSliceClipFields();   // the Display panel's Clip shows the range now in force

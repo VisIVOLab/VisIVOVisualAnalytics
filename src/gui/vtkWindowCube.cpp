@@ -1882,7 +1882,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // (e.g. inside setupCubeRenderer) feeds the first 3D Render a broken
     // texture and the entire scene fails to draw.
     this->remoteCuttingPlaneTexture = vtkSmartPointer<vtkTexture>::New();
-    this->remoteCuttingPlaneTexture->SetInputConnection(this->sliceColors->GetOutputPort());
+    this->remoteCuttingPlaneTexture->SetInputConnection(this->m_planeColours.outputPort());
     this->remoteCuttingPlaneTexture->InterpolateOn();
     this->remoteCuttingPlaneTexture->RepeatOff();
     this->remoteCuttingPlaneActor->SetTexture(this->remoteCuttingPlaneTexture);
@@ -3873,20 +3873,14 @@ void vtkWindowCube::applySliceLutByName(const QString &name)
     const double *r = this->lutSlice->GetTableRange();
     LutScale::build(this->lutSlice, stdName, this->m_sliceScaleMode, r[0], r[1],
                     this->m_sliceScaleGamma);
-    if (this->m_sliceInvert) {
-        // §5.4 Invert: reverse the colour ramp in place (range/stretch unchanged).
-        const int n = this->lutSlice->GetNumberOfTableValues();
-        std::vector<std::array<double, 4>> tmp(n);
-        for (int i = 0; i < n; ++i)
-            this->lutSlice->GetTableValue(i, tmp[i].data());
-        for (int i = 0; i < n; ++i)
-            this->lutSlice->SetTableValue(i, tmp[n - 1 - i].data());
-    }
+    if (this->m_sliceInvert)
+        invertTable(this->lutSlice);   // §5.4 Invert (range/stretch unchanged)
     this->lutSlice->Modified();
 
     // A streamed view colours its cutting plane on the backend: it takes the name too
     // (from the 2-D Display's picker, the plane's, and the editor).
-    if (this->m_effectiveRenderMode == RenderMode::Remote) {
+    if (this->m_effectiveRenderMode == RenderMode::Remote
+        && this->m_sliceBackdropProductId.isEmpty()) {   // a map's colours are not the plane's
         QVariantMap cmd;
         cmd[u"type"_s] = u"set_slice_lut"_s;
         cmd[u"name"_s] = name;
@@ -4985,8 +4979,7 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     // m_codeBunit stays the header's own spelling, the one the backend matches.
     m_brightnessUnit = visivo::units::prettyUnit(m_brightnessUnit);
     m_intensityUnitNote = note;
-    if (this->m_sliceBar)
-        this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
+    this->refreshSliceBarTitle();   // the bar's title carries the unit
     if (this->m_volumeColorbar)
         this->m_volumeColorbar->setTitle(this->volumeBarTitle());
     if (unitChanged && !m_simulationVolume)
@@ -7244,9 +7237,10 @@ void vtkWindowCube::updateVolumeBar()
     state.cuttingPlaneShown = this->actionShowCuttingPlane && this->actionShowCuttingPlane->isChecked();
     // The plane of a streamed view is coloured on the backend, over its own cube-wide range
     // that this client does not hold: the local slice's table would label it wrongly.
-    state.sliceRangeKnown = this->m_sliceBar && this->lutSlice
+    state.sliceRangeKnown = this->m_sliceBar && this->m_planeColours.table()
             && this->m_effectiveRenderMode != RenderMode::Remote
-            && this->lutSlice->GetRange()[1] > this->lutSlice->GetRange()[0];
+            && this->m_planeColours.table()->GetRange()[1]
+                    > this->m_planeColours.table()->GetRange()[0];
     const auto content = visivo::colourbar::bar3dContent(state);
     if (content == visivo::colourbar::Bar3dContent::None) {
         this->m_volumeColorbar->hide();
@@ -7257,6 +7251,9 @@ void vtkWindowCube::updateVolumeBar()
         // The slice's own bar, as it is (its map, scale and range; the room it keeps for
         // its labels too, so this bar does not change width from channel to channel),
         // saying what it colours and with no threshold: the plane has none.
+        // While the slice wears a map its bar is the map's: the plane's is made from its own
+        // table, the channels'.
+        const bool wearingMap = !this->m_sliceBackdropProductId.isEmpty();
         this->m_sliceBar->ensureCurrent();
         VolumeColorbar::Look look = this->m_sliceBar->bar()->look();
         // What the strip decided for this bar, not the slice's.
@@ -7266,7 +7263,17 @@ void vtkWindowCube::updateVolumeBar()
         look.note = u"cutting plane"_s;
         look.threshold.reset();
         look.thresholdCaption.clear();
+        if (const auto hull = this->volumeDataRange(); wearingMap && hull)
+            look.labelReserve = visivo::colourbar::labelReserve(
+                    hull->first, hull->second,
+                    [fm = QFontMetrics(VolumeColorbar::barFont())](const QString &t) {
+                        return fm.horizontalAdvance(t);
+                    });
         this->m_volumeColorbar->setLook(look);
+        if (wearingMap)
+            LutColourBar::showTable(*this->m_volumeColorbar, this->m_planeColours.table(),
+                                    this->m_sliceScaleBeforeBackdrop,
+                                    this->m_sliceGammaBeforeBackdrop);
         this->m_volumeColorbar->show();
         this->refreshFieldBars3d();
         return;
@@ -8755,6 +8762,13 @@ void vtkWindowCube::onSliceLutEdited(LUTCustomizerWidget *editor)
     // would leave m_activeSliceLutName stale and broadcast the old
     // colormap.
     if (this->m_lutCustomizerTargetsSlice && this->lutSlice) {
+        if (editor->rangeEdited()) {
+            this->m_backdropRangeFollows = false;   // a range chosen for the map on the slice
+        } else {
+            // A new stretch may have floored the range: the editor did that, not the user.
+            const double *r = this->lutSlice->GetTableRange();
+            this->m_backdropInstalledRange = { r[0], r[1] };
+        }
         const std::string nm = this->lutSlice->GetObjectName();
         if (!nm.empty())
             this->m_activeSliceLutName = QString::fromStdString(nm);
@@ -10075,7 +10089,14 @@ bool vtkWindowCube::anchorSliceLogFloor(LutScale::Mode mode)
     if (!(floorValue > 0.0))
         return false;
     const double *cur = this->lutSlice->GetTableRange();
+    // A map's range floored by the stretch is still the one it came with (no user chose it).
+    const bool installed = cur[0] == this->m_backdropInstalledRange[0]
+            && cur[1] == this->m_backdropInstalledRange[1];
     this->lutSlice->SetTableRange(floorValue, std::max(cur[1], floorValue * (1.0 + 1e-6)));
+    if (installed) {
+        const double *now = this->lutSlice->GetTableRange();
+        this->m_backdropInstalledRange = { now[0], now[1] };
+    }
     return true;
 }
 
@@ -10125,6 +10146,7 @@ void vtkWindowCube::applySliceDisplayRange(double lo, double hi)
     LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
     this->lutSlice->Build();
     this->setSliceRangeLocked(true);   // a chosen range must survive the next channel
+    this->m_backdropRangeFollows = false;   // …and a recompute of the map on the slice
     this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
     if (this->sliceWin)
         this->sliceWin->Render();
@@ -10341,7 +10363,7 @@ bool vtkWindowCube::ensureSliceForTools()
     if (Pane2DView *pv = m_paneViews[slot]; pv && pv->lutInitialized()) {
         m_pendingBackdropLook = { true, pv->colorMapName(), pv->scale(), pv->gamma(),
                                   pv->invert(), pv->clampOutliers(), pv->rangeMin(),
-                                  pv->rangeMax() };
+                                  pv->rangeMax(), m_paneRange[slot].userSet };
     }
     // The slice is one view: if another visible pane shows it, the two panes swap
     // (as the pane menu does), so that pane gets the map and none goes blank.
@@ -10457,6 +10479,7 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
         }
         if (!this->m_sliceLutNameBeforeBackdrop.isEmpty())
             applySliceLutByName(this->m_sliceLutNameBeforeBackdrop);
+        this->m_planeColours.followSlice();   // one table again, now the channel's is back
         this->setSliceRangeLocked(this->m_sliceRangeLockedBeforeBackdrop);
         if (this->channelOverlay)
             for (ChannelOverlay *co : this->channelOverlays())
@@ -10481,6 +10504,7 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
             this->m_sliceScaleBeforeBackdrop = this->m_sliceScaleMode;
             this->m_sliceGammaBeforeBackdrop = this->m_sliceScaleGamma;
             this->m_sliceInvertBeforeBackdrop = this->m_sliceInvert;
+            this->m_planeColours.keepChannelLook();   // before the map's look goes on
         }
         m_sliceBackdropProductId = productId;
         this->m_slice2dLoadingActor->VisibilityOff();
@@ -10494,16 +10518,12 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
         this->m_sliceScaleMode = look.valid ? look.scale : it->scaleMode;
         this->m_sliceScaleGamma = look.valid ? look.gamma : it->gamma;
         this->m_sliceInvert = look.valid && look.invert;
-        double lo = look.valid ? look.lo : it->imageRange[0];
-        double hi = look.valid ? look.hi : it->imageRange[1];
+        const double lo = look.valid ? look.lo : it->imageRange[0];
+        const double hi = look.valid ? look.hi : it->imageRange[1];
         const QString lutName = look.valid && !look.lutName.isEmpty() ? look.lutName : it->lutName;
         const bool clamp = look.valid ? look.clamp : it->clampOutliers;
-        if (this->m_sliceScaleMode == LutScale::Mode::Log && !(lo > 0.0)) {
-            const double floorValue = LutScale::sampledPositiveFloor(it->imageData);
-            lo = floorValue > 0.0 ? floorValue : hi * 1e-6;
-        }
-        if (this->lutSlice && std::isfinite(lo) && std::isfinite(hi) && hi > lo)
-            LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
+        this->installBackdropRange(it->imageData, lo, hi);
+        this->m_backdropRangeFollows = !look.userRange;
         if (!lutName.isEmpty())
             applySliceLutByName(lutName);
         if (this->lutSlice) {
@@ -10519,6 +10539,7 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
         if (this->channelOverlay2d)
             this->channelOverlay2d->hide();
     }
+    this->refreshSliceBarTitle();
     // With or without the channel bar the slice keeps a different bottom margin.
     this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
     if (this->lutSlice)
@@ -10538,6 +10559,34 @@ void vtkWindowCube::setSliceBackdrop(const QString &productId)
         refreshPaneChrome();
         updateDisplaySectionForActivePane();
     }
+}
+
+void vtkWindowCube::installBackdropRange(vtkImageData *map, double lo, double hi)
+{
+    if (!this->lutSlice)
+        return;
+    if (this->m_sliceScaleMode == LutScale::Mode::Log && !(lo > 0.0)) {
+        const double floorValue = LutScale::sampledPositiveFloor(map);
+        lo = floorValue > 0.0 ? floorValue : hi * 1e-6;
+    }
+    if (std::isfinite(lo) && std::isfinite(hi) && hi > lo)
+        LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, lo, hi);
+    const double *r = this->lutSlice->GetTableRange();
+    this->m_backdropInstalledRange = { r[0], r[1] };
+}
+
+void vtkWindowCube::showBackdropPixels(const Product2D &map)
+{
+    this->remoteSliceDisplaySource->SetOutput(map.imageData);
+    this->remoteSliceDisplaySource->Modified();
+    this->sliceColors->SetInputData(map.imageData);
+    const double *r = this->lutSlice->GetTableRange();
+    if (this->m_backdropRangeFollows && r[0] == this->m_backdropInstalledRange[0]
+        && r[1] == this->m_backdropInstalledRange[1])
+        this->installBackdropRange(map.imageData, map.imageRange[0], map.imageRange[1]);
+    this->refreshSliceBarTitle();
+    if (this->sliceWin)
+        this->sliceWin->Render();
 }
 
 void vtkWindowCube::showActiveDisplayLUTEditor()
@@ -10612,6 +10661,10 @@ void vtkWindowCube::resetActiveDisplayLut()
             if (std::isfinite(range[0]) && std::isfinite(range[1]) && range[1] > range[0])
                 LutScale::setRange(this->lutSlice, this->m_sliceScaleMode, range[0], range[1]);
         }
+        // Back to the default: a recompute of a map on the slice brings its own again.
+        const double *now = this->lutSlice->GetTableRange();
+        this->m_backdropInstalledRange = { now[0], now[1] };
+        this->m_backdropRangeFollows = true;
         applySliceLutByName(this->m_activeSliceLutName);
         this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
         if (this->sliceWin)
@@ -12945,12 +12998,7 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
     cached.unit = unit;
     m_products2d.insert(productId, cached);   // replaces on recompute (statsComputed resets)
     if (productId == this->m_sliceBackdropProductId && cached.imageData) {
-        // The slice is showing this map as its background: show the new pixels.
-        this->remoteSliceDisplaySource->SetOutput(cached.imageData);
-        this->remoteSliceDisplaySource->Modified();
-        this->sliceColors->SetInputData(cached.imageData);
-        if (this->sliceWin)
-            this->sliceWin->Render();
+        this->showBackdropPixels(cached);   // the slice shows this map as its background
     }
     this->registerAnalysisProduct(kind, label, params, this, productId, u"image2d"_s,
                                   /*origin=*/{},
@@ -15620,12 +15668,7 @@ void vtkWindowCube::applyMomentMapResult(const MomentMapApplyResult &result)
     }
     this->m_products2d.insert(productId, cached);
     if (productId == this->m_sliceBackdropProductId && cached.imageData) {
-        // The slice is showing this map as its background: show the new pixels.
-        this->remoteSliceDisplaySource->SetOutput(cached.imageData);
-        this->remoteSliceDisplaySource->Modified();
-        this->sliceColors->SetInputData(cached.imageData);
-        if (this->sliceWin)
-            this->sliceWin->Render();
+        this->showBackdropPixels(cached);   // the slice shows this map as its background
     }
     // New pixels under a product id that survives a recompute of the same order:
     // measurements stamped with the previous generation are no longer about this
@@ -17897,6 +17940,23 @@ void vtkWindowCube::setCuttingPlaneColorMap(const QString &name)
 {
     if (name.isEmpty() || name == visivo::colourmap::moreMapsLabel())
         return;
+    if (!this->m_sliceBackdropProductId.isEmpty()) {
+        // The slice wears a map: this is the channels' colour map, which the plane shows and
+        // the slice takes back with the channel.
+        this->m_sliceLutNameBeforeBackdrop = name;
+        vtkLookupTable *plane = this->m_planeColours.table();
+        const double *r = plane->GetTableRange();
+        LutScale::build(plane, name.toStdString(), this->m_sliceScaleBeforeBackdrop, r[0], r[1],
+                        this->m_sliceGammaBeforeBackdrop);
+        if (this->m_sliceInvertBeforeBackdrop)
+            invertTable(plane);
+        plane->Modified();
+        if (this->m_effectiveRenderMode == RenderMode::Remote)
+            this->sendRemoteRenderStateCommand(
+                    { { u"type"_s, u"set_slice_lut"_s }, { u"name"_s, name } });
+        this->refreshCuttingPlaneColours();
+        return;
+    }
     // The slice's own table, exactly as the 2-D Display sets it: the slice follows, and
     // so do the strips of the panes that show it.
     this->applySliceLutByName(name);
@@ -17914,7 +17974,23 @@ void vtkWindowCube::syncCuttingPlaneLutPicker()
         return;
     const QSignalBlocker block(m_planeLutCombo);
     // A map outside the curated six is a real entry on top, as in the 2-D Display.
-    visivo::colourmap::show(m_planeLutCombo, this->m_activeSliceLutName, this->m_activeSliceLutName);
+    visivo::colourmap::show(m_planeLutCombo, this->channelLutName(), this->channelLutName());
+}
+
+void vtkWindowCube::refreshCuttingPlaneColours()
+{
+    if (this->m_volumeColorbar)
+        this->updateVolumeBar();
+    this->onSliceLutChanged();
+}
+
+void vtkWindowCube::refreshSliceBarTitle()
+{
+    if (this->m_sliceBar)
+        this->m_sliceBar->setTitle(visivo::valuetext::sliceBarTitle(
+                this->m_sliceBackdropProductId,
+                this->m_products2d.value(this->m_sliceBackdropProductId).unit,
+                this->volumeBarTitle()));
 }
 
 void vtkWindowCube::onSliceLutChanged()

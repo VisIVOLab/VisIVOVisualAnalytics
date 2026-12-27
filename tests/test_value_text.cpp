@@ -90,3 +90,18 @@ void TestValueText::theUnitIsTheSurfacesAndEmptyWithoutBunit()
              QStringLiteral("Jy/beam km/s"));
     QVERIFY(vt::unitLabel(QStringLiteral("mask"), QString(), QStringLiteral("K")).isEmpty());
 }
+
+void TestValueText::theSliceBarIsTitledByWhatTheSliceShows()
+{
+    using visivo::valuetext::mapBarTitle;
+    using visivo::valuetext::sliceBarTitle;
+    const QString cube = QStringLiteral("Jy/beam");
+    const QString moment = QStringLiteral("Jy/beam km/s");
+    // A moment as the slice's background: its unit, as on its own pane (#1094).
+    QCOMPARE(sliceBarTitle(QStringLiteral("moment0"), moment, cube), mapBarTitle(moment));
+    QCOMPARE(sliceBarTitle(QStringLiteral("moment0"), moment, cube), moment);
+    // A map with no unit is not named in the cube's.
+    QCOMPARE(sliceBarTitle(QStringLiteral("moment0"), QString(), cube), QString());
+    // Back on the channel: the cube's title.
+    QCOMPARE(sliceBarTitle(QString(), QString(), cube), cube);
+}

@@ -6,6 +6,7 @@
 #include "Bar3dPlacement.h"
 #include "ColourBarColumn.h"
 #include "ContourLayer.h"
+#include "CuttingPlaneColours.h"
 #include "LutColourBar.h"
 #include "PlotColourBar.h"
 #include "VolumeColorbar.h"
@@ -137,6 +138,7 @@ private slots:
     void everyPaneStandsItsBarsAtTheEdgeInTheSameBand();
     void theBarsFloorFollowsTheChannelStrip();
     void barsOfEqualHostsAreIdenticalWhateverTheirLabelsAndCaption();
+    void theCuttingPlaneKeepsTheChannelWhileTheSliceWearsAMap();
 };
 
 void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
@@ -1276,6 +1278,51 @@ void TestColourBarLook::barsOfEqualHostsAreIdenticalWhateverTheirLabelsAndCaptio
     QVERIFY(s3.second.first >= 0);
     QCOMPARE(s3.second.first, s2.second.first);
     QCOMPARE(s3.second.second, s2.second.second);
+}
+
+void TestColourBarLook::theCuttingPlaneKeepsTheChannelWhileTheSliceWearsAMap()
+{
+    const auto plane1x1 = [](float value) {
+        auto image = vtkSmartPointer<vtkImageData>::New();
+        image->SetDimensions(1, 1, 1);
+        image->AllocateScalars(VTK_FLOAT, 1);
+        static_cast<float *>(image->GetScalarPointer())[0] = value;
+        return image;
+    };
+    const auto red = [](CuttingPlaneColours &plane) {
+        plane.outputPort()->GetProducer()->Update();
+        auto *out = vtkImageData::SafeDownCast(
+                plane.outputPort()->GetProducer()->GetOutputDataObject(0));
+        return int(static_cast<unsigned char *>(out->GetScalarPointer())[0]);
+    };
+    // The slice's table: black to white over the channel's range.
+    vtkNew<vtkLookupTable> slice;
+    slice->SetNumberOfTableValues(256);
+    for (int i = 0; i < 256; ++i)
+        slice->SetTableValue(i, i / 255.0, i / 255.0, i / 255.0);
+    slice->SetTableRange(0.0, 1.0);
+
+    CuttingPlaneColours plane;
+    plane.setSliceTable(slice);
+    plane.setChannel(plane1x1(1.0f));
+    QCOMPARE(plane.table(), slice.Get());
+    QCOMPARE(red(plane), 255);
+
+    // A moment map goes on the slice (#1094): its range is far from the channel's.
+    plane.keepChannelLook();
+    slice->SetTableRange(0.0, 1000.0);
+    QVERIFY(plane.table() != slice.Get());
+    QCOMPARE(plane.table()->GetRange()[1], 1.0);
+    QCOMPARE(red(plane), 255);
+    // The channel steps under the map: the plane follows, on the channel's own range.
+    plane.setChannel(plane1x1(4.0f));
+    followChannelRange(plane.table(), LutScale::Mode::Linear, nullptr, 0.0, 8.0);
+    QVERIFY(std::abs(red(plane) - 128) <= 1);
+    invertTable(plane.table());
+    QVERIFY(std::abs(red(plane) - 127) <= 1);
+
+    plane.followSlice();
+    QCOMPARE(plane.table(), slice.Get());
 }
 
 QTEST_MAIN(TestColourBarLook)

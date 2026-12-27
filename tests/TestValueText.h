@@ -17,4 +17,5 @@ private slots:
     void theFieldKeepsTheFullNumberUntilTheUserTypes();
     void whatIsTypedReadsBack();
     void theUnitIsTheSurfacesAndEmptyWithoutBunit();
+    void theSliceBarIsTitledByWhatTheSliceShows();
 };

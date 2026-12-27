@@ -1505,10 +1505,10 @@ void vtkWindowCube::pushRenderStateToRemote()
         m[u"name"_s] = this->m_activeColorMapName;
         this->sendRemoteRenderStateCommand(m);
     }
-    if (!this->m_activeSliceLutName.isEmpty()) {
+    if (!this->channelLutName().isEmpty()) {
         QVariantMap m;
         m[u"type"_s] = u"set_slice_lut"_s;
-        m[u"name"_s] = this->m_activeSliceLutName;
+        m[u"name"_s] = this->channelLutName();   // the cutting plane shows the channel
         this->sendRemoteRenderStateCommand(m);
     }
     if (visivo::volramp::clientOwnsThreshold(this->m_userSetThreshold, this->m_thresholdByBlend,

@@ -264,6 +264,12 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     if (this->lutSlice && m_sliceRangeLocked && m_sliceBackdropProductId.isEmpty()) {
         const double *r = this->lutSlice->GetTableRange();
         LutScale::setRange(this->lutSlice, m_sliceScaleMode, r[0] * factor, r[1] * factor);
+    } else if (!m_sliceBackdropProductId.isEmpty() && m_sliceRangeLockedBeforeBackdrop) {
+        // The channels' range, kept aside while the slice wears a map, and the plane's.
+        for (double &v : m_sliceRangeBeforeBackdrop)
+            v *= factor;
+        LutScale::setRange(this->m_planeColours.table(), m_sliceScaleBeforeBackdrop,
+                           m_sliceRangeBeforeBackdrop[0], m_sliceRangeBeforeBackdrop[1]);
     }
     if (m_contourLayer && m_contourPanel) {
         const vc::Settings s = vc::rescaled(m_contourPanel->settings(), factor);
