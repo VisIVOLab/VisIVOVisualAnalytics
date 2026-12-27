@@ -29,11 +29,17 @@
 // server-side render sessions are open (OpenRenderSessions, #168) and a third
 // was given back before the quit: the drain must close the two, one DELETE
 // /v1/render/{id} each, and nothing else.
+//
+// With --stalled-pool and --stalled-static, the exit itself never ends (a pool
+// job that does not return, a static destructor that joins nothing): the
+// watchdog must end the process and say where it stalled (#1096). CTest reads
+// that line; without the watchdog the test times out.
 
 #include "app/BackendClient.h"
 #include "app/BackendTaskFollow.h"
 #include "app/DiagnosticsManager.h"
 #include "app/OpenRenderSessions.h"
+#include "app/QuitWatchdog.h"
 #include "app/RenderTaskHandle.h"
 #include "app/TaskQuitDrain.h"
 
@@ -278,11 +284,40 @@ int renderSessions(QCoreApplication &app, SlowCreateBackend &backend, bool exitF
     return ok ? 0 : 1;
 }
 
+/// An exit that never ends by itself, armed as main.cpp arms it.
+int stalledExit(bool inStaticDestructor)
+{
+    if (inStaticDestructor) {
+        static struct Stuck
+        {
+            ~Stuck()
+            {
+                for (;;)
+                    QThread::sleep(1);
+            }
+        } stuck;
+    } else {
+        (void)QtConcurrent::run([]() {
+            for (;;)
+                QThread::sleep(1);
+        });
+    }
+    visivo::QuitWatchdog::instance().arm(std::chrono::seconds(2));
+    return 1;   // never reaches the parent: the watchdog ends the process
+}
+
 }   // namespace
 
 int main(int argc, char **argv)
 {
+    // As in main.cpp: destroyed after the application, and after its locals.
+    const visivo::QuitStage atStatics("static destructors");
     QCoreApplication app(argc, argv);
+    const visivo::QuitStage atApplication("application teardown");
+    if (app.arguments().contains(u"--stalled-pool"_s))
+        return stalledExit(false);
+    if (app.arguments().contains(u"--stalled-static"_s))
+        return stalledExit(true);
     DiagnosticsManager::instance();
     SlowCreateBackend backend;
     backend.start();

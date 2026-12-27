@@ -112,6 +112,7 @@
 #include "TestRadioDisplay.h"
 #include "TestOpenJobMerge.h"
 #include "TestTaskQuitDrain.h"
+#include "TestQuitWatchdog.h"
 #include "TestVelocityLodGeometry.h"
 #include "TestSolidSplats.h"
 #include "TestRaytraceViewRules.h"
@@ -319,6 +320,7 @@ int main(int argc, char *argv[])
     { TestRadioDisplay     t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenJobMerge     t; status |= QTest::qExec(&t, argc, argv); }
     { TestTaskQuitDrain    t; status |= QTest::qExec(&t, argc, argv); }
+    { TestQuitWatchdog     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSystemQuitRedirect t; status |= QTest::qExec(&t, argc, argv); }
     { TestSupportedFormats t; status |= QTest::qExec(&t, argc, argv); }
     { TestTypedPath t; status |= QTest::qExec(&t, argc, argv); }

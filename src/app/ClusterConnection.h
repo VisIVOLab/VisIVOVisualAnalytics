@@ -103,9 +103,10 @@ public:
     /// when the cancel has been answered (or timed out, the record then stays
     /// for the next window). A second call while stopping is ignored.
     void stop();
-    /// stop(), then runs an event loop until stopped() (at most ~45 s): for the
-    /// moment the application quits, when nothing else would let it finish.
+    /// stop(), then runs an event loop until stopped() (at most kStopWaitMs): for
+    /// the moment the application quits, when nothing else would let it finish.
     void stopAndWait();
+    static constexpr int kStopWaitMs = 45000;
     bool isStopped() const { return m_phase == Phase::Stopped; }
     /// The ssh program to run instead of the one found on PATH, and how long a
     /// cancel may take before it is given up (the record then stays). For tests.

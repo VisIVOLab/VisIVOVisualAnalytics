@@ -391,6 +391,8 @@ set(PROJECT_SOURCES
         src/auth/VisIVOUrlSchemeHandler.h
         src/app/BackendLauncher.cpp
         src/app/BackendLauncher.h
+        src/app/QuitWatchdog.cpp
+        src/app/QuitWatchdog.h
         src/app/BackendWebrtcEnv.h
         src/app/BackendUrl.cpp
         src/app/BackendUrl.h
