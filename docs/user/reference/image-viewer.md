@@ -299,7 +299,8 @@ the cube viewer):
 - `r` or *Shift+R* fits the whole image inside the axes again, in every panel when
   *Panels* is on. No click on the image is needed: the key works with the pointer
   over it, or anywhere in the window outside a text field or a list. Linked views
-  follow. The colour range is kept.
+  follow. The colour range is kept. The other single keys of the underlying graphics
+  library (`3` for stereo, `w`, `s`, `p`…) do nothing.
 
 The colour bar's labels are the data values at five evenly spaced places along it, for
 every scale (Linear, Log, Sqrt, Square, Power). A scale that crowds most of the colours into a
@@ -940,11 +941,11 @@ Settings are in *Inspector ▸ Parameters*; each run is a product. See
 ### Tools ▸ Annotations
 
 - *Add Text Annotation…*: type the text, then click to place it. The mode strip
-  switches to *Annotate* and a line at the top of the image asks for the click; *Esc*
+  switches to *Annotate* and a line above the image asks for the click; *Esc*
   cancels.
 - *Add Arrow Annotation…*: type an optional label, then place the arrow in either of two
   ways: press at the tip, drag to where the label goes and release; or click the tip and then
-  click the label. The arrow follows the pointer in both. The line at the top of the image
+  click the label. The arrow follows the pointer in both. The line above the image
   says which gesture is expected; *Esc* or a right click cancels. A press and release within a few
   pixels is a click, and the label is then placed by the next click.
 - Each note and arrow is a row under *Overlays* in Session Data (`Arrow 1 · bright knot`,

@@ -405,7 +405,7 @@ private slots:
         view.show();
         ViewHintLabel hint;
         int left = 136;
-        const auto margins = [&left]() { return QMargins(left, 0, 90, 0); };
+        const auto margins = [&left]() { return QMargins(left, 120, 90, 0); };
         const QString text = u"Drag on the image to draw a rectangle region \u00B7 Esc cancels"_s;
         for (int width : { 900, 500, 380 }) {
             view.resize(width, 400);
@@ -419,6 +419,24 @@ private slots:
         QVERIFY(hint.x() >= 170);
         hint.showOn(&view, text);   // no plot to keep clear of
         QVERIFY(hint.width() <= view.width());
+
+        // A cube pane of four: 25 px above the picture, one line, clear of it and of the bar
+        // (#1093). Narrower still, the words are cut rather than wrapped.
+        const auto pane = []() { return QMargins(70, 25, 100, 0); };
+        const QString pv = u"PV path: click points, double-click to finish \u00B7 Esc cancels"_s;
+        const QString brief = u"PV path: click points \u00B7 Esc cancels"_s;
+        for (int width : { 900, 460, 300 }) {
+            view.resize(width, 300);
+            hint.showOn(&view, pv, pane, brief);
+            QVERIFY2(hint.geometry().bottom() < 25, qPrintable(QString::number(width)));
+            QVERIFY(hint.x() >= 70 && hint.geometry().right() < width - 100);
+            QVERIFY(hint.height() < 2 * hint.fontMetrics().lineSpacing());
+            QVERIFY(hint.width() >= hint.fontMetrics().horizontalAdvance(hint.text()));
+        }
+        QVERIFY(hint.text().endsWith(u"\u2026"_s));
+        view.resize(900, 300);
+        hint.place();   // room again: the full words come back
+        QCOMPARE(hint.text(), pv);
     }
 };
 

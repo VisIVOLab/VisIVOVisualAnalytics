@@ -883,10 +883,12 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
 QMargins Pane2DView::plotMargins() const
 {
     const double d = dpr();
-    if (m_overlayXAxis && m_overlayXAxis->GetVisibility() && m_window)
-        return CubeWcs::axisMargins(m_overlayXAxis, m_window->GetSize()[0], d);
     const CubeGeom::ImageGutter g = this->gutter();
-    return { static_cast<int>(g.left / d), 0, static_cast<int>(g.right / d), 0 };
+    if (m_overlayXAxis && m_overlayXAxis->GetVisibility() && m_overlayYAxis && m_window)
+        return CubeWcs::axisMargins(m_overlayXAxis, m_overlayYAxis, m_window->GetSize(), g.right,
+                                    d);
+    return { static_cast<int>(g.left / d), static_cast<int>(g.top / d),
+             static_cast<int>(g.right / d), 0 };
 }
 
 bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const

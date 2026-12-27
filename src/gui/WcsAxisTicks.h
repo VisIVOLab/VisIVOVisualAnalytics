@@ -128,7 +128,7 @@ inline QString formatLinearTick(double value, double axisSpan)
 /// @p gapPx between neighbours. When even that does not fit, only the two ends
 /// are drawn (k = @p intervals). A small image on screen has little room, and
 /// its labels carry many digits ("136.9141" next to "136.9114", issue #544).
-/// Every viewer right-justifies the last label so it stays inside the axis, so
+/// The last label ends at its tick (xTickLabelEndsAtTick), so
 /// the last pair (a centred label, then one that ends at its tick) needs one and
 /// a half label widths plus the gap; that pair is always drawn, so it decides.
 inline int tickLabelStride(double axisPx, double widestLabelPx, double gapPx, int intervals)
@@ -140,6 +140,14 @@ inline int tickLabelStride(double axisPx, double widestLabelPx, double gapPx, in
             return k;
     }
     return intervals;
+}
+
+/// Whether x tick label @p i of 0..@p intervals ends at its tick instead of standing centred on
+/// it. The last one does, in every viewer: centred, half of it ran past the axis' end, onto the
+/// colour bar beside the picture (#1092).
+inline bool xTickLabelEndsAtTick(int i, int intervals)
+{
+    return i >= intervals;
 }
 
 /// Whether the two end labels of an x axis fit side by side. When they do not (a picture zoomed

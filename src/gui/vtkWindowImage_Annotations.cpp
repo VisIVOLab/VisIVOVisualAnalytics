@@ -452,12 +452,14 @@ void vtkWindowImage::updateViewHint()
     // A placement in hand names its next click; otherwise the armed tool says what it wants
     // (the same table as the mode strip's hint). The probe takes no click, so it says nothing.
     QString hint = this->placementHint();
+    QString brief;   // the short form, for a small view; a placement's next click has none
     bool escCancels = true;
     if (hint.isEmpty()) {
         visivo::PointerTool armed{};
         if (this->armedPointerTool(&armed) && armed != visivo::PointerTool::Probe) {
             hint = visivo::pointerToolHint(armed);
             escCancels = visivo::pointerToolCancelsOnEsc(armed);
+            brief = visivo::pointerToolShortHint(armed);
         }
     }
     if (hint.isEmpty()) {
@@ -467,7 +469,8 @@ void vtkWindowImage::updateViewHint()
         if (!m_viewHint)
             m_viewHint = new ViewHintLabel(ui->vtk);
         m_viewHint->showOn(ui->vtk, visivo::pointerToolPrompt(hint, escCancels),
-                           [this]() { return this->viewHintMargins(); });
+                           [this]() { return this->viewHintMargins(); },
+                           visivo::pointerToolPrompt(brief, escCancels));
     }
     if (ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
@@ -490,9 +493,17 @@ QMargins vtkWindowImage::viewHintMargins() const
     renderer->GetViewport(vp);
     const double w = ui->vtk->width(), h = ui->vtk->height();
     const double dpr = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
-    return { static_cast<int>(vp[0] * w + gutter.left / dpr), static_cast<int>((1.0 - vp[3]) * h),
-             static_cast<int>((1.0 - vp[2]) * w + gutter.right / dpr),
-             static_cast<int>(vp[1] * h) };
+    // The plot: from the drawn y axis, which starts where the picture does while it is inside
+    // the gutter, to the colour bar's room.
+    QMargins plot(static_cast<int>(gutter.left / dpr), static_cast<int>(gutter.top / dpr),
+                  static_cast<int>(gutter.right / dpr), 0);
+    if (this->showWcsAxes && this->overlayXAxis && this->overlayYAxis
+        && this->overlayYAxis->GetVisibility())
+        plot = CubeWcs::axisMargins(this->overlayXAxis, this->overlayYAxis, size, gutter.right,
+                                    dpr);
+    return { static_cast<int>(vp[0] * w) + plot.left(),
+             static_cast<int>((1.0 - vp[3]) * h) + plot.top(),
+             static_cast<int>((1.0 - vp[2]) * w) + plot.right(), static_cast<int>(vp[1] * h) };
 }
 
 void vtkWindowImage::placeViewHint()

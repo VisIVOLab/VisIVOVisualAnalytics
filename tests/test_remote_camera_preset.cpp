@@ -31,6 +31,29 @@ void TestRemoteCameraPreset::theResetKeyIsReadFromAKeyPress()
     QVERIFY(!isCameraResetKeyPress(QString(), Qt::NoModifier));   // a lone modifier
 }
 
+void TestRemoteCameraPreset::vtkDefaultKeysAreToldApartFromTheApps()
+{
+    using visivo::remote::isVtkDefaultKey;
+    // Stereo, wireframe / surface, pick, exit, style, fly-to, user, the image style's axis views.
+    for (const char c : QByteArray("3wspeqjtcamfuxyzWSPEQ")) {
+        const QString text(QLatin1Char{ c });
+        QVERIFY2(isVtkDefaultKey(text, QChar(c).toUpper().unicode()), qPrintable(text));
+    }
+    // The character alone, and the key alone (a Ctrl chord types a control character).
+    QVERIFY(isVtkDefaultKey(QStringLiteral("3"), 0));
+    QVERIFY(isVtkDefaultKey(QStringLiteral("\x18"), Qt::Key_X));
+    // The app's own keys, and + and -, to which VTK binds nothing.
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("r"), Qt::Key_R));
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("R"), Qt::Key_R));
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("+"), Qt::Key_Plus));
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("-"), Qt::Key_Minus));
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("1"), Qt::Key_1));
+    QVERIFY(!isVtkDefaultKey(QString(), Qt::Key_Left));
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("\x1b"), Qt::Key_Escape));
+    QVERIFY(!isVtkDefaultKey(QStringLiteral("\x7f"), Qt::Key_Delete));
+    QVERIFY(!isVtkDefaultKey(QString(), Qt::Key_PageDown));
+}
+
 void TestRemoteCameraPreset::aResetFitsTheBoxFromTheDirectionOnShow()
 {
     using visivo::remote::fittedCamera;
