@@ -1419,6 +1419,7 @@ if (TARGET VTK::InteractionStyle AND TARGET VTK::RenderingOpenGL2)
     add_executable(VisIVODrawingToolStyleTest
         test_drawing_tool_style.cpp
         ${VISIVO_ROOT}/src/vtk/DrawingToolInteractorStyle.cpp
+        ${VISIVO_ROOT}/src/vtk/LutWindowLevelStyle.cpp
     )
     set_target_properties(VisIVODrawingToolStyleTest PROPERTIES AUTOMOC ON)
     target_include_directories(VisIVODrawingToolStyleTest PRIVATE
@@ -1426,7 +1427,8 @@ if (TARGET VTK::InteractionStyle AND TARGET VTK::RenderingOpenGL2)
         ${VISIVO_ROOT}/src/vtk
     )
     target_link_libraries(VisIVODrawingToolStyleTest PRIVATE
-        Qt::Test VTK::CommonCore VTK::InteractionStyle VTK::RenderingCore VTK::RenderingOpenGL2)
+        Qt::Test Qt::Gui VTK::CommonCore VTK::InteractionStyle VTK::RenderingCore
+        VTK::RenderingOpenGL2)
     vtk_module_autoinit(TARGETS VisIVODrawingToolStyleTest MODULES VTK::RenderingOpenGL2)
     add_test(NAME VisIVODrawingToolStyle COMMAND VisIVODrawingToolStyleTest)
     set_tests_properties(VisIVODrawingToolStyle PROPERTIES TIMEOUT 60)

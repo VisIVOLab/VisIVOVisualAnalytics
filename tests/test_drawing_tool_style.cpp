@@ -1,10 +1,12 @@
 // What an armed pointer tool's interactor style passes on to the view (issue #1102):
-// wheel zoom and middle-drag pan, and nothing of the left and right buttons. No frame
-// is drawn: the events go through the interactor and the camera is read back.
+// wheel zoom and middle-drag pan, and nothing of the left and right buttons. A left
+// press with another button held reaches no tool (#1108). No frame is drawn: the
+// events go through the interactor and the camera is read back.
 #include <QtTest/QtTest>
 
 #include "CameraFraming.h"
 #include "DrawingToolInteractorStyle.h"
+#include "LutWindowLevelStyle.h"
 
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
@@ -24,9 +26,11 @@ struct View
     vtkNew<vtkRenderer> renderer;
     vtkNew<vtkRenderWindowInteractor> interactor;
     vtkNew<DrawingToolInteractorStyle> style;
+    Qt::MouseButtons held{ Qt::LeftButton };   // what Qt would report at a left press
 
     View()
     {
+        style->heldButtons = [this] { return held; };
         window->SetOffScreenRendering(1);
         window->SetSize(400, 300);
         window->AddRenderer(renderer);
@@ -143,6 +147,75 @@ private slots:
         QVERIFY(v.camera()->GetFocalPoint()[0] < 0.);
         v.send(vtkCommand::MiddleButtonReleaseEvent, 240, 180);
         QCOMPARE(v.style->GetState(), VTKIS_NONE);
+    }
+
+    // A region tool listens at its own priority, above the style's.
+    void aLeftPressDuringAPanReachesNoTool()
+    {
+        View v;
+        int seen = 0;
+        vtkNew<vtkCallbackCommand> tool;
+        tool->SetClientData(&seen);
+        tool->SetCallback(&countEvent);
+        v.interactor->AddObserver(vtkCommand::LeftButtonPressEvent, tool, 10.0f);
+        v.interactor->AddObserver(vtkCommand::LeftButtonDoubleClickEvent, tool, 10.0f);
+        v.interactor->AddObserver(vtkCommand::LeftButtonReleaseEvent, tool, 10.0f);
+
+        v.send(vtkCommand::MiddleButtonPressEvent, 200, 150);
+        v.held = Qt::MiddleButton | Qt::LeftButton;
+        v.send(vtkCommand::LeftButtonPressEvent, 200, 150);
+        v.send(vtkCommand::LeftButtonDoubleClickEvent, 200, 150);
+        v.send(vtkCommand::MouseMoveEvent, 240, 180);
+        QVERIFY(v.camera()->GetFocalPoint()[0] < 0.);   // the pan goes on
+        v.send(vtkCommand::MiddleButtonReleaseEvent, 240, 180);
+        v.held = Qt::NoButton;
+        v.send(vtkCommand::LeftButtonReleaseEvent, 240, 180);
+        QCOMPARE(seen, 0);
+
+        // The next left click is the tool's again.
+        v.held = Qt::LeftButton;
+        v.send(vtkCommand::LeftButtonPressEvent, 100, 100);
+        v.send(vtkCommand::LeftButtonReleaseEvent, 100, 100);
+        QCOMPARE(seen, 2);
+    }
+
+    // The tools restore another style when they are put down: the gate goes with this one.
+    void theGateLeavesWithTheStyle()
+    {
+        View v;
+        int presses = 0;
+        vtkNew<vtkCallbackCommand> tool;
+        tool->SetClientData(&presses);
+        tool->SetCallback(&countEvent);
+        v.interactor->AddObserver(vtkCommand::LeftButtonPressEvent, tool);
+        v.held = Qt::MiddleButton | Qt::LeftButton;
+        v.send(vtkCommand::LeftButtonPressEvent, 200, 150);
+        QCOMPARE(presses, 0);
+        v.interactor->SetInteractorStyle(nullptr);
+        v.send(vtkCommand::LeftButtonPressEvent, 200, 150);
+        QCOMPARE(presses, 1);
+        v.interactor->SetInteractorStyle(v.style);
+        v.send(vtkCommand::LeftButtonPressEvent, 200, 150);
+        QCOMPARE(presses, 1);
+    }
+
+    // A cube's map panes and an annotation being placed keep the image style, whose pan
+    // takes the interactor's focus: the left press reaches the style alone.
+    void theImageStyleStartsNoColourDragDuringAPan()
+    {
+        View v;
+        vtkNew<LutWindowLevelStyle> image;
+        int ranges = 0;
+        image->setRange = [&ranges](double, double) { ++ranges; };
+        v.interactor->SetInteractorStyle(image);
+        v.send(vtkCommand::MiddleButtonPressEvent, 200, 150);
+        v.send(vtkCommand::LeftButtonPressEvent, 200, 150);
+        v.send(vtkCommand::MouseMoveEvent, 240, 180);
+        QCOMPARE(ranges, 0);
+        QVERIFY(v.camera()->GetFocalPoint()[0] < 0.);   // the pan goes on
+        v.send(vtkCommand::LeftButtonReleaseEvent, 240, 180);
+        v.send(vtkCommand::MiddleButtonReleaseEvent, 240, 180);
+        QCOMPARE(image->GetState(), VTKIS_NONE);
     }
 
     void charKeysDoNothing()

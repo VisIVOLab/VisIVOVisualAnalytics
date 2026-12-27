@@ -874,6 +874,7 @@ void vtkWindowCube::regionDraftPress(vtkRenderWindow *win, int displayX, int dis
             this->regionValid = !this->regionPolygonVertices.empty();
         } else {
             this->regionAnchorVoxel = this->regionCurrentVoxel;
+            this->regionPressDisplay = { displayX, displayY };
             this->regionDragging = true;
             this->regionValid = true;
         }

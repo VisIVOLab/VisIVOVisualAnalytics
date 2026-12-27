@@ -30,6 +30,10 @@ void LutWindowLevelStyle::OnLeftButtonDown()
         m_panning = false;
         Superclass::OnLeftButtonUp();
     }
+    // A middle pan or a right zoom is running and holds the interactor's focus, so this
+    // press comes here and to no tool (#1108): it starts no colour-range drag either.
+    if (this->GetState() != VTKIS_NONE)
+        return;
     const bool toolArmed = panWithShift && !panWithShift();
     if (WindowLevelDrag::shiftPansPress(this->GetInteractor()->GetShiftKey() != 0,
                                         this->GetInteractor()->GetControlKey() != 0, toolArmed)) {

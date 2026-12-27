@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "ArrowGesture.h"
 #include "ui_vtkWindowCube.h"
 #include "CubeRegionGeom.h"
 #include "CubeViewportGeometry.h"
@@ -208,6 +209,15 @@ void vtkWindowCube::finishRegionDraft()
     const int *position = win->GetInteractor()->GetEventPosition();
     if (position) {
         this->updateRegionFromDisplayPosition(position[0], position[1]);
+    }
+    if (position
+        && !visivo::annot::isDrag(this->regionPressDisplay[0], this->regionPressDisplay[1],
+                                  position[0], position[1])) {
+        this->regionDragging = false;
+        this->regionValid = false;
+        this->commitDraftRegion();   // nothing to add: it clears the draft and says so
+        win->Render();
+        return;
     }
     if (this->regionMode == RegionMode::Annulus) {
         const double dx = static_cast<double>(this->regionCurrentVoxel[0] - this->regionAnchorVoxel[0]);

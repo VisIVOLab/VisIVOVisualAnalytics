@@ -62,3 +62,13 @@ void TestArrowGesture::resetForgetsThePress()
     QVERIFY(!g.buttonHeld());
     QVERIFY(!g.releaseEndsDrag(300, 300));
 }
+
+// The smallest region a drag draws (#1108), in either direction of the drag.
+void TestArrowGesture::aDragOfAFewPixelsIsAClick()
+{
+    using visivo::annot::isDrag;
+    QVERIFY(!isDrag(100, 100, 100, 100));
+    QVERIFY(!isDrag(100, 100, 100 + kDragPixels - 1, 100 - kDragPixels + 1));
+    QVERIFY(isDrag(100, 100, 100 - kDragPixels, 100));
+    QVERIFY(isDrag(100, 100, 100, 100 + kDragPixels));
+}

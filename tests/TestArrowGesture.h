@@ -16,4 +16,5 @@ private slots:
     void theTipPressIsSpentByItsFirstRelease();
     void aReleaseWithoutATipPressPlacesNothing();
     void resetForgetsThePress();
+    void aDragOfAFewPixelsIsAClick();
 };

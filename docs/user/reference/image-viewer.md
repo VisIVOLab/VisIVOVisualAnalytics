@@ -293,7 +293,8 @@ the cube viewer):
   scroll. The cube's 2-D panes and the compare panes work the same way. With a
   tool armed (Region, Ruler, Annotate, Probe) a Shift-drag belongs to the tool and does
   not pan; the wheel and the middle button still zoom and pan, so the image can be
-  framed while drawing (the same while a box is drawn for a VLKB overlay).
+  framed while drawing (the same while a box is drawn for a VLKB overlay). A left
+  press made while another button is held, during a pan for instance, draws nothing.
 - *View ▸ Reset Display* brings the selected layer back to a linear stretch and
   to the autoscaled range it opened with. The colour map, the opacity and the
   camera are kept.

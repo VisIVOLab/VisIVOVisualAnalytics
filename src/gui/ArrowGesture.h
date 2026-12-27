@@ -18,6 +18,13 @@ namespace visivo::annot {
 /// (a hand on a trackpad moves a pixel or two while it clicks).
 constexpr int kDragPixels = 6;
 
+/// Whether a button that went down at (@p x0, @p y0) and up at (@p x1, @p y1) was dragged.
+/// Also the smallest region a drag draws, in both viewers.
+inline bool isDrag(int x0, int y0, int x1, int y1)
+{
+    return std::abs(x1 - x0) >= kDragPixels || std::abs(y1 - y0) >= kDragPixels;
+}
+
 class ArrowGesture
 {
 public:
@@ -41,7 +48,7 @@ public:
         if (!m_armed)
             return false;
         m_armed = false;
-        return std::abs(x - m_x) >= kDragPixels || std::abs(y - m_y) >= kDragPixels;
+        return isDrag(m_x, m_y, x, y);
     }
 
     void reset() { m_armed = false; }
