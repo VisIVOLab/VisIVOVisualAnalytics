@@ -101,6 +101,24 @@ inline QJsonObject reframedCamera(QJsonObject camera, const framing::ViewShape &
     return camera;
 }
 
+/// Where an "r" typed in a viewer window goes (issue #1076; ViewResetKey).
+enum class ResetKeyRoute {
+    Leave,         ///< to the widget with the focus, as any key
+    PointedView,   ///< to the view under the pointer
+    MainView,      ///< to the window's main view
+};
+
+inline ResetKeyRoute resetKeyRoute(bool typingText, bool viewPointed, bool focusIsPointedView,
+                                   bool focusIsView, bool focusSearchesByKey)
+{
+    if (typingText)
+        return ResetKeyRoute::Leave;
+    if (viewPointed)
+        return focusIsPointedView ? ResetKeyRoute::Leave : ResetKeyRoute::PointedView;
+    // A list or a tree jumps to the row starting with the letter.
+    return focusIsView || focusSearchesByKey ? ResetKeyRoute::Leave : ResetKeyRoute::MainView;
+}
+
 /// Whether a key press in a view that has no VTK interactor asks for the camera to be
 /// reset (framing::isCameraResetKey, from the text and modifiers of a QKeyEvent).
 inline bool isCameraResetKeyPress(const QString &text, Qt::KeyboardModifiers modifiers)

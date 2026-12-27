@@ -232,12 +232,7 @@ void vtkWindowImage::fitImageView()
 bool vtkWindowImage::refitImageViewIfUntouched()
 {
     const LinkedCameraSync::Pose pose = this->imageCameraPose();
-    const double scale = this->m_fittedPose.parallelScale;
-    // Near, not equal: leaving the panels puts the plain camera back by arithmetic.
-    const auto near = [scale](double a, double b) { return std::abs(a - b) <= 1e-6 * scale; };
-    if (this->panelsActive() || !(scale > 0.0) || !near(pose.parallelScale, scale)
-        || !near(pose.focalPoint[0], this->m_fittedPose.focalPoint[0])
-        || !near(pose.focalPoint[1], this->m_fittedPose.focalPoint[1]))
+    if (this->panelsActive() || !LinkedCameraSync::stillAsFitted(pose, this->m_fittedPose))
         return false;
     this->fitImageView();
     if (this->imageCameraPose() == pose)

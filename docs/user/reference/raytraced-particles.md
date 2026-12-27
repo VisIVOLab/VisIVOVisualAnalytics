@@ -16,8 +16,8 @@ every row of the table on this machine's GPU, and shows its settings in a
 *RAY-TRACED* card. The shape, scale, render budget, size column, labels and
 scene card are greyed out until the check is cleared.
 
-- Drag to turn, Shift-drag or the right button to move, scroll to zoom. `r`,
-  with the view focused, fits the data again, keeping the direction you look in.
+- Drag to turn, Shift-drag or the right button to move, scroll to zoom. `r`
+  (no click on the view needed) fits the data again, keeping the direction you look in.
 - The camera starts from the 3-D view's, and the 3-D view takes it back when
   the check is cleared.
 - The *VISUAL ENCODING* colour column and map, and the *FILTERS*, set the

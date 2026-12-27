@@ -67,6 +67,18 @@ struct Pose
     }
 };
 
+/// Whether a 2-D (parallel) camera is still where a fit left it: the views that fit a picture
+/// refit on a resize only then, so the user's zoom and pan stay (issues #1068, #1085). Near,
+/// not equal: a camera put back by arithmetic is the fitted one.
+inline bool stillAsFitted(const Pose &pose, const Pose &fitted)
+{
+    const double scale = fitted.parallelScale;
+    const auto near = [scale](double a, double b) { return std::abs(a - b) <= 1e-6 * scale; };
+    return scale > 0.0 && near(pose.parallelScale, scale)
+            && near(pose.focalPoint[0], fitted.focalPoint[0])
+            && near(pose.focalPoint[1], fitted.focalPoint[1]);
+}
+
 class Tracker
 {
 public:

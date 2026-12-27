@@ -1,4 +1,5 @@
 #include "FilterEditorBlocks.h"
+#include "ViewResetKey.h"
 #include "SessionDataTree.h"
 #include "SnapshotTimelineCard.h"
 #include "app/PaneDebug.h"
@@ -717,6 +718,7 @@ void vtkWindowCatalogue3D::setupRenderer()
     ui->vtk->setEnableTouchEventProcessing(false);
     // The scene must stay in view when the pane changes shape (eventFilter, QEvent::Resize).
     ui->vtk->installEventFilter(this);
+    visivo::addResetKeyView(ui->vtk, /*main=*/true);
     qInfo() << "[catalogue3d] widget type:" << ui->vtk->metaObject()->className()
             << "touch-processing disabled to match vtkWindowCube";
 

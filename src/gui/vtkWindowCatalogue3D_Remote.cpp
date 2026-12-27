@@ -4,6 +4,7 @@
 // view's state sent to the backend's point session (app/render_session/points.py).
 
 #include "vtkWindowCatalogue3D.h"
+#include "ViewResetKey.h"
 #include "Bar3dPlacement.h"
 #include "CubeViewportGeometry.h"
 #include "RenderBackground.h"
@@ -97,6 +98,7 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     this->m_renderStack->addWidget(this->m_remoteWidget);
     // A double-click on a marker selects it there too (eventFilter).
     this->m_remoteWidget->installEventFilter(this);
+    visivo::addResetKeyView(this->m_remoteWidget, /*main=*/true);
     // A pane the layout hides stops streaming (onRenderStackVisibility).
     this->m_renderStack->installEventFilter(this);
 

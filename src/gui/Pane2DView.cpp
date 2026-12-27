@@ -4,6 +4,7 @@
 #include "ColorMaps.h"
 #include "ColourBarColumn.h"
 #include "CubeViewportGeometry.h"
+#include "ViewResetKey.h"
 #include "CubeWcsUtil.h"
 #include "LutColourBar.h"
 #include "LutWindowLevelStyle.h"
@@ -94,6 +95,7 @@ Pane2DView::Pane2DView(QObject *parent)
     // §5.1: activate only on click; no hover focus/interaction. The container swallows
     // the activating press and flips setInteractive() — panes start non-interactive.
     m_widget->setFocusPolicy(Qt::ClickFocus);
+    visivo::addResetKeyView(m_widget, /*main=*/false);
 
     // --- renderer + parallel-projection camera (mirror setupMomentRenderer) -----
     m_renderer = vtkSmartPointer<vtkRenderer>::New();
@@ -908,17 +910,19 @@ void Pane2DView::fit(bool force, bool byUser)
 
     auto *image = this->frameImage();
     CubeGeom::ImageRect dataArea;
-    // Same viewport, other gutter (a colour bar label got wider): the zoom and pan stay; a
-    // resize or a forced fit frames the whole image again.
+    // A resize or a relayout frames the whole image again only while the user has not zoomed or
+    // panned (issue #1085); "r" does (byUser). With the same viewport and another gutter (a
+    // colour bar label got wider) the zoom and pan stay too.
+    if (byUser)
+        m_fitted.forget();
     const bool gutterOnly = !force && m_fitSize[0] > 0 && viewport == m_fitSize;
     CubeGeom::ImageGutter before = gutter;
     before.left = m_fitLeft;
     before.right = m_fitRight;
     before.top = m_fitTop;
     before.bottom = m_fitBottom;
-    const bool didFit = gutterOnly
-            ? CubeGeom::fitImageInGutterKeepingView(m_renderer, image, gutter, before, &dataArea)
-            : CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
+    const bool didFit = CubeGeom::fitImageInGutterUnlessZoomed(
+            m_renderer, image, gutter, gutterOnly ? &before : nullptr, m_fitted, &dataArea);
     if (didFit) {
         m_fitSize = viewport;
         m_fitRight = gutter.right;

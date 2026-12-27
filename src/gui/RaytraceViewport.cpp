@@ -1,4 +1,5 @@
 #include "RaytraceViewport.h"
+#include "ViewResetKey.h"
 
 #include "RemoteCameraPreset.h"
 
@@ -53,6 +54,8 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_image->setCursor(Qt::OpenHandCursor);
     m_image->setFocusPolicy(Qt::StrongFocus);
     m_image->installEventFilter(this);
+    visivo::addResetKeyView(m_gl, /*main=*/true);
+    visivo::addResetKeyView(m_image, /*main=*/true);
     m_pages = new QStackedLayout(this);
     m_pages->setContentsMargins(0, 0, 0, 0);
     m_pages->addWidget(m_gl);

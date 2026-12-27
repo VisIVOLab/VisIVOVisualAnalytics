@@ -20,6 +20,7 @@
 #include "CubeLodStatus.h"
 #include "CubeRenderHint.h"
 #include "CubeViewportGeometry.h"
+#include "ViewResetKey.h"
 #include "CubeWcsUtil.h"
 #include "CubeVRController.h"
 #include "DiagnosticsWindow.h"
@@ -818,6 +819,7 @@ void vtkWindowCube::setupWorkspaceDocks()
     // activating gesture is swallowed — the same click-to-activate rule the local VTK
     // widgets get (the filter runs before the widget's own mouse handlers).
     this->m_remoteRenderWidget->installEventFilter(this);
+    visivo::addResetKeyView(this->m_remoteRenderWidget, /*main=*/true);
     // The channel slider floats over this page too: the backend frames the box above it.
     this->m_remoteRenderWidget->setBottomInset(ChannelOverlay::reservedHeight());
 
@@ -1299,6 +1301,7 @@ void vtkWindowCube::setupCubeRenderer()
     this->m_cubeResetKeyCommand->SetClientData(this);
     this->m_cubeResetKeyCommand->SetCallback(&vtkWindowCube::cubeCharCallback);
     win->GetInteractor()->AddObserver(vtkCommand::CharEvent, this->m_cubeResetKeyCommand, 10.0f);
+    visivo::addResetKeyView(ui->vtkCube, /*main=*/true);
 }
 
 void vtkWindowCube::setupSliceRenderer()
@@ -1904,6 +1907,26 @@ void vtkWindowCube::refitCube3dToPane()
     this->m_cube3dShape = { static_cast<double>(size[0]) / size[1], 0.0 };
     CubeGeom::reframeForPaneShape(ren, this->m_cube3dShape, ui->vtkCube->width(),
                                   ui->vtkCube->height(), this->cube3dBottomInset());
+}
+
+void vtkWindowCube::refitLoadedCube(vtkRenderer *renderer, vtkImageData *cube)
+{
+    if (!renderer || !cube)
+        return;
+    // Before the pane's first resize the framing is for the window as it stands, with no
+    // strip: recorded, so that the resize moves on from it.
+    if (this->m_cube3dShape.aspect <= 0.) {
+        const int *size = renderer->GetSize();
+        if (size && size[0] > 0 && size[1] > 0)
+            this->m_cube3dShape = { static_cast<double>(size[0]) / size[1], 0.0 };
+    }
+    double bounds[6];
+    cube->GetBounds(bounds);
+    CubeGeom::refitCubeCamera(renderer, bounds,
+                              this->m_cube3dShape.aspect > 0. ? this->m_cube3dShape
+                                                              : visivo::framing::ViewShape{},
+                              !this->m_cube3dDataFramed);
+    this->m_cube3dDataFramed = true;
 }
 
 void vtkWindowCube::setCameraPreset(double azimuth, double elevation)

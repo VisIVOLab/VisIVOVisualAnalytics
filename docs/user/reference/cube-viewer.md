@@ -354,8 +354,8 @@ Rendering*:
 The Local and the Remote view open with the same camera, facing the front of the
 cube, and switching between them keeps the camera: rotation and zoom carry over
 in both directions. The *Camera* presets (Front, Back, Left, Right, Top, Bottom)
-turn the Remote and ray-traced views too, and `r`, with the 3-D view focused, fits
-the cube again in all three, keeping the direction you look in. Turning on the ray-traced
+turn the Remote and ray-traced views too, and `r` fits the cube again in all three,
+keeping the direction you look in (the framing the window opens with). Turning on the ray-traced
 view fits the cube the same way, unless you have zoomed or panned the view you come from
 or the windows are linked. One notch of the mouse wheel
 zooms by the same amount in every 3-D view, ray-traced included; a trackpad
@@ -853,8 +853,11 @@ did not load from the same file is left as it is.
 - Zoom and pan: the frame and the ticks of the 2-D Slice and of the Product panes
   label the part of the image on screen, at every zoom and pan, and read the sky
   positions of that part (they agree with the cursor readout). Stepping the
-  channel keeps the zoom and pan. Resizing the pane, the layout button and
-  *Shift+R* frame the whole image again. The colour bar keeps its width from one
+  channel keeps the zoom and pan, and so does resizing the pane (the Inspector or
+  a dock opening, another layout). A pane you have not zoomed or panned frames the
+  whole image again when resized; `r` or *Shift+R* and another slice axis or map
+  always do. `r` goes to the view under the pointer, without a click, unless you
+  are typing in a field. The colour bar keeps its width from one
   channel to the next, so Play does not change the slice's scale.
 - *Overlay Slice on an Open Image*: sends the current 2-D slice as contours to
   the first open image viewer.

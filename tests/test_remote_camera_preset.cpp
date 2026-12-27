@@ -144,6 +144,22 @@ void TestRemoteCameraPreset::aViewEnteredZoomedOrPannedIsKept()
     QCOMPARE(entryCamera(dollied, { 1, -1, 1, -1, 1, -1 }, shape), dollied);
 }
 
+void TestRemoteCameraPreset::aResetKeyGoesToTheViewThePointerIsOn()
+{
+    using visivo::remote::resetKeyRoute;
+    using Route = visivo::remote::ResetKeyRoute;
+    // typing, view pointed, focus is it, focus is a view, focus searches by key
+    QCOMPARE(resetKeyRoute(true, true, false, false, false), Route::Leave);
+    QCOMPARE(resetKeyRoute(false, true, false, false, false), Route::PointedView);
+    QCOMPARE(resetKeyRoute(false, true, false, true, false), Route::PointedView);
+    QCOMPARE(resetKeyRoute(false, true, false, false, true), Route::PointedView);
+    QCOMPARE(resetKeyRoute(false, true, true, true, false), Route::Leave);
+    // Nothing under the pointer: a window just opened, or a button clicked.
+    QCOMPARE(resetKeyRoute(false, false, false, false, false), Route::MainView);
+    QCOMPARE(resetKeyRoute(false, false, false, true, false), Route::Leave);
+    QCOMPARE(resetKeyRoute(false, false, false, false, true), Route::Leave);
+}
+
 void TestRemoteCameraPreset::theResizeCarriesTheStripAnOverlayCovers()
 {
     // The cube window's channel slider covers the bottom of the frame: the backend reads

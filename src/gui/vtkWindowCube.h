@@ -3196,6 +3196,10 @@ protected:
     int cube3dBottomInset() const;
     /// After a ResetCamera, which fits the whole window: frames the box in the visible part.
     void refitCube3dToPane();
+    /// Centres the 3-D camera on a cube just loaded. The first one is framed exactly as "r"
+    /// frames it (issue #1081); later loads never bring a camera closer than that.
+    void refitLoadedCube(vtkRenderer *renderer, vtkImageData *cube);
+    bool m_cube3dDataFramed{ false };
     /// VTK's "r" key done the window's way: the box refitted to the pane with the channel strip
     /// taken into account, the viewing direction kept.
     void resetCubeViewKeepingAngle();
@@ -4848,6 +4852,9 @@ protected:
     /// left and top of those fits: the gutter's whole shape, to read the zoom back against it
     double m_slice2dFitLeft{ -1. }, m_slice2dFitTop{ -1. };
     double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
+    /// The camera of each view's last fit: a resize refits only a view still there (#1085).
+    CubeGeom::FittedView m_slice2dFitted;
+    CubeGeom::FittedView m_moment2dFitted;
     /// What each 2-D view's axes draw beyond the picture, measured from the text actors as the
     /// overlay placed them (device px; bottom 0 until measured): the plot block is centred on it
     /// (#846).
@@ -5423,8 +5430,9 @@ protected:
 
     /// Aspect-preserving gutter fit + colorbar placement for the currently-visible
     /// 2-D pane. Cheap and idempotent: returns immediately unless the viewport
-    /// changed size, so it cannot fight a user zoom/pan. Pass force = true after
-    /// new data. Use for resize / mode-switch, where the visible pane IS the target.
+    /// changed size. Pass force = true to lay out again (new data, a relayout): a view the
+    /// user zoomed or panned stays unless its picture changed. Use for resize / mode-switch,
+    /// where the visible pane IS the target.
     void layout2dPane(bool force = false);
     /// Same, but for an explicit pane (@p slice = true → slice, false → moment)
     /// regardless of which is currently shown — for data-arrival and setup, where a
