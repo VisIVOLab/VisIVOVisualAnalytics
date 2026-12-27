@@ -19,6 +19,7 @@
 // planes are read, cached and let go by the code that already does it.
 
 #include "vtkWindowCube.h"
+#include "ValueText.h"
 #include "ui_vtkWindowCube.h"
 
 #include "FieldOverlay.h"
@@ -520,7 +521,7 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
     // pretty, whatever spelling the product was registered with.
     const auto product = m_products2d.constFind(productId);
     const QString productUnit = (name.isEmpty() && product != m_products2d.constEnd())
-            ? visivo::units::prettyUnit(product->unit) : QString();
+            ? visivo::valuetext::mapBarTitle(product->unit) : QString();
     pv->setBarTitle(name.isEmpty() ? productUnit : this->variableTitle(name));
     if (name.isEmpty() || !firstMount)
         return;

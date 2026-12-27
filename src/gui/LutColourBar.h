@@ -55,6 +55,11 @@ public:
                                 const QSize &frame, QString *error = nullptr,
                                 const std::function<void(double)> &pixelScale = {});
 
+    /// Writes @p lut's colours and ticks, laid on its scale, into @p bar. What every bar here
+    /// shows; also for a bar that follows a table only at times (the 3-D cutting plane's).
+    static void showTable(VolumeColorbar &bar, vtkScalarsToColors *lut, LutScale::Mode mode,
+                          double gamma, const std::array<float, 3> &gain = { 1.f, 1.f, 1.f });
+
     /// The table the bar shows; null shows nothing.
     void setLookupTable(vtkScalarsToColors *lut);
     /// The scale the table's colours are laid on (LutScale); Linear by default.

@@ -464,7 +464,9 @@ This works for any map on the cube's grid: a moment map, and a 2-D map added
 with *Data ▸ Add 2-D Map to Session…*. Click the map's pane to make it active, then arm *Extract PV Diagram…* or
 the probe: the tool works on the map, which keeps its title and colours. If
 the 2-D Slice was in another pane, that pane keeps the name *2D Slice*: it
-follows the channel bar while the tool draws on the map.
+follows the channel bar while the tool draws on the map. The colour bar beside
+the map on the 2D Slice has the map's title, unit and range, and the 3-D view's
+cutting plane keeps showing the current channel, with the channel's colours.
 
 While *Extract PV Diagram…* or *Extract Spectrum* is armed, both panes are
 framed in amber and take the cross cursor: the map and the 2D Slice. A click on

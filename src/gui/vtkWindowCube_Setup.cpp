@@ -1351,6 +1351,9 @@ void vtkWindowCube::setupSliceRenderer()
         }
     }
     this->sliceColors->SetLookupTable(this->lutSlice);
+    // The 3-D cutting plane's own feed: the channel, whatever the slice comes to show.
+    this->m_planeColours.setSliceTable(this->lutSlice);
+    this->m_planeColours.setChannel(vtkImageData::SafeDownCast(this->sliceColors->GetInput()));
     vtkNew<vtkImageSliceMapper> sliceMapper;
     sliceMapper->SetInputConnection(this->sliceColors->GetOutputPort());
     sliceMapper->BorderOn();
@@ -1399,17 +1402,17 @@ void vtkWindowCube::setupSliceRenderer()
     this->m_sliceBar->setTitle(this->volumeBarTitle());
     // The bar keeps room for the widest label of the whole cube, so it does not change width
     // as the channels play and the slice beside it does not change scale (#841).
-    this->m_sliceBar->setLabelHull([this] { return this->volumeDataRange(); });
+    this->m_sliceBar->setLabelHull([this] {
+        // A map on the slice is not in the cube's range: its own labels.
+        return this->m_sliceBackdropProductId.isEmpty() ? this->volumeDataRange() : std::nullopt;
+    });
     this->m_sliceBar->setKeepWidestLabels(true);
     // The cutting plane in the 3-D view is coloured by this table (Isosurface mode shows its
     // bar there): when the slice's colours or range change, that bar follows (#840).
     // The same signal repaints the cutting plane, whose colours are this table's, and
     // keeps its picker under the 3-D Layers on it: one place for every change of the table.
-    QObject::connect(this->m_sliceBar, &LutColourBar::refreshed, this, [this]() {
-        if (this->m_volumeColorbar)
-            this->updateVolumeBar();
-        this->onSliceLutChanged();
-    });
+    QObject::connect(this->m_sliceBar, &LutColourBar::refreshed, this,
+                     &vtkWindowCube::refreshCuttingPlaneColours);
     this->m_sliceBar->setShown(true);
 
     // Contours

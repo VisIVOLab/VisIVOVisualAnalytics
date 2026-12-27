@@ -25,6 +25,7 @@
 #include "CatalogueOverlayUtils.h"
 #include "CubeOpenPreviewTask.h"
 #include "CubeStatRows.h"
+#include "CuttingPlaneColours.h"
 #include "LutScale.h"
 #include "SliceToolRules.h"
 #include "MomentDisplayRange.h"
@@ -1298,6 +1299,8 @@ private:
     /// Any change of lutSlice (map, Edit, scale, clip, range, from either side): the
     /// picker shows it, and the 3-D view repaints the plane at once.
     void onSliceLutChanged();
+    /// The cutting plane's colours changed: its 3-D bar, picker and picture follow.
+    void refreshCuttingPlaneColours();
     QPointer<QWidget> m_layerRow3dWcsAxes;
     QPointer<QStackedWidget> m_displayStack;
     QPointer<QLabel> m_displayNoControls;   ///< page 2: a view with no colour map of its own here
@@ -4262,8 +4265,24 @@ protected:
         bool clamp{ false };
         double lo{ 0.0 };
         double hi{ 0.0 };
+        bool userRange{ false };   ///< lo/hi were chosen in the map's pane
     };
     BackdropLook m_pendingBackdropLook;
+    /// The map's range as put on the slice: while the user has chosen none (in the map's pane
+    /// or on the slice), a recompute of the map brings its new one, as in that pane.
+    std::array<double, 2> m_backdropInstalledRange{ 0.0, 0.0 };
+    bool m_backdropRangeFollows{ false };
+    void installBackdropRange(vtkImageData *map, double lo, double hi);
+    /// The slice's background map was computed again: its new pixels, title and range.
+    void showBackdropPixels(const Product2D &map);
+    /// The one place that titles the slice's colour bar, from what the slice shows.
+    void refreshSliceBarTitle();
+    /// The slice's colour map for the channels, also while the slice wears a map.
+    QString channelLutName() const
+    {
+        return m_sliceBackdropProductId.isEmpty() ? m_activeSliceLutName
+                                                  : m_sliceLutNameBeforeBackdrop;
+    }
     // While the slice wears a map, the pane that showed the slice keeps showing the
     // CHANNELS: a display-only "Channels" product (this id, not in the registry),
     // fed by every channel the slice receives, with the channel bar on it.
@@ -4429,6 +4448,7 @@ protected:
     // Slice
     vtkNew<vtkImageMapToColors> sliceColors;
     vtkNew<vtkLookupTable> lutSlice;
+    CuttingPlaneColours m_planeColours;   ///< the 3-D cutting plane's: the channel (#1094)
     vtkNew<vtkTrivialProducer> remoteSliceDisplaySource;
     vtkNew<vtkLegendScaleActorWCS> legendSlice;
     vtkNew<vtkAxisActor2D> sliceOverlayXAxis;

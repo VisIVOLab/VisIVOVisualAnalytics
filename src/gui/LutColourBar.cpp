@@ -283,32 +283,41 @@ void LutColourBar::ensureCurrent()
         refresh();
 }
 
-void LutColourBar::refresh()
+void LutColourBar::showTable(VolumeColorbar &bar, vtkScalarsToColors *lut, LutScale::Mode mode,
+                             double gamma, const std::array<float, 3> &gain)
 {
-    if (!m_bar || !m_lut)
-        return;
-    const double *range = m_lut->GetRange();
+    const double *range = lut->GetRange();
     double lo = range[0];
     double hi = range[1];
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
     // A log table (VTK's own scale) spaces its ticks in decades; the others lay
     // their colours on a LutScale stretch.
-    auto *table = vtkLookupTable::SafeDownCast(m_lut);
+    auto *table = vtkLookupTable::SafeDownCast(lut);
     const bool vtkLog = table && table->GetScale() == VTK_SCALE_LOG10 && lo > 0.0;
-    LutScale::Mode mode = LutScale::Mode::Linear;
-    double gamma = 2.0;
-    if (m_scale && !vtkLog)
-        std::tie(mode, gamma) = m_scale();
-    vtkScalarsToColors *lut = m_lut;
-    m_bar->setFromScale(
+    if (vtkLog) {
+        mode = LutScale::Mode::Linear;
+        gamma = 2.0;
+    }
+    bar.setFromScale(
             [=](double u) {
                 return vtkLog ? lo * std::pow(hi / lo, u) : LutScale::valueAt(mode, u, lo, hi, gamma);
             },
-            [lut, gain = m_gain](double value, double *rgb) {
+            [lut, gain](double value, double *rgb) {
                 lut->GetColor(value, rgb);
                 visivo::blend::applyGain(rgb, gain);
             });
+}
+
+void LutColourBar::refresh()
+{
+    if (!m_bar || !m_lut)
+        return;
+    LutScale::Mode mode = LutScale::Mode::Linear;
+    double gamma = 2.0;
+    if (m_scale)
+        std::tie(mode, gamma) = m_scale();
+    showTable(*m_bar, m_lut, mode, gamma, m_gain);
     m_bar->setTitle(m_title);
     m_bar->setFullTitle(m_fullTitle, m_fileName);
     m_bar->setNote(m_note);

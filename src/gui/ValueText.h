@@ -105,6 +105,20 @@ inline QString unitLabel(const QString &productId, const QString &productUnit,
     return units::prettyUnit(regionSurfaceUnit(productId, productUnit, brightnessUnit));
 }
 
+/// The title of a map's colour bar, on its pane or on the slice that shows it: its unit.
+inline QString mapBarTitle(const QString &mapUnit)
+{
+    return units::prettyUnit(mapUnit);
+}
+
+/// The title of the 2-D slice's colour bar, from what the slice shows (#1094): the cube's
+/// channel (``backdropId`` empty), titled ``cubeTitle``, or a map as its background.
+inline QString sliceBarTitle(const QString &backdropId, const QString &mapUnit,
+                             const QString &cubeTitle)
+{
+    return backdropId.isEmpty() ? cubeTitle : mapBarTitle(mapUnit);
+}
+
 } // namespace visivo::valuetext
 
 #endif // ValueText_h

@@ -882,6 +882,7 @@ set(PROJECT_SOURCES
         src/gui/Pane2DView.h
         src/gui/CubeViewportGeometry.cpp
         src/gui/CubeViewportGeometry.h
+        src/gui/CuttingPlaneColours.h
         src/gui/ViewResetKey.cpp
         src/gui/ViewResetKey.h
         src/gui/CubeStatsUtil.cpp
