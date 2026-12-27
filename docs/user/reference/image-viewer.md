@@ -55,8 +55,9 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
 
 The window first shows a downsampled preview and loads the full image in the
 background. Very large images are shown at a reduced level of detail that
-follows your zoom: readouts and overlays always give full-resolution pixel and
-sky coordinates, while the status bar says when a displayed pixel stands for a
+follows your zoom, getting finer as you zoom in and never coarser than the
+level the image opened with: readouts and overlays always give full-resolution
+pixel and sky coordinates, while the status bar says when a displayed pixel stands for a
 block of source pixels (*each pixel the mean of N×N*, or *sampled: 1 pixel in
 N×N*). Images over 256 MiB (as float32) get averaged overviews, built once on
 the backend and kept in the exports folder under `.pyramids` (about 4/3 of the

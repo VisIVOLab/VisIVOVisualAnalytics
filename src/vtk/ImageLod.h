@@ -31,6 +31,10 @@ int chooseLevel(double visibleSourceHeightPx, double viewportHeightPx, int numLe
 /// source): cols = ceil(fullWidth / (tileSize·2^level)), likewise rows.
 QPair<int, int> tileCounts(int level, const TileGrid &grid);
 
+/// Pixel budget of the whole image the viewer assembles when it opens a tiled
+/// image (64 MP, about 256 MB of float32).
+inline constexpr long long kWholeImagePixels = 64'000'000LL;
+
 /// Coarsest-necessary level to assemble the WHOLE image within a pixel budget:
 /// the smallest level L whose decimated dims ceil(w/2^L)·ceil(h/2^L) ≤
 /// maxPixels. Level 0 (full res) when the image already fits. Used so a huge
@@ -128,11 +132,20 @@ bool sameSampledGrid(const GridGeometry &a, const GridGeometry &b);
 
 /// Compute the ViewportAssembly for the visible source rectangle [x0,x1]×[y0,y1]
 /// (full-res px, any corner order) given the viewport height in screen px. The
-/// level is chosen so one displayed pixel ≈ one screen pixel; the tile set is
-/// the visible tiles + ``margin`` ring, clamped to the image. Returns {valid=false}
-/// if the grid is degenerate or the rectangle does not intersect the image.
+/// level is chosen so one displayed pixel ≈ one screen pixel, but never coarser
+/// than the whole image as loaded (chooseAssemblyLevel within ``wholeImagePixels``):
+/// a view that would ask for less detail gets that whole picture. Otherwise the
+/// tile set is the visible tiles + ``margin`` ring, clamped to the image. Returns
+/// {valid=false} if the grid is degenerate or the rectangle does not intersect the
+/// image.
 ViewportAssembly viewportAssembly(double x0, double y0, double x1, double y1,
-                                  double viewportHeightPx, const TileGrid &grid, int margin = 1);
+                                  double viewportHeightPx, const TileGrid &grid, int margin = 1,
+                                  long long wholeImagePixels = kWholeImagePixels);
+
+/// The whole image as a fresh load assembles it: all tiles of
+/// chooseAssemblyLevel. What the viewport asks for when zoomed all the way out.
+ViewportAssembly wholeImageAssembly(const TileGrid &grid,
+                                    long long wholeImagePixels = kWholeImagePixels);
 
 }  // namespace ImageLod
 
