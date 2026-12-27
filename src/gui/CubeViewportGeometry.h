@@ -6,6 +6,7 @@
 // slice/moment WCS overlays, isosurface clipping — so they live in one place.
 
 #include "CameraFraming.h"
+#include "LinkedCameraSync.h"
 
 #include <array>
 #include <optional>
@@ -145,6 +146,31 @@ bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGut
 bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
                                  const ImageGutter &g, const ImageGutter &previous,
                                  ImageRect *dataArea = nullptr);
+
+/// What a 2-D view remembers of the fit that framed its picture, so that a resize refits only
+/// a view still there (LinkedCameraSync::stillAsFitted). forget(): the next fit frames the
+/// picture whole, whatever the camera shows (the "r" key, another picture).
+struct FittedView
+{
+    LinkedCameraSync::Pose pose;      ///< the parallel camera the fit left
+    std::array<double, 6> bounds{};   ///< the picture it framed
+    void forget() { *this = {}; }
+};
+
+/// fitImageInGutter for a layout the user did not ask for (a resize, a dock or the Inspector
+/// opening, a pane moved): a view zoomed or panned since the last fit of this same picture is
+/// left as it is (issue #1085). @p previous is set when only the gutter moved in an unchanged
+/// viewport: a zoomed view then keeps what it shows (fitImageInGutterKeepingView).
+/// @p dataArea is where a fit puts the picture, moved camera or not.
+bool fitImageInGutterUnlessZoomed(vtkRenderer *renderer, vtkImageData *image,
+                                  const ImageGutter &g, const ImageGutter *previous,
+                                  FittedView &fitted, ImageRect *dataArea = nullptr);
+
+/// The 3-D camera for a cube just loaded: centred on @p bounds from the direction on show, at
+/// the distance "r" gives in a pane of @p shape (issue #1081). With @p whole false a camera
+/// that already stands further out stays there.
+void refitCubeCamera(vtkRenderer *renderer, const double bounds[6],
+                     const visivo::framing::ViewShape &shape, bool whole);
 
 /// STEP6-P3: gutter-INDEPENDENT 2-D parallel camera, so a pan/zoom copied between panes with
 /// different gutters (different colorbar widths) frames the SAME feature at the SAME zoom.

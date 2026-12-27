@@ -98,6 +98,68 @@ void TestRemoteCameraPreset::aPresetTurnsAboutTheFocalPointThenFits()
     QCOMPARE(presetTurnedCamera({}, 90.0, 0.0), QJsonObject());
 }
 
+void TestRemoteCameraPreset::aViewEnteredUnmovedIsFramedAsAReset()
+{
+    using visivo::remote::entryCamera;
+    using visivo::remote::fittedCamera;
+    const visivo::framing::ViewShape shape{ 2.0, 0.0 };
+    const std::array<double, 6> box{ 0, 20, 0, 40, 0, 40 };
+    // The window framed a box 3% larger (issue #1081), turned to look along +x.
+    const QJsonObject carried = fittedCamera(
+            { { QStringLiteral("position"), QJsonArray{ -1, 20, 20 } },
+              { QStringLiteral("focal_point"), QJsonArray{ 0, 20, 20 } },
+              { QStringLiteral("view_up"), QJsonArray{ 0, 1, 0 } } },
+            { -0.3, 20.3, -0.6, 40.6, -0.6, 40.6 }, shape);
+    const QJsonObject entered = entryCamera(carried, box, shape);
+    QCOMPARE(entered, fittedCamera(carried, box, shape));
+    QVERIFY(entered != carried);
+    // Entering and then a reset give one framing.
+    QCOMPARE(fittedCamera(entered, box, shape), entered);
+}
+
+void TestRemoteCameraPreset::aViewEnteredZoomedOrPannedIsKept()
+{
+    using visivo::remote::entryCamera;
+    const visivo::framing::ViewShape shape{ 2.0, 0.0 };
+    const std::array<double, 6> box{ 0, 20, 0, 40, 0, 40 };
+    const QJsonObject fit = visivo::remote::fittedCamera(
+            { { QStringLiteral("position"), QJsonArray{ 10, 20, 21 } },
+              { QStringLiteral("focal_point"), QJsonArray{ 10, 20, 20 } } },
+            box, shape);
+    // Zoomed by the view angle, as VTK's Zoom does.
+    QJsonObject zoomed = fit;
+    zoomed.insert(QStringLiteral("view_angle"), 24.0);
+    QCOMPARE(entryCamera(zoomed, box, shape), zoomed);
+    // Zoomed by one wheel notch towards the focal point.
+    QJsonObject dollied = fit;
+    const double z = fit.value(QStringLiteral("position")).toArray().at(2).toDouble();
+    dollied.insert(QStringLiteral("position"), QJsonArray{ 10.0, 20.0, 20.0 + (z - 20.0) / 1.21 });
+    QCOMPARE(entryCamera(dollied, box, shape), dollied);
+    // Panned: both points moved together.
+    QJsonObject panned = fit;
+    panned.insert(QStringLiteral("position"), QJsonArray{ 18.0, 20.0, z });
+    panned.insert(QStringLiteral("focal_point"), QJsonArray{ 18.0, 20.0, 20.0 });
+    QCOMPARE(entryCamera(panned, box, shape), panned);
+    // No box, nothing to frame.
+    QCOMPARE(entryCamera(dollied, { 1, -1, 1, -1, 1, -1 }, shape), dollied);
+}
+
+void TestRemoteCameraPreset::aResetKeyGoesToTheViewThePointerIsOn()
+{
+    using visivo::remote::resetKeyRoute;
+    using Route = visivo::remote::ResetKeyRoute;
+    // typing, view pointed, focus is it, focus is a view, focus searches by key
+    QCOMPARE(resetKeyRoute(true, true, false, false, false), Route::Leave);
+    QCOMPARE(resetKeyRoute(false, true, false, false, false), Route::PointedView);
+    QCOMPARE(resetKeyRoute(false, true, false, true, false), Route::PointedView);
+    QCOMPARE(resetKeyRoute(false, true, false, false, true), Route::PointedView);
+    QCOMPARE(resetKeyRoute(false, true, true, true, false), Route::Leave);
+    // Nothing under the pointer: a window just opened, or a button clicked.
+    QCOMPARE(resetKeyRoute(false, false, false, false, false), Route::MainView);
+    QCOMPARE(resetKeyRoute(false, false, false, true, false), Route::Leave);
+    QCOMPARE(resetKeyRoute(false, false, false, false, true), Route::Leave);
+}
+
 void TestRemoteCameraPreset::theResizeCarriesTheStripAnOverlayCovers()
 {
     // The cube window's channel slider covers the bottom of the frame: the backend reads

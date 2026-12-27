@@ -1,4 +1,5 @@
 #include "RaytraceViewport.h"
+#include "ViewResetKey.h"
 
 #include "RemoteCameraPreset.h"
 
@@ -53,6 +54,8 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_image->setCursor(Qt::OpenHandCursor);
     m_image->setFocusPolicy(Qt::StrongFocus);
     m_image->installEventFilter(this);
+    visivo::addResetKeyView(m_gl, /*main=*/true);
+    visivo::addResetKeyView(m_image, /*main=*/true);
     m_pages = new QStackedLayout(this);
     m_pages->setContentsMargins(0, 0, 0, 0);
     m_pages->addWidget(m_gl);
@@ -639,13 +642,25 @@ void RaytraceViewport::setCameraPreset(double azimuth, double elevation)
     userMove(fitted(visivo::remote::presetTurnedCamera(m_camera, azimuth, elevation)));
 }
 
+QJsonObject RaytraceViewport::entryCamera(const QJsonObject &carried) const
+{
+    if (!m_source.frameBox)
+        return carried;
+    return visivo::remote::entryCamera(carried, m_source.frameBox(), viewShape());
+}
+
+visivo::framing::ViewShape RaytraceViewport::viewShape() const
+{
+    // A page of a stack that is not current has not been given its size yet.
+    const QSize size = !isVisible() && parentWidget() ? parentWidget()->size() : this->size();
+    return visivo::framing::shapeOf(size.width(), size.height(), m_bottomInset);
+}
+
 QJsonObject RaytraceViewport::fitted(const QJsonObject &camera) const
 {
     if (!m_source.frameBox)
         return camera;
-    return visivo::remote::fittedCamera(
-            camera, m_source.frameBox(),
-            visivo::framing::shapeOf(width(), height(), m_bottomInset));
+    return visivo::remote::fittedCamera(camera, m_source.frameBox(), viewShape());
 }
 
 void RaytraceViewport::userMove(const QJsonObject &camera)

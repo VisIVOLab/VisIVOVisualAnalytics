@@ -12,6 +12,7 @@
 #include "app/DatasetName.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeViewportGeometry.h"
+#include "ViewResetKey.h"
 
 #include "app/BackendClient.h"
 #include "app/DiagnosticsManager.h"
@@ -226,6 +227,9 @@ void vtkWindowImage::setupRenderer()
     ui->vtk->setEnableTouchEventProcessing(false);
 
     win->GetInteractor()->SetInteractorStyle(this->makeImageInteractorStyle());
+    win->GetInteractor()->AddObserver(vtkCommand::CharEvent, this, &vtkWindowImage::onImageChar,
+                                      10.0f);
+    visivo::addResetKeyView(ui->vtk, /*main=*/true);
     // Selecting, moving and editing a region of the list come first: a press on
     // a region must neither pan the image nor start a new region under it. The
     // callback runs ahead of the interactor style (higher priority) and aborts

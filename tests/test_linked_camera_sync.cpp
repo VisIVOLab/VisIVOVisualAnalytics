@@ -12,6 +12,7 @@
 #include <limits>
 
 using LinkedCameraSync::Pose;
+using LinkedCameraSync::stillAsFitted;
 using LinkedCameraSync::Tracker;
 using LinkedCameraSync::OverlayFollow;
 using LinkedCameraSync::Watch;
@@ -49,6 +50,22 @@ Tracker seenAt(const Pose &pose)
     return t;
 }
 }  // namespace
+
+void TestLinkedCameraSync::aCameraLeftWhereTheFitPutIt_isStillAsFitted()
+{
+    Pose fit = frontView();
+    fit.parallelScale = 200.0;
+    Pose pose = fit;
+    QVERIFY(stillAsFitted(pose, fit));
+    pose.parallelScale = 200.0 + 1e-6;   // put back by arithmetic
+    QVERIFY(stillAsFitted(pose, fit));
+    pose.parallelScale = 150.0;   // zoomed
+    QVERIFY(!stillAsFitted(pose, fit));
+    pose = fit;
+    pose.focalPoint[1] += 3.0;   // panned
+    QVERIFY(!stillAsFitted(pose, fit));
+    QVERIFY(!stillAsFitted(fit, Pose{}));   // nothing fitted yet
+}
 
 void TestLinkedCameraSync::firstFrame_sendsNothing()
 {

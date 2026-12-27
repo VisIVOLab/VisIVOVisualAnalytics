@@ -13,6 +13,7 @@ class TestLinkedCameraSync : public QObject
     Q_OBJECT
 
 private slots:
+    void aCameraLeftWhereTheFitPutIt_isStillAsFitted();
     void firstFrame_sendsNothing();
     void unchangedCamera_sendsNothing();
     void everyPoseField_countsAsAMove();

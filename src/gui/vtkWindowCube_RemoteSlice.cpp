@@ -547,6 +547,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
                                           static_cast<int>(this->m_displayedSliceAxis) };
     if (visivo::ViewportRefitGate::newFrameNeedsFit(this->m_sliceFramedGrid, frameNow)) {
         // The first slice, or another plane: framed whole.
+        this->m_slice2dFitted.forget();
         refitParallelSliceCamera(sliceRenderer, result.imageData, this->sliceWin);
         sliceRenderer->ResetCameraClippingRange();
         // A new frame refits the slice in code: not a move to send to the linked views. Recorded

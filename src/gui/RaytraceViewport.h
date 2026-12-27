@@ -8,6 +8,7 @@
 // changes, drawn by ParticleGLView, turned with the mouse as the 3-D views are
 // (drag: turn; Shift-drag or right button: move; wheel: zoom).
 
+#include "CameraFraming.h"
 #include "ParticleGLView.h"
 #include "ParticleLightReport.h"
 #include "RaytraceLoadingState.h"
@@ -85,6 +86,9 @@ public:
     /// Orient the current camera to a standard desktop Camera-menu view.
     void setCameraPreset(double azimuth, double elevation);
     QJsonObject camera() const { return m_camera; }
+    /// The camera to turn the view on with, from the one of the view it replaces: framed as
+    /// resetCamera() does unless the user zoomed or panned there (issue #1081).
+    QJsonObject entryCamera(const QJsonObject &carried) const;
     /// Frames frameBox() again, from the direction on show (the "r" key, issue #1073).
     /// A move like a drag: linked views follow it.
     void resetCamera();
@@ -163,6 +167,9 @@ private:
     void showLightReport(const visivo::ParticleLightReport &report);
     void placeLightNote();
     void redraw(bool settle);
+    /// The shape this view frames for: its own, or before it is first shown the one of the
+    /// stack it is about to fill.
+    visivo::framing::ViewShape viewShape() const;
     /// @p camera framing frameBox() in this view's shape (unchanged without a box).
     QJsonObject fitted(const QJsonObject &camera) const;
     /// A camera the user asked for (a preset, a reset): drawn, and linked views told.

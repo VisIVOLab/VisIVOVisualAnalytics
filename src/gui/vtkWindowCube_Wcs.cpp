@@ -1046,18 +1046,21 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force, bool byUser)
     auto *image = slice ? this->sliceFrameImage()
             : vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0));
     CubeGeom::ImageRect dataArea;
-    // The viewport is the one of the last fit and only the gutter moved (a colour bar label got
-    // wider on another channel): the zoom and pan stay. A new viewport (a resize) or a forced
-    // fit (the layout button, a new image) frames the whole image again.
+    // A resize or a relayout frames the whole image again only while the user has not zoomed or
+    // panned (issue #1085); "r" and another plane do (FittedView::forget). With the viewport of
+    // the last fit and only the gutter moved (a colour bar label got wider on another channel)
+    // the zoom and pan stay too.
+    auto &fittedView = slice ? this->m_slice2dFitted : this->m_moment2dFitted;
+    if (byUser)
+        fittedView.forget();
     const bool gutterOnly = !force && lastFit[0] > 0 && viewport == lastFit;
     CubeGeom::ImageGutter before = gutter;   // the gutter of the last fit, all four sides
     before.left = lastLeft;
     before.right = lastRight;
     before.top = lastTop;
     before.bottom = lastBottom;
-    const bool fitted = gutterOnly
-            ? CubeGeom::fitImageInGutterKeepingView(renderer, image, gutter, before, &dataArea)
-            : CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
+    const bool fitted = CubeGeom::fitImageInGutterUnlessZoomed(
+            renderer, image, gutter, gutterOnly ? &before : nullptr, fittedView, &dataArea);
     // Only re-lay the colorbar when we actually fit (valid data area). If the fit
     // failed (e.g. the widget was just shown and its size is still stale), keep the
     // previous colorbar rather than fall back to the inner box — that fallback made

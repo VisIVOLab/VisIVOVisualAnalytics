@@ -19,6 +19,7 @@
 #include "vtk/CubeAxesEdgeOnVtk.h"
 #include "BoxAxisTicks.h"
 #include "CubeViewportGeometry.h"
+#include "ViewResetKey.h"
 #include "Pane2DView.h"
 #include "LUTCustomizerWidget.h"
 #include "LutPanelDock.h"
@@ -692,55 +693,6 @@ SanitizedCubeFullStats sanitizeAndStatsCubeInPlace(vtkImageData *image)
 
 
 
-
-void refitCubeCamera(vtkRenderer *renderer, vtkImageData *cubeImage)
-{
-    if (!renderer || !cubeImage) {
-        return;
-    }
-
-    double bounds[6];
-    cubeImage->GetBounds(bounds);
-    if (!validBounds(bounds)) {
-        return;
-    }
-
-    auto *camera = renderer->GetActiveCamera();
-    double position[3];
-    double focalPoint[3];
-    camera->GetPosition(position);
-    camera->GetFocalPoint(focalPoint);
-
-    double direction[3] = { position[0] - focalPoint[0], position[1] - focalPoint[1],
-                            position[2] - focalPoint[2] };
-    double distance = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1]
-                                + direction[2] * direction[2]);
-    if (distance <= 1e-6) {
-        direction[0] = 0.;
-        direction[1] = 0.;
-        direction[2] = 1.;
-        distance = 1.;
-    } else {
-        direction[0] /= distance;
-        direction[1] /= distance;
-        direction[2] /= distance;
-    }
-
-    const double center[3] = { 0.5 * (bounds[0] + bounds[1]), 0.5 * (bounds[2] + bounds[3]),
-                               0.5 * (bounds[4] + bounds[5]) };
-    const double dx = bounds[1] - bounds[0];
-    const double dy = bounds[3] - bounds[2];
-    const double dz = bounds[5] - bounds[4];
-    const double radius = std::max(1e-6, 0.5 * std::sqrt(dx * dx + dy * dy + dz * dz));
-    const double viewAngleRad = std::max(1e-3, camera->GetViewAngle() * pi / 180.);
-    const double fitDistance = radius / std::sin(viewAngleRad * 0.5);
-    const double finalDistance = std::max(distance, fitDistance);
-
-    camera->SetFocalPoint(center);
-    camera->SetPosition(center[0] + direction[0] * finalDistance,
-                        center[1] + direction[1] * finalDistance,
-                        center[2] + direction[2] * finalDistance);
-}
 
 AsyncIsosurfaceResult computeIsosurface(vtkSmartPointer<vtkImageData> image, double isoValue,
                                         int requestId, QVector<double> levels = {})
@@ -8108,7 +8060,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // put back against the new data. A camera-ROI or refined-box load frames its
     // own crop, as it always did.
     const bool cameraAsCarried = this->localViewCamera() == this->m_carriedCamera;
-    refitCubeCamera(cubeRenderer, result.cubeImageData);
+    this->refitLoadedCube(cubeRenderer, result.cubeImageData);
     if (keptSeriesCamera.hasCamera)
         this->applySeriesCamera3d(keptSeriesCamera, /*render=*/false);
     // A refit is not a turn of the user's: the session's own answer, still on
@@ -13788,6 +13740,7 @@ void vtkWindowCube::loadProductIntoMomentPipeline(const QString &productId, bool
         r->ResetCamera();
         r->ResetCameraClippingRange();
     }
+    this->m_moment2dFitted.forget();   // another map is framed whole
     // Force the overlay to recompute against the new image on the next render.
     this->lastMomentOverlayVisibleBounds = { std::numeric_limits<double>::quiet_NaN(),
                                              std::numeric_limits<double>::quiet_NaN(),
@@ -13895,6 +13848,8 @@ void vtkWindowCube::buildPaneSlots()
     for (QWidget *w : { static_cast<QWidget *>(ui->vtkImage), static_cast<QWidget *>(m_vtkMoment) })
         if (w)
             w->installEventFilter(this);   // either 2-D host can drive layout2dPane
+    visivo::addResetKeyView(ui->vtkImage, /*main=*/false);
+    visivo::addResetKeyView(m_vtkMoment, /*main=*/false);
     // §5.1: the local 3-D viewport body must also click-to-activate (its interactor is
     // gated in refreshPaneInteractors), so a body click re-activates 3D — not just the
     // header. ClickFocus so no hover focus.
@@ -14049,8 +14004,10 @@ void vtkWindowCube::mountView(int slot)
             // Its own stretch on a recompute (another pane may have changed the product's).
             pv->setImageData(p.imageData, p.imageRange[0], p.imageRange[1],
                              sameProduct ? pv->scale() : p.scaleMode);
-            if (!sameProduct)
+            if (!sameProduct) {
                 pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
+                pv->forgetFittedView();   // another map is framed whole
+            }
             m_paneProductId[slot] = v.productId;
             m_paneRange[slot].seeded();
         } else {

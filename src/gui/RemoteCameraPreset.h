@@ -101,6 +101,24 @@ inline QJsonObject reframedCamera(QJsonObject camera, const framing::ViewShape &
     return camera;
 }
 
+/// Where an "r" typed in a viewer window goes (issue #1076; ViewResetKey).
+enum class ResetKeyRoute {
+    Leave,         ///< to the widget with the focus, as any key
+    PointedView,   ///< to the view under the pointer
+    MainView,      ///< to the window's main view
+};
+
+inline ResetKeyRoute resetKeyRoute(bool typingText, bool viewPointed, bool focusIsPointedView,
+                                   bool focusIsView, bool focusSearchesByKey)
+{
+    if (typingText)
+        return ResetKeyRoute::Leave;
+    if (viewPointed)
+        return focusIsPointedView ? ResetKeyRoute::Leave : ResetKeyRoute::PointedView;
+    // A list, a tree or a drop-down jumps to the entry starting with the letter.
+    return focusIsView || focusSearchesByKey ? ResetKeyRoute::Leave : ResetKeyRoute::MainView;
+}
+
 /// Whether a key press in a view that has no VTK interactor asks for the camera to be
 /// reset (framing::isCameraResetKey, from the text and modifiers of a QKeyEvent).
 inline bool isCameraResetKeyPress(const QString &text, Qt::KeyboardModifiers modifiers)
@@ -178,6 +196,44 @@ inline QJsonObject fittedCamera(QJsonObject camera, const std::array<double, 6> 
     camera.insert(QStringLiteral("parallel_scale"),
                   radius * framing::parallelScaleFactor({ 1.0, 0.0 }, shape));
     return camera;
+}
+
+/// How far from the fitted camera, as a share of the half height it shows, a camera still
+/// counts as the window's own framing (entryCamera).
+inline constexpr double kFramedTolerance = 0.05;
+
+/// The camera a ray-traced view starts from, given the one @p carried in from the view on
+/// screen (issue #1081). A view the user has not zoomed or panned there is that window's own
+/// framing, made from bounds that can differ a little from the box here (sizes set after the
+/// first framing, the backend's whole table, a decimated cube): it is framed again, as "r" and
+/// the presets do (fittedCamera). Any other keeps the user's zoom and pan.
+inline QJsonObject entryCamera(const QJsonObject &carried, const std::array<double, 6> &bounds,
+                               const framing::ViewShape &shape)
+{
+    const QJsonObject fit = fittedCamera(carried, bounds, shape);
+    if (fit == carried)
+        return carried;
+    // Half the height shown at the focal point: a zoom by distance or by view angle alike.
+    const auto halfHeight = [](const QJsonObject &c) {
+        if (c.value(QStringLiteral("parallel")).toBool())
+            return c.value(QStringLiteral("parallel_scale")).toDouble();
+        const QJsonArray p = c.value(QStringLiteral("position")).toArray();
+        const QJsonArray f = c.value(QStringLiteral("focal_point")).toArray();
+        const double d = std::hypot(p.at(0).toDouble() - f.at(0).toDouble(),
+                                    p.at(1).toDouble() - f.at(1).toDouble(),
+                                    p.at(2).toDouble() - f.at(2).toDouble());
+        const double angle = c.value(QStringLiteral("view_angle")).toDouble(30.0);
+        return d * std::tan(angle * framing::kPi / 360.0);
+    };
+    const double fitted = halfHeight(fit);
+    const QJsonArray from = carried.value(QStringLiteral("focal_point")).toArray();
+    const QJsonArray to = fit.value(QStringLiteral("focal_point")).toArray();
+    const double pan = std::hypot(from.at(0).toDouble() - to.at(0).toDouble(),
+                                  from.at(1).toDouble() - to.at(1).toDouble(),
+                                  from.at(2).toDouble() - to.at(2).toDouble());
+    const bool framed = fitted > 0.0 && std::abs(halfHeight(carried) - fitted) <= kFramedTolerance * fitted
+            && pan <= kFramedTolerance * fitted;
+    return framed ? fit : carried;
 }
 
 /// @p camera (the keys of GET /v1/render/{id}/camera) moved from the cube as

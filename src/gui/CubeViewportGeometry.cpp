@@ -402,6 +402,81 @@ bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
     return true;
 }
 
+bool fitImageInGutterUnlessZoomed(vtkRenderer *renderer, vtkImageData *image,
+                                  const ImageGutter &g, const ImageGutter *previous,
+                                  FittedView &fitted, ImageRect *dataArea)
+{
+    if (!renderer || !image) {
+        return false;
+    }
+    auto *camera = renderer->GetActiveCamera();
+    const auto pose = [camera] {
+        LinkedCameraSync::Pose p;
+        camera->GetFocalPoint(p.focalPoint.data());
+        p.parallelScale = camera->GetParallelScale();
+        return p;
+    };
+    std::array<double, 6> bounds{};
+    image->GetBounds(bounds.data());
+    const bool moved = bounds == fitted.bounds && fitted.pose.parallelScale > 0.0
+            && !LinkedCameraSync::stillAsFitted(pose(), fitted.pose);
+    if (moved) {
+        if (previous) {
+            return fitImageInGutterKeepingView(renderer, image, g, *previous, dataArea);
+        }
+        const ImageRect area = dataAreaFor(renderer->GetSize(), image, g);
+        if (area.valid && dataArea) {
+            *dataArea = area;
+        }
+        return area.valid;
+    }
+    if (!fitImageInGutter(renderer, image, g, dataArea)) {
+        return false;
+    }
+    fitted.pose = pose();
+    fitted.bounds = bounds;
+    return true;
+}
+
+void refitCubeCamera(vtkRenderer *renderer, const double bounds[6],
+                     const visivo::framing::ViewShape &shape, bool whole)
+{
+    if (!renderer || !validBounds(bounds)) {
+        return;
+    }
+    auto *camera = renderer->GetActiveCamera();
+    double position[3];
+    double focalPoint[3];
+    camera->GetPosition(position);
+    camera->GetFocalPoint(focalPoint);
+
+    double direction[3] = { position[0] - focalPoint[0], position[1] - focalPoint[1],
+                            position[2] - focalPoint[2] };
+    double distance = std::hypot(direction[0], direction[1], direction[2]);
+    if (distance <= 1e-6) {
+        direction[0] = 0.;
+        direction[1] = 0.;
+        direction[2] = 1.;
+        distance = 1.;
+    } else {
+        for (double &d : direction)
+            d /= distance;
+    }
+
+    const double center[3] = { 0.5 * (bounds[0] + bounds[1]), 0.5 * (bounds[2] + bounds[3]),
+                               0.5 * (bounds[4] + bounds[5]) };
+    const double radius = std::max(1e-6,
+                                   0.5 * std::hypot(bounds[1] - bounds[0], bounds[3] - bounds[2],
+                                                    bounds[5] - bounds[4]));
+    const double fit = visivo::framing::fitDistance(radius, camera->GetViewAngle(), shape);
+    const double finalDistance = whole ? fit : std::max(distance, fit);
+
+    camera->SetFocalPoint(center);
+    camera->SetPosition(center[0] + direction[0] * finalDistance,
+                        center[1] + direction[1] * finalDistance,
+                        center[2] + direction[2] * finalDistance);
+}
+
 bool readNormalizedCamera(vtkRenderer *renderer, const ImageRect &dataArea,
                           double dataCenterXY[2], double &worldHeight)
 {

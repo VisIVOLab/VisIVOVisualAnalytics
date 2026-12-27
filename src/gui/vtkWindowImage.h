@@ -969,6 +969,14 @@ private:
     /// still where the last fit left it; a view the user zoomed or panned stays. Returns
     /// whether it did.
     bool refitImageViewIfUntouched();
+    /// The "r" key (issue #1076): the whole picture inside the axes again, in the panels too.
+    /// The user's move, so linked views follow it.
+    void resetImageView();
+    /// Widens @p bounds, those of the layers' actors, to the whole grid of a tiled image.
+    void coverWholeImage(double bounds[6]) const;
+    /// Takes "r" before the interactor style, whichever one is on (VTK's own "r" frames the
+    /// whole window, under the axes).
+    bool onImageChar(vtkObject *caller, unsigned long event, void *callData);
     LinkedCameraSync::Pose m_fittedPose;   ///< what the last fitImageView() set
     void noteWcsDrawn(double left, double bottom, double top);
     void applyYTickStride();
@@ -2082,6 +2090,8 @@ protected:
     double m_panelStartScale{ 1.0 };                      ///< the camera's parallel scale when the panels began
     double m_panelZoomOut{ 1.0 };                         ///< what the camera stands further out for the panels
     double m_panelShift[2]{ 0.0, 0.0 };                   ///< how far its focal point moved for them (world)
+    /// What a panel refit moved the pictures by from the plain fit, taken back with the panels.
+    double m_panelHomeShift[2]{ 0.0, 0.0 };
     std::array<double, 6> m_panelFitKey{ -1, -1, -1, -1, -1, -1 };   ///< viewport and gutters the fit is for
     bool m_panelSelectionHooked{ false };
     vtkSmartPointer<vtkCallbackCommand> m_panelCommand;
@@ -2125,6 +2135,10 @@ protected:
     /// axes of the first renderer's plot; the user's own zoom is kept (a layout change, a
     /// maximise, a resize, a wider y label).
     void refitPanelCamera();
+    /// resetImageView() with the panels on: the pictures whole in every panel.
+    void refitPanelsToPictures();
+    /// The box around every layer's picture, in world units.
+    visivo::panels::Box layersPictureBox() const;
     /// The same without the render, and only when the plot or the axes' room changed since
     /// the last fit (@p force: whatever changed). Called with every layout of the panels, so
     /// the fit does not depend on the path that led to it.
@@ -2210,6 +2224,7 @@ private:
     QPointer<DatasetBeamControl> m_beamControl;
     QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
+    void refreshLayerCountRow();
 
     // ── The brightness unit shown (issue #582; vtkWindowImage_DisplayUnits.cpp) ──
     /// The choice, its UNITS row and View menu, and the file's memory of it: the

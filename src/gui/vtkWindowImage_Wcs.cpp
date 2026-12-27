@@ -1,4 +1,6 @@
 #include "vtkWindowImage.h"
+
+#include "CameraFraming.h"
 #include "ui_vtkWindowImage.h"
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
@@ -30,6 +32,7 @@
 #include "vtkLegendScaleActorWCS.h"
 #include "wcs.h"
 
+#include <vtkRenderWindowInteractor.h>
 #include <vtkCamera.h>
 #include <vtkAxisActor2D.h>
 #include <vtkContourTriangulator.h>
@@ -208,12 +211,20 @@ void vtkWindowImage::fitImageView()
     if (!renderer)
         return;
     const int *size = renderer->GetSize();
+    double bounds[6] = { 1.0, -1.0, 1.0, -1.0, 1.0, -1.0 };
+    if (this->stack) {
+        this->stack->GetBounds(bounds);
+        this->coverWholeImage(bounds);
+    }
     // Panels fit their own frames; with the axes off the picture may have the whole view.
     const bool fitted = this->showWcsAxes && !this->panelsActive() && this->stack
-            && CubeGeom::fitBoundsInGutter(renderer, this->stack->GetBounds(),
-                                           this->wcsGutter(size));
-    if (!fitted)
-        renderer->ResetCamera();
+            && CubeGeom::fitBoundsInGutter(renderer, bounds, this->wcsGutter(size));
+    if (!fitted) {
+        if (this->m_viewportLodEnabled && this->stack)
+            renderer->ResetCamera(bounds);   // the visible props hold only the loaded tiles
+        else
+            renderer->ResetCamera();
+    }
     renderer->ResetCameraClippingRange();
     this->m_fittedPose = this->imageCameraPose();
 }
@@ -221,20 +232,49 @@ void vtkWindowImage::fitImageView()
 bool vtkWindowImage::refitImageViewIfUntouched()
 {
     const LinkedCameraSync::Pose pose = this->imageCameraPose();
-    const double scale = this->m_fittedPose.parallelScale;
-    // Near, not equal: leaving the panels puts the plain camera back by arithmetic.
-    const auto near = [scale](double a, double b) { return std::abs(a - b) <= 1e-6 * scale; };
-    if (this->panelsActive() || !(scale > 0.0) || !near(pose.parallelScale, scale)
-        || !near(pose.focalPoint[0], this->m_fittedPose.focalPoint[0])
-        || !near(pose.focalPoint[1], this->m_fittedPose.focalPoint[1]))
+    if (this->panelsActive() || !LinkedCameraSync::stillAsFitted(pose, this->m_fittedPose))
         return false;
     this->fitImageView();
     if (this->imageCameraPose() == pose)
         return false;
     // The window's own move: not one to send to the linked cubes or to stream tiles for.
     this->m_lodCameraWatch.adopt(this->imageCameraPose());
-    this->m_linkCameraTracker.adopt(this->imageCameraPose());
+    // Not adopt(): a send already waiting (the user's "r") still goes, with this pose.
+    this->m_linkCameraTracker.refit(this->imageCameraPose());
     return true;
+}
+
+void vtkWindowImage::coverWholeImage(double bounds[6]) const
+{
+    // A zoomed tiled image keeps only the tiles on screen (viewport LOD): the whole picture
+    // is the full grid, whose world is its 0-based pixels.
+    if (!this->m_viewportLodEnabled || this->m_lodFullWidth <= 1 || this->m_lodFullHeight <= 1)
+        return;
+    bounds[0] = std::min(bounds[0], 0.0);
+    bounds[1] = std::max(bounds[1], this->m_lodFullWidth - 1.0);
+    bounds[2] = std::min(bounds[2], 0.0);
+    bounds[3] = std::max(bounds[3], this->m_lodFullHeight - 1.0);
+}
+
+void vtkWindowImage::resetImageView()
+{
+    if (this->panelsActive())
+        this->refitPanelsToPictures();
+    else
+        this->fitImageView();
+    // The frame tells the camera moved: linked views and the tile stream follow.
+    this->vtkRender();
+}
+
+bool vtkWindowImage::onImageChar(vtkObject *caller, unsigned long, void *)
+{
+    auto *iren = vtkRenderWindowInteractor::SafeDownCast(caller);
+    if (!iren
+        || !visivo::framing::isCameraResetKey(iren->GetKeyCode(),
+                                              iren->GetControlKey() || iren->GetAltKey()))
+        return false;
+    this->resetImageView();
+    return true;   // the style's own "r" never sees it
 }
 
 void vtkWindowImage::noteWcsDrawn(double left, double bottom, double top)

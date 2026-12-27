@@ -100,6 +100,9 @@ public:
     /// gutter→fit→colorbar→overlay→render. @p byUser (Shift+R): the user's move, sent to the
     /// linked views; the shared view is not put back.
     void fit(bool force = true, bool byUser = false);
+    /// The pane is given another picture: the next fit frames it whole, whatever zoom or pan
+    /// the last one was left with (a plain resize keeps those, issue #1085).
+    void forgetFittedView() { m_fitted.forget(); }
     // §5.1: the interactor is LIVE only on the active pane, flipped in the activation
     // slot (not per-event) so no VTK observer ever sees a stray hover on an idle pane.
     void setInteractive(bool on);
@@ -258,6 +261,7 @@ private:
 
     // fit cache (see vtkWindowCube::layout2dPaneFor)
     std::array<int, 2> m_fitSize{ -1, -1 };
+    CubeGeom::FittedView m_fitted;
     visivo::ViewportRefitGate m_refitGate;   ///< asks for a fit when a frame draws at a new size
     double m_fitRight{ -1. };
     double m_fitBottom{ -1. };

@@ -275,7 +275,8 @@ void vtkWindowCatalogue3D::setComponentsView(bool on)
             self->leaveComponents(error);
             return;
         }
-        self->m_layersView->setCamera(camera);
+        self->m_layersView->setCamera(
+                self->linkedWithPeers() ? camera : self->m_layersView->entryCamera(camera));
         self->m_layersView->refresh();
         self->m_renderStack->setCurrentWidget(self->m_layersView);
         self->refreshPaneProducts();
