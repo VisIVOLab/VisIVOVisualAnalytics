@@ -1409,6 +1409,29 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 
+# ── The armed tool's interactor style (issue #1102) ──────────────────────────
+# Wheel zoom and middle-drag pan pass through while a region or ruler is armed. A
+# process of its own: it needs VTK's render window, though no frame is drawn.
+if (NOT TARGET VTK::InteractionStyle)
+    find_package(VTK QUIET COMPONENTS CommonCore InteractionStyle RenderingCore RenderingOpenGL2)
+endif()
+if (TARGET VTK::InteractionStyle AND TARGET VTK::RenderingOpenGL2)
+    add_executable(VisIVODrawingToolStyleTest
+        test_drawing_tool_style.cpp
+        ${VISIVO_ROOT}/src/vtk/DrawingToolInteractorStyle.cpp
+    )
+    set_target_properties(VisIVODrawingToolStyleTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVODrawingToolStyleTest PRIVATE
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/vtk
+    )
+    target_link_libraries(VisIVODrawingToolStyleTest PRIVATE
+        Qt::Test VTK::CommonCore VTK::InteractionStyle VTK::RenderingCore VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVODrawingToolStyleTest MODULES VTK::RenderingOpenGL2)
+    add_test(NAME VisIVODrawingToolStyle COMMAND VisIVODrawingToolStyleTest)
+    set_tests_properties(VisIVODrawingToolStyle PROPERTIES TIMEOUT 60)
+endif()
+
 # ── Wheel over a plot in a scroll area (issue #1027) ──────────────────────────
 # A plot takes every wheel event, so a scrolled grid of plots did not scroll under the
 # pointer. A process of its own: it needs QtWidgets and QCustomPlot.

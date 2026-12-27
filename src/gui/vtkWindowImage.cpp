@@ -50,6 +50,7 @@
 #include <QKeyEvent>
 #include "vtkInteractorStyleProfile.h"
 #include "ImageLayerContext.h"
+#include "DrawingToolInteractorStyle.h"
 #include "LutWindowLevelStyle.h"
 #include "vtkLegendScaleActorWCS.h"
 #include "wcs.h"
@@ -63,7 +64,6 @@
 #include <vtkImageSlice.h>
 #include <vtkImageStack.h>
 #include <vtkInteractorStyleImage.h>
-#include <vtkInteractorStyleUser.h>
 #include <vtkLineSource.h>
 #include <vtkLookupTable.h>
 #include <vtkMath.h>
@@ -2267,7 +2267,7 @@ void vtkWindowImage::resetDisplay()
 
 void vtkWindowImage::setInteractorStyleRegion()
 {
-    vtkNew<vtkInteractorStyleUser> style;
+    vtkNew<DrawingToolInteractorStyle> style;
     ui->vtk->renderWindow()->GetInteractor()->SetInteractorStyle(style);
     this->vtkRender();
 }

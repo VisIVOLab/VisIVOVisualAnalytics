@@ -292,7 +292,8 @@ the cube viewer):
   Magic Mouse has no middle button), and zoom with the wheel or a two-finger
   scroll. The cube's 2-D panes and the compare panes work the same way. With a
   tool armed (Region, Ruler, Annotate, Probe) a Shift-drag belongs to the tool and does
-  not pan.
+  not pan; the wheel and the middle button still zoom and pan, so the image can be
+  framed while drawing (the same while a box is drawn for a VLKB overlay).
 - *View ▸ Reset Display* brings the selected layer back to a linear stretch and
   to the autoscaled range it opened with. The colour map, the opacity and the
   camera are kept.
