@@ -6,6 +6,7 @@
 
 #include "WcsAxisTicks.h"
 
+#include <QMargins>
 #include <QString>
 #include <array>
 #include <limits>
@@ -26,6 +27,11 @@ namespace CubeWcs {
 /// @p inViewport counts the end points from the corner of the viewport the axis is
 /// drawn in rather than of the window: the same for a renderer that fills the
 /// window, and right for one of several panels (an image window's).
+/// The insets, in logical pixels, from a view @p widthPx device pixels wide to the two ends of
+/// its x axis: where its axes stand, which a picture narrower than its room moves in from the
+/// gutter, the y labels with them.
+QMargins axisMargins(vtkAxisActor2D *xAxis, int widthPx, double dpr);
+
 void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2,
                         bool inViewport = false);
 /// Puts a 2-D actor at pixel (@p x, @p y) of the viewport it is drawn in, counted
@@ -43,10 +49,18 @@ void configureVerticalAxisTitle(vtkAxisActor2D *axis);
 /// (visivo::tickLabelStride) and hides the rest. @p axisPx is the x axis' length
 /// in display pixels, @p dpr scales the gap kept between labels. @p skipFirst
 /// also hides the leftmost one, where the viewers that put the bottom y label in
-/// the corner leave it out. Shared by every 2-D viewer's overlay.
+/// the corner leave it out; it is hidden too when it would meet the last one.
+/// Shared by every 2-D viewer's overlay.
 void thinXTickLabels(vtkRenderer *renderer,
                      const std::vector<vtkSmartPointer<vtkTextActor>> &labels, double axisPx,
                      double dpr, bool skipFirst);
+/// The y axis' counterpart: hides the labels (those shown) that would stand on their
+/// neighbours on an axis @p axisPx tall (visivo::yTickLabelStride) and returns the stride kept,
+/// 0 for none. @p bottomLifted: the lowest label sits on the x axis instead of across it, so the
+/// pair above it needs that much more room. Shared by every 2-D viewer's overlay (#1079).
+int thinYTickLabels(vtkRenderer *renderer,
+                    const std::vector<vtkSmartPointer<vtkTextActor>> &labels, double axisPx,
+                    double dpr, bool bottomLifted = false);
 /// What the axes draw beyond the picture, read from the text actors as they are placed (their
 /// display position and bounding box, in device pixels): the far edge of the y labels and
 /// title to the left of @p axisX, the lowest edge of the x labels and title under
@@ -62,7 +76,9 @@ visivo::AxisReach measureAxesReach(vtkRenderer *renderer,
 /// VTK ignores SetBold for a font file, so this picks Lato Bold when the property is bold
 /// at the time of the call: call it after SetBold, and again whenever bold is toggled.
 void applyOverlayFont(vtkTextProperty *tp);
-QString formatCelestialCoordinate(int frame, int axis, double value);
+/// A sexagesimal coordinate. @p axisSpan, the degrees a five-tick axis spans, sets the
+/// decimals so that neighbouring ticks differ; unknown (≤ 0, a readout) keeps the usual ones.
+QString formatCelestialCoordinate(int frame, int axis, double value, double axisSpan = -1.0);
 QString upperCtype(const QString &value);
 /// The libwcs system (WCS_J2000, WCS_B1950, WCS_GALACTIC, WCS_ECLIPTIC) of a
 /// celestial frame; -1 for none. ICRS reads as J2000 (the libwcs conversions do

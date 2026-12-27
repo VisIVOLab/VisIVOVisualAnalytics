@@ -492,6 +492,52 @@ void TestWcsAxisTicks::outlinesAreClippedToTheFrameOfTheAxes()
     }
 }
 
+void TestWcsAxisTicks::sexagesimalDecimalsGrowWithTheZoom()
+{
+    // A wide field and a readout keep the usual decimals.
+    QCOMPARE(visivo::sexagesimalTickDecimals(1.0, 3600.0, 0), 0);
+    QCOMPARE(visivo::sexagesimalTickDecimals(1.0, 240.0, 1), 1);
+    QCOMPARE(visivo::sexagesimalTickDecimals(-1.0, 3600.0, 0), 0);
+    QCOMPARE(visivo::sexagesimalTickDecimals(0.0, 240.0, 1), 1);
+    // Ticks 0.1 arcsec apart: the last decimal is half that or less.
+    QCOMPARE(visivo::sexagesimalTickDecimals(0.4 / 3600.0, 3600.0, 0), 2);
+    // Never past what libwcs can print.
+    QCOMPARE(visivo::sexagesimalTickDecimals(1e-15, 3600.0, 0), 6);
+}
+
+void TestWcsAxisTicks::aLinearAxisZoomedFarFromTheOriginKeepsLabelsDistinct()
+{
+    const double span = 4e-6;
+    QSet<QString> labels;
+    for (int i = 0; i < 5; ++i)
+        labels.insert(visivo::formatLinearTick(1500.0 + i * span / 4.0, span));
+    QCOMPARE(labels.size(), 5);
+    // Far from the origin it takes every digit a double has.
+    QSet<QString> far;
+    for (int i = 0; i < 5; ++i)
+        far.insert(visivo::formatLinearTick(1e9 + i * 1e-6, 4e-6));
+    QCOMPARE(far.size(), 5);
+    // Microarcsecond ticks on the sky, in degrees.
+    QSet<QString> microarcsec;
+    for (int i = 0; i < 5; ++i)
+        microarcsec.insert(visivo::formatDegreeTick(230.7512 + i * 1e-9, 4e-9));
+    QCOMPARE(microarcsec.size(), 5);
+    // An exact value still reads short.
+    QCOMPARE(visivo::formatLinearTick(1500.0, span), QStringLiteral("1500"));
+}
+
+void TestWcsAxisTicks::onlyALongitudeSpanWraps()
+{
+    QVERIFY(std::abs(visivo::axisTickSpan(359.999, 0.001, true) - 0.002) < 1e-9);
+    QCOMPARE(visivo::axisTickSpan(0.0, 300.0, false), 300.0);
+}
+
+void TestWcsAxisTicks::theEndsOfAShortXAxisDoNotBothFit()
+{
+    QVERIFY(visivo::xTickEndsFit(100.0, 60.0, 10.0));
+    QVERIFY(!visivo::xTickEndsFit(99.0, 60.0, 10.0));
+}
+
 void TestWcsAxisTicks::yLabelsThinOutInAShortView()
 {
     // Issue #916: five y labels of 20 px with a 4 px gap need 24 px between neighbours.

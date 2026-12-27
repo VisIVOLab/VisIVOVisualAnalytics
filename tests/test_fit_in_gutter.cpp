@@ -4,9 +4,15 @@
 
 #include "CubeViewportGeometry.h"
 
+#include <vtkActor2D.h>
 #include <vtkCamera.h>
+#include <vtkCoordinate.h>
 #include <vtkImageData.h>
 #include <vtkNew.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataMapper2D.h>
+#include <vtkProperty2D.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 
@@ -49,6 +55,31 @@ private slots:
         QVERIFY(x(bounds[1]) <= width - gutter.right + 0.5);
         QVERIFY(y(bounds[2]) >= gutter.bottom - 0.5);
         QVERIFY(y(bounds[3]) <= height - gutter.top + 0.5);
+    }
+
+    void theColumnPlateCoversTheRightEdge()
+    {
+        vtkNew<vtkRenderWindow> window;
+        window->SetSize(600, 400);
+        vtkNew<vtkRenderer> renderer;
+        renderer->SetBackground(0.0, 0.0, 0.25);
+        window->AddRenderer(renderer);
+        const auto plate = CubeGeom::addColumnPlate(renderer);
+        QVERIFY(!plate->GetVisibility());
+
+        CubeGeom::placeColumnPlate(plate, renderer, 90.0);
+        QVERIFY(plate->GetVisibility());
+        QCOMPARE(plate->GetPositionCoordinate()->GetValue()[0], 510.0);
+        auto *data = vtkPolyData::SafeDownCast(
+                vtkPolyDataMapper2D::SafeDownCast(plate->GetMapper())->GetInput());
+        double corner[3];
+        data->GetPoints()->GetPoint(2, corner);
+        QCOMPARE(corner[0], 90.0);
+        QCOMPARE(corner[1], 400.0);
+        QCOMPARE(plate->GetProperty()->GetColor()[2], 0.25);
+
+        CubeGeom::placeColumnPlate(plate, renderer, 0.0);   // no bar, no plate
+        QVERIFY(!plate->GetVisibility());
     }
 
     void noBoundsLeavesTheCamera()

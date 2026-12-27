@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QImage>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -18,6 +19,8 @@
 class QWidget;
 class vtkCallbackCommand;
 class vtkObject;
+class vtkRenderWindow;
+class vtkRenderer;
 class vtkScalarsToColors;
 
 /// Keeps a VolumeColorbar in step with a VTK lookup table (issue #682): the one
@@ -37,6 +40,20 @@ public:
     ~LutColourBar() override;
 
     VolumeColorbar *bar() const { return m_bar; }
+
+    /// For a 2-D view whose bars stand in the gutter of its render widget @p host: keeps the
+    /// column of all the bars shown on it clear of what @p renderer draws, zoomed or not
+    /// (CubeGeom::addColumnPlate, #1080). Call it once, before the view adds its axis labels.
+    static void keepDataClear(QWidget *host, vtkRenderWindow *window, vtkRenderer *renderer);
+    /// A movie frame of such a view, as it stands on screen: what @p renderer draws, in the
+    /// view's own shape and layout (the axis labels and titles are laid out in its pixels,
+    /// #1086), with the bars shown on @p host painted over their column (they are widgets, not
+    /// part of the render), fitted into @p frame on the view's background. A frame larger than
+    /// the view is rendered at that size, not enlarged (renderexport::renderMagnified, which
+    /// @p pixelScale is for). Null, with @p error, if the view cannot be read back.
+    static QImage frameWithBars(vtkRenderWindow *window, vtkRenderer *renderer, QWidget *host,
+                                const QSize &frame, QString *error = nullptr,
+                                const std::function<void(double)> &pixelScale = {});
 
     /// The table the bar shows; null shows nothing.
     void setLookupTable(vtkScalarsToColors *lut);

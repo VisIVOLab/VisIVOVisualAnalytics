@@ -116,6 +116,9 @@ public:
     /// hidden while it is on: the window draws one bar per layer beside the picture.
     void setComposite(vtkImageData *rgba);
     bool hasComposite() const { return m_compositeOn; }
+    /// The window's View > Colour Bars switch for this pane's own bar; the picture takes the
+    /// bar's room when it is off (#1084).
+    void setColourBarShown(bool on);
     /// What the pane frames and labels its axes on: the picture when one is on, else the plane.
     vtkImageData *frameImage() const;
     QString colorMapName() const { return m_colorMapName; }
@@ -180,6 +183,7 @@ signals:
     void lutChanged();                          // colormap / scale / invert changed → strip + Linked
     void cameraChanged();                       // camera moved, not by a fit → Linked-2D propagate
     void fitted();                              // fit() re-letterboxed → Linked-2D may re-assert
+    void axesLaidOut();                         // the WCS axes moved (plotMargins)
 
 private:
     int barRoom() const;                                    // logical px the colour bars need (#682)
@@ -207,6 +211,7 @@ private:
     vtkSmartPointer<vtkImageSlice> m_compActor;   ///< the fields' picture (setComposite)
     vtkSmartPointer<vtkImageData> m_compImage;
     bool m_compositeOn{ false };
+    bool m_colourBarWanted{ true };   ///< setColourBarShown
     LutColourBar *m_bar{ nullptr };   ///< the colour bar in the right gutter (#682)
     vtkSmartPointer<vtkPoints> m_pathPoints;
     vtkSmartPointer<vtkCellArray> m_pathCells;

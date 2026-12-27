@@ -785,7 +785,7 @@ QString vtkWindowCube::formatRemoteOverlayCoordinate(int axis, double value, dou
     if (!this->useSexagesimalWcsFormat) {
         return this->formatDegreeCoordinate(value, axisSpan);
     }
-    return formatCelestialCoordinate(this->selectedWcsFrame(), axis, value);
+    return formatCelestialCoordinate(this->selectedWcsFrame(), axis, value, axisSpan);
 }
 
 QString vtkWindowCube::remoteOverlayAxisTitle(int axis) const
@@ -926,7 +926,8 @@ void vtkWindowCube::requestWcsOverlayRender()
 double vtkWindowCube::dprFor(bool slice) const
 {
     QVTKOpenGLNativeWidget *w = slice ? ui->vtkImage : m_vtkMoment.data();
-    return (w && w->devicePixelRatioF() > 0.) ? w->devicePixelRatioF() : 1.;
+    const double dpr = (w && w->devicePixelRatioF() > 0.) ? w->devicePixelRatioF() : 1.;
+    return slice ? dpr * m_sliceExportScale : dpr;
 }
 
 bool vtkWindowCube::sliceChannelBarShown() const
@@ -989,13 +990,20 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
     const bool xTitle = !slice || !(titleReserve > 0. && g.bottom - titleReserve < 46. * dpr);
     // What the overlay measured on its actors; until it has, the estimate from the offsets it uses.
     const visivo::AxisReach &seen = slice ? m_slice2dReach : m_moment2dReach;
-    const visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
+    visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
             : seen.bottom > 0.0 ? seen : visivo::axisReach(true, 0, yTitle, xTitle, dpr);
+    // Measured on the screen's pixels: a movie frame drawn denser reaches as much further.
+    if (slice && this->showWcsAxes && seen.bottom > 0.0) {
+        reach.bottom *= m_sliceExportScale;
+        reach.top *= m_sliceExportScale;
+    }
     return CubeGeom::centredDown(g, reach.bottom, reach.top, reserve);
 }
 
 void vtkWindowCube::noteAxesReach(bool slice, const visivo::AxisReach &measured)
 {
+    if (slice && m_sliceExportScale != 1.0)
+        return;   // a movie frame's pixels, not the pane's
     visivo::AxisReach &kept = slice ? m_slice2dReach : m_moment2dReach;
     if (!visivo::axisReachMoved(kept, measured))
         return;
@@ -1182,6 +1190,8 @@ void vtkWindowCube::updateSliceWcsOverlay()
     this->lastSliceOverlayVisibleBounds = visibleBounds;
     this->lastSliceOverlayViewportSize = viewportSize;
     this->lastSliceOverlayCameraMTime = camMTime;
+    // A tool's hint stays clear of the axes where they now stand.
+    QTimer::singleShot(0, this, [this]() { this->placeToolHints(); });
 
     const auto gutter = this->gutter2dFor(/*slice=*/true);
     const double dpr = this->dprFor(/*slice=*/true);   // offsets below are logical px × dpr
@@ -1250,8 +1260,10 @@ void vtkWindowCube::updateSliceWcsOverlay()
     // Each axis is read along its own edge (WcsAxisTicks.h): in another frame
     // than the native one, b changes along x as well, and the y axis read on the
     // diagonal printed the latitude of points far from it.
-    const double sliceSpanX = std::fabs(this->remoteFrameCoordinate(0, rxMax, ryMin)
-                                        - this->remoteFrameCoordinate(0, rxMin, ryMin));
+    const bool sliceLongitude = this->remoteHasCelestialAxes() && pa[0] == 0;
+    const double sliceSpanX =
+            visivo::axisTickSpan(this->remoteFrameCoordinate(0, rxMin, ryMin),
+                                 this->remoteFrameCoordinate(0, rxMax, ryMin), sliceLongitude);
     const double sliceSpanY = std::fabs(this->remoteFrameCoordinate(1, rxMin, ryMax)
                                         - this->remoteFrameCoordinate(1, rxMin, ryMin));
     int sliceYLabelChars = 0;
@@ -1282,6 +1294,8 @@ void vtkWindowCube::updateSliceWcsOverlay()
     // as many of the others as fit side by side (#544).
     CubeWcs::thinXTickLabels(renderer, this->sliceOverlayXTickActors, xRight - axisX, dpr,
                              /*skipFirst=*/true);
+    // Zoomed out, the picture is short: only the y labels that do not overlap (#1079).
+    CubeWcs::thinYTickLabels(renderer, this->sliceOverlayYTickActors, yTop - bottomMargin, dpr);
     // The y title clears the tick labels, whatever their precision.
     this->sliceOverlayYTitleActor->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * dpr, 12. * dpr,
@@ -1435,8 +1449,9 @@ void vtkWindowCube::updateMomentWcsOverlay()
     this->momentOverlayYAxis->VisibilityOn();
     this->momentOverlayXTitleActor->VisibilityOn();
     this->momentOverlayYTitleActor->VisibilityOn();
-    const double momentSpanX = visivo::angularAxisSpan(this->remoteFrameCoordinate(0, rxMin, ryMin),
-                                                       this->remoteFrameCoordinate(0, rxMax, ryMin));
+    const double momentSpanX = visivo::axisTickSpan(this->remoteFrameCoordinate(0, rxMin, ryMin),
+                                                    this->remoteFrameCoordinate(0, rxMax, ryMin),
+                                                    this->remoteHasCelestialAxes());
     const double momentSpanY = std::fabs(this->remoteFrameCoordinate(1, rxMin, ryMax)
                                          - this->remoteFrameCoordinate(1, rxMin, ryMin));
     int momentYLabelChars = 0;
@@ -1466,6 +1481,7 @@ void vtkWindowCube::updateMomentWcsOverlay()
     // Leftmost label dropped (corner collision), the rest thinned to fit (#544).
     CubeWcs::thinXTickLabels(renderer, this->momentOverlayXTickActors, xRight - axisX, dpr,
                              /*skipFirst=*/true);
+    CubeWcs::thinYTickLabels(renderer, this->momentOverlayYTickActors, yTop - bottomMargin, dpr);
     this->momentOverlayYTitleActor->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * dpr, 12. * dpr,
                                                  momentYLabelChars, visivo::kYLabelCharWidth * dpr, visivo::kYTickGap * dpr)),

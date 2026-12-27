@@ -188,6 +188,8 @@ Pane2DView::Pane2DView(QObject *parent)
     // --- colorbar (parked in the right gutter, laid out by fit()) ---------------
     // The one colour bar of every view (#682), in the gutter right of the image.
     m_bar = new LutColourBar(m_widget, this);
+    // A zoomed picture stops short of the bar (#1080); before the axis labels, drawn over it.
+    LutColourBar::keepDataClear(m_widget, m_window, m_renderer);
     m_bar->setLookupTable(m_lut);
     m_bar->setScale([this] { return std::make_pair(m_scale, m_gamma); });
     // A pane's variable has no known whole range here: the bar keeps the widest labels it has
@@ -470,7 +472,7 @@ void Pane2DView::setComposite(vtkImageData *rgba)
     // The window draws the bars of the layers (VolumeColorbar, beside the picture); the pane's
     // own bar is the plane's alone and is not drawn next to them.
     if (m_bar)
-        m_bar->setShown(!m_compositeOn);
+        m_bar->setShown(m_colourBarWanted && !m_compositeOn);
     // The frame the pane fits is the picture's: a picture of another extent (a split or a
     // mirrored one) is framed again, one on the plane's own frame only moves the bars' gutter.
     double after[6] = { 0, 0, 0, 0, 0, 0 };
@@ -793,6 +795,17 @@ void Pane2DView::invalidateOverlay(bool renderNow)
     }
 }
 
+void Pane2DView::setColourBarShown(bool on)
+{
+    if (m_colourBarWanted == on)
+        return;
+    m_colourBarWanted = on;
+    if (!m_bar)
+        return;
+    m_bar->setShown(on && !m_compositeOn);
+    this->refitForLut();   // the gutter follows the bar; the zoom and pan stay
+}
+
 void Pane2DView::setBottomReserve(int logicalPx)
 {
     if (m_bottomReserve == logicalPx)
@@ -870,6 +883,8 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
 QMargins Pane2DView::plotMargins() const
 {
     const double d = dpr();
+    if (m_overlayXAxis && m_overlayXAxis->GetVisibility() && m_window)
+        return CubeWcs::axisMargins(m_overlayXAxis, m_window->GetSize()[0], d);
     const CubeGeom::ImageGutter g = this->gutter();
     return { static_cast<int>(g.left / d), 0, static_cast<int>(g.right / d), 0 };
 }
@@ -996,6 +1011,7 @@ void Pane2DView::updateWcsOverlay()
     m_overlayVisibleBounds = visibleBounds;
     m_overlayViewportSize = viewportSize;
     m_overlayCameraMTime = camMTime;
+    emit this->axesLaidOut();   // connected queued: after the lines below have placed them
 
     const double d = dpr();
     const auto gutter = this->gutter();
@@ -1063,7 +1079,7 @@ void Pane2DView::updateWcsOverlay()
             }
         }
     };
-    double spanX = std::fabs(xMax - xMin);
+    double spanX = visivo::axisTickSpan(xMin, xMax, hasCelestial);
     double spanY = std::fabs(yMax - yMin);
     if (m_wcs.voxelToFrame && hasCelestial) {
         double fx0 = 0., fy0 = 0., fx1 = 0., fy1 = 0.;
@@ -1075,7 +1091,7 @@ void Pane2DView::updateWcsOverlay()
         frameAt(rxMax, ryMin, fx1, fyRight, c, e);
         frameAt(rxMin, ryMax, fxTop, fy1, f, g);
         if (a && b && c && e && f && g) {
-            spanX = std::fabs(fx1 - fx0);
+            spanX = visivo::axisTickSpan(fx0, fx1, true);
             spanY = std::fabs(fy1 - fy0);
         }
     }
@@ -1124,6 +1140,8 @@ void Pane2DView::updateWcsOverlay()
     // Drop the leftmost x label (corner collision with the bottom y label) and keep
     // only as many of the others as fit side by side (#544).
     CubeWcs::thinXTickLabels(m_renderer, m_overlayXTicks, xRight - axisX, d, /*skipFirst=*/true);
+    // Zoomed out, the picture is short: only the y labels that do not overlap (#1079).
+    CubeWcs::thinYTickLabels(m_renderer, m_overlayYTicks, yTop - bottomMargin, d);
     // The y title clears the tick labels, whatever their precision.
     m_overlayYTitle->SetDisplayPosition(
             static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * d, 12. * d, yLabelChars,

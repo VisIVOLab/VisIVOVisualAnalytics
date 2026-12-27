@@ -287,6 +287,7 @@ PvDiagramWidget *vtkWindowCube::createPvDiagram(const QString &id, int number)
     this->m_pvProductId = id;
     this->pvDiagramWidget = pv;
     pv->applyPlotTheme(this->m_darkPlots);
+    pv->setColourBarShown(this->m_colourBarsShown);
     // #5: host the widget IN a pane, not as a floating window — clear the
     // Qt::Window flag + WA_DeleteOnClose the ctor set (mirrors ensureSlotSpectrumView
     // for ProfileWidget), and click-to-activate the hosting pane (§5.1).

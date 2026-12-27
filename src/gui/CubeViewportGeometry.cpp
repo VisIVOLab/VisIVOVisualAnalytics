@@ -5,9 +5,16 @@
 #include "CameraFraming.h"
 #include "WcsAxisTicks.h"
 
+#include <vtkActor2D.h>
 #include <vtkCamera.h>
+#include <vtkCellArray.h>
 #include <vtkCoordinate.h>
 #include <vtkImageData.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataMapper2D.h>
+#include <vtkProperty2D.h>
 #include <vtkRenderWindow.h>
 #include <vtkProp.h>
 #include <vtkPropCollection.h>
@@ -310,6 +317,60 @@ AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image
     f.ymin = fy.worldLo;
     f.ymax = fy.worldHi;
     return f;
+}
+
+vtkSmartPointer<vtkActor2D> addColumnPlate(vtkRenderer *renderer)
+{
+    vtkNew<vtkPoints> points;
+    points->SetNumberOfPoints(4);
+    for (vtkIdType i = 0; i < 4; ++i)
+        points->SetPoint(i, 0.0, 0.0, 0.0);
+    vtkNew<vtkCellArray> quad;
+    const vtkIdType corners[4] = { 0, 1, 2, 3 };
+    quad->InsertNextCell(4, corners);
+    vtkNew<vtkPolyData> data;
+    data->SetPoints(points);
+    data->SetPolys(quad);
+    vtkNew<vtkPolyDataMapper2D> mapper;
+    mapper->SetInputData(data);
+    auto plate = vtkSmartPointer<vtkActor2D>::New();
+    plate->SetMapper(mapper);
+    plate->GetPositionCoordinate()->SetCoordinateSystemToViewport();
+    plate->SetPickable(false);
+    plate->SetVisibility(false);
+    if (renderer)
+        renderer->AddViewProp(plate);
+    return plate;
+}
+
+void placeColumnPlate(vtkActor2D *plate, vtkRenderer *renderer, double widthPx)
+{
+    if (!plate || !renderer)
+        return;
+    const int *size = renderer->GetSize();
+    const bool shown = size && size[0] > 0 && size[1] > 0 && widthPx > 0.0;
+    plate->SetVisibility(shown);
+    if (!shown)
+        return;
+    const double width = std::min<double>(std::ceil(widthPx), size[0]);
+    auto *mapper = vtkPolyDataMapper2D::SafeDownCast(plate->GetMapper());
+    auto *data = mapper ? vtkPolyData::SafeDownCast(mapper->GetInput()) : nullptr;
+    if (!data)
+        return;
+    double corner[3];
+    data->GetPoints()->GetPoint(2, corner);
+    if (corner[0] != width || corner[1] != size[1]) {
+        vtkPoints *points = data->GetPoints();
+        points->SetPoint(1, width, 0.0, 0.0);
+        points->SetPoint(2, width, size[1], 0.0);
+        points->SetPoint(3, 0.0, size[1], 0.0);
+        points->Modified();
+        data->Modified();
+    }
+    plate->SetPosition(size[0] - width, 0.0);
+    double background[3];
+    renderer->GetBackground(background);
+    plate->GetProperty()->SetColor(background);
 }
 
 bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGutter &g,

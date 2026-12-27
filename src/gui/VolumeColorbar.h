@@ -146,6 +146,7 @@ public:
     /// A bar that would reach into the data (its gutter was squeezed in a narrow
     /// pane) is not drawn rather than drawn over it.
     void setCramped(bool cramped);
+    bool isCramped() const { return m_cramped; }
     /// Where the bar sits vertically in its host, (top, height) in pixels; none
     /// is 10 % to 90 % of the host's height. The 2-D views level it with the image.
     void setVerticalSpan(std::optional<QPair<int, int>> topAndHeight);

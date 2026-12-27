@@ -84,6 +84,10 @@ public:
     void update();
     /// A build is running or waiting for one.
     bool busy() const;
+    /// The lines of the input as it is now, built on this thread if they are not shown yet:
+    /// for a picture taken before the worker's answer could arrive (a movie frame, whose
+    /// channel was set just before).
+    void finish();
 
     void setVisible(bool visible);
     bool visible() const { return m_visible; }
@@ -121,6 +125,8 @@ private:
     void adopt(const Built &built);
     Job makeJob(bool needGeometry, vtkImageData *image) const;
     void followCamera();
+    /// Whether the live input changed since it was last looked at; records it.
+    bool inputChanged();
     /// The pixels of the image to be contoured, or 0.
     long long inputPixels(int *width = nullptr, int *height = nullptr) const;
     vtkImageData *liveImage() const;

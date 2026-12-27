@@ -7,6 +7,7 @@
 #include "CatalogueReproject.h"
 #include "FitsHeaderString.h"
 #include "fitshead.h"
+#include "wcs.h"
 #include "gui/BoxAxisTicks.h"
 #include "SkyProjection.h"
 
@@ -528,4 +529,25 @@ void TestCubeSky::aStringValueThatDoesNotFitStillEndsInANul()
     // A value that fits is copied whole.
     QVERIFY(hgets(header.c_str(), "CTYPE2", static_cast<int>(sizeof(value)), value));
     QCOMPARE(std::string(value), std::string("DEC--SIN"));
+}
+
+void TestCubeSky::sexagesimalLabelsStayDistinctAtDeepZoom()
+{
+    // Five ticks across fields down to a milliarcsecond, as the overlays print them (#1078),
+    // starting just under a minute boundary where libwcs carries the seconds over.
+    for (const double arcsec : { 3600.0, 40.0, 4.0, 0.4, 0.04, 0.004 }) {
+        const double span = arcsec / 3600.0;
+        QSet<QString> ra, dec;
+        for (int i = 0; i < 5; ++i) {
+            char text[64] = { 0 };
+            ra2str(text, sizeof(text), 150.25 - span / 8.0 + i * span / 4.0,
+                   visivo::sexagesimalTickDecimals(span, 240.0, 1));
+            ra.insert(QString::fromLatin1(text));
+            dec2str(text, sizeof(text), 2.25 - span / 8.0 + i * span / 4.0,
+                    visivo::sexagesimalTickDecimals(span, 3600.0, 0));
+            dec.insert(QString::fromLatin1(text));
+        }
+        QCOMPARE(ra.size(), 5);
+        QCOMPARE(dec.size(), 5);
+    }
 }

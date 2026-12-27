@@ -470,7 +470,8 @@ keeps the switch where it is, and a threshold or range you typed with it.
   and range, no threshold), for as long as the plane is on (in a local view; a streamed
   view's plane is coloured on the server and shows no bar); the isosurface levels
   have their own legend, in the same strip. *View ▸ Colour Bars* hides the 3-D
-  view's bars with the others. With several fields added, their bars stand side
+  view's bars with the others: those of the 2-D slice and of the maps and PV diagrams
+  in the panes, which then take the bar's room (a saved PV figure keeps its bar). With several fields added, their bars stand side
   by side in the strip, each titled with its field and unit. The 3-D view
   keeps the whole pane; the bars stand over it on a plate (see below).
 

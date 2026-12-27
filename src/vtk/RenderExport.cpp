@@ -1,7 +1,16 @@
 #include "RenderExport.h"
 #include "gui/MoviePlan.h"
 #include <vector>
+#include <vtkActor.h>
+#include <vtkActor2D.h>
+#include <vtkAxisActor2D.h>
+#include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
+#include <vtkCommand.h>
+#include <vtkProp.h>
+#include <vtkPropCollection.h>
+#include <vtkProperty.h>
+#include <vtkProperty2D.h>
 #include <vtkRendererCollection.h>
 
 #include <vtkCubeAxesActor.h>
@@ -30,6 +39,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <set>
 
 using namespace Qt::StringLiterals;
 
@@ -243,6 +253,110 @@ QImage renderFrame(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &
             ? cropped
             : cropped.scaled(out, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     return frame.convertToFormat(QImage::Format_RGB32);
+}
+
+namespace {
+
+/// The pixel sizes of what `renderer` draws, `factor` times as large. Returns
+/// the call that puts them back.
+std::function<void()> scalePixelSizes(vtkRenderWindow *window, vtkRenderer *renderer,
+                                      double factor)
+{
+    struct Ticks
+    {
+        vtkAxisActor2D *axis;
+        int length, minor, offset;
+    };
+    std::vector<std::function<void()>> restore;
+    auto ticks = std::make_shared<std::vector<Ticks>>();
+    std::set<vtkObject *> seen;   // a property shared by two actors grows once
+    const auto grow = [&](auto *property) {
+        if (!property || !seen.insert(property).second)
+            return;
+        const float line = property->GetLineWidth();
+        const float point = property->GetPointSize();
+        property->SetLineWidth(float(line * factor));
+        property->SetPointSize(float(point * factor));
+        restore.push_back([property, line, point]() {
+            property->SetLineWidth(line);
+            property->SetPointSize(point);
+        });
+    };
+    vtkPropCollection *props = renderer->GetViewProps();
+    vtkCollectionSimpleIterator it;
+    props->InitTraversal(it);
+    while (vtkProp *prop = props->GetNextProp(it)) {
+        if (auto *actor = vtkActor::SafeDownCast(prop))
+            grow(actor->GetProperty());
+        else if (auto *flat = vtkActor2D::SafeDownCast(prop))
+            grow(flat->GetProperty());
+        if (auto *axis = vtkAxisActor2D::SafeDownCast(prop))
+            ticks->push_back({ axis, axis->GetTickLength(), axis->GetMinorTickLength(),
+                               axis->GetTickOffset() });
+    }
+
+    const auto setTicks = [ticks](double by) {
+        for (const Ticks &t : *ticks) {
+            t.axis->SetTickLength(int(std::lround(t.length * by)));
+            t.axis->SetMinorTickLength(int(std::lround(t.minor * by)));
+            t.axis->SetTickOffset(int(std::lround(t.offset * by)));
+        }
+    };
+    // Held at every frame: an axis overlay sets its ticks again whenever it lays out, which a
+    // read-back makes it do (its camera is a new one). After the overlay's own observer.
+    auto hold = std::make_shared<std::function<void()>>([setTicks, factor]() { setTicks(factor); });
+    vtkNew<vtkCallbackCommand> before;
+    before->SetClientData(hold.get());
+    before->SetCallback([](vtkObject *, unsigned long, void *client, void *) {
+        (*static_cast<std::function<void()> *>(client))();
+    });
+    const unsigned long tag = window->AddObserver(vtkCommand::StartEvent, before, -1.0f);
+    setTicks(factor);
+
+    return [window, tag, hold, setTicks, restore = std::move(restore)]() {
+        window->RemoveObserver(tag);
+        setTicks(1.0);
+        for (const auto &undo : restore)
+            undo();
+    };
+}
+
+}   // namespace
+
+QImage renderMagnified(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &target,
+                       const std::function<void(double)> &pixelScale, QString *error)
+{
+    const int *winSize = window ? window->GetSize() : nullptr;
+    const QSize view = winSize ? QSize(winSize[0], winSize[1]) : QSize();
+    if (!window || !renderer || view.isEmpty() || target.width() <= view.width())
+        return renderFrame(window, renderer, view, {}, error);
+    if (const QString problem = sizeProblem(target); !problem.isEmpty()) {
+        if (error)
+            *error = problem;
+        return QImage();
+    }
+    const double factor = double(target.width()) / view.width();
+    const int dpi = window->GetDPI();
+    std::function<void()> restoreSizes;
+    const auto restore = qScopeGuard([&] {
+        if (restoreSizes)
+            restoreSizes();
+        window->SetSize(view.width(), view.height());
+        window->SetDPI(dpi);
+        if (pixelScale)
+            pixelScale(1.0);
+        // Twice: what is placed after a frame (the catalogue labels) is drawn by the next.
+        window->Render();
+        window->Render();
+    });
+    window->SetSize(target.width(), target.height());
+    window->SetDPI(int(std::lround(dpi * factor)));
+    if (pixelScale)
+        pixelScale(factor);
+    restoreSizes = scalePixelSizes(window, renderer, factor);
+    // Drawn once first, for what is placed after a frame (the catalogue labels).
+    window->Render();
+    return renderFrame(window, renderer, target, {}, error);
 }
 
 namespace {

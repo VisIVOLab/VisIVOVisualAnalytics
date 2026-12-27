@@ -1478,9 +1478,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->m_actColourBars->setCheckable(true);
     this->m_actColourBars->setChecked(true);
     this->m_actColourBars->setToolTip(
-            u"Show or hide the colour bars on the 2-D slice, the moment map and the 3-D "
-            u"view, the added fields' included. Saved images and figures keep their own "
-            u"colour-bar option."_s);
+            u"Show or hide the colour bars on the 2-D slice, the maps and PV diagrams in "
+            u"the panes and the 3-D view, the added fields' included. Saved images and "
+            u"figures keep their own colour-bar option."_s);
     QObject::connect(this->m_actColourBars, &QAction::toggled, this,
                      [this](bool on) { this->setColourBarsShown(on); });
 
@@ -12200,6 +12200,13 @@ void vtkWindowCube::refreshPaneActiveStyles()
     refreshPaneInteractors();   // §5.1: keep the live interactor in step with the active pane
 }
 
+void vtkWindowCube::placeToolHints()
+{
+    for (ViewHintLabel *hint : m_toolHints)
+        if (hint && hint->isVisible())
+            hint->place();
+}
+
 void vtkWindowCube::refreshToolHints()
 {
     // The armed tool that listens to the 3-D view, or to the slice and the maps. One at a time
@@ -12237,6 +12244,10 @@ void vtkWindowCube::refreshToolHints()
             host = ui->vtkImage;
             plot = [this]() {
                 const double dpr = this->dprFor(/*slice=*/true);
+                if (this->sliceOverlayXAxis && this->sliceOverlayXAxis->GetVisibility()
+                    && this->sliceWin)
+                    return CubeWcs::axisMargins(this->sliceOverlayXAxis,
+                                                this->sliceWin->GetSize()[0], dpr);
                 const auto gutter = this->gutter2dFor(/*slice=*/true);
                 return QMargins(int(gutter.left / dpr), 0, int(gutter.right / dpr), 0);
             };
@@ -12715,6 +12726,7 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         };
         pv->setWcsContext(std::move(ctx));
         pv->setWcsAxesVisible(this->showWcsAxes);
+        pv->setColourBarShown(this->m_colourBarsShown);
         if (pv->widget())
             pv->widget()->installEventFilter(this);   // click-to-activate + resize-fit
         // §5.2: a window/level DRAG on the pane writes its LUT range and emits this —
@@ -12776,6 +12788,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         // (if any) so range/LUT/resize doesn't break the shared zoom.
         QObject::connect(pv, &Pane2DView::fitted, this,
                          [this, slot]() { reassertLinked2DCamera(slot); });
+        QObject::connect(pv, &Pane2DView::axesLaidOut, this,
+                         [this]() { this->placeToolHints(); }, Qt::QueuedConnection);
         m_paneViews[slot] = pv;
     }
     return m_paneViews[slot];

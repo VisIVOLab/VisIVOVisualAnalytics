@@ -1251,6 +1251,8 @@ private:
     /// (visivo::cubePointerToolHint): what to do, and that Esc cancels. Follows the armed
     /// state, so refreshPaneActiveStyles() calls it.
     void refreshToolHints();
+    /// The shown hints placed again: the plot under them moved.
+    void placeToolHints();
     std::array<QPointer<ViewHintLabel>, 4> m_toolHints;
     // §3.2 B3: each pane that shows a Product gets its OWN display-only Pane2DView
     // (independent camera / LUT / colorbar / WCS overlay), reading the shared per-product
@@ -3743,6 +3745,9 @@ protected:
     void showExportMovieDialog();
     /// Stop a movie being exported, if any (the window closes).
     void cancelMovieExport();
+    /// A movie frame of the 2-D Slice as it stands on screen, colour bars included
+    /// (LutColourBar::frameWithBars).
+    QImage renderSliceFrame(const QSize &frameSize, QString *error);
     /// The 3-D view drawn here as a picture of @p frameSize, the colour bars (when given)
     /// in a strip beside it. @p camera is renderFrame's prepare hook (empty: the view's).
     QImage renderView3dFrame(const QSize &frameSize,
@@ -4629,6 +4634,9 @@ protected:
     /// The sets that Show Contours hid when it was turned off ("" is the slice's),
     /// to show again when it is turned on.
     QStringList m_contourSetsHiddenByTool;
+    /// Every contour layer of the slice and the panes brought up to date now, before a
+    /// movie frame is read (ContourLayer::finish).
+    void finishContours();
     /// Make the slice's layer on the slice pipeline (vtkWindowCube_Contours.cpp).
     void setupContours(vtkRenderer *renderer);
     /// Make the Tools entry and the Parameters block.
@@ -4842,6 +4850,8 @@ protected:
     bool showWcsAxes{ true };
 
     LutColourBar *m_sliceBar{ nullptr };    ///< 2D slice colour bar (right gutter, #682)
+    /// How much denser than the screen the slice is being drawn, for a movie frame (dprFor).
+    double m_sliceExportScale{ 1.0 };
     LutColourBar *m_momentBar{ nullptr };   ///< moment-map colour bar (right gutter)
     std::array<int, 2> m_slice2dFitSize{ -1, -1 };
     std::array<int, 2> m_moment2dFitSize{ -1, -1 };
