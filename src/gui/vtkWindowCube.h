@@ -1251,6 +1251,8 @@ private:
     /// (visivo::cubePointerToolHint): what to do, and that Esc cancels. Follows the armed
     /// state, so refreshPaneActiveStyles() calls it.
     void refreshToolHints();
+    /// The shown hints placed again: the plot under them moved.
+    void placeToolHints();
     std::array<QPointer<ViewHintLabel>, 4> m_toolHints;
     // §3.2 B3: each pane that shows a Product gets its OWN display-only Pane2DView
     // (independent camera / LUT / colorbar / WCS overlay), reading the shared per-product
@@ -4632,6 +4634,9 @@ protected:
     /// The sets that Show Contours hid when it was turned off ("" is the slice's),
     /// to show again when it is turned on.
     QStringList m_contourSetsHiddenByTool;
+    /// Every contour layer of the slice and the panes brought up to date now, before a
+    /// movie frame is read (ContourLayer::finish).
+    void finishContours();
     /// Make the slice's layer on the slice pipeline (vtkWindowCube_Contours.cpp).
     void setupContours(vtkRenderer *renderer);
     /// Make the Tools entry and the Parameters block.

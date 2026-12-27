@@ -5,6 +5,7 @@
 
 #include "Bar3dPlacement.h"
 #include "ColourBarColumn.h"
+#include "ContourLayer.h"
 #include "LutColourBar.h"
 #include "PlotColourBar.h"
 #include "VolumeColorbar.h"
@@ -22,6 +23,7 @@
 #include <vtkProperty2D.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkTrivialProducer.h>
 #include <vtkCamera.h>
 
 #include <QApplication>
@@ -111,6 +113,7 @@ class TestColourBarLook : public QObject
 
 private slots:
     void aMovieFrameCarriesTheBarsInTheirColumn();
+    void aFrameCarriesTheContoursOfItsChannel();
     void aPlotBarOffOnScreenIsStillSaved();
     void barsOfAStripShareTheirGeometry();
     void aBarKeepsItsWidthWhateverTheChannelWrites();
@@ -390,6 +393,29 @@ void TestColourBarLook::aMovieFrameCarriesTheBarsInTheirColumn()
     QVERIFY(count(large, grown, isBar) > grown.height() * 10);
     QCOMPARE(count(large, grown, isData), 0);
     QVERIFY(isData(large.pixelColor(240 + grown.left() / 4, 540)));
+    // Every row of the bar is its colour in the enlarged frame: no stripes of the ground.
+    int swatchX = grown.left(), most = 0;
+    for (int x = grown.left(); x <= grown.right(); ++x) {
+        const int n = count(large, QRect(x, grown.top(), 1, grown.height()), isBar);
+        if (n > most) {
+            most = n;
+            swatchX = x;
+        }
+    }
+    int first = -1, last = -1;
+    for (int y = grown.top(); y <= grown.bottom(); ++y)
+        if (isBar(large.pixelColor(swatchX, y))) {
+            first = first < 0 ? y : first;
+            last = y;
+        }
+    QVERIFY(last - first > grown.height() / 2);
+    // The table is one colour: a row that lets the black ground through is darker.
+    const int flat = large.pixelColor(swatchX, (first + last) / 2).red();
+    QVERIFY(flat > 240);
+    int striped = 0;
+    for (int y = first + 3; y <= last - 3; ++y)   // inside the outline
+        striped += std::abs(large.pixelColor(swatchX, y).red() - flat) > 2;
+    QCOMPARE(striped, 0);
     renderer->RemoveViewProp(axis);
     window->RemoveObserver(watch);
     window->RemoveObserver(overlayTag);
@@ -399,6 +425,76 @@ void TestColourBarLook::aMovieFrameCarriesTheBarsInTheirColumn()
             LutColourBar::frameWithBars(window, renderer, &host, QSize(kWidth, kHeight), &error);
     QVERIFY(isData(bare.pixelColor(kWidth - 3, kHeight / 2)));
     QCOMPARE(count(bare, column, isBar), 0);
+}
+
+// A channel-scan frame read right after its channel is set: the contours are that channel's,
+// though the layer builds them on a worker.
+void TestColourBarLook::aFrameCarriesTheContoursOfItsChannel()
+{
+    constexpr int kSide = 400;
+    // Channel k: a bright square, on the left for k = 0, on the right for k = 1.
+    const auto channel = [](int k) {
+        vtkSmartPointer<vtkImageData> image = vtkSmartPointer<vtkImageData>::New();
+        image->SetDimensions(100, 100, 1);
+        image->AllocateScalars(VTK_FLOAT, 1);
+        auto *p = static_cast<float *>(image->GetScalarPointer());
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 100; ++x)
+                p[y * 100 + x] = y >= 40 && y < 60 && x >= 10 + 60 * k && x < 30 + 60 * k;
+        return image;
+    };
+    vtkNew<vtkRenderWindow> window;
+    window->SetOffScreenRendering(1);
+    window->SetSize(kSide, kSide);
+    vtkNew<vtkRenderer> renderer;
+    window->AddRenderer(renderer);
+    vtkCamera *camera = renderer->GetActiveCamera();
+    camera->ParallelProjectionOn();
+    camera->SetParallelScale(50);
+    camera->SetFocalPoint(50, 50, 0);
+    camera->SetPosition(50, 50, 100);
+
+    vtkNew<vtkTrivialProducer> slice;
+    slice->SetOutput(channel(0));
+    ContourLayer layer;
+    layer.attach(renderer);
+    layer.setInputConnection(slice->GetOutputPort());
+    visivo::contours::Settings settings;
+    settings.levelMode = visivo::contours::LevelMode::List;
+    settings.list = u"0.5"_s;
+    settings.colourMode = visivo::contours::ColourMode::Single;
+    settings.colour = u"#ff0000"_s;
+    settings.lineWidth = 3.0;
+    layer.setSettings(settings);
+    layer.setVisible(true);
+
+    const auto lines = [](const QImage &frame, bool right) {
+        int n = 0;
+        for (int y = 0; y < frame.height(); ++y)
+            for (int x = right ? frame.width() / 2 : 0;
+                 x < (right ? frame.width() : frame.width() / 2); ++x)
+                n += frame.pixelColor(x, y).red() > 200;
+        return n;
+    };
+    QString error;
+    for (int k : { 0, 1, 0, 1 }) {
+        slice->SetOutput(channel(k));
+        slice->Modified();
+        window->Render();   // as the channel is drawn: the layer only starts its worker
+        layer.finish();
+        const QImage frame = LutColourBar::frameWithBars(window, renderer, nullptr,
+                                                         QSize(800, 800), &error);
+        QVERIFY2(!frame.isNull(), qPrintable(error));
+        QVERIFY2(lines(frame, k == 1) > 100, qPrintable(QString::number(k)));
+        QCOMPARE(lines(frame, k != 1), 0);
+    }
+    // An answer of the worker that arrives late does not put an older channel back.
+    QTRY_VERIFY(!layer.busy());
+    const QImage after = LutColourBar::frameWithBars(window, renderer, nullptr,
+                                                     QSize(400, 400), &error);
+    QVERIFY(lines(after, true) > 100);
+    QCOMPARE(lines(after, false), 0);
+    layer.attach(nullptr);
 }
 
 // View > Colour Bars on a PV diagram (#1084): the plot takes the bar's room, the file keeps it.

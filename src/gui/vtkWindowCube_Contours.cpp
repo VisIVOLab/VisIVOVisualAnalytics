@@ -96,6 +96,22 @@ void vtkWindowCube::setupContours(vtkRenderer *renderer)
     m_contourLayer->setSettings(s);
 }
 
+void vtkWindowCube::finishContours()
+{
+    if (m_contourLayer)
+        m_contourLayer->finish();
+    for (const ProductContourSet &set : std::as_const(m_productContours)) {
+        if (set.layer)
+            set.layer->finish();
+        if (set.sliceLayer)
+            set.sliceLayer->finish();
+    }
+    for (const ExternalMap &map : std::as_const(m_externalMaps))
+        for (const auto &placed : map.placed)
+            if (placed.second.layer)
+                placed.second.layer->finish();
+}
+
 void vtkWindowCube::setupContourTool()
 {
     m_actContours = ui->menuTools->addAction(u"Show Contours"_s);

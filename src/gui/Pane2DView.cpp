@@ -883,6 +883,8 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
 QMargins Pane2DView::plotMargins() const
 {
     const double d = dpr();
+    if (m_overlayXAxis && m_overlayXAxis->GetVisibility() && m_window)
+        return CubeWcs::axisMargins(m_overlayXAxis, m_window->GetSize()[0], d);
     const CubeGeom::ImageGutter g = this->gutter();
     return { static_cast<int>(g.left / d), 0, static_cast<int>(g.right / d), 0 };
 }
@@ -1009,6 +1011,7 @@ void Pane2DView::updateWcsOverlay()
     m_overlayVisibleBounds = visibleBounds;
     m_overlayViewportSize = viewportSize;
     m_overlayCameraMTime = camMTime;
+    emit this->axesLaidOut();   // connected queued: after the lines below have placed them
 
     const double d = dpr();
     const auto gutter = this->gutter();

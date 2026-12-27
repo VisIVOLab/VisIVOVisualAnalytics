@@ -68,7 +68,7 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 
 | Field | What it does |
 |---|---|
-| *Mode* | *Channel scan (2D channel maps)* steps through the channels, recording the 2-D slice (kinematic-model contours included). *Camera orbit (3D view)* turns the 3-D camera a full 360°. The list offers only the modes that apply (no scan for a volume without a spectral axis, no time series without the outputs of a run), and opens on the mode you used last. |
+| *Mode* | *Channel scan (2D channel maps)* steps through the channels, recording the 2-D slice (each frame with the contours of its channel, kinematic-model contours included). *Camera orbit (3D view)* turns the 3-D camera a full 360°. The list offers only the modes that apply (no scan for a volume without a spectral axis, no time series without the outputs of a run), and opens on the mode you used last. |
 | *First channel*, *Last channel* | Channel range of a scan; the full range by default. |
 | *Orbit frames (360°)* | Number of frames in an orbit. |
 | *Frame size* | 720p, 1080p (default), 4K, 8K, a square 2048 × 2048, or *Custom* width and height. It does not depend on the window: a 1080p movie comes out of a small window, and the window is not resized. |

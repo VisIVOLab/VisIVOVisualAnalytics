@@ -176,6 +176,8 @@ QImage vtkWindowCube::renderSliceFrame(const QSize &frameSize, QString *error)
     auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
     // The bar follows its table on the next turn of the loop: the frame is taken now.
     this->m_sliceBar->ensureCurrent();
+    // So do the contours, on a worker.
+    this->finishContours();
     return LutColourBar::frameWithBars(rw, ren, this->ui->vtkImage, frameSize, error,
                                        [this](double scale) { m_sliceExportScale = scale; });
 }

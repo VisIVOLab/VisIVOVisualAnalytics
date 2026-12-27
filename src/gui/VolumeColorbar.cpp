@@ -600,6 +600,9 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
 
     // The bar, one row per pixel; under the threshold, dimmed.
     const int n = look.colours.size();
+    // Without antialiasing: at a fractional scale (a movie frame, a display at 125 %) the soft
+    // edges of neighbouring rows do not add up to a full pixel, and the ground shows in stripes.
+    painter.setRenderHint(QPainter::Antialiasing, false);
     for (int y = top; y <= bottom; ++y) {
         const double u = static_cast<double>(bottom - y) / span;
         QColor c = look.colours[std::clamp(static_cast<int>(std::lround(u * (n - 1))), 0, n - 1)];
@@ -607,6 +610,7 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
             c = QColor(c.red() / 4, c.green() / 4, c.blue() / 4);
         painter.fillRect(kPad, y, kSwatchWidth, 1, c);
     }
+    painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(outline, 1.0));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(kPad, top, kSwatchWidth, span);

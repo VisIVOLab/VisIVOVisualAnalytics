@@ -451,6 +451,7 @@ QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
                              : static_cast<QWidget *>(m_slots[o.pane].frame.data());
         if (!shown || !shown->isVisible())
             return fail(u"The panes are no longer on screen."_s);
+        this->finishContours();
         image = sm::letterbox(shown->grab().toImage(), inner, background);
         if (image.isNull())
             return fail(u"The panes could not be read back."_s);

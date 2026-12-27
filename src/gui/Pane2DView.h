@@ -183,6 +183,7 @@ signals:
     void lutChanged();                          // colormap / scale / invert changed → strip + Linked
     void cameraChanged();                       // camera moved, not by a fit → Linked-2D propagate
     void fitted();                              // fit() re-letterboxed → Linked-2D may re-assert
+    void axesLaidOut();                         // the WCS axes moved (plotMargins)
 
 private:
     int barRoom() const;                                    // logical px the colour bars need (#682)

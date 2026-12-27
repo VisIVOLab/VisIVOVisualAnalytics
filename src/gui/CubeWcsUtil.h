@@ -6,6 +6,7 @@
 
 #include "WcsAxisTicks.h"
 
+#include <QMargins>
 #include <QString>
 #include <array>
 #include <limits>
@@ -26,6 +27,11 @@ namespace CubeWcs {
 /// @p inViewport counts the end points from the corner of the viewport the axis is
 /// drawn in rather than of the window: the same for a renderer that fills the
 /// window, and right for one of several panels (an image window's).
+/// The insets, in logical pixels, from a view @p widthPx device pixels wide to the two ends of
+/// its x axis: where its axes stand, which a picture narrower than its room moves in from the
+/// gutter, the y labels with them.
+QMargins axisMargins(vtkAxisActor2D *xAxis, int widthPx, double dpr);
+
 void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2,
                         bool inViewport = false);
 /// Puts a 2-D actor at pixel (@p x, @p y) of the viewport it is drawn in, counted

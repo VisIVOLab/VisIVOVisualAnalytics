@@ -12200,6 +12200,13 @@ void vtkWindowCube::refreshPaneActiveStyles()
     refreshPaneInteractors();   // §5.1: keep the live interactor in step with the active pane
 }
 
+void vtkWindowCube::placeToolHints()
+{
+    for (ViewHintLabel *hint : m_toolHints)
+        if (hint && hint->isVisible())
+            hint->place();
+}
+
 void vtkWindowCube::refreshToolHints()
 {
     // The armed tool that listens to the 3-D view, or to the slice and the maps. One at a time
@@ -12237,6 +12244,10 @@ void vtkWindowCube::refreshToolHints()
             host = ui->vtkImage;
             plot = [this]() {
                 const double dpr = this->dprFor(/*slice=*/true);
+                if (this->sliceOverlayXAxis && this->sliceOverlayXAxis->GetVisibility()
+                    && this->sliceWin)
+                    return CubeWcs::axisMargins(this->sliceOverlayXAxis,
+                                                this->sliceWin->GetSize()[0], dpr);
                 const auto gutter = this->gutter2dFor(/*slice=*/true);
                 return QMargins(int(gutter.left / dpr), 0, int(gutter.right / dpr), 0);
             };
@@ -12777,6 +12788,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         // (if any) so range/LUT/resize doesn't break the shared zoom.
         QObject::connect(pv, &Pane2DView::fitted, this,
                          [this, slot]() { reassertLinked2DCamera(slot); });
+        QObject::connect(pv, &Pane2DView::axesLaidOut, this,
+                         [this]() { this->placeToolHints(); }, Qt::QueuedConnection);
         m_paneViews[slot] = pv;
     }
     return m_paneViews[slot];

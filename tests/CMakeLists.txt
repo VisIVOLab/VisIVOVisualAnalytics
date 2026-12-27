@@ -1362,6 +1362,7 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
         ${VISIVO_ROOT}/src/gui/PlotColourBar.cpp
         ${VISIVO_ROOT}/src/gui/LutColourBar.cpp
         ${VISIVO_ROOT}/src/gui/CubeViewportGeometry.cpp
+        ${VISIVO_ROOT}/src/gui/ContourLayer.cpp
         ${VISIVO_ROOT}/src/vtk/LutScale.cpp
         ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
         ${VISIVO_ROOT}/src/vtk/RenderExport.cpp
@@ -1376,8 +1377,8 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
         ${VISIVO_ROOT}/src/qcustomplot
     )
     target_link_libraries(VisIVOColourBarLookTest PRIVATE
-        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
-        VTK::CommonCore VTK::CommonDataModel VTK::FiltersSources VTK::InteractionWidgets
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test Qt::Concurrent
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersCore VTK::FiltersSources VTK::InteractionWidgets
         VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2)
     vtk_module_autoinit(TARGETS VisIVOColourBarLookTest
         MODULES VTK::RenderingOpenGL2 VTK::InteractionWidgets VTK::RenderingAnnotation)

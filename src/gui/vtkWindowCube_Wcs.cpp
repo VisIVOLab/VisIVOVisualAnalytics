@@ -1190,6 +1190,8 @@ void vtkWindowCube::updateSliceWcsOverlay()
     this->lastSliceOverlayVisibleBounds = visibleBounds;
     this->lastSliceOverlayViewportSize = viewportSize;
     this->lastSliceOverlayCameraMTime = camMTime;
+    // A tool's hint stays clear of the axes where they now stand.
+    QTimer::singleShot(0, this, [this]() { this->placeToolHints(); });
 
     const auto gutter = this->gutter2dFor(/*slice=*/true);
     const double dpr = this->dprFor(/*slice=*/true);   // offsets below are logical px × dpr

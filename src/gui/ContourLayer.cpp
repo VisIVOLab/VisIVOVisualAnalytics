@@ -601,7 +601,9 @@ ContourLayer::ContourLayer()
     QObject::connect(&m_impl->watcher, &QFutureWatcherBase::finished, &m_impl->watcher, [this]() {
         m_impl->running = false;
         const Built built = m_impl->watcher.result();
-        adopt(built);
+        // Not over newer lines, built on this thread while the worker ran (finish()).
+        if (built.gen >= m_impl->shownGen && built.styleGen >= m_impl->shownStyleGen)
+            adopt(built);
         schedule();   // what changed while it ran
     });
     setSettings(m_settings);
@@ -670,15 +672,8 @@ void ContourLayer::followCamera()
     if (!m_renderer)
         return;
     // A live input (the cube's slice) has changed: contour it again.
-    if (m_inputPort) {
-        vtkImageData *live = liveImage();
-        const vtkMTimeType time = live ? live->GetMTime() : 0;
-        if (live != m_impl->liveImage || time != m_impl->liveTime) {
-            m_impl->liveImage = live;
-            m_impl->liveTime = time;
-            changed(/*geometry=*/true);
-        }
-    }
+    if (inputChanged())
+        changed(/*geometry=*/true);
     if (!m_dashedActor->GetVisibility())
         return;
     vtkCamera *camera = m_renderer->GetActiveCamera();
@@ -696,6 +691,30 @@ void ContourLayer::followCamera()
     m_dashOff = 5.0 / pixelsPerWorld;
     if (m_settings.dashNegative)
         changed(/*geometry=*/false);
+}
+
+bool ContourLayer::inputChanged()
+{
+    if (!m_inputPort)
+        return false;
+    vtkImageData *live = liveImage();
+    const vtkMTimeType time = live ? live->GetMTime() : 0;
+    if (live == m_impl->liveImage && time == m_impl->liveTime)
+        return false;
+    m_impl->liveImage = live;
+    m_impl->liveTime = time;
+    return true;
+}
+
+void ContourLayer::finish()
+{
+    if (!m_visible || !m_hasInput)
+        return;
+    // Counted here, not by changed(): no worker is wanted for what is built below.
+    if (inputChanged())
+        ++m_impl->gen;
+    if (m_impl->shownGen != m_impl->gen || m_impl->shownStyleGen != m_impl->styleGen)
+        update();
 }
 
 void ContourLayer::setInputData(vtkImageData *image)
