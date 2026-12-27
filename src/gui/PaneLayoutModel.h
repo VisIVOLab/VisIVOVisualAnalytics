@@ -93,6 +93,26 @@ constexpr int firstFreeSlot(const std::array<bool, kSlots> &visible,
     return -1;
 }
 
+/// What a pane holds, as far as a newly computed 2-D map is concerned, best home first.
+/// Other: a pane the map never takes (3-D, a spectrum, a PV diagram, a lent or hidden pane).
+enum class MapPane { Shows, Free, Map, Slice, Other };
+
+/// The slot a newly computed 2-D map is shown in (#1087): one already showing it, else a
+/// free one, else one showing another map, else the 2-D slice. The active pane goes first
+/// among equals, except among free ones: the first of those, as for a new pane.
+/// -1: no pane can take it, so the layout has to grow.
+constexpr int slotForComputedMap(const std::array<MapPane, kSlots> &panes, int active)
+{
+    for (const MapPane wanted : { MapPane::Shows, MapPane::Free, MapPane::Map, MapPane::Slice }) {
+        if (wanted != MapPane::Free && active >= 0 && active < kSlots && panes[active] == wanted)
+            return active;
+        for (int i = 0; i < kSlots; ++i)
+            if (panes[i] == wanted)
+                return i;
+    }
+    return -1;
+}
+
 /// The slot a new pane goes to. The layout grows when every visible slot is taken
 /// and sets @p newCount; when it cannot grow, or has a free slot, @p newCount stays.
 /// -1: no room (4 panes, all taken).

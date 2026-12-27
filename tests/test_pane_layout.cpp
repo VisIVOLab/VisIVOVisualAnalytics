@@ -119,6 +119,46 @@ void TestPaneLayout::newPane_refusedWhenFull()
     QCOMPARE(count, 0);   // untouched
 }
 
+void TestPaneLayout::computedMap_takesTheSlicePaneInTheDefaultLayout()
+{
+    constexpr MapPane Shows = MapPane::Shows, Free = MapPane::Free, Map = MapPane::Map,
+                      Slice = MapPane::Slice, Other = MapPane::Other;
+    Q_UNUSED(Shows) Q_UNUSED(Free) Q_UNUSED(Map) Q_UNUSED(Slice) Q_UNUSED(Other)
+    // 3-D + 2-D Slice, the 3-D pane active: the map goes where the channels are.
+    QCOMPARE(slotForComputedMap({ Other, Slice, Other, Other }, 0), 1);
+}
+
+void TestPaneLayout::computedMap_prefersFreeThenMapThenSlice()
+{
+    constexpr MapPane Shows = MapPane::Shows, Free = MapPane::Free, Map = MapPane::Map,
+                      Slice = MapPane::Slice, Other = MapPane::Other;
+    Q_UNUSED(Shows) Q_UNUSED(Free) Q_UNUSED(Map) Q_UNUSED(Slice) Q_UNUSED(Other)
+    QCOMPARE(slotForComputedMap({ Slice, Map, Free, Shows }, 0), 3);
+    QCOMPARE(slotForComputedMap({ Slice, Map, Free, Other }, 0), 2);
+    QCOMPARE(slotForComputedMap({ Slice, Map, Other, Other }, 0), 1);
+}
+
+void TestPaneLayout::computedMap_activePaneFirstAmongEquals()
+{
+    constexpr MapPane Shows = MapPane::Shows, Free = MapPane::Free, Map = MapPane::Map,
+                      Slice = MapPane::Slice, Other = MapPane::Other;
+    Q_UNUSED(Shows) Q_UNUSED(Free) Q_UNUSED(Map) Q_UNUSED(Slice) Q_UNUSED(Other)
+    QCOMPARE(slotForComputedMap({ Map, Other, Map, Other }, 2), 2);
+    QCOMPARE(slotForComputedMap({ Slice, Other, Slice, Other }, 2), 2);
+    QCOMPARE(slotForComputedMap({ Map, Other, Map, Other }, -1), 0);
+    // Free panes are filled in order, as a new pane is.
+    QCOMPARE(slotForComputedMap({ Free, Other, Free, Other }, 2), 0);
+}
+
+void TestPaneLayout::computedMap_asksForAPaneWhenNoneCanTakeIt()
+{
+    constexpr MapPane Shows = MapPane::Shows, Free = MapPane::Free, Map = MapPane::Map,
+                      Slice = MapPane::Slice, Other = MapPane::Other;
+    Q_UNUSED(Shows) Q_UNUSED(Free) Q_UNUSED(Map) Q_UNUSED(Slice) Q_UNUSED(Other)
+    // 3-D alone, or 3-D and a spectrum: nothing is replaced, the layout grows.
+    QCOMPARE(slotForComputedMap({ Other, Other, Other, Other }, 0), -1);
+}
+
 void TestPaneLayout::survivor_activePaneMovesToSlotZero()
 {
     QCOMPARE(survivorSwapSlot(1, 4, 3), 3);

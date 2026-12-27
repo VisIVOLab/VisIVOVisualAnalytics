@@ -263,7 +263,8 @@ void vtkWindowCube::addLinewidthProduct(const QByteArray &data, int w, int h,
     if (!notes.isEmpty())
         params.insert(u"Blank pixels"_s, notes.split(u" | "_s, Qt::SkipEmptyParts).join(u'\n'));
     // A width is >= 0: sequential Viridis, like the second moment.
-    this->addImageProduct(u"linewidth"_s, key, label, img, unit, params, u"Viridis"_s);
+    this->showComputedMap(
+            this->addImageProduct(u"linewidth"_s, key, label, img, unit, params, u"Viridis"_s));
 }
 
 // ── Baseline subtraction ─────────────────────────────────────────────────────

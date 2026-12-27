@@ -34,9 +34,11 @@ is on, ready for the next run with other parameters.
 
 The channel range and mask are remembered per cube.
 
-When done, the map replaces the channels in the *2D Slice* pane and is added
-to Session Data; *2D Slice* in the pane's ▾ menu brings the channels back.
-Switching between them does not recompute. An identical request returns the
+When done, the map is added to Session Data and shown at once: in an empty
+pane or in the pane of another map if there is one, else in place of the
+channels in the *2D Slice* pane (the layout grows if there is neither).
+Running it again updates the map where it is shown. *2D Slice* in the pane's ▾
+menu brings the channels back, and switching between them does not recompute. An identical request returns the
 cached result; a file changed on disk is computed again.
 
 Whatever the mask, M1 pixels outside the cube's spectral range and M2 pixels
