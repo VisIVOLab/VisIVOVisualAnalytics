@@ -189,18 +189,11 @@ void vtkWindowCube::setupImageFit()
             it->hasRegionOrigin = true;
             self->refreshPaneRegionOverlays();
         }
-        // addImageProduct only fills a FREE pane: a map the user just asked for
-        // is shown, as the skeleton mask is, by the path that opens its row.
-        // The residual is the one that says whether the fit is right.
-        if (!residual || productId.isEmpty())
-            return;
-        bool shown = false;
-        for (int i = 0; i < 4; ++i)
-            if (self->m_slots[i].frame && self->m_slots[i].frame->isVisible()
-                && self->m_slots[i].view == PaneView{ ViewId::Product, productId })
-                shown = true;
-        if (!shown)
-            self->activateSessionView(QString(), productId);
+        // addImageProduct only fills a free pane: a map the user just asked for
+        // is shown anyway. The residual is the one that says whether the fit is
+        // right.
+        if (residual)
+            self->showComputedMap(productId);
     };
 
     host.registerRun = [self](const QString &productId, const QString &label,

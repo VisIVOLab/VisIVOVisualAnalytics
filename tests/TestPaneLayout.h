@@ -21,6 +21,10 @@ private slots:
     void newPane_growsWhenEverySlotIsTaken();
     void newPane_stackedPairGrowsIntoTheRightColumn();
     void newPane_refusedWhenFull();
+    void computedMap_takesTheSlicePaneInTheDefaultLayout();
+    void computedMap_prefersFreeThenMapThenSlice();
+    void computedMap_activePaneFirstAmongEquals();
+    void computedMap_asksForAPaneWhenNoneCanTakeIt();
     void survivor_activePaneMovesToSlotZero();
     void layoutSlots_visiblePanesStay();
     void stackedForWidth_followsTheWindowUntilTheGridIsLaidOut();

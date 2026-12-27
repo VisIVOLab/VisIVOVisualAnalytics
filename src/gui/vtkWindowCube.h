@@ -1212,6 +1212,9 @@ private:
     /// user is looking at.
     int acquirePaneForProduct(const QString &productId, bool mayBorrow,
                               bool avoidActivePane = true);
+    /// Show a map the user just computed (moment, line width, ...), by the rule of
+    /// visivo::panes::slotForComputedMap. Returns the slot, or -1 when there is no room.
+    int showComputedMap(const QString &productId);
     /// Pick the pane cheapest to displace, recording its view. -1 if none may go.
     int borrowPaneSlot(const QString &productId);
     /// Give back every pane borrowed for @p productId.

@@ -13327,6 +13327,52 @@ int vtkWindowCube::acquirePaneForProduct(const QString &productId, bool mayBorro
     return slot;
 }
 
+int vtkWindowCube::showComputedMap(const QString &productId)
+{
+    using visivo::panes::MapPane;
+    const PaneView map{ ViewId::Product, productId };
+    std::array<MapPane, 4> panes{};
+    for (int i = 0; i < 4; ++i) {
+        const PaneView &pv = m_slots[i].view;
+        if (!m_slots[i].frame || !m_slots[i].frame->isVisible() || paneIsLent(i))
+            panes[i] = MapPane::Other;
+        else if (pv == map
+                 || (pv.kind == ViewId::Slice2D && productId == m_sliceBackdropProductId))
+            panes[i] = MapPane::Shows;
+        else if (pv.isNone()
+                 || (pv.kind == ViewId::Product && !viewHasData(pv)
+                     && !isVariableRow(pv.productId)))
+            panes[i] = MapPane::Free;   // nothing in it, or an empty "No moment map" pane
+        // What is on screen, not the pane's name: while the slice wears a map it is a map
+        // pane, and the "Channels" pane beside it is where the slice went.
+        else if (pv.kind == ViewId::Slice2D)
+            panes[i] = m_sliceBackdropProductId.isEmpty() ? MapPane::Slice : MapPane::Map;
+        else if (pv.kind == ViewId::Product && pv.productId == channelMirrorId())
+            panes[i] = MapPane::Slice;
+        else if (pv.kind == ViewId::Product && m_products2d.contains(pv.productId))
+            panes[i] = MapPane::Map;
+        else
+            panes[i] = MapPane::Other;
+    }
+    int slot = visivo::panes::slotForComputedMap(panes, m_activePane);
+    if (slot < 0) {
+        slot = acquirePaneForProduct(productId, /*mayBorrow=*/false, /*avoidActivePane=*/false);
+        if (slot >= 0)
+            setActivePane(slot);
+    } else {
+        // A recompute: every copy on screen gets the new pixels, not only one.
+        for (int i = 0; i < 4; ++i)
+            if (panes[i] == MapPane::Shows && m_slots[i].view == map)
+                mountView(i);
+        if (panes[slot] == MapPane::Shows)
+            setActivePane(slot);
+        else
+            showViewInPane(map, slot);
+    }
+    refreshPaneChrome();   // also refreshes the active map's Inspector stats
+    return slot;
+}
+
 int vtkWindowCube::borrowPaneSlot(const QString &productId)
 {
     auto visible = [this](int i) { return m_slots[i].frame && m_slots[i].frame->isVisible(); };
@@ -15576,51 +15622,8 @@ void vtkWindowCube::applyMomentMapResult(const MomentMapApplyResult &result)
     this->registerAnalysisProduct(u"moment"_s, productLabel, this->m_momentProvenanceParams,
                                   this, productId, u"moment2d"_s);
 
-    // §3.2 corollary 2 — a new product does NOT steal a pane showing other data. Pick a
-    // target ONLY among VISIBLE panes: one already showing this exact product (recompute)
-    // or one showing a moment EMPTY STATE ("No moment map"). A hidden/parked Product slot
-    // (e.g. a 4-pane seed after collapsing to 1 pane) must NOT be targeted — otherwise the
-    // compute would mutate the shared pipeline + activate an off-screen pane. When no
-    // visible pane wants it, the product lives only in the tree + dropdown.
-    auto visible = [&](int i) { return m_slots[i].frame && m_slots[i].frame->isVisible(); };
-    int target = -1;
-    // Recompute: refresh EVERY visible pane already showing this product (a pane may be
-    // duplicated), so a re-run swaps the new image into all of them — not just the first.
-    for (int i = 0; i < 4; ++i)
-        if (visible(i) && m_slots[i].view == PaneView{ ViewId::Product, productId }) {
-            mountView(i);
-            if (target < 0)
-                target = i;
-        }
-    // Else drop it into the FIRST free pane (no-steal): a None "No product available" pane,
-    // or a legacy empty moment pane. A pane showing the slice / 3-D / a spectrum / a
-    // different moment is never stolen — if nothing is free the product waits in Session
-    // Data for manual activation (user request).
-    if (target < 0)
-        for (int i = 0; i < 4; ++i) {
-            if (!visible(i))
-                continue;
-            PaneView &pv = m_slots[i].view;
-            const bool freeNone = pv.isNone();
-            const bool emptyMoment = (pv.kind == ViewId::Product && !viewHasData(pv));
-            if (freeNone || emptyMoment) {
-                pv = PaneView{ ViewId::Product, productId };
-                mountView(i);
-                target = i;
-                break;
-            }
-        }
-
-    if (target < 0) {
-        // No-steal: nothing on screen wanted a moment — refresh chrome so existing
-        // dropdowns list the new product, and leave everything else as it was.
-        refreshPaneChrome();
-        return;
-    }
-
-    // Activate the (first) pane that now shows it so its border/dot read as current.
-    setActivePane(target);
-    refreshPaneChrome();   // also refreshes the active moment's Inspector stats
+    if (this->showComputedMap(productId) < 0)
+        return;   // no room for it: it waits in Session Data
 
     // Sidebar stats readout — the TRUE data min/max/mean/rms (informational).
     {

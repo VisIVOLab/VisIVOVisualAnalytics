@@ -545,17 +545,9 @@ void vtkWindowCube::runMomentSkeleton()
                         u"skeleton"_s, u"skeleton-%1"_s.arg(run),
                         cosmo::skeletonRunLabel(voids, r.nSkeletonPixels, finishedAt, momentLabel),
                         img, QString(), params, u"Gray"_s, /*symmetricRange=*/false, replay);
-                // addImageProduct only fills a FREE pane (it never steals one), so
-                // with every pane busy the mask waited unseen in Session Data. A
-                // run the user just asked for is shown, as the power spectrum
-                // shows its window: the same path as opening the row.
-                bool shown = false;
-                for (int i = 0; i < 4 && !productId.isEmpty(); ++i)
-                    if (self->m_slots[i].frame && self->m_slots[i].frame->isVisible()
-                        && self->m_slots[i].view == PaneView{ ViewId::Product, productId })
-                        shown = true;
-                if (!shown && !productId.isEmpty())
-                    self->activateSessionView(QString(), productId);
+                // addImageProduct only fills a free pane: a run the user just asked
+                // for is shown anyway.
+                self->showComputedMap(productId);
                 const QString summary = u"%1 skeleton pixels, %2 end points, threshold %3"_s
                                                 .arg(r.nSkeletonPixels)
                                                 .arg(r.nEndpoints)
