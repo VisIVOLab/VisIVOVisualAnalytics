@@ -238,6 +238,7 @@ void vtkWindowImage::toggleProbeFreeze()
     }
 
     if (this->regionMode != RegionMode::None) {
+        this->m_regionOutsidePress.reset();
         if (this->updateRegionFromDisplayPosition(position[0], position[1])) {
             if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
                 if (!this->regionDragging) {
@@ -281,6 +282,8 @@ void vtkWindowImage::toggleProbeFreeze()
             }
             this->refreshRegionOverlay();
             ui->vtk->renderWindow()->Render();
+        } else {
+            this->noteRegionPressOutsideData(position[0], position[1]);
         }
         return;
     }

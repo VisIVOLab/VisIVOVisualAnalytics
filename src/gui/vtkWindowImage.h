@@ -8,6 +8,7 @@
 #include "ContourLayer.h"
 #include "app/SessionRemoval.h"
 #include "ContourSets.h"
+#include "CubeRegionGeom.h"   // OutsidePress
 #include "CubeViewportGeometry.h"   // ImageGutter
 #include "ImageLayerLoadTask.h"
 #include "LayerBlend.h"       // Affine2D
@@ -905,6 +906,7 @@ private:
     std::array<double, 2> regionAnchorWorld{ 0.0, 0.0 };
     /// Where the drag of the draft began, on screen: a press and release on the spot is no region.
     std::array<int, 2> regionPressDisplay{ 0, 0 };
+    CubeRegionGeom::OutsidePress m_regionOutsidePress;   ///< see noteRegionPressOutsideData
     std::array<double, 2> regionCurrentWorld{ 0.0, 0.0 };
     std::vector<std::array<int, 2>> regionPolygonVertices;
     std::vector<std::array<double, 2>> savedLinearDisplayRanges;
@@ -1033,6 +1035,12 @@ private:
     QString currentWcsFrameLabel() const;
     void setRegionMode(RegionMode mode, bool active);
     bool updateRegionFromDisplayPosition(int displayX, int displayY);
+    /// The point in the base image's displayed voxels; nothing without an image or a view.
+    std::optional<CubeRegionGeom::ViewPoint> regionViewPoint(int displayX, int displayY,
+                                                             double *world = nullptr) const;
+    /// A press outside the data with a region tool armed (#1115): said at once for a
+    /// click tool, kept until the release for a drag one.
+    void noteRegionPressOutsideData(int displayX, int displayY);
     void refreshRegionOverlay();
     void clearRegion();
     /// Statistics of region `id` of the list (the selected one by default).

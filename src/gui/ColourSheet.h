@@ -25,6 +25,22 @@
 
 namespace visivo {
 
+/// The picker as runColourSheet() shows it, starting on @p initial.
+inline QColorDialog *makeColourPicker(QWidget *host, const QColor &initial, const QString &title,
+                                      bool withAlpha = false)
+{
+    auto *dlg = new QColorDialog(host);
+    dlg->setWindowTitle(title);
+    dlg->setOption(QColorDialog::DontUseNativeDialog, true);
+    dlg->setOption(QColorDialog::ShowAlphaChannel, withAlpha);
+    // The colour comes after the options (#1114): one given to the constructor goes to the
+    // native panel only (macOS has one), and the Qt-drawn picker built by the option above
+    // then opens on black.
+    if (initial.isValid())
+        dlg->setCurrentColor(initial);
+    return dlg;
+}
+
 /// Runs the picker as a sheet of @p host, starting on @p initial, and returns the colour the
 /// user chose, or an invalid QColor when they cancelled; then raises @p host's window.
 /// @p withAlpha adds the opacity slider (the colour then carries its alpha). A host that is
@@ -41,11 +57,8 @@ inline QColor runColourSheet(QWidget *host, const QColor &initial, const QString
     if (anotherSheetIsUp())
         return QColor();   // one sheet at a time (FileSheet.h): the open one is raised
     const QPointer<QWidget> hostGuard(host);
-    const QPointer<QColorDialog> dlg(new QColorDialog(initial, host));
+    const QPointer<QColorDialog> dlg(makeColourPicker(host, initial, title, withAlpha));
     openSheet() = dlg;
-    dlg->setWindowTitle(title);
-    dlg->setOption(QColorDialog::DontUseNativeDialog, true);
-    dlg->setOption(QColorDialog::ShowAlphaChannel, withAlpha);
     const bool sheet = host && host->isVisible() && !host->isMinimized();
     bool accepted = false;
     if (sheet) {
