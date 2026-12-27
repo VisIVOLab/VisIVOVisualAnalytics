@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <vector>
 
 namespace visivo {
 
@@ -211,14 +212,52 @@ inline QString pointerToolPrompt(const QString &hint, bool escCancels = true)
     return escCancels && !hint.isEmpty() ? hint + QStringLiteral("  \u00b7  Esc cancels") : hint;
 }
 
-/// Where the top of a tool's hint goes, @p hintHeight tall, over a view whose plot starts
-/// @p plotTop under the view's top edge (all logical pixels): just above the picture, so it
-/// covers none of it; in a margin too low for it, at the very top, covering as little as it
-/// can (#1093).
-inline int toolHintTop(int plotTop, int hintHeight)
+/// One way of writing a tool's hint on one line (a wording in a letter size), measured.
+struct ToolHintLine
+{
+    int width;
+    int height;
+};
+
+/// How a tool's hint is written and where its top goes.
+struct ToolHintPlace
+{
+    int line;   ///< which ToolHintLine; -1 for the full words, wrapped in the normal size
+    int top;
+    int height;
+    bool elided;   ///< the line is wider than the room: cut its end
+};
+
+/// Places a tool's hint over a view whose picture starts @p plotTop under the view's top edge,
+/// with @p width for it left of the colour bar (all logical pixels), so that it covers none of
+/// the picture (#1093). The full words, @p wrappedHeight tall at that width, when they fit
+/// above the picture; else the first of @p lines (best first) that fits there on one line;
+/// else the last one low enough, elided. With no room for any line: the last one (the
+/// smallest) at the very top, covering as little as it can.
+inline ToolHintPlace placeToolHint(int plotTop, int width, int wrappedHeight,
+                                   const std::vector<ToolHintLine> &lines)
 {
     constexpr int kAbovePlot = 2;
-    return std::max(0, plotTop - hintHeight - kAbovePlot);
+    const int room = plotTop - kAbovePlot;
+    const auto at = [room](int line, int height, bool elided) {
+        return ToolHintPlace{ line, std::max(0, room - height), height, elided };
+    };
+    if (wrappedHeight <= room || lines.empty())
+        return at(-1, wrappedHeight, false);
+    int low = static_cast<int>(lines.size()) - 1;
+    bool found = false;
+    for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
+        const ToolHintLine &l = lines[static_cast<std::size_t>(i)];
+        if (l.height > room)
+            continue;
+        if (l.width <= width)
+            return at(i, l.height, false);
+        low = i;
+        found = true;
+    }
+    const ToolHintLine &l = lines[static_cast<std::size_t>(low)];
+    // Nothing fits above the picture: a lower hint that also shows all its words beats a cut one.
+    return at(low, l.height, found || l.width > width);
 }
 
 /// The 2-D table's tool that a cube pointer tool is, when the cube's tool is the same gesture
@@ -275,6 +314,20 @@ inline QString cubePointerToolHint(CubePointerTool tool, bool editingPvPath)
     return cubePointerToolHint(tool);
 }
 
+/// The short form of cubePointerToolHint(), for a view too small for the long one: the 2-D
+/// table's where it has the gesture, else the cube's own. Empty for the tools of the 3-D view,
+/// whose hint wraps.
+inline QString cubePointerToolShortHint(CubePointerTool tool, bool editingPvPath = false)
+{
+    PointerTool shared{};
+    if (cubeToPointerTool(tool, &shared))
+        return shared == PointerTool::Probe ? QString() : pointerToolShortHint(shared);
+    if (tool == CubePointerTool::PvPath)
+        return editingPvPath ? QStringLiteral("PV path: drag to edit")
+                             : QStringLiteral("PV path: click points");
+    return {};
+}
+
 /// True when the prompt of a cube tool ends with "Esc cancels": the 2-D table's rule for the
 /// gestures it has, always for the cube's own tools.
 inline bool cubePointerToolCancelsOnEsc(CubePointerTool tool)
@@ -289,6 +342,10 @@ inline QString cubeLassoRefineHint()
 {
     return QStringLiteral("Mask edit: click points on the channel map \u00b7 right-click to "
                           "close the polygon");
+}
+inline QString cubeLassoRefineShortHint()
+{
+    return QStringLiteral("Mask edit: click points");
 }
 
 /// True for the cube tools that act in the 3-D view; the others act on the 2-D slice (and, for

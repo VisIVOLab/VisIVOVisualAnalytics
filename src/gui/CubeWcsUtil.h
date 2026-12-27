@@ -24,11 +24,12 @@ class vtkTextProperty;
 
 namespace CubeWcs {
 
-/// The plot the axes frame, as insets from the edges of a view @p sizePx device pixels large, in
-/// logical pixels: a tool's hint stands in it sideways and above it (ViewHintLabel). The
-/// bottom is not measured.
+/// Where a tool's hint may stand (ViewHintLabel) over a view @p sizePx device pixels large, as
+/// insets from its edges in logical pixels: left to the y axis, top to the upper end of it, and
+/// right to the colour bar's room (@p rightPx, the gutter), not to the x axis' end, which draws
+/// in with a zoomed-out picture (#1093). The bottom is not measured.
 QMargins axisMargins(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, const int sizePx[2],
-                     double dpr);
+                     double rightPx, double dpr);
 /// The top inset alone: from the view's top edge to the upper end of the y axis.
 int axisTopMargin(vtkAxisActor2D *yAxis, int heightPx, double dpr);
 

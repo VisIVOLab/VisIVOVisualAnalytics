@@ -627,9 +627,10 @@ Rules that decide availability:
   armed, and arming it turns off the slice tool that was on.
 - While a tool is armed, the pane it listens to has an amber border (drawn within the pane's
   frame: the picture does not move or shrink when you arm or disarm) and a short
-  prompt just above the picture saying what to do (over its top edge only when the
-  margin above is too low; for example "drag a line on the image" or "click
-  points, double-click to finish", then "Esc cancels"; the same wording as the 2-D window),
+  prompt just above the picture saying what to do (for example "drag a line on the image"
+  or "click points, double-click to finish", then "Esc cancels"; the same wording as the
+  2-D window; in a small pane it stays on one line, in smaller letters or a shorter
+  wording, and covers the top of the picture only when there is no margin above it),
   and keeps taking clicks even if you select another pane. *Esc* disarms it (the refine first, then the
   armed tool); with nothing armed it closes a lasso that another tool paused (its selection
   and controls), and then restores a maximised pane.

@@ -21,9 +21,12 @@ public:
 
     /// Show @p text over @p host (the view widget), following its size. Moves the label there
     /// from the view it was on. @p margins says where the view's plot is, as insets from its
-    /// edges: sideways the hint stays inside, clear of the axis labels and the colour bars
-    /// beside them (#1070); it stands above the plot (visivo::toolHintTop).
-    void showOn(QWidget *host, const QString &text, std::function<QMargins()> margins = {});
+    /// edges: left to the y axis, top to the picture, right to the room of the colour bar. The
+    /// hint stays inside sideways and stands above the picture, on one line, in smaller letters,
+    /// as @p shortText or elided when the room there is small (visivo::placeToolHint, #1093).
+    /// Without @p margins (the 3-D view) it stands wrapped at the top.
+    void showOn(QWidget *host, const QString &text, std::function<QMargins()> margins = {},
+                const QString &shortText = {});
     /// Place the label again: the plot moved inside a view that kept its size.
     void place();
     /// Put the prompt away.
@@ -35,6 +38,8 @@ protected:
 private:
     QPointer<QWidget> m_host;
     std::function<QMargins()> m_margins;
+    QString m_text;   ///< the words as given: the label's own may be shortened or elided
+    QString m_short;
 };
 
 #endif   // ViewHintLabel_h

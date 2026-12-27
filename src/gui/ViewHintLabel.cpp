@@ -7,12 +7,18 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
 namespace {
 // Gap to the sides of the view, in px.
 constexpr int kMargin = 8;
+// The letters of the prompt, and the sizes a view too small for them steps down to (px).
+constexpr int kPixelSizes[] = { 14, 12, 11 };
+// Added to the words' width and height: room for the shadow.
+constexpr int kShadowWidth = 6;
+constexpr int kShadowHeight = 2;
 }   // namespace
 
 ViewHintLabel::ViewHintLabel(QWidget *parent)
@@ -24,7 +30,7 @@ ViewHintLabel::ViewHintLabel(QWidget *parent)
     setStyleSheet(u"QLabel { color: rgb(255, 217, 26); background: transparent; }"_s);
     QFont f = font();
     f.setBold(true);
-    f.setPixelSize(14);
+    f.setPixelSize(kPixelSizes[0]);
     setFont(f);
     auto *shadow = new QGraphicsDropShadowEffect(this);
     shadow->setColor(Qt::black);
@@ -37,7 +43,8 @@ ViewHintLabel::ViewHintLabel(QWidget *parent)
     hide();
 }
 
-void ViewHintLabel::showOn(QWidget *host, const QString &text, std::function<QMargins()> margins)
+void ViewHintLabel::showOn(QWidget *host, const QString &text, std::function<QMargins()> margins,
+                           const QString &shortText)
 {
     if (!host || text.isEmpty()) {
         clearHint();
@@ -51,7 +58,8 @@ void ViewHintLabel::showOn(QWidget *host, const QString &text, std::function<QMa
         host->installEventFilter(this);
     }
     m_margins = std::move(margins);
-    setText(text);
+    m_text = text;
+    m_short = shortText;
     place();
     show();
     raise();
@@ -79,14 +87,54 @@ void ViewHintLabel::place()
     const QMargins plot = m_margins ? m_margins() : QMargins();
     int left = plot.left() + kMargin;
     int room = m_host->width() - left - plot.right() - kMargin;
-    if (room < 40) {   // no plot to speak of: the whole view
+    if (room < 40) {   // no plot to speak of: the whole view, still left of the colour bar
         left = kMargin;
-        room = std::max(40, m_host->width() - 2 * kMargin);
+        room = std::max(40, m_host->width() - plot.right() - 2 * kMargin);
     }
-    // As wide as its words, up to the plot's width; more lines when it is narrower.
+
+    QFont f = font();
+    const auto measured = [&f](int px) {
+        f.setPixelSize(px);
+        return QFontMetrics(f);
+    };
+    // The full words in the normal size, as wide as they are up to the plot's width, on more
+    // lines when it is narrower.
+    f.setPixelSize(kPixelSizes[0]);
+    setFont(f);
+    setWordWrap(true);
+    setText(m_text);
     setMaximumWidth(room);
-    const int wanted = fontMetrics().horizontalAdvance(text()) + 6;   // room for the shadow
-    const int w = std::min(room, wanted);
-    resize(w, std::max(heightForWidth(w), fontMetrics().lineSpacing() + 2));
-    move(left + (room - width()) / 2, visivo::toolHintTop(plot.top(), height()));
+    const QFontMetrics full = fontMetrics();
+    int w = std::min(room, full.horizontalAdvance(m_text) + kShadowWidth);
+    const int wrapped = std::max(heightForWidth(w), full.lineSpacing() + kShadowHeight);
+    if (!m_margins) {   // no picture to keep clear of (the 3-D view)
+        resize(w, wrapped);
+        move(left + (room - width()) / 2, 0);
+        return;
+    }
+
+    // One line each, best first: the full words, then the short ones, in shrinking letters.
+    std::vector<visivo::ToolHintLine> lines;
+    std::vector<std::pair<QString, int>> ways;
+    for (const QString &words : { m_text, m_short }) {
+        if (words.isEmpty())
+            continue;
+        for (const int px : kPixelSizes) {
+            const QFontMetrics fm = measured(px);
+            lines.push_back({ fm.horizontalAdvance(words) + kShadowWidth,
+                              fm.lineSpacing() + kShadowHeight });
+            ways.emplace_back(words, px);
+        }
+    }
+    const visivo::ToolHintPlace at = visivo::placeToolHint(plot.top(), room, wrapped, lines);
+    if (at.line >= 0) {
+        const auto &[words, px] = ways[static_cast<std::size_t>(at.line)];
+        const QFontMetrics fm = measured(px);
+        setFont(f);
+        setWordWrap(false);
+        setText(at.elided ? fm.elidedText(words, Qt::ElideRight, room - kShadowWidth) : words);
+        w = std::min(room, fm.horizontalAdvance(text()) + kShadowWidth);
+    }
+    resize(w, at.height);
+    move(left + (room - width()) / 2, at.top);
 }

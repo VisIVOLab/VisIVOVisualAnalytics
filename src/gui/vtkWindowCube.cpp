@@ -12276,16 +12276,19 @@ void vtkWindowCube::refreshToolHints()
     };
     for (int i = 0; i < 4; ++i) {
         QWidget *host = nullptr;
-        QString prompt;
+        QString prompt, brief;   // the prompt, and its short form for a small view
         std::function<QMargins()> plot;   // where the view's plot is, clear of axes and bars
         const bool shown = m_slots[i].frame && m_slots[i].frame->isVisible();
         const ViewId kind = m_slots[i].view.kind;
         visivo::CubePointerTool tool{};
         // The 2-D rules: what the tool wants, and "Esc cancels" when Esc leaves it.
-        const auto promptFor = [this, &tool]() {
+        const auto promptFor = [this, &tool, &brief]() {
+            const bool esc = visivo::cubePointerToolCancelsOnEsc(tool);
+            brief = visivo::pointerToolPrompt(
+                    visivo::cubePointerToolShortHint(tool, this->pvEditing()), esc);
             // The PV tool draws a new path, or edits the one of a diagram: the hint says which.
             return visivo::pointerToolPrompt(visivo::cubePointerToolHint(tool, this->pvEditing()),
-                                             visivo::cubePointerToolCancelsOnEsc(tool));
+                                             esc);
         };
         if (shown && kind == ViewId::View3D) {
             host = m_renderHost;
@@ -12297,18 +12300,20 @@ void vtkWindowCube::refreshToolHints()
             host = ui->vtkImage;
             plot = [this]() {
                 const double dpr = this->dprFor(/*slice=*/true);
+                const auto gutter = this->gutter2dFor(/*slice=*/true);
                 if (this->sliceOverlayXAxis && this->sliceOverlayXAxis->GetVisibility()
                     && this->sliceOverlayYAxis && this->sliceWin)
                     return CubeWcs::axisMargins(this->sliceOverlayXAxis, this->sliceOverlayYAxis,
-                                                this->sliceWin->GetSize(), dpr);
-                const auto gutter = this->gutter2dFor(/*slice=*/true);
+                                                this->sliceWin->GetSize(), gutter.right, dpr);
                 return QMargins(int(gutter.left / dpr), int(gutter.top / dpr),
                                 int(gutter.right / dpr), 0);
             };
             if (armedTool(false, &tool))
                 prompt = promptFor();
-            else if (m_lassoEditActive)
+            else if (m_lassoEditActive) {
                 prompt = visivo::pointerToolPrompt(visivo::cubeLassoRefineHint());
+                brief = visivo::pointerToolPrompt(visivo::cubeLassoRefineShortHint());
+            }
         } else if (shown && kind == ViewId::Product && m_paneViews[i] && paneIsArmedTarget(i)) {
             host = m_paneViews[i]->widget();
             plot = [view = QPointer<Pane2DView>(m_paneViews[i])]() {
@@ -12320,7 +12325,7 @@ void vtkWindowCube::refreshToolHints()
         if (host && !prompt.isEmpty()) {
             if (!m_toolHints[i])
                 m_toolHints[i] = new ViewHintLabel(host);
-            m_toolHints[i]->showOn(host, prompt, std::move(plot));
+            m_toolHints[i]->showOn(host, prompt, std::move(plot), brief);
         } else if (m_toolHints[i]) {
             m_toolHints[i]->clearHint();
         }

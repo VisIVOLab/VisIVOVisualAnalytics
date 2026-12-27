@@ -111,6 +111,15 @@ void TestViewerModeState::everyCubePointerToolHasAPromptFromTheSameTable()
     for (const CubePointerTool tool : visivo::kCubePointerTools)
         if (tool != CubePointerTool::ExtractSpectrum)
             QVERIFY(visivo::cubePointerToolCancelsOnEsc(tool));
+    // Every 2-D tool has a short form for a small view, the gestures of the 2-D window from
+    // its own table.
+    for (const CubePointerTool tool : visivo::kCubePointerTools)
+        if (tool != CubePointerTool::ExtractSpectrum && !visivo::cubePointerToolActsIn3d(tool))
+            QVERIFY(!visivo::cubePointerToolShortHint(tool).isEmpty());
+    QCOMPARE(visivo::cubePointerToolShortHint(CubePointerTool::BoxRegion),
+             visivo::pointerToolShortHint(PointerTool::Box));
+    QVERIFY(visivo::cubePointerToolShortHint(CubePointerTool::PvPath, true)
+            != visivo::cubePointerToolShortHint(CubePointerTool::PvPath));
     // The gestures the 2-D window has are read from ITS table, not worded again.
     QCOMPARE(visivo::cubePointerToolHint(CubePointerTool::BoxRegion),
              visivo::pointerToolHint(PointerTool::Box));
@@ -169,12 +178,36 @@ void TestViewerModeState::aProfileSavesAsAProfileAndASpectrumAsASpectrum()
 
 void TestViewerModeState::aToolHintStandsAboveThePlot()
 {
-    // One line (19 px) over a picture 28 px down: it ends above the picture.
-    const int y = visivo::toolHintTop(28, 19);
-    QVERIFY(y >= 0 && y + 19 <= 28);
-    // A letterboxed picture: the hint stays just above it, following it.
-    QCOMPARE(visivo::toolHintTop(200, 19) + 19, 198);
-    // Too low a margin for two lines, or none at all: the very top, the least it can cover.
-    QCOMPARE(visivo::toolHintTop(28, 36), 0);
-    QCOMPARE(visivo::toolHintTop(0, 19), 0);
+    using visivo::placeToolHint;
+    // The PV prompt as measured in a 4-pane cube: the full words in 14, 12 and 11 px, then the
+    // short ones; 256 px left of the bar, the picture 25 px under the pane's top.
+    const std::vector<visivo::ToolHintLine> lines{ { 430, 19 }, { 370, 17 }, { 340, 15 },
+                                                   { 270, 19 }, { 230, 17 }, { 210, 15 } };
+    // Two wrapped lines (36 px) do not fit: one line, above the picture, all its words.
+    auto at = placeToolHint(25, 256, 36, lines);
+    QCOMPARE(at.line, 4);
+    QVERIFY(!at.elided);
+    QVERIFY(at.top >= 0 && at.top + at.height <= 25);
+    // A wider plot takes the full words in smaller letters.
+    at = placeToolHint(25, 380, 36, lines);
+    QCOMPARE(at.line, 1);
+    // No line is narrow enough: the shortest, smallest one, elided, still above the picture.
+    at = placeToolHint(25, 150, 53, lines);
+    QCOMPARE(at.line, 5);
+    QVERIFY(at.elided);
+    QVERIFY(at.top + at.height <= 25);
+    // A letterboxed picture: the full words, wrapped, just above it.
+    at = placeToolHint(200, 256, 36, lines);
+    QCOMPARE(at.line, -1);
+    QCOMPARE(at.top + at.height, 198);
+    // A one-line prompt that fits as it is (Box).
+    at = placeToolHint(25, 256, 19, lines);
+    QCOMPARE(at.line, -1);
+    QCOMPARE(at.top, 4);
+    // No room at all: the lowest line at the very top, not cut when it fits sideways.
+    at = placeToolHint(10, 256, 36, lines);
+    QCOMPARE(at.line, 5);
+    QCOMPARE(at.top, 0);
+    QVERIFY(!at.elided);
+    QVERIFY(placeToolHint(0, 150, 36, lines).elided);
 }

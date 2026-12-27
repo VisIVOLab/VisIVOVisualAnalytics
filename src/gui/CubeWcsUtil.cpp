@@ -74,12 +74,11 @@ void placeInViewport(vtkActor2D *actor, int x, int y)
 }
 
 QMargins axisMargins(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, const int sizePx[2],
-                     double dpr)
+                     double rightPx, double dpr)
 {
     const double left = xAxis->GetPoint1()[0];
-    const double right = xAxis->GetPoint2()[0];
     return QMargins(int(std::max(0.0, left) / dpr), axisTopMargin(yAxis, sizePx[1], dpr),
-                    int(std::max(0.0, sizePx[0] - right) / dpr), 0);
+                    int(std::max(0.0, rightPx) / dpr), 0);
 }
 
 int axisTopMargin(vtkAxisActor2D *yAxis, int heightPx, double dpr)
