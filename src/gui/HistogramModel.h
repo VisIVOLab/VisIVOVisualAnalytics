@@ -223,4 +223,21 @@ inline QString axisTitle(const QString &unit)
                                     : QStringLiteral("Pixel value (%1)").arg(unit.trimmed());
 }
 
+/// The line above the cube's histogram: what the slice shows, its range, how many pixels it
+/// counts. A map on the slice (``mapName`` not empty) has no slice number.
+inline QString sliceInfo(const QString &mapName, int channel, int depth, double vmin, double vmax,
+                         std::size_t count, int sampledEvery)
+{
+    const QString shown = mapName.isEmpty()
+            ? QStringLiteral("Slice %1 of %2").arg(channel).arg(depth)
+            : mapName;
+    // One substitution for the whole line: a "%1" in a map's name stays as it is.
+    QString text = shown
+            + QStringLiteral("  ·  range %1, %2  ·  %3 valid pixels")
+                      .arg(vmin, 0, 'g', 6).arg(vmax, 0, 'g', 6).arg(count);
+    if (sampledEvery > 1)
+        text += QStringLiteral("  ·  sampled every %1 px").arg(sampledEvery);
+    return text;
+}
+
 }   // namespace visivo::histogram

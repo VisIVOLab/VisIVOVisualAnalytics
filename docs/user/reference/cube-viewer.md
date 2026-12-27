@@ -728,7 +728,9 @@ Rules that decide availability:
   (letting go is the same as typing it in the Clip fields); the markers follow the range when
   the Clip fields, a percentile button or the colour-map editor change it; the tab is read again when the channel changes, and says in the status bar when a slice has
   no histogram. Useful to tell apart the planes of a multi-plane product cube (RM, angle,
-  error, fraction).
+  error, fraction). While the slice shows a map (a moment map under a slice tool), the
+  histogram is of the map: its values, its unit on the axis as on the colour bar, its name above
+  the plot, and the markers set the map's colour range.
 
 ### Polarimetry
 

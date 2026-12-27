@@ -3431,6 +3431,7 @@ protected:
     /// @p resample, its markers follow the colour range otherwise.
     void syncSliceHistogram(bool resample);
     void fillSliceHistogram(PixelHistogramWidget *panel, bool keepMarkers);
+    QString sliceHistogramInfo(double vmin, double vmax, std::size_t count, int stride) const;
     /// What Analyse Region measured, in words ("channel 12 (1420.4 MHz)", a moment map's name)
     /// and the unit its numbers are in; the readout and the statistics both say them (#970).
     struct RegionSurface
@@ -4280,6 +4281,10 @@ protected:
     void showBackdropPixels(const Product2D &map);
     /// The one place that titles the slice's colour bar, from what the slice shows.
     void refreshSliceBarTitle();
+    /// @p cubeTitle for a channel on the slice, the map's unit while the slice wears one
+    /// (issues #1094, #1099): the colour bar's title, and with the cube's unit the histogram's.
+    QString sliceTitle(const QString &cubeTitle) const;
+    QString sliceValueUnit() const { return sliceTitle(m_brightnessUnit); }
     /// The slice's colour map for the channels, also while the slice wears a map.
     QString channelLutName() const
     {
