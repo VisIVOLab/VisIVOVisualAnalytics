@@ -3442,8 +3442,11 @@ public:
     BackendIsosurfaceResult requestIsosurface(const QString &datasetId, double threshold) const;
     /// The surfaces at `levels` (POST /v1/products/isosurface, issue #526);
     /// one level is the same request as the threshold's.
+    /// A non-empty `mask` (defmask::requestJson) limits the surfaces to the
+    /// voxels the viewer's volume shows.
     BackendIsosurfaceResult requestIsosurfaceLevels(const QString &datasetId,
-                                                    const QVector<double> &levels) const;
+                                                    const QVector<double> &levels,
+                                                    const QJsonObject &mask = {}) const;
     /// The answer of /v1/products/isosurface, decoded (a network-free seam).
     /// The backend names its levels in the file's values; `valueScale` (the
     /// request's divisor, displayValueScale) brings them back to the values the

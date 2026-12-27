@@ -446,7 +446,10 @@ The mask is drawn on the cube the viewer holds, at the resolution it shows:
 after *Load Full Resolution* or a region load each voxel of the mask is repeated
 over the voxels it stands for, so the edge of the emission follows the mask's
 grid. The 2-D panes, the pointer readout and the statistics always read the
-cube, and the isosurface is drawn at the threshold on the cube. A box refined
+cube. The isosurface is of the voxels the volume shows, in *Local* as in
+*Remote*: with the switch on, the noise outside the mask has no surface; turn
+it off for the surface of the whole cube. Blank voxels count as the lowest value
+of the cube. A box refined
 at a finer level (*Refine Selected Box*, automatic refinement) is drawn through
 the mask too, so the refined view shows no more noise than the preview; the
 status line says "through the default mask". The mask has the preview's

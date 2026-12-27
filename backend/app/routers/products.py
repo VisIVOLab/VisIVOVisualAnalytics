@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from datetime import datetime, timezone
 import base64
+import hashlib
 import numpy as np
 import pandas as pd
 from astropy.io import fits
@@ -325,7 +326,12 @@ async def isosurface_product(
         levels = request.resolved_levels()
         # "budget": a surface cached before it was bounded (ISO_MAX_POLYS), or
         # before an answer carried one surface per level (2), is not served again.
-        iso_cache_params = {"levels": levels, "budget": 2}
+        # (3: blanks no longer give NaN vertices.)
+        iso_cache_params = {"levels": levels, "budget": 3}
+        mask = None if request.mask is None else request.mask.model_dump()
+        if mask is not None:
+            digest = hashlib.sha256(mask["data_base64"].encode("ascii")).hexdigest()
+            iso_cache_params["mask"] = [digest, mask["shape"], mask["stride"], mask["offset"]]
         cache_key, param_hash = PRODUCT_CACHE.make_key(entry["path"], "isosurface", iso_cache_params)
         cached = PRODUCT_CACHE.get(cache_key)
         if cached is not None:
@@ -342,6 +348,7 @@ async def isosurface_product(
             int(entry["height"]),
             int(entry["depth"]),
             levels,
+            mask,
         )
         dataset = ScientificFitsDataset(entry["path"])
         PRODUCT_CACHE.put(
@@ -356,6 +363,7 @@ async def isosurface_product(
                 "spacing": request.spacing if request.n_levels is not None and not request.levels else None,
                 "skipped_levels": result.get("skipped_levels", []),
                 "stride": result.get("stride", []),
+                "masked": mask is not None,
             },
             provenance_metadata=dataset.provenance_context(),
         )

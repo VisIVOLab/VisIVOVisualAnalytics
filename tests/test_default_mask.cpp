@@ -656,3 +656,36 @@ void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()
     // No range on the view yet: the plain first application takes it.
     QVERIFY(!defaultRangeGivesWay(false, true, local, session));
 }
+
+// The surface of the Local view is of the voxels its volume shows (#1101): the
+// request takes the preview's mask, slowest axis first, with where it sits.
+void TestDefaultMask::theIsosurfaceRequestCarriesTheMaskAndItsGrid()
+{
+    visivo::defmask::GridMask mask;
+    mask.voxels = QByteArray("\1\0\0\1\1\0", 6);
+    mask.dims = { 3, 2, 1 };
+    mask.grid = { 4.0, 1.5 };
+    const QJsonObject json = visivo::defmask::requestJson(mask);
+    QCOMPARE(json.value(QStringLiteral("shape")).toArray(), (QJsonArray{ 1, 2, 3 }));
+    QCOMPARE(json.value(QStringLiteral("stride")).toDouble(), 4.0);
+    QCOMPARE(json.value(QStringLiteral("offset")).toDouble(), 1.5);
+    const QByteArray packed = QByteArray::fromBase64(
+            json.value(QStringLiteral("data_base64")).toString().toLatin1());
+    QCOMPARE(qUncompress(packed), mask.voxels);
+}
+
+// A region loaded at full resolution is masked by the preview's grid, each of
+// whose voxels stands for two, from the region's own origin.
+void TestDefaultMask::aViewsCubeIsMaskedThroughThePreviewsGrid()
+{
+    visivo::defmask::GridMask mask;
+    mask.voxels = QByteArray("\0\1", 2);
+    mask.dims = { 2, 1, 1 };
+    mask.grid = { 2.0, 0.0 };
+    std::vector<float> cube{ 5.f, 6.f, 7.f };
+    const std::size_t kept = visivo::defmask::applyMask(cube.data(), cube.data(), { 3, 1, 1 },
+                                                        { 0., 0., 0. }, { 1.0, 0.0 }, mask, -1.f);
+    // Voxel 0 is the first sample's; 1 (halfway) and 2 are the second's.
+    QCOMPARE(kept, std::size_t(2));
+    QCOMPARE(cube, (std::vector<float>{ -1.f, 6.f, 7.f }));
+}

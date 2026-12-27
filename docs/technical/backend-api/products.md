@@ -100,6 +100,15 @@ both ends above zero), else `threshold`. They are sorted, without duplicates,
 finite, at most 8. A request naming none, a bad log range or more than 8 levels
 is 422.
 
+`mask` (optional) limits the surfaces to the voxels a viewer's volume shows, the
+default line mask of its preview:
+`{data_base64, shape: [z, y, x], stride, offset}`, one byte per sample
+(non-zero = kept) in Qt's `qCompress` framing, then base64; sample `i` sits at
+cube voxel `offset + i * stride` and each voxel takes the sample nearest to it.
+Voxels outside it, and blank voxels with or without a mask, count as the minimum
+of the grid contoured, as in a render session. A mask larger than the cube, or
+whose bytes do not match `shape`, is `valid: false`.
+
 Returns `{valid, error, compression: "qt-zlib", points_base64, polys_base64,
 num_points, num_polys, levels, skipped_levels, stride, num_polys_total}`.
 `levels` has one entry per surface, ascending by value: `{value, compression,

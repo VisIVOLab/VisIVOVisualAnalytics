@@ -1340,6 +1340,17 @@ class VbtSubsetResponse(BaseModel):
     spacing: list[float] = []
 
 
+class IsosurfaceMask(BaseModel):
+    """The mask a viewer draws its volume through (the default line mask of its
+    preview), so that the surface is of the same voxels: one byte per sample of
+    ``shape`` (z, y, x), non-zero = kept, in Qt's ``qCompress`` framing, then
+    base64. Sample ``i`` sits at cube voxel ``offset + i * stride``."""
+    data_base64: str
+    shape: tuple[int, int, int]
+    stride: float = Field(default=1.0, ge=1.0)
+    offset: float = Field(default=0.0, ge=0.0)
+
+
 class IsosurfaceProductRequest(BaseModel):
     """One surface at ``threshold``, or several (issue #526): ``levels`` (an
     explicit list), or ``n_levels`` between ``level_min`` and ``level_max``
@@ -1352,6 +1363,7 @@ class IsosurfaceProductRequest(BaseModel):
     level_min: float | None = None
     level_max: float | None = None
     spacing: Literal["linear", "log"] = "linear"
+    mask: IsosurfaceMask | None = None
 
     @model_validator(mode="after")
     def _levels_resolve(self) -> "IsosurfaceProductRequest":

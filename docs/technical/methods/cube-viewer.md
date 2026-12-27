@@ -246,7 +246,10 @@ volume from a copy of the displayed cube in which every voxel outside the mask
 has the value the NaN blanks have (transparent in the opacity function); the
 copy is for the volume mapper only, the 2-D panes, the picker and the
 statistics read the cube, and the copy is released when the switch is off, the
-view is Remote or the data are replaced. The mask is mapped to the displayed
+view is Remote or the data are replaced. The Local isosurface is of the same
+voxels (issue #1101): its request carries the preview's mask and grid
+(`mask` of [`/v1/products/isosurface`](../backend-api/products.md)), and a
+surface computed on the client from a loaded region masks its copy of the cube. The mask is mapped to the displayed
 grid per axis by the nearest preview sample (`Sampling::index`), so it is also
 repeated over a full-resolution cube or a region. Blocks refined from a finer
 pyramid level (automatic refinement and Refine Selected Box) go through the same

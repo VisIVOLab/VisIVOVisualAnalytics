@@ -15,6 +15,7 @@
 
 #include "CubeLodGeometry.h"
 
+#include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -347,6 +348,26 @@ inline std::vector<int> axisIndex(int count, double origin, const CubeLodGeometr
     return map;
 }
 
+/// The mask a view is drawn through, with the grid it lives on: what a surface of
+/// that view is computed from. Empty ``voxels``: no mask.
+struct GridMask
+{
+    QByteArray voxels; ///< one byte a sample, x fastest, non-zero = kept
+    std::array<int, 3> dims{ 0, 0, 0 };
+    CubeLodGeometry::Sampling grid;
+};
+
+/// ``mask`` as the isosurface request carries it (``IsosurfaceMask`` of the
+/// backend): shape slowest axis first, the bytes in qCompress framing.
+inline QJsonObject requestJson(const GridMask &mask)
+{
+    return { { QStringLiteral("data_base64"),
+               QString::fromLatin1(qCompress(mask.voxels, 1).toBase64()) },
+             { QStringLiteral("shape"), QJsonArray{ mask.dims[2], mask.dims[1], mask.dims[0] } },
+             { QStringLiteral("stride"), mask.grid.scale },
+             { QStringLiteral("offset"), mask.grid.offset } };
+}
+
 /// ``dst`` = ``src`` with every voxel outside the mask set to ``invisible``. Both
 /// arrays are x fastest, then y, then z; ``mask`` is ``maskDims`` the same way,
 /// non-zero where the voxel is kept. ``xs``, ``ys`` and ``zs`` are axisIndex of
@@ -376,6 +397,20 @@ inline std::size_t applyMask(const float *src, float *dst, const std::array<int,
         }
     }
     return kept;
+}
+
+/// The same for a view's cube: ``src`` has ``dims`` samples from world position
+/// ``first`` on, shown with ``display``, and ``mask`` lives on its own grid.
+inline std::size_t applyMask(const float *src, float *dst, const std::array<int, 3> &dims,
+                             const std::array<double, 3> &first,
+                             const CubeLodGeometry::Sampling &display, const GridMask &mask,
+                             float invisible)
+{
+    const auto xs = axisIndex(dims[0], first[0], display, mask.grid, mask.dims[0]);
+    const auto ys = axisIndex(dims[1], first[1], display, mask.grid, mask.dims[1]);
+    const auto zs = axisIndex(dims[2], first[2], display, mask.grid, mask.dims[2]);
+    return applyMask(src, dst, dims, reinterpret_cast<const std::uint8_t *>(mask.voxels.constData()),
+                     mask.dims, xs, ys, zs, invisible);
 }
 
 /// The share (0..1) of ALL the voxels of ``src`` (finite and above ``sentinel``)

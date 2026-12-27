@@ -694,6 +694,28 @@ SanitizedCubeFullStats sanitizeAndStatsCubeInPlace(vtkImageData *image)
 
 
 
+/// Give the voxels of the view's cube outside @p mask the invisible value, in
+/// place. The mask's index maps assume one unit a voxel, as for the volume.
+void maskImage(vtkImageData *image, const visivo::defmask::GridMask &mask,
+               const CubeLodGeometry::Sampling &display, float invisible)
+{
+    const double *spacing = image->GetSpacing();
+    if (mask.voxels.isEmpty() || image->GetScalarType() != VTK_FLOAT
+        || image->GetNumberOfScalarComponents() != 1 || std::abs(spacing[0] - 1.) > 1e-9
+        || std::abs(spacing[1] - 1.) > 1e-9 || std::abs(spacing[2] - 1.) > 1e-9)
+        return;
+    int extent[6];
+    image->GetExtent(extent);
+    const double *origin = image->GetOrigin();
+    auto *voxels = static_cast<float *>(image->GetScalarPointer());
+    visivo::defmask::applyMask(voxels, voxels,
+                               { extent[1] - extent[0] + 1, extent[3] - extent[2] + 1,
+                                 extent[5] - extent[4] + 1 },
+                               { origin[0] + extent[0], origin[1] + extent[2],
+                                 origin[2] + extent[4] },
+                               display, mask, invisible);
+}
+
 AsyncIsosurfaceResult computeIsosurface(vtkSmartPointer<vtkImageData> image, double isoValue,
                                         int requestId, QVector<double> levels = {})
 {
@@ -983,15 +1005,17 @@ RemoteCubeSubvolumeResult fetchRemoteSubvolume(const QString &backendUrl, const 
 AsyncIsosurfaceResult fetchRemoteIsosurface(const QString &backendUrl, const QString &datasetId,
                                             double isoValue, int requestId, const QString &sessionId,
                                             const QString &backendToken,
-                                            const QVector<double> &levels = {})
+                                            const QVector<double> &levels = {},
+                                            const visivo::defmask::GridMask &mask = {})
 {
     AsyncIsosurfaceResult result;
     result.requestId = requestId;
 
     BackendClient client(backendUrl, backendToken);
     client.setSessionId(sessionId);
-    const auto response = levels.isEmpty() ? client.requestIsosurface(datasetId, isoValue)
-                                           : client.requestIsosurfaceLevels(datasetId, levels);
+    const auto response = client.requestIsosurfaceLevels(
+            datasetId, levels.isEmpty() ? QVector<double>{ isoValue } : levels,
+            mask.voxels.isEmpty() ? QJsonObject() : visivo::defmask::requestJson(mask));
     qDebug().noquote()
             << QStringLiteral("[remote-iso] response valid=%1 error=%2 num_points=%3 num_polys=%4")
                        .arg(response.valid)
@@ -17098,9 +17122,12 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
     // The surfaces at the levels when there are some (issue #526), else the one
     // at the threshold.
     const QVector<double> levels = visivo::isolevels::values(this->m_isoLevels);
+    // Through the mask the volume is drawn through, so the surface is of the
+    // same voxels, as in a remote session.
+    const bool throughMask = this->defaultMaskDrawsLocally();
     if (this->remoteIsosurfaceRequestInFlight
         && std::fabs(this->inFlightRemoteIsosurfaceThreshold - isoValue) < 1e-9
-        && this->m_isoInFlightLevels == levels) {
+        && this->m_isoInFlightLevels == levels && this->m_isoThroughMask == throughMask) {
         qDebug().noquote()
                 << QStringLiteral("[remote-iso] skipping duplicate in-flight threshold=%1")
                            .arg(isoValue, 0, 'g', 12);
@@ -17113,6 +17140,8 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
                        .arg(requestId)
                        .arg(isoValue, 0, 'g', 12);
     this->showPersistentStatusMessage(u"Computing isosurface..."_s);
+    const visivo::defmask::GridMask mask =
+            throughMask ? this->defaultMaskGrid() : visivo::defmask::GridMask{};
 
     {
         const std::array<int, 6> fullExtent = { 0,
@@ -17135,6 +17164,9 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
 
             vtkSmartPointer<vtkImageData> data = vtkSmartPointer<vtkImageData>::New();
             data->DeepCopy(source);
+            this->m_isoThroughMask = throughMask;
+            const CubeLodGeometry::Sampling display = this->m_displaySampling;
+            const float invisible = static_cast<float>(this->currentCubeInvisibleSentinel);
             qDebug().noquote()
                     << QStringLiteral("[remote-iso] using loaded ROI/subvolume block for isosurface roi=%1..%2,%3..%4,%5..%6")
                                .arg(this->currentRemoteRoi[0])
@@ -17144,7 +17176,8 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
                                .arg(this->currentRemoteRoi[4])
                                .arg(this->currentRemoteRoi[5]);
             this->isosurfaceWatcher.setFuture(
-                    QtConcurrent::run([data, isoValue, requestId, levels]() {
+                    QtConcurrent::run([data, isoValue, requestId, levels, mask, display, invisible]() {
+                        maskImage(data, mask, display, invisible);
                         return computeIsosurface(data, isoValue, requestId, levels);
                     }));
             return;
@@ -17154,6 +17187,7 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
         this->remoteIsosurfaceRequestInFlight = true;
         this->inFlightRemoteIsosurfaceThreshold = isoValue;
         this->m_isoInFlightLevels = levels;
+        this->m_isoThroughMask = throughMask;
         auto *watcher = new QFutureWatcher<AsyncIsosurfaceResult>(this);
         watcher->setProperty("requestId", requestId);
         watcher->setProperty("isoValue", isoValue);
@@ -17198,7 +17232,7 @@ void vtkWindowCube::startAsyncIsosurface(double isoValue)
         watcher->setFuture(QtConcurrent::run(&fetchRemoteIsosurface, this->remoteBackendUrl,
                                              this->remoteDatasetId, isoValue, requestId,
                                              this->remoteSessionId, this->remoteBackendToken,
-                                             levels));
+                                             levels, mask));
     }
 }
 
