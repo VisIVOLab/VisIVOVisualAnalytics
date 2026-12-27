@@ -126,6 +126,23 @@ def test_nested_spheres_give_one_closed_surface_per_level_at_its_radius(tmp_path
         assert len(pts) - 3 * len(tris) // 2 + len(tris) == 2
 
 
+def test_each_surface_carries_the_gradient_normals_of_its_points(tmp_path):
+    # What the desktop lights its Local surface with (issue #1113): one int8
+    # normal per point, the data's gradient. On value = 100 - r that is radial.
+    pytest.importorskip("vtk")
+    out = pv_iso.worker_isosurface(_spheres(tmp_path), N, N, N, [90.0, 80.0])
+    assert out["normals_base64"] == out["levels"][0]["normals_base64"]
+    for mesh in out["levels"]:
+        pts, _ = _decode(mesh)
+        raw = zlib.decompress(base64.b64decode(mesh["normals_base64"])[4:])
+        normals = np.frombuffer(raw, dtype=np.int8).reshape(-1, 3) / 127.0
+        assert normals.shape == pts.shape
+        radial = pts - CENTRE
+        radial /= np.linalg.norm(radial, axis=1, keepdims=True)
+        cosine = np.abs((normals * radial).sum(axis=1)) / np.linalg.norm(normals, axis=1)
+        assert cosine.min() > 0.99
+
+
 def test_the_first_surface_keys_are_the_lowest_level(tmp_path):
     pytest.importorskip("vtk")
     out = pv_iso.worker_isosurface(_spheres(tmp_path), N, N, N, [90.0, 80.0])

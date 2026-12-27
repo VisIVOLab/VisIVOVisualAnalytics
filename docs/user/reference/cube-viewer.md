@@ -452,7 +452,8 @@ grid. The 2-D panes, the pointer readout and the statistics always read the
 cube. The isosurface is of the voxels the volume shows, in *Local* as in
 *Remote*: with the switch on, the noise outside the mask has no surface; turn
 it off for the surface of the whole cube. Blank voxels count as the lowest value
-of the cube. A box refined
+of the cube. The surface is smooth
+shaded, from the data's gradient, and as bright in *Local* as in *Remote*. A box refined
 at a finer level (*Refine Selected Box*, automatic refinement) is drawn through
 the mask too, so the refined view shows no more noise than the preview; the
 status line says "through the default mask". The mask has the preview's

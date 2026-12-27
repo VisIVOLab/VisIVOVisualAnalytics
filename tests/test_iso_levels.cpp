@@ -197,6 +197,19 @@ void TestIsoLevels::theAnswerKeepsOneMeshPerLevel()
         { u"skipped_levels"_s, QJsonArray{ 9.0 } },
         { u"stride"_s, QJsonArray{ 1, 2, 2 } },
     };
+    // The points' normals (issue #1113), of the first surface and of each level.
+    QJsonObject lit = answer;
+    const QString normals = QString::fromLatin1(QByteArray(3, 'n').toBase64());
+    QJsonObject first = surface(0.5, 1);
+    first.insert(u"normals_base64"_s, normals);
+    lit.insert(u"normals_base64"_s, normals);
+    lit.insert(u"levels"_s, QJsonArray{ first, surface(2.0, 3) });
+    const BackendIsosurfaceResult shaded = BackendClient::parseIsosurfaceResultObject(lit);
+    QVERIFY2(shaded.valid, qPrintable(shaded.error));
+    QCOMPARE(shaded.normalsData, QByteArray(3, 'n'));
+    QCOMPARE(shaded.surfaces[0].normalsData, QByteArray(3, 'n'));
+    QVERIFY(shaded.surfaces[1].normalsData.isEmpty());
+
     const BackendIsosurfaceResult r = BackendClient::parseIsosurfaceResultObject(answer);
     QVERIFY2(r.valid, qPrintable(r.error));
     QCOMPARE(r.surfaces.size(), 2);
@@ -280,5 +293,6 @@ void TestIsoLevels::anOlderAnswerHasOnlyTheFirstSurface()
     QVERIFY(r.valid);
     QVERIFY(r.surfaces.isEmpty());
     QCOMPARE(r.pointsData.size(), 12);
+    QVERIFY(r.normalsData.isEmpty());   // nor normals: its mesh is lit face by face
     QVERIFY(r.skippedLevels.isEmpty());
 }

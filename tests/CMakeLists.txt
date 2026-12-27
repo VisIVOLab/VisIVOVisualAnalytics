@@ -1206,6 +1206,26 @@ if (TARGET VTK::RenderingOpenGL2 AND TARGET Qt6::Gui AND TARGET Qt6::Svg)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120 SKIP_REGULAR_EXPRESSION "SKIP")
 endif()
 
+# ── The isosurface, Local and Remote (issue #1113) ──────────────────────────
+# The surface as the cube window makes and lights it, drawn offscreen. Same
+# conditions as the test above; skips itself when no GL context can be made.
+if (NOT TARGET VTK::FiltersCore)
+    find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel FiltersCore RenderingCore
+                 RenderingOpenGL2)
+endif()
+if (TARGET VTK::FiltersCore AND TARGET VTK::RenderingOpenGL2 AND TARGET Qt6::Gui)
+    add_executable(VisIVOIsoSurfaceLookTest test_iso_surface_look.cpp)
+    set_target_properties(VisIVOIsoSurfaceLookTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOIsoSurfaceLookTest PRIVATE ${VISIVO_ROOT}/src)
+    target_link_libraries(VisIVOIsoSurfaceLookTest PRIVATE
+        Qt::Gui Qt::Test VTK::CommonCore VTK::CommonDataModel VTK::FiltersCore
+        VTK::RenderingCore VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVOIsoSurfaceLookTest MODULES VTK::RenderingOpenGL2)
+    add_test(NAME VisIVOIsoSurfaceLook COMMAND VisIVOIsoSurfaceLookTest)
+    set_tests_properties(VisIVOIsoSurfaceLook PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120 SKIP_REGULAR_EXPRESSION "SKIP")
+endif()
+
 # ── Colour map editor and its panel ──────────────────────────────────────────
 # The one editor widget the floating dialog and the panel under a viewer both
 # host, built offscreen. Needs QtWidgets, QtPrintSupport (QCustomPlot) and the VTK

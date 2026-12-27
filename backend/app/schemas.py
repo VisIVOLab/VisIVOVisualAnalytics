@@ -1384,6 +1384,7 @@ class IsosurfaceLevelMesh(BaseModel):
     compression: str = ""
     points_base64: str = ""
     polys_base64: str = ""
+    normals_base64: str = ""
     num_points: int = 0
     num_polys: int = 0
 
@@ -1395,6 +1396,7 @@ class IsosurfaceProductResponse(BaseModel):
     compression: str = ""
     points_base64: str = ""
     polys_base64: str = ""
+    normals_base64: str = ""
     num_points: int = 0
     num_polys: int = 0
     # Every surface, ascending by level value (issue #526).

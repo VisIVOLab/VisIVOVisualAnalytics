@@ -16,6 +16,7 @@
 #include "IsoLegend.h"
 #include "IsoLevelsPanel.h"
 #include "ui_vtkWindowCube.h"
+#include "vtk/IsoSurfaceLook.h"
 
 #include <QStatusBar>
 
@@ -57,7 +58,9 @@ void vtkWindowCube::removeIsoExtraActors()
 
 QColor vtkWindowCube::isoColourAt(double value) const
 {
-    double rgb[3] = { 1.0, 0.5, 1.0 };   // the single surface's colour, with no map yet
+    // The single surface's colour, with no map yet.
+    double rgb[3] = { visivo::isolook::kColour[0], visivo::isolook::kColour[1],
+                      visivo::isolook::kColour[2] };
     if (this->volumeColorTransferFunction)
         this->volumeColorTransferFunction->GetColor(value, rgb);
     return QColor::fromRgbF(std::clamp(rgb[0], 0.0, 1.0), std::clamp(rgb[1], 0.0, 1.0),

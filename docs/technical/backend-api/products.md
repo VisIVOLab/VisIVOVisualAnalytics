@@ -110,12 +110,17 @@ of the grid contoured, as in a render session. A mask larger than the cube, or
 whose bytes do not match `shape`, is `valid: false`.
 
 Returns `{valid, error, compression: "qt-zlib", points_base64, polys_base64,
-num_points, num_polys, levels, skipped_levels, stride, num_polys_total}`.
-`levels` has one entry per surface, ascending by value: `{value, compression,
-points_base64, polys_base64, num_points, num_polys}`; the top-level mesh fields
+normals_base64, num_points, num_polys, levels, skipped_levels, stride,
+num_polys_total}`. `levels` has one entry per surface, ascending by value:
+`{value, compression, points_base64, polys_base64, normals_base64, num_points,
+num_polys}`; the top-level mesh fields
 are those of the first (lowest) level, as when there was one level. Points are
 float32 xyz in the cube's voxel coordinates, polygons the int32 VTK
 connectivity, each zlib-compressed in Qt's `qCompress` framing, then base64.
+`normals_base64` holds one normal per point, taken from the data's gradient (the
+normals a render session lights its surface with), as int8 xyz (component × 127),
+in the same framing: the desktop lights its Local surface with them, so it is as
+bright as the Remote one ([issue #1113](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/1113)).
 A level that cuts no voxels has no surface and is listed in `skipped_levels`;
 none having one is `valid: false`. A large cube is sampled with per-axis
 strides (at most 256³ voxels), coarsened while the surfaces together have more
