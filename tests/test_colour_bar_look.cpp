@@ -11,12 +11,15 @@
 #include "qcustomplot/qcustomplot.h"
 #include "vtk/RenderExport.h"
 
+#include <vtkAxisActor2D.h>
+#include <vtkCallbackCommand.h>
 #include <vtkImageData.h>
 #include <vtkImageProperty.h>
 #include <vtkImageSlice.h>
 #include <vtkImageSliceMapper.h>
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
+#include <vtkProperty2D.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkCamera.h>
@@ -330,6 +333,66 @@ void TestColourBarLook::aMovieFrameCarriesTheBarsInTheirColumn()
             LutColourBar::frameWithBars(window, renderer, &host, QSize(1280, 480), &error);
     QCOMPARE(wide.size(), QSize(1280, 480));
     QVERIFY(count(wide, column.translated(320, 0), isBar) > column.height() * 5);
+
+    // A frame larger than the view is drawn at that size (1440 x 1080 inside 1920 x 1080),
+    // with what is laid out in pixels grown by the same factor, not the small picture enlarged.
+    struct Seen
+    {
+        QSize size;
+        int dpi{ 0 };
+        float line{ 0 };
+        int tick{ 0 };
+    } seen;
+    const int dpi = window->GetDPI();
+    vtkNew<vtkAxisActor2D> axis;
+    axis->SetTickLength(6);
+    axis->GetProperty()->SetLineWidth(2.0);
+    renderer->AddViewProp(axis);
+    // As the slice's axis overlay: the ticks are set again before every frame.
+    vtkNew<vtkCallbackCommand> overlay;
+    overlay->SetClientData(axis.Get());
+    overlay->SetCallback([](vtkObject *, unsigned long, void *client, void *) {
+        static_cast<vtkAxisActor2D *>(client)->SetTickLength(6);
+    });
+    const unsigned long overlayTag = window->AddObserver(vtkCommand::StartEvent, overlay);
+    vtkNew<vtkCallbackCommand> watch;
+    auto record = [&, kWidth] {
+        const int *now = window->GetSize();
+        if (now[0] >= seen.size.width() && now[0] > kWidth)
+            seen = { QSize(now[0], now[1]), window->GetDPI(), axis->GetProperty()->GetLineWidth(),
+                     axis->GetTickLength() };
+    };
+    watch->SetClientData(&record);
+    watch->SetCallback([](vtkObject *, unsigned long, void *client, void *) {
+        (*static_cast<decltype(record) *>(client))();
+    });
+    // After each draw, when the sizes are the ones it was drawn with.
+    window->AddObserver(vtkCommand::EndEvent, watch);
+    QList<double> scales;
+    const QImage large = LutColourBar::frameWithBars(
+            window, renderer, &host, QSize(1920, 1080), &error,
+            [&scales](double k) { scales << k; });
+    QVERIFY2(!large.isNull(), qPrintable(error));
+    QCOMPARE(large.size(), QSize(1920, 1080));
+    QCOMPARE(seen.size, QSize(1440, 1080));
+    QCOMPARE(seen.dpi, int(std::lround(dpi * 2.25)));
+    QCOMPARE(seen.line, 4.5f);
+    QCOMPARE(seen.tick, 14);
+    QCOMPARE(scales, QList<double>({ 2.25, 1.0 }));
+    // Everything is put back.
+    QCOMPARE(QSize(window->GetSize()[0], window->GetSize()[1]), QSize(kWidth, kHeight));
+    QCOMPARE(window->GetDPI(), dpi);
+    QCOMPARE(axis->GetProperty()->GetLineWidth(), 2.0f);
+    QCOMPARE(axis->GetTickLength(), 6);
+    // The bar and its plate, 2.25 times as large, inside the side margins of 240.
+    const QRect grown(240 + int(column.left() * 2.25), int(column.top() * 2.25),
+                      int(column.width() * 2.25), int(column.height() * 2.25));
+    QVERIFY(count(large, grown, isBar) > grown.height() * 10);
+    QCOMPARE(count(large, grown, isData), 0);
+    QVERIFY(isData(large.pixelColor(240 + grown.left() / 4, 540)));
+    renderer->RemoveViewProp(axis);
+    window->RemoveObserver(watch);
+    window->RemoveObserver(overlayTag);
 
     bar.setShown(false);
     const QImage bare =

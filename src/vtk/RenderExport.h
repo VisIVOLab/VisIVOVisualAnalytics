@@ -109,6 +109,17 @@ QImage renderScene(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &
 QImage renderFrame(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &out,
                    const std::function<void(bool)> &prepare, QString *error);
 
+/// `window` as a screen denser by target/window would draw it, read back at
+/// `target` pixels: for a movie frame of a 2-D view, whose axis labels and
+/// titles are 2-D actors laid out in pixels, which a tiled read-back cannot
+/// enlarge. The window, its DPI (text) and the widths of lines, points and axis
+/// ticks grow together, so the layout is the one on screen in more pixels; what
+/// the caller itself lays out in pixels it scales when `pixelScale(k)` is told,
+/// and puts back at `pixelScale(1)`. `target` has the window's shape. Everything
+/// is put back and drawn once more.
+QImage renderMagnified(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &target,
+                       const std::function<void(double)> &pixelScale, QString *error);
+
 /// Draw `annotations` on `painter`, which is scaled so that one unit is one
 /// logical pixel of the view.
 void paintAnnotations(QPainter &painter, const Annotations &annotations);

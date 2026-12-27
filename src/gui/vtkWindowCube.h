@@ -4845,6 +4845,8 @@ protected:
     bool showWcsAxes{ true };
 
     LutColourBar *m_sliceBar{ nullptr };    ///< 2D slice colour bar (right gutter, #682)
+    /// How much denser than the screen the slice is being drawn, for a movie frame (dprFor).
+    double m_sliceExportScale{ 1.0 };
     LutColourBar *m_momentBar{ nullptr };   ///< moment-map colour bar (right gutter)
     std::array<int, 2> m_slice2dFitSize{ -1, -1 };
     std::array<int, 2> m_moment2dFitSize{ -1, -1 };

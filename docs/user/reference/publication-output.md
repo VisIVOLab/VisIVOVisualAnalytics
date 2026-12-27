@@ -102,9 +102,9 @@ from a window a quarter of its size is sixteen redraws a frame).
 
 A 2-D Slice frame (channel scan, or a time series of the slice) is the pane as it
 stands on screen, with its axes, titles and colour bars, fitted into the frame size
-with background on the sides that are left over. It is drawn at the pane's own
-resolution, so enlarge the pane for sharp text in a large movie. With *View ▸ Colour
-Bars* off the frames have no bar.
+with background on the sides that are left over. A frame larger than the pane is
+rendered at that size, with text, lines and colour bars enlarged by the same factor,
+so it stays sharp. With *View ▸ Colour Bars* off the frames have no bar.
 
 **Time series.** *Time series (outputs of the run)* appears in the *Mode* list when the
 run has several outputs (see [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)).

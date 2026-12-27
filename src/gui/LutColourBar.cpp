@@ -82,7 +82,11 @@ private:
         const bool drawn = std::any_of(bars.begin(), bars.end(), [](const VolumeColorbar *bar) {
             return !bar->isHidden() && !bar->isCramped();
         });
-        return drawn ? ColourBarColumn::widthNeeded(m_host) * m_host->devicePixelRatioF() : 0.0;
+        // The window's own pixels per widget pixel: the screen's, or a movie frame's.
+        const int *size = m_window ? m_window->GetSize() : nullptr;
+        return drawn && size && m_host->width() > 0
+                ? ColourBarColumn::widthNeeded(m_host) * double(size[0]) / m_host->width()
+                : 0.0;
     }
 
     void followLater()
@@ -118,11 +122,15 @@ void LutColourBar::keepDataClear(QWidget *host, vtkRenderWindow *window, vtkRend
 }
 
 QImage LutColourBar::frameWithBars(vtkRenderWindow *window, vtkRenderer *renderer, QWidget *host,
-                                   const QSize &frame, QString *error)
+                                   const QSize &frame, QString *error,
+                                   const std::function<void(double)> &pixelScale)
 {
     const int *size = window ? window->GetSize() : nullptr;
-    QImage shot = visivo::renderexport::renderFrame(
-            window, renderer, size ? QSize(size[0], size[1]) : QSize(), {}, error);
+    const QSize view = size ? QSize(size[0], size[1]) : QSize();
+    // A frame larger than the view is drawn that large; a smaller one is the view reduced.
+    const QSize target = visivo::seriesmovie::fitRect(view, frame).size();
+    QImage shot = visivo::renderexport::renderMagnified(window, renderer, target, pixelScale,
+                                                        error);
     if (shot.isNull())
         return shot;
     if (host && host->width() > 0 && host->height() > 0) {

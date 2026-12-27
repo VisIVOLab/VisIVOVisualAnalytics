@@ -47,9 +47,13 @@ the one rebuilt on `MovieExporter`.
   shows the same scene, not a stretched one. A `prepare(bool)` callback brackets the
   read-back.
 - **2-D Slice frames** (`LutColourBar::frameWithBars`, channel scan and time series):
-  the axis labels and titles are 2-D actors laid out in the window's pixels, so the
-  pane is read at its own size, its colour bar widgets are painted over their column,
-  and the result is fitted into the frame (never cropped or tiled).
+  the axis labels and titles are 2-D actors laid out in the window's pixels, which a
+  tiled read-back can neither enlarge nor keep in place. For a frame larger than the
+  pane `renderexport::renderMagnified` grows the render window, its DPI and the line
+  and tick widths together (`m_sliceExportScale` does the same for the overlay's pixel
+  offsets), reads it back and puts everything back; a smaller frame is the pane
+  reduced. The colour bar widgets are then painted over their column at the same
+  scale and the result is fitted into the frame (never cropped or tiled).
 
 ## The cube orbit and the camera
 

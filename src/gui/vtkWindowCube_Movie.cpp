@@ -176,7 +176,8 @@ QImage vtkWindowCube::renderSliceFrame(const QSize &frameSize, QString *error)
     auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
     // The bar follows its table on the next turn of the loop: the frame is taken now.
     this->m_sliceBar->ensureCurrent();
-    return LutColourBar::frameWithBars(rw, ren, this->ui->vtkImage, frameSize, error);
+    return LutColourBar::frameWithBars(rw, ren, this->ui->vtkImage, frameSize, error,
+                                       [this](double scale) { m_sliceExportScale = scale; });
 }
 
 // The progress window of a movie: it does not block, the viewer stays in use, and its

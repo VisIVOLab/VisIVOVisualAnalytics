@@ -926,7 +926,8 @@ void vtkWindowCube::requestWcsOverlayRender()
 double vtkWindowCube::dprFor(bool slice) const
 {
     QVTKOpenGLNativeWidget *w = slice ? ui->vtkImage : m_vtkMoment.data();
-    return (w && w->devicePixelRatioF() > 0.) ? w->devicePixelRatioF() : 1.;
+    const double dpr = (w && w->devicePixelRatioF() > 0.) ? w->devicePixelRatioF() : 1.;
+    return slice ? dpr * m_sliceExportScale : dpr;
 }
 
 bool vtkWindowCube::sliceChannelBarShown() const
@@ -989,13 +990,20 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
     const bool xTitle = !slice || !(titleReserve > 0. && g.bottom - titleReserve < 46. * dpr);
     // What the overlay measured on its actors; until it has, the estimate from the offsets it uses.
     const visivo::AxisReach &seen = slice ? m_slice2dReach : m_moment2dReach;
-    const visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
+    visivo::AxisReach reach = !this->showWcsAxes ? visivo::AxisReach{}
             : seen.bottom > 0.0 ? seen : visivo::axisReach(true, 0, yTitle, xTitle, dpr);
+    // Measured on the screen's pixels: a movie frame drawn denser reaches as much further.
+    if (slice && this->showWcsAxes && seen.bottom > 0.0) {
+        reach.bottom *= m_sliceExportScale;
+        reach.top *= m_sliceExportScale;
+    }
     return CubeGeom::centredDown(g, reach.bottom, reach.top, reserve);
 }
 
 void vtkWindowCube::noteAxesReach(bool slice, const visivo::AxisReach &measured)
 {
+    if (slice && m_sliceExportScale != 1.0)
+        return;   // a movie frame's pixels, not the pane's
     visivo::AxisReach &kept = slice ? m_slice2dReach : m_moment2dReach;
     if (!visivo::axisReachMoved(kept, measured))
         return;
