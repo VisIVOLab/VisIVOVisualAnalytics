@@ -4076,6 +4076,7 @@ protected:
     QVector<vtkSmartPointer<vtkActor>> m_isoExtraActors;
     QVector<double> m_isoInFlightLevels;   ///< the levels of the request in flight
     int m_isoSavedMultiSamples{ 0 };       ///< the window's samples, restored when peeling ends
+    bool m_isoThroughMask{ false }; ///< the surface last asked for is of the masked voxels
     bool m_isoRerunPending{ false };       ///< asked again while the local (ROI) compute ran
     QVector<double> m_isoDrawnValues;      ///< the level of each drawn surface, ascending
     QColor m_isoSingleColour{ 255, 128, 255 };   ///< the single surface's colour while levels are in use
@@ -4428,6 +4429,10 @@ protected:
     /// Draw the local volume through the mask, or from the cube when there is
     /// none, the switch is off or the view is Remote (the copy is released).
     void refreshMaskedVolume();
+    /// Whether the Local 3-D view draws through the default mask now.
+    bool defaultMaskDrawsLocally() const;
+    /// The preview's mask with its grid.
+    visivo::defmask::GridMask defaultMaskGrid() const;
     void onDefaultMaskToggled(bool on);
     /// The threshold and colour range the view takes from ``mask`` for the switch
     /// as it stands; a typed one stays.

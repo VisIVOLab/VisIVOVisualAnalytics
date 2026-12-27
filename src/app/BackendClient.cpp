@@ -4074,7 +4074,8 @@ BackendIsosurfaceResult BackendClient::requestIsosurface(const QString &datasetI
 }
 
 BackendIsosurfaceResult BackendClient::requestIsosurfaceLevels(const QString &datasetId,
-                                                               const QVector<double> &levels) const
+                                                               const QVector<double> &levels,
+                                                               const QJsonObject &mask) const
 {
     BackendIsosurfaceResult result;
     QString error;
@@ -4090,6 +4091,8 @@ BackendIsosurfaceResult BackendClient::requestIsosurfaceLevels(const QString &da
             values.append(v / scale);
         request.insert(QStringLiteral("levels"), values);
     }
+    if (!mask.isEmpty())
+        request.insert(QStringLiteral("mask"), mask);
     const QByteArray payload =
             performPostRetryingBackpressure(
                     QUrl(m_baseUrl + QStringLiteral("/v1/products/isosurface")),

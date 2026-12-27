@@ -47,4 +47,6 @@ private slots:
     void aPreviewInAnotherUnitTakesNoRangeOfItsOwn();
     void aNewStretchKeepsTheRangeOnTheView();
     void aSessionsRangeReplacesTheLocalDefaultButNotATypedOne();
+    void theIsosurfaceRequestCarriesTheMaskAndItsGrid();
+    void aViewsCubeIsMaskedThroughThePreviewsGrid();
 };

@@ -70,8 +70,41 @@ def _coarser(shape: tuple[int, ...], strides: tuple[int, ...]) -> tuple[int, ...
     return None if out == tuple(strides) else out
 
 
+def _decode_mask(mask: dict[str, Any], shape: tuple[int, ...]):
+    """The request's mask (:class:`app.schemas.IsosurfaceMask`) over a cube of
+    ``shape``, as a :class:`app.line_mask.StridedMask`."""
+    from ..line_mask import StridedMask  # noqa: PLC0415
+
+    grid = tuple(int(n) for n in mask["shape"])
+    # A preview is never larger than its cube: that also bounds the inflation.
+    if len(grid) != 3 or any(not 0 < g <= n for g, n in zip(grid, shape)):
+        raise ValueError(f"A mask of shape {grid} does not fit a cube of {tuple(shape)}.")
+    size = grid[0] * grid[1] * grid[2]
+    packed = base64.b64decode(mask["data_base64"])[4:]   # qCompress: length, zlib
+    inflater = zlib.decompressobj()
+    raw = inflater.decompress(packed, size + 1)
+    if len(raw) != size:
+        raise ValueError(f"The mask does not hold the {size} bytes of its shape.")
+    keep = np.frombuffer(raw, dtype=np.uint8).reshape(grid) != 0
+    return StridedMask(keep, mask.get("stride", 1.0), shape, mask.get("offset", 0.0))
+
+
+def _as_drawn(cube: np.ndarray, stride: tuple[int, ...], mask) -> None:
+    """Give the blanks, and the voxels outside ``mask``, the minimum of ``cube``
+    in place: what the render session contours. A NaN left in the array makes
+    the vertices next to it NaN."""
+    finite = np.isfinite(cube)
+    if mask is not None:
+        finite &= mask.at(*(np.arange(cube.shape[i]) * stride[i] for i in range(3)))
+    if finite.all():
+        return
+    values = cube[np.isfinite(cube)]
+    np.copyto(cube, values.min() if values.size else 0.0, where=~finite)
+
+
 def worker_isosurface(path: str, width: int, height: int, depth: int,
-                      threshold: float | Sequence[float]) -> dict[str, Any]:
+                      threshold: float | Sequence[float],
+                      mask: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Compute VTK isosurfaces (vtkFlyingEdges3D) from a FITS cube, at one level
     (``threshold``) or at several (a list of levels, issue #526).
@@ -85,6 +118,9 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
 
     The result's first-surface keys (``points_base64``…) are those of the lowest
     level with a surface, as when there was one level; ``levels`` holds each.
+
+    Blanks, and with ``mask`` the voxels outside it, count as the cube's
+    minimum, so the surface is of what the viewer's volume shows.
     """
     try:
         import vtk  # noqa: PLC0415
@@ -112,10 +148,12 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
                 actual_height,
                 actual_depth,
             )
+        drawn = None if mask is None else _decode_mask(mask, data.shape)
         stride = _iso_stride(data.shape)
         while True:
             sz, sy, sx = stride
-            cube = np.ascontiguousarray(data[::sz, ::sy, ::sx], dtype=np.float32)
+            cube = np.array(data[::sz, ::sy, ::sx], dtype=np.float32, order="C")   # a copy
+            _as_drawn(cube, stride, drawn)
             meshes: list[tuple[float, Any]] = []
             total = 0
             for value in values:

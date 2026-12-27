@@ -9,8 +9,9 @@
 //           voxels the volume shows, also after a full-resolution fetch or a
 //           region load, and the volume is drawn from a copy of the cube in
 //           which every voxel outside it has the invisible value the NaN blanks
-//           have. The copy is for the volume only: the 2-D panes, the picker,
-//           the statistics and the isosurface read the cube.
+//           have. The 2-D panes, the picker and the statistics read the cube.
+//           The isosurface is of the voxels the volume shows: the mask goes
+//           with its request (issue #1101).
 //   Remote  the session carries the numbers of both views; the command
 //           set_default_mask draws the backend's volume through its own mask.
 //
@@ -105,10 +106,34 @@ void vtkWindowCube::refreshDefaultMaskSwitch()
     }
 }
 
+bool vtkWindowCube::defaultMaskDrawsLocally() const
+{
+    const auto &dims = this->m_defaultMaskDims;
+    const std::size_t voxels = static_cast<std::size_t>(std::max(0, dims[0]))
+            * static_cast<std::size_t>(std::max(0, dims[1]))
+            * static_cast<std::size_t>(std::max(0, dims[2]));
+    return this->m_effectiveRenderMode == RenderMode::Local && this->m_defaultMaskWanted
+            && this->m_defaultMaskLocal && voxels > 0
+            && static_cast<std::size_t>(this->m_defaultMaskData.size()) == voxels;
+}
+
+visivo::defmask::GridMask vtkWindowCube::defaultMaskGrid() const
+{
+    return { this->m_defaultMaskData, this->m_defaultMaskDims, this->m_defaultMaskSampling };
+}
+
 void vtkWindowCube::refreshMaskedVolume()
 {
     if (!this->volumeMapper)
         return;
+    // The surface follows the volume: through the mask or not. What was asked for
+    // the other way is stale at once: an empty answer arriving before the new
+    // request would drop the view back to Volume.
+    if (this->m_effectiveRenderMode == RenderMode::Local && ui->actionIsosurface->isChecked()
+        && this->defaultMaskDrawsLocally() != this->m_isoThroughMask) {
+        this->cancelIsosurfaceCompute();
+        this->scheduleIsosurfaceRecompute();
+    }
     auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     const auto plain = [this]() {
         // Back to the cube itself: the copy is released, not kept for a switch.
@@ -133,13 +158,7 @@ void vtkWindowCube::refreshMaskedVolume()
             && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
             this->applyThresholdToPipeline(ui->lineThreshold->value());
     };
-    const auto &maskDims = this->m_defaultMaskDims;
-    const std::size_t maskVoxels = static_cast<std::size_t>(std::max(0, maskDims[0]))
-            * static_cast<std::size_t>(std::max(0, maskDims[1]))
-            * static_cast<std::size_t>(std::max(0, maskDims[2]));
-    const bool through = this->m_effectiveRenderMode == RenderMode::Local
-            && this->m_defaultMaskWanted && this->m_defaultMaskLocal && maskVoxels > 0
-            && static_cast<std::size_t>(this->m_defaultMaskData.size()) == maskVoxels && image
+    const bool through = this->defaultMaskDrawsLocally() && image
             && image->GetScalarType() == VTK_FLOAT && image->GetNumberOfScalarComponents() == 1;
     if (!through) {
         plain();
@@ -162,10 +181,8 @@ void vtkWindowCube::refreshMaskedVolume()
     const std::array<int, 3> dims{ extent[1] - extent[0] + 1, extent[3] - extent[2] + 1,
                                    extent[5] - extent[4] + 1 };
     const CubeLodGeometry::Sampling &display = this->m_displaySampling;
-    const CubeLodGeometry::Sampling &grid = this->m_defaultMaskSampling;
-    const auto xs = visivo::defmask::axisIndex(dims[0], origin[0] + extent[0], display, grid, maskDims[0]);
-    const auto ys = visivo::defmask::axisIndex(dims[1], origin[1] + extent[2], display, grid, maskDims[1]);
-    const auto zs = visivo::defmask::axisIndex(dims[2], origin[2] + extent[4], display, grid, maskDims[2]);
+    const std::array<double, 3> first{ origin[0] + extent[0], origin[1] + extent[2],
+                                       origin[2] + extent[4] };
 
     vtkImageData *copy = this->m_maskedVolume;
     if (!copy) {
@@ -198,9 +215,8 @@ void vtkWindowCube::refreshMaskedVolume()
     copy->SetSpacing(spacing);
     const std::size_t kept = visivo::defmask::applyMask(
             static_cast<const float *>(image->GetScalarPointer()),
-            static_cast<float *>(copy->GetScalarPointer()), dims,
-            reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()), maskDims, xs, ys,
-            zs, excluded.value);
+            static_cast<float *>(copy->GetScalarPointer()), dims, first, display,
+            this->defaultMaskGrid(), excluded.value);
     // The array itself, not only the image: VTK keeps the array's min/max until
     // the array is marked modified, and the GPU mapper builds its opacity and
     // colour tables over that range. The copy is rewritten in place (a blend

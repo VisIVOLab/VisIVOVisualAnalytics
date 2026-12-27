@@ -513,14 +513,17 @@ class StridedMask:
     """A mask on the grid of every ``stride``-th voxel of a cube, read on the
     cube's own grid a slab of channels at a time: each voxel takes the sample
     nearest to it, so the cube-sized mask never exists (a quarter of the cube's
-    size in bytes: gigabytes on the cubes this is for)."""
+    size in bytes: gigabytes on the cubes this is for). Sample ``i`` sits at
+    voxel ``offset + i * stride``: 0 for a strided read, the cell's centre for
+    a preview made of block means."""
 
-    __slots__ = ("mask", "stride", "shape")
+    __slots__ = ("mask", "stride", "shape", "offset")
 
-    def __init__(self, mask: np.ndarray, stride: int, shape) -> None:
+    def __init__(self, mask: np.ndarray, stride: float, shape, offset: float = 0.0) -> None:
         self.mask = np.asarray(mask, dtype=bool)
-        self.stride = max(1, int(stride))
+        self.stride = max(1.0, float(stride))
         self.shape = tuple(int(n) for n in shape)
+        self.offset = float(offset)
 
     def _index(self, positions: np.ndarray, axis: int) -> np.ndarray:
         """The sample nearest each of ``positions`` (voxel units of the cube's
@@ -530,8 +533,9 @@ class StridedMask:
         # The sample nearest the position itself (halves up, as on integer
         # positions), not the nearest cube voxel's: a coarse block's centres fall
         # between voxels, and rounding twice can pick the neighbouring sample.
-        i = np.floor((2.0 * p + self.stride) / (2.0 * self.stride)).astype(np.int64)
-        return np.minimum(i, self.mask.shape[axis] - 1)
+        i = np.floor((2.0 * (p - self.offset) + self.stride)
+                     / (2.0 * self.stride)).astype(np.int64)
+        return np.clip(i, 0, self.mask.shape[axis] - 1)
 
     def at(self, z: np.ndarray, y: np.ndarray, x: np.ndarray) -> np.ndarray:
         """The mask on the grid of the voxels at the given positions along each
