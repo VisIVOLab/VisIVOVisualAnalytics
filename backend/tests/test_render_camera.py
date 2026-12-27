@@ -163,10 +163,14 @@ def _rgb(jpeg: bytes) -> np.ndarray:
     return np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB"), dtype=np.float32)
 
 
-def _green(img: np.ndarray, px: np.ndarray) -> bool:
+def _in_frame(px: np.ndarray) -> bool:
     col, row = int(round(px[0])), int(round(px[1]))
-    assert 0 <= col < W and 0 <= row < H, f"{px} is outside the frame"
-    r, g, b = img[row, col]
+    return 0 <= col < W and 0 <= row < H
+
+
+def _green(img: np.ndarray, px: np.ndarray) -> bool:
+    assert _in_frame(px), f"{px} is outside the frame"
+    r, g, b = img[int(round(px[1])), int(round(px[0]))]
     return g > 150 and g > r + 60 and g > b + 60
 
 
@@ -197,9 +201,9 @@ async def test_the_plane_is_whole_and_where_the_camera_puts_it(tmp_path):
                     {"type": "set_show_axes", "visible": False},
                     {"type": "set_slice_lut", "name": "AllGreen"}):
             await session.apply_command(cmd)
-        # The default view (azimuth 30, elevation 20), a drag from it, and
-        # the presets the desktop's Camera menu sends: each at the cube's
-        # first and last channel, the two faces of the box.
+        # The default view (from the front, as the desktop opens a cube), a
+        # drag from it, and the presets the desktop's Camera menu sends: each
+        # at the cube's first and last channel, the two faces of the box.
         for camera_cmd in (None,
                            {"type": "rotate", "d_azimuth": -55.0, "d_elevation": 25.0},
                            {"type": "camera_preset", "azimuth": 0.0, "elevation": 0.0},
@@ -223,7 +227,11 @@ async def test_the_plane_is_whole_and_where_the_camera_puts_it(tmp_path):
         inside = _project(camera, _plane_probes(z, 1.0))
         outside = _project(camera, _plane_probes(z, -1.0))
         assert all(_green(img, p) for p in inside), where
-        assert not any(_green(img, p) for p in outside), where
+        # After a drag the box can reach the frame's edge, and a probe past
+        # the edge has no pixel to look at. Half of them at least stay in.
+        beyond = [p for p in outside if _in_frame(p)]
+        assert len(beyond) >= 2, where
+        assert not any(_green(img, p) for p in beyond), where
 
     # The Front preset looks down -z with y up: the plane is an upright
     # rectangle, its left and right corners in one column each.
