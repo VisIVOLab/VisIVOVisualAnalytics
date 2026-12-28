@@ -469,7 +469,8 @@ keeps the switch where it is, and a threshold or range you typed with it.
   counts the voxels inside the mask above the threshold, of all the voxels. It applies in MIP and MinIP
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
-  first colour, above Max the last. It is independent of the threshold.
+  first colour, above Max the last. It is independent of the threshold, and
+  picking another colour map leaves it as it is.
 - Colour bar (a strip of bars right of the box, on a plate over the 3-D view): spans Min
   to Max, titled with `BUNIT`, with a notch at the threshold and the part below
   it dimmed. In Isosurface mode the surface is one colour, so the bar shows the

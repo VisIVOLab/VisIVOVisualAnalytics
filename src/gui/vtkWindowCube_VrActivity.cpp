@@ -874,7 +874,8 @@ vtkWindowCube::HeadsetLookApplied vtkWindowCube::applyHeadsetLook(const VrHub::L
         names << QString::fromStdString(n);
     const QString colormap = VrHub::desktopColormap(look.colormap, names);
     if (!colormap.isEmpty() && colormap != this->m_activeColorMapName) {
-        this->applyColorMapByName(colormap);
+        // A look from the headset starts the colours over the data's range.
+        this->applyColorMapByName(colormap, /*keepRange=*/false);
         applied.colormap = true;
     }
     if (!look.colormap.isEmpty() && colormap.isEmpty())

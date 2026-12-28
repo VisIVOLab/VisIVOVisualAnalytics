@@ -632,16 +632,19 @@ void TestDefaultMask::aPreviewInAnotherUnitTakesNoRangeOfItsOwn()
     QCOMPARE(previewRange(false, false, false, false, false, false), PreviewRange::Data);
 }
 
-void TestDefaultMask::aNewStretchKeepsTheRangeOnTheView()
+void TestDefaultMask::aNewStretchOrMapKeepsTheRangeOnTheView()
 {
     // Local open takes the mask's range and then the default scale, Remote the other
     // way round (#1041): the stretch is built over the range on the view, a default or
-    // a typed one, so both end alike.
+    // a typed one, so both end alike. A colour-map pick is built over it too (#1119).
     const Range mask{ 0.00118, 0.0125 };
-    QCOMPARE(restretchRange(/*ownRange=*/true, mask), std::optional<Range>(mask));
+    QCOMPARE(keptRange(/*ownRange=*/true, mask), std::optional<Range>(mask));
+    // A typed Min below zero is kept as typed, whatever a Log table floored.
+    const Range typed{ -0.002, 0.03 };
+    QCOMPARE(keptRange(true, typed), std::optional<Range>(typed));
     // No range of its own (mask off, a plain cube): the data's min..max.
-    QVERIFY(!restretchRange(false, mask));
-    QVERIFY(!restretchRange(true, { 0.0125, 0.0125 }));
+    QVERIFY(!keptRange(false, mask));
+    QVERIFY(!keptRange(true, { 0.0125, 0.0125 }));
 }
 
 void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()
