@@ -9,6 +9,7 @@
 #include "LutEditorPrefs.h"
 #include "LutPanelDock.h"
 #include "ColorMaps.h"
+#include "LutScale.h"
 #include "theme/SegmentedToggle.h"
 #include "qcustomplot.h"
 
@@ -159,6 +160,8 @@ private slots:
     void poppingOutGoesBackToTheWindow();
     void aViewerGoingWithItsEditorOpenIsNotCalledBackByTheApplication();
     void theImageWindowCutsTheApplicationSignalsFirstOfAll();
+    void anEditorBoundAgainAfterAMapPickKeepsTheNewMapOnApply();
+    void theImageWindowBindsItsEditorsAgainAfterAChangeFromOutside();
 
 private:
     QTemporaryDir m_settingsDir;
@@ -717,6 +720,55 @@ void TestLutPanel::theImageWindowCutsTheApplicationSignalsFirstOfAll()
     QVERIFY(!statements.isEmpty());
     QCOMPARE(statements.first(),
              QStringLiteral("QObject::disconnect(qApp, nullptr, this, nullptr);"));
+}
+
+// #1138: the viewer's pick rewrites the layer's table (ImageLayer::setColorMap builds it so);
+// the window then binds the open editor again, as updateLUTCustomizer does.
+void TestLutPanel::anEditorBoundAgainAfterAMapPickKeepsTheNewMapOnApply()
+{
+    const auto image = rampImage();
+    const auto lut = ramp0to63();
+    LUTCustomizerDialog dialog;
+    dialog.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *map = dialog.findChild<QComboBox *>(QStringLiteral("comboLut"));
+    QVERIFY(map);
+    auto *apply = buttonLabelled(&dialog, QStringLiteral("Apply"));
+    QVERIFY(apply);
+    const QString first = map->currentText();
+    QVERIFY(first != QStringLiteral("Viridis"));
+
+    // Left on the old map, the editor's Apply puts it back: why the window binds it again.
+    LutScale::build(lut, "Viridis", LutScale::Mode::Linear, 0.0, 63.0, 2.0);
+    apply->click();
+    QCOMPARE(QString::fromStdString(lut->GetObjectName()), first);
+
+    LutScale::build(lut, "Viridis", LutScale::Mode::Linear, 0.0, 63.0, 2.0);
+    dialog.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QCOMPARE(map->currentText(), QStringLiteral("Viridis"));
+    apply->click();
+    QCOMPARE(QString::fromStdString(lut->GetObjectName()), QStringLiteral("Viridis"));
+}
+
+void TestLutPanel::theImageWindowBindsItsEditorsAgainAfterAChangeFromOutside()
+{
+    const QString window = QStringLiteral("src/gui/vtkWindowImage.cpp");
+    const auto body = [&window](const char *signature) {
+        return functionBody(window, QString::fromLatin1(signature));
+    };
+    const QString follow = body("void vtkWindowImage::followColorMapChange(");
+    QVERIFY(follow.contains(QStringLiteral("updateLUTCustomizer()")));
+    // The combo, "More maps…" and the copilot's set_colormap.
+    const QString pick = body("void vtkWindowImage::applyColorMap(");
+    QVERIFY(pick.indexOf(QStringLiteral("followColorMapChange("))
+            > pick.indexOf(QStringLiteral("setCurrentColorMap(")));
+    QVERIFY(body("void vtkWindowImage::undoCopilotActions()")
+                    .contains(QStringLiteral("followColorMapChange(")));
+    QVERIFY(functionBody(QStringLiteral("src/gui/vtkWindowImage_Blend.cpp"),
+                         QStringLiteral("void vtkWindowImage::applyRgbComposite("))
+                    .contains(QStringLiteral("followColorMapChange(")));
+    QVERIFY(functionBody(QStringLiteral("src/gui/vtkWindowImage_ResultPlots.cpp"),
+                         QStringLiteral("void vtkWindowImage::showHistogramPanel()"))
+                    .contains(QStringLiteral("updateLUTCustomizer()")));
 }
 
 QTEST_MAIN(TestLutPanel)

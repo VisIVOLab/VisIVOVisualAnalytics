@@ -328,6 +328,10 @@ private slots:
     void changeLegendWCS();
     void changeCurrentColorMap();
     void applyColorMap(const QString &name);   ///< the current layer takes this map
+    /// After a change made outside the colour map editor: an open editor is bound again, if the
+    /// current layer's map is no longer @p before.
+    void followColorMapChange(const QString &before);
+    QString currentColorMapName() const;
     void onColorMapActivated(const QString &name);   ///< the combo's pick, or "More maps…"
     void changeCurrentColorScale();
     void changeCurrentLayerOpacity();

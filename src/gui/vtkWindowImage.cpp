@@ -1277,6 +1277,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                                 .arg(QString::fromStdString(result.errorMessage));
                              m_reloadKeepsView = false;
                              this->m_loadingActor->VisibilityOff();
+                             // The preview stays, and the colour map editors work on it.
+                             this->suspendLutEditorUpdates = false;
+                             this->updateLUTCustomizer();
                              // Drawn now: hiding the text alone left "Loading
                              // image…" on screen until something else rendered.
                              this->vtkRender();
@@ -3731,9 +3734,25 @@ void vtkWindowImage::applyColorMap(const QString &name)
     qDebug().noquote() << QStringLiteral("[image] color map change index=%1 map=%2")
                                   .arg(this->currentLayerIndex())
                                   .arg(name);
+    const QString before = this->currentColorMapName();
     this->layerController->setCurrentColorMap(this->currentLayerIndex(), name.toStdString());
     this->markDisplayStateAdjusted("color map");
+    this->followColorMapChange(before);
     this->vtkRender();
+}
+
+QString vtkWindowImage::currentColorMapName() const
+{
+    return QString::fromStdString(
+            this->layerController->layerViewState(this->currentLayerIndex()).colorMapName);
+}
+
+void vtkWindowImage::followColorMapChange(const QString &before)
+{
+    // An editor left on the old map would put it back with its Apply (#1138). Only for a map
+    // that changed: the same one picked again must not drop what is being typed in the editor.
+    if (this->currentColorMapName() != before)
+        this->updateLUTCustomizer();
 }
 
 // ── Copilot actions ──────────────────────────────────────────────────────────
@@ -3869,7 +3888,9 @@ void vtkWindowImage::undoCopilotActions()
 
     if (s.colormapCaptured && !s.colormap.isEmpty() && this->layerController) {
         // Restore the captured layer's colormap directly (not the now-current one).
+        const QString before = this->currentColorMapName();
         this->layerController->setCurrentColorMap(s.layerIndex, s.colormap.toStdString());
+        this->followColorMapChange(before);
         // Reflect in the combo only if that layer is still selected.
         if (ui->comboLut && this->currentLayerIndex() == s.layerIndex)
             visivo::colourmap::show(ui->comboLut, s.colormap);

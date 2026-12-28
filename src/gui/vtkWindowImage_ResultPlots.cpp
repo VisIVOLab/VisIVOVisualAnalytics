@@ -225,8 +225,10 @@ void vtkWindowImage::showHistogramPanel()
         table->Build();
         const double *now = table->GetTableRange();
         m_histogramWindow->setApplied(now[0], now[1]);
-        if (finished)
+        if (finished) {
             this->markDisplayStateAdjusted("histogram drag");
+            this->updateLUTCustomizer();   // an open editor shows the new range
+        }
         this->vtkRender();
     });
     m_histogramWindow = panel;
