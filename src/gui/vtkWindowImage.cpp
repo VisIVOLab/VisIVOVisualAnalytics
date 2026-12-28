@@ -2012,6 +2012,10 @@ void vtkWindowImage::startRemotePreviewLoad()
 
 vtkWindowImage::~vtkWindowImage()
 {
+    // First of all: a child window still open (the colour map editor) is hidden while the base
+    // class deletes the children, the focus moves, and qApp would call back into a window whose
+    // members and actions are already gone. Qt drops a context's connections only in ~QObject.
+    QObject::disconnect(qApp, nullptr, this, nullptr);
     // Its dataset goes from the backend with the window, unless another window
     // or dialog still holds it (#683).
     visivo::releaseWindowDatasets(this->m_datasetHolds, this->remoteBackendToken);

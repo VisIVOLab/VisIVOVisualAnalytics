@@ -23,11 +23,13 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QToolButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QMainWindow>
+#include <QPointer>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -65,6 +67,66 @@ QAbstractButton *buttonLabelled(QWidget *root, const QString &text)
     return nullptr;
 }
 
+// The text of a function of a source file of the window: from its definition to the closing
+// brace at the start of a line. The image window is not built here (it needs the whole app), so
+// its wiring is read.
+QString functionBody(const QString &file, const QString &signature)
+{
+    QFile source(QStringLiteral(VISIVO_REPO_ROOT) + QLatin1Char('/') + file);
+    if (!source.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    const QString text = QString::fromUtf8(source.readAll());
+    const qsizetype from = text.indexOf(signature);
+    const qsizetype to = from < 0 ? -1 : text.indexOf(QStringLiteral("\n}\n"), from);
+    return to < 0 ? QString() : text.mid(from, to - from);
+}
+
+// What the image window does with qApp's focusChanged, around a colour editor window of its
+// own. Says whether the slot ran once the window's destructor had begun.
+bool calledBackWhileDestroyed(bool severFirst)
+{
+    bool destroying = false;
+    bool calledBack = false;
+
+    class Viewer : public QMainWindow
+    {
+    public:
+        Viewer(bool sever, bool &destroying) : m_sever(sever), m_destroying(destroying) {}
+        ~Viewer() override
+        {
+            m_destroying = true;
+            if (m_sever)
+                QObject::disconnect(qApp, nullptr, this, nullptr);
+        }
+
+    private:
+        const bool m_sever;
+        bool &m_destroying;
+    };
+
+    auto *viewer = new Viewer(severFirst, destroying);
+    QObject::connect(qApp, &QApplication::focusChanged, viewer,
+                     [&destroying, &calledBack](QWidget *, QWidget *) {
+                         calledBack = calledBack || destroying;
+                     });
+    viewer->show();
+    auto *editor = new LUTCustomizerDialog(viewer);
+    editor->show();
+    editor->activateWindow();
+    auto *field = editor->findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    if (field)
+        field->setFocus();
+    if (!QTest::qWaitFor([field]() { return field && field->hasFocus(); }, 2000))
+        qWarning("the colour editor did not take the focus");
+    viewer->hide();   // as closing does; the editor window stays on show
+    editor->activateWindow();
+    if (field)
+        field->setFocus();
+    QCoreApplication::processEvents();
+    delete viewer;
+    return calledBack;
+}
+
 }  // namespace
 
 class TestLutPanel : public QObject
@@ -95,6 +157,8 @@ private slots:
     void thePanelToggleShowsAndRemembers();
     void closingThePanelKeepsThePanelChoice();
     void poppingOutGoesBackToTheWindow();
+    void aViewerGoingWithItsEditorOpenIsNotCalledBackByTheApplication();
+    void theImageWindowCutsTheApplicationSignalsFirstOfAll();
 
 private:
     QTemporaryDir m_settingsDir;
@@ -630,6 +694,29 @@ void TestLutPanel::poppingOutGoesBackToTheWindow()
     QVERIFY(!dock->panelShown());
     QVERIFY(!dock->toggleAction()->isChecked());
     QVERIFY(!LutPanelDock::preferred());
+}
+
+// #1137: the colour editor window still open is hidden while the viewer's base class deletes
+// its children, which moves the focus.
+void TestLutPanel::aViewerGoingWithItsEditorOpenIsNotCalledBackByTheApplication()
+{
+    QVERIFY(calledBackWhileDestroyed(false));   // the case the cut is for does happen here
+    QVERIFY(!calledBackWhileDestroyed(true));
+}
+
+void TestLutPanel::theImageWindowCutsTheApplicationSignalsFirstOfAll()
+{
+    const QString body = functionBody(QStringLiteral("src/gui/vtkWindowImage.cpp"),
+                                      QStringLiteral("vtkWindowImage::~vtkWindowImage()"));
+    QVERIFY(!body.isEmpty());
+    QStringList statements;
+    for (const QString &line : body.mid(body.indexOf(QLatin1Char('{')) + 1).split(QLatin1Char('\n')))
+        if (const QString code = line.trimmed();
+            !code.isEmpty() && !code.startsWith(QStringLiteral("//")))
+            statements << code;
+    QVERIFY(!statements.isEmpty());
+    QCOMPARE(statements.first(),
+             QStringLiteral("QObject::disconnect(qApp, nullptr, this, nullptr);"));
 }
 
 QTEST_MAIN(TestLutPanel)

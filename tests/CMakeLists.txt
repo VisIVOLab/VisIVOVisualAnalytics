@@ -1270,6 +1270,8 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TAR
         ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
     )
     set_target_properties(VisIVOLutPanelTest PROPERTIES AUTOMOC ON)
+    # The image window's wiring of the editor is read as text.
+    target_compile_definitions(VisIVOLutPanelTest PRIVATE VISIVO_REPO_ROOT="${VISIVO_ROOT}")
     target_include_directories(VisIVOLutPanelTest PRIVATE
         ${VISIVO_ROOT}/src
         ${VISIVO_ROOT}/src/app
