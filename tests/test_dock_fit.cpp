@@ -536,6 +536,18 @@ private:
         qApp->setFont(before);
     }
 
+    /// A shown column too short for its content, scrolled to @p place.
+    static QScrollBar *shortColumn(LeftDock &dock, int height, int place)
+    {
+        sliceState(dock);
+        dock.container.resize(VisivoTheme::kLeftDockWidth, height);
+        dock.show();
+        QScrollBar *bar = dock.scroll->verticalScrollBar();
+        [&] { QTRY_VERIFY(bar->maximum() > 40); }();
+        bar->setValue(place);
+        return bar;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -587,6 +599,59 @@ private slots:
         QVERIFY(first->content()->isVisible());
         first->setExpanded(false);
         QVERIFY(!first->content()->isVisible());
+    }
+
+    /// A series step's new window takes the sidebar's place (#1141): asked before it is shown,
+    /// when its column has no scroll range yet; a shorter content ends at its end.
+    void aReplacementColumnTakesThePlaceOfTheOneItReplaces()
+    {
+        LeftDock old(VisivoTheme::kLeftDockWidth), next(VisivoTheme::kLeftDockWidth);
+        QScrollBar *from = shortColumn(old, 120, 40);
+        sliceState(next);
+        next.container.resize(VisivoTheme::kLeftDockWidth, 120);
+        QScrollBar *to = next.scroll->verticalScrollBar();
+        QCOMPARE(to->maximum(), 0);   // not laid out
+        carryColumnScroll(old.scroll, next.scroll);
+        next.show();
+        QTRY_COMPARE(to->value(), from->value());
+
+        // A content that ends before the place in the window before: its end.
+        LeftDock taller(VisivoTheme::kLeftDockWidth);
+        sliceState(taller);
+        taller.container.resize(VisivoTheme::kLeftDockWidth, 200);
+        taller.show();
+        QScrollBar *shortOfIt = taller.scroll->verticalScrollBar();
+        QTRY_VERIFY(shortOfIt->maximum() > 0);
+        from->setValue(from->maximum());
+        QVERIFY(shortOfIt->maximum() < from->value());
+        carryColumnScroll(old.scroll, taller.scroll);
+        QTRY_COMPARE(shortOfIt->value(), shortOfIt->maximum());
+    }
+
+    /// The place at the swap wins once over a scroll the new window made on its own, and a
+    /// scroll after that stands.
+    void theCarriedPlaceGoesInOnce()
+    {
+        LeftDock old(VisivoTheme::kLeftDockWidth), next(VisivoTheme::kLeftDockWidth);
+        shortColumn(old, 120, 40);
+        QScrollBar *to = shortColumn(next, 120, 0);
+        carryColumnScroll(old.scroll, next.scroll);
+        to->setValue(12);
+        QTRY_COMPARE(to->value(), 40);
+        to->setValue(7);
+        next.container.resize(VisivoTheme::kLeftDockWidth, 100);
+        QTest::qWait(50);
+        QCOMPARE(to->value(), 7);
+    }
+
+    /// A sidebar left at the top is a place too.
+    void aColumnLeftAtTheTopIsCarriedToo()
+    {
+        LeftDock old(VisivoTheme::kLeftDockWidth), next(VisivoTheme::kLeftDockWidth);
+        shortColumn(old, 120, 0);
+        QScrollBar *to = shortColumn(next, 120, 30);
+        carryColumnScroll(old.scroll, next.scroll);
+        QTRY_COMPARE(to->value(), 0);
     }
 };
 

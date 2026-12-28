@@ -37,6 +37,7 @@
 #include "ContourSettingsPanel.h"
 #include "SnapshotTimelineCard.h"
 #include "VolumeRaytracePanel.h"
+#include "WorkspaceChrome.h"
 #include "theme/DockWidgets.h"
 #include "SnapshotTimelineSteps.h"
 #include "app/BackendClient.h"
@@ -58,12 +59,15 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
+#include <QDockWidget>   // WorkspaceChrome.h holds a QPointer to one
 #include <QFrame>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStatusBar>
@@ -384,7 +388,13 @@ void vtkWindowCube::switchSeriesIndex(int requested)
     }
     m_seriesSwitching = true;
     m_seriesWanted = target;
+    // Disabling the card's buttons moves the focus on, and the column scrolls to wherever it
+    // lands: the sidebar stays where the user has it (#1141).
+    QScrollArea *column = m_workspaceChrome ? m_workspaceChrome->sessionColumn() : nullptr;
+    const int sidebar = column ? column->verticalScrollBar()->value() : 0;
     this->updateSeriesTimelineUi();
+    if (column)
+        column->verticalScrollBar()->setValue(sidebar);
     if (m_seriesAhead && m_seriesAhead->index == target) {
         // Read ahead: ready now.
         const SeriesOpened ready = *m_seriesAhead;
@@ -1066,6 +1076,11 @@ void vtkWindowCube::revealSeriesWindow()
     }
     if (auto *yielding = qobject_cast<vtkWindowCube *>(m_seriesReplaced.data()))
         yielding->m_seriesYielding = true;
+    // The sidebar where the user has it in the window being replaced (#1141), read at the
+    // swap, so that what they scrolled while this one was made is kept.
+    if (oldCube && oldCube->m_workspaceChrome && m_workspaceChrome)
+        visivo::dock::carryColumnScroll(oldCube->m_workspaceChrome->sessionColumn(),
+                                        m_workspaceChrome->sessionColumn());
     visivo::windowswap::reveal(this, m_seriesReplaced, m_seriesReplacedLook);
     m_seriesReplaced.clear();
     // Recording: the old window's close hands the key to the application's main window (the

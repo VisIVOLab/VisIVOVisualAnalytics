@@ -21,6 +21,8 @@
 #include <limits>
 #include <vector>
 
+#include <vtkLookupTable.h>
+#include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
 
 #include "CubeViewportGeometry.h"
@@ -147,6 +149,9 @@ public:
     // §5.5: apply a full colormap state (name+scale+gamma+invert) in ONE rebuild — used
     // by Linked propagation so a Power-stretch gamma follows the peers too.
     void applyLut(const QString &name, LutScale::Mode scale, double gamma, bool invert);
+    /// Reset (§5.4): the product's range, map and stretch, not inverted, drawn at once (#1139).
+    void resetLut(double lo, double hi, const QString &name, LutScale::Mode mode, double gamma,
+                  bool clampOutliersTransparent);
     void setInvert(bool on);
     void setRange(double lo, double hi);                   // authoritative TableRange → colorbar
     /// Asked at a Shift+left press (#855): false while a tool of the owning window is armed on

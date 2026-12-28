@@ -21,8 +21,10 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSizePolicy>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -191,6 +193,16 @@ QScrollArea *makeDockColumn(QWidget *parent, QVBoxLayout **contentLayout)
     if (contentLayout)
         *contentLayout = layout;
     return scroll;
+}
+
+void carryColumnScroll(const QScrollArea *from, QScrollArea *to)
+{
+    if (!from || !to)
+        return;
+    const int value = from->verticalScrollBar()->value();
+    QScrollBar *bar = to->verticalScrollBar();
+    // A timer of no length runs after the layout events already posted; the bar clamps.
+    QTimer::singleShot(0, bar, [bar, value]() { bar->setValue(value); });
 }
 
 namespace {

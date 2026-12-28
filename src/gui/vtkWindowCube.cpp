@@ -8877,7 +8877,6 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     // lutVolume was already updated and rebuilt by the dialog.
     // Remember the stretch, then re-derive the CTF from the
     // (already-stretched) member LUT and re-render.
-    const bool wasLog = this->m_volumeScaleMode == LutScale::Mode::Log;
     const bool scaleChanged =
             this->m_volumeScaleMode != editor->scaleMode()
             || this->m_volumeScaleGamma
@@ -8906,10 +8905,11 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     }
     const std::string name = this->lutVolume->GetObjectName();
     const QString mapName = QString::fromStdString(name);
-    if (visivo::defmask::editorRebuildsRange(rangeEdited, wasLog,
-                                             this->m_volumeScaleMode == LutScale::Mode::Log)) {
-        if (!this->buildVolumeLutOverOwnRange(mapName))
+    if (visivo::defmask::editorRebuildsRange(rangeEdited)) {
+        if (!this->buildVolumeLutOverOwnRange(mapName)) {
             this->applyVolumeLutToPipeline(mapName);
+            this->buildVolumeLutOverRemoteRange(mapName);
+        }
         editor->showLutRange();
     }
     if (scaleChanged)
@@ -8969,16 +8969,7 @@ void vtkWindowCube::bindVolumeLutEditor(LUTCustomizerWidget *editor)
     if (!(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
         && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty())
         this->applyVolumeLutToPipeline(this->m_activeColorMapName);
-    // A remote view in Linear is drawn over the backend's full range, wider than
-    // the preview's: the editor opens on that, or an Apply that only changes the
-    // map would narrow the remote colours to the preview's.
-    if (this->remoteDrawsOwnLut() && !this->m_activeColorMapName.isEmpty()) {
-        const std::string name = this->m_activeColorMapName.toStdString();
-        LutScale::build(this->lutVolume, name, this->m_volumeScaleMode, this->m_remoteDataMin,
-                        this->m_remoteDataMax, this->m_volumeScaleGamma);
-        ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
-        this->volumeColorTransferFunction->SetObjectName(name);
-    }
+    this->buildVolumeLutOverRemoteRange(this->m_activeColorMapName);
     // Always reinitialise with the current cube data and member LUT.
     if (!this->volumeHasLocalData()) {
         this->initVolumeEditorFromBackend(editor);
@@ -10759,14 +10750,11 @@ void vtkWindowCube::resetActiveDisplayLut()
             return;
         const Product2D &p = *it;
         {
-            // Range FIRST, then setColorMap — setColorMap rebuilds via LutScale::build at the
-            // pane's current TableRange, so seeding the range first keeps the Log positive-
-            // floor handling (a lo≤0 default would otherwise be mishandled). Guarded so the
-            // intermediate rangeChanged doesn't double-propagate; one explicit full propagate
-            // after (setColorMap is the SILENT seed setter, emits nothing).
+            // Guarded so the signals of the reset don't propagate on their own; one explicit
+            // full propagate after, which carries the cleared Invert to the linked panes.
             QScopedValueRollback<bool> guard(m_applyingPaneDisplay, true);
-            pv->setRange(p.imageRange[0], p.imageRange[1]);
-            pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
+            pv->resetLut(p.imageRange[0], p.imageRange[1], p.lutName, p.scaleMode, p.gamma,
+                         p.clampOutliers);
         }
         // Back on the product's default: a recompute takes its next default (#752).
         m_paneRange[m_activePane].seeded();
@@ -18885,6 +18873,20 @@ bool vtkWindowCube::buildVolumeLutOverOwnRange(const QString &name)
     this->volumeColorTransferFunction->SetObjectName(stdName);
     this->refreshVolumeColorbar();   // the bar's ticks and an open LUT panel
     return true;
+}
+
+void vtkWindowCube::buildVolumeLutOverRemoteRange(const QString &name)
+{
+    // A remote view in Linear is drawn over the backend's full range, wider than the
+    // preview's: the editor shows that, or an Apply that only changes the map would
+    // narrow the remote colours to the preview's.
+    if (name.isEmpty() || !this->remoteDrawsOwnLut())
+        return;
+    const std::string stdName = name.toStdString();
+    LutScale::build(this->lutVolume, stdName, this->m_volumeScaleMode, this->m_remoteDataMin,
+                    this->m_remoteDataMax, this->m_volumeScaleGamma);
+    ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
+    this->volumeColorTransferFunction->SetObjectName(stdName);
 }
 
 void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)

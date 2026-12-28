@@ -298,7 +298,8 @@ the regions and the products all belong to one output. What you set up stays:
 - the panes and what each shows (the fields added to a pane by name, with the default
   colour maps), the display units (physical or code) and where
   the 3-D view is drawn (Auto, Local or Remote);
-- the window's place and size.
+- the window's place and size, and how far the left dock is scrolled (its sections
+  come back open or closed as a new window has them).
 
 What does not stay: regions, the PV path, the probe, products in *Session Data*
 (moment maps, spectra, masks), the pane layout beyond the slice and the 3-D box,

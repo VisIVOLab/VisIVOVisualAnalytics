@@ -476,7 +476,8 @@ keeps the switch where it is, and a threshold or range you typed with it.
   first colour, above Max the last. It is independent of the threshold, and
   picking another colour map leaves it as it is. In the LUT editor only a Min
   or Max you type, drag or reset makes the range yours: a colour map or a scale
-  applied there leaves a range the view started with as it was.
+  applied there keeps the range on the view, in *Log* too (a Min that is zero or
+  negative is shown above zero there, and comes back on another scale).
 - Colour bar (a strip of bars right of the box, on a plate over the 3-D view): spans Min
   to Max, titled with `BUNIT`, with a notch at the threshold and the part below
   it dimmed. In Isosurface mode the surface is one colour, so the bar shows the

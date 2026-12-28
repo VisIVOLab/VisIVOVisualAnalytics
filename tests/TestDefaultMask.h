@@ -47,7 +47,8 @@ private slots:
     void aPreviewInAnotherUnitTakesNoRangeOfItsOwn();
     void aNewStretchOrMapKeepsTheRangeOnTheView();
     void anEditorApplyWithoutMinOrMaxLeavesTheRangeAsItWas();
-    void leavingLogWithoutAnEditBuildsTheViewsRangeAgain();
+    void anApplyWithoutARangeEditKeepsTheViewsRangeInEveryScale();
+    void theEditorsLogFloorIsNotTheViewsMin();
     void aSessionsRangeReplacesTheLocalDefaultButNotATypedOne();
     void theIsosurfaceRequestCarriesTheMaskAndItsGrid();
     void aViewsCubeIsMaskedThroughThePreviewsGrid();
