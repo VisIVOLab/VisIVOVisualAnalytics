@@ -82,9 +82,12 @@ QString functionBody(const QString &file, const QString &signature)
     return to < 0 ? QString() : text.mid(from, to - from);
 }
 
+// NoFocus: the platform never gave the editor the focus, so the run says nothing.
+enum class Teardown { NoFocus, CalledBack, NotCalledBack };
+
 // What the image window does with qApp's focusChanged, around a colour editor window of its
 // own. Says whether the slot ran once the window's destructor had begun.
-bool calledBackWhileDestroyed(bool severFirst)
+Teardown destroyWithEditorFocused(bool severFirst)
 {
     bool destroying = false;
     bool calledBack = false;
@@ -115,17 +118,16 @@ bool calledBackWhileDestroyed(bool severFirst)
     editor->show();
     editor->activateWindow();
     auto *field = editor->findChild<QLineEdit *>(QStringLiteral("lineMin"));
-    if (field)
-        field->setFocus();
-    if (!QTest::qWaitFor([field]() { return field && field->hasFocus(); }, 2000))
-        qWarning("the colour editor did not take the focus");
     viewer->hide();   // as closing does; the editor window stays on show
     editor->activateWindow();
     if (field)
         field->setFocus();
-    QCoreApplication::processEvents();
+    const bool focused =
+            QTest::qWaitFor([field]() { return field && field->hasFocus(); }, 2000);
     delete viewer;
-    return calledBack;
+    if (!focused)
+        return Teardown::NoFocus;
+    return calledBack ? Teardown::CalledBack : Teardown::NotCalledBack;
 }
 
 }  // namespace
@@ -703,8 +705,18 @@ void TestLutPanel::poppingOutGoesBackToTheWindow()
 // its children, which moves the focus.
 void TestLutPanel::aViewerGoingWithItsEditorOpenIsNotCalledBackByTheApplication()
 {
-    QVERIFY(calledBackWhileDestroyed(false));   // the case the cut is for does happen here
-    QVERIFY(!calledBackWhileDestroyed(true));
+    // The control: does this platform call back a window that does not cut the connections?
+    // Where it does not, there is nothing to test here; the source test below still pins the cut.
+    const Teardown control = destroyWithEditorFocused(false);
+    if (control == Teardown::NoFocus)
+        QSKIP("The colour editor could not take the focus on this platform.");
+    if (control == Teardown::NotCalledBack)
+        QSKIP("Destroying the window does not call back the application here, even uncut.");
+
+    const Teardown severed = destroyWithEditorFocused(true);
+    if (severed == Teardown::NoFocus)
+        QSKIP("The colour editor could not take the focus on this platform.");
+    QVERIFY(severed != Teardown::CalledBack);
 }
 
 void TestLutPanel::theImageWindowCutsTheApplicationSignalsFirstOfAll()
