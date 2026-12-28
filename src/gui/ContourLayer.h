@@ -78,6 +78,9 @@ public:
     QString problem() const;
     /// The levels in effect, ascending.
     const std::vector<double> &levels() const { return m_levels; }
+    /// The colour of each level's lines, in the order of the levels, as names QColor reads.
+    /// With no level to draw: how lines would be coloured.
+    QStringList lineColours() const;
 
     /// Build the contours now, on this thread, and show them (the layer
     /// otherwise builds them on a worker thread at the next render).
@@ -120,6 +123,8 @@ private:
     struct Impl;
 
     void applyStyle();
+    /// The colour mode's colours for @p n levels.
+    std::vector<std::array<unsigned char, 3>> coloursFor(std::size_t n) const;
     void changed(bool geometry);
     void schedule();
     void adopt(const Built &built);

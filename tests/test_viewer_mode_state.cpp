@@ -210,4 +210,22 @@ void TestViewerModeState::aToolHintStandsAboveThePlot()
     QCOMPARE(at.top, 0);
     QVERIFY(!at.elided);
     QVERIFY(placeToolHint(0, 150, 36, lines).elided);
+    // A 395 x 110 px pane whose picture is a sliver: the short words, smallest letters.
+    at = placeToolHint(5, 90, 53, lines);
+    QCOMPARE(at.line, 5);
+    QCOMPARE(at.top, 0);
+    QVERIFY(at.elided);
+}
+
+void TestViewerModeState::aToolHintIsNeverCutInsideAWord()
+{
+    const auto advance = [](const QString &t) { return 7 * int(t.size()); };
+    const QString box = visivo::pointerToolPrompt(u"drag on the image"_s);
+    QCOMPARE(visivo::elideAtWords(box, 1000, advance), box);
+    QCOMPARE(visivo::elideAtWords(box, 100, advance), u"drag on the\u2026"_s);
+    // No separator hangs before the ellipsis.
+    QCOMPARE(visivo::elideAtWords(u"drag  \u00b7  Esc cancels"_s, 60, advance), u"drag\u2026"_s);
+    // Not even the first word: no hint.
+    QVERIFY(visivo::elideAtWords(box, 30, advance).isEmpty());
+    QVERIFY(visivo::elideAtWords(u"drag"_s, 20, advance).isEmpty());
 }

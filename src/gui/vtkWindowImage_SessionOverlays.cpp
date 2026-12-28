@@ -11,6 +11,7 @@
 
 #include "vtkWindowImage.h"
 
+#include "ContourLayer.h"
 #include "ContourSettings.h"
 #include "ContourSettingsPanel.h"
 #include "ContourToolBlock.h"
@@ -35,14 +36,6 @@
 using namespace Qt::StringLiterals;
 namespace vc = visivo::contours;
 namespace vo = visivo::overlays;
-
-namespace {
-/// The colour of a set's lines when it has one for all of them.
-QString singleColour(const vc::Settings &s)
-{
-    return s.colourMode == vc::ColourMode::Single ? s.colour : QString();
-}
-}   // namespace
 
 void vtkWindowImage::setupSessionOverlays()
 {
@@ -98,13 +91,13 @@ void vtkWindowImage::refreshOverlayRows()
                 : QString();
         view.rows.push_back(vo::contourRow(
                 vo::ownContoursKey(), name.isEmpty() ? u"this image"_s : name, this->m_contoursVisible,
-                singleColour(this->m_contourLayer->settings())));
+                this->m_contourLayer->lineColours()));
     }
     for (const auto &ext : std::as_const(this->m_externalContourLayers)) {
         if (!ext.layer)
             continue;
         view.rows.push_back(vo::contourRow(vo::contourSetKey(ext.layer.get()), ext.label,
-                                           ext.layer->visible(), singleColour(ext.layer->settings())));
+                                           ext.layer->visible(), ext.layer->lineColours()));
     }
     // Rulers and angles that stay on the image (#884), then the notes and arrows (#891).
     for (const auto &m : this->m_measurements.items())

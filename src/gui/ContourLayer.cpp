@@ -806,10 +806,10 @@ QString ContourLayer::problem() const
     return out;
 }
 
-void ContourLayer::applyStyle()
+std::vector<std::array<unsigned char, 3>> ContourLayer::coloursFor(std::size_t n) const
 {
-    const std::size_t n = m_levels.size();
-    m_colours.assign(std::max<std::size_t>(n, 1), { 255, 102, 51 });
+    std::vector<std::array<unsigned char, 3>> colours(std::max<std::size_t>(n, 1),
+                                                      { 255, 102, 51 });
     const auto toRgb = [](const QColor &c) {
         return std::array<unsigned char, 3>{ static_cast<unsigned char>(c.red()),
                                              static_cast<unsigned char>(c.green()),
@@ -820,7 +820,7 @@ void ContourLayer::applyStyle()
         single = QColor(255, 102, 51);
     switch (m_settings.colourMode) {
     case vc::ColourMode::Single:
-        m_colours.assign(m_colours.size(), toRgb(single));
+        colours.assign(colours.size(), toRgb(single));
         break;
     case vc::ColourMode::Map: {
         vtkNew<vtkLookupTable> lut;
@@ -828,15 +828,15 @@ void ContourLayer::applyStyle()
                                             ? ColorMaps::DefaultColorMap
                                             : m_settings.colourMap.toStdString());
         lut->SetRange(0.0, 1.0);
-        for (std::size_t i = 0; i < m_colours.size(); ++i) {
+        for (std::size_t i = 0; i < colours.size(); ++i) {
             // Along the levels, not along their values: the colours of a
             // logarithmic or a typed list are as far apart as its steps.
             const double t = n > 1 ? double(i) / double(n - 1) : 0.5;
             double rgb[3];
             lut->GetColor(t, rgb);
-            m_colours[i] = { static_cast<unsigned char>(std::lround(255.0 * rgb[0])),
-                             static_cast<unsigned char>(std::lround(255.0 * rgb[1])),
-                             static_cast<unsigned char>(std::lround(255.0 * rgb[2])) };
+            colours[i] = { static_cast<unsigned char>(std::lround(255.0 * rgb[0])),
+                           static_cast<unsigned char>(std::lround(255.0 * rgb[1])),
+                           static_cast<unsigned char>(std::lround(255.0 * rgb[2])) };
         }
         break;
     }
@@ -849,11 +849,27 @@ void ContourLayer::applyStyle()
         }
         if (typed.empty())
             typed.push_back(toRgb(single));
-        for (std::size_t i = 0; i < m_colours.size(); ++i)
-            m_colours[i] = typed[i % typed.size()];
+        for (std::size_t i = 0; i < colours.size(); ++i)
+            colours[i] = typed[i % typed.size()];
         break;
     }
     }
+    return colours;
+}
+
+QStringList ContourLayer::lineColours() const
+{
+    // No level: nothing is drawn, so a handful of steps stands for the colour mode.
+    constexpr std::size_t kSample = 6;
+    QStringList names;
+    for (const auto &rgb : m_levels.empty() ? coloursFor(kSample) : m_colours)
+        names << QColor(rgb[0], rgb[1], rgb[2]).name();
+    return names;
+}
+
+void ContourLayer::applyStyle()
+{
+    m_colours = coloursFor(m_levels.size());
     const double width = std::clamp(m_settings.lineWidth, 0.5, 20.0);
     m_solidActor->GetProperty()->SetLineWidth(width);
     m_dashedActor->GetProperty()->SetLineWidth(width);

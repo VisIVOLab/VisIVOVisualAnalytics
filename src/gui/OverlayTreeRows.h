@@ -18,6 +18,7 @@
 #include "MeasurementList.h"
 
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <set>
@@ -76,6 +77,7 @@ struct OverlayRow
     QString text;
     QString tooltip;
     QString color;          ///< the swatch; empty: no single colour (drawn by band or level)
+    QStringList colors;     ///< the swatch in stripes, for lines of several colours
     bool visible{ true };
     bool canColour{ true }; ///< false when the colour is not one value (per band)
 };
@@ -151,16 +153,36 @@ inline OverlayRow catalogueRow(int id, const QString &name, int sources, bool vi
     return row;
 }
 
+/// The colours a swatch shows for lines drawn in @p lineColours (one per level): each colour
+/// once, in the order of the levels, and at most @p maxColours of them, evenly spaced with both
+/// ends kept.
+inline QStringList swatchColours(const QStringList &lineColours, int maxColours = 6)
+{
+    QStringList once = lineColours;
+    once.removeDuplicates();
+    if (maxColours < 2 || once.size() <= maxColours)
+        return once;
+    QStringList picked;
+    for (int i = 0; i < maxColours; ++i)
+        picked << once.at((i * (once.size() - 1) + (maxColours - 1) / 2) / (maxColours - 1));
+    return picked;
+}
+
 /// A set of contours: of the image itself, of one of its layers or of a file.
-/// @p color is the one colour of the lines, empty when they are drawn by level.
+/// @p lineColours are those of its levels (ContourLayer::lineColours()): when they are all one
+/// the row has that swatch, else it shows them in stripes, so it does not read as one colour.
 inline OverlayRow contourRow(const QString &key, const QString &label, bool visible,
-                             const QString &color)
+                             const QStringList &lineColours)
 {
     OverlayRow row;
     row.key = key;
     row.kind = Kind::Contours;
     row.text = QStringLiteral("Contours · %1").arg(label);
-    row.color = color;
+    const QStringList swatch = swatchColours(lineColours);
+    if (swatch.size() > 1)
+        row.colors = swatch;
+    else if (!swatch.isEmpty())
+        row.color = swatch.first();
     row.canColour = true;   // choosing one turns the set to a single colour
     row.visible = visible;
     row.tooltip = QStringLiteral("Contours of %1. Untick to hide them; double-click to edit "
