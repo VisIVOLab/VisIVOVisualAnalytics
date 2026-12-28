@@ -140,8 +140,9 @@ public:
     void setColorMapName(const QString &name);             // rebuild m_lut at the current range
     void setScale(LutScale::Mode mode);
     // §5.2: adopt state AFTER an external editor (the LUT customizer) mutated m_lut in
-    // place — store name/scale/gamma so getters + Linked propagation aren't stale. No
-    // rebuild (the dialog already built the table); just re-fit.
+    // place — store name/scale/gamma so getters + Linked propagation aren't stale. The table
+    // is built again over the range the editor left, or its Apply would drop this pane's
+    // Invert, which the editor knows nothing of.
     void adoptLutState(const QString &name, LutScale::Mode scale, double gamma);
     // §5.5: apply a full colormap state (name+scale+gamma+invert) in ONE rebuild — used
     // by Linked propagation so a Power-stretch gamma follows the peers too.
@@ -181,6 +182,9 @@ signals:
     /// decides how to tell the user.
     void logScaleUnavailable();   // pane's range changed (drag or dock) → dock syncs
     void lutChanged();                          // colormap / scale / invert changed → strip + Linked
+    /// The table, or the pixels it colours, were rewritten, by any path (the silent seed
+    /// setters too): an editor open on the pane binds again (#1130). Not for Linked.
+    void tableChanged();
     void cameraChanged();                       // camera moved, not by a fit → Linked-2D propagate
     void fitted();                              // fit() re-letterboxed → Linked-2D may re-assert
     void axesLaidOut();                         // the WCS axes moved (plotMargins)

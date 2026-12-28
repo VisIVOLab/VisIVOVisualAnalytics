@@ -21,5 +21,6 @@ private slots:
     void drawOrder_isBackToFrontForEveryEye();
     void statusText_namesThePreviewAndTheDetail();
     void statusText_namesASampledSurfaceAndItsCause();
+    void statusText_namesTheBackendThatHoldsTheData();
     void pyramidStatus_isParsedAsXyz();
 };

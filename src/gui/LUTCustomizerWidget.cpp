@@ -532,6 +532,7 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     if (this->lut.Get() != lut)
         this->m_logFloor.forget();
     this->lut = lut;
+    this->setEnabled(true);   // after an unbind()
     this->m_scaleMode = mode;
     this->m_gamma = gamma;
     this->m_rangeEdited = false;

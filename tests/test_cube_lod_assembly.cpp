@@ -386,6 +386,13 @@ void TestCubeLodAssembly::statusText_namesASampledSurfaceAndItsCause()
              u"(x, y, z)."_s);
 }
 
+void TestCubeLodAssembly::statusText_namesTheBackendThatHoldsTheData()
+{
+    using namespace CubeLodStatus;
+    QCOMPARE(dataOriginText(/*backendIsLocal=*/true), u"Data: local backend (this machine)"_s);
+    QCOMPARE(dataOriginText(false), u"Data: remote backend"_s);
+}
+
 void TestCubeLodAssembly::pyramidStatus_isParsedAsXyz()
 {
     const QJsonObject answer{ { u"state"_s, u"ready"_s },
