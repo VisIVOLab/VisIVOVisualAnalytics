@@ -169,11 +169,12 @@ inline PreviewRange previewRange(bool newUnit, bool ownRange, bool rangeIsDefaul
     return defaultApplied ? PreviewRange::EarlierDefault : PreviewRange::Data;
 }
 
-/// The range a change of stretch is built over: the one the view holds (``ownRange``:
-/// typed, or a default, ``range``), else none and the data's min..max is taken. The
-/// stretch and the range then give the same view in either order: the default scale
-/// does not drop the default range (#1041).
-inline std::optional<Range> restretchRange(bool ownRange, const Range &range)
+/// The range a change of stretch or of colour map is built over: the one the view
+/// holds (``ownRange``: typed, or a default, ``range``), else none and the data's
+/// min..max is taken. The stretch and the range then give the same view in either
+/// order (the default scale does not drop the default range, #1041), and a map pick
+/// changes the colours only (#1119).
+inline std::optional<Range> keptRange(bool ownRange, const Range &range)
 {
     if (ownRange && range.second > range.first)
         return range;

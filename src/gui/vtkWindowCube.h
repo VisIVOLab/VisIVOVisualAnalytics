@@ -2263,8 +2263,10 @@ protected:
     void applyVolumeLutToPipeline(const QString &name);
     /// Update the LUT combo (silently) and apply to the VTK pipeline. No Render.
     void setVolumeLut(const QString &name);
-    /// Full user-interaction path: update state, apply pipeline, Render.
-    void applyColorMapByName(const QString &name);
+    /// Full user-interaction path: update state, apply pipeline, Render. The colour
+    /// range on the view (typed, or a default) stays; ``keepRange`` false starts
+    /// the colours over from the data's.
+    void applyColorMapByName(const QString &name, bool keepRange = true);
     void applyVolumeBlendMode(int idx);  // 0=Composite, 1=MIP, 2=MinIP
     static void setVolumeInterpolation(vtkVolumeProperty *property, int blendMode);
     /// Cinematic lighting of the 3-D volume (issue #101): shading from the
@@ -4435,6 +4437,9 @@ protected:
     /// The volume's colours in another stretch over the range on screen; the data's
     /// range where the view has none of its own.
     void restretchVolume(LutScale::Mode mode);
+    /// The volume's colours (map and stretch) over the range the view holds, its
+    /// flags untouched. False with no range of its own: nothing is done.
+    bool buildVolumeLutOverOwnRange(const QString &name);
     bool m_defaultScalePlain{ false };
     /// The colour range (and with it the scale) was set in the LUT editor, not
     /// started by a default.

@@ -893,8 +893,9 @@ void vtkWindowCube::applySeriesVolumeLook()
                 || std::abs(m_volumeScaleGamma - v.volumeGamma) > 1e-9;
         m_volumeScaleMode = mode;
         m_volumeScaleGamma = v.volumeGamma;
+        // Over this output's data: the step's own range, if it has one, follows.
         if (!v.volumeColormap.isEmpty())
-            this->applyColorMapByName(v.volumeColormap);
+            this->applyColorMapByName(v.volumeColormap, /*keepRange=*/false);
         if (scaleDiffers)
             this->onVolumeScaleChanged(/*rebuildColours=*/false);
         // A range typed in the LUT editor is the user's: it stays. A Log

@@ -3597,7 +3597,7 @@ void vtkWindowCube::applyVolumeLutToPipeline(const QString &name)
         cubeRange[0] = this->m_remoteDataMin;
         cubeRange[1] = this->m_remoteDataMax;
     }
-    this->m_volumeLutUserRange = false;   // a new map or new data: the data's range
+    this->m_volumeLutUserRange = false;   // no range of the view's to keep: the data's
     this->m_volumeRangeIsDefault = false;
 
     // Keep lutVolume member in sync — it is the authoritative LUT for the 3D
@@ -3630,7 +3630,7 @@ void vtkWindowCube::setVolumeLut(const QString &name)
     // NOTE: does NOT call Render() — caller is responsible for the next render.
 }
 
-void vtkWindowCube::applyColorMapByName(const QString &name)
+void vtkWindowCube::applyColorMapByName(const QString &name, bool keepRange)
 {
     if (name.isEmpty())
         return;
@@ -3645,8 +3645,12 @@ void vtkWindowCube::applyColorMapByName(const QString &name)
             visivo::colourmap::show(combo, name);
     }
 
-    // Apply LUT to the VTK pipeline using the real data range.
-    this->applyVolumeLutToPipeline(name);
+    // A pick changes the colours only: the range on the view stays (#1119). With
+    // none, the map goes over the data's range.
+    if (keepRange && this->buildVolumeLutOverOwnRange(name))
+        this->applyCube3dMode();
+    else
+        this->applyVolumeLutToPipeline(name);
     this->refresh3dPaneLutStrips();   // the header swatch(es) of the 3-D pane
 
     // Re-render the 3D cube view.
@@ -18733,18 +18737,7 @@ void vtkWindowCube::restretchVolume(LutScale::Mode mode)
     // A range on the view (typed, or started by the preview or its mask) stays: the
     // same map and range, the new stretch. So the default scale gives the same view
     // whether it comes before the default range (Remote) or after it (Local, #1041).
-    const auto kept = visivo::defmask::restretchRange(
-            this->m_volumeLutUserRange,
-            { this->m_volumeTypedRange[0], this->m_volumeTypedRange[1] });
-    if (kept) {
-        // Built as the editor builds it (applyVolumeLutToPipeline would take the data's).
-        // The typed values, not the table: a Log table has floored a Min <= 0.
-        const std::string name = this->m_activeColorMapName.toStdString();
-        LutScale::build(this->lutVolume, name, mode, kept->first, kept->second,
-                        this->m_volumeScaleGamma);
-        ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
-        this->volumeColorTransferFunction->SetObjectName(name);
-        this->refreshVolumeColorbar();   // the bar's ticks and an open LUT panel
+    if (this->buildVolumeLutOverOwnRange(this->m_activeColorMapName)) {
         this->onVolumeScaleChanged(/*rebuildColours=*/false);
         // The editor, if open, shows the stretch chosen here (the false above leaves it).
         if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
@@ -18754,6 +18747,24 @@ void vtkWindowCube::restretchVolume(LutScale::Mode mode)
     }
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
+}
+
+bool vtkWindowCube::buildVolumeLutOverOwnRange(const QString &name)
+{
+    // The typed values, not the table: a Log table has floored a Min <= 0.
+    const auto kept = visivo::defmask::keptRange(
+            this->m_volumeLutUserRange,
+            { this->m_volumeTypedRange[0], this->m_volumeTypedRange[1] });
+    if (!kept)
+        return false;
+    // Built as the editor builds it (applyVolumeLutToPipeline would take the data's).
+    const std::string stdName = name.toStdString();
+    LutScale::build(this->lutVolume, stdName, this->m_volumeScaleMode, kept->first, kept->second,
+                    this->m_volumeScaleGamma);
+    ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
+    this->volumeColorTransferFunction->SetObjectName(stdName);
+    this->refreshVolumeColorbar();   // the bar's ticks and an open LUT panel
+    return true;
 }
 
 void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)

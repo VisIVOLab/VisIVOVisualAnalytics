@@ -254,7 +254,7 @@ void vtkWindowCube::adoptDefaultMaskView(const visivo::defmask::Info &mask)
     if (!rangeTyped) {
         // The map goes back to the data's range, then takes the view's own.
         this->m_defaultVolumeRangeApplied = false;
-        this->applyColorMapByName(this->m_activeColorMapName);
+        this->applyColorMapByName(this->m_activeColorMapName, /*keepRange=*/false);
         if (a.range)
             this->applyDefaultVolumeRange(a.range->first, a.range->second);
     }
