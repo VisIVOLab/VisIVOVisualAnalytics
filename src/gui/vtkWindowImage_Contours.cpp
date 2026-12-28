@@ -235,6 +235,9 @@ void vtkWindowImage::setupContourPipeline()
         m_contourPanel->setProblem(problem);
     }
     m_contourPipelineDirty = false;
+    // New pixels may give other levels (a preview with no measurable noise has none), so the
+    // set's swatch in Session Data is redone. After the flag: the setup is not run twice.
+    refreshOverlayRows();
 }
 
 void vtkWindowImage::onContourPanelChanged()
