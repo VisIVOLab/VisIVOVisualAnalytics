@@ -94,6 +94,7 @@ GUI labels its fields accordingly:
 | | `native` | FREQ axis with no rest frequency, or an unrecognised type — enter values in the cube's own unit |
 | | `channel` | WCS unusable — enter values as channel indices |
 | `X-Visivo-Spectral-Axis-Unit` | e.g. `km/s` | unit the model was built in |
+| `X-Visivo-Spectral-Min` / `-Max` | numbers | the band the model was built over, in that unit |
 
 > **PA convention.** `pa_deg` is measured in **image-pixel** coordinates:
 > `PA = 0` puts the major axis along **+y** of the array, and the angle
@@ -204,6 +205,10 @@ open), so its block goes and the overlay's settings take the tab:
   dataset** — switching the tool on again for the same cube (this session or a later
   one) pre-fills your last values, so refining a disk model is iterative rather
   than starting from the geometric defaults each time.
+  - On a cube with no saved values, Vsys starts at the centre of the band (read
+    from the cube's own spectral axis, in the model's unit). Vrot starts at 100
+    and σ at 10; a band narrower than 200 or channels wider than these scale
+    them (`kinematic::startVelocities`), so the start values land on channels.
   - Tick **Per-ring profile (warp / rotation curve)** to switch from a single
     disk to a **ring table** (Radius / PA / Incl / Vrot per row, *Add ring* /
     *Remove selected*). Each ring's PA, inclination and rotation velocity are
@@ -271,9 +276,10 @@ rotate the box to view the disk edge-on along the velocity axis.
 - **Stale-result guard.** If the display is reloaded (preview→full-res / ROI)
   while the build runs, the finished handler detects the geometry change and
   discards the now-misregistered actor, prompting a re-run.
-- **Empty model.** If no emission lands on a channel (e.g. Vsys outside the
-  cube's spectral range, or a FREQ cube with no rest frequency), the GUI reports
-  the spectral mode/unit so you can re-enter Vsys/Vrot/σ in the right unit.
+- **Empty model.** If no emission lands on a channel, the GUI says so. When
+  Vsys lies outside the cube's band it names it and gives the band; otherwise (or
+  with a backend that sends no band) it reports the spectral mode/unit so you can
+  re-enter Vsys/Vrot/σ in the right unit.
 - **ROI note.** In ROI mode the full model surface is *not* clipped to the
   loaded sub-volume — it shows the whole disk for context, so part of it may
   render outside the visible data box.

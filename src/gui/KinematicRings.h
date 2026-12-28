@@ -6,7 +6,10 @@
 // Vrot that vary with radius), as plain logic with no widgets: what a typed table is taken
 // to mean, the rings a first "per-ring" switch-on starts from, and where "Add ring" puts the
 // next one. The block in the Inspector (KinematicModelBlock) reads and writes the table
-// through these, and the tests pin the rules.
+// through these, and the tests pin the rules. So are the velocities the tool starts from on a
+// cube, and what it says when Vsys lies outside the cube's band.
+
+#include "SpectralUnitConvert.h"
 
 #include <QString>
 #include <QStringList>
@@ -119,6 +122,66 @@ inline std::array<int, 3> wirePlanes(const std::array<double, 3> &extent)
     for (int axis = 0; axis < 3; ++axis)
         planes[axis] = std::max(kAtLeast, int(std::lround(extent[axis] / step)));
     return planes;
+}
+
+/// A value of the cube's own spectral axis in the unit the model is built in, as the backend
+/// converts it: a velocity in km/s, a frequency as optical velocity (km/s) when the header
+/// gives a rest frequency. Any other axis keeps its own values.
+inline double modelAxisValue(double native, const QString &unit, double headerRestHz)
+{
+    double kms = 0.0;
+    if (spectral::convertSpectralValue(native, unit, QStringLiteral("km/s"), kms))
+        return kms;
+    double hz = 0.0;
+    double ms = 0.0;
+    if (headerRestHz > 0.0
+        && spectral::convertSpectralValue(native, unit, QStringLiteral("Hz"), hz)
+        && spectral::axisValueForFrequency(hz, spectral::AxisKind::VelocityOptical, headerRestHz,
+                                           ms))
+        return ms / 1000.0;
+    return native;
+}
+
+/// The velocities the model starts from on a cube, in the model's unit.
+struct StartVelocities
+{
+    double vsys{ 0.0 };
+    double vrot{ 100.0 };
+    double sigma{ 10.0 };
+};
+
+/// Start values that draw a model on a band from @p bandA to @p bandB (in either order) with
+/// channels @p channelWidth wide: Vsys at the band's centre; Vrot 100 and sigma 10 when they
+/// suit the band, else scaled to it, sigma never narrower than a channel. A band that cannot be
+/// read (one channel, NaN) keeps the plain values.
+inline StartVelocities startVelocities(double bandA, double bandB, double channelWidth)
+{
+    StartVelocities start;
+    const double width = std::abs(channelWidth);
+    const double span = std::abs(bandB - bandA);
+    if (!std::isfinite(span) || !std::isfinite(width) || span <= 0.0 || width <= 0.0)
+        return start;
+    start.vsys = 0.5 * (bandA + bandB);
+    // The disc reaches Vsys +- Vrot sin i: it has to fit in the band and span a channel.
+    if (span < 2.0 * start.vrot || width > start.vrot)
+        start.vrot = span / 4.0;
+    if (width > start.sigma || start.sigma > start.vrot / 5.0)
+        start.sigma = std::max(width, start.vrot / 10.0);
+    return start;
+}
+
+/// What to say when @p vsys lies outside the band the model was built over, or nothing when it
+/// is inside, or when the band is not known (an older backend).
+inline QString vsysOutsideBandText(double vsys, double bandMin, double bandMax,
+                                   const QString &unit)
+{
+    if (!std::isfinite(bandMin) || !std::isfinite(bandMax)
+        || (vsys >= bandMin && vsys <= bandMax))
+        return {};
+    const QString suffix = unit.isEmpty() ? QString() : QLatin1Char(' ') + unit;
+    return QStringLiteral("Vsys %1%4 is outside the cube's band (%2 to %3%4).")
+            .arg(QString::number(vsys, 'g', 7), QString::number(bandMin, 'g', 7),
+                 QString::number(bandMax, 'g', 7), suffix);
 }
 
 }   // namespace visivo::kinematic

@@ -76,6 +76,38 @@ async def test_kinematic_model_endpoint(client, opened_cube):
 
 
 @pytest.mark.asyncio
+async def test_kinematic_model_endpoint_gives_the_band(client, opened_cube, synthetic_fits_cube):
+    """The answer carries the band the model was built over, in the model's unit,
+    also when Vsys lies outside it and the model comes out empty."""
+    from astropy.io import fits
+
+    from app.compute.kinematic_fit import velocity_axis_kms
+
+    with fits.open(synthetic_fits_cube) as hdul:
+        header = hdul[0].header
+        nchan = header["NAXIS3"]
+        freq = header["CRVAL3"] + (np.arange(nchan) + 1.0 - header["CRPIX3"]) * header["CDELT3"]
+        velocity, _, _ = velocity_axis_kms(freq, header["CUNIT3"], header["CTYPE3"],
+                                           header["RESTFRQ"])
+
+    resp = await client.post(
+        "/v1/cube/kinematic_model_bin",
+        json={
+            "dataset_id": opened_cube["dataset_id"],
+            "x0": 32.0, "y0": 32.0,
+            "pa_deg": 0.0, "incl_deg": 60.0,
+            "vsys": float(velocity.max()) + 5000.0, "vrot": 5.0, "rmax_pix": 20.0,
+            "sigma": 3.0,
+        },
+        headers=opened_cube["headers"],
+    )
+    assert resp.status_code == 200, resp.text
+    assert float(resp.headers["X-Visivo-Peak"]) == 0.0
+    assert float(resp.headers["X-Visivo-Spectral-Min"]) == pytest.approx(velocity.min())
+    assert float(resp.headers["X-Visivo-Spectral-Max"]) == pytest.approx(velocity.max())
+
+
+@pytest.mark.asyncio
 async def test_kinematic_model_rejects_bad_params(client, opened_cube):
     """Non-finite / out-of-range parameters are rejected at the API boundary."""
     for bad in (

@@ -277,4 +277,10 @@ def kinematic_model_worker(path: str, x0: float, y0: float, pa_deg: float, incl_
     payload = kinematic_model_payload(model)
     payload["spectral_axis_unit"] = unit
     payload["spectral_mode"] = mode
+    # The band the model was built over, in the same unit: the client says when
+    # a typed Vsys lies outside it.
+    finite = velocity[np.isfinite(velocity)]
+    if finite.size:
+        payload["spectral_min"] = float(finite.min())
+        payload["spectral_max"] = float(finite.max())
     return payload

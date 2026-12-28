@@ -2603,6 +2603,13 @@ BackendKinematicModelResult BackendClient::requestKinematicModel(
     r.peak   = hget(VisivoHeaders::PEAK).toDouble();
     r.spectralAxisUnit = QString::fromUtf8(hget(VisivoHeaders::SPECTRAL_AXIS_UNIT));
     r.spectralMode     = QString::fromUtf8(hget(VisivoHeaders::SPECTRAL_MODE));
+    bool okMin = false, okMax = false;
+    const double bandMin = hget(VisivoHeaders::SPECTRAL_MIN).toDouble(&okMin);
+    const double bandMax = hget(VisivoHeaders::SPECTRAL_MAX).toDouble(&okMax);
+    if (okMin && okMax) {
+        r.spectralMin = bandMin;
+        r.spectralMax = bandMax;
+    }
     const qint64 expected =
             qint64(r.width) * qint64(r.height) * qint64(r.depth) * qint64(sizeof(float));
     if (r.width <= 0 || r.height <= 0 || r.depth <= 0 || expected != data.size()) {

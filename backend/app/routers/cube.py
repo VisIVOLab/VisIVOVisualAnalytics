@@ -847,6 +847,9 @@ async def cube_kinematic_model_bin(
         "X-Visivo-Byte-Order": "little",
         "Content-Length": str(len(raw_bytes)),
     }
+    if "spectral_min" in result:
+        headers["X-Visivo-Spectral-Min"] = repr(float(result["spectral_min"]))
+        headers["X-Visivo-Spectral-Max"] = repr(float(result["spectral_max"]))
     return Response(content=raw_bytes, media_type="application/octet-stream",
                     headers=headers)
 

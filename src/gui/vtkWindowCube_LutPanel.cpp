@@ -365,12 +365,8 @@ void vtkWindowCube::showFieldLUTCustomizer()
         return;
     }
     if (!this->m_fieldLutCustomizer) {
-        // A tool window of this one, parented to it: showing it brings up this window's
-        // own group only, not the Data Hub or another window of the application.
         this->m_fieldLutCustomizer = new LUTCustomizerDialog(this);
         this->m_fieldLutCustomizer->editor()->setHostMovesCrossedEnd(true);
-        this->m_fieldLutCustomizer->setWindowFlags(Qt::Tool | Qt::WindowTitleHint
-                                                   | Qt::WindowCloseButtonHint);
         QObject::connect(this->m_fieldLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
             if (!this->m_fieldLutCustomizer)
                 return;

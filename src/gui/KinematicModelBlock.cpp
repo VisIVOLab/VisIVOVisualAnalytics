@@ -19,6 +19,7 @@
 #include <QTableWidget>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -36,7 +37,9 @@ QDoubleSpinBox *makeSpin(double lo, double hi, double val, int decimals, const Q
 }
 }   // namespace
 
-KinematicModelBlock::KinematicModelBlock(int nx, int ny, const QString &dataset, QWidget *parent)
+KinematicModelBlock::KinematicModelBlock(int nx, int ny, const QString &dataset,
+                                         const visivo::kinematic::StartVelocities &start,
+                                         QWidget *parent)
     : ToolParamBlock(parent)
     , m_dataset(dataset)
 {
@@ -62,9 +65,12 @@ KinematicModelBlock::KinematicModelBlock(int nx, int ny, const QString &dataset,
     m_pa = makeSpin(0.0, 360.0, 0.0, 1, u" °"_s);
     m_incl = makeSpin(0.0, 90.0, 45.0, 1, u" °"_s);
     m_rmax = makeSpin(1.0, std::max(nx, ny), std::min(nx, ny) / 4.0, 1, u" px"_s);
-    m_vsys = makeSpin(-1.0e12, 1.0e12, 0.0, 3);
-    m_vrot = makeSpin(-1.0e9, 1.0e9, 100.0, 3);
-    m_sigma = makeSpin(1.0e-3, 1.0e9, 10.0, 3);
+    // Three decimals, more on an axis with channels much finer than 1 (GHz), where three
+    // would round the start values away.
+    const int decimals = std::clamp(2 - int(std::floor(std::log10(start.sigma))), 3, 12);
+    m_vsys = makeSpin(-1.0e12, 1.0e12, start.vsys, decimals);
+    m_vrot = makeSpin(-1.0e9, 1.0e9, start.vrot, decimals);
+    m_sigma = makeSpin(std::pow(10.0, -decimals), 1.0e9, start.sigma, decimals);
     addRow(u"Centre X (x0)"_s, m_x0);
     addRow(u"Centre Y (y0)"_s, m_y0);
     addRow(u"Position angle (PA)"_s, m_pa);

@@ -242,6 +242,29 @@ private slots:
         QVERIFY(problem.contains(QStringLiteral("Ring 2")));
     }
 
+    void kinematicModelOpensOnTheBandsVelocities()
+    {
+        const auto start = visivo::kinematic::startVelocities(1000.0, 1400.0, 4.0);
+        KinematicModelBlock block(100, 100, QString(), start);
+        KinematicModelBlock::Model m;
+        QString problem;
+        QVERIFY(block.model(&m, &problem));
+        QCOMPARE(m.vsys, 1200.0);
+        QCOMPARE(m.vrot, 100.0);
+        QCOMPARE(m.sigma, 10.0);
+        // The values kept from the last session on the cube win.
+        block.restore({ { QStringLiteral("vsys"), 1087.5 } });
+        QVERIFY(block.model(&m, &problem));
+        QCOMPARE(m.vsys, 1087.5);
+        // An axis in GHz: three decimals would round these away.
+        KinematicModelBlock fine(100, 100, QString(),
+                                 visivo::kinematic::startVelocities(1.4200, 1.4210, 1.0e-5));
+        QVERIFY(fine.model(&m, &problem));
+        QCOMPARE(m.vsys, 1.4205);
+        QCOMPARE(m.vrot, 0.00025);
+        QCOMPARE(m.sigma, 0.000025);
+    }
+
     void stackFits_data() { momentBlockFits_data(); }
     void stackFits()
     {

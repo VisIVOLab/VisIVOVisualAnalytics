@@ -107,6 +107,8 @@ inline constexpr const char *SOURCE = "X-Visivo-Source";
 inline constexpr const char *SPACING = "X-Visivo-Spacing";
 inline constexpr const char *SPECTRAL_AXIS_TYPE = "X-Visivo-Spectral-Axis-Type";
 inline constexpr const char *SPECTRAL_AXIS_UNIT = "X-Visivo-Spectral-Axis-Unit";
+inline constexpr const char *SPECTRAL_MAX = "X-Visivo-Spectral-Max";
+inline constexpr const char *SPECTRAL_MIN = "X-Visivo-Spectral-Min";
 inline constexpr const char *SPECTRAL_MODE = "X-Visivo-Spectral-Mode";
 inline constexpr const char *SPEED_MAX = "X-Visivo-Speed-Max";
 inline constexpr const char *SPEED_MIN = "X-Visivo-Speed-Min";
@@ -127,7 +129,7 @@ inline constexpr const char *WARNINGS = "X-Visivo-Warnings";
 inline constexpr const char *WIDTH = "X-Visivo-Width";
 
 // Every declared header name, for the contract test to diff against the manifest.
-inline constexpr std::array<const char *, 113> kAll = {
+inline constexpr std::array<const char *, 115> kAll = {
     EW_UNIT,
     FWHM_UNIT,
     LINEWIDTH_NOTES,
@@ -223,6 +225,8 @@ inline constexpr std::array<const char *, 113> kAll = {
     SPACING,
     SPECTRAL_AXIS_TYPE,
     SPECTRAL_AXIS_UNIT,
+    SPECTRAL_MAX,
+    SPECTRAL_MIN,
     SPECTRAL_MODE,
     SPEED_MAX,
     SPEED_MIN,

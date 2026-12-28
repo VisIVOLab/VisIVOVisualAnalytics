@@ -27,7 +27,7 @@ struct SpectralUnit
 };
 
 /// Parse a spectral-axis unit string. Handles the header and astropy-normalised
-/// spellings (km/s, m/s, m.s**-1, Hz/kHz/MHz/GHz); whitespace/`.`/`/` and `**`
+/// spellings (km/s, m/s, cm/s, mm/s, m.s**-1, Hz to THz); whitespace/`.`/`/` and `**`
 /// are stripped before matching, and frequency is checked before velocity so
 /// "mhz" is never mistaken for a velocity.
 inline SpectralUnit parseSpectralUnit(QString u)
@@ -42,11 +42,15 @@ inline SpectralUnit parseSpectralUnit(QString u)
     if (u == QStringLiteral("khz")) return { 2, 1.0e3, true };
     if (u == QStringLiteral("mhz")) return { 2, 1.0e6, true };
     if (u == QStringLiteral("ghz")) return { 2, 1.0e9, true };
+    if (u == QStringLiteral("thz")) return { 2, 1.0e12, true };
     // velocity: km/s→"kms", m/s→"ms", m.s**-1→"ms-1", km.s**-1→"kms-1".
     // Exact normalised matches (not startsWith) so an unrelated "ms…" string is
     // not mistaken for a velocity.
     if (u == QStringLiteral("kms") || u == QStringLiteral("kms-1")) return { 1, 1.0e3, true };
     if (u == QStringLiteral("ms") || u == QStringLiteral("ms-1"))   return { 1, 1.0, true };
+    // cm/s: simulation outputs in CGS.
+    if (u == QStringLiteral("cms") || u == QStringLiteral("cms-1")) return { 1, 1.0e-2, true };
+    if (u == QStringLiteral("mms") || u == QStringLiteral("mms-1")) return { 1, 1.0e-3, true };
     return {};
 }
 
