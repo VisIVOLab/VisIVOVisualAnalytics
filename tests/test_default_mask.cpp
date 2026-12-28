@@ -647,6 +647,49 @@ void TestDefaultMask::aNewStretchOrMapKeepsTheRangeOnTheView()
     QVERIFY(!keptRange(true, { 0.0125, 0.0125 }));
 }
 
+void TestDefaultMask::anEditorApplyWithoutMinOrMaxLeavesTheRangeAsItWas()
+{
+    // Apply in the 3-D colour editor (#1134); the last argument is the table it wrote.
+    const Range mask{ 0.00118, 0.0125 };
+    const Range typed{ -0.002, 0.03 };
+
+    // A colour map or a scale on a default range: still the default, so the switch and a
+    // session's range still replace it. The table (a Log floor) is not recorded.
+    const HeldRange onDefault{ true, true, true, mask };
+    const HeldRange a = editorApplied(onDefault, /*rangeEdited=*/false, typed);
+    QVERIFY(a.own && a.isDefault && a.defaultApplied);
+    QCOMPARE(a.typed, mask);
+    QVERIFY(defaultRangeGivesWay(a.own, a.isDefault, a.typed, typed));
+
+    // On the data's own range: still none of the view's, and a default may still come.
+    const HeldRange b = editorApplied(HeldRange{}, false, typed);
+    QVERIFY(!b.own && !b.isDefault && !b.defaultApplied);
+    QVERIFY(!keptRange(b.own, b.typed));
+    QVERIFY(takesDefaultRange(b.defaultApplied, false, b.own, mask.first, mask.second));
+
+    // A range typed before stays the user's.
+    const HeldRange c = editorApplied({ true, false, true, typed }, false, mask);
+    QVERIFY(c.own && !c.isDefault);
+    QCOMPARE(c.typed, typed);
+
+    // Min or Max typed, dragged or reset: the user's, whatever was there.
+    for (const HeldRange &before : { HeldRange{}, onDefault }) {
+        const HeldRange d = editorApplied(before, /*rangeEdited=*/true, typed);
+        QVERIFY(d.own && !d.isDefault && d.defaultApplied);
+        QCOMPARE(d.typed, typed);
+        QVERIFY(!takesDefaultRange(d.defaultApplied, true, d.own, mask.first, mask.second));
+    }
+}
+
+void TestDefaultMask::leavingLogWithoutAnEditBuildsTheViewsRangeAgain()
+{
+    QVERIFY(editorRebuildsRange(/*rangeEdited=*/false, /*wasLog=*/true, /*isLog=*/false));
+    QVERIFY(!editorRebuildsRange(true, true, false));    // what was typed stands
+    QVERIFY(!editorRebuildsRange(false, false, true));   // into Log: the editor's floor stands
+    QVERIFY(!editorRebuildsRange(false, true, true));
+    QVERIFY(!editorRebuildsRange(false, false, false));
+}
+
 void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()
 {
     // Local in mJy, then Remote: the session's range is in the file's unit.

@@ -3662,21 +3662,26 @@ void vtkWindowCube::applyColorMapByName(const QString &name, bool keepRange)
     }
 
     // Mirror to the remote renderer when SSR is active so the volume
-    // colours stay in sync with the user's pick. Re-push threshold
-    // first so the rebuilt opacity TF uses the latest slider value
+    // colours stay in sync with the user's pick.
+    this->sendRemoteVolumeLut(name);
+
+    // Linked views: mirror the colour (map + volume stretch) to linked cubes.
+    if (this->m_linkViews && !this->m_applyingLinkedUpdate)
+        this->broadcastLinkedColour();
+}
+
+void vtkWindowCube::sendRemoteVolumeLut(const QString &name)
+{
+    // Re-push the threshold first so the rebuilt opacity TF uses the latest slider value
     // (same defensive pattern as applyVolumeBlendMode).
     this->resendThresholdToRemote();
     QVariantMap cmd;
     cmd[u"type"_s] = u"set_lut"_s;
     cmd[u"name"_s] = name;
     this->sendRemoteRenderStateCommand(cmd);
-    // set_lut returns the backend to its own linear LUT: on another scale the
-    // functions go again, after it.
+    // set_lut returns the backend to its own linear LUT: on another scale, or over a range
+    // of the view's, the functions go again, after it.
     this->pushVolumeTransferFunctionsToRemote();
-
-    // Linked views: mirror the colour (map + volume stretch) to linked cubes.
-    if (this->m_linkViews && !this->m_applyingLinkedUpdate)
-        this->broadcastLinkedColour();
 }
 
 void vtkWindowCube::setVolumeInterpolation(vtkVolumeProperty *property, int blendMode)
@@ -8468,7 +8473,6 @@ void vtkWindowCube::updateDataStatePanel()
         return;
 
     auto *cubeImage = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-    constexpr QLatin1StringView origin{ "Remote" };
     QString representation;
     {
         const std::array<int, 6> fullExtent = { 0,
@@ -8505,9 +8509,8 @@ void vtkWindowCube::updateDataStatePanel()
     const QString degenerateSummary = this->remoteDegenerateAxesSummary;
 
     // Compact badge: where the 3-D view is drawn + resolution state + refinement
-    // mode. The data's origin ("Remote": it lives on the backend) is in the
-    // tooltip: in the badge it read as the rendering mode, and said "Remote"
-    // while the view was drawn here or waiting for a backend slot.
+    // mode. The data's origin (which backend holds it, on this machine or remote)
+    // is in the tooltip: in the badge it read as the rendering mode.
     const QString drawn = this->m_effectiveRenderMode == RenderMode::Remote
             ? u"Remote"_s
             : (!this->m_remoteQueueStatus.isEmpty() ? u"Local, queued for remote"_s
@@ -8537,10 +8540,11 @@ void vtkWindowCube::updateDataStatePanel()
 
     // Full provenance in tooltip.
     QString tip =
-            u"3-D view drawn: %8\nData: %1 backend\nResolution: %2\nRefinement: %3\n"
+            u"3-D view drawn: %8\n%1\nResolution: %2\nRefinement: %3\n"
             u"Loaded: %4\nDataset: %5\nWCS frame: %6\nSpectral axis: %7\n"
             u"Probe/profile: loaded block only"_s
-                    .arg(origin, representation, refinement, loadedBounds, datasetBounds,
+                    .arg(CubeLodStatus::dataOriginText(this->backendIsLocal()), representation,
+                         refinement, loadedBounds, datasetBounds,
                          this->currentWcsFrameLabel(), this->spectralAxisTitle(),
                          this->m_effectiveRenderMode == RenderMode::Remote
                                  ? u"on the backend's GPU"_s
@@ -8873,36 +8877,61 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     // lutVolume was already updated and rebuilt by the dialog.
     // Remember the stretch, then re-derive the CTF from the
     // (already-stretched) member LUT and re-render.
+    const bool wasLog = this->m_volumeScaleMode == LutScale::Mode::Log;
     const bool scaleChanged =
             this->m_volumeScaleMode != editor->scaleMode()
             || this->m_volumeScaleGamma
                        != editor->scaleGamma();
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
-    this->m_volumeLutUserRange = true;
+    // A stretch chosen here is the user's: the masked view's Sqrt does not replace it.
+    if (scaleChanged)
+        this->m_defaultScalePlain = false;
+    // The editor rewrites the table whatever was edited: only a Min or Max typed, dragged
+    // or reset in it is the user's range (#1134, as on the 2-D panes).
+    const bool rangeEdited = editor->rangeEdited();
     {
         const double *table = this->lutVolume->GetTableRange();
-        this->m_volumeTypedRange = LutScale::typedRange(
-                this->m_volumeScaleMode, this->m_volumeTypedRange, table[0], table[1]);
+        const auto typed = LutScale::typedRange(this->m_volumeScaleMode, this->m_volumeTypedRange,
+                                                table[0], table[1]);
+        const visivo::defmask::HeldRange held = visivo::defmask::editorApplied(
+                { this->m_volumeLutUserRange, this->m_volumeRangeIsDefault,
+                  this->m_defaultVolumeRangeApplied,
+                  { this->m_volumeTypedRange[0], this->m_volumeTypedRange[1] } },
+                rangeEdited, { typed[0], typed[1] });
+        this->m_volumeLutUserRange = held.own;
+        this->m_volumeRangeIsDefault = held.isDefault;
+        this->m_defaultVolumeRangeApplied = held.defaultApplied;
+        this->m_volumeTypedRange = { held.typed.first, held.typed.second };
     }
-    this->m_volumeRangeIsDefault = false;
-    this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
+    const std::string name = this->lutVolume->GetObjectName();
+    const QString mapName = QString::fromStdString(name);
+    if (visivo::defmask::editorRebuildsRange(rangeEdited, wasLog,
+                                             this->m_volumeScaleMode == LutScale::Mode::Log)) {
+        if (!this->buildVolumeLutOverOwnRange(mapName))
+            this->applyVolumeLutToPipeline(mapName);
+        editor->showLutRange();
+    }
     if (scaleChanged)
         QTimer::singleShot(0, this, [this]() {
             // The editor built the colours over its own range.
             this->onVolumeScaleChanged(/*rebuildColours=*/false);
         });
-    const std::string name = this->lutVolume->GetObjectName();
     ColorMaps::SetColorTransferFunction(this->lutVolume,
                                         this->volumeColorTransferFunction);
     this->volumeColorTransferFunction->SetObjectName(name);
-    this->m_activeColorMapName = QString::fromStdString(name);
+    this->m_activeColorMapName = mapName;
     this->refreshVolumeColorbar();
     this->applyCube3dMode();
-    // A remote view draws with the editor's Min/Max too
-    // (a scale change pushes them from updateCube).
-    if (!scaleChanged)
-        this->pushVolumeTransferFunctionsToRemote();
+    // A remote view follows too (a scale change sends from onVolumeScaleChanged). With no
+    // range of the view's, a Linear one draws with the backend's own LUT, which takes the
+    // map by name; else it takes the colours built here.
+    if (!scaleChanged) {
+        if (this->m_volumeScaleMode == LutScale::Mode::Linear && !this->m_volumeLutUserRange)
+            this->sendRemoteVolumeLut(mapName);
+        else
+            this->pushVolumeTransferFunctionsToRemote();
+    }
     // Keep the sidebar combo in sync (without re-triggering applyColorMapByName)
     if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr)
         visivo::colourmap::show(combo, this->m_activeColorMapName);
@@ -11294,8 +11323,11 @@ void vtkWindowCube::showPaneLUTCustomizer()
     if (!m_paneLutCustomizer) {
         m_paneLutCustomizer = new LUTCustomizerDialog(this);
         QObject::connect(m_paneLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
-            if (m_paneLutCustomizer)
-                this->onPaneLutEdited(m_paneLutCustomizer->editor(), m_paneLutTarget);
+            if (!m_paneLutCustomizer)
+                return;
+            // The window holds what it applies: no rebinding under it.
+            const QScopedValueRollback<bool> editing(m_paneLutDialogEditing, true);
+            this->onPaneLutEdited(m_paneLutCustomizer->editor(), m_paneLutTarget);
         });
     }
     m_paneLutTarget = pv;
@@ -11304,6 +11336,39 @@ void vtkWindowCube::showPaneLUTCustomizer()
     m_paneLutCustomizer->show();
     m_paneLutCustomizer->raise();
     m_paneLutCustomizer->activateWindow();
+}
+
+void vtkWindowCube::rebindPaneLutEditors(Pane2DView *pane)
+{
+    // As rebindSliceLutEditors for the slice: an open editor on this pane shows its new map,
+    // scale and range, or its Apply would put the old ones back (#1130). A pane emptied with
+    // its product lets the editors release the pixels they hold.
+    vtkImageData *image = pane->imageData();
+    const bool emptied = !image || image->GetNumberOfPoints() <= 1;   // the placeholder
+    if (this->m_lutPanel && this->m_lutPanelBound == LutPanelTarget::Pane
+        && this->m_lutPanelPane == pane) {
+        if (emptied) {
+            this->m_lutPanel->editor()->unbind();
+            this->m_lutPanelBound = LutPanelTarget::None;
+            this->m_lutPanelImage = nullptr;
+            this->m_lutPanelLut = nullptr;
+        } else {
+            // It holds off during its own edit.
+            this->bindLutPanel(/*force=*/true, LutPanelTarget::Pane);
+        }
+    }
+    if (this->m_paneLutDialogEditing || !this->m_paneLutCustomizer
+        || this->m_paneLutTarget != pane)
+        return;
+    if (emptied || !this->m_paneLutCustomizer->isVisible()) {
+        if (emptied)
+            this->m_paneLutCustomizer->close();
+        this->m_paneLutCustomizer->editor()->unbind();   // opening it binds it again
+        return;
+    }
+    this->m_paneLutCustomizer->init(pane->imageData(), pane->lookupTable(), pane->scale(),
+                                    pane->gamma());
+    this->refreshValueUnits();
 }
 
 void vtkWindowCube::updateDisplaySectionForActivePane()
@@ -12913,6 +12978,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
             }
             propagatePaneRangeWithinWindow(slot);   // range-only: cheap on a live drag
         });
+        QObject::connect(pv, &Pane2DView::tableChanged, this,
+                         [this, pv]() { this->rebindPaneLutEditors(pv); });
         QObject::connect(pv, &Pane2DView::lutChanged, this, [this, slot]() {
             if (m_paneViews[slot] && m_paneViews[slot]->hasComposite())
                 this->queuePaneComposite(slot);

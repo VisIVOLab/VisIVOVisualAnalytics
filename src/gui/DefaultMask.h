@@ -181,6 +181,36 @@ inline std::optional<Range> keptRange(bool ownRange, const Range &range)
     return std::nullopt;
 }
 
+/// What the 3-D view knows of its colour range: whether it holds one of its own (else
+/// the data's min..max), whether that one is only a default, whether a default may
+/// still be taken, and the Min..Max behind it.
+struct HeldRange
+{
+    bool own{ false };
+    bool isDefault{ false };
+    bool defaultApplied{ false };
+    Range typed{ 0.0, 0.0 };
+};
+
+/// Apply in the 3-D colour editor (#1134). Only a Min or Max typed, dragged or reset
+/// there (``rangeEdited``) makes the range, ``edited``, the user's own; a colour map
+/// or a scale chosen there leaves the view's range as it was: the data's, a default,
+/// or the one typed before.
+inline HeldRange editorApplied(const HeldRange &before, bool rangeEdited, const Range &edited)
+{
+    if (!rangeEdited)
+        return before;
+    return { true, false, true, edited };
+}
+
+/// Whether such an Apply builds the view's range again instead of keeping the editor's
+/// table: leaving Log without an edit of Min or Max, its fields may still hold the Log
+/// floor where the range had a Min <= 0.
+inline bool editorRebuildsRange(bool rangeEdited, bool wasLog, bool isLog)
+{
+    return !rangeEdited && wasLog && !isLog;
+}
+
 /// Whether a view's default range, taken earlier, gives way to ``incoming``: the
 /// range on the view is only a default (not typed: applying one marks the view
 /// as having a range of its own, ``rangeIsDefault`` says it was only that) and a

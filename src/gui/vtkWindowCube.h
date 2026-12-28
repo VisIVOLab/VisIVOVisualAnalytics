@@ -591,7 +591,9 @@ private slots:
     /// changed from outside them (a pick, a range set in code): the volume's floating
     /// ("Open in window") one, and both of the slice's.
     void rebindVolumeLutDialog();
+    void sendRemoteVolumeLut(const QString &name);
     void rebindSliceLutEditors();
+    void rebindPaneLutEditors(Pane2DView *pane);
     /// The status bar's word while the 3-D pane shows a Local isosurface of a sampled
     /// copy of the cube (#1124), else empty.
     QString isoSamplingOnScreen() const;
@@ -1952,6 +1954,7 @@ protected:
     QPointer<LUTCustomizerDialog> lutCustomizer3D; ///< 3D volume LUT editor
     QPointer<LUTCustomizerDialog> m_paneLutCustomizer;  ///< §5.2: per-pane (Pane2DView) LUT editor
     QPointer<Pane2DView> m_paneLutTarget;               ///< the pane the dialog is editing
+    bool m_paneLutDialogEditing{ false };               ///< its own Apply is being answered
 
     // The colour map editor as a panel under the panes. One editor, bound to what
     // the active pane shows: the 2-D slice or moment, a product pane, or the 3-D

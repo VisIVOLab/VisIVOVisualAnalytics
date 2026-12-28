@@ -2,8 +2,9 @@
 #define CUBE_LOD_STATUS_H
 // CubeLodStatus.h
 // The sentences the cube viewer shows about what its 3-D view is drawn from
-// (issues #320, #321 and #1124): which preview it holds, where a refined box
-// adds finer detail, and when the isosurface is of a sampled copy. Pure, so the
+// (issues #320, #321, #1124 and #1132): which preview it holds, where a refined box
+// adds finer detail, when the isosurface is of a sampled copy, and which backend holds
+// the data. Pure, so the
 // wording is unit-tested (tests/test_cube_lod_assembly.cpp) and stays the same
 // in the status line, the data-state badge and the documentation.
 
@@ -93,6 +94,14 @@ inline QString surfaceStep(const std::array<int, 3> &stride)
     if (x == y && y == z)
         return QString::number(x);
     return u"%1\u00d7%2\u00d7%3"_s.arg(x).arg(y).arg(z);
+}
+
+/// The data badge's tooltip line on which backend holds the data (#1132). Not where the
+/// 3-D view is drawn: that is the line above it.
+inline QString dataOriginText(bool backendIsLocal)
+{
+    using namespace Qt::StringLiterals;
+    return backendIsLocal ? u"Data: local backend (this machine)"_s : u"Data: remote backend"_s;
 }
 
 /// The status bar's word on a sampled isosurface, in the place of the data's

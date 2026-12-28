@@ -406,8 +406,8 @@ such cut, and the colour range (*Min* and *Max* in the LUT editor) starts from
 the noise floor to the brightest connected emission rather than to the cube's
 maximum. A cube with Gaussian noise, or one whose brightest voxel is a real
 source, starts as before. A threshold or a range you set yourself is never
-replaced; a new colour map or *Reset* in the LUT editor goes back to the
-data's minimum and maximum.
+replaced; *Reset* in the LUT editor puts Min or Max back on the data's
+extreme.
 
 #### The default mask of a line cube
 
@@ -474,7 +474,9 @@ keeps the switch where it is, and a threshold or range you typed with it.
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
   first colour, above Max the last. It is independent of the threshold, and
-  picking another colour map leaves it as it is.
+  picking another colour map leaves it as it is. In the LUT editor only a Min
+  or Max you type, drag or reset makes the range yours: a colour map or a scale
+  applied there leaves a range the view started with as it was.
 - Colour bar (a strip of bars right of the box, on a plate over the 3-D view): spans Min
   to Max, titled with `BUNIT`, with a notch at the threshold and the part below
   it dimmed. In Isosurface mode the surface is one colour, so the bar shows the

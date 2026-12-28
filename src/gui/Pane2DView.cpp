@@ -373,6 +373,7 @@ void Pane2DView::setImageData(vtkImageData *img, double lo, double hi,
         LutScale::setRange(m_lut, dest, lo, hi);   // the pane's own range, kept
     }
     m_lut->Modified();
+    emit tableChanged();
     // Do NOT fit here — the caller calls fit() once it has set the colormap.
 }
 
@@ -433,6 +434,7 @@ void Pane2DView::rebuildLut()
     }
     m_lut->SetNanColor(0., 0., 0., 0.);   // masked pixels stay transparent through rebuilds
     m_lut->Modified();
+    emit tableChanged();
 }
 
 void Pane2DView::setComposite(vtkImageData *rgba)
@@ -606,6 +608,7 @@ void Pane2DView::adoptLutState(const QString &name, LutScale::Mode scale, double
     m_scale = scale;
     m_gamma = gamma;
     m_lutInitialized = true;
+    rebuildLut();          // the same table, inverted when the pane is
     this->refitForLut();   // range/colorbar may have changed in the dialog
     emit lutChanged();
 }
@@ -636,6 +639,7 @@ void Pane2DView::setRange(double lo, double hi)
     LutScale::setRange(m_lut, m_scale, lo, hi);   // authoritative — mapper + colorbar honor THIS
     m_lut->Modified();
     this->refitForLut();
+    emit tableChanged();
     emit rangeChanged(eff[0], eff[1]);
 }
 

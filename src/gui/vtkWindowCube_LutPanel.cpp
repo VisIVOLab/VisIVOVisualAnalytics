@@ -252,7 +252,6 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
         }
         break;
     case LutPanelTarget::Pane:
-        this->m_paneLutTarget = pane;
         editor->init(image, lut, pane->scale(), pane->gamma());
         break;
     case LutPanelTarget::Field:
