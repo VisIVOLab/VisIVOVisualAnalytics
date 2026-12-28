@@ -624,6 +624,7 @@ set(PROJECT_SOURCES
         src/gui/PublicationFigureSpec.h
         src/vtk/RenderExport.cpp
         src/vtk/RenderExport.h
+        src/vtk/IsoSurfaceLook.h
         src/gui/BusyStatus.cpp
         src/gui/BusyStatus.h
         src/gui/BusyTracker.h

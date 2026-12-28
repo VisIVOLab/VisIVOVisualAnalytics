@@ -45,6 +45,7 @@
 #include "app/BackendClient.h"
 #include "app/DiagnosticsManager.h"
 #include "app/ThemeManager.h"
+#include "vtk/IsoSurfaceLook.h"
 #include "vtkInteractorStyleProfile.h"
 #include "vtkLegendScaleActorWCS.h"
 #include "wcs.h"
@@ -1100,7 +1101,9 @@ void vtkWindowCube::setupCubeRenderer()
     isosurfaceMapper->SetInputConnection(this->isosurfaceFilter->GetOutputPort());
     isosurfaceMapper->ScalarVisibilityOff();
     this->isosurface->SetMapper(isosurfaceMapper);
-    this->isosurface->GetProperty()->SetColor(1., 0.5, 1.);
+    this->isosurface->GetProperty()->SetColor(visivo::isolook::kColour[0],
+                                             visivo::isolook::kColour[1],
+                                             visivo::isolook::kColour[2]);
     // Isosurface visibility managed by scheduleIsosurfaceRecompute / setCubeRenderModeLocally
 
     // Volume

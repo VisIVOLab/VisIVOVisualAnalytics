@@ -3,6 +3,8 @@ level (issue #1109). It took the colour map's colour at the level, which is near
 black for the low levels of most maps."""
 from __future__ import annotations
 
+import io
+
 import numpy as np
 import pytest
 
@@ -78,3 +80,64 @@ def test_a_low_level_is_drawn_lit_and_bright():
     r, g, b = (int(c) for c in rgb[50, 50, :3])
     window.Finalize()
     assert r > 180 and b > 180 and 0.35 * r < g < 0.65 * r, (r, g, b)
+
+
+def test_the_surface_is_lit_as_the_desktops_is():
+    """The values of ``src/vtk/IsoSurfaceLook.h``: the headlight alone, no
+    highlight, and point normals from the data's gradient (issue #1113)."""
+    s = _session(0.5)
+    s._iso_filter.Update()
+    assert s._iso_filter.GetOutput().GetNumberOfPolys() > 0
+    assert s._iso_filter.GetOutput().GetPointData().GetNormals() is not None
+    prop = s._iso_actor.GetProperty()
+    assert (prop.GetAmbient(), prop.GetDiffuse(), prop.GetSpecular()) == (0.0, 1.0, 0.0)
+
+
+#: The mean colour of the surface below as the desktop draws it, measured and
+#: pinned by ``tests/test_iso_surface_look.cpp``.
+DESKTOP_SURFACE_MEAN = (163.9, 81.9, 163.9)
+
+
+def _textured_blob() -> np.ndarray:
+    """A blob with structure a few voxels across, as noise is: smooth and faceted
+    normals light it very differently (163.9 and 183.5). The same formula as the
+    desktop test's."""
+    k, j, i = np.mgrid[0:48, 0:48, 0:48]
+    r2 = (i - 23.5) ** 2 + (j - 23.5) ** 2 + (k - 23.5) ** 2
+    return (np.exp(-r2 / 162.0)
+            + 0.15 * np.sin(2.1 * i) * np.sin(2.3 * j) * np.sin(2.7 * k)).astype(np.float32)
+
+
+@pytest.mark.skipif(not _can_render(), reason="needs macOS with a logged-in user, or "
+                                           "VISIVO_TEST_EGL_RENDER=1 on a GPU host")
+async def test_the_remote_frame_has_the_desktops_brightness(tmp_path):
+    from PIL import Image
+    from astropy.io import fits
+
+    path = tmp_path / "blob.fits"
+    fits.PrimaryHDU(_textured_blob()).writeto(path)
+    session = RenderSession("look", str(path))
+    await session.initialize()
+    try:
+        for command in (
+                {"type": "resize", "width": 400, "height": 400},
+                {"type": "set_show_outline", "visible": False},
+                {"type": "set_show_axes", "visible": False},
+                {"type": "set_cutting_plane", "visible": False},
+                {"type": "set_cube_render_mode", "mode": "isosurface"},
+                {"type": "set_threshold", "value": 0.2},
+                {"type": "set_camera", "position": [23.5, 23.5, 173.5],
+                 "focal_point": [23.5, 23.5, 23.5], "view_up": [0, 1, 0],
+                 "view_angle": 30.0}):
+            await session.apply_command(command)
+        # What the view draws (bottom-up RGBA), then the JPEG sent to the client.
+        drawn, _ = await session.render_rgb_frame()
+        drawn = drawn[::-1, :, :3].copy()
+        jpeg = np.asarray(Image.open(io.BytesIO(await session.render_frame())).convert("RGB"))
+    finally:
+        await session.close()
+    surface = drawn.astype(int).sum(axis=2) > 40
+    assert surface.sum() > 10000
+    assert drawn[surface].mean(axis=0) == pytest.approx(DESKTOP_SURFACE_MEAN, abs=4.0)
+    # The encoding takes nothing away: the same pixels, a level or two apart.
+    assert jpeg[surface].mean(axis=0) == pytest.approx(DESKTOP_SURFACE_MEAN, abs=4.0)

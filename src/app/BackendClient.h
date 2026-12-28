@@ -1050,6 +1050,7 @@ struct BackendIsosurfaceSurface
     int numPolys{ 0 };
     QByteArray pointsData;    ///< float32 xyz, cube voxel coordinates
     QByteArray polysData;     ///< int32 VTK polygon connectivity
+    QByteArray normalsData;   ///< int8 xyz per point, x127; empty from an older backend
 };
 
 struct BackendIsosurfaceResult
@@ -1061,6 +1062,7 @@ struct BackendIsosurfaceResult
     int numPolys{ 0 };
     QByteArray pointsData;
     QByteArray polysData;
+    QByteArray normalsData;
     /// Every surface, ascending by level; one for a single threshold. An
     /// older backend sends none: the first-surface fields are then the only one.
     QVector<BackendIsosurfaceSurface> surfaces;

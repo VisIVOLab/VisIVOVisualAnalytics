@@ -4118,6 +4118,11 @@ BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonOb
         result.polysData = decodePayload(object, QStringLiteral("polys_base64"),
                                          QStringLiteral("compression"), result.error);
     }
+    // An older backend sends none: decoding the missing field would be an error.
+    if (result.error.isEmpty() && object.contains(QStringLiteral("normals_base64"))) {
+        result.normalsData = decodePayload(object, QStringLiteral("normals_base64"),
+                                           QStringLiteral("compression"), result.error);
+    }
     const QJsonArray surfaces = object.value(QStringLiteral("levels")).toArray();
     for (const QJsonValue &entry : surfaces) {
         if (!result.error.isEmpty())
@@ -4132,6 +4137,10 @@ BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonOb
         if (result.error.isEmpty()) {
             surface.polysData = decodePayload(o, QStringLiteral("polys_base64"),
                                               QStringLiteral("compression"), result.error);
+        }
+        if (result.error.isEmpty() && o.contains(QStringLiteral("normals_base64"))) {
+            surface.normalsData = decodePayload(o, QStringLiteral("normals_base64"),
+                                                QStringLiteral("compression"), result.error);
         }
         result.surfaces.append(surface);
     }

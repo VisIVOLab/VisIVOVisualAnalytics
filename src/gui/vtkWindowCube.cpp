@@ -17,6 +17,7 @@
 #include "CubeWcsUtil.h"
 #include "vtk/RayVoxelPick.h"
 #include "vtk/CubeAxesEdgeOnVtk.h"
+#include "vtk/IsoSurfaceLook.h"
 #include "BoxAxisTicks.h"
 #include "CubeViewportGeometry.h"
 #include "ViewResetKey.h"
@@ -733,15 +734,7 @@ AsyncIsosurfaceResult computeIsosurface(vtkSmartPointer<vtkImageData> image, dou
         levels << isoValue;
     const bool several = levels.size() > 1;
     for (const double level : levels) {
-        vtkNew<vtkFlyingEdges3D> filter;
-        filter->SetInputData(image);
-        filter->SetValue(0, level);
-        filter->ComputeNormalsOff();
-        filter->ComputeGradientsOff();
-        filter->Update();
-
-        vtkSmartPointer<vtkPolyData> mesh = vtkSmartPointer<vtkPolyData>::New();
-        mesh->ShallowCopy(filter->GetOutput());
+        const vtkSmartPointer<vtkPolyData> mesh = visivo::isolook::surface(image, level);
         if (!several) {
             result.mesh = mesh;
         } else if (mesh->GetNumberOfPolys() > 0) {
@@ -804,49 +797,6 @@ vtkSmartPointer<vtkImageData> decodeRemoteVolume(const QByteArray &data, int wid
     return image;
 }
 
-
-vtkSmartPointer<vtkPolyData> decodeRemoteIsosurface(const QByteArray &pointsData,
-                                                    const QByteArray &polysData, int numPoints,
-                                                    int numPolys)
-{
-    if (numPoints <= 0 || numPolys <= 0) {
-        return vtkSmartPointer<vtkPolyData>::New();
-    }
-
-    const qsizetype expectedPointsBytes =
-            static_cast<qsizetype>(numPoints) * 3 * static_cast<qsizetype>(sizeof(float));
-    const qsizetype expectedPolysBytes =
-            static_cast<qsizetype>(numPolys) * 4 * static_cast<qsizetype>(sizeof(qint32));
-    if (pointsData.size() != expectedPointsBytes || polysData.size() != expectedPolysBytes) {
-        return nullptr;
-    }
-
-    vtkNew<vtkFloatArray> pointArray;
-    pointArray->SetNumberOfComponents(3);
-    pointArray->SetNumberOfTuples(numPoints);
-    std::memcpy(pointArray->GetVoidPointer(0), pointsData.constData(),
-                static_cast<std::size_t>(expectedPointsBytes));
-
-    vtkNew<vtkPoints> points;
-    points->SetData(pointArray);
-
-    const auto *rawPolys = reinterpret_cast<const qint32 *>(polysData.constData());
-    vtkNew<vtkIdTypeArray> legacyCells;
-    legacyCells->SetNumberOfValues(static_cast<vtkIdType>(numPolys) * 4);
-    for (vtkIdType i = 0; i < legacyCells->GetNumberOfValues(); ++i) {
-        legacyCells->SetValue(i, static_cast<vtkIdType>(rawPolys[i]));
-    }
-
-    vtkNew<vtkCellArray> cells;
-    cells->ImportLegacyFormat(legacyCells);
-
-    vtkSmartPointer<vtkPolyData> mesh = vtkSmartPointer<vtkPolyData>::New();
-    mesh->SetPoints(points);
-    mesh->SetPolys(cells);
-    mesh->BuildCells();
-    mesh->BuildLinks();
-    return mesh;
-}
 
 // Pick a downsample factor that brings the preview voxel count into the
 // caller's MB target. All voxels are float32 (4 bytes) so the math is
@@ -1031,8 +981,9 @@ AsyncIsosurfaceResult fetchRemoteIsosurface(const QString &backendUrl, const QSt
         return result;
     }
 
-    result.mesh = decodeRemoteIsosurface(response.pointsData, response.polysData, response.numPoints,
-                                         response.numPolys);
+    result.mesh = visivo::isolook::fromPayload(response.pointsData, response.polysData,
+                                               response.normalsData, response.numPoints,
+                                               response.numPolys);
     if (!result.mesh) {
         result.errorMessage = u"Invalid remote isocontour payload."_s;
         return result;
@@ -1041,8 +992,9 @@ AsyncIsosurfaceResult fetchRemoteIsosurface(const QString &backendUrl, const QSt
     // the first-surface mesh above is then all there is).
     if (!levels.isEmpty() && !response.surfaces.isEmpty()) {
         for (const auto &surface : response.surfaces) {
-            auto mesh = decodeRemoteIsosurface(surface.pointsData, surface.polysData,
-                                               surface.numPoints, surface.numPolys);
+            auto mesh = visivo::isolook::fromPayload(surface.pointsData, surface.polysData,
+                                                     surface.normalsData, surface.numPoints,
+                                                     surface.numPolys);
             if (!mesh) {
                 result.errorMessage = u"Invalid remote isocontour payload."_s;
                 result.mesh = nullptr;
@@ -18368,17 +18320,9 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
 
     QElapsedTimer actorTimer;
     actorTimer.start();
-    vtkNew<vtkPolyDataMapper> mapper;
-    mapper->SetInputData(displayMesh);
-    mapper->ScalarVisibilityOff();
-
-    vtkNew<vtkActor> newActor;
-    newActor->SetMapper(mapper);
-    if (this->currentIsosurfaceActor) {
-        newActor->GetProperty()->DeepCopy(this->currentIsosurfaceActor->GetProperty());
-    } else {
-        newActor->GetProperty()->SetColor(1., 0.5, 1.);
-    }
+    const vtkSmartPointer<vtkActor> newActor = visivo::isolook::actor(
+            displayMesh,
+            this->currentIsosurfaceActor ? this->currentIsosurfaceActor->GetProperty() : nullptr);
 
     auto *renderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer();
     if (this->currentIsosurfaceActor && renderer->HasViewProp(this->currentIsosurfaceActor)) {
@@ -18391,12 +18335,7 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
     this->removeIsoExtraActors();
     this->currentIsosurfaceActor = newActor;
     for (int i = 1; i < result.levelMeshes.size(); ++i) {
-        vtkNew<vtkPolyDataMapper> extraMapper;
-        extraMapper->SetInputData(toDisplay(result.levelMeshes[i]));
-        extraMapper->ScalarVisibilityOff();
-        vtkNew<vtkActor> extra;
-        extra->SetMapper(extraMapper);
-        this->m_isoExtraActors << vtkSmartPointer<vtkActor>(extra);
+        this->m_isoExtraActors << visivo::isolook::actor(toDisplay(result.levelMeshes[i]));
     }
     if (this->isoLevelsActive()) {
         // Which level each surface is: the backend leaves out a level that cuts

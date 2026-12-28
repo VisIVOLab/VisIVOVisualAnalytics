@@ -24,6 +24,7 @@ from ._common import (  # noqa: F401
     _b64i32,
     _b64f32_compressed,
     _b64i32_compressed,
+    _b64u8_compressed,
     _finite_range,
     _integrated_spacing,
     scaled_f32,
@@ -190,13 +191,18 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
     for value, mesh in meshes:
         pts = vtk_to_numpy(mesh.GetPoints().GetData()).astype(np.float32).reshape(-1)
         polys = vtk_to_numpy(mesh.GetPolys().GetData()).astype(np.int32)
+        # One signed byte per component: a direction for the shading needs no
+        # more, and floats (which hardly compress) would be most of the answer.
+        normals = np.rint(vtk_to_numpy(mesh.GetPointData().GetNormals()) * 127.0).astype(np.int8)
         pts_compression, pts_b64 = _b64f32_compressed(pts)
         _polys_compression, polys_b64 = _b64i32_compressed(polys)
+        _normals_compression, normals_b64 = _b64u8_compressed(normals.view(np.uint8), level=1)
         encoded.append({
             "value": value,
             "compression": pts_compression,
             "points_base64": pts_b64,
             "polys_base64": polys_b64,
+            "normals_base64": normals_b64,
             "num_points": int(mesh.GetNumberOfPoints()),
             "num_polys": int(mesh.GetNumberOfPolys()),
         })
@@ -206,6 +212,7 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
         "compression": first["compression"],
         "points_base64": first["points_base64"],
         "polys_base64": first["polys_base64"],
+        "normals_base64": first["normals_base64"],
         "num_points": first["num_points"],
         "num_polys": first["num_polys"],
         "levels": encoded,
@@ -233,7 +240,9 @@ def _flying_edges(vtk, cube: np.ndarray, stride: tuple[int, int, int], threshold
     contour = vtk.vtkFlyingEdges3D()
     contour.SetInputConnection(image_import.GetOutputPort())
     contour.SetValue(0, threshold)
-    contour.ComputeNormalsOff()
+    # Point normals from the data's gradient, as the render session's surface
+    # has them: the desktop lights this mesh as Remote and VR light theirs (#1113).
+    contour.ComputeNormalsOn()
     contour.ComputeGradientsOff()
     contour.Update()
     mesh = vtk.vtkPolyData()

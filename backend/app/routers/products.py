@@ -326,8 +326,8 @@ async def isosurface_product(
         levels = request.resolved_levels()
         # "budget": a surface cached before it was bounded (ISO_MAX_POLYS), or
         # before an answer carried one surface per level (2), is not served again.
-        # (3: blanks no longer give NaN vertices.)
-        iso_cache_params = {"levels": levels, "budget": 3}
+        # (3: blanks no longer give NaN vertices. 4: the points carry normals.)
+        iso_cache_params = {"levels": levels, "budget": 4}
         mask = None if request.mask is None else request.mask.model_dump()
         if mask is not None:
             digest = hashlib.sha256(mask["data_base64"].encode("ascii")).hexdigest()
