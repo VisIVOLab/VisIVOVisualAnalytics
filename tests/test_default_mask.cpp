@@ -6,6 +6,8 @@
 #include "BackendClient.h"
 #include "ColourBarLayout.h"
 #include "DefaultMask.h"
+#include "LutLogFloor.h"
+#include "LutScale.h"
 #include "RemoteLevels.h"
 
 #include <QDir>
@@ -681,13 +683,54 @@ void TestDefaultMask::anEditorApplyWithoutMinOrMaxLeavesTheRangeAsItWas()
     }
 }
 
-void TestDefaultMask::leavingLogWithoutAnEditBuildsTheViewsRangeAgain()
+void TestDefaultMask::anApplyWithoutARangeEditKeepsTheViewsRangeInEveryScale()
 {
-    QVERIFY(editorRebuildsRange(/*rangeEdited=*/false, /*wasLog=*/true, /*isLog=*/false));
-    QVERIFY(!editorRebuildsRange(true, true, false));    // what was typed stands
-    QVERIFY(!editorRebuildsRange(false, false, true));   // into Log: the editor's floor stands
-    QVERIFY(!editorRebuildsRange(false, true, true));
-    QVERIFY(!editorRebuildsRange(false, false, false));
+    using Mode = LutScale::Mode;
+    using Table = std::array<double, 2>;
+    const Mode modes[] = { Mode::Linear, Mode::Log, Mode::Sqrt, Mode::Square, Mode::Power };
+    // The range the view holds: a negative Min, a small positive one, the default mask's.
+    const Table views[] = { { -0.5, 8.76 }, { 8.76e-6, 8.76 }, { 0.00118, 0.0448 } };
+    const double editorFloor = 0.0025;   // above the Min of each, as a 1st percentile can be
+
+    for (const Table &view : views) {
+        // The table after a map-only Apply: the editor writes it over the fields (the table
+        // it opened on), raised on Log, and the window then builds the view's range again.
+        const auto apply = [&](const Table &fields, Mode to) {
+            Table table = fields;
+            if (to == Mode::Log)
+                table[0] = visivo::raisedToLogFloor(table[0], editorFloor);
+            if (editorRebuildsRange(/*rangeEdited=*/false))
+                table = LutScale::rangeFor(to, view[0], view[1]);
+            return table;
+        };
+        for (const Mode from : modes) {
+            for (const Mode to : modes) {
+                const Table before = LutScale::rangeFor(from, view[0], view[1]);
+                const Table after = apply(before, to);
+                QCOMPARE(after, LutScale::rangeFor(to, view[0], view[1]));
+                // A second Apply, and the way back: the Min the view had, a negative one too.
+                QCOMPARE(apply(after, to), after);
+                QCOMPARE(apply(after, from), before);
+            }
+        }
+    }
+    QVERIFY(!editorRebuildsRange(/*rangeEdited=*/true));   // what was typed stands
+}
+
+void TestDefaultMask::theEditorsLogFloorIsNotTheViewsMin()
+{
+    // The view's Log table starts at its own positive Min; the editor's Apply raises that
+    // Min to its floor (the 1st percentile of the positive samples), higher on such data.
+    QCOMPARE(LutScale::rangeFor(LutScale::Mode::Log, 8.76e-6, 8.76)[0], 8.76e-6);
+    QCOMPARE(visivo::raisedToLogFloor(8.76e-6, 0.0011), 0.0011);
+    // With a Min <= 0 the view's floor is six decades under the Max.
+    QCOMPARE(LutScale::rangeFor(LutScale::Mode::Log, -0.5, 8.76)[0],
+             LutScale::positiveFloor(8.76));
+    // The fields show the view's range again after the Apply, so the editor has no Min of
+    // its own to give back when the scale next leaves Log.
+    visivo::LutLogFloor floor;
+    floor.applied(8.76e-6, 0.0011);
+    QVERIFY(!floor.restore(8.76e-6).has_value());
 }
 
 void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()

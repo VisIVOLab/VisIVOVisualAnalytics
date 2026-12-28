@@ -204,11 +204,13 @@ inline HeldRange editorApplied(const HeldRange &before, bool rangeEdited, const 
 }
 
 /// Whether such an Apply builds the view's range again instead of keeping the editor's
-/// table: leaving Log without an edit of Min or Max, its fields may still hold the Log
-/// floor where the range had a Min <= 0.
-inline bool editorRebuildsRange(bool rangeEdited, bool wasLog, bool isLog)
+/// table: always without an edit of Min or Max, whatever the scale before and after.
+/// The editor writes its table over what its fields show, and in Log it raises them to a
+/// floor of its own (the 1st percentile of the positive samples), above the Min the view
+/// holds (#1140); left there by an earlier Apply, that floor is not the view's Min either.
+inline bool editorRebuildsRange(bool rangeEdited)
 {
-    return !rangeEdited && wasLog && !isLog;
+    return !rangeEdited;
 }
 
 /// Whether a view's default range, taken earlier, gives way to ``incoming``: the

@@ -4461,6 +4461,9 @@ protected:
     /// The volume's colours (map and stretch) over the range the view holds, its
     /// flags untouched. False with no range of its own: nothing is done.
     bool buildVolumeLutOverOwnRange(const QString &name);
+    /// The same over the backend's full range, where the remote view draws with its own
+    /// LUT (remoteDrawsOwnLut()). Else nothing is done.
+    void buildVolumeLutOverRemoteRange(const QString &name);
     bool m_defaultScalePlain{ false };
     /// The colour range (and with it the scale) was set in the LUT editor, not
     /// started by a default.
