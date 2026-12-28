@@ -922,6 +922,7 @@ void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std
     for (int k = 0; k < n; ++k)
         hues.push_back(hueIndex(k, n));
     const ChannelGain gain = hueBalance(hues);
+    const QString mapBefore = this->currentColorMapName();
     this->m_hueMarks.clear();
     for (int k = 0; k < n; ++k) {
         const int row = chosen[static_cast<std::size_t>(k)];
@@ -945,6 +946,7 @@ void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std
     // The settings panel reads the selected layer when it is selected, not when its opacity
     // or colour map is set from here: it would keep showing the old values (#855).
     this->showCurrentLayerSettings();
+    this->followColorMapChange(mapBefore);
 }
 
 std::shared_ptr<visivo::figure::RgbComposite> vtkWindowImage::rgbCompositeForFigure()

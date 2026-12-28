@@ -9,6 +9,7 @@
 #include "LutEditorPrefs.h"
 #include "LutPanelDock.h"
 #include "ColorMaps.h"
+#include "LutScale.h"
 #include "theme/SegmentedToggle.h"
 #include "qcustomplot.h"
 
@@ -23,11 +24,13 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QToolButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QMainWindow>
+#include <QPointer>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -65,6 +68,68 @@ QAbstractButton *buttonLabelled(QWidget *root, const QString &text)
     return nullptr;
 }
 
+// The text of a function of a source file of the window: from its definition to the closing
+// brace at the start of a line. The image window is not built here (it needs the whole app), so
+// its wiring is read.
+QString functionBody(const QString &file, const QString &signature)
+{
+    QFile source(QStringLiteral(VISIVO_REPO_ROOT) + QLatin1Char('/') + file);
+    if (!source.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    const QString text = QString::fromUtf8(source.readAll());
+    const qsizetype from = text.indexOf(signature);
+    const qsizetype to = from < 0 ? -1 : text.indexOf(QStringLiteral("\n}\n"), from);
+    return to < 0 ? QString() : text.mid(from, to - from);
+}
+
+// NoFocus: the platform never gave the editor the focus, so the run says nothing.
+enum class Teardown { NoFocus, CalledBack, NotCalledBack };
+
+// What the image window does with qApp's focusChanged, around a colour editor window of its
+// own. Says whether the slot ran once the window's destructor had begun.
+Teardown destroyWithEditorFocused(bool severFirst)
+{
+    bool destroying = false;
+    bool calledBack = false;
+
+    class Viewer : public QMainWindow
+    {
+    public:
+        Viewer(bool sever, bool &destroying) : m_sever(sever), m_destroying(destroying) {}
+        ~Viewer() override
+        {
+            m_destroying = true;
+            if (m_sever)
+                QObject::disconnect(qApp, nullptr, this, nullptr);
+        }
+
+    private:
+        const bool m_sever;
+        bool &m_destroying;
+    };
+
+    auto *viewer = new Viewer(severFirst, destroying);
+    QObject::connect(qApp, &QApplication::focusChanged, viewer,
+                     [&destroying, &calledBack](QWidget *, QWidget *) {
+                         calledBack = calledBack || destroying;
+                     });
+    viewer->show();
+    auto *editor = new LUTCustomizerDialog(viewer);
+    editor->show();
+    editor->activateWindow();
+    auto *field = editor->findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    viewer->hide();   // as closing does; the editor window stays on show
+    editor->activateWindow();
+    if (field)
+        field->setFocus();
+    const bool focused =
+            QTest::qWaitFor([field]() { return field && field->hasFocus(); }, 2000);
+    delete viewer;
+    if (!focused)
+        return Teardown::NoFocus;
+    return calledBack ? Teardown::CalledBack : Teardown::NotCalledBack;
+}
+
 }  // namespace
 
 class TestLutPanel : public QObject
@@ -95,6 +160,10 @@ private slots:
     void thePanelToggleShowsAndRemembers();
     void closingThePanelKeepsThePanelChoice();
     void poppingOutGoesBackToTheWindow();
+    void aViewerGoingWithItsEditorOpenIsNotCalledBackByTheApplication();
+    void theImageWindowCutsTheApplicationSignalsFirstOfAll();
+    void anEditorBoundAgainAfterAMapPickKeepsTheNewMapOnApply();
+    void theImageWindowBindsItsEditorsAgainAfterAChangeFromOutside();
 
 private:
     QTemporaryDir m_settingsDir;
@@ -630,6 +699,88 @@ void TestLutPanel::poppingOutGoesBackToTheWindow()
     QVERIFY(!dock->panelShown());
     QVERIFY(!dock->toggleAction()->isChecked());
     QVERIFY(!LutPanelDock::preferred());
+}
+
+// #1137: the colour editor window still open is hidden while the viewer's base class deletes
+// its children, which moves the focus.
+void TestLutPanel::aViewerGoingWithItsEditorOpenIsNotCalledBackByTheApplication()
+{
+    // The control: does this platform call back a window that does not cut the connections?
+    // Where it does not, there is nothing to test here; the source test below still pins the cut.
+    const Teardown control = destroyWithEditorFocused(false);
+    if (control == Teardown::NoFocus)
+        QSKIP("The colour editor could not take the focus on this platform.");
+    if (control == Teardown::NotCalledBack)
+        QSKIP("Destroying the window does not call back the application here, even uncut.");
+
+    const Teardown severed = destroyWithEditorFocused(true);
+    if (severed == Teardown::NoFocus)
+        QSKIP("The colour editor could not take the focus on this platform.");
+    QVERIFY(severed != Teardown::CalledBack);
+}
+
+void TestLutPanel::theImageWindowCutsTheApplicationSignalsFirstOfAll()
+{
+    const QString body = functionBody(QStringLiteral("src/gui/vtkWindowImage.cpp"),
+                                      QStringLiteral("vtkWindowImage::~vtkWindowImage()"));
+    QVERIFY(!body.isEmpty());
+    QStringList statements;
+    for (const QString &line : body.mid(body.indexOf(QLatin1Char('{')) + 1).split(QLatin1Char('\n')))
+        if (const QString code = line.trimmed();
+            !code.isEmpty() && !code.startsWith(QStringLiteral("//")))
+            statements << code;
+    QVERIFY(!statements.isEmpty());
+    QCOMPARE(statements.first(),
+             QStringLiteral("QObject::disconnect(qApp, nullptr, this, nullptr);"));
+}
+
+// #1138: the viewer's pick rewrites the layer's table (ImageLayer::setColorMap builds it so);
+// the window then binds the open editor again, as updateLUTCustomizer does.
+void TestLutPanel::anEditorBoundAgainAfterAMapPickKeepsTheNewMapOnApply()
+{
+    const auto image = rampImage();
+    const auto lut = ramp0to63();
+    LUTCustomizerDialog dialog;
+    dialog.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *map = dialog.findChild<QComboBox *>(QStringLiteral("comboLut"));
+    QVERIFY(map);
+    auto *apply = buttonLabelled(&dialog, QStringLiteral("Apply"));
+    QVERIFY(apply);
+    const QString first = map->currentText();
+    QVERIFY(first != QStringLiteral("Viridis"));
+
+    // Left on the old map, the editor's Apply puts it back: why the window binds it again.
+    LutScale::build(lut, "Viridis", LutScale::Mode::Linear, 0.0, 63.0, 2.0);
+    apply->click();
+    QCOMPARE(QString::fromStdString(lut->GetObjectName()), first);
+
+    LutScale::build(lut, "Viridis", LutScale::Mode::Linear, 0.0, 63.0, 2.0);
+    dialog.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QCOMPARE(map->currentText(), QStringLiteral("Viridis"));
+    apply->click();
+    QCOMPARE(QString::fromStdString(lut->GetObjectName()), QStringLiteral("Viridis"));
+}
+
+void TestLutPanel::theImageWindowBindsItsEditorsAgainAfterAChangeFromOutside()
+{
+    const QString window = QStringLiteral("src/gui/vtkWindowImage.cpp");
+    const auto body = [&window](const char *signature) {
+        return functionBody(window, QString::fromLatin1(signature));
+    };
+    const QString follow = body("void vtkWindowImage::followColorMapChange(");
+    QVERIFY(follow.contains(QStringLiteral("updateLUTCustomizer()")));
+    // The combo, "More maps…" and the copilot's set_colormap.
+    const QString pick = body("void vtkWindowImage::applyColorMap(");
+    QVERIFY(pick.indexOf(QStringLiteral("followColorMapChange("))
+            > pick.indexOf(QStringLiteral("setCurrentColorMap(")));
+    QVERIFY(body("void vtkWindowImage::undoCopilotActions()")
+                    .contains(QStringLiteral("followColorMapChange(")));
+    QVERIFY(functionBody(QStringLiteral("src/gui/vtkWindowImage_Blend.cpp"),
+                         QStringLiteral("void vtkWindowImage::applyRgbComposite("))
+                    .contains(QStringLiteral("followColorMapChange(")));
+    QVERIFY(functionBody(QStringLiteral("src/gui/vtkWindowImage_ResultPlots.cpp"),
+                         QStringLiteral("void vtkWindowImage::showHistogramPanel()"))
+                    .contains(QStringLiteral("updateLUTCustomizer()")));
 }
 
 QTEST_MAIN(TestLutPanel)
