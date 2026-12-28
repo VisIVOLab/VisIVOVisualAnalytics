@@ -32,4 +32,10 @@ private slots:
     void annulus_inHoleIsFalse();
     void annulus_outsideOuterIsFalse();
     void annulus_degenerateOuterIsFalse();
+
+    void outside_placement();
+    void outside_circleMissingACorner();
+    void outside_lineMissingACorner();
+    void outside_clickAndVertexPresses();
+    void outside_drags();
 };

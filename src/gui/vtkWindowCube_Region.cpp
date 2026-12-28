@@ -187,6 +187,18 @@ void vtkWindowCube::finishRegionInteraction()
 
 void vtkWindowCube::finishRegionDraft()
 {
+    // A drag that began outside the data has no draft: say why nothing came of it (#1115).
+    if (this->m_regionOutsidePress.pending()) {
+        vtkRenderWindow *drawnOn = this->regionDraftWin();
+        const int *release = drawnOn ? drawnOn->GetInteractor()->GetEventPosition() : nullptr;
+        const auto point = release ? this->regionViewPoint(release[0], release[1]) : std::nullopt;
+        const QString note = point ? this->m_regionOutsidePress.release(*point) : QString();
+        this->m_regionOutsidePress.reset();
+        if (!note.isEmpty())
+            this->statusBar()->showMessage(note, 4000);
+        return;
+    }
+
     if (this->regionMode == RegionMode::None || !this->regionDragging) {
         return;
     }
@@ -330,7 +342,8 @@ void vtkWindowCube::setRegionMode(RegionMode mode, bool active)
     this->refreshPaneActiveStyles();
 }
 
-bool vtkWindowCube::updateRegionFromDisplayPosition(int displayX, int displayY)
+std::optional<CubeRegionGeom::ViewPoint>
+vtkWindowCube::regionViewPoint(int displayX, int displayY) const
 {
     // In the voxels of the view the region is drawn on: the slice, or a
     // Product pane's map (#355).
@@ -338,9 +351,7 @@ bool vtkWindowCube::updateRegionFromDisplayPosition(int displayX, int displayY)
     auto *renderer = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
     auto *imageData = this->regionPaneImage(win);
     if (!renderer || !imageData) {
-        this->pvCursorValid = false;
-        this->refreshPvOverlay();
-        return false;
+        return std::nullopt;
     }
 
     // A coordinate of its own: the shared one has its viewport pinned to the
@@ -354,9 +365,7 @@ bool vtkWindowCube::updateRegionFromDisplayPosition(int displayX, int displayY)
     {
         const double *w = coordinate->GetComputedWorldValue(renderer);
         if (!w) {
-            this->pvCursorValid = false;
-            this->refreshPvOverlay();
-            return false;
+            return std::nullopt;
         }
         std::copy(w, w + 3, worldCoord);
     }
@@ -367,17 +376,40 @@ bool vtkWindowCube::updateRegionFromDisplayPosition(int displayX, int displayY)
     double spacing[3];
     imageData->GetOrigin(origin);
     imageData->GetSpacing(spacing);
-    const int voxelX = std::lround(extent[0] + (worldCoord[0] - origin[0]) / spacing[0]);
-    const int voxelY = std::lround(extent[2] + (worldCoord[1] - origin[1]) / spacing[1]);
-    if (voxelX < extent[0] || voxelX > extent[1] || voxelY < extent[2] || voxelY > extent[3]) {
+    return CubeRegionGeom::ViewPoint{
+        { displayX, displayY },
+        { extent[0] + (worldCoord[0] - origin[0]) / spacing[0],
+          extent[2] + (worldCoord[1] - origin[1]) / spacing[1] },
+        { extent[0], extent[1], extent[2], extent[3] }
+    };
+}
+
+bool vtkWindowCube::updateRegionFromDisplayPosition(int displayX, int displayY)
+{
+    const auto point = this->regionViewPoint(displayX, displayY);
+    if (!point || !point->inData()) {
         this->pvCursorValid = false;
         this->refreshPvOverlay();
         return false;
     }
 
-    this->regionCurrentVoxel = { voxelX, voxelY };
+    this->regionCurrentVoxel = { static_cast<int>(std::lround(point->voxel[0])),
+                                 static_cast<int>(std::lround(point->voxel[1])) };
     this->refreshRegionOverlay();
     return true;
+}
+
+void vtkWindowCube::noteRegionPressOutsideData(int displayX, int displayY)
+{
+    using CubeRegionGeom::RegionGesture;
+    RegionGesture gesture = RegionGesture::Box;
+    if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline)
+        gesture = RegionGesture::Vertices;
+    else if (this->regionMode == RegionMode::Circle || this->regionMode == RegionMode::Annulus)
+        gesture = RegionGesture::Circle;
+    const auto point = this->regionViewPoint(displayX, displayY);
+    if (point && this->m_regionOutsidePress.press(gesture, *point, this->regionDragging))
+        this->statusBar()->showMessage(outsideDataMessage(), 4000);
 }
 
 void vtkWindowCube::refreshRegionOverlay()
@@ -707,6 +739,7 @@ void vtkWindowCube::clearNoiseRegionPreview()
 
 void vtkWindowCube::clearRegion()
 {
+    this->m_regionOutsidePress.reset();   // a cancelled gesture says nothing
     // Clears the region being DRAWN (and its actors). The regions of the list
     // are not touched: they stay until the user deletes them.
     this->regionValid = false;

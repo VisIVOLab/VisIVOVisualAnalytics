@@ -849,6 +849,7 @@ void vtkWindowCube::regionDraftPress(vtkRenderWindow *win, int displayX, int dis
         this->m_regionDraftWin = win;
     }
     this->m_regionFocusWin = win;
+    this->m_regionOutsidePress.reset();
     if (this->updateRegionFromDisplayPosition(displayX, displayY)) {
         if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
             if (!this->regionDragging) {
@@ -880,5 +881,7 @@ void vtkWindowCube::regionDraftPress(vtkRenderWindow *win, int displayX, int dis
         }
         this->refreshRegionOverlay();
         win->Render();
+    } else {
+        this->noteRegionPressOutsideData(displayX, displayY);
     }
 }

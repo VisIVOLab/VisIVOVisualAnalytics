@@ -588,6 +588,25 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOExternalMapPicker PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+    # The colour picker every viewer uses opens on the current colour (#1114). The fault
+    # needs a platform with a native colour panel, so macOS runs it on cocoa (the dialog
+    # is never shown); offscreen has none.
+    add_executable(VisIVOColourSheetTest
+        test_colour_sheet.cpp
+    )
+    set_target_properties(VisIVOColourSheetTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOColourSheetTest PRIVATE
+        ${VISIVO_ROOT}/src/gui ${VISIVO_ROOT}/src)
+    target_link_libraries(VisIVOColourSheetTest PRIVATE Qt::Widgets Qt::Test)
+    add_test(NAME VisIVOColourSheet COMMAND VisIVOColourSheetTest)
+    if (APPLE)
+        set_tests_properties(VisIVOColourSheet PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=cocoa" TIMEOUT 60)
+    else()
+        set_tests_properties(VisIVOColourSheet PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    endif()
+
     # The pointer tools are one QActionGroup, and a tool that has run is released (#947).
     add_executable(VisIVOPointerToolGroupTest
         test_pointer_tool_group.cpp

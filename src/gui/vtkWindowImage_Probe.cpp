@@ -224,6 +224,12 @@ void vtkWindowImage::toggleProbeFreeze()
                 const int vy = std::lround(ext[2] + (wc[1] - ori[1]) / sp[1]);
                 if (vx >= ext[0] && vx <= ext[1] && vy >= ext[2] && vy <= ext[3])
                     this->addMeasurementPoint(vx, vy);
+                else if (this->m_measPoints.empty())   // a later click is only not one more
+                    this->statusBar()->showMessage(
+                            CubeRegionGeom::startsOutsideDataMessage(
+                                    this->m_measMode == MeasurementMode::Angle ? u"angle"_s
+                                                                               : u"ruler"_s),
+                            4000);
             }
         }
         return;
@@ -238,6 +244,7 @@ void vtkWindowImage::toggleProbeFreeze()
     }
 
     if (this->regionMode != RegionMode::None) {
+        this->m_regionOutsidePress.reset();
         if (this->updateRegionFromDisplayPosition(position[0], position[1])) {
             if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
                 if (!this->regionDragging) {
@@ -281,6 +288,8 @@ void vtkWindowImage::toggleProbeFreeze()
             }
             this->refreshRegionOverlay();
             ui->vtk->renderWindow()->Render();
+        } else {
+            this->noteRegionPressOutsideData(position[0], position[1]);
         }
         return;
     }

@@ -8,9 +8,15 @@
 // verbatim from CubeRegionGeom.cpp, E-04) so they can be unit-tested headless
 // without linking the VTK-dependent buildAnnulusFill. Behaviour is unchanged.
 
+#include "ArrowGesture.h"   // isDrag
+
+#include <QString>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class vtkCellArray;
@@ -129,6 +135,143 @@ inline std::array<int, 4> polygonBounds(const std::vector<std::array<int, 2>> &v
     }
     return { xmin, xmax, ymin, ymax };
 }
+
+// ── Regions drawn outside the data (#1115) ───────────────────────────────────
+// A press outside the data starts no region, and the window says why: at once for
+// a click tool, on the release for a drag one.
+
+enum class RegionPlacement { Inside, PartlyOutside, WhollyOutside };
+
+/// What the armed tool draws: a point by a click, a polygon or path vertex by vertex,
+/// and by a drag the box between its ends, the line between them, or a circle (annulus)
+/// centred on the press with its rim on the release.
+enum class RegionGesture { Click, Vertices, Box, Segment, Circle };
+
+/// A point of a 2-D view: on screen, in the displayed voxels of its image, and that
+/// image's extent {x0, x1, y0, y1}. A voxel reaches half a voxel past its index.
+struct ViewPoint
+{
+    std::array<int, 2> display{ 0, 0 };
+    std::array<double, 2> voxel{ 0.0, 0.0 };
+    std::array<int, 4> extent{ 0, 0, 0, 0 };
+
+    /// The voxel under the point is one of the image's.
+    bool inData() const
+    {
+        const long x = std::lround(voxel[0]);
+        const long y = std::lround(voxel[1]);
+        return x >= extent[0] && x <= extent[1] && y >= extent[2] && y <= extent[3];
+    }
+};
+
+/// Where @p region {xmin, xmax, ymin, ymax}, in displayed voxels, lies on an image of
+/// @p extent.
+inline RegionPlacement regionPlacement(const std::array<double, 4> &region,
+                                       const std::array<int, 4> &extent)
+{
+    const double x0 = extent[0] - 0.5, x1 = extent[1] + 0.5;
+    const double y0 = extent[2] - 0.5, y1 = extent[3] + 0.5;
+    if (region[1] < x0 || region[0] > x1 || region[3] < y0 || region[2] > y1)
+        return RegionPlacement::WhollyOutside;
+    if (region[0] >= x0 && region[1] <= x1 && region[2] >= y0 && region[3] <= y1)
+        return RegionPlacement::Inside;
+    return RegionPlacement::PartlyOutside;
+}
+
+/// The placement of the shape a drag from @p press to @p release draws.
+inline RegionPlacement dragPlacement(RegionGesture gesture, const ViewPoint &press,
+                                     const ViewPoint &release)
+{
+    const auto &a = press.voxel;
+    const auto &b = release.voxel;
+    const auto &e = press.extent;
+    if (gesture != RegionGesture::Circle) {
+        const RegionPlacement box = regionPlacement(
+                { std::min(a[0], b[0]), std::max(a[0], b[0]),
+                  std::min(a[1], b[1]), std::max(a[1], b[1]) },
+                e);
+        if (gesture != RegionGesture::Segment || box != RegionPlacement::PartlyOutside)
+            return box;
+        // The box around a line can overlap the image that the line passes by: clip the
+        // line to each side of the image in turn, and see whether anything is left.
+        double t0 = 0.0, t1 = 1.0;
+        for (int axis = 0; axis < 2; ++axis) {
+            const double lo = e[2 * axis] - 0.5, hi = e[2 * axis + 1] + 0.5;
+            const double d = b[axis] - a[axis];
+            if (d == 0.0)
+                continue;   // parallel to these sides, and the box already overlaps them
+            const double u = (lo - a[axis]) / d, v = (hi - a[axis]) / d;
+            t0 = std::max(t0, std::min(u, v));
+            t1 = std::min(t1, std::max(u, v));
+        }
+        return t0 > t1 ? RegionPlacement::WhollyOutside : box;
+    }
+    const double r = std::hypot(b[0] - a[0], b[1] - a[1]);
+    // The box around a circle can touch a corner of the image that the circle misses:
+    // measure to the image's nearest point.
+    const double dx = a[0] - std::clamp(a[0], e[0] - 0.5, e[1] + 0.5);
+    const double dy = a[1] - std::clamp(a[1], e[2] - 0.5, e[3] + 0.5);
+    if (std::hypot(dx, dy) > r)
+        return RegionPlacement::WhollyOutside;
+    return regionPlacement({ a[0] - r, a[0] + r, a[1] - r, a[1] + r }, e);
+}
+
+/// The refusal of a shape with nothing on the data, in every 2-D view.
+inline QString outsideDataMessage()
+{
+    return QStringLiteral("The region lies outside the data; nothing was added.");
+}
+
+/// The refusal of a gesture that began off the data, whatever it reaches. @p what
+/// names it where it is not a region (a ruler, an angle).
+inline QString startsOutsideDataMessage(const QString &what = QStringLiteral("region"))
+{
+    return QStringLiteral("The %1 starts outside the data; nothing was added.").arg(what);
+}
+
+/// The presses with a region tool armed that found no data, for a window to report.
+class OutsidePress
+{
+public:
+    /// A press that started nothing because it is outside the data. @p draftOpen: a
+    /// polygon or path already has vertices (the press is then only not one more).
+    /// True when there is something to say at once.
+    bool press(RegionGesture gesture, const ViewPoint &point, bool draftOpen)
+    {
+        m_drag.reset();
+        if (point.inData())
+            return false;
+        if (gesture == RegionGesture::Click)
+            return true;
+        if (gesture == RegionGesture::Vertices)
+            return !draftOpen;
+        m_drag = { gesture, point };
+        return false;
+    }
+
+    /// A drag tool's press is waiting for its release.
+    bool pending() const { return m_drag.has_value(); }
+
+    /// The release of that press: what to say of the shape the drag drew, wholly
+    /// outside the data or only begun there. Empty (say nothing) without a waiting
+    /// press, and for a press and release too close to be a drag.
+    QString release(const ViewPoint &point)
+    {
+        const auto drag = std::exchange(m_drag, std::nullopt);
+        if (!drag
+            || !visivo::annot::isDrag(drag->second.display[0], drag->second.display[1],
+                                      point.display[0], point.display[1]))
+            return {};
+        return dragPlacement(drag->first, drag->second, point) == RegionPlacement::WhollyOutside
+                ? outsideDataMessage()
+                : startsOutsideDataMessage();
+    }
+
+    void reset() { m_drag.reset(); }
+
+private:
+    std::optional<std::pair<RegionGesture, ViewPoint>> m_drag;
+};
 
 // VTK-dependent (fills a triangle-strip); defined in CubeRegionGeom.cpp.
 void buildAnnulusFill(vtkPoints *points, vtkCellArray *cells, vtkPolyData *polyData,

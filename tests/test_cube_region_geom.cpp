@@ -196,3 +196,105 @@ void TestCubeRegionGeom::annulus_degenerateOuterIsFalse()
     const P centre{ 5, 5 }, outer{ 5, 5 };   // outer radius 0
     QVERIFY(!pointInAnnulus(centre, outer, 0.0, 5, 5));
 }
+
+// ── Regions drawn outside the data (#1115) ───────────────────────────────────
+namespace {
+/// A point of a 100 x 50 image, shown at one screen pixel per voxel.
+ViewPoint at(double x, double y)
+{
+    return { { int(x), int(y) }, { x, y }, { 0, 99, 0, 49 } };
+}
+}  // namespace
+
+void TestCubeRegionGeom::outside_placement()
+{
+    const std::array<int, 4> data{ 0, 99, 0, 49 };
+    QCOMPARE(regionPlacement({ 10, 20, 10, 20 }, data), RegionPlacement::Inside);
+    QCOMPARE(regionPlacement({ 90, 120, 10, 20 }, data), RegionPlacement::PartlyOutside);
+    QCOMPARE(regionPlacement({ -20, 120, -20, 80 }, data), RegionPlacement::PartlyOutside);
+    // Wholly past each of the four sides.
+    QCOMPARE(regionPlacement({ -20, -5, 10, 20 }, data), RegionPlacement::WhollyOutside);
+    QCOMPARE(regionPlacement({ 105, 120, 10, 20 }, data), RegionPlacement::WhollyOutside);
+    QCOMPARE(regionPlacement({ 10, 20, -20, -5 }, data), RegionPlacement::WhollyOutside);
+    QCOMPARE(regionPlacement({ 10, 20, 55, 60 }, data), RegionPlacement::WhollyOutside);
+    // The last voxel reaches half a voxel past its index.
+    QCOMPARE(regionPlacement({ 99.4, 120, 10, 20 }, data), RegionPlacement::PartlyOutside);
+    QCOMPARE(regionPlacement({ 99.6, 120, 10, 20 }, data), RegionPlacement::WhollyOutside);
+    QVERIFY(at(99.4, 0).inData());
+    QVERIFY(!at(99.6, 0).inData());
+}
+
+void TestCubeRegionGeom::outside_circleMissingACorner()
+{
+    // Centre off the corner, radius 12: the box around the circle overlaps the
+    // image, the circle itself does not reach the corner (14.1 away).
+    QCOMPARE(dragPlacement(RegionGesture::Circle, at(-10, -10), at(2, -10)),
+             RegionPlacement::WhollyOutside);
+    QCOMPARE(dragPlacement(RegionGesture::Circle, at(-10, -10), at(10, -10)),
+             RegionPlacement::PartlyOutside);
+    // A circle reaches back from its centre, unlike the box between the two points.
+    QCOMPARE(dragPlacement(RegionGesture::Circle, at(-10, 25), at(-40, 25)),
+             RegionPlacement::PartlyOutside);
+    QCOMPARE(dragPlacement(RegionGesture::Box, at(-10, 25), at(-40, 25)),
+             RegionPlacement::WhollyOutside);
+}
+
+void TestCubeRegionGeom::outside_lineMissingACorner()
+{
+    // The box around this line overlaps the image; the line itself passes the corner.
+    QCOMPARE(dragPlacement(RegionGesture::Box, at(-10, 1), at(1, -10)),
+             RegionPlacement::PartlyOutside);
+    QCOMPARE(dragPlacement(RegionGesture::Segment, at(-10, 1), at(1, -10)),
+             RegionPlacement::WhollyOutside);
+    // Cutting the corner, crossing the whole image, and level along a row.
+    QCOMPARE(dragPlacement(RegionGesture::Segment, at(-10, 20), at(20, -10)),
+             RegionPlacement::PartlyOutside);
+    QCOMPARE(dragPlacement(RegionGesture::Segment, at(-10, 25), at(120, 25)),
+             RegionPlacement::PartlyOutside);
+    QCOMPARE(dragPlacement(RegionGesture::Segment, at(-10, 60), at(120, 60)),
+             RegionPlacement::WhollyOutside);
+}
+
+void TestCubeRegionGeom::outside_clickAndVertexPresses()
+{
+    OutsidePress press;
+    QVERIFY(press.press(RegionGesture::Click, at(-10, 10), false));
+    QVERIFY(!press.press(RegionGesture::Click, at(10, 10), false));
+    QVERIFY(press.press(RegionGesture::Vertices, at(-10, 10), false));
+    // With vertices already in the data, a click outside is only not one more.
+    QVERIFY(!press.press(RegionGesture::Vertices, at(-10, 10), true));
+    QVERIFY(!press.pending());
+}
+
+void TestCubeRegionGeom::outside_drags()
+{
+    OutsidePress press;
+    // Wholly outside: said on the release, and only once.
+    QVERIFY(!press.press(RegionGesture::Box, at(110, 10), false));
+    QVERIFY(press.pending());
+    QCOMPARE(press.release(at(140, 30)), outsideDataMessage());
+    QVERIFY(!press.pending());
+    QCOMPARE(press.release(at(140, 30)), QString());
+    // Begun outside, ending on the data: nothing is added either, for another reason.
+    for (const auto gesture :
+         { RegionGesture::Box, RegionGesture::Segment, RegionGesture::Circle }) {
+        press.press(gesture, at(110, 10), false);
+        QCOMPARE(press.release(at(50, 30)), startsOutsideDataMessage());
+    }
+    // Both ends outside but the box covers the data: the same.
+    press.press(RegionGesture::Box, at(-10, -10), false);
+    QCOMPARE(press.release(at(120, 70)), startsOutsideDataMessage());
+    // A click or a tiny drag: silent.
+    press.press(RegionGesture::Box, at(110, 10), false);
+    QCOMPARE(press.release(at(111, 10)), QString());
+    // Cancelled (Esc): silent.
+    press.press(RegionGesture::Box, at(110, 10), false);
+    press.reset();
+    QCOMPARE(press.release(at(50, 30)), QString());
+    QCOMPARE(startsOutsideDataMessage(QStringLiteral("ruler")),
+             QStringLiteral("The ruler starts outside the data; nothing was added."));
+    // A press in the data replaces what was waiting.
+    press.press(RegionGesture::Circle, at(150, 10), false);
+    press.press(RegionGesture::Circle, at(10, 10), false);
+    QVERIFY(!press.pending());
+}

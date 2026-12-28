@@ -92,6 +92,7 @@ class RegionPropertiesBlock;
 class HiMassBlock;
 class vtkCallbackCommand;
 
+#include "CubeRegionGeom.h"   // OutsidePress
 #include "CubeViewportGeometry.h"
 #include "IsoLevels.h"
 #include "CubeLodAuto.h"
@@ -3068,6 +3069,7 @@ protected:
     std::array<int, 2> regionCurrentVoxel{ -1, -1 };
     /// Where the drag of the draft began, on screen: a press and release on the spot is no region.
     std::array<int, 2> regionPressDisplay{ 0, 0 };
+    CubeRegionGeom::OutsidePress m_regionOutsidePress;   ///< see noteRegionPressOutsideData
     std::vector<std::array<int, 2>> regionPolygonVertices;
     std::vector<CatalogueOverlayEntry> catalogueOverlayEntries;
     /// The loaded catalogue's own field names, in file order.
@@ -3235,6 +3237,11 @@ protected:
     void mouseCallback();
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
     bool updateRegionFromDisplayPosition(int displayX, int displayY);
+    /// The point in the displayed voxels of the draft's view; nothing without an image.
+    std::optional<CubeRegionGeom::ViewPoint> regionViewPoint(int displayX, int displayY) const;
+    /// A press outside the data with a region tool armed (#1115): said at once for a
+    /// click tool, kept until the release for a drag one.
+    void noteRegionPressOutsideData(int displayX, int displayY);
     bool updatePvFromDisplayPosition(int displayX, int displayY);
     void refreshProbeOverlay();
     void refreshRegionOverlay();
