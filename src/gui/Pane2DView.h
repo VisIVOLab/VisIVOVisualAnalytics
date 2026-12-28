@@ -150,6 +150,7 @@ public:
     // by Linked propagation so a Power-stretch gamma follows the peers too.
     void applyLut(const QString &name, LutScale::Mode scale, double gamma, bool invert);
     /// Reset (§5.4): the product's range, map and stretch, not inverted, drawn at once (#1139).
+    /// @p mode may differ from the stretch in force: the pane ends as a mount would leave it.
     void resetLut(double lo, double hi, const QString &name, LutScale::Mode mode, double gamma,
                   bool clampOutliersTransparent);
     void setInvert(bool on);

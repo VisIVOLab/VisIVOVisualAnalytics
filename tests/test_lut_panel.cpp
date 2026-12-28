@@ -10,6 +10,7 @@
 #include "LutPanelDock.h"
 #include "ColorMaps.h"
 #include "LutScale.h"
+#include "SourceText.h"
 #include "theme/SegmentedToggle.h"
 #include "qcustomplot.h"
 
@@ -24,7 +25,6 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
-#include <QFile>
 #include <QToolButton>
 #include <QLabel>
 #include <QLineEdit>
@@ -68,19 +68,7 @@ QAbstractButton *buttonLabelled(QWidget *root, const QString &text)
     return nullptr;
 }
 
-// The text of a function of a source file of the window: from its definition to the closing
-// brace at the start of a line. The image window is not built here (it needs the whole app), so
-// its wiring is read.
-QString functionBody(const QString &file, const QString &signature)
-{
-    QFile source(QStringLiteral(VISIVO_REPO_ROOT) + QLatin1Char('/') + file);
-    if (!source.open(QIODevice::ReadOnly | QIODevice::Text))
-        return {};
-    const QString text = QString::fromUtf8(source.readAll());
-    const qsizetype from = text.indexOf(signature);
-    const qsizetype to = from < 0 ? -1 : text.indexOf(QStringLiteral("\n}\n"), from);
-    return to < 0 ? QString() : text.mid(from, to - from);
-}
+using visivo::test::functionBody;   // the image window's wiring is read (SourceText.h)
 
 // NoFocus: the platform never gave the editor the focus, so the run says nothing.
 enum class Teardown { NoFocus, CalledBack, NotCalledBack };

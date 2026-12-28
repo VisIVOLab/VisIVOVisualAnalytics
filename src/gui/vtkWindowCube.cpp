@@ -10503,6 +10503,8 @@ bool vtkWindowCube::ensureSliceForTools()
         channels.lutName = this->m_activeSliceLutName;
         channels.scaleMode = this->m_sliceScaleMode;
         channels.gamma = this->m_sliceScaleGamma;
+        channels.defaultScaleMode = channels.scaleMode;
+        channels.defaultGamma = channels.gamma;
         channels.label = u"2D Slice"_s;   // what the user knows it as (#1001)
         channels.unit = this->m_brightnessUnit;
         m_products2d.insert(channelMirrorId(), channels);
@@ -10742,7 +10744,9 @@ void vtkWindowCube::resetActiveDisplayLut()
 {
     // §5.4 Reset → the default appearance BY KIND. A Product pane re-seeds from the shared
     // product cache (the original colormap/scale/gamma/range the moment was registered
-    // with); the Slice drops any stretch/invert and refits its full data range.
+    // with); the Slice drops any stretch/invert and refits its full data range. The cache's
+    // scaleMode and gamma are the stretch last chosen on a pane (#404), so the registered
+    // ones are read from its defaults.
     if (Pane2DView *pv = activePane2DView()) {
         const QString pid = m_slots[m_activePane].view.productId;
         auto it = m_products2d.constFind(pid);
@@ -10753,8 +10757,8 @@ void vtkWindowCube::resetActiveDisplayLut()
             // Guarded so the signals of the reset don't propagate on their own; one explicit
             // full propagate after, which carries the cleared Invert to the linked panes.
             QScopedValueRollback<bool> guard(m_applyingPaneDisplay, true);
-            pv->resetLut(p.imageRange[0], p.imageRange[1], p.lutName, p.scaleMode, p.gamma,
-                         p.clampOutliers);
+            pv->resetLut(p.imageRange[0], p.imageRange[1], p.lutName, p.defaultScaleMode,
+                         p.defaultGamma, p.clampOutliers);
         }
         // Back on the product's default: a recompute takes its next default (#752).
         m_paneRange[m_activePane].seeded();
@@ -13158,6 +13162,9 @@ QString vtkWindowCube::addImageProduct(const QString &kind, const QString &stabl
     cached.lutName = lutName.isEmpty() ? u"Inferno"_s : lutName;
     cached.scaleMode = LutScale::Mode::Linear;
     cached.gamma = this->m_sliceScaleGamma;
+    // What Reset brings back, also once the stretch in force is the one chosen before.
+    cached.defaultScaleMode = cached.scaleMode;
+    cached.defaultGamma = cached.gamma;
     if (recompute) {
         // A re-run keeps the stretch chosen for the product (issue #404).
         const Product2D &before = m_products2d[productId];
@@ -15842,6 +15849,9 @@ void vtkWindowCube::applyMomentMapResult(const MomentMapApplyResult &result)
     cached.lutName = momentLut;
     cached.scaleMode = momentScale;
     cached.gamma = this->m_sliceScaleGamma;
+    // What Reset brings back, also once the stretch in force is the one chosen before.
+    cached.defaultScaleMode = cached.scaleMode;
+    cached.defaultGamma = cached.gamma;
     if (auto before = this->m_products2d.constFind(productId);
         before != this->m_products2d.constEnd()) {
         // A recompute keeps the stretch chosen for this moment (issue #404).

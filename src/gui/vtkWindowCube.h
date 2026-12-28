@@ -826,6 +826,10 @@ private:
         QString lutName;                                 ///< colormap (by kind: velocity → diverging)
         LutScale::Mode scaleMode{ LutScale::Mode::Linear };
         double gamma{ 2.0 };
+        /// The stretch the product was registered with, which Reset brings back: scaleMode
+        /// and gamma above follow the stretch last chosen on a pane showing it (#404).
+        LutScale::Mode defaultScaleMode{ LutScale::Mode::Linear };
+        double defaultGamma{ 2.0 };
         QString label;                                   ///< identical to the tree/dropdown label
         bool clampOutliers{ false };                     ///< velocity: hide out-of-range noise spikes (§3.2)
         // Export recipe — so "Export Moment as FITS" re-exports the DISPLAYED product,
