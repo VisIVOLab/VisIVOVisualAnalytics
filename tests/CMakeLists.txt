@@ -1497,6 +1497,8 @@ if (TARGET wcs AND TARGET Qt6::Widgets AND TARGET Qt6::Svg AND TARGET VTK::GUISu
         ${VISIVO_ROOT}/src/vtk/RenderExport.cpp
     )
     set_target_properties(VisIVOPaneLutResetTest PROPERTIES AUTOMOC ON)
+    # The cube window's Reset is read as text.
+    target_compile_definitions(VisIVOPaneLutResetTest PRIVATE VISIVO_REPO_ROOT="${VISIVO_ROOT}")
     target_include_directories(VisIVOPaneLutResetTest PRIVATE
         ${VISIVO_ROOT}/src
         ${VISIVO_ROOT}/src/app

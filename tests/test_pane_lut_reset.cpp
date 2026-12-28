@@ -1,10 +1,12 @@
 // test_pane_lut_reset.cpp
 // Reset on a map pane (#1139): the product's range, map and stretch, not inverted, and said to
-// the window so that it draws the pane. Offscreen; a process of its own because Pane2DView
+// the window so that it draws the pane. The stretch is the one the product was registered with,
+// whatever was chosen on the pane since. Offscreen; a process of its own because Pane2DView
 // needs QtWidgets and VTK, which the main suite deliberately does not.
 
 #include "ColorMaps.h"
 #include "Pane2DView.h"
+#include "SourceText.h"
 
 #include <vtkImageData.h>
 #include <vtkLookupTable.h>
@@ -96,6 +98,65 @@ private slots:
         QVERIFY(pane.lookupTable()->GetMTime() > before);
         QVERIFY(!pane.invert());
         QVERIFY(isUpright(pane.lookupTable(), "Gray", LutScale::Mode::Linear));
+    }
+
+    // The pane was put in Log and the product is Linear from zero: the reset ends on Linear
+    // over the product's range, not over the floor Log had put in the place of its Min.
+    void reset_leavesAStretchChosenOnThePane()
+    {
+        Pane2DView pane;
+        pane.setImageData(ramp(), 0.0, 63.0);
+        pane.setColorMap(QStringLiteral("Gray"), LutScale::Mode::Linear, 2.0, false);
+        pane.setScale(LutScale::Mode::Log);
+        QCOMPARE(pane.scale(), LutScale::Mode::Log);
+        QVERIFY(pane.rangeMin() > 0.0);
+
+        QSignalSpy changed(&pane, &Pane2DView::lutChanged);
+        pane.resetLut(0.0, 63.0, QStringLiteral("Gray"), LutScale::Mode::Linear, 2.0, false);
+
+        QCOMPARE(pane.scale(), LutScale::Mode::Linear);
+        QCOMPARE(pane.rangeMin(), 0.0);
+        QCOMPARE(pane.rangeMax(), 63.0);
+        QVERIFY(isUpright(pane.lookupTable(), "Gray", LutScale::Mode::Linear));
+        QCOMPARE(changed.count(), 1);
+    }
+
+    // A product registered in Log, put in Linear on the pane: the reset ends where a mount of
+    // the product does, on Log from the floor the data gives.
+    void reset_intoLogEndsAsAMountDoes()
+    {
+        Pane2DView mounted;
+        mounted.setImageData(ramp(), 0.0, 63.0, LutScale::Mode::Log);
+        mounted.setColorMap(QStringLiteral("Gray"), LutScale::Mode::Log, 2.0, false);
+        QCOMPARE(mounted.scale(), LutScale::Mode::Log);
+
+        Pane2DView pane;
+        pane.setImageData(ramp(), 0.0, 63.0, LutScale::Mode::Log);
+        pane.setColorMap(QStringLiteral("Gray"), LutScale::Mode::Log, 2.0, false);
+        pane.setScale(LutScale::Mode::Linear);
+        pane.setRange(10.0, 20.0);
+
+        pane.resetLut(0.0, 63.0, QStringLiteral("Gray"), LutScale::Mode::Log, 2.0, false);
+
+        QCOMPARE(pane.scale(), LutScale::Mode::Log);
+        QCOMPARE(pane.rangeMin(), mounted.rangeMin());
+        QCOMPARE(pane.rangeMax(), mounted.rangeMax());
+        QVERIFY(isUpright(pane.lookupTable(), "Gray", LutScale::Mode::Log));
+    }
+
+    // The window is not built here (it needs the whole app), so its Reset is read. A product's
+    // scaleMode and gamma follow the stretch last chosen on a pane (#404); what Reset passes
+    // is the stretch the product was registered with.
+    void windowResetsToTheRegisteredStretch()
+    {
+        const QString body = visivo::test::functionBody(
+                QStringLiteral("src/gui/vtkWindowCube.cpp"),
+                QStringLiteral("void vtkWindowCube::resetActiveDisplayLut()"));
+        QVERIFY2(!body.isEmpty(), "resetActiveDisplayLut not found");
+        QVERIFY(body.contains(QStringLiteral("p.defaultScaleMode")));
+        QVERIFY(body.contains(QStringLiteral("p.defaultGamma")));
+        QVERIFY(!body.contains(QStringLiteral("p.scaleMode")));
+        QVERIFY(!body.contains(QStringLiteral("p.gamma")));
     }
 };
 

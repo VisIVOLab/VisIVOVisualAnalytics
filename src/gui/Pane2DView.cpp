@@ -605,6 +605,12 @@ void Pane2DView::resetLut(double lo, double hi, const QString &name, LutScale::M
                           double gamma, bool clampOutliersTransparent)
 {
     m_invert = false;   // before the table is built
+    // The range goes in under the stretch the reset ends on, as a mount installs it
+    // (setImageData): under a Log the pane was put in, a Min at or below zero is floored,
+    // and the table built next would keep the floor. Into Log the stretch in force stays
+    // until setColorMap, which takes the floor from the data.
+    if (mode != LutScale::Mode::Log)
+        m_scale = mode;
     // Range FIRST, then setColorMap — setColorMap rebuilds via LutScale::build at the
     // pane's current TableRange, so seeding the range first keeps the Log positive-
     // floor handling (a lo≤0 default would otherwise be mishandled).

@@ -597,8 +597,10 @@ it has shown for its variable and scale.)
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
-  remembers the last choice when it is shown again or recomputed. *Log* is
-  refused, with a message, on an image with no positive values. Its lower end
+  remembers the last choice when it is shown again or recomputed. *Reset*, in
+  the menu of the colour-map button in a map pane's header, brings back the
+  colour map, range and scale the map was made with and turns *Invert* off.
+  *Log* is refused, with a message, on an image with no positive values. Its lower end
   is the faint end of the positive values (their 1st percentile), but never
   more than twelve decades under the peak, so rounding residuals in an
   otherwise empty map do not flatten the display. The rule is relative to the

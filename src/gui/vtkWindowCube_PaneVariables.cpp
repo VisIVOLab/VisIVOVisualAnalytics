@@ -317,6 +317,8 @@ bool vtkWindowCube::buildVariableProduct(SimField &f)
                            : (visivo::fields::prefersLog(r[0], r[1]) ? LutScale::Mode::Log
                                                                      : LutScale::Mode::Linear);
         p.gamma = look ? look->gamma : 2.0;
+        p.defaultScaleMode = p.scaleMode;   // what Reset brings back
+        p.defaultGamma = p.gamma;
     }
     p.label = this->variableTitle(f.name);
     p.unit = visivo::units::columnUnitLabel(f.units, visivo::units::valueColumn(), m_showPhysical,
