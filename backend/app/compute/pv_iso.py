@@ -115,7 +115,9 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
     cube is sampled with per-axis strides (ISO_MAX_VOXELS), coarsened while the
     surfaces together exceed ISO_MAX_POLYS; the points stay in the full cube's
     voxel coordinates. A level that cuts no voxels has no surface and is listed
-    in ``skipped_levels``; none having one is an error.
+    in ``skipped_levels``; none having one is an error. ``sampled_for`` says why
+    ``stride`` is above 1: ``"size"`` (the cube), ``"triangles"`` (the surfaces),
+    or both; only the second is helped by a higher level.
 
     The result's first-surface keys (``points_base64``…) are those of the lowest
     level with a surface, as when there was one level; ``levels`` holds each.
@@ -151,6 +153,7 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
             )
         drawn = None if mask is None else _decode_mask(mask, data.shape)
         stride = _iso_stride(data.shape)
+        size_stride = stride
         while True:
             sz, sy, sx = stride
             cube = np.array(data[::sz, ::sy, ::sx], dtype=np.float32, order="C")   # a copy
@@ -218,6 +221,8 @@ def worker_isosurface(path: str, width: int, height: int, depth: int,
         "levels": encoded,
         "skipped_levels": [v for v in values if v not in {m[0] for m in meshes}],
         "stride": [int(s) for s in stride],
+        "sampled_for": [reason for reason, applies in (
+            ("size", size_stride != (1, 1, 1)), ("triangles", stride != size_stride)) if applies],
         "num_polys_total": int(total),
     }
 

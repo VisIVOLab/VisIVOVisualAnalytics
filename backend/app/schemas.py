@@ -1406,6 +1406,8 @@ class IsosurfaceProductResponse(BaseModel):
     # Sampling stride (z, y, x) of the extraction; (1, 1, 1) is the cube's own
     # grid, larger means the cube was sampled and the surfaces are coarser.
     stride: list[int] = []
+    # Why it was sampled: the cube's size, the surfaces' triangles, or both.
+    sampled_for: list[Literal["size", "triangles"]] = []
     num_polys_total: int = 0
 
 

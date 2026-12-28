@@ -221,6 +221,7 @@ class vtkVolumeProperty;
 class vtkColorTransferFunction;
 class vtkCoordinate;
 class vtkFlyingEdges2D;
+class vtkAppendPolyData;
 class vtkFlyingEdges3D;
 class vtkGenericOpenGLRenderWindow;
 class vtkRenderWindowInteractor;
@@ -273,8 +274,10 @@ struct AsyncIsosurfaceResult
     QVector<double> levelValues;
     /// Levels asked for that cut no voxels, so have no surface.
     QVector<double> skippedLevels;
-    /// The backend sampled the cube to draw the surfaces (stride above 1).
-    bool sampled{ false };
+    /// The backend sampled the cube to draw the surfaces: the voxels per sample
+    /// (z, y, x), above 1 somewhere, and its reason (see BackendIsosurfaceResult).
+    std::array<int, 3> stride{ 1, 1, 1 };
+    QStringList sampledFor;
 };
 
 struct RemoteCubePreviewResult
@@ -407,6 +410,8 @@ struct RemoteKinematicModelResult
     // FlyingEdges filter (re-`SetValue` to change the level), `peak` scales it.
     vtkSmartPointer<vtkImageData> image;
     vtkSmartPointer<vtkFlyingEdges3D> contour;
+    /// What Wireframe draws: the lines of `contour`'s surface on a few planes.
+    vtkSmartPointer<vtkAppendPolyData> wire;
     double peak{ 0. };
     double fraction{ 0.5 };
     qint64 numVertices{ 0 };
@@ -582,6 +587,14 @@ private slots:
     void onVolumeLutEdited(LUTCustomizerWidget *editor);
     void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
     void bindVolumeLutEditor(LUTCustomizerWidget *editor);
+    /// Open colour editors shown what their view has now, after the map or Min/Max
+    /// changed from outside them (a pick, a range set in code): the volume's floating
+    /// ("Open in window") one, and both of the slice's.
+    void rebindVolumeLutDialog();
+    void rebindSliceLutEditors();
+    /// The status bar's word while the 3-D pane shows a Local isosurface of a sampled
+    /// copy of the cube (#1124), else empty.
+    QString isoSamplingOnScreen() const;
     /// True when a volume is held here (a preview or the full cube) and its voxels
     /// are in the unit now shown; false for a view drawn only on the backend,
     /// whose display source is a 1-voxel placeholder, and for one whose voxels
@@ -1930,6 +1943,7 @@ protected:
     bool wcsDiagnosticPublished{ false };
 
     QPointer<LUTCustomizerDialog> lutCustomizer;   ///< 2D slice/moment LUT editor
+    bool m_sliceLutDialogEditing{ false };         ///< its own Apply is being answered
     // STEP6-P4: the shared LUT customizer edits EITHER lutSlice or lutMoment, decided at init
     // time. Its lutUpdated callback fires later (non-modal), when viewingSlice() may have changed,
     // so remember which LUT the dialog actually targets — only a SLICE edit broadcasts the slice
@@ -3697,6 +3711,7 @@ protected:
     // re-style (level / colour / opacity / representation) without re-fetching.
     vtkSmartPointer<vtkImageData> m_kinematicModelImage;
     vtkSmartPointer<vtkFlyingEdges3D> m_kinematicContour;
+    vtkSmartPointer<vtkAppendPolyData> m_kinematicWire;
     double m_kinematicModelPeak{ 0. };
     // Live display geometry (dims + origin) snapshotted when an async model
     // build is launched. The result is registered against this geometry, so if
@@ -4105,6 +4120,8 @@ protected:
     /// unit): hidden, not replaced by the volume, until the new one arrives.
     bool m_isoStale{ false };
     bool m_isoHeld{ false };           ///< a surface made from this cube is in the scene
+    std::array<int, 3> m_isoStride{ 1, 1, 1 };   ///< that surface's voxels per sample (z, y, x)
+    QStringList m_isoSampledFor;                 ///< and why it is above 1 (#1124)
     bool isosurfaceMeshHeld() const;   ///< a surface (maybe stale) is there to draw
     void cancelIsosurfaceCompute();    ///< what is in flight is stale, and not a duplicate of the next
     void discardIsosurface();          ///< no surface to wait for: out of the scene, volume stands in

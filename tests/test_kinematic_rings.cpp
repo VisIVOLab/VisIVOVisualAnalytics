@@ -84,3 +84,17 @@ void TestKinematicRings::aTableSurvivesBeingSavedAsText()
     // A short row is padded, so the table never has a missing cell.
     QCOMPARE(visivo::kinematic::tableFromText(u"5 6"_s).value(0).size(), 4);
 }
+
+void TestKinematicRings::theWireKeepsAFewPlanesAtAnyModelSize()
+{
+    using visivo::kinematic::wirePlanes;
+    // Six across the longest side, the others at the same spacing.
+    QCOMPARE(wirePlanes({ 90.0, 60.0, 45.0 }), (std::array<int, 3>{ 6, 4, 3 }));
+    // Ten times the model, the same wire: as open on screen at the same size.
+    QCOMPARE(wirePlanes({ 900.0, 600.0, 450.0 }), (std::array<int, 3>{ 6, 4, 3 }));
+    // A thin side still shows depth.
+    QCOMPARE(wirePlanes({ 120.0, 120.0, 3.0 }), (std::array<int, 3>{ 6, 6, 2 }));
+    // A model of a few voxels: never closer than two voxels.
+    QCOMPARE(wirePlanes({ 6.0, 6.0, 4.0 }), (std::array<int, 3>{ 3, 3, 2 }));
+    QCOMPARE(wirePlanes({ 0.0, 0.0, 0.0 }), (std::array<int, 3>{ 2, 2, 2 }));
+}

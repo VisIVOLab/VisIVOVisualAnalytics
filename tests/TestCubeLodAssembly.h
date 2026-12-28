@@ -20,5 +20,6 @@ private slots:
     void facesOnTheEye_moveOffItTogether();
     void drawOrder_isBackToFrontForEveryEye();
     void statusText_namesThePreviewAndTheDetail();
+    void statusText_namesASampledSurfaceAndItsCause();
     void pyramidStatus_isParsedAsXyz();
 };

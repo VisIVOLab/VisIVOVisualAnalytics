@@ -219,6 +219,12 @@ void TestIsoLevels::theAnswerKeepsOneMeshPerLevel()
     QCOMPARE(r.surfaces[1].pointsData.size(), 12);
     QCOMPARE(r.skippedLevels, QVector<double>{ 9.0 });
     QCOMPARE(r.stride, (QVector<int>{ 1, 2, 2 }));
+    QVERIFY(r.sampledFor.isEmpty());   // an older answer gives no reason
+
+    QJsonObject reasoned = answer;
+    reasoned.insert(u"sampled_for"_s, QJsonArray{ u"size"_s, u"triangles"_s });
+    QCOMPARE(BackendClient::parseIsosurfaceResultObject(reasoned).sampledFor,
+             (QStringList{ u"size"_s, u"triangles"_s }));
 }
 
 void TestIsoLevels::theAnswerIsBroughtBackToTheUnitsTheLevelsWereAskedIn()

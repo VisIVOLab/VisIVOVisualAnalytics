@@ -870,6 +870,9 @@ void vtkWindowCube::applyVolumeColourRange(double lo, double hi)
     m_volumeTypedRange = { lo, hi };
     m_volumeRangeIsDefault = false;   // applyDefaultVolumeRange says so after
     this->onVolumeScaleChanged(/*rebuildColours=*/false);
+    // The bar and the open editors show this range, not the one before.
+    this->refreshVolumeColorbar();
+    this->rebindVolumeLutDialog();
 }
 
 void vtkWindowCube::applySeriesCamera3d(const vs::View &v, bool render)

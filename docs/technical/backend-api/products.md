@@ -111,7 +111,7 @@ whose bytes do not match `shape`, is `valid: false`.
 
 Returns `{valid, error, compression: "qt-zlib", points_base64, polys_base64,
 normals_base64, num_points, num_polys, levels, skipped_levels, stride,
-num_polys_total}`. `levels` has one entry per surface, ascending by value:
+sampled_for, num_polys_total}`. `levels` has one entry per surface, ascending by value:
 `{value, compression, points_base64, polys_base64, normals_base64, num_points,
 num_polys}`; the top-level mesh fields
 are those of the first (lowest) level, as when there was one level. Points are
@@ -125,7 +125,11 @@ A level that cuts no voxels has no surface and is listed in `skipped_levels`;
 none having one is `valid: false`. A large cube is sampled with per-axis
 strides (at most 256³ voxels), coarsened while the surfaces together have more
 than 4 M triangles; `stride` is the (z, y, x) stride used, `[1, 1, 1]` the
-cube's own grid. A non-cube dataset is 422; a surface still too large at the
+cube's own grid. `sampled_for` says why: `"size"` (the cube has more than 256³
+voxels), `"triangles"` (the surfaces had too many), both, or `[]`. Only the
+triangles' sampling gets finer with a higher level; the desktop words its
+messages from it ([issue #1124](https://github.com/VisIVOLab/VisIVOVisualAnalytics/issues/1124)).
+A non-cube dataset is 422; a surface still too large at the
 coarsest stride, or a server without the VTK Python bindings, is `valid:
 false`. The product cache keys on the levels; its record carries them, the
 spacing and the stride. A field of a VBT volume or a PLUTO variable is a cube
