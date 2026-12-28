@@ -359,6 +359,33 @@ void TestCubeLodAssembly::statusText_namesThePreviewAndTheDetail()
              u"every 8th voxel"_s);
 }
 
+void TestCubeLodAssembly::statusText_namesASampledSurfaceAndItsCause()
+{
+    using namespace CubeLodStatus;
+    // The cube's own grid: nothing to say.
+    QVERIFY(surfaceSamplingText({ 1, 1, 1 }).isEmpty());
+    QVERIFY(surfaceSamplingMessage({ 1, 1, 1 }, { u"size"_s }, true).isEmpty());
+    QCOMPARE(surfaceSamplingText({ 2, 2, 2 }), u"surface sampled every 2 voxels"_s);
+    // The backend's stride is (z, y, x); it reads x, y, z.
+    QCOMPARE(surfaceSamplingText({ 1, 2, 3 }), u"surface sampled every 3\u00d72\u00d71 voxels"_s);
+
+    // The cube's size: raising the level would not help, so it is not advised.
+    QCOMPARE(surfaceSamplingMessage({ 2, 2, 2 }, { u"size"_s }, true),
+             u"The cube is too large to mesh in full: the surfaces are drawn from a copy of the "
+             u"cube sampled every 2 voxels."_s);
+    QCOMPARE(surfaceSamplingMessage({ 2, 2, 2 }, { u"triangles"_s }, true),
+             u"The surfaces are drawn from a copy of the cube sampled every 2 voxels (too many "
+             u"triangles at full resolution); raise the lowest level for finer ones."_s);
+    QCOMPARE(surfaceSamplingMessage({ 4, 4, 4 }, { u"size"_s, u"triangles"_s }, false),
+             u"The cube is too large to mesh in full, with too many triangles: the surface is "
+             u"drawn from a copy of the cube sampled every 4 voxels; raise the threshold for a "
+             u"finer one."_s);
+    // An older backend gives no reason: no cause claimed, no advice.
+    QCOMPARE(surfaceSamplingMessage({ 1, 2, 2 }, {}, false),
+             u"The surface is drawn from a copy of the cube sampled every 2\u00d72\u00d71 voxels "
+             u"(x, y, z)."_s);
+}
+
 void TestCubeLodAssembly::pyramidStatus_isParsedAsXyz()
 {
     const QJsonObject answer{ { u"state"_s, u"ready"_s },

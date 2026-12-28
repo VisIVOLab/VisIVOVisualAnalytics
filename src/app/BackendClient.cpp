@@ -4148,6 +4148,8 @@ BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonOb
         result.skippedLevels.append(v.toDouble() * valueScale);
     for (const QJsonValue &v : object.value(QStringLiteral("stride")).toArray())
         result.stride.append(v.toInt());
+    for (const QJsonValue &v : object.value(QStringLiteral("sampled_for")).toArray())
+        result.sampledFor.append(v.toString());
     if (!result.error.isEmpty()) {
         result.valid = false;
     }

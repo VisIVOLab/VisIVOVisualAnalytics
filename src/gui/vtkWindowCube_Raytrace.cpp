@@ -270,6 +270,7 @@ void vtkWindowCube::setRaytraced(bool on)
                                               .toVariantMap();
                 command.insert(u"type"_s, u"set_camera"_s);
                 this->m_renderStack->setCurrentIndex(this->m_rtPreviousPage);
+                this->updateDataStatePanel();
                 this->sendRemoteRenderStateCommand(command);
                 // The camera a replacement session gets, if this one is lost.
                 this->scheduleRemoteCameraSnapshot();
@@ -281,6 +282,7 @@ void vtkWindowCube::setRaytraced(bool on)
                                                        this->m_cube3dShape),
                         /*userMove=*/true);
             this->m_renderStack->setCurrentIndex(this->m_rtPreviousPage);
+            this->updateDataStatePanel();
         }
         return;
     }
@@ -474,5 +476,6 @@ void vtkWindowCube::setRaytraced(bool on)
         self->m_rtView->setCamera(self->m_linkViews ? camera : self->m_rtView->entryCamera(camera));
         self->m_rtView->refresh();
         self->m_renderStack->setCurrentWidget(self->m_rtView);
+        self->updateDataStatePanel();   // no surface on screen under the ray-traced picture
     });
 }

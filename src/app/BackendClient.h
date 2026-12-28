@@ -1070,6 +1070,8 @@ struct BackendIsosurfaceResult
     QVector<double> skippedLevels;
     /// Sampling stride (z, y, x) of the extraction; empty or (1,1,1): the cube's own grid.
     QVector<int> stride;
+    /// Why it was sampled: "size", "triangles" or both; empty from an older backend.
+    QStringList sampledFor;
 };
 
 // ── HiPS (Hierarchical Progressive Survey) ────────────────────────────────────

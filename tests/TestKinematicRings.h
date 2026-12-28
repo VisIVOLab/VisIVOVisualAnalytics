@@ -14,6 +14,7 @@ private slots:
     void radiiMustBeDistinct();
     void seedAndNextRingFollowTheDisc();
     void aTableSurvivesBeingSavedAsText();
+    void theWireKeepsAFewPlanesAtAnyModelSize();
 };
 
 #endif  // TestKinematicRings_h

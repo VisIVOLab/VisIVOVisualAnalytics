@@ -26,6 +26,7 @@
 #include "FileSheet.h"
 
 #include "KinematicModelBlock.h"
+#include "KinematicRings.h"
 #include "ToolRowText.h"
 #include "ToolRunStrip.h"
 #include "theme/ToolDialogStyle.h"
@@ -36,11 +37,15 @@
 #include "app/BackendClient.h"
 
 #include <vtkActor.h>
+#include <vtkAppendPolyData.h>
 #include <vtkContourFilter.h>
+#include <vtkCutter.h>
 #include <vtkFloatArray.h>
 #include <vtkFlyingEdges3D.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkImageData.h>
+#include <vtkMath.h>
+#include <vtkPlane.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -131,6 +136,45 @@ const QString kKinematicOverlayTool = u"Kinematic Model overlay"_s;
 constexpr double kInitialFraction = 0.5;   // initial contour level (× model peak)
 constexpr double kInitialOpacity = 0.8;
 
+// The Wireframe of the model: not the edges of its surface, whose triangles are a
+// voxel each and merge into a filled shape, but the lines where planes along x, y and
+// the channels cut it. One cutter per axis, in that order, joined into one output.
+vtkSmartPointer<vtkAppendPolyData> makeKinematicWire(vtkFlyingEdges3D *contour)
+{
+    auto wire = vtkSmartPointer<vtkAppendPolyData>::New();
+    for (int axis = 0; axis < 3; ++axis) {
+        vtkNew<vtkPlane> plane;   // through the origin: a cut's value is its position
+        double normal[3] = { 0., 0., 0. };
+        normal[axis] = 1.0;
+        plane->SetNormal(normal);
+        vtkNew<vtkCutter> cutter;
+        cutter->SetCutFunction(plane);
+        cutter->SetInputConnection(contour->GetOutputPort());
+        wire->AddInputConnection(cutter->GetOutputPort());
+    }
+    return wire;
+}
+
+// Places the wire's planes over the surface as it is now: its box, and with it the
+// spacing, moves with the contour level.
+void layKinematicWire(vtkAppendPolyData *wire, vtkFlyingEdges3D *contour)
+{
+    contour->Update();
+    double b[6];
+    contour->GetOutput()->GetBounds(b);
+    if (!vtkMath::AreBoundsInitialized(b))
+        return;   // no surface at this level: the cuts of an empty mesh are empty
+    const auto planes = visivo::kinematic::wirePlanes({ b[1] - b[0], b[3] - b[2], b[5] - b[4] });
+    for (int axis = 0; axis < 3; ++axis) {
+        auto *cutter = vtkCutter::SafeDownCast(wire->GetInputAlgorithm(0, axis));
+        const int count = planes[axis];
+        const double step = (b[2 * axis + 1] - b[2 * axis]) / count;
+        cutter->SetNumberOfContours(count);
+        for (int i = 0; i < count; ++i)
+            cutter->SetValue(i, b[2 * axis] + (i + 0.5) * step);
+    }
+}
+
 // Worker (runs on a QtConcurrent thread): fetch the model and build the overlay
 // actor entirely off the GUI thread. Captures only plain copies. `nx/ny/nz` are
 // the data cube's FULL grid (the model is built there). The overlay is mapped
@@ -201,8 +245,11 @@ RemoteKinematicModelResult fetchKinematicModelWorker(
     contour->ComputeNormalsOn();
     contour->Update();
 
+    auto wire = makeKinematicWire(contour);
+    layKinematicWire(wire, contour);
+
     auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
-    mapper->SetInputConnection(contour->GetOutputPort());
+    mapper->SetInputConnection(wire->GetOutputPort());   // Wireframe is the default
     mapper->ScalarVisibilityOff();
     mapper->Update();
 
@@ -219,6 +266,7 @@ RemoteKinematicModelResult fetchKinematicModelWorker(
     out.actor = actor;
     out.image = img;
     out.contour = contour;
+    out.wire = wire;
     out.numVertices = contour->GetOutput() ? contour->GetOutput()->GetNumberOfPoints() : 0;
     out.valid = true;
     return out;
@@ -237,6 +285,7 @@ void vtkWindowCube::clearKinematicModelOverlay()
     this->m_kinematicModelActor = nullptr;
     this->m_kinematicModelImage = nullptr;
     this->m_kinematicContour = nullptr;
+    this->m_kinematicWire = nullptr;
     this->m_kinematicModelPeak = 0.0;
     // Drop the 2-D channel-map contour too (image now null → removed).
     this->updateKinematic2dContour();
@@ -793,6 +842,7 @@ void vtkWindowCube::onKinematicModelReady()
     this->m_kinematicModelActor = result.actor;
     this->m_kinematicModelImage = result.image;
     this->m_kinematicContour = result.contour;
+    this->m_kinematicWire = result.wire;
     this->m_kinematicModelPeak = result.peak;
     if (auto *rw = ui->vtkCube->renderWindow()) {
         if (auto *ren = rw->GetRenderers()->GetFirstRenderer())
@@ -917,11 +967,15 @@ void vtkWindowCube::applyKinematicRepresentation()
     if (!this->m_kinematicModelActor || !this->m_kinRepCombo)
         return;
     auto *prop = this->m_kinematicModelActor->GetProperty();
+    auto *mapper = vtkPolyDataMapper::SafeDownCast(this->m_kinematicModelActor->GetMapper());
     if (this->m_kinRepCombo->currentIndex() == 0) {   // Wireframe
+        layKinematicWire(this->m_kinematicWire, this->m_kinematicContour);
+        mapper->SetInputConnection(this->m_kinematicWire->GetOutputPort());
         prop->SetRepresentationToWireframe();
         prop->SetLineWidth(1.5);
         prop->LightingOff();
     } else {                                          // Surface
+        mapper->SetInputConnection(this->m_kinematicContour->GetOutputPort());
         prop->SetRepresentationToSurface();
         prop->LightingOn();
         prop->SetSpecular(0.2);
@@ -951,6 +1005,8 @@ void vtkWindowCube::ensureKinematicPanel()
     QObject::connect(level, &QSlider::valueChanged, this, [this](int pct) {
         if (this->m_kinematicContour && this->m_kinematicModelPeak > 0.0) {
             this->m_kinematicContour->SetValue(0, (pct / 100.0) * this->m_kinematicModelPeak);
+            if (this->m_kinRepCombo && this->m_kinRepCombo->currentIndex() == 0)   // Wireframe
+                layKinematicWire(this->m_kinematicWire, this->m_kinematicContour);
             if (auto *rw = ui->vtkCube->renderWindow())
                 rw->Render();
         }

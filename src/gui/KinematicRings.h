@@ -104,6 +104,23 @@ inline double nextRingRadius(int ringCount, double outermost, double rmax)
     return outermost + std::max(1.0, rmax * 0.25);
 }
 
+/// The Wireframe of the built model is drawn as the lines its surface leaves on planes
+/// across x, y and the channels. How many planes each axis takes, for a surface spanning
+/// @p extent (x, y, z, in voxels of the view): one about every sixth of the longest side,
+/// so the wire stays as open on a small model as on a large one at the same size on
+/// screen, never closer than two voxels, and at least two on an axis, to show depth.
+inline std::array<int, 3> wirePlanes(const std::array<double, 3> &extent)
+{
+    constexpr int kAcrossLongest = 6;
+    constexpr int kAtLeast = 2;
+    const double longest = std::max({ extent[0], extent[1], extent[2] });
+    const double step = std::max(longest / kAcrossLongest, 2.0);
+    std::array<int, 3> planes{};
+    for (int axis = 0; axis < 3; ++axis)
+        planes[axis] = std::max(kAtLeast, int(std::lround(extent[axis] / step)));
+    return planes;
+}
+
 }   // namespace visivo::kinematic
 
 #endif   // KinematicRings_h

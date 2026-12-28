@@ -13,7 +13,7 @@ from httpx import AsyncClient
 
 from app.compute import pv_iso
 from app.iso_levels import MAX_LEVELS, resolve_levels, spaced_levels
-from app.schemas import IsosurfaceProductRequest
+from app.schemas import IsosurfaceProductRequest, IsosurfaceProductResponse
 
 N = 64
 CENTRE = (N - 1) / 2.0
@@ -184,9 +184,30 @@ def test_the_levels_together_stay_within_the_triangle_budget(tmp_path, monkeypat
     sampled = pv_iso.worker_isosurface(path, N, N, N, levels)
     assert sampled["num_polys_total"] <= full["num_polys_total"] - 1
     assert sampled["stride"] != [1, 1, 1]
+    assert full["sampled_for"] == [] and sampled["sampled_for"] == ["triangles"]
     monkeypatch.setattr(pv_iso, "ISO_MAX_POLYS", 10)
     with pytest.raises(ValueError, match="raise the lowest level"):
         pv_iso.worker_isosurface(path, N, N, N, levels)
+
+
+@pytest.mark.parametrize(("max_voxels", "budget_divisor", "expected"), [
+    (N ** 3, None, []),
+    (N ** 3 // 8, None, ["size"]),
+    (N ** 3 // 8, 2, ["size", "triangles"]),
+])
+def test_the_answer_says_why_it_sampled(tmp_path, monkeypatch, max_voxels, budget_divisor,
+                                        expected):
+    pytest.importorskip("vtk")
+    path = _spheres(tmp_path)
+    monkeypatch.setattr(pv_iso, "_ISO_MIN_SAMPLES", 8)
+    monkeypatch.setattr(pv_iso, "ISO_MAX_VOXELS", max_voxels)
+    if budget_divisor:   # a budget under what the size's stride gives: coarser still
+        first = pv_iso.worker_isosurface(path, N, N, N, [85.0])
+        monkeypatch.setattr(pv_iso, "ISO_MAX_POLYS", first["num_polys_total"] // budget_divisor)
+    out = pv_iso.worker_isosurface(path, N, N, N, [85.0])
+    assert out["sampled_for"] == expected
+    assert (out["stride"] == [1, 1, 1]) == (not expected)
+    assert IsosurfaceProductResponse(valid=True, error="", **out).sampled_for == expected
 
 
 # ── the route ───────────────────────────────────────────────────────────────

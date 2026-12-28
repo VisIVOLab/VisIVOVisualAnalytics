@@ -1005,8 +1005,9 @@ AsyncIsosurfaceResult fetchRemoteIsosurface(const QString &backendUrl, const QSt
         }
     }
     result.skippedLevels = response.skippedLevels;
-    result.sampled = std::any_of(response.stride.cbegin(), response.stride.cend(),
-                                 [](int s) { return s > 1; });
+    if (response.stride.size() == 3)
+        result.stride = { response.stride[0], response.stride[1], response.stride[2] };
+    result.sampledFor = response.sampledFor;
     result.meshInDisplayCoordinates = false;
     qDebug().noquote()
             << QStringLiteral("[remote-iso] mesh points=%1 polys=%2")
@@ -3652,6 +3653,8 @@ void vtkWindowCube::applyColorMapByName(const QString &name, bool keepRange)
     else
         this->applyVolumeLutToPipeline(name);
     this->refresh3dPaneLutStrips();   // the header swatch(es) of the 3-D pane
+    // A floating editor shows the pick too, or its Apply would put the old map back (#1125).
+    this->rebindVolumeLutDialog();
 
     // Re-render the 3D cube view.
     if (ui->vtkCube->renderWindow()) {
@@ -3858,6 +3861,9 @@ void vtkWindowCube::applySliceLutByName(const QString &name)
     if (this->m_sliceInvert)
         invertTable(this->lutSlice);   // §5.4 Invert (range/stretch unchanged)
     this->lutSlice->Modified();
+    // An open editor on the slice shows the new map, or its Apply would put the old
+    // one back (#1125).
+    this->rebindSliceLutEditors();
 
     // A streamed view colours its cutting plane on the backend: it takes the name too
     // (from the 2-D Display's picker, the plane's, and the editor).
@@ -8024,6 +8030,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         this->m_isoStale = true;
         for (vtkActor *surface : this->isoSurfaceActors())
             surface->SetVisibility(0);
+        this->updateDataStatePanel();   // nothing sampled is on screen meanwhile
     } else {
         this->discardIsosurface();
     }
@@ -8505,7 +8512,16 @@ void vtkWindowCube::updateDataStatePanel()
             ? u"Remote"_s
             : (!this->m_remoteQueueStatus.isEmpty() ? u"Local, queued for remote"_s
                                                     : u"Local"_s);
-    QString badge = u"%1 \u00b7 %2"_s.arg(drawn, representation);
+    // A sampled isosurface is what the 3-D view shows, whatever the data's
+    // resolution: its step takes that word's place (#1124).
+    const QString surface = this->isoSamplingOnScreen();
+    QString shown = representation;
+    if (!surface.isEmpty()) {
+        shown = this->remoteCubeDisplayState == RemoteCubeDisplayState::LoadingFullResolution
+                ? representation + u" \u00b7 "_s + surface
+                : surface;
+    }
+    QString badge = u"%1 \u00b7 %2"_s.arg(drawn, shown);
     if (this->useCameraRoiRefinement) {
         badge += u" \u00b7 ROI"_s;
     }
@@ -8536,6 +8552,10 @@ void vtkWindowCube::updateDataStatePanel()
         tip += u"\nShowing: %1 (the other planes are not in this window)"_s.arg(
                 visivo::describeExtraAxes(m_extraAxes));
     }
+    if (!surface.isEmpty()) {
+        tip += u"\nIsosurface: %1"_s.arg(CubeLodStatus::surfaceSamplingMessage(
+                this->m_isoStride, this->m_isoSampledFor, this->isoLevelsActive()));
+    }
     // A refined box over the preview (#321).
     if (!this->m_lodStatus.isEmpty()) {
         badge += u" \u00b7 refined box"_s;
@@ -8549,6 +8569,15 @@ void vtkWindowCube::updateDataStatePanel()
     this->updateInfoStatsPage();
 }
 
+
+QString vtkWindowCube::isoSamplingOnScreen() const
+{
+    const bool rayTraced = this->m_rtView && this->m_renderStack
+            && this->m_renderStack->currentWidget() == this->m_rtView;
+    const bool onScreen = this->m_isosurfaceDrawn && !this->m_isoStale && this->m_show3dRendering
+            && this->m_effectiveRenderMode != RenderMode::Remote && !rayTraced;
+    return onScreen ? CubeLodStatus::surfaceSamplingText(this->m_isoStride) : QString();
+}
 
 void vtkWindowCube::set2dWcsOverlayVisible(bool visible)
 {
@@ -8731,8 +8760,12 @@ void vtkWindowCube::showLUTCustomizer()
         this->lutCustomizer = new LUTCustomizerDialog(this);
         QObject::connect(this->lutCustomizer, &LUTCustomizerDialog::lutUpdated, this,
                          [this]() {
-                             if (this->lutCustomizer)
-                                 this->onSliceLutEdited(this->lutCustomizer->editor());
+                             if (!this->lutCustomizer)
+                                 return;
+                             // The window holds what it applies: no rebinding under it.
+                             const QScopedValueRollback<bool> editing(this->m_sliceLutDialogEditing,
+                                                                      true);
+                             this->onSliceLutEdited(this->lutCustomizer->editor());
                          });
     }
 
@@ -8762,6 +8795,19 @@ void vtkWindowCube::updateLUTCustomizer()
                 this->lutMoment, this->m_sliceScaleMode, this->m_sliceScaleGamma);
     }
     this->refreshValueUnits();
+}
+
+void vtkWindowCube::rebindSliceLutEditors()
+{
+    // The docked panel (it holds off during its own edit), then the floating window:
+    // only the one opened on the slice, on a moment map it edits that map's table.
+    this->bindLutPanel(/*force=*/true, LutPanelTarget::Slice);
+    if (this->m_sliceLutDialogEditing || !this->lutCustomizer || !this->lutCustomizer->isVisible()
+        || !this->m_lutCustomizerTargetsSlice)
+        return;
+    this->lutCustomizer->init(
+            vtkImageData::SafeDownCast(this->remoteSliceDisplaySource->GetOutputDataObject(0)),
+            this->lutSlice, this->m_sliceScaleMode, this->m_sliceScaleGamma);
 }
 
 void vtkWindowCube::showLUTCustomizer3D()
@@ -8974,6 +9020,11 @@ void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
     } else {
         this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
     }
+    this->rebindVolumeLutDialog();
+}
+
+void vtkWindowCube::rebindVolumeLutDialog()
+{
     if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
         this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
 }
@@ -18108,6 +18159,7 @@ void vtkWindowCube::apply3dRenderingVisibility()
         surface->SetVisibility(m_show3dRendering && !m_isoStale ? 1 : 0);
     this->refreshIsoLegend();
     this->refreshVolumeColorbar();
+    this->updateDataStatePanel();
     if (ui->vtkCube && ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
 
@@ -18168,6 +18220,7 @@ void vtkWindowCube::setCubeRenderModeLocally(bool isosurfaceMode)
     this->updateRefineBoxAction();
     // And the lighting acts in the one on screen (Composite volume or surface, #1002).
     this->refreshCinematicLighting();
+    this->updateDataStatePanel();   // a sampled surface is named while it is drawn (#1124)
 }
 
 bool vtkWindowCube::isosurfaceMeshHeld() const
@@ -18352,18 +18405,17 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
             for (const double v : result.skippedLevels)
                 skipped << visivo::isolevels::label(v);
             // After the caller has cleared "Computing isosurface...".
-            const QString text = result.sampled
+            const QString text = !CubeLodStatus::surfaceStep(result.stride).isEmpty()
                     ? tr("No surface at level %1: nothing reaches it, or a small peak was lost "
                          "in the sampled copy of the cube.").arg(skipped.join(u", "_s))
                     : tr("No surface at level %1: nothing in the cube reaches it.")
                               .arg(skipped.join(u", "_s));
             QTimer::singleShot(0, this, [this, text]() { this->statusBar()->showMessage(text, 6000); });
-        } else if (result.sampled) {
-            QTimer::singleShot(0, this, [this]() {
-                this->statusBar()->showMessage(
-                        tr("The surfaces are drawn from a sampled copy of the cube (too many "
-                           "triangles at full resolution); raise the lowest level for finer ones."),
-                        8000);
+        } else if (const QString text = CubeLodStatus::surfaceSamplingMessage(
+                           result.stride, result.sampledFor, /*levels=*/true);
+                   !text.isEmpty()) {
+            QTimer::singleShot(0, this, [this, text]() {
+                this->statusBar()->showMessage(text, 8000);
             });
         }
     } else {
@@ -18372,6 +18424,8 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
     this->applyIsoLevelStyle();
     this->m_isoStale = false;
     this->m_isoHeld = true;
+    this->m_isoStride = result.stride;
+    this->m_isoSampledFor = result.sampledFor;
     apply3dRenderingVisibility();   // a fresh isosurface must honour the layer toggle
     qDebug().noquote()
             << QStringLiteral("[perf][isosurface] actor creation+swap: %1 ms")
@@ -18740,8 +18794,7 @@ void vtkWindowCube::restretchVolume(LutScale::Mode mode)
     if (this->buildVolumeLutOverOwnRange(this->m_activeColorMapName)) {
         this->onVolumeScaleChanged(/*rebuildColours=*/false);
         // The editor, if open, shows the stretch chosen here (the false above leaves it).
-        if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
-            this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
+        this->rebindVolumeLutDialog();
     } else {
         this->onVolumeScaleChanged();
     }
@@ -18780,8 +18833,8 @@ void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
     // next Apply would send its own back.
     // Through the one binding, so a view drawn on the backend gets its histogram
     // (and keeps what is being typed when the news comes from the backend).
-    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
-        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
+    if (rebuildColours)
+        this->rebindVolumeLutDialog();
     // Opacity and the slider: the threshold kept, its position on the new scale.
     const float threshold = static_cast<float>(ui->lineThreshold->value());
     {

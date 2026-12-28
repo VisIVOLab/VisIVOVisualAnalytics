@@ -241,11 +241,17 @@ geometry, regardless of any 3-D-display downsampling — contoured with
 `vtkContourFilter`, and drawn as a polyline actor on the slice renderer
 (`sliceWin`), refreshed from `applyRemoteSliceResult()` on every channel change.
 
-**Representation.** Default is **Wireframe** — a mesh lets the data volume show
-*through* the model, the way a kinematic model is normally read against the cube
-(SlicerAstro / ³ᴰBarolo). Where the data pokes outside the mesh, or sits at a
-velocity the mesh doesn't cover, you're seeing gas that departs from regular
-rotation. In 3-D the composite volume rendering is opaque and can occlude the
+**Representation.** Default is **Wireframe** — an open wire lets the data volume
+show *through* the model, the way a kinematic model is normally read against the
+cube (SlicerAstro / ³ᴰBarolo). The wire is not the edges of the contoured surface,
+whose triangles are one voxel each and merge into a filled shape at the usual
+zoom, but the lines where planes along x, y and the velocity channels cut it
+(`vtkCutter`): about six planes across the model's longest side, at the same
+spacing on the others, at least two per axis and never closer than two voxels
+(`visivo::kinematic::wirePlanes`). The planes are placed again when the contour
+level changes. *Surface* draws the contoured surface itself. Where the data pokes
+outside the model, or sits at a velocity the model doesn't cover, you're seeing
+gas that departs from regular rotation. In 3-D the composite volume rendering is opaque and can occlude the
 model where it sits inside the emission — lower the cube's volume opacity or
 switch the cube to **Isosurface** mode to compare two surfaces directly, and
 rotate the box to view the disk edge-on along the velocity axis.
