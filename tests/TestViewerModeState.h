@@ -18,4 +18,5 @@ private slots:
     void everyCubePointerToolHasAPromptFromTheSameTable();
     void aProfileSavesAsAProfileAndASpectrumAsASpectrum();
     void aToolHintStandsAboveThePlot();
+    void aToolHintIsNeverCutInsideAWord();
 };

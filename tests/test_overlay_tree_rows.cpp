@@ -42,11 +42,33 @@ void TestOverlayTreeRows::aContourSetIsKnownByItsLayerNotByItsPlace()
     QCOMPARE(vo::kindOfKey(keyA), vo::Kind::Contours);
     QCOMPARE(vo::kindOfKey(vo::ownContoursKey()), vo::Kind::Contours);
     QCOMPARE(vo::kindOfKey(vo::catalogueKey()), vo::Kind::Catalogue);
-    const vo::OverlayRow row = vo::contourRow(keyA, u"HI moment 0"_s, false, QString());
+    const vo::OverlayRow row = vo::contourRow(keyA, u"HI moment 0"_s, false, QStringList());
     QCOMPARE(row.text, u"Contours · HI moment 0"_s);
     QVERIFY(!row.visible);
     QVERIFY(row.color.isEmpty());
     QVERIFY(row.canColour);   // choosing a colour turns the set to a single one
+}
+
+void TestOverlayTreeRows::aContourSetsSwatchIsTheColoursOfItsLines()
+{
+    // One colour for every level: the swatch is that colour.
+    const QString orange = u"#ff6633"_s;
+    vo::OverlayRow row = vo::contourRow(vo::ownContoursKey(), u"a"_s, true, { orange, orange });
+    QCOMPARE(row.color, orange);
+    QVERIFY(row.colors.isEmpty());
+    // By level: stripes, and no single colour. Cycled colours are listed once.
+    const QStringList two{ u"#ff0000"_s, u"#0000ff"_s };
+    row = vo::contourRow(vo::ownContoursKey(), u"a"_s, true, two + two);
+    QVERIFY(row.color.isEmpty());
+    QCOMPARE(row.colors, two);
+    // A map over many levels is sampled, both ends kept.
+    QStringList ramp;
+    for (int i = 0; i < 15; ++i)
+        ramp << u"#0000%1"_s.arg(i * 16, 2, 16, QLatin1Char('0'));
+    const QStringList picked = vo::swatchColours(ramp);
+    QCOMPARE(picked.size(), 6);
+    QCOMPARE(picked.first(), ramp.first());
+    QCOMPARE(picked.last(), ramp.last());
 }
 
 void TestOverlayTreeRows::theViewIsUpdatedInPlaceWhenTheRowsAreTheSame()
@@ -55,7 +77,8 @@ void TestOverlayTreeRows::theViewIsUpdatedInPlaceWhenTheRowsAreTheSame()
     QVERIFY(view.isEmpty());
     int set = 0;
     view.rows.push_back(vo::catalogueRow(5, true, u"#ff7326"_s, false));
-    view.rows.push_back(vo::contourRow(vo::contourSetKey(&set), u"dust"_s, true, u"#00ff00"_s));
+    view.rows.push_back(
+            vo::contourRow(vo::contourSetKey(&set), u"dust"_s, true, { u"#00ff00"_s }));
     QCOMPARE(view.title(), u"Overlays (2)"_s);
     const QString before = view.signature();
     // Hiding a row or changing a colour keeps the signature: the rows are rewritten

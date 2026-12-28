@@ -19,6 +19,7 @@
 #include <QActionGroup>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
@@ -258,6 +259,29 @@ inline ToolHintPlace placeToolHint(int plotTop, int width, int wrappedHeight,
     const ToolHintLine &l = lines[static_cast<std::size_t>(low)];
     // Nothing fits above the picture: a lower hint that also shows all its words beats a cut one.
     return at(low, l.height, found || l.width > width);
+}
+
+/// @p text as it is when @p advance says it fits in @p width, else cut after the last whole word
+/// that leaves room for an ellipsis. Empty when not even its first word does: a prompt is never
+/// cut inside a word, so it is then not shown.
+template <typename Advance>
+inline QString elideAtWords(const QString &text, int width, Advance advance)
+{
+    if (advance(text) <= width)
+        return text;
+    const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (int n = words.size() - 1; n > 0; --n) {
+        QString kept = words.mid(0, n).join(QLatin1Char(' '));
+        // No separator left hanging before the ellipsis.
+        while (!kept.isEmpty() && QStringLiteral(" \u00b7-,:").contains(kept.back()))
+            kept.chop(1);
+        if (kept.isEmpty())
+            break;
+        const QString shown = kept + QChar(0x2026);
+        if (advance(shown) <= width)
+            return shown;
+    }
+    return {};
 }
 
 /// The 2-D table's tool that a cube pointer tool is, when the cube's tool is the same gesture

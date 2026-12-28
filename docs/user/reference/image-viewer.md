@@ -155,7 +155,9 @@ Each overlay row has a check box (the *Overlays* node ticks or clears all of
 them), a colour swatch, and *Remove* in its menu or on Delete or Backspace.
 *Remove* takes the overlay off the image and frees what it held (a catalogue's
 sources and labels, the contour lines and the pixels read for a file's
-contours); the file is never touched. *Colour…* gives a set of contours one
+contours); the file is never touched. The swatch of a set of contours is the
+colour of its lines; when they are coloured by level it shows those colours in
+stripes. *Colour…* gives a set of contours one
 colour for all its lines (the colour map and per-level colours stay in the
 contour panel); a catalogue loaded from the VLKB is coloured by band, so it has
 no single colour to set (each band's colour is in the Catalogue overlay block of the

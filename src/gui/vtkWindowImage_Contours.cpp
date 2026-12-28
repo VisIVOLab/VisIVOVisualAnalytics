@@ -235,6 +235,9 @@ void vtkWindowImage::setupContourPipeline()
         m_contourPanel->setProblem(problem);
     }
     m_contourPipelineDirty = false;
+    // New pixels may give other levels (a preview with no measurable noise has none), so the
+    // set's swatch in Session Data is redone. After the flag: the setup is not run twice.
+    refreshOverlayRows();
 }
 
 void vtkWindowImage::onContourPanelChanged()
@@ -263,6 +266,7 @@ void vtkWindowImage::onContourPanelChanged()
     }
     const QString problem = layer->setSettings(s);
     m_contourPanel->setProblem(problem);
+    refreshOverlayRows();   // the set's swatch in Session Data is the lines' colour
     if (ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
 }
@@ -297,6 +301,7 @@ void vtkWindowImage::estimateContourNoise()
         const QString problem = layer->setSettings(s);
         if (shown)
             m_contourPanel->setProblem(problem);
+        refreshOverlayRows();   // new levels may be coloured differently
         statusBar()->showMessage(u"Noise σ = %1 (%2)"_s.arg(sigma, 0, 'g', 6).arg(how), 8000);
         if (ui->vtk->renderWindow())
             ui->vtk->renderWindow()->Render();

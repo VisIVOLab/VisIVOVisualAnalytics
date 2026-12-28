@@ -13,6 +13,7 @@ private slots:
     void aCatalogueRowSaysHowManySourcesAndWhatColour();
     void aCatalogueColouredByBandHasNoSingleColour();
     void aContourSetIsKnownByItsLayerNotByItsPlace();
+    void aContourSetsSwatchIsTheColoursOfItsLines();
     void theViewIsUpdatedInPlaceWhenTheRowsAreTheSame();
     void severalCataloguesAreKnownByTheirOwnId();
     void aMeasurementAndAnAnnotationAreRowsKnownByTheirKeys();

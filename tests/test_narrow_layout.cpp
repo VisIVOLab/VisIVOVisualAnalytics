@@ -10,6 +10,7 @@
 #include "StatusMessageRoom.h"
 #include "ViewHintLabel.h"
 #include "theme/SegmentedToggle.h"
+#include "theme/VisivoTheme.h"
 
 #include <QAbstractButton>
 #include <QHBoxLayout>
@@ -437,6 +438,52 @@ private slots:
         view.resize(900, 300);
         hint.place();   // room again: the full words come back
         QCOMPARE(hint.text(), pv);
+    }
+
+    // Under the app's style sheet, which sets a font size for every widget: the words written
+    // are never wider than the label that holds them, at any size of the view.
+    void hintIsNeverCutUnderTheTheme()
+    {
+        const QString sheet = qApp->styleSheet();
+        const QFont font = qApp->font();
+        VisivoTheme::applyDarkTo(qApp);
+        {
+            QWidget view;
+            view.resize(395, 110);
+            view.show();
+            ViewHintLabel hint;
+            const QString text = u"drag on the image  \u00B7  Esc cancels"_s;
+            const QString brief = u"drag  \u00B7  Esc cancels"_s;
+            int left = 70;
+            int top = 8;
+            const auto margins = [&left, &top]() { return QMargins(left, top, 90, 0); };
+            hint.showOn(&view, text, margins, brief);
+            // No margin above the picture, one line of it, two.
+            for (const int above : { 8, 25, 40 }) {
+                top = above;
+                for (left = 70; left <= 290; left += 4) {
+                    hint.place();
+                    if (hint.text().isEmpty()) {
+                        QCOMPARE(hint.size(), QSize(0, 0));
+                        continue;
+                    }
+                    const int need = hint.fontMetrics().horizontalAdvance(hint.text());
+                    QVERIFY2(hint.wordWrap() || hint.width() >= need,
+                             qPrintable(u"%1/%2: %3"_s.arg(above).arg(left).arg(hint.text())));
+                    QVERIFY(hint.geometry().right() < 395 - 90);
+                }
+            }
+            // A view with no room for a word writes nothing; with room again, the words.
+            left = 70;
+            view.resize(115, 110);
+            hint.place();
+            QVERIFY(hint.text().isEmpty());
+            view.resize(900, 300);
+            hint.place();
+            QCOMPARE(hint.text(), text);
+        }
+        qApp->setStyleSheet(sheet);
+        qApp->setFont(font);
     }
 };
 

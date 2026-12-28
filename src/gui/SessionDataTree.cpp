@@ -67,17 +67,28 @@ Qt::CheckState qtCheck(visivo::regions::TreeCheck c)
     return Qt::Checked;
 }
 
-/// A small square of the region's colour (the overlay's cyan when it has none).
+/// A small square of the region's colour (the overlay's cyan when it has none). Several
+/// colours separated by ';' (lines coloured by level) are drawn as vertical stripes.
 QIcon regionSwatch(const QString &color)
 {
-    QColor c(color);
-    if (color.isEmpty() || !c.isValid())
+    const QStringList names = color.split(u';', Qt::SkipEmptyParts);
+    QColor c(names.value(0));
+    if (!c.isValid())
         c = QColor(51, 230, 255);
     QPixmap pm(12, 12);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
-    p.setPen(QPen(c.darker(160), 1));
-    p.setBrush(c);
+    if (names.size() > 1) {
+        for (int i = 0; i < names.size(); ++i) {
+            const int x = i * 12 / names.size();
+            p.fillRect(x, 0, (i + 1) * 12 / names.size() - x, 12, QColor(names.at(i)));
+        }
+        p.setPen(QPen(QColor(90, 100, 110), 1));
+        p.setBrush(Qt::NoBrush);
+    } else {
+        p.setPen(QPen(c.darker(160), 1));
+        p.setBrush(c);
+    }
     p.drawRect(QRectF(0.5, 0.5, 11, 11));
     return QIcon(pm);
 }
@@ -1354,7 +1365,8 @@ void SessionDataTree::setOverlays(const visivo::overlays::OverlayTreeView &view)
     const auto writeRow = [this](QStandardItem *it, const visivo::overlays::OverlayRow &row) {
         it->setText(row.text);
         it->setToolTip(row.tooltip);
-        it->setIcon(swatchIcon(row.color));   // the viewer's default cyan when it has none
+        // The viewer's default cyan when it has none.
+        it->setIcon(swatchIcon(row.colors.isEmpty() ? row.color : row.colors.join(u';')));
         it->setCheckState(row.visible ? Qt::Checked : Qt::Unchecked);
         it->setForeground(regionForeground(row.visible));
     };
