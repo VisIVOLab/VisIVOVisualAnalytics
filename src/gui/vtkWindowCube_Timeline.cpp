@@ -1078,14 +1078,11 @@ void vtkWindowCube::revealSeriesWindow()
         yielding->m_seriesYielding = true;
     // The sidebar where the user has it in the window being replaced (#1141), read at the
     // swap, so that what they scrolled while this one was made is kept.
-    int sidebar = 0;
-    if (oldCube && oldCube->m_workspaceChrome)
-        if (const QScrollArea *column = oldCube->m_workspaceChrome->sessionColumn())
-            sidebar = column->verticalScrollBar()->value();
+    if (oldCube && oldCube->m_workspaceChrome && m_workspaceChrome)
+        visivo::dock::carryColumnScroll(oldCube->m_workspaceChrome->sessionColumn(),
+                                        m_workspaceChrome->sessionColumn());
     visivo::windowswap::reveal(this, m_seriesReplaced, m_seriesReplacedLook);
     m_seriesReplaced.clear();
-    if (m_workspaceChrome)
-        visivo::dock::restoreColumnScroll(m_workspaceChrome->sessionColumn(), sidebar);
     // Recording: the old window's close hands the key to the application's main window (the
     // Data Hub) and raises it over the cube. This one is put in front at once, in the same
     // turn, and again after the system's own hand-over, while the application is the one the

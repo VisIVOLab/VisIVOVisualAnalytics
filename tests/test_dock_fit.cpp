@@ -536,6 +536,18 @@ private:
         qApp->setFont(before);
     }
 
+    /// A shown column too short for its content, scrolled to @p place.
+    static QScrollBar *shortColumn(LeftDock &dock, int height, int place)
+    {
+        sliceState(dock);
+        dock.container.resize(VisivoTheme::kLeftDockWidth, height);
+        dock.show();
+        QScrollBar *bar = dock.scroll->verticalScrollBar();
+        [&] { QTRY_VERIFY(bar->maximum() > 40); }();
+        bar->setValue(place);
+        return bar;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -590,42 +602,56 @@ private slots:
     }
 
     /// A series step's new window takes the sidebar's place (#1141): asked before it is shown,
-    /// when the column has no scroll range yet; put there once, and as far down as it goes.
-    void aReplacementColumnTakesTheScrollPositionOnce()
+    /// when its column has no scroll range yet; a shorter content ends at its end.
+    void aReplacementColumnTakesThePlaceOfTheOneItReplaces()
     {
-        LeftDock dock(VisivoTheme::kLeftDockWidth);
-        sliceState(dock);
-        dock.container.resize(VisivoTheme::kLeftDockWidth, 120);
-        QScrollBar *bar = dock.scroll->verticalScrollBar();
-        QCOMPARE(bar->maximum(), 0);   // not laid out
-        restoreColumnScroll(dock.scroll, 40);
-        dock.show();
-        QTRY_COMPARE(bar->value(), 40);
-        QVERIFY(bar->maximum() > 40);
-        // The user scrolls on: nothing pulls them back, a new layout included.
-        bar->setValue(10);
-        dock.container.resize(VisivoTheme::kLeftDockWidth, 100);
-        QTest::qWait(50);
-        QCOMPARE(bar->value(), 10);
-        // A shorter content than in the window before: its end.
-        bar->setValue(0);
-        restoreColumnScroll(dock.scroll, 100000);
-        QTRY_COMPARE(bar->value(), bar->maximum());
+        LeftDock old(VisivoTheme::kLeftDockWidth), next(VisivoTheme::kLeftDockWidth);
+        QScrollBar *from = shortColumn(old, 120, 40);
+        sliceState(next);
+        next.container.resize(VisivoTheme::kLeftDockWidth, 120);
+        QScrollBar *to = next.scroll->verticalScrollBar();
+        QCOMPARE(to->maximum(), 0);   // not laid out
+        carryColumnScroll(old.scroll, next.scroll);
+        next.show();
+        QTRY_COMPARE(to->value(), from->value());
+
+        // A content that ends before the place in the window before: its end.
+        LeftDock taller(VisivoTheme::kLeftDockWidth);
+        sliceState(taller);
+        taller.container.resize(VisivoTheme::kLeftDockWidth, 200);
+        taller.show();
+        QScrollBar *shortOfIt = taller.scroll->verticalScrollBar();
+        QTRY_VERIFY(shortOfIt->maximum() > 0);
+        from->setValue(from->maximum());
+        QVERIFY(shortOfIt->maximum() < from->value());
+        carryColumnScroll(old.scroll, taller.scroll);
+        QTRY_COMPARE(shortOfIt->value(), shortOfIt->maximum());
     }
 
-    /// A scroll made before the value went in stands.
-    void aScrollMadeMeanwhileIsKept()
+    /// The place at the swap wins once over a scroll the new window made on its own, and a
+    /// scroll after that stands.
+    void theCarriedPlaceGoesInOnce()
     {
-        LeftDock dock(VisivoTheme::kLeftDockWidth);
-        sliceState(dock);
-        dock.container.resize(VisivoTheme::kLeftDockWidth, 120);
-        dock.show();
-        QScrollBar *bar = dock.scroll->verticalScrollBar();
-        QTRY_VERIFY(bar->maximum() > 40);
-        restoreColumnScroll(dock.scroll, 40);
-        bar->setValue(12);
+        LeftDock old(VisivoTheme::kLeftDockWidth), next(VisivoTheme::kLeftDockWidth);
+        shortColumn(old, 120, 40);
+        QScrollBar *to = shortColumn(next, 120, 0);
+        carryColumnScroll(old.scroll, next.scroll);
+        to->setValue(12);
+        QTRY_COMPARE(to->value(), 40);
+        to->setValue(7);
+        next.container.resize(VisivoTheme::kLeftDockWidth, 100);
         QTest::qWait(50);
-        QCOMPARE(bar->value(), 12);
+        QCOMPARE(to->value(), 7);
+    }
+
+    /// A sidebar left at the top is a place too.
+    void aColumnLeftAtTheTopIsCarriedToo()
+    {
+        LeftDock old(VisivoTheme::kLeftDockWidth), next(VisivoTheme::kLeftDockWidth);
+        shortColumn(old, 120, 0);
+        QScrollBar *to = shortColumn(next, 120, 30);
+        carryColumnScroll(old.scroll, next.scroll);
+        QTRY_COMPARE(to->value(), 0);
     }
 };
 

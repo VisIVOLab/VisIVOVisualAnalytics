@@ -75,10 +75,11 @@ void fitPageToViewportWidth(QScrollArea *scroll, QWidget *page);
 /// the viewport as fitPageToViewportWidth() says.
 QScrollArea *makeDockColumn(QWidget *parent, QVBoxLayout **contentLayout);
 
-/// Puts @p column at @p value, in a window that replaces another one (a series step, #1141):
-/// once, after the events that lay the column out (a window shown only now has no scroll
-/// range yet), as far down as its content goes, and not over a scroll made meanwhile.
-void restoreColumnScroll(QScrollArea *column, int value);
+/// Gives @p to the scroll position @p from has now, 0 included: the column of a window that
+/// replaces another one (a series step, #1141). Put in once, after what is already queued (a
+/// window shown only now is not laid out yet), as far down as the content of @p to goes, over
+/// whatever moved it until then. Nothing stays connected: a later scroll is left alone.
+void carryColumnScroll(const QScrollArea *from, QScrollArea *to);
 
 /// Lets the combo boxes, spin boxes, line edits and forms inside @p w shrink to
 /// a dock column and gives them the compact field both docks share (height,

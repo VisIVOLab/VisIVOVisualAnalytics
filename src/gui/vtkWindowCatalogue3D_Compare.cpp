@@ -10,8 +10,10 @@
 #include "RemotePointView.h"
 #include "SnapshotTimelineSteps.h"
 #include "WindowSwap.h"
+#include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
 #include "app/PaneDebug.h"
+#include "theme/DockWidgets.h"
 #include "ui_vtkWindowCatalogue3D.h"
 
 #include <QCheckBox>
@@ -20,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QDateTime>
+#include <QDockWidget>   // WorkspaceChrome.h holds a QPointer to one
 #include <QGuiApplication>
 #include <QLabel>
 #include <QListWidget>
@@ -30,6 +33,8 @@
 #include <QNetworkRequest>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -1179,6 +1184,14 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
             states.cbegin(), states.cend(), [](const ViewState &state) {
                 return state.old && state.old->m_snapshotPlaying;
             });
+    // Disabling the cards' buttons moves the focus on, and a column scrolls to wherever it
+    // lands: each sidebar stays where the user has it (#1141). All are read first, as a
+    // pane's card sits in its host's column.
+    QList<std::pair<QScrollBar *, int>> sidebars;
+    for (const ViewState &state : std::as_const(states))
+        if (state.old->m_workspaceChrome)
+            if (const QScrollArea *column = state.old->m_workspaceChrome->sessionColumn())
+                sidebars.append({ column->verticalScrollBar(), column->verticalScrollBar()->value() });
     for (ViewState &state : states) {
         state.old->m_snapshotSwitching = true;
         state.old->m_snapshotPlaying = false;
@@ -1186,6 +1199,8 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
             state.old->m_timelineTimer->stop();
         state.old->updateSnapshotTimelineUi();
     }
+    for (const auto &[bar, place] : std::as_const(sidebars))
+        bar->setValue(place);
 
     const QString targetPath = this->m_snapshotSeries.paths.at(index);
     BackendPointSeriesResult targetSeries = this->m_snapshotSeries;
@@ -1372,6 +1387,10 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         window->updateSnapshotTimelineUi();
         if (shownByGrid.at(i))
             continue;   // a pane: its view is in the host's grid, the window stays hidden
+        // The sidebar where the user has it in the window being replaced (#1141).
+        if (state.old && state.old->m_workspaceChrome && window->m_workspaceChrome)
+            visivo::dock::carryColumnScroll(state.old->m_workspaceChrome->sessionColumn(),
+                                            window->m_workspaceChrome->sessionColumn());
         // In the old window's place: its zoomed state, screen, z-order and keyboard; the old
         // window is hidden and closed in the same turn, with no system animation (WindowSwap.h).
         visivo::windowswap::reveal(window, state.old.data(), state.look);
