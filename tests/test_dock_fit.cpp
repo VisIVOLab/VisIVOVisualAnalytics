@@ -588,6 +588,45 @@ private slots:
         first->setExpanded(false);
         QVERIFY(!first->content()->isVisible());
     }
+
+    /// A series step's new window takes the sidebar's place (#1141): asked before it is shown,
+    /// when the column has no scroll range yet; put there once, and as far down as it goes.
+    void aReplacementColumnTakesTheScrollPositionOnce()
+    {
+        LeftDock dock(VisivoTheme::kLeftDockWidth);
+        sliceState(dock);
+        dock.container.resize(VisivoTheme::kLeftDockWidth, 120);
+        QScrollBar *bar = dock.scroll->verticalScrollBar();
+        QCOMPARE(bar->maximum(), 0);   // not laid out
+        restoreColumnScroll(dock.scroll, 40);
+        dock.show();
+        QTRY_COMPARE(bar->value(), 40);
+        QVERIFY(bar->maximum() > 40);
+        // The user scrolls on: nothing pulls them back, a new layout included.
+        bar->setValue(10);
+        dock.container.resize(VisivoTheme::kLeftDockWidth, 100);
+        QTest::qWait(50);
+        QCOMPARE(bar->value(), 10);
+        // A shorter content than in the window before: its end.
+        bar->setValue(0);
+        restoreColumnScroll(dock.scroll, 100000);
+        QTRY_COMPARE(bar->value(), bar->maximum());
+    }
+
+    /// A scroll made before the value went in stands.
+    void aScrollMadeMeanwhileIsKept()
+    {
+        LeftDock dock(VisivoTheme::kLeftDockWidth);
+        sliceState(dock);
+        dock.container.resize(VisivoTheme::kLeftDockWidth, 120);
+        dock.show();
+        QScrollBar *bar = dock.scroll->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 40);
+        restoreColumnScroll(dock.scroll, 40);
+        bar->setValue(12);
+        QTest::qWait(50);
+        QCOMPARE(bar->value(), 12);
+    }
 };
 
 QTEST_MAIN(TestDockFit)

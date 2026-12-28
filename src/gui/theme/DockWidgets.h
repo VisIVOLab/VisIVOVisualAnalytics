@@ -75,6 +75,11 @@ void fitPageToViewportWidth(QScrollArea *scroll, QWidget *page);
 /// the viewport as fitPageToViewportWidth() says.
 QScrollArea *makeDockColumn(QWidget *parent, QVBoxLayout **contentLayout);
 
+/// Puts @p column at @p value, in a window that replaces another one (a series step, #1141):
+/// once, after the events that lay the column out (a window shown only now has no scroll
+/// range yet), as far down as its content goes, and not over a scroll made meanwhile.
+void restoreColumnScroll(QScrollArea *column, int value);
+
 /// Lets the combo boxes, spin boxes, line edits and forms inside @p w shrink to
 /// a dock column and gives them the compact field both docks share (height,
 /// padding, font). makeKeyValueRow() applies it to every row it builds, and

@@ -426,6 +426,7 @@ void WorkspaceChrome::installSessionDock(const QString &datasetKey,
     // wraps or elides, and the same host fits the Inspector's pages.
     QScrollArea *layersScroll = visivo::dock::makeDockColumn(container, &m_sessionLayersLayout);
     vbox->addWidget(layersScroll, 2);
+    m_sessionColumn = layersScroll;
 
     // Two-state: page 0 the content, page 1 a 36 px rail (§4.1.2). Collapsing
     // swaps the page + pins the dock width — it does not resize the content.
@@ -444,6 +445,11 @@ void WorkspaceChrome::installSessionDock(const QString &datasetKey,
     m_window->addDockWidget(Qt::LeftDockWidgetArea, m_sessionDock);
     m_sessionTree->setCurrentDataset(datasetKey, datasetLabel, datasetKind);
     applyDockWidth(m_sessionDock, m_sessionStack, /*collapsed=*/false, VisivoTheme::kLeftDockWidth);
+}
+
+QScrollArea *WorkspaceChrome::sessionColumn() const
+{
+    return m_sessionColumn;
 }
 
 void WorkspaceChrome::removeSessionLayers(QWidget *w, QWidget *newParent)

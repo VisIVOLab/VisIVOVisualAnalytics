@@ -30,6 +30,7 @@ class QLabel;
 class QToolButton;
 class QDockWidget;
 class QVBoxLayout;
+class QScrollArea;
 class QStackedWidget;
 class QWidget;
 class MainWindow;
@@ -89,6 +90,9 @@ public:
     /// under @p newParent (which then owns it). The particle window swaps the page of the
     /// active pane in and out.
     void removeSessionLayers(QWidget *w, QWidget *newParent);
+
+    /// The scrolling column those pages sit in. Null until the Session Data dock is made.
+    QScrollArea *sessionColumn() const;
 
     /// Create the right "Inspector" dock (Properties / Analysis / Provenance +
     /// cloud chip). Returns the panel so the window can populate its tabs and
@@ -209,6 +213,7 @@ private:
     QPointer<QDockWidget> m_sessionDock;
     QPointer<SessionDataTree> m_sessionTree;
     QVBoxLayout *m_sessionLayersLayout = nullptr;   ///< view/rendering controls below the tree
+    QPointer<QScrollArea> m_sessionColumn;          ///< scrolls them
     QPointer<QDockWidget> m_inspectorDock;
     QPointer<InspectorPanel> m_inspector;
     QPointer<QLabel> m_cloudChip;   // inspector cloud chip, fed by the poll
