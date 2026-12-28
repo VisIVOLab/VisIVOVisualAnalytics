@@ -10759,14 +10759,11 @@ void vtkWindowCube::resetActiveDisplayLut()
             return;
         const Product2D &p = *it;
         {
-            // Range FIRST, then setColorMap — setColorMap rebuilds via LutScale::build at the
-            // pane's current TableRange, so seeding the range first keeps the Log positive-
-            // floor handling (a lo≤0 default would otherwise be mishandled). Guarded so the
-            // intermediate rangeChanged doesn't double-propagate; one explicit full propagate
-            // after (setColorMap is the SILENT seed setter, emits nothing).
+            // Guarded so the signals of the reset don't propagate on their own; one explicit
+            // full propagate after, which carries the cleared Invert to the linked panes.
             QScopedValueRollback<bool> guard(m_applyingPaneDisplay, true);
-            pv->setRange(p.imageRange[0], p.imageRange[1]);
-            pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
+            pv->resetLut(p.imageRange[0], p.imageRange[1], p.lutName, p.scaleMode, p.gamma,
+                         p.clampOutliers);
         }
         // Back on the product's default: a recompute takes its next default (#752).
         m_paneRange[m_activePane].seeded();

@@ -601,6 +601,21 @@ void Pane2DView::applyLut(const QString &name, LutScale::Mode scale, double gamm
     emit lutChanged();
 }
 
+void Pane2DView::resetLut(double lo, double hi, const QString &name, LutScale::Mode mode,
+                          double gamma, bool clampOutliersTransparent)
+{
+    m_invert = false;   // before the table is built
+    // Range FIRST, then setColorMap — setColorMap rebuilds via LutScale::build at the
+    // pane's current TableRange, so seeding the range first keeps the Log positive-
+    // floor handling (a lo≤0 default would otherwise be mishandled).
+    this->setRange(lo, hi);
+    this->setColorMap(name, mode, gamma, clampOutliersTransparent);
+    // Neither call draws a change of the map alone: setRange leaves an equal range as it
+    // is and setColorMap is the silent seed setter.
+    this->refitForLut();
+    emit lutChanged();
+}
+
 void Pane2DView::adoptLutState(const QString &name, LutScale::Mode scale, double gamma)
 {
     if (!name.isEmpty())

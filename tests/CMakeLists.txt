@@ -1473,6 +1473,48 @@ if (TARGET VTK::InteractionStyle AND TARGET VTK::RenderingOpenGL2)
     set_tests_properties(VisIVODrawingToolStyle PROPERTIES TIMEOUT 60)
 endif()
 
+# ── Reset on a map pane (issue #1139) ─────────────────────────────────────────
+# Pane2DView's reset offscreen: no Invert, the product's map and range, said to the window.
+# A process of its own: it needs QtWidgets, the Qt VTK widget and libwcs.
+if (TARGET wcs AND TARGET Qt6::Widgets AND TARGET Qt6::Svg AND TARGET VTK::GUISupportQt
+    AND TARGET VTK::RenderingOpenGL2 AND TARGET VTK::InteractionStyle)
+    add_executable(VisIVOPaneLutResetTest
+        test_pane_lut_reset.cpp
+        ${VISIVO_ROOT}/src/gui/Pane2DView.cpp
+        ${VISIVO_ROOT}/src/gui/ChannelOverlay.cpp
+        ${VISIVO_ROOT}/src/gui/ViewResetKey.cpp
+        ${VISIVO_ROOT}/src/gui/CubeWcsUtil.cpp
+        ${VISIVO_ROOT}/src/gui/LutColourBar.cpp
+        ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+        ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+        ${VISIVO_ROOT}/src/gui/CubeViewportGeometry.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/vtk/LutWindowLevelStyle.cpp
+        ${VISIVO_ROOT}/src/vtk/LutScale.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+        ${VISIVO_ROOT}/src/vtk/RenderExport.cpp
+    )
+    set_target_properties(VisIVOPaneLutResetTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOPaneLutResetTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+        ${VISIVO_ROOT}/src/libwcs
+    )
+    target_link_libraries(VisIVOPaneLutResetTest PRIVATE
+        wcs Qt::Widgets Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersCore VTK::FiltersSources
+        VTK::GUISupportQt VTK::ImagingCore VTK::InteractionStyle VTK::InteractionWidgets
+        VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingFreeType VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVOPaneLutResetTest
+        MODULES VTK::RenderingOpenGL2 VTK::InteractionStyle VTK::RenderingFreeType)
+    add_test(NAME VisIVOPaneLutReset COMMAND VisIVOPaneLutResetTest)
+    set_tests_properties(VisIVOPaneLutReset PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
 # ── Wheel over a plot in a scroll area (issue #1027) ──────────────────────────
 # A plot takes every wheel event, so a scrolled grid of plots did not scroll under the
 # pointer. A process of its own: it needs QtWidgets and QCustomPlot.
