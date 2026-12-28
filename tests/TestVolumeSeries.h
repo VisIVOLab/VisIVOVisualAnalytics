@@ -28,6 +28,7 @@ private slots:
     void field_isFoundByNameInTheNextOutput();
     void carry_rangesOnlyWhenTheUserFixedThem();
     void carry_thresholdWhenTheUserSetItOrASurfaceOrAFixedRange();
+    void carry_aDefaultRangeIsTheOutputsOwn();
     void carry_thresholdKeepsTheChosenLevelThroughAnOutputThatClampsIt();
     void show_replacementWaitsForItsFirstPlaneAndItsCarry();
     void carry_switchesStartAsTheWindowDoes();

@@ -602,9 +602,9 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
     v.volumeColormap = m_activeColorMapName;
     v.volumeScaleMode = static_cast<int>(m_volumeScaleMode);
     v.volumeGamma = m_volumeScaleGamma;
-    v.volumeRangeFixed = m_volumeLutUserRange;
     const double *volumeRange = this->lutVolume->GetTableRange();
-    v.volumeRange = { volumeRange[0], volumeRange[1] };
+    vs::takeVolumeRange(v, volumeRange[0], volumeRange[1], m_volumeLutUserRange,
+                        m_volumeRangeIsDefault);
     v.blendMode = m_volumeBlendMode;
     v.isosurface = ui->actionIsosurface && ui->actionIsosurface->isChecked();
     bool thresholdOk = false;
@@ -893,9 +893,10 @@ void vtkWindowCube::applySeriesVolumeLook()
                 || std::abs(m_volumeScaleGamma - v.volumeGamma) > 1e-9;
         m_volumeScaleMode = mode;
         m_volumeScaleGamma = v.volumeGamma;
-        // Over this output's data: the step's own range, if it has one, follows.
+        // Over this output's own range (its default, else its data's): the step's
+        // typed range, if it has one, follows.
         if (!v.volumeColormap.isEmpty())
-            this->applyColorMapByName(v.volumeColormap, /*keepRange=*/false);
+            this->applyColorMapByName(v.volumeColormap);
         if (scaleDiffers)
             this->onVolumeScaleChanged(/*rebuildColours=*/false);
         // A range typed in the LUT editor is the user's: it stays. A Log

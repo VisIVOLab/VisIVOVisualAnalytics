@@ -236,6 +236,29 @@ void TestVolumeSeries::carry_thresholdWhenTheUserSetItOrASurfaceOrAFixedRange()
     QVERIFY(!vs::carriesThreshold(v));
 }
 
+void TestVolumeSeries::carry_aDefaultRangeIsTheOutputsOwn()
+{
+    vs::View v;
+    v.hasThreshold = true;
+    // The window holds its default range as a range of its own: not typed.
+    vs::takeVolumeRange(v, 1.0, 5.0, /*ownRange=*/true, /*rangeIsDefault=*/true);
+    QCOMPARE(v.volumeRange[0], 1.0);
+    QCOMPARE(v.volumeRange[1], 5.0);
+    QVERIFY(!vs::carriesVolumeRange(v));
+    QVERIFY(!vs::carriesThreshold(v));   // and the next output finds its own threshold
+    // Typed in the LUT editor: the user's, with the threshold over it.
+    vs::takeVolumeRange(v, 1.0, 5.0, /*ownRange=*/true, /*rangeIsDefault=*/false);
+    QVERIFY(vs::carriesVolumeRange(v));
+    QVERIFY(vs::carriesThreshold(v));
+    // The data's own min..max.
+    vs::takeVolumeRange(v, 1.0, 5.0, /*ownRange=*/false, /*rangeIsDefault=*/false);
+    QVERIFY(!vs::carriesVolumeRange(v));
+    // A threshold set by hand goes on over a default range too.
+    vs::takeVolumeRange(v, 1.0, 5.0, /*ownRange=*/true, /*rangeIsDefault=*/true);
+    v.thresholdUserSet = true;
+    QVERIFY(vs::carriesThreshold(v));
+}
+
 void TestVolumeSeries::carry_thresholdKeepsTheChosenLevelThroughAnOutputThatClampsIt()
 {
     // Chosen 5e-6; the output that came in between only spans up to 2e-6, where

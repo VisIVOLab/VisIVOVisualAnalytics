@@ -255,6 +255,16 @@ struct View
     bool playing{ false };             ///< the timeline was playing: it goes on
 };
 
+/// The volume's colour range as a view takes it from the window. The window holds a
+/// default range (the preview's or its mask's) as a range of its own too
+/// (@p ownRange with @p rangeIsDefault): that one is the output's, so only a range
+/// the user typed is fixed and goes on to the next output (#1128).
+inline void takeVolumeRange(View &v, double lo, double hi, bool ownRange, bool rangeIsDefault)
+{
+    v.volumeRange = { lo, hi };
+    v.volumeRangeFixed = ownRange && !rangeIsDefault;
+}
+
 /// Whether the 3-D threshold is carried: one the user set (slider, typed), a
 /// surface at a level (the same level in every output) or one over a colour
 /// range the user fixed. A threshold nobody touched is the default rule's: the
