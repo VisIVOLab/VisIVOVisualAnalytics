@@ -13,6 +13,7 @@ private slots:
     void parse_velocity_kms();
     void parse_velocity_ms();
     void parse_velocity_astropySpellings();
+    void parse_velocity_cmsAndMms();
     void parse_frequency_all();
     void parse_mhzIsFrequencyNotVelocity();
     void parse_caseInsensitive();

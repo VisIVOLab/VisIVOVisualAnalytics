@@ -106,6 +106,8 @@ void TestKinematicRings::theCubesAxisIsReadInTheModelsUnit()
     using visivo::kinematic::modelAxisValue;
     QCOMPARE(modelAxisValue(1100.0, u"km/s"_s, 0.0), 1100.0);
     QCOMPARE(modelAxisValue(1.1e6, u"m/s"_s, 0.0), 1100.0);
+    // A simulation's axis in CGS.
+    QCOMPARE(modelAxisValue(1.1e8, u"cm/s"_s, 0.0), 1100.0);
     // A frequency with the header's rest frequency: optical velocity, c (rest / f - 1).
     const double rest = 1.420405752e9;
     const double freq = rest / (1.0 + 1100.0e3 / 299792458.0);

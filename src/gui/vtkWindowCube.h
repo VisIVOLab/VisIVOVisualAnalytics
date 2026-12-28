@@ -4199,6 +4199,7 @@ protected:
     /// unit, rest frequency).
     void pushSpectralAxisContext(ProfileWidget *plot) const;
     double m_restFreqHz{ 0.0 };
+    double m_headerRestFreqHz{ 0.0 };   ///< the header's; a Spectral Axis choice leaves it
     /// Backend-declared server-side rendering capability. Defaults to TRUE so a
     /// backend that predates the flag keeps the old behaviour (offer it, and let
     /// the request fail with its own message) rather than losing the option.

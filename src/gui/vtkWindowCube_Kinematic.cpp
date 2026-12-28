@@ -326,12 +326,12 @@ void vtkWindowCube::setKinematicToolOn(bool on)
         const QString unit = this->remoteSpectralAxisUnit.trimmed().isEmpty()
                 ? this->remoteDatasetCunit[2]
                 : this->remoteSpectralAxisUnit;
-        const double restHz = this->property("headerRestFreqHz").toDouble();
         const auto channel = [&](int index) {
             bool wcs = false;
             const double native = this->remoteVoxelToNative(2, index, &wcs);
             // Without a spectral WCS the model is built on channel indices.
-            return wcs ? visivo::kinematic::modelAxisValue(native, unit, restHz) : native;
+            return wcs ? visivo::kinematic::modelAxisValue(native, unit, this->m_headerRestFreqHz)
+                       : native;
         };
         const double first = channel(0);
         const double last = channel(nz - 1);

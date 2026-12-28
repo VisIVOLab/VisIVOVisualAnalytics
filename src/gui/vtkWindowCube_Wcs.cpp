@@ -447,7 +447,7 @@ void vtkWindowCube::setRestFrequency(double restFreqHz)
     this->m_restFreqHz = restFreqHz > 0.0 ? restFreqHz : 0.0;
     // Kept apart too: Spectral Axis may replace the one above with a typed one, and the
     // kinematic model is built with the header's.
-    this->setProperty("headerRestFreqHz", this->m_restFreqHz);
+    this->m_headerRestFreqHz = this->m_restFreqHz;
     // Widgets built before this arrives (MainWindow sets it right after the
     // constructor) get the value now — but only those actually showing a product
     // on the cube's own spectral axis. A blanket push handed the cube's CTYPE /

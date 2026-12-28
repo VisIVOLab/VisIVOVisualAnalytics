@@ -46,13 +46,30 @@ void TestSpectralUnitConvert::parse_velocity_astropySpellings()
     QCOMPARE(km.siFactor, 1.0e3);
 }
 
+void TestSpectralUnitConvert::parse_velocity_cmsAndMms()
+{
+    for (const char *text : { "cm/s", "cm.s**-1", "cm s-1" }) {
+        const SpectralUnit u = parseSpectralUnit(QString::fromLatin1(text));
+        QVERIFY2(u.ok, text);
+        QCOMPARE(u.quantity, 1);
+        QCOMPARE(u.siFactor, 1.0e-2);
+    }
+    for (const char *text : { "mm/s", "mm.s**-1", "mm s-1" }) {
+        const SpectralUnit u = parseSpectralUnit(QString::fromLatin1(text));
+        QVERIFY2(u.ok, text);
+        QCOMPARE(u.quantity, 1);
+        QCOMPARE(u.siFactor, 1.0e-3);
+    }
+}
+
 void TestSpectralUnitConvert::parse_frequency_all()
 {
     QCOMPARE(parseSpectralUnit(QStringLiteral("Hz")).siFactor, 1.0);
     QCOMPARE(parseSpectralUnit(QStringLiteral("kHz")).siFactor, 1.0e3);
     QCOMPARE(parseSpectralUnit(QStringLiteral("MHz")).siFactor, 1.0e6);
     QCOMPARE(parseSpectralUnit(QStringLiteral("GHz")).siFactor, 1.0e9);
-    for (const char *f : { "Hz", "kHz", "MHz", "GHz" }) {
+    QCOMPARE(parseSpectralUnit(QStringLiteral("THz")).siFactor, 1.0e12);
+    for (const char *f : { "Hz", "kHz", "MHz", "GHz", "THz" }) {
         const SpectralUnit u = parseSpectralUnit(QString::fromLatin1(f));
         QVERIFY(u.ok);
         QCOMPARE(u.quantity, 2);        // frequency
