@@ -4,8 +4,12 @@
 
 using namespace Qt::StringLiterals;
 
+// A tool window of the viewer it is parented to: it stays above that viewer (macOS drops a
+// plain dialog behind its parent on a click there), and showing it brings up the viewer's own
+// group only, not the Data Hub or another window of the application.
 LUTCustomizerDialog::LUTCustomizerDialog(QWidget *parent)
-    : QDialog(parent), m_editor(new LUTCustomizerWidget(this))
+    : QDialog(parent, Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint),
+      m_editor(new LUTCustomizerWidget(this))
 {
     this->setWindowTitle(u"LUT Customizer"_s);
     this->setAttribute(Qt::WA_DeleteOnClose);

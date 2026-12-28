@@ -34,6 +34,8 @@ X_BUNIT = "X-Visivo-Bunit"
 X_SPECTRAL_AXIS_TYPE = "X-Visivo-Spectral-Axis-Type"
 X_SPECTRAL_AXIS_UNIT = "X-Visivo-Spectral-Axis-Unit"
 X_SPECTRAL_MODE = "X-Visivo-Spectral-Mode"
+X_SPECTRAL_MIN = "X-Visivo-Spectral-Min"
+X_SPECTRAL_MAX = "X-Visivo-Spectral-Max"
 
 # ── Slice / preview speed (velocity) range + downsampling ───────────────────
 X_SPEED_MIN = "X-Visivo-Speed-Min"

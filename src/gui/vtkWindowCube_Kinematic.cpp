@@ -221,6 +221,10 @@ RemoteKinematicModelResult fetchKinematicModelWorker(
     if (m.peak <= 0.0) {
         out.empty = true;   // valid request, but no emission landed on a channel
         out.valid = true;
+        // Why, when it is Vsys that misses the band.
+        out.errorMessage = visivo::kinematic::vsysOutsideBandText(vsys, m.spectralMin,
+                                                                  m.spectralMax,
+                                                                  m.spectralAxisUnit);
         return out;
     }
 
@@ -317,7 +321,23 @@ void vtkWindowCube::setKinematicToolOn(bool on)
         return;
     }
     if (!m_kinematicBuild) {
-        auto *block = new KinematicModelBlock(nx, ny, this->filepath, this);
+        // The velocities open on the cube's band, read from its own spectral axis (not from
+        // the one Spectral Axis may show): that is the axis the model is built on.
+        const QString unit = this->remoteSpectralAxisUnit.trimmed().isEmpty()
+                ? this->remoteDatasetCunit[2]
+                : this->remoteSpectralAxisUnit;
+        const double restHz = this->property("headerRestFreqHz").toDouble();
+        const auto channel = [&](int index) {
+            bool wcs = false;
+            const double native = this->remoteVoxelToNative(2, index, &wcs);
+            // Without a spectral WCS the model is built on channel indices.
+            return wcs ? visivo::kinematic::modelAxisValue(native, unit, restHz) : native;
+        };
+        const double first = channel(0);
+        const double last = channel(nz - 1);
+        const auto start = visivo::kinematic::startVelocities(
+                first, last, (last - first) / std::max(1, nz - 1));
+        auto *block = new KinematicModelBlock(nx, ny, this->filepath, start, this);
         block->hide();   // mounted below
         // Pre-fill from the parameters last used for THIS dataset (if any) so the user does
         // not re-enter the disk geometry every session.
@@ -795,13 +815,15 @@ void vtkWindowCube::onKinematicModelReady()
     }
     this->m_kinematicRun->finish(this->m_kinematicRunId, ToolRun::End::Done);
     if (result.empty) {
+        const QString why = !result.errorMessage.isEmpty()
+                ? result.errorMessage
+                : u"Spectral mode: %1 (unit: %2). Set Vsys/Vrot/σ in that unit - "
+                  u"for a velocity cube use km/s within the cube's velocity range."_s
+                          .arg(result.spectralMode.isEmpty() ? u"?"_s : result.spectralMode)
+                          .arg(result.spectralUnit.isEmpty() ? u"?"_s : result.spectralUnit);
         QMessageBox::information(
                 this, u"Kinematic Model"_s,
-                u"The model is empty (no emission landed on a channel).\n\n"
-                u"Spectral mode: %1 (unit: %2). Set Vsys/Vrot/σ in that unit - "
-                u"for a velocity cube use km/s within the cube's velocity range."_s
-                        .arg(result.spectralMode.isEmpty() ? u"?"_s : result.spectralMode)
-                        .arg(result.spectralUnit.isEmpty() ? u"?"_s : result.spectralUnit));
+                u"The model is empty (no emission landed on a channel).\n\n"_s + why);
         return;
     }
     if (!result.actor) {

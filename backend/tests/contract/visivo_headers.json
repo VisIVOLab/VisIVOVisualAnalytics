@@ -96,6 +96,8 @@
     "X-Visivo-Spacing",
     "X-Visivo-Spectral-Axis-Type",
     "X-Visivo-Spectral-Axis-Unit",
+    "X-Visivo-Spectral-Max",
+    "X-Visivo-Spectral-Min",
     "X-Visivo-Spectral-Mode",
     "X-Visivo-Speed-Max",
     "X-Visivo-Speed-Min",

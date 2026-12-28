@@ -2603,6 +2603,10 @@ struct BackendKinematicModelResult
     double peak = 0.0;
     QString spectralAxisUnit;
     QString spectralMode;
+    /// The band the model was built over, in spectralAxisUnit; NaN from a
+    /// backend that does not send it.
+    double spectralMin = std::numeric_limits<double>::quiet_NaN();
+    double spectralMax = std::numeric_limits<double>::quiet_NaN();
     QByteArray data;
 };
 

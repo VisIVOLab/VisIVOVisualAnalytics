@@ -33,8 +33,11 @@ public:
     };
 
     /// @p nx, @p ny are the cube's size (the centre's range); @p dataset names the file the
-    /// rings are saved beside.
-    KinematicModelBlock(int nx, int ny, const QString &dataset, QWidget *parent = nullptr);
+    /// rings are saved beside; @p start are the velocities the block opens on, from the cube's
+    /// spectral band.
+    KinematicModelBlock(int nx, int ny, const QString &dataset,
+                        const visivo::kinematic::StartVelocities &start = {},
+                        QWidget *parent = nullptr);
 
     /// The model, or false with the reason in @p problem (a ring that does not read).
     bool model(Model *out, QString *problem) const;
