@@ -586,10 +586,15 @@ void MainWindow::queryVlkb()
                                                  const QStringList &types) {
                              QVector<BackendMcutoutItem> items;
                              items.reserve(ids.size());
+
+                             // Use the position as src-id for the mcutout request,
+                             // replace spaces with underscore.
+                             const QString srcId = QString(pos).replace(' ', '_');
+
                              // One inventory is one region: all its images are
                              // layers of one viewer.
                              for (int i = 0; i < ids.size(); ++i)
-                                 items.append({ ids.at(i), pos, types.value(i), pos });
+                                 items.append({ ids.at(i), pos, types.value(i), srcId });
                              this->startMcutoutJob(items, names);
                          });
                          // One handler, three intentions. The fetch, the error

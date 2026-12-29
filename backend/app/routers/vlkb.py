@@ -108,6 +108,7 @@ class McutoutItem(BaseModel):
     #: cutout path sends, so a batch means exactly the same region.
     pos: str
     possys: str = "GALACTIC"
+    src_id: str = Field("", alias="src-id")
 
 
 class McutoutSubmitRequest(BaseModel):
@@ -249,19 +250,23 @@ def _mcutout_failure(exc: Exception) -> HTTPException:
 async def vlkb_mcutout_submit(request: McutoutSubmitRequest, _: None = _auth):
     """Submit a batch of cutouts as one asynchronous job.
 
-    Body: ``{items: [{id, pos, possys}], service_url?, vlkb_bearer?}`` — ``pos``
+    Body: ``{items: [{id, pos, possys, src-id}], service_url?, vlkb_bearer?}`` — ``pos``
     is the POS string the single-cutout path uses, so a batch covers exactly the
     region the user was shown.
 
     Returns ``{valid, error, job_id, phase, count}``. The job outlives the
     request (and the client): poll ``/phase``, then collect with ``/fetch``.
     """
+
     import asyncio  # noqa: PLC0415
 
     from ..vlkb_mcutout import job_phase, submit_job  # noqa: PLC0415
 
     base = _mcutout_service(request.service_url)
-    items = [{"id": item.id, "pos": item.pos, "possys": item.possys} for item in request.items]
+    items = [
+        {"id": item.id, "pos": item.pos, "possys": item.possys, "src-id": item.src_id}
+        for item in request.items
+    ]
     try:
         job = await asyncio.to_thread(submit_job, base, items, request.vlkb_bearer)
     except Exception as exc:  # noqa: BLE001

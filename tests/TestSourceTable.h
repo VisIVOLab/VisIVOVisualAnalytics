@@ -16,7 +16,7 @@ private slots:
     void parse_refusesFilesThatAreNotSourceTables();
     void parse_detectsTheSeparator();
     void guessColumn_findsCommonNames();
-    void pickSources_skipsBadCoordinatesAndNamesAnonymousRows();
+    void pickSources_skipsInvalidIdsAndBadCoordinates();
     void parseInventory_keepsCuttableDatasetsOnly();
     void bestEntry_prefersFullOverlap();
     void coverage_comparesWithWhatTheTableFound();

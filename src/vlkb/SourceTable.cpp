@@ -1,5 +1,6 @@
 #include "SourceTable.h"
 
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 
 #include <algorithm>
@@ -145,29 +146,42 @@ QList<UserSource> pickSources(const SourceTable &table, int idColumn, int lonCol
 {
     QList<UserSource> out;
     const int n = int(table.columns.size());
+    if (idColumn < 0 || idColumn >= n) {
+        if (problems)
+            *problems << u"Choose the ID column."_s;
+        return out;
+    }
     if (lonColumn < 0 || lonColumn >= n || latColumn < 0 || latColumn >= n) {
         if (problems)
             *problems << u"Choose the longitude and latitude columns."_s;
         return out;
     }
+
+    const QRegularExpression re(R"(^[a-zA-Z0-9+._-]+$)");
     for (int r = 0; r < table.rows.size(); ++r) {
         const QStringList &cells = table.rows[r];
+        const QString id = cells.value(idColumn).replace(' ', '_');
+        if (!re.match(id).hasMatch()) {
+            if (problems)
+                *problems << u"row %1: '%2' is not a valid Source ID"_s.arg(r + 1).arg(id);
+            continue;
+        }
+
         bool okLon = false, okLat = false;
         const double l = cells.value(lonColumn).toDouble(&okLon);
         const double b = cells.value(latColumn).toDouble(&okLat);
-        const QString id = (idColumn >= 0 && idColumn < n) ? cells.value(idColumn) : QString();
-        const QString name = id.isEmpty() ? u"row %1"_s.arg(r + 1) : id;
         if (!okLon || !okLat || !std::isfinite(l) || !std::isfinite(b)) {
             if (problems)
-                *problems << u"%1: the coordinates are not numbers"_s.arg(name);
+                *problems << u"%1: the coordinates are not numbers"_s.arg(id);
             continue;
         }
         if (b < -90.0 || b > 90.0) {
             if (problems)
-                *problems << u"%1: latitude %2 is outside [-90, 90]"_s.arg(name).arg(b);
+                *problems << u"%1: latitude %2 is outside [-90, 90]"_s.arg(id).arg(b);
             continue;
         }
-        out << UserSource{ name, l, b, r };
+
+        out << UserSource{ id, l, b, r };
     }
     return out;
 }
